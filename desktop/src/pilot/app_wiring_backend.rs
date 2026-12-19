@@ -26,18 +26,46 @@ use crate::pilot::{
 };
 use crate::{
     Actions, AppState, AppWindow, Connection as ConnectionView, ControlSide, LayoutBlock,
-    LocalizedText, Page, QuickToggle,
-    app::tray::{
-        TrayPanelAction, TrayPanelConnection, TrayPanelNotice, TrayPanelNoticeOwner,
-        TrayPanelRequest, TrayPanelView, TraySession,
+    LocalizedText, Page, QuickToggle, Strings,
+    app::{
+        tray::{
+            TrayPanelAction, TrayPanelConnection, TrayPanelNotice, TrayPanelNoticeOwner,
+            TrayPanelRequest, TrayPanelView, tray_menu_capabilities, tray_menu_view,
+        },
+        tray_panel_host::TrayPanelHost,
     },
+    config::TrayPlatform,
     equalizer::Numbers,
     model::overview::{OverviewBlock, OverviewPreset},
+    tray_window::TrayToggle,
 };
 
 impl Backend {
     fn window(&self) -> Option<AppWindow> {
         self.window.upgrade()
+    }
+
+    /// Whether `view` is at least as new as every session state this window has already
+    /// accepted, and records its revision when it is. A watcher snapshot queued before a typed
+    /// completion carries an older revision; it must not publish its older confirmed values over
+    /// the mode/audio/settings state that completion already applied.
+    fn accept_snapshot(&mut self, view: &SessionView) -> bool {
+        if view.generation < self.generation {
+            return false;
+        }
+        if view.generation == self.generation && view.revision < self.view_revision {
+            return false;
+        }
+        self.view_revision = view.revision;
+        true
+    }
+
+    /// Advances the snapshot watermark to the revision on which a typed command of the shown
+    /// generation completed. Later stale snapshots cannot roll back the state that outcome carried.
+    fn observe_revision(&mut self, generation: u64, revision: u64) {
+        if generation == self.generation && revision > self.view_revision {
+            self.view_revision = revision;
+        }
     }
 
     /// Publishes the catalog and opens the first entry.
@@ -122,8 +150,32 @@ impl Backend {
                 self.publish_panels();
             }
             Event::ViewChanged { epoch, view } => {
-                if epoch == self.epoch && view.generation >= self.generation {
+                if epoch == self.epoch && self.accept_snapshot(&view) {
                     self.publish(&view);
+                    self.resume_deferred_mode_retry(None);
+                }
+            }
+            Event::ModeFinished {
+                epoch,
+                token,
+                tone,
+                revision,
+            } => {
+                if epoch == self.epoch
+                    && let Some(window) = self.window()
+                {
+                    let generation = token.generation();
+                    self.observe_revision(generation, revision);
+                    self.modes.finish_direct_retry(&token);
+                    match tone {
+                        None => self.banner.succeed(&window, token),
+                        Some(tone) => {
+                            let applied = self.banner.fail_applied(&window, token, tone);
+                            if applied && generation == self.generation {
+                                self.retire_unoffered_mode_retry();
+                            }
+                        }
+                    }
                 }
             }
             // The library applies a saved profile or preset through the same typed command as the rest of the
@@ -132,7 +184,18 @@ impl Backend {
                 if epoch == self.epoch
                     && let Some(window) = self.window()
                 {
+                    let generation = report.generation;
+                    let revision = report.revision;
+                    self.observe_revision(generation, revision);
+                    let fresh_confirmed = if generation == self.generation {
+                        crate::pilot::commands::confirmed_state(&report.end)
+                    } else {
+                        None
+                    };
                     self.library.apply_report(&window, report);
+                    self.resume_deferred_mode_retry(
+                        fresh_confirmed.as_ref().map(|state| (state, revision)),
+                    );
                     self.publish_overview();
                 }
             }
@@ -140,6 +203,7 @@ impl Backend {
                 if epoch == self.epoch
                     && let Some(window) = self.window()
                 {
+                    self.observe_revision(report.generation, report.revision);
                     self.settings.apply_report(&window, report);
                     self.publish_panels();
                 }
@@ -190,15 +254,29 @@ impl Backend {
             }
             Event::EqSettled { .. } => {}
             // A tray-panel sound-mode command reached its typed end. Its view can have changed without a session
-            // snapshot (an unconfirmed write leaves the connection Ready); W7 republishes the panel from
-            // `tray_panel_view()` on this event.
+            // snapshot (an unconfirmed write leaves the connection Ready); the event's render_tray republishes the
+            // panel and menu from `tray_panel_view()`.
             Event::TrayModeFinished {
                 epoch,
                 generation,
                 key,
+                revision,
             } => {
                 if epoch == self.epoch && generation == self.generation {
+                    self.observe_revision(generation, revision);
                     tracing::debug!("the tray mode command for {key} finished");
+                    if let Some(window) = self.window() {
+                        // Republish the page from the state the completion settled. When its confirmed
+                        // outcome is newer than the shown snapshot, publish those values through the same
+                        // confirmed path too, so the window and tray show them before the snapshot arrives.
+                        if let Some(confirmed) = self.modes.tray_finished(&window, generation) {
+                            let color = self.preferences.color();
+                            self.devices.confirmed = Some(confirmed);
+                            publish_confirmed(&window, &confirmed, color);
+                            self.devices.publish(&window, color);
+                            self.publish_overview();
+                        }
+                    }
                 }
             }
             // The Add dialog's results. The dialog owns the request token, so a result of a request it already
@@ -299,6 +377,7 @@ impl Backend {
         app_modes::publish_sound_pages(&window, view.last_confirmed.as_ref(), &groups);
         self.publish_overview();
         self.publish_panels();
+        self.retire_unoffered_mode_retry();
         self.banner.apply_generation(&window, view.generation);
     }
 
@@ -330,6 +409,10 @@ impl Backend {
         // closes a session it only observes and the next attempt cannot start behind a live transport.
         self.lifecycle.close();
         self.session.clear();
+        // The rejected attempt does not go through the next open's reset: retire the banner's epoch now so a
+        // late completion of this attempt cannot show its banner or Retry on the blocked Failed view. The next
+        // reset advances the backend epoch to this same value, keeping the two in step for the next attempt.
+        self.banner.set_epoch(&window, self.epoch + 1);
         self.banner.dismiss(&window);
         self.eq.reset_for_open(&window);
         self.modes.reset_for_open(&window);
@@ -500,7 +583,7 @@ impl Backend {
         let Some(setting) = scale_setting(position) else {
             return;
         };
-        self.submit_mode(setting, None);
+        self.submit_mode(setting);
     }
 
     /// The Settings page's theme choice: saved, applied to the window and the system title bar, and the device art
@@ -512,6 +595,7 @@ impl Backend {
         if self.preferences.set_theme(&window, index) == Republish::Art {
             self.republish_art();
         }
+        self.render_tray();
     }
 
     /// The Settings page's accent choice: saved and applied to the window's palette. The session is not touched.
@@ -520,6 +604,7 @@ impl Backend {
             return;
         };
         let _ = self.preferences.set_palette(&window, index);
+        self.render_tray();
     }
 
     /// The Settings page's content scale: saved and applied to the window. The session is not touched.
@@ -528,6 +613,7 @@ impl Backend {
             return;
         };
         let _ = self.preferences.set_content_scale(&window, index);
+        self.render_tray();
     }
 
     /// The Settings page's device colour: saved, and the art is filled again in it. The session is not touched.
@@ -538,6 +624,7 @@ impl Backend {
         if self.preferences.set_device_color(&window, index) == Republish::Art {
             self.republish_art();
         }
+        self.render_tray();
     }
 
     /// The Settings page's one-earbud badge choice: saved and shown at once. The session is not touched.
@@ -597,6 +684,8 @@ impl Backend {
             return;
         };
         self.preferences.set_tray_item(&window, index, on);
+        self.retire_unoffered_mode_retry();
+        self.render_tray();
     }
 
     /// Whether closing the window keeps the app in the notification area: saved and used by the close rule at once.
@@ -728,37 +817,155 @@ impl Backend {
         if window.global::<AppState>().get_connection() != ConnectionView::Connected {
             return;
         }
-        let Some(token) = self.banner.retry(self.generation) else {
+        let Some(action) = self.banner.retry_action(self.generation) else {
             // Without a failed command the window's Retry reopens the shown device, as the release window does.
             self.reopen();
             return;
         };
+        if matches!(action, RetryAction::Mode(_) | RetryAction::ModeSelection(_))
+            && self.modes.retry_waiting()
+        {
+            // A mode command is still pending (or a Retry waits behind a pending preset): repeating the
+            // click is a no-op and must not advance the shown banner's submission identity before the
+            // pending command's own typed result arrives.
+            return;
+        }
+        if matches!(action, RetryAction::Preset(_) | RetryAction::Profile(_))
+            && !self.library.retry_ready()
+        {
+            // The library cannot admit an application while a previous command is in flight or
+            // the session is not ready. Do not advance the shown failure's submission identity
+            // for a click that would be refused and never produce a typed result of its own.
+            return;
+        }
+        let Some(token) = self.banner.retry(self.generation) else {
+            return;
+        };
         match token.action() {
-            RetryAction::Mode(setting) => self.submit_mode(setting, Some(token)),
+            RetryAction::Mode(setting) => {
+                let _ =
+                    self.modes
+                        .retry(&window, app_modes::ModeRequest::SoundMode(setting), token);
+                self.render_tray();
+            }
             RetryAction::ModeSelection(request) => {
-                // A failure of the tray panel's mode notice repeats through the tray handler, so the retry is
-                // pending and busy exactly like the original click. Another mode's banner failure keeps the
-                // page's own path.
-                let tray_key = self.modes.tray_retry_key();
-                if tray_key.is_some() && request.tray_key() == tray_key.as_deref() {
-                    let _ = self.tray_retry();
+                // A failed tray selection repeats through the same pending identity as the original tray
+                // selection, independently of which command family currently owns the tray notice slot. The
+                // exact request stored in the banner token is submitted; a stale, already-confirmed or no
+                // longer offered mode is dismissed before any frame.
+                if let Some(key) = request.tray_key()
+                    && self.modes.owns_tray_retry(key)
+                {
+                    let _ = self.retry_failed_tray_mode(&window, request, token);
                 } else {
-                    self.modes.retry(&window, request, token);
+                    let _ = self.modes.retry(&window, request, token);
                 }
+                self.render_tray();
             }
             RetryAction::Equalizer(setting) => self.eq.retry(&window, setting, token),
             RetryAction::FactoryPreset(setting) => self.eq.retry_factory(&window, setting, token),
             RetryAction::Setting(request) => self.settings.retry(&window, request, token),
-            RetryAction::Preset(name) => self.library.retry(
-                &window,
-                super::app_library::LibraryRequest::Preset(name),
+            RetryAction::Preset(name) => {
+                self.library.retry(
+                    &window,
+                    super::app_library::LibraryRequest::Preset(name),
+                    token,
+                );
+                // A retried application makes the library busy immediately; republish the tray
+                // panel/menu now so its preset controls show the disabled state concurrently.
+                self.render_tray();
+            }
+            RetryAction::Profile(name) => {
+                self.library.retry(
+                    &window,
+                    super::app_library::LibraryRequest::Profile(name),
+                    token,
+                );
+                self.render_tray();
+            }
+        }
+    }
+
+    /// Repeats a failed tray mode selection from the main window's banner while preserving the exact
+    /// command and tray pending identity. The tray panel's current notice owner does not gate this Retry.
+    fn retry_failed_tray_mode(
+        &mut self,
+        window: &AppWindow,
+        request: app_modes::ModeRequest,
+        token: CommandToken,
+    ) -> bool {
+        let Some(key) = request.tray_key() else {
+            return false;
+        };
+        let view = self.tray_panel_view();
+        if view.pending_mode.is_some() {
+            // This failed mode selection (or another mode command) is already pending: a second Retry is a
+            // no-op and must not start another command.
+            return false;
+        }
+        let Some(panel_request) = view.admit_mode_retry(key) else {
+            self.modes.abandon_retry(window, token, request);
+            return false;
+        };
+        if view.pending_preset.is_some() {
+            // Do not queue behind the preset in the session: show the retry as pending on both surfaces
+            // and revalidate it when the preset's own typed end settles the confirmed state.
+            return self.modes.defer_tray_retry(
+                window,
+                request,
                 token,
-            ),
-            RetryAction::Profile(name) => self.library.retry(
-                &window,
-                super::app_library::LibraryRequest::Profile(name),
-                token,
-            ),
+                panel_request,
+                key.to_owned(),
+                self.epoch,
+            );
+        }
+        self.modes.retry_tray_mode(
+            window,
+            request,
+            token,
+            panel_request,
+            key.to_owned(),
+            self.epoch,
+        )
+    }
+
+    /// Revalidates a main-window mode Retry that was clicked while a preset was pending. The preset's
+    /// typed end (or the reconnect snapshot that dropped its pending progress) makes it eligible; a
+    /// still-pending preset leaves it waiting. Both events re-render the tray at their end.
+    fn resume_deferred_mode_retry(&mut self, fresh_confirmed: Option<(&DeviceState, u64)>) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        if self.tray_panel_view().pending_preset.is_some() {
+            return;
+        }
+        let _ = self.modes.resume_deferred_retry(&window, fresh_confirmed);
+    }
+
+    /// Clears a failed mode Retry when its tile is no longer offered by the current confirmed state or
+    /// tray settings. A pending command keeps its own typed completion.
+    fn retire_unoffered_mode_retry(&mut self) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        let view = self.tray_panel_view();
+        if view.connection != TrayPanelConnection::Ready {
+            // A reconnecting or disconnected view disables every mode only because the link is not current;
+            // its tiles are still offered once Ready returns, and the mode result owns its pending notice.
+            return;
+        }
+        let offered: Vec<String> = view
+            .modes
+            .into_iter()
+            .filter(|mode| mode.enabled)
+            .map(|mode| mode.key)
+            .collect();
+        if let Some(key) = self
+            .modes
+            .retire_unoffered_tray_retry(|key| offered.iter().any(|candidate| candidate == key))
+        {
+            self.banner
+                .clear_mode_selection(&window, self.generation, &key);
         }
     }
 
@@ -926,6 +1133,7 @@ impl Backend {
     fn reset_attempt_views(&mut self) {
         self.epoch += 1;
         self.generation = 0;
+        self.view_revision = 0;
         self.attempt_rejected = false;
         self.tray_connection = TrayPanelConnection::NoDevice;
         // A tray mode selection of the previous target or connection cannot be sent or confirmed any more.
@@ -935,6 +1143,9 @@ impl Backend {
         let Some(window) = self.window() else {
             return;
         };
+        // A new attempt epoch invalidates every token of the previous target: its late completion can no
+        // longer show a banner or make Retry repeat the previous device's command on this one.
+        self.banner.set_epoch(&window, self.epoch);
         self.banner.dismiss(&window);
         self.eq.reset_for_open(&window);
         self.settings.detach();
@@ -1005,6 +1216,8 @@ impl Backend {
         };
         // The sound-mode page's tiles and sub-mode rows share this action with the device-setting rows.
         if self.modes.set_option(&window, id, index) {
+            // A main-window mode choice can displace a deferred tray pending mode/banner.
+            self.render_tray();
             return;
         }
         let Ok(selected) = usize::try_from(index) else {
@@ -1115,35 +1328,38 @@ impl Backend {
         &mut self.library
     }
 
-    fn submit_mode(&mut self, setting: SoundModeSetting, retry: Option<CommandToken>) {
-        let Some(window) = self.window() else {
-            return;
-        };
+    fn submit_mode(&mut self, setting: SoundModeSetting) {
+        if let Some(token) = self.modes.take_deferred_retry_token() {
+            if let Some(window) = self.window() {
+                // The main window's new scale choice is newer than a Retry waiting behind a pending preset.
+                self.banner.abandon_token(&window, &token);
+            }
+            self.render_tray();
+        }
         let Some(handle) = self.session.handle() else {
             return;
         };
         let generation = self.generation;
-        let token =
-            retry.unwrap_or_else(|| self.banner.submit(generation, RetryAction::Mode(setting)));
+        let token = self.banner.submit(generation, RetryAction::Mode(setting));
         match handle.dispatch_in_generation(SessionCommand::SetSoundMode(setting), generation) {
             Ok(pending) => {
-                let banner = self.banner.clone();
-                let weak = window.as_weak();
+                let dispatch = self.dispatch.clone();
+                let epoch = token.epoch();
                 self.runtime.spawn(async move {
-                    let (result, _revision) = pending.wait_with_admission_and_revision().await;
-                    let _ = slint::invoke_from_event_loop(move || {
-                        if let Some(window) = weak.upgrade() {
-                            match tone_of_outcome(&result) {
-                                None => banner.succeed(&window, token),
-                                Some(tone) => banner.fail(&window, token, tone),
-                            }
-                        }
+                    let (result, revision) = pending.wait_with_admission_and_revision().await;
+                    dispatch(Event::ModeFinished {
+                        epoch,
+                        token,
+                        tone: tone_of_outcome(&result),
+                        revision,
                     });
                 });
             }
             Err(error) => {
-                self.banner
-                    .fail(&window, token, banner::tone_of_dispatch_error(&error));
+                if let Some(window) = self.window() {
+                    self.banner
+                        .fail(&window, token, banner::tone_of_dispatch_error(&error));
+                }
                 tracing::debug!("the pilot refused the sound-mode command: {error:?}");
             }
         }
@@ -1179,6 +1395,7 @@ impl Backend {
 
     /// Shows the window on the last confirmed snapshot the bindings published, without opening a connection.
     pub(super) fn show_window(&mut self) {
+        self.hide_tray_panel();
         let Some(window) = self.window() else {
             return;
         };
@@ -1186,31 +1403,256 @@ impl Backend {
         (self.present)(&window);
     }
 
-    /// Publishes the confirmed session to the notification area's menu. A confirmed model makes it a device menu
-    /// instead of "no devices"; the connection stage is shown while a session is opened or recovered.
+    /// Hides the tray panel if it exists; an error is logged and does not stop the main-window path.
+    fn hide_tray_panel(&mut self) {
+        if let Some(host) = &self.tray_panel
+            && let Err(err) = host.hide()
+        {
+            tracing::warn!("could not hide the tray panel: {err}");
+        }
+    }
+
+    /// Releases the panel window at Quit or shutdown.
+    fn release_tray_panel(&mut self) {
+        if let Some(host) = self.tray_panel.take()
+            && let Err(err) = host.hide()
+        {
+            tracing::warn!("could not hide the tray panel on release: {err}");
+        }
+    }
+
+    /// Creates the one panel host on first use. The closures route panel callbacks back into this backend.
+    fn ensure_tray_panel(&mut self) -> bool {
+        if self.tray_panel.is_some() {
+            return true;
+        }
+        match TrayPanelHost::new(
+            Box::new(|action| with_backend(|backend| backend.on_tray_panel_action(action))),
+            Box::new(|| with_backend(Self::show_window)),
+        ) {
+            Ok(host) => {
+                self.tray_panel = Some(host);
+                true
+            }
+            Err(err) => {
+                tracing::warn!("could not create the tray panel: {err}");
+                false
+            }
+        }
+    }
+
+    /// A left click on the tray icon on Windows: toggle the single panel at the cursor. Every other platform and a
+    /// missing hosted tray keep the previous behaviour of showing the main window. Any panel error falls back to it.
+    pub(super) fn toggle_tray_panel(&mut self) {
+        if TrayPlatform::current() != TrayPlatform::Windows || !self.preferences.tray().hosted() {
+            self.show_window();
+            return;
+        }
+        if !self.ensure_tray_panel() {
+            self.show_window();
+            return;
+        }
+        self.render_tray();
+        let outcome = self.tray_panel.as_ref().map(|host| {
+            let outcome = host.toggle_at_cursor();
+            (outcome, host.take_fallback_needed())
+        });
+        match outcome {
+            // A synchronous confirmed width clamp already hid the panel and recorded the fallback for this caller:
+            // the backend is still borrowed here, so it presents the main window directly instead of re-entering
+            // with_backend.
+            Some((_, true)) => self.show_window(),
+            Some((
+                Ok(TrayToggle::Shown(_) | TrayToggle::Hidden(_) | TrayToggle::IgnoredFocusRace),
+                false,
+            )) => {}
+            Some((Err(err), false)) => {
+                tracing::warn!("could not toggle the tray panel: {err}");
+                self.show_window();
+            }
+            None => self.show_window(),
+        }
+    }
+
+    /// Routes one action from the panel's Slint unit through the existing W5/W6 session paths and republishes the
+    /// panel afterwards. The view is read fresh at the moment of the click; no request is cached across edits.
+    fn on_tray_panel_action(&mut self, action: TrayPanelAction) {
+        match action {
+            TrayPanelAction::Open => {
+                self.show_window();
+                return;
+            }
+            TrayPanelAction::Quit => {
+                self.quit();
+                return;
+            }
+            TrayPanelAction::Connect => self.tray_menu_connect(),
+            TrayPanelAction::Retry => self.tray_panel_retry(),
+            TrayPanelAction::ChooseMode(key) => {
+                let view = self.tray_panel_view();
+                if let Some(request) = view.admit(TrayPanelAction::ChooseMode(key)) {
+                    let _ = self.tray_choose_mode(request);
+                }
+            }
+            TrayPanelAction::ApplyPreset(key) => {
+                let _ = self.tray_apply_preset(&key);
+            }
+        }
+        self.render_tray();
+    }
+
+    /// Retry from the panel: only the panel's own failed sound-mode selection on a ready link, or the connection
+    /// retry of a failed link through the existing reopen path. A preset failure never offers this action.
+    fn tray_panel_retry(&mut self) {
+        let view = self.tray_panel_view();
+        if !view.can_retry {
+            return;
+        }
+        match view.connection {
+            TrayPanelConnection::Ready => {
+                let _ = self.tray_retry();
+            }
+            TrayPanelConnection::Failed => self.reopen(),
+            _ => {}
+        }
+    }
+
+    /// The native menu's Connect item: only a view that offers the connection action (or the failure retry the same
+    /// item has always re-opened) reaches the existing reopen path, which closes any previous session first.
+    pub(super) fn tray_menu_connect(&mut self) {
+        let view = self.tray_panel_view();
+        let failed_retry =
+            view.connection == TrayPanelConnection::Failed && view.can_retry && !view.busy();
+        if view.accepts(&TrayPanelAction::Connect) || failed_retry {
+            self.reopen();
+        }
+    }
+
+    /// The native menu's sound-mode item. The position is resolved through the stable keys the menu published last,
+    /// then that key is admitted from a fresh view; a reordered or shortened list never redirects a stale click.
+    pub(super) fn tray_menu_choose_mode(&mut self, index: i32) {
+        let Ok(index) = usize::try_from(index) else {
+            return;
+        };
+        let Some(key) = self.tray_menu_modes.get(index).cloned() else {
+            return;
+        };
+        let view = self.tray_panel_view();
+        if let Some(request) = view.admit(TrayPanelAction::ChooseMode(key)) {
+            let _ = self.tray_choose_mode(request);
+        }
+        self.render_tray();
+    }
+
+    /// The native menu's quick-preset item: the menu passes the saved name; the key is resolved from the fresh
+    /// view and applied through W6's key-addressed path at click time.
+    pub(super) fn tray_menu_apply_preset(&mut self, name: &str) {
+        let view = self.tray_panel_view();
+        let Some(preset) = view
+            .presets
+            .iter()
+            .find(|preset| preset.enabled && preset.name == name)
+        else {
+            return;
+        };
+        let key = preset.key.clone();
+        let _ = self.tray_apply_preset(&key);
+        self.render_tray();
+    }
+
+    /// The native menu's LDAC item on platforms that keep it. The menu is only populated when the confirmed state
+    /// reports LDAC, and the W4 visibility rule already hides the row on Windows.
+    pub(super) fn tray_menu_set_ldac(&mut self, on: bool) {
+        let view = self.tray_panel_view();
+        if !TrayPlatform::current().offers_ldac()
+            || !view.is_current()
+            || view.busy()
+            || self
+                .devices
+                .confirmed
+                .and_then(|state| state.ldac)
+                .is_none()
+        {
+            return;
+        }
+        self.set_toggle("ldac", on);
+        self.render_tray();
+    }
+
+    /// Publishes the shared panel view to the notification-area menu, the panel window and the W4 visibility flags.
+    /// A confirmed model makes the menu a device menu instead of "no devices"; the connection stage is shown while a
+    /// session is opened or recovered.
     fn render_tray(&mut self) {
+        // The Windows panel is created once from the first hosted icon, before the first click needs its settled
+        // layout; a recreated icon reuses the same host.
+        if TrayPlatform::current() == TrayPlatform::Windows
+            && self.preferences.tray().hosted()
+            && self.tray_panel.is_none()
+        {
+            let _ = self.ensure_tray_panel();
+        }
         let Some(window) = self.window() else {
             return;
         };
-        let state = window.global::<AppState>();
-        let connecting = matches!(
-            state.get_connection(),
-            ConnectionView::Connecting | ConnectionView::Recovering
+        let view = self.tray_panel_view();
+        let ldac = self.devices.confirmed.and_then(|state| state.ldac);
+        let capabilities = tray_menu_capabilities(&view, ldac.is_some());
+        let visibility = self.preferences.tray_visibility(capabilities);
+        let menu_view = tray_menu_view(&view, self.preferences.settings().tray_items.airplane_mode);
+        self.tray_menu_modes = if visibility.modes {
+            menu_view
+                .modes
+                .iter()
+                .filter(|mode| mode.enabled)
+                .map(|mode| mode.key.clone())
+                .collect()
+        } else {
+            Vec::new()
+        };
+        #[cfg(test)]
+        {
+            use crate::app::tray::TrayPresetState;
+            self.tray_menu_presets = menu_view
+                .presets
+                .iter()
+                .map(|preset| {
+                    (
+                        preset.name.clone(),
+                        preset.enabled,
+                        preset.state == TrayPresetState::AppliedLast,
+                    )
+                })
+                .collect();
+        }
+        let battery_line = battery_line(&view, &window);
+        self.preferences.tray_mut().apply_visibility(visibility);
+        let mut menu_visibility = visibility;
+        if view.busy() {
+            menu_visibility.ldac = false;
+        }
+        self.preferences
+            .tray_mut()
+            .show_menu(&menu_view, menu_visibility, &battery_line, ldac);
+        let Some(host) = &self.tray_panel else {
+            return;
+        };
+        if !self.preferences.tray().hosted()
+            && let Err(err) = host.hide()
+        {
+            tracing::warn!("could not hide the tray panel without a hosted tray icon: {err}");
+        }
+        host.render(
+            &view,
+            visibility,
+            self.preferences.presentation(),
+            self.preferences.settings(),
         );
-        let session = TraySession::from_connection(
-            state.get_device_name().as_str(),
-            state.get_connection() == ConnectionView::Connected,
-            connecting,
-        );
-        self.preferences.tray_mut().show_session(session);
     }
 
     /// The shared tray-panel view of the active target, built from the session's confirmed snapshot, the library and
     /// the current attempt stage. It reads only the state the window already has: no subscription, poll or
     /// connection is started. The stamp carries the attempt epoch and session generation, so an action admitted
     /// before a target switch or a new connection generation is rejected even for two devices of one model.
-    // W7 calls this when it renders the tray panel; this ticket only defines and tests the adapter.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn tray_panel_view(&self) -> TrayPanelView {
         let stamp = crate::app::tray::TrayPanelStamp::new(self.epoch, self.generation);
         let Some(entry) = self.devices.active_entry() else {
@@ -1274,9 +1716,20 @@ impl Backend {
                 mode_owns_notice = true;
             }
         }
-        // Ready offers Retry only for the panel's own failed sound-mode selection whose notice is shown; a
-        // preset result never offers it. A failed connection keeps its reconnect retry (`can_retry` above).
-        view.can_retry |= live && mode_owns_notice && self.modes.tray_retry_key().is_some();
+        crate::app::tray_panel::apply_airplane_mode_visibility(
+            &mut view,
+            self.preferences.settings().tray_items.airplane_mode,
+        );
+        // Ready offers Retry only for the panel's own failed sound-mode selection whose notice is shown and
+        // whose tile is still offered (a hidden Airplane Mode tile has no retryable panel action). A preset
+        // result never offers it. A failed connection keeps its reconnect retry (`can_retry` above).
+        view.can_retry |= live
+            && mode_owns_notice
+            && self.modes.tray_retry_key().is_some_and(|key| {
+                view.modes
+                    .iter()
+                    .any(|mode| mode.enabled && mode.key == key)
+            });
         view
     }
 
@@ -1287,7 +1740,6 @@ impl Backend {
     /// confirmed state through [`app_modes::ModesBinding`] and dispatched to the one session in the shown
     /// generation; a stale, busy, disabled or already confirmed selection sends no frame. Returns whether the
     /// request was accepted.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn tray_choose_mode(&mut self, request: TrayPanelRequest) -> bool {
         let Some(window) = self.window() else {
             return false;
@@ -1316,7 +1768,6 @@ impl Backend {
     /// banner: another command's failure cannot make the panel retry a different command. The request is admitted
     /// again from the current view, so a Retry after a reconnect uses the new generation's stamp; while the retry
     /// is pending a second call sends nothing. Returns whether a retry was started.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn tray_retry(&mut self) -> bool {
         let view = self.tray_panel_view();
         if view.connection != TrayPanelConnection::Ready || view.busy() || !view.can_retry {
@@ -1334,11 +1785,8 @@ impl Backend {
     /// Applies the saved quick preset with the stable `key` from the tray panel through the one session the window
     /// already uses: the same [`LibraryBinding::apply_preset`] the Presets page calls. The key is admitted against
     /// the current view, so a removed or renamed preset, another target's stamp or a busy view sends no command.
-    /// W7 calls this at the moment of the click: it resolves the key against the current record, so a preset
-    /// replaced under the same name is read fresh.
-    /// Returns whether the existing path accepted the application.
-    // W7 routes the panel's apply-preset callback here.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// It is called at the moment of the click and resolves the key against the current record, so a preset replaced
+    /// under the same name is read fresh. Returns whether the existing path accepted the application.
     pub(super) fn tray_apply_preset(&mut self, key: &str) -> bool {
         let Some(request) = self
             .tray_panel_view()
@@ -1356,8 +1804,6 @@ impl Backend {
     /// [`Self::tray_apply_preset`] with the key at click time and do not cache a request across edits. A request
     /// obtained right before this call is admitted against the current record, including a replaced preset of the
     /// same name.
-    // W7 routes the panel's apply-preset callback here.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn tray_apply_preset_request(&mut self, request: &TrayPanelRequest) -> bool {
         let view = self.tray_panel_view();
         if !view.still_admits(request) || !view.accepts(&request.action) {
@@ -1388,6 +1834,7 @@ impl Backend {
         }
         self.exiting = true;
         self.hidden_to_tray = false;
+        self.release_tray_panel();
         self.preferences.tray_mut().remove();
         self.hide_window();
         (self.end_event_loop)();
@@ -1404,12 +1851,40 @@ impl Backend {
                 .global::<AppState>()
                 .set_connection(ConnectionView::Off);
         }
+        self.release_tray_panel();
         self.preferences.tray_mut().remove();
         self.session.clear();
         // The lifecycle worker closes the session and waits for its transport release; the window's runtime stops
         // after it, so no session task outlives the process's window.
         self.lifecycle.shutdown(&self.runtime);
         self.runtime.shutdown_timeout(CLOSE_TIMEOUT);
+    }
+
+    /// Installs a headless panel host whose callbacks route through this backend, for the routing tests.
+    #[cfg(test)]
+    pub(super) fn install_test_tray_panel(
+        &mut self,
+    ) -> std::rc::Rc<crate::app::tray_panel_host::test_support::FakeTrayPanelSurface> {
+        let (host, surface) = crate::app::tray_panel_host::test_support::headless_host_with(
+            Box::new(|action| with_backend(|backend| backend.on_tray_panel_action(action))),
+            Box::new(|| with_backend(Self::show_window)),
+        );
+        self.tray_panel = Some(host);
+        surface
+    }
+
+    /// A strong handle to the headless panel's wrapper so a test can invoke its user callbacks.
+    #[cfg(test)]
+    pub(super) fn tray_panel_window_for_test(
+        &self,
+    ) -> Option<crate::tray_panel_window_ui::TrayPanelWindow> {
+        self.tray_panel.as_ref().map(|host| host.panel())
+    }
+
+    /// A clone of the injected host so a test can invoke the asynchronous W2 callbacks outside the backend borrow.
+    #[cfg(test)]
+    pub(super) fn tray_panel_host_for_test(&self) -> Option<TrayPanelHost> {
+        self.tray_panel.clone()
     }
 }
 
@@ -1461,6 +1936,7 @@ pub(super) fn install_actions(window: &AppWindow) {
             if let Some(window) = backend.window_state() {
                 backend.library().apply_preset(&window, name.as_str());
             }
+            backend.render_tray();
         });
     });
     actions.on_preset_create(|name, replace| {
@@ -1470,6 +1946,7 @@ pub(super) fn install_actions(window: &AppWindow) {
                     .library()
                     .create_preset(&window, name.as_str(), replace);
             }
+            backend.render_tray();
         });
     });
     actions.on_preset_delete(|name| {
@@ -1477,6 +1954,7 @@ pub(super) fn install_actions(window: &AppWindow) {
             if let Some(window) = backend.window_state() {
                 backend.library().delete_preset(&window, name.as_str());
             }
+            backend.render_tray();
         });
     });
     actions.on_eq_save(|name, replace| {
@@ -1500,6 +1978,9 @@ pub(super) fn install_actions(window: &AppWindow) {
             if let Some(window) = backend.window_state() {
                 backend.library().apply_profile(&window, name.as_str());
             }
+            // The library is busy while the profile applies; an already shown tray panel/menu
+            // must stop offering quick presets immediately, not only after the next session event.
+            backend.render_tray();
         });
     });
 
@@ -1556,6 +2037,7 @@ pub(super) fn install_actions(window: &AppWindow) {
             if let Some(window) = backend.window_state() {
                 backend.library().confirm_import(&window);
             }
+            backend.render_tray();
         });
     });
     actions.on_eq_export_choose(|name, chosen| {
@@ -1594,6 +2076,7 @@ pub(super) fn install_actions(window: &AppWindow) {
                     .library()
                     .toggle_preset_field(&window, name.as_str(), id.as_str(), enabled);
             }
+            backend.render_tray();
         });
     });
     actions.on_preset_load(|name| {
@@ -1601,8 +2084,31 @@ pub(super) fn install_actions(window: &AppWindow) {
             if let Some(window) = backend.window_state() {
                 backend.library().load_preset(&window, name.as_str());
             }
+            backend.render_tray();
         });
     });
+}
+
+/// The native menu's one battery line, in the window's language and the same slot words the release window uses.
+/// Unknown readings keep the shared dash, so a real 0 % is still shown as `0%`.
+fn battery_line(view: &TrayPanelView, window: &AppWindow) -> String {
+    let strings = window.global::<Strings>();
+    view.batteries
+        .iter()
+        .map(|battery| {
+            let label = match battery.slot {
+                crate::app::tray_panel::TrayBatterySlot::Left => strings.get_left_battery(),
+                crate::app::tray_panel::TrayBatterySlot::Right => strings.get_right_battery(),
+                crate::app::tray_panel::TrayBatterySlot::Case => strings.get_case_battery(),
+                crate::app::tray_panel::TrayBatterySlot::Device => strings.get_device_battery(),
+            };
+            let value = battery
+                .percent
+                .map_or_else(|| "—".to_owned(), |percent| format!("{percent}%"));
+            format!("{label} {value}")
+        })
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 /// The tray panel's connection stage for a session view. A session that lost its link keeps its last confirmed

@@ -137,14 +137,36 @@ uses the same family as the panel's own text.
 
 `available-height` (default `0px`) is the height budget for the W2 work-area placement: `0` keeps the natural height
 of the present sections, a positive value caps the panel and scrolls its whole content in an 8 px bar at the right
-edge. The bar overlays the right edge (`bar-overlay`) without a gutter and is inset by `Theme.radius-panel`; the
-root `clip: true` follows the same rounded outline. The 16 px side paddings and the full-width divider stay the
-mockup's; a focused control, including the shared Button's outward 3 px ring, is scrolled into view by the shared
-`ScrollArea`/`Flickable` when Tab reaches it. W7 passes the available height; W3 does not choose a work area itself.
+edge. The bar overlays the right edge (`bar-overlay`) without a gutter and is inset by `Theme.radius-control`; the
+root `clip: true` follows the same 12 px control radius as the sound-mode tiles. The 16 px side paddings and the
+full-width divider stay the mockup's, and the footer actions use that same side padding so Quit stays clear of the
+rounded edge and its focus ring. A transparent overlay `Rectangle` after the `ScrollArea` draws the 1 px
+`Theme.line` outline in both themes. The device card draws its batteries as compact `TrayBatteryTile`s (the main
+window's `BatteryTile` surface, metric value and 3 px progress bar), each pinned to
+`max(68 px × scale, content.preferred-height)`: a plain `HorizontalLayout` at ≤100 % content scale keeps the 68 px
+row compact, while above 100 % a `FlexboxLayout` wraps long translations; the identity row has an
+`80 px × scale` minimum height so it is not squeezed. The optional tray Airplane Mode switch is applied by W7's
+shared `apply_airplane_mode_visibility` view helper to the Windows pilot's panel/menu and the release window's
+tray menu; the modular pilot keeps its previous Linux behaviour, publishing no optional menu sections or
+composition switches and leaving saved values intact. A pending hidden AirplaneMode stays in `pending-mode` and busy until its accepted command settles
+by its original stamp/key; legacy retries do not confuse a successful confirmation with a failure. A focused
+control, including the shared Button's outward 3 px ring, is scrolled into view by the
+shared `ScrollArea`/`Flickable` when Tab reaches it. W7 passes the available height; W3 does not choose a work area
+itself.
 
 The panel's actions are only callbacks — `choose-mode(string key)`, `apply-preset(string key)`, `connect()`,
 `retry()`, `open()` and `quit()`; it never opens a session, a transport or a command. The test seam is the compiled
 component:
+
+W7 (#445) adds the additive preset-detail properties (`preset-confirmed`, `preset-unconfirmed`, `preset-stop`,
+`preset-unavailable-reason`, `preset-skipped`) and the frameless `TrayPanelWindow` wrapper in
+`desktop/ui/tray_panel_window.slint`, compiled as its own unit because a Slint unit exporting a Window only
+generates code for its window components. The wrapper forwards the panel's properties and callbacks, sets the
+application font, and exposes `panel-width` / `panel-height` for W2. Its window unit has its own `Theme` and
+`PaletteChoice` globals; the shared host (`desktop/src/app/tray_panel_host.rs`) sets them from the resolved
+presentation and passes only `TrayPanelView::preset_notice()` fields when a preset result owns the notice. The
+component tests for that detail are in `desktop/tests/tray_panel.rs`; the host mapping/placement tests are in
+`tray_panel_host.rs`.
 
 - `cargo test --locked -p openscq30-desktop --test tray_panel` — the headless accessibility suite through
   `i-slint-backend-testing`: identity, art, battery states, connection states, enabled/disabled and pending states,
@@ -155,9 +177,17 @@ component:
   (`MinimalSoftwareWindow`) that counts the light, dark, sage, 110 % and 125 % token colours, including the pending
   ink on a confirmed primary tile, that the panel actually draws.
 
-Its five new static sources (“Quick controls”, “Reconnecting…”, “Unknown”, “Waiting for confirmation” and “The
-command could not be applied. Try again.”) are translated in every language document like the window's text. The
-panel's screenshots are `docs/images/441-*.png`; the evidence note is `docs/evidence/441-tray-panel.txt`.
+Its static sources — W3's five (“Quick controls”, “Reconnecting…”, “Unknown”, “Waiting for confirmation” and “The
+command did not complete. Try again.”), the sound-mode notice sources for a refusal before transmitting a write frame
+and an unconfirmed change (“The change was rejected. The device kept its previous value.” and “The device did not confirm
+the change. Its current value is unknown.”) and W7's preset-detail lines (the availability, neutral
+not-confirmed, stopped-before-send and unconfirmed-after-send sentences, the fieldless NotConfirmed/Interrupted
+reasons and the confirmed/skipped notes) — are translated in every language document like the window's text. Notice
+values 3 and 4 are these sound-mode outcomes; 1 remains the generic command failure and 2 the partial preset. The
+unconfirmed wording deliberately names only the missing confirmation: `tone_of_outcome` also returns it for
+`Disconnected` and session errors that can arrive before a frame is sent, while the refusal wording is used only
+for `RejectedBeforeWrite`, `QueueTimeout` and a synchronous `DispatchError`. The panel's screenshots are
+`docs/images/441-*.png`; the evidence note is `docs/evidence/441-tray-panel.txt`.
 
 ## 6. Verify
 

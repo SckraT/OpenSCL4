@@ -95,6 +95,16 @@ enum Event {
     },
     /// The session published a new snapshot; it may retain its last confirmed state through a loss.
     ViewChanged { epoch: u64, view: Arc<SessionView> },
+    /// A sound-mode command reached its typed end: the backend resolves its main-window banner on the
+    /// event-loop thread. The token carries the attempt epoch and connection generation it was admitted for.
+    ModeFinished {
+        epoch: u64,
+        token: banner::CommandToken,
+        tone: Option<banner::FailureTone>,
+        /// The confirmed state revision the command completed on; a watcher snapshot older
+        /// than this revision is stale and must not roll back the confirmed display.
+        revision: u64,
+    },
     /// A tray-panel sound-mode command reached its typed end: the session confirmed it, refused it or did not
     /// confirm it. An unconfirmed write can leave the connection `Ready` without publishing a new snapshot, so
     /// this event is what tells W7 to re-read `tray_panel_view()` and republish the panel.
@@ -102,6 +112,8 @@ enum Event {
         epoch: u64,
         generation: u64,
         key: String,
+        /// The confirmed state revision the command completed on; see [`Self::ModeFinished`].
+        revision: u64,
     },
     /// A submitted audio action reached its typed end.
     AudioFinished { epoch: u64, report: audio::Report },
@@ -362,8 +374,12 @@ fn launch(
         &config.settings,
         TrayHandlers {
             open: Box::new(show_from_elsewhere),
+            toggle: Box::new(show_from_elsewhere),
             quit: Box::new(quit_from_tray),
             connect: Some(Box::new(reconnect_from_tray)),
+            choose_mode: None,
+            apply_preset: None,
+            set_ldac: None,
         },
     );
     start(
@@ -781,6 +797,7 @@ impl Pilot {
             | Event::Paired { .. }
             | Event::Cancelled
             | Event::ForgottenForCatalog
+            | Event::ModeFinished { .. }
             | Event::TrayModeFinished { .. }
             | Event::RecordRemoved { .. } => {}
             Event::TrayStatus(status) => {

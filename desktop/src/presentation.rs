@@ -52,6 +52,16 @@ impl Presentation {
         self.dark
     }
 
+    /// The resolved accent, so a second Slint unit (the tray panel) can apply the same palette.
+    pub fn palette(&self) -> PaletteChoice {
+        self.palette
+    }
+
+    /// The resolved content scale, shared with the tray panel's separate Slint unit.
+    pub fn content_scale(&self) -> f32 {
+        self.content_scale
+    }
+
     /// The user's card order and visibility.
     pub fn layout(&self) -> &OverviewLayout {
         &self.layout

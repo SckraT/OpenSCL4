@@ -10,7 +10,7 @@ import "fonts/onest.ttf";
 import { Theme, PaletteChoice } from "theme.slint";
 import { Icons } from "icons.slint";
 import { Strings } from "strings.slint";
-import { Icon, Button, ButtonKind, Banner } from "components/basics.slint";
+import { Icon, Button, ButtonKind, Banner, Note } from "components/basics.slint";
 import { ScrollArea } from "components/scrollarea.slint";
 
 // The window that places the panel (or its own compiled unit) sets the same theme values as the main window.
@@ -38,6 +38,18 @@ export struct TrayPanelPreset {
     name: string,
     state: int,
     enabled: bool,
+}
+
+// W7 (#445) additive detail of the saved-preset result that owns the shown notice. W7 fills the fields only from
+// `TrayPanelView::preset_notice()`; a sound-mode notice passes empty fields and `none`. `interrupted` is a stop whose
+// unfinished write did not reach the device; `interrupted-may-have-written` is the one that may have.
+export enum TrayPanelPresetStop {
+    none,
+    not-confirmed,
+    failed,
+    unavailable,
+    interrupted,
+    interrupted-may-have-written,
 }
 
 // The words and small mappings the panel draws itself. Everything user-visible goes through `@tr`; a language
@@ -80,56 +92,70 @@ global TrayPanelText {
         if notice == 2 {
             return @tr("The preset was not applied in full: the device did not confirm every setting.");
         }
-        return @tr("The command could not be applied. Try again.");
+        if notice == 3 {
+            return @tr("The change was rejected. The device kept its previous value.");
+        }
+        if notice == 4 {
+            return @tr("The device did not confirm the change. Its current value is unknown.");
+        }
+        return @tr("The command did not complete. Try again.");
     }
 }
 
-// One battery in the device card. A single whole-device level has no separate caption, as in the mockup; the sides,
-// the case and a lone earbud keep their label. A known 0 % draws an empty bar and says “0 %”; an unknown one says
-// “Unknown”. Only the entries the model passes are drawn, so an unavailable side or case leaves no trace.
-component TrayBatteryLine inherits Rectangle {
+// One battery tile in the device card, following the main window's BatteryTile: a rounded translucent surface, a
+// small caption, a large metric value and a thin 3 px progress bar. Only the entries the model passes are drawn, so an
+// unavailable side or case leaves no trace. A known 0 % draws an empty bar and says “0 %”; an unknown one says
+// “Unknown” without a fill. The tile can grow wider for a wrapped or longer translated label and wraps to the next
+// row in the card's Flexbox instead of widening the 376 px panel.
+component TrayBatteryTile inherits Rectangle {
     in property <TrayPanelBattery> battery;
     private property <int> percent: max(0, min(100, root.battery.percent));
     private property <string> label: TrayPanelText.battery-label(root.battery.slot);
     private property <string> value-text: root.battery.known ? root.percent + " %" : @tr("Unknown");
-    private property <bool> named: root.battery.slot != 3;
+    border-radius: Theme.radius-control;
+    background: Theme.surface.transparentize(32%);
+    min-width: 92px * Theme.content-scale;
+    // Keep the main BatteryTile's compact footprint. A plain min-height in the card's vertical layout let the
+    // Flexbox row hand the tile all spare height (105 px in the harness, 142 px in the real window). Pin the tile
+    // to the content's preferred height with a 68 px floor so a wrapped 125 % translation can still grow it.
+    height: max(68px * Theme.content-scale, content.preferred-height);
     accessible-role: text;
     accessible-label: root.label + ": " + root.value-text;
 
-    HorizontalLayout {
-        spacing: Theme.space-2;
-        cross-axis-alignment: center;
-        if root.named: Text {
+    content := VerticalLayout {
+        padding: Theme.space-2;
+        spacing: 2px * Theme.content-scale;
+        alignment: start;
+        Text {
             text: root.label;
             color: Theme.on-primary-container;
+            opacity: 0.85;
             font-family: "Onest";
-            font-size: Theme.font-small;
-            vertical-alignment: center;
+            font-size: Theme.font-caption;
+            wrap: word-wrap;
             accessible-role: none;
-        }
-        Rectangle {
-            horizontal-stretch: 1;
-            height: 6px * Theme.content-scale;
-            border-radius: 3px * Theme.content-scale;
-            background: Theme.on-primary-container.transparentize(82%);
-            clip: true;
-            if root.battery.known: Rectangle {
-                width: parent.width * (root.percent * 1.0 / 100.0);
-                height: parent.height;
-                border-radius: 3px * Theme.content-scale;
-                background: Theme.primary;
-            }
         }
         Text {
             text: root.value-text;
             color: Theme.on-primary-container;
             font-family: "Onest";
-            font-size: Theme.font-small;
+            font-size: Theme.font-metric;
             font-weight: 600;
-            horizontal-alignment: right;
-            vertical-alignment: center;
-            min-width: 36px * Theme.content-scale;
+            wrap: word-wrap;
             accessible-role: none;
+        }
+        Rectangle {
+            height: 3px * Theme.content-scale;
+            border-radius: 2px * Theme.content-scale;
+            background: Theme.on-primary-container.transparentize(86%);
+            accessible-role: none;
+            if root.battery.known: Rectangle {
+                x: 0px;
+                width: parent.width * (root.percent * 1.0 / 100.0);
+                border-radius: 2px * Theme.content-scale;
+                background: Theme.on-primary-container;
+                accessible-role: none;
+            }
         }
     }
 }
@@ -389,6 +415,9 @@ component TrayDeviceCard inherits Rectangle {
         padding-bottom: Theme.space-3;
         spacing: Theme.space-2;
         HorizontalLayout {
+            // The art is 80 logical px high; a floor keeps the identity row from being squeezed when the battery
+            // row switches from the Flexbox measurement path, while a longer model name can still grow it.
+            min-height: 80px * Theme.content-scale;
             spacing: Theme.space-3;
             cross-axis-alignment: center;
             if root.device-art.width > 0: Image {
@@ -430,12 +459,21 @@ component TrayDeviceCard inherits Rectangle {
                         horizontal-stretch: 1;
                     }
                 }
-                if root.show-battery && root.batteries.length > 0: VerticalLayout {
-                    spacing: Theme.space-2;
-                    for battery in root.batteries: TrayBatteryLine {
-                        battery: battery;
-                    }
-                }
+            }
+        }
+        // At the default scale the compact row is a plain HorizontalLayout: FlexboxLayout's taffy preferred
+        // height stays ~100 logical px here and leaves the battery card with a tall empty area after the tiles.
+        // Above 100 % keep the wrapping FlexboxLayout so a long translation still wraps inside the 376 px panel.
+        if root.show-battery && root.batteries.length > 0 && Theme.content-scale <= 1.0: HorizontalLayout {
+            spacing: 6px * Theme.content-scale;
+            for battery in root.batteries: TrayBatteryTile {
+                battery: battery;
+            }
+        }
+        if root.show-battery && root.batteries.length > 0 && Theme.content-scale > 1.0: FlexboxLayout {
+            spacing: 6px * Theme.content-scale;
+            for battery in root.batteries: TrayBatteryTile {
+                battery: battery;
             }
         }
         if root.show-connect || root.show-retry: HorizontalLayout {
@@ -553,6 +591,15 @@ export component TrayPanel inherits Rectangle {
     in property <bool> busy: false;
     // 0 none, 1 command failed, 2 partial preset; the handlers may extend the values additively.
     in property <int> notice: 0;
+    // Additive W6 result detail (W7 maps it from `TrayPanelView::preset_notice()`): the confirmed fields joined in
+    // application order, the first unconfirmed field, why the application stopped and the availability cause when it
+    // stopped because a field is unavailable. These fields are empty and `preset-stop` is `none` when no preset
+    // result owns the notice; `preset-skipped` keeps the existing "Settings not applied" count even after a success.
+    in property <string> preset-confirmed: "";
+    in property <string> preset-unconfirmed: "";
+    in property <TrayPanelPresetStop> preset-stop: TrayPanelPresetStop.none;
+    in property <string> preset-unavailable-reason: "";
+    in property <int> preset-skipped: 0;
     in property <bool> can-connect: false;
     in property <bool> can-retry: false;
     in property <bool> show-battery: true;
@@ -573,7 +620,8 @@ export component TrayPanel inherits Rectangle {
     width: 376px * Theme.content-scale;
     height: root.available-height > 0px ? min(content.preferred-height, root.available-height) : content.preferred-height;
     background: Theme.surface;
-    border-radius: Theme.radius-panel;
+    // Match the sound-mode tiles' control radius; the preset pills keep the panel radius.
+    border-radius: Theme.radius-control;
     // Clip the scrolling content and its bar to the panel's rounded outline, not to a rectangle.
     clip: true;
     accessible-role: region;
@@ -591,7 +639,7 @@ export component TrayPanel inherits Rectangle {
         height: root.height;
         bar-width: root.scrollbar-width;
         bar-overlay: true;
-        bar-inset: Theme.radius-panel;
+        bar-inset: Theme.radius-control;
         // The bar overlays the content's right edge without a reserved gutter, and is inset by the panel radius so
         // it stays in the straight part of the edge. The panel's own paddings keep the mockup's margins and the
         // divider keeps the full width at every content scale, with or without a visible bar.
@@ -671,16 +719,64 @@ export component TrayPanel inherits Rectangle {
                     clicked => { root.retry(); }
                 }
             }
+            if root.notice != 0 && root.preset-confirmed != "": Note {
+                text: @tr("The device confirmed these settings before the application stopped: {}.", root.preset-confirmed);
+            }
+            // W6 can report an incomplete preset without naming an unconfirmed field (every reported outcome was
+            // Applied and the link dropped before the command completed). The reason must still be visible then; these
+            // field-less notes are independent of `preset-unconfirmed`.
+            if root.notice != 0 && root.preset-unconfirmed == "" && root.preset-stop == TrayPanelPresetStop.unavailable: Note {
+                warm: true;
+                text: @tr("Settings in these presets are unavailable now, so they will not be applied.");
+            }
+            if root.notice != 0 && root.preset-unconfirmed == "" && root.preset-stop == TrayPanelPresetStop.not-confirmed: Note {
+                warm: true;
+                text: @tr("The device did not confirm the remaining settings.");
+            }
+            if root.notice != 0 && root.preset-unconfirmed == "" && root.preset-stop == TrayPanelPresetStop.interrupted: Note {
+                warm: true;
+                text: @tr("The preset stopped before the remaining change was sent.");
+            }
+            if root.notice != 0 && root.preset-unconfirmed == "" && root.preset-stop == TrayPanelPresetStop.interrupted-may-have-written: Note {
+                warm: true;
+                text: @tr("The connection was lost before the preset application completed. Changes may have been sent to the device but were not confirmed.");
+            }
+            if root.notice != 0 && root.preset-unconfirmed != "" && root.preset-stop != TrayPanelPresetStop.none && root.preset-stop != TrayPanelPresetStop.failed: VerticalLayout {
+                spacing: Theme.space-2;
+                if root.preset-stop == TrayPanelPresetStop.unavailable: Note {
+                    warm: true;
+                    text: @tr("Could not change “{}”. {}.", root.preset-unconfirmed, root.preset-unavailable-reason);
+                }
+                // NotConfirmed covers a read-back mismatch or a refusal, so it says only that the change was not
+                // confirmed. Interrupted (may_have_written false) stopped before the change was sent. Only
+                // interrupted-may-have-written may say the change may have been sent and leaves the value unknown.
+                // Unavailable (no write sent) keeps its specific availability cause.
+                if root.preset-stop == TrayPanelPresetStop.not-confirmed: Note {
+                    warm: true;
+                    text: @tr("The device did not confirm the change to “{}”.", root.preset-unconfirmed);
+                }
+                if root.preset-stop == TrayPanelPresetStop.interrupted: Note {
+                    warm: true;
+                    text: @tr("The preset stopped before the change to “{}” was sent.", root.preset-unconfirmed);
+                }
+                if root.preset-stop == TrayPanelPresetStop.interrupted-may-have-written: Note {
+                    warm: true;
+                    text: @tr("The change to “{}” may have been sent, but the device did not confirm it. Its current value is unknown.", root.preset-unconfirmed);
+                }
+            }
+            if root.preset-skipped > 0: Note {
+                text: @tr("Settings not applied: {}.", root.preset-skipped);
+            }
             }
             Rectangle {
             height: 1px;
             background: Theme.line;
             }
             HorizontalLayout {
-            padding-left: Theme.space-1;
-            padding-right: Theme.space-1;
-            padding-top: Theme.space-2;
-            padding-bottom: Theme.space-2;
+            padding-left: Theme.space-4;
+            padding-right: Theme.space-4;
+            padding-top: Theme.space-3;
+            padding-bottom: Theme.space-3;
             spacing: Theme.space-1;
             Button {
                 text: @tr("Open OpenSCL4");
@@ -702,5 +798,19 @@ export component TrayPanel inherits Rectangle {
             }
             }
         }
+    }
+
+    // A one-pixel outline on top of the scrolling content keeps the panel readable against a wallpaper in both
+    // themes. It sits after the ScrollArea so the clipped card and scrollbar cannot hide the rounded edge.
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        border-radius: root.border-radius;
+        border-width: 1px;
+        border-color: Theme.line;
+        background: transparent;
+        accessible-role: none;
     }
 }

@@ -1727,6 +1727,7 @@ mod tray_settings {
         state.set_app_tray_ldac_available(ldac_row_available);
         state.set_tray_battery(true);
         state.set_tray_modes(true);
+        state.set_tray_airplane_mode(true);
         state.set_tray_presets(true);
         state.set_tray_ldac(true);
         window.show().expect("the window shows");
@@ -1758,13 +1759,17 @@ mod tray_settings {
             "{labels:?}"
         );
         assert!(
+            labels.iter().any(|label| label == "Airplane Mode"),
+            "{labels:?}"
+        );
+        assert!(
             !labels.iter().any(|label| label == "LDAC"),
             "Windows hides the LDAC row from the tray settings: {labels:?}"
         );
         assert_eq!(
-            3,
+            4,
             labels.len(),
-            "only the three offered tray choices are in the tree: {labels:?}"
+            "the four offered tray choices are in the tree: {labels:?}"
         );
 
         // The same page with the platform's LDAC availability keeps the fourth row on Linux.
@@ -1778,6 +1783,6 @@ mod tray_settings {
             labels.iter().any(|label| label == "LDAC"),
             "the Linux path keeps the LDAC tray choice: {labels:?}"
         );
-        assert_eq!(4, labels.len());
+        assert_eq!(5, labels.len());
     }
 }

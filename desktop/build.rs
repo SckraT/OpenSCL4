@@ -44,6 +44,20 @@ fn main() {
     for path in tray_panel_dependencies {
         println!("cargo:rerun-if-changed={}", path.display());
     }
+    // The frameless window wrapper is its own unit: a unit exporting a Window only generates code for its window
+    // components, so the standalone `TrayPanel` must stay in the unit above. This unit imports the panel and
+    // re-exports its Theme/PaletteChoice globals.
+    let tray_panel_window_output =
+        std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("tray_panel_window.rs");
+    let tray_panel_window_dependencies = slint_build::compile_with_output_path(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/ui/tray_panel_window.slint"),
+        tray_panel_window_output,
+        config.clone(),
+    )
+    .expect("the tray panel window should compile");
+    for path in tray_panel_window_dependencies {
+        println!("cargo:rerun-if-changed={}", path.display());
+    }
     slint_build::compile_with_config("ui/app.slint", config.clone())
         .expect("the UI should compile");
     // The closed pilot window is a compilation unit of its own, so its two globals stay separate from the release

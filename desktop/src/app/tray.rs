@@ -10,16 +10,18 @@
 //! then its presence conversion ([`release_tray_presence`]) and report reaction ([`tray_report`]) are shared here
 //! and tested next to the rule.
 
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use super::{App, Connection, TrayPendingMode, with_app};
 use crate::{
     Strings, Tray, TrayPreset,
+    app::tray_panel_host::TrayPanelHost,
     config::{Settings, TrayCapabilities, TrayPlatform, TrayVisibility},
     controller::Command,
     model::battery::is_only_one_earbud_connected,
     overview,
     rows::{self, Edit},
+    tray_window::TrayToggle,
 };
 use openscq30_lib::settings::{Setting, SettingId};
 
@@ -37,20 +39,15 @@ fn new_tray() -> Option<Tray> {
             return None;
         }
     };
-    tray.on_open(|| with_app(App::open_window));
+    tray.on_open(|| with_app(App::show_main_window));
+    tray.on_toggle(|| with_app(App::toggle_tray_panel));
     tray.on_quit(|| with_app(App::quit));
-    tray.on_connect(|| {
-        with_app(|app| {
-            if let Some(mac) = app.current {
-                app.connect(mac, false);
-            }
-        });
-    });
-    tray.on_choose_mode(|index| with_app(|app| app.edit("ambientSoundMode", Edit::Option(index))));
+    tray.on_connect(|| with_app(App::tray_menu_connect));
+    tray.on_choose_mode(|index| with_app(|app| app.tray_menu_choose_mode(index)));
     tray.on_apply_preset(|name| {
-        with_app(|app| app.send(Command::ActivatePreset(name.to_string())));
+        with_app(|app| app.tray_menu_apply_preset(name.as_str()));
     });
-    tray.on_set_ldac(|on| with_app(|app| app.edit("ldac", Edit::Toggle(on))));
+    tray.on_set_ldac(|on| with_app(|app| app.tray_menu_set_ldac(on)));
     Some(tray)
 }
 
@@ -130,13 +127,23 @@ pub fn platform_presence(icon: bool) -> TrayPresence {
 }
 
 /// What the icon's own menu asks the app to do.
+pub type TrayPresetHandler = Box<dyn Fn(&str)>;
+
 pub struct TrayHandlers {
-    /// Opens the window, for the icon's click and its Open item.
+    /// Opens the main window, for the menu's Open item.
     pub open: Box<dyn Fn()>,
+    /// A left click on the icon: the Windows panel toggle, or the platform's previous open behaviour.
+    pub toggle: Box<dyn Fn()>,
     /// Ends the app, for the icon's Quit item.
     pub quit: Box<dyn Fn()>,
     /// Connects the session again, for the menu's Connect item while the session is not connected.
     pub connect: Option<Box<dyn Fn()>>,
+    /// Selects the sound mode at a position of the menu's published mode list.
+    pub choose_mode: Option<Box<dyn Fn(i32)>>,
+    /// Applies the quick preset with the user's saved name from the menu.
+    pub apply_preset: Option<TrayPresetHandler>,
+    /// Switches LDAC from the Linux menu item.
+    pub set_ldac: Option<Box<dyn Fn(bool)>>,
 }
 
 /// The notification area as the pilot's window sees it: the icon, what the shell says about it, the settings that
@@ -167,9 +174,19 @@ impl TrayBinding {
             match Tray::new() {
                 Ok(icon) => {
                     icon.on_open(handlers.open);
+                    icon.on_toggle(handlers.toggle);
                     icon.on_quit(handlers.quit);
                     if let Some(connect) = handlers.connect {
                         icon.on_connect(connect);
+                    }
+                    if let Some(choose_mode) = handlers.choose_mode {
+                        icon.on_choose_mode(choose_mode);
+                    }
+                    if let Some(apply_preset) = handlers.apply_preset {
+                        icon.on_apply_preset(move |name| apply_preset(name.as_str()));
+                    }
+                    if let Some(set_ldac) = handlers.set_ldac {
+                        icon.on_set_ldac(set_ldac);
                     }
                     Some(icon)
                 }
@@ -188,8 +205,8 @@ impl TrayBinding {
             close_to_tray: settings.close_to_tray,
             session: TraySession::default(),
         };
-        // The pilot's optional sections stay off until their own tickets wire them to the session. W7 will compute
-        // the flags with the shared rule and call `apply_visibility` again.
+        // The optional sections start off until the window publishes its view; every render_tray computes them with
+        // the shared visibility rule and calls apply_visibility again, including after an icon is recreated.
         binding.apply_visibility(TrayVisibility::default());
         binding
     }
@@ -248,6 +265,61 @@ impl TrayBinding {
     pub fn show_session(&mut self, session: TraySession) {
         self.session = session;
         self.render_session();
+    }
+
+    /// Publishes the shared tray-panel view to the native menu with the W4 visibility flags and the optional LDAC
+    /// state. The menu is rebuilt from the same view the panel shows: device and connection stage, batteries, the
+    /// enabled sound modes, the saved quick presets and their applied mark. `ldac` is `None` when the confirmed state
+    /// does not report LDAC.
+    pub fn show_menu(
+        &mut self,
+        view: &TrayPanelView,
+        visibility: TrayVisibility,
+        battery_line: &str,
+        ldac: Option<bool>,
+    ) {
+        self.session = TraySession::from_connection(
+            view.device_name.as_str(),
+            view.connection == TrayPanelConnection::Ready,
+            matches!(
+                view.connection,
+                TrayPanelConnection::Connecting | TrayPanelConnection::Recovering
+            ),
+        );
+        self.render_session();
+        let Some(icon) = &self.icon else {
+            return;
+        };
+        icon.set_battery(battery_line.into());
+        let mut modes: Vec<SharedString> = Vec::new();
+        let mut mode_index = -1;
+        for (position, mode) in view.modes.iter().enumerate() {
+            if !mode.enabled {
+                continue;
+            }
+            if view.mode_index == Some(position) {
+                mode_index = i32::try_from(modes.len()).unwrap_or(-1);
+            }
+            modes.push(SharedString::from(mode.label.as_str()));
+        }
+        icon.set_modes(ModelRc::new(VecModel::from(modes)));
+        icon.set_mode_index(mode_index);
+        let presets: Vec<TrayPreset> = view
+            .presets
+            .iter()
+            .map(|preset| TrayPreset {
+                name: preset.name.as_str().into(),
+                applied: preset.state == TrayPresetState::AppliedLast,
+                enabled: preset.enabled,
+            })
+            .collect();
+        icon.set_presets(ModelRc::new(VecModel::from(presets)));
+        icon.set_has_ldac(ldac.is_some());
+        icon.set_ldac(ldac == Some(true));
+        icon.set_show_battery(visibility.battery);
+        icon.set_show_modes(visibility.modes);
+        icon.set_show_presets(visibility.presets);
+        icon.set_show_ldac(visibility.ldac);
     }
 
     /// The session the menu currently shows.
@@ -343,6 +415,37 @@ fn release_tray_capabilities(
     }
 }
 
+/// What the shared tray-panel view can offer the panel and the pilot's native menu.
+///
+/// Capabilities follow the confirmed model and its data, not only the current link stage: a stale view after link
+/// loss keeps the sections the model offered, and the stage itself gates every write. The legacy menu's template
+/// still shows its optional sections only while connected, so this changes nothing it drew before.
+pub fn tray_menu_capabilities(view: &TrayPanelView, ldac_reported: bool) -> TrayCapabilities {
+    let known_model = !view.device_name.is_empty();
+    TrayCapabilities {
+        battery: !view.batteries.is_empty(),
+        modes: !view.modes.is_empty(),
+        presets: known_model,
+        ldac: known_model && ldac_reported,
+    }
+}
+
+/// The view published to the native menu: the optional Airplane Mode tile follows the saved tray setting, and while
+/// a tray command is pending no menu mode or preset offers an action. The menu callbacks still admit their resolved
+/// key from the fresh view, so a stale menu click is refused rather than sent while busy.
+pub fn tray_menu_view(view: &TrayPanelView, airplane_mode_visible: bool) -> TrayPanelView {
+    let mut menu = view.clone();
+    super::tray_panel::apply_airplane_mode_visibility(&mut menu, airplane_mode_visible);
+    if view.busy() {
+        menu.modes.clear();
+        menu.mode_index = None;
+        for preset in &mut menu.presets {
+            preset.enabled = false;
+        }
+    }
+    menu
+}
+
 impl App {
     /// Records the sound-mode notice and stamps it from the shared [`TrayNoticeClock`], so the later of the mode
     /// and preset notice changes owns the panel's one notice slot.
@@ -357,9 +460,13 @@ impl App {
     /// snapshot of another target is not this target's state: after a target switch the view is `Connecting` with
     /// no data until the new target's own snapshot arrives, even when both devices share the model code. A lost link
     /// keeps the last confirmed snapshot as stale (`Disconnected`, all writes closed).
-    // W7 calls this when it renders the tray panel; this ticket only defines and tests the adapter.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn tray_panel_view(&self) -> TrayPanelView {
+        self.tray_panel_view_with_airplane_mode(self.config.settings.tray_items.airplane_mode)
+    }
+
+    /// Builds the view without applying the optional Airplane Mode tray policy, so an already admitted pending
+    /// request can still be settled by its stamp and original key after the option hides its tile.
+    fn tray_panel_view_with_airplane_mode(&self, airplane_mode_visible: bool) -> TrayPanelView {
         let stamp = TrayPanelStamp::new(self.tray_epoch, 0);
         let Some(target) = self
             .current
@@ -440,6 +547,7 @@ impl App {
                 mode_owns_notice = true;
             }
         }
+        super::tray_panel::apply_airplane_mode_visibility(&mut view, airplane_mode_visible);
         let retry_offered = self.tray_mode_retry.as_deref().is_some_and(|key| {
             view.modes
                 .iter()
@@ -461,7 +569,6 @@ impl App {
     /// (`rows::values` → `Command::SetSettings`). The pending key stays apart from the confirmed mode until a
     /// fresh snapshot reports it; selecting the already confirmed mode sends nothing. Returns whether the request
     /// was accepted.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn tray_choose_mode(&mut self, request: TrayPanelRequest) -> bool {
         let TrayPanelAction::ChooseMode(key) = &request.action else {
             return false;
@@ -471,16 +578,18 @@ impl App {
             // An action of a previous target or connection generation: reject it without touching the current view.
             return false;
         }
-        if view.busy() {
-            // A selection is already waiting for its confirmation; a second click changes nothing.
+        if self.tray_mode_pending.is_some() || view.busy() {
+            // A selection is already waiting for its confirmation; a second click changes nothing. The pending
+            // guard also covers a pending AirplaneMode tile hidden by the tray policy: its pending_mode keeps the
+            // view busy, and no new request may overwrite the one whose confirmation is still due.
             return false;
         }
         // A new admitted selection supersedes the failed one; Retry repeats only the last failed tray selection.
         self.tray_mode_retry = None;
         if !view.accepts(&request.action) {
             // The same view no longer offers the action (the link closed or the mode became unavailable): refuse
-            // before any frame and show the failure.
-            self.set_tray_mode_notice(TrayPanelNotice::CommandFailed);
+            // before any frame and show that the device kept its previous value.
+            self.set_tray_mode_notice(TrayPanelNotice::ModeRejected);
             return false;
         }
         let scale_preferred =
@@ -501,26 +610,41 @@ impl App {
         }
         let Some(index) = index else {
             // The current confirmed list no longer offers this key: refuse before any frame.
-            self.set_tray_mode_notice(TrayPanelNotice::CommandFailed);
+            self.set_tray_mode_notice(TrayPanelNotice::ModeRejected);
             return false;
         };
         let Ok(index) = i32::try_from(index) else {
             return false;
         };
-        if self.snapshot().is_none_or(|snapshot| {
-            rows::values(snapshot, "ambientSoundMode", Edit::Option(index)).is_none()
-        }) {
-            self.set_tray_mode_notice(TrayPanelNotice::CommandFailed);
-            return false;
-        }
+        let command = {
+            let Some(snapshot) = self.snapshot() else {
+                return false;
+            };
+            let Some(values) = rows::values(snapshot, "ambientSoundMode", Edit::Option(index))
+            else {
+                self.set_tray_mode_notice(TrayPanelNotice::ModeRejected);
+                return false;
+            };
+            // The same row edit the Sound modes page performs: rows::values → Command::SetSettings(ambientSoundMode).
+            Command::SetSettings(values)
+        };
         self.set_tray_mode_notice(TrayPanelNotice::None);
         self.tray_mode_pending = Some(TrayPendingMode {
             key: key.clone(),
             request: request.clone(),
-            confirmed: current,
+            command: command.clone(),
+            command_id: 0,
         });
-        // The same row edit the Sound modes page performs: rows::values → Command::SetSettings(ambientSoundMode).
-        self.edit("ambientSoundMode", Edit::Option(index));
+        let command_id = self.send(command);
+        if command_id == 0 {
+            // `send` refused the write before any frame (the link closed between admission and dispatch).
+            self.tray_mode_pending = None;
+            self.set_tray_mode_notice(TrayPanelNotice::ModeRejected);
+            return false;
+        }
+        if let Some(pending) = self.tray_mode_pending.as_mut() {
+            pending.command_id = command_id;
+        }
         true
     }
 
@@ -549,19 +673,34 @@ impl App {
         if let Some(pending) = self.tray_mode_pending.take() {
             // The pending request is still the one the shown view admitted: a stamp change means it belonged to
             // another target or connection generation and its result cannot touch this view.
-            let still_admitted = self.tray_panel_view().still_admits(&pending.request);
+            // The pending request was admitted before this snapshot under the current target/attempt stamp and
+            // original key. Do not apply the optional Airplane Mode tray policy to this confirmation check: a fresh
+            // confirmed snapshot for a pending AirplaneMode stays a success even when its tile is now hidden.
+            let view = self.tray_panel_view_with_airplane_mode(true);
+            let same_generation = view.stamp == pending.request.stamp;
+            // `still_admits` also checks that the action is offered, so it is true here only for the same
+            // target/generation that still offers the requested enabled mode.
+            let still_admitted = view.still_admits(&pending.request);
             let offered = options.iter().any(|key| key == &pending.key);
-            if still_admitted && current.as_deref() == Some(pending.key.as_str()) {
+            if same_generation && still_admitted && current.as_deref() == Some(pending.key.as_str())
+            {
                 // A fresh confirmed snapshot reports the requested mode: the pending selection is now confirmed.
                 self.set_tray_mode_notice(TrayPanelNotice::None);
                 self.tray_mode_retry = None;
-            } else if !still_admitted || !offered || current != pending.confirmed {
-                // The device moved to another value (or the list no longer offers the key): the selection was not
-                // confirmed. The outcome event of the write reports its own failure; this keeps the panel honest
-                // even when the snapshot arrived first.
-                self.set_tray_mode_notice(TrayPanelNotice::CommandFailed);
+            } else if !same_generation {
+                // The view that admitted the selection is no longer the current target or connection generation.
+                // Its late snapshot cannot describe the new view: drop the old pending without touching the new
+                // target's notice or retry.
+            } else if !still_admitted || !offered {
+                // The confirmed list no longer offers the requested key, so the selection cannot be confirmed. The
+                // device may or may not have received the write: its current value is unknown.
+                self.set_tray_mode_notice(TrayPanelNotice::ModeUnconfirmed);
                 self.tray_mode_retry = Some(pending.key);
             } else {
+                // A snapshot reporting another offered mode is not proof about this request: the controller runs
+                // commands in order, so an earlier main-window write (Normal) can publish its confirmed snapshot
+                // while the tray's Transparency write is still waiting. Its own snapshot or its own failure event
+                // settles this pending selection.
                 self.tray_mode_pending = Some(pending);
             }
         } else if self.tray_mode_notice != TrayPanelNotice::None && changed {
@@ -575,15 +714,21 @@ impl App {
     /// A link loss ends the pending selection: its confirmation was lost.
     pub(super) fn tray_mode_lost(&mut self) {
         if let Some(pending) = self.tray_mode_pending.take() {
-            self.set_tray_mode_notice(TrayPanelNotice::CommandFailed);
+            self.set_tray_mode_notice(TrayPanelNotice::ModeUnconfirmed);
             self.tray_mode_retry = Some(pending.key);
         }
     }
 
-    /// The outcome event of a mode write the panel is waiting for reports that it was not applied.
-    pub(super) fn tray_mode_failed(&mut self) {
+    /// The outcome event of the mode write the panel is waiting for reports that it was not applied. `notice` is
+    /// [`TrayPanelNotice::ModeRejected`] when the device refused it before a frame and
+    /// [`TrayPanelNotice::ModeUnconfirmed`] when it may have reached the device.
+    pub(super) fn tray_mode_failed(&mut self, notice: TrayPanelNotice) {
         if let Some(pending) = self.tray_mode_pending.take() {
-            self.set_tray_mode_notice(TrayPanelNotice::CommandFailed);
+            debug_assert!(matches!(
+                notice,
+                TrayPanelNotice::ModeRejected | TrayPanelNotice::ModeUnconfirmed
+            ));
+            self.set_tray_mode_notice(notice);
             self.tray_mode_retry = Some(pending.key);
         }
     }
@@ -602,7 +747,6 @@ impl App {
     /// command's failure cannot make the panel retry a different command. The request is admitted again from the
     /// current view (a new stamp for the current target and connection generation), so Retry while a retry is
     /// pending, a stale view or an unavailable mode sends nothing. Returns whether a retry was started.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn tray_retry(&mut self) -> bool {
         let view = self.tray_panel_view();
         if view.connection != TrayPanelConnection::Ready || view.busy() || !view.can_retry {
@@ -619,11 +763,9 @@ impl App {
 
     /// Applies the saved quick preset with the stable `key` from the tray panel through the release window's
     /// existing `Command::ActivatePreset` path. The key is admitted against the current view, so a removed or renamed
-    /// preset, another target's stamp or a busy view sends no command. W7 calls this at the moment of the click: it
+    /// preset, another target's stamp or a busy view sends no command. It is called at the moment of the click and
     /// resolves the key against the current record, so a preset replaced under the same name is read fresh. Returns
     /// whether the command was sent.
-    // W7 routes the panel's apply-preset callback here.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn tray_apply_preset(&mut self, key: &str) -> bool {
         let Some(request) = self
             .tray_panel_view()
@@ -641,8 +783,6 @@ impl App {
     /// [`Self::tray_apply_preset`] with the key at click time and do not cache a request across edits. A request
     /// obtained right before this call is admitted against the current record, including a replaced preset of the
     /// same name.
-    // W7 routes the panel's apply-preset callback here.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn tray_apply_preset_request(&mut self, request: &TrayPanelRequest) -> bool {
         let view = self.tray_panel_view();
         if !view.still_admits(request) || !view.accepts(&request.action) {
@@ -682,6 +822,16 @@ impl App {
         // The icon may just have been created, removed, or reached a host that now registers it. Apply the current
         // settings and capabilities again, so a Linux icon registered after the last render gets the same menu as
         // one created on Windows instead of keeping stale flags.
+        //
+        // The Windows panel host is created before the event loop from the first hosted icon. Its layout has then
+        // settled before the first click reads the panel's adaptive height; the same host is reused when the icon
+        // is recreated and is only hidden when the tray is removed.
+        if TrayPlatform::current() == TrayPlatform::Windows
+            && self.tray.is_some()
+            && self.tray_panel.is_none()
+        {
+            let _ = self.ensure_tray_panel();
+        }
         self.render_tray();
     }
 
@@ -701,6 +851,227 @@ impl App {
             .keeps_app(self.config.settings.close_to_tray)
     }
 
+    /// Whether the panel may be shown: a hosted tray icon, or the headless test override.
+    fn tray_panel_hosted(&self) -> bool {
+        #[cfg(test)]
+        if let Some(hosted) = self.tray_hosted_override {
+            return hosted;
+        }
+        self.tray_presence().hosted()
+    }
+
+    /// Hides the tray panel if it is open. Used before an explicit Open or Quit.
+    fn hide_tray_panel(&mut self) {
+        if let Some(host) = &self.tray_panel
+            && let Err(err) = host.hide()
+        {
+            tracing::warn!("could not hide the tray panel: {err}");
+        }
+    }
+
+    /// Releases the panel window at Quit or when the app stops. Dropping the host also hides an open window (W2).
+    fn release_tray_panel(&mut self) {
+        if let Some(host) = self.tray_panel.take()
+            && let Err(err) = host.hide()
+        {
+            tracing::warn!("could not hide the tray panel on release: {err}");
+        }
+    }
+
+    /// The explicit Open item, the panel's Open button and a repeated launch: close the panel first, then show,
+    /// restore and focus the main window. The close rule of #268 stays in [`Self::closes_to_tray`].
+    pub(super) fn show_main_window(&mut self) {
+        self.hide_tray_panel();
+        self.open_window();
+    }
+
+    /// Creates the one tray panel host on first use. A second click reuses it; a failed creation falls back to the
+    /// main window in the caller.
+    fn ensure_tray_panel(&mut self) -> bool {
+        if self.tray_panel.is_some() {
+            return true;
+        }
+        match TrayPanelHost::new(
+            Box::new(|action| with_app(|app| app.on_tray_panel_action(action))),
+            Box::new(|| with_app(Self::show_main_window)),
+        ) {
+            Ok(host) => {
+                self.tray_panel = Some(host);
+                true
+            }
+            Err(err) => {
+                tracing::warn!("could not create the tray panel: {err}");
+                false
+            }
+        }
+    }
+
+    /// The native menu's Connect item: only a view that offers the connection action (or the failed-link retry the
+    /// item has always reopened) reaches the existing reconnect path through the same admission as the panel.
+    pub(super) fn tray_menu_connect(&mut self) {
+        let view = self.tray_panel_view();
+        let failed_retry =
+            view.connection == TrayPanelConnection::Failed && view.can_retry && !view.busy();
+        if (view.accepts(&TrayPanelAction::Connect) || failed_retry)
+            && let Some(mac) = self.current
+        {
+            self.connect(mac, false);
+        }
+        self.render_tray();
+    }
+
+    /// The native menu's sound-mode item. The position is resolved through the keys the menu published last, then
+    /// the stable key is admitted from a fresh view; a reordered or shortened list never redirects a stale click.
+    pub(super) fn tray_menu_choose_mode(&mut self, index: i32) {
+        let Ok(index) = usize::try_from(index) else {
+            return;
+        };
+        let Some(key) = self.tray_menu_modes.borrow().get(index).cloned() else {
+            return;
+        };
+        let view = self.tray_panel_view();
+        if let Some(request) = view.admit(TrayPanelAction::ChooseMode(key)) {
+            let _ = self.tray_choose_mode(request);
+        }
+        self.render_tray();
+    }
+
+    /// The native menu's quick-preset item: its saved name is resolved against the fresh view, then the preset is
+    /// applied through W6's key-addressed admission at click time.
+    pub(super) fn tray_menu_apply_preset(&mut self, name: &str) {
+        let view = self.tray_panel_view();
+        let Some(key) = view
+            .presets
+            .iter()
+            .find(|preset| preset.enabled && preset.name == name)
+            .map(|preset| preset.key.clone())
+        else {
+            return;
+        };
+        let _ = self.tray_apply_preset(&key);
+        self.render_tray();
+    }
+
+    /// The native Linux menu's LDAC item. It stays hidden on Windows by the shared visibility rule; a stale click
+    /// while disconnected or busy is refused before any setting write.
+    pub(super) fn tray_menu_set_ldac(&mut self, on: bool) {
+        let view = self.tray_panel_view();
+        let has_ldac = self
+            .snapshot()
+            .is_some_and(|snapshot| snapshot.settings.contains_key(&SettingId::Ldac));
+        if TrayPlatform::current().offers_ldac() && view.is_current() && !view.busy() && has_ldac {
+            self.edit("ldac", Edit::Toggle(on));
+        }
+        self.render_tray();
+    }
+
+    /// A left click on the tray icon. On Windows it toggles the single panel at the cursor with its size read at
+    /// click time; every other platform keeps the previous behaviour of opening the main window. A missing hosted
+    /// tray or any panel error falls back to the main window, so the application is never unreachable.
+    pub(super) fn toggle_tray_panel(&mut self) {
+        if TrayPlatform::current() != TrayPlatform::Windows || !self.tray_panel_hosted() {
+            self.open_window();
+            return;
+        }
+        if !self.ensure_tray_panel() {
+            self.open_window();
+            return;
+        }
+        self.render_tray();
+        let outcome = self.tray_panel.as_ref().map(|host| {
+            let outcome = host.toggle_at_cursor();
+            (outcome, host.take_fallback_needed())
+        });
+        match outcome {
+            // A synchronous confirmed width clamp already hid the panel and recorded the fallback for this caller:
+            // the app is still borrowed here, so it opens the main window directly instead of re-entering with_app.
+            Some((_, true)) => self.show_main_window(),
+            Some((
+                Ok(TrayToggle::Shown(_) | TrayToggle::Hidden(_) | TrayToggle::IgnoredFocusRace),
+                false,
+            )) => {}
+            Some((Err(err), false)) => {
+                tracing::warn!("could not toggle the tray panel: {err}");
+                self.open_window();
+            }
+            None => self.open_window(),
+        }
+    }
+
+    /// Routes one action from the panel's own Slint unit through the existing W5/W6 paths.
+    ///
+    /// Mode keys and preset keys are admitted from a fresh view at the moment of the click; Retry repeats only the
+    /// failed mode selection of a ready link or reconnects a failed one; Connect, Open and Quit stay in this app.
+    pub(super) fn on_tray_panel_action(&mut self, action: TrayPanelAction) {
+        match action {
+            TrayPanelAction::Open => {
+                self.show_main_window();
+                return;
+            }
+            TrayPanelAction::Quit => {
+                self.quit();
+                return;
+            }
+            TrayPanelAction::Connect => {
+                let view = self.tray_panel_view();
+                if view.accepts(&TrayPanelAction::Connect)
+                    && let Some(mac) = self.current
+                {
+                    self.connect(mac, false);
+                }
+            }
+            TrayPanelAction::Retry => {
+                let view = self.tray_panel_view();
+                if view.can_retry {
+                    match view.connection {
+                        TrayPanelConnection::Ready => {
+                            let _ = self.tray_retry();
+                        }
+                        TrayPanelConnection::Failed => {
+                            if let Some(mac) = self.current {
+                                self.connect(mac, false);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            TrayPanelAction::ChooseMode(key) => {
+                let view = self.tray_panel_view();
+                if let Some(request) = view.admit(TrayPanelAction::ChooseMode(key)) {
+                    let _ = self.tray_choose_mode(request);
+                }
+            }
+            TrayPanelAction::ApplyPreset(key) => {
+                let _ = self.tray_apply_preset(&key);
+            }
+        }
+        self.render_tray();
+    }
+
+    /// Publishes the current view, the visibility flags and the resolved appearance to the panel window.
+    fn render_tray_panel(&self) {
+        let Some(host) = &self.tray_panel else {
+            return;
+        };
+        let hosted = self.tray_panel_hosted();
+        let view = self.tray_panel_view();
+        let ldac_reported = self
+            .snapshot()
+            .is_some_and(|snapshot| snapshot.settings.contains_key(&SettingId::Ldac));
+        let capabilities = tray_menu_capabilities(&view, ldac_reported);
+        let visibility = self.config.settings.tray_items.visibility(
+            TrayPlatform::current(),
+            hosted,
+            capabilities,
+        );
+        if !hosted && let Err(err) = host.hide() {
+            tracing::warn!("could not hide the tray panel without a hosted tray icon: {err}");
+        }
+        let presentation = self.presentation();
+        host.render(&view, visibility, &presentation, &self.config.settings);
+    }
+
     pub(super) fn open_window(&mut self) {
         let Some(window) = self.window() else { return };
         if let Err(err) = window.show() {
@@ -717,6 +1088,7 @@ impl App {
     /// Ends the app: the tray icon and the window go, then the event loop, after which `stop` lets go of the device.
     pub(super) fn quit(&mut self) {
         self.tray = None;
+        self.release_tray_panel();
         if let Some(window) = self.window() {
             let _ = window.hide();
         }
@@ -748,96 +1120,76 @@ impl App {
     }
 
     pub(super) fn render_tray(&self) {
-        let Some(tray) = &self.tray else { return };
+        self.render_tray_panel();
+        let view = self.tray_panel_view();
+        let menu_view = tray_menu_view(&view, self.config.settings.tray_items.airplane_mode);
         let settings = &self.config.settings;
-        let current = self
-            .current
-            .and_then(|mac| self.paired.iter().find(|p| p.mac_address == mac));
-        tray.set_has_device(current.is_some());
-        tray.set_device_name(
-            current
-                .map(|p| crate::view::model_name(p.model))
-                .unwrap_or_default()
-                .into(),
-        );
-        tray.set_connecting(matches!(
-            self.connection,
-            Connection::Connecting | Connection::Recovering(_, _)
-        ));
-
-        let Some(snapshot) = self.snapshot() else {
-            tray.set_connected(false);
-            let visibility = settings.tray_items.visibility(
-                TrayPlatform::current(),
-                self.tray_presence().hosted(),
-                TrayCapabilities::default(),
-            );
-            tray.set_show_battery(visibility.battery);
-            tray.set_show_modes(visibility.modes);
-            tray.set_show_presets(visibility.presets);
-            tray.set_show_ldac(visibility.ldac);
-            return;
-        };
-        let connected = matches!(self.connection, Connection::Connected(_));
-        tray.set_connected(connected);
+        let connected = view.connection == TrayPanelConnection::Ready;
         let battery_line = self.battery_line();
-        tray.set_battery(battery_line.as_str().into());
-        let scale_preferred = settings.sound_mode_view == crate::config::SoundModeView::Scale;
-        let mode_count = match rows::mode_view(snapshot, scale_preferred) {
-            Some(mode) => {
-                let count = mode.options.len();
-                tray.set_mode_index(mode.index);
-                tray.set_modes(ModelRc::new(VecModel::from(
-                    mode.options
-                        .into_iter()
-                        .map(|option| option.label)
-                        .collect::<Vec<_>>(),
-                )));
-                count
-            }
-            None => {
-                tray.set_modes(ModelRc::default());
-                0
-            }
-        };
-        let (on, off) = self.on_off();
-        let last_preset = snapshot.last_applied_preset.as_deref();
-        let presets = overview::presets(
-            snapshot,
-            last_preset,
-            crate::presets::OnOff { on: &on, off: &off },
-        );
-        tray.set_presets(ModelRc::new(VecModel::from(
-            presets
-                .into_iter()
-                .map(|preset| TrayPreset {
-                    name: preset.name,
-                    applied: preset.status == 2,
-                    enabled: preset.enabled_count > 0,
-                })
-                .collect::<Vec<_>>(),
-        )));
-        let ldac = snapshot.settings.get(&SettingId::Ldac);
-        tray.set_has_ldac(ldac.is_some());
-        tray.set_ldac(matches!(ldac, Some(Setting::Toggle { value: true })));
-
+        let ldac = self
+            .snapshot()
+            .and_then(|snapshot| snapshot.settings.get(&SettingId::Ldac));
+        let ldac_on = matches!(ldac, Some(Setting::Toggle { value: true }));
+        let mode_count = menu_view.modes.iter().filter(|mode| mode.enabled).count();
         let capabilities =
             release_tray_capabilities(connected, &battery_line, mode_count, ldac.is_some());
         let visibility = settings.tray_items.visibility(
             TrayPlatform::current(),
-            self.tray_presence().hosted(),
+            self.tray_panel_hosted(),
             capabilities,
         );
+        let mut labels: Vec<SharedString> = Vec::new();
+        let mut keys: Vec<String> = Vec::new();
+        let mut menu_index = -1;
+        if visibility.modes {
+            for (position, mode) in menu_view.modes.iter().enumerate() {
+                if !mode.enabled {
+                    continue;
+                }
+                if menu_view.mode_index == Some(position) {
+                    menu_index = i32::try_from(labels.len()).unwrap_or(-1);
+                }
+                labels.push(mode.label.as_str().into());
+                keys.push(mode.key.clone());
+            }
+        }
+        *self.tray_menu_modes.borrow_mut() = keys;
+        let Some(tray) = &self.tray else {
+            return;
+        };
+        tray.set_has_device(!view.device_name.is_empty());
+        tray.set_device_name(view.device_name.as_str().into());
+        tray.set_connecting(matches!(
+            view.connection,
+            TrayPanelConnection::Connecting | TrayPanelConnection::Recovering
+        ));
+        tray.set_connected(connected);
+        tray.set_battery(battery_line.as_str().into());
+        tray.set_has_ldac(ldac.is_some());
+        tray.set_ldac(ldac_on);
+        tray.set_modes(ModelRc::new(VecModel::from(labels)));
+        tray.set_mode_index(menu_index);
+        tray.set_presets(ModelRc::new(VecModel::from(
+            menu_view
+                .presets
+                .iter()
+                .map(|preset| TrayPreset {
+                    name: preset.name.as_str().into(),
+                    applied: preset.state == TrayPresetState::AppliedLast,
+                    enabled: preset.enabled,
+                })
+                .collect::<Vec<_>>(),
+        )));
         tray.set_show_battery(visibility.battery);
         tray.set_show_modes(visibility.modes);
         tray.set_show_presets(visibility.presets);
-        tray.set_show_ldac(visibility.ldac);
+        tray.set_show_ldac(visibility.ldac && !view.busy());
     }
 }
 
 /// Opens the window when another start of the app asks for it.
 pub fn show_from_elsewhere() {
-    with_app(App::open_window);
+    with_app(App::show_main_window);
 }
 
 #[cfg(test)]

@@ -5,10 +5,6 @@
 //! localized presentation data: no MAC, serial, source name or transport reaches them and the `Debug`
 //! implementations never print an identifier.
 
-// W1 introduces the contract before W5/W6/W7 consume its actions, notices and admission helpers; those tickets use
-// the remaining variants and methods. In this ticket's non-test build they would otherwise be reported as dead code.
-#![cfg_attr(not(test), allow(dead_code))]
-
 use std::{
     fmt,
     sync::{
@@ -102,6 +98,10 @@ pub struct TrayPanelPreset {
     pub name: String,
     pub state: TrayPresetState,
     pub enabled: bool,
+    /// An opaque version token of the saved record this view offered. It changes when the record's content is
+    /// replaced under the same name, so a request admitted from an older view cannot apply the replacement. It is
+    /// never rendered and never carries the saved values themselves.
+    pub revision: u64,
 }
 
 /// The reported result of a tray command. The values only grow by adding variants; 0, 1 and 2 are the Slint state
@@ -110,8 +110,15 @@ pub struct TrayPanelPreset {
 pub enum TrayPanelNotice {
     #[default]
     None,
+    /// A command or a saved-preset application did not succeed for a reason that does not fit the sound-mode
+    /// distinctions below.
     CommandFailed,
     PartialPreset,
+    /// A sound-mode change was refused before a frame was written: the device kept its previous value.
+    ModeRejected,
+    /// A sound-mode change may have reached the device (sent, timed out, or the link or its confirmation was lost)
+    /// without being confirmed: the current value is unknown.
+    ModeUnconfirmed,
 }
 
 /// One setting a saved quick preset writes, named by the shared setting id.
@@ -484,9 +491,43 @@ impl TrayPanelView {
     /// returned request while the command is pending and checks [`Self::still_admits`] against the current view
     /// before letting its result or a queued click reach the session.
     pub fn admit(&self, action: TrayPanelAction) -> Option<TrayPanelRequest> {
-        self.accepts(&action).then_some(TrayPanelRequest {
+        if !self.accepts(&action) {
+            return None;
+        }
+        let preset_revision = match &action {
+            TrayPanelAction::ApplyPreset(key) => self
+                .presets
+                .iter()
+                .find(|preset| preset.key == *key && preset.enabled)
+                .map_or(0, |preset| preset.revision),
+            _ => 0,
+        };
+        Some(TrayPanelRequest {
             action,
             stamp: self.stamp,
+            preset_revision,
+        })
+    }
+
+    /// Admits a main-window Retry of the failed sound mode `key` while only a preset is pending.
+    ///
+    /// A mode already waiting for its own completion refuses the Retry; a non-ready link or an unoffered or
+    /// disabled mode also refuses it. A pending preset does not own the failed mode's retry and does not
+    /// block this admission: the retry is shown as a deferred pending mode, keeping this view's target
+    /// stamp and the tray panel busy until the preset's typed end, when the Backend revalidates it against
+    /// the confirmed state before dispatching anything.
+    pub fn admit_mode_retry(&self, key: &str) -> Option<TrayPanelRequest> {
+        if self.pending_mode.is_some() {
+            return None;
+        }
+        let action = TrayPanelAction::ChooseMode(key.to_owned());
+        if !self.offers(&action) {
+            return None;
+        }
+        Some(TrayPanelRequest {
+            action,
+            stamp: self.stamp,
+            preset_revision: 0,
         })
     }
 
@@ -495,8 +536,39 @@ impl TrayPanelView {
     /// Unlike [`Self::accepts`] this ignores `busy`: the pending command is the request being checked, and a result
     /// of that request must still reach a session of the same target generation.
     pub fn still_admits(&self, request: &TrayPanelRequest) -> bool {
-        self.stamp == request.stamp && self.offers(&request.action)
+        if self.stamp != request.stamp || !self.offers(&request.action) {
+            return false;
+        }
+        match &request.action {
+            TrayPanelAction::ApplyPreset(key) => self.presets.iter().any(|preset| {
+                preset.key == *key && preset.enabled && preset.revision == request.preset_revision
+            }),
+            _ => true,
+        }
     }
+}
+
+/// The stable mode key of the optional Airplane Mode tile in the tray panel and menu.
+pub const TRAY_AIRPLANE_MODE_KEY: &str = "AirplaneMode";
+
+/// Applies the user's Airplane Mode tray-item choice to a view.
+///
+/// With `visible == true` the view is unchanged. With `visible == false` only the `AirplaneMode` mode is removed:
+/// every other mode keeps its order, key and enabled flag. The confirmed mode index is resolved again by its key,
+/// so indices after the removed tile shift; it becomes `None` when the confirmed mode itself was the hidden one (or
+/// no confirmed mode existed). A pending hidden mode stays in `pending_mode`: the tile is no longer drawn, but
+/// `busy()` remains true and every other action stays disabled until the accepted command's result arrives.
+pub fn apply_airplane_mode_visibility(view: &mut TrayPanelView, visible: bool) {
+    if visible {
+        return;
+    }
+    let selected_key = view
+        .mode_index
+        .and_then(|index| view.modes.get(index))
+        .map(|mode| mode.key.clone());
+    view.modes.retain(|mode| mode.key != TRAY_AIRPLANE_MODE_KEY);
+    view.mode_index =
+        selected_key.and_then(|key| view.modes.iter().position(|mode| mode.key == key));
 }
 
 /// A tray action together with the stamp of the view that offered it.
@@ -504,6 +576,8 @@ impl TrayPanelView {
 pub struct TrayPanelRequest {
     pub action: TrayPanelAction,
     pub stamp: TrayPanelStamp,
+    /// The saved record's version token when this request was admitted; only meaningful for `ApplyPreset`.
+    pub preset_revision: u64,
 }
 
 /// The events the panel and the menu can ask the application to perform. W7 routes them; W5/W6 execute them through
@@ -693,7 +767,8 @@ pub fn presets_from_snapshot(snapshot: &DeviceSnapshot, enabled: bool) -> Vec<Tr
     let words = crate::presets::OnOff { on: "", off: "" };
     overview::presets(snapshot, snapshot.last_applied_preset.as_deref(), words)
         .into_iter()
-        .map(|preset| {
+        .zip(snapshot.presets.iter())
+        .map(|(preset, saved)| {
             let name = preset.name.to_string();
             TrayPanelPreset {
                 key: name.clone(),
@@ -704,9 +779,21 @@ pub fn presets_from_snapshot(snapshot: &DeviceSnapshot, enabled: bool) -> Vec<Tr
                     _ => TrayPresetState::NotApplied,
                 },
                 enabled: enabled && preset.enabled_count > 0,
+                revision: preset_content_revision(saved),
             }
         })
         .collect()
+}
+
+/// An opaque fingerprint of one saved record's contents, used only to tell a replacement of the same name from the
+/// record an action was admitted for. The values themselves never enter the view or a log.
+pub fn preset_content_revision<T: serde::Serialize>(preset: &T) -> u64 {
+    use std::hash::{Hash, Hasher};
+
+    let bytes = serde_json::to_vec(preset).unwrap_or_default();
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    hasher.finish()
 }
 
 #[cfg(test)]
@@ -818,6 +905,7 @@ mod tests {
             name: key.into(),
             state,
             enabled,
+            revision: 0,
         }
     }
 
@@ -1529,5 +1617,141 @@ mod tests {
             duplicate.enabled,
             "a duplicate enabled field still leaves one effective field"
         );
+    }
+
+    fn view_with_airplane_mode(selected: u8, pending: Option<&str>) -> TrayPanelView {
+        TrayPanelView {
+            connection: TrayPanelConnection::Ready,
+            modes: vec![
+                TrayPanelMode {
+                    key: TRAY_AIRPLANE_MODE_KEY.to_owned(),
+                    label: "Airplane Mode".to_owned(),
+                    enabled: true,
+                },
+                TrayPanelMode {
+                    key: "Normal".to_owned(),
+                    label: "Normal".to_owned(),
+                    enabled: true,
+                },
+                TrayPanelMode {
+                    key: "Transparency".to_owned(),
+                    label: "Transparency".to_owned(),
+                    enabled: true,
+                },
+            ],
+            mode_index: Some(usize::from(selected)),
+            pending_mode: pending.map(str::to_owned),
+            ..TrayPanelView::default()
+        }
+    }
+
+    #[test]
+    fn hiding_airplane_mode_removes_only_its_tile_and_remaps_by_key() {
+        let mut normal_selected = view_with_airplane_mode(1, Some(TRAY_AIRPLANE_MODE_KEY));
+        apply_airplane_mode_visibility(&mut normal_selected, false);
+        assert_eq!(
+            vec!["Normal", "Transparency"],
+            normal_selected
+                .modes
+                .iter()
+                .map(|mode| mode.key.as_str())
+                .collect::<Vec<_>>()
+        );
+        assert!(
+            normal_selected.modes.iter().all(|mode| mode.enabled),
+            "the remaining modes keep their enabled flags"
+        );
+        assert_eq!(
+            Some(0),
+            normal_selected.mode_index,
+            "the selected Normal shifts into the removed tile's slot"
+        );
+        assert_eq!(
+            Some(TRAY_AIRPLANE_MODE_KEY.to_owned()),
+            normal_selected.pending_mode,
+            "a pending hidden mode is kept until its accepted command settles"
+        );
+        assert!(normal_selected.busy());
+        assert!(
+            !normal_selected.accepts(&TrayPanelAction::ChooseMode(
+                TRAY_AIRPLANE_MODE_KEY.to_owned()
+            )),
+            "a hidden AirplaneMode key is refused before admission"
+        );
+        assert!(
+            !normal_selected.accepts(&TrayPanelAction::ChooseMode("Normal".to_owned())),
+            "the visible tiles stay disabled while the hidden pending choice waits"
+        );
+        let mut settled = normal_selected.clone();
+        settled.pending_mode = None;
+        assert!(settled.accepts(&TrayPanelAction::ChooseMode("Normal".to_owned())));
+
+        let mut hidden_selected = view_with_airplane_mode(0, Some("Normal"));
+        apply_airplane_mode_visibility(&mut hidden_selected, false);
+        assert_eq!(None, hidden_selected.mode_index);
+        assert_eq!(
+            Some("Normal".to_owned()),
+            hidden_selected.pending_mode,
+            "a visible pending mode is kept"
+        );
+
+        let mut transparency_selected = view_with_airplane_mode(2, None);
+        apply_airplane_mode_visibility(&mut transparency_selected, false);
+        assert_eq!(Some(1), transparency_selected.mode_index);
+        assert!(
+            transparency_selected.accepts(&TrayPanelAction::ChooseMode("Transparency".to_owned()))
+        );
+
+        let mut visible = view_with_airplane_mode(1, None);
+        let before = visible.clone();
+        apply_airplane_mode_visibility(&mut visible, true);
+        assert_eq!(
+            before, visible,
+            "the default/on choice leaves the view untouched"
+        );
+        assert!(
+            visible.accepts(&TrayPanelAction::ChooseMode(
+                TRAY_AIRPLANE_MODE_KEY.to_owned()
+            )),
+            "AirplaneMode stays selectable while the tray option is on"
+        );
+    }
+
+    #[test]
+    fn admit_mode_retry_queues_behind_a_pending_preset_and_refuses_other_pending_or_unoffered_modes()
+     {
+        let mut view = sample_view();
+        view.pending_preset = Some("Work".to_owned());
+        assert!(
+            !view.accepts(&TrayPanelAction::ChooseMode("Normal".to_owned())),
+            "a normal tray click stays blocked while the preset is pending"
+        );
+        let request = view
+            .admit_mode_retry("Normal")
+            .expect("the main window's Retry is admitted behind the pending preset");
+        assert_eq!(
+            TrayPanelAction::ChooseMode("Normal".to_owned()),
+            request.action
+        );
+        assert_eq!(view.stamp, request.stamp);
+        assert_eq!(0, request.preset_revision);
+        assert_eq!(
+            None,
+            view.admit_mode_retry("AirplaneMode"),
+            "an unoffered mode is refused before admission"
+        );
+        let mut mode_pending = view.clone();
+        mode_pending.pending_mode = Some("Normal".to_owned());
+        assert_eq!(
+            None,
+            mode_pending.admit_mode_retry("Transparency"),
+            "a pending mode selection refuses a duplicate Retry"
+        );
+        let mut disabled = sample_view();
+        disabled.modes[2].enabled = false;
+        assert_eq!(None, disabled.admit_mode_retry("Normal"));
+        let mut recovering = sample_view();
+        recovering.connection = TrayPanelConnection::Recovering;
+        assert_eq!(None, recovering.admit_mode_retry("Normal"));
     }
 }

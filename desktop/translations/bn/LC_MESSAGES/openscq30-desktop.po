@@ -241,8 +241,11 @@ msgstr "ব্লুটুথ সেটিংস"
 msgid "Could not change “{}”. The device kept its previous value."
 msgstr "“{}” বদলানো যায়নি। ডিভাইস আগের মান রেখেছে।"
 
-msgid "The change to “{}” was sent, but the device did not confirm it. Its current value is unknown."
-msgstr "«{}» পরিবর্তনটি পাঠানো হয়েছে, কিন্তু ডিভাইসটি তা নিশ্চিত করেনি। এর বর্তমান মান অজানা।"
+msgid "The change to “{}” was not confirmed. Its current value is unknown."
+msgstr "«{}» পরিবর্তনটি নিশ্চিত করা হয়নি। এর বর্তমান মান অজানা।"
+
+msgid "The change to “{}” may have been sent, but the device did not confirm it. Its current value is unknown."
+msgstr "«{}» পরিবর্তনটি হয়তো পাঠানো হয়েছে, কিন্তু ডিভাইসটি তা নিশ্চিত করেনি। এর বর্তমান মান অজানা।"
 
 msgid "The change was sent, but the device did not confirm it. The last confirmed curve is shown."
 msgstr "পরিবর্তনটি পাঠানো হয়েছে, কিন্তু ডিভাইসটি তা নিশ্চিত করেনি। সর্বশেষ নিশ্চিত করা কার্ভটি দেখানো হচ্ছে।"
@@ -1492,5 +1495,33 @@ msgstr "অজানা"
 msgid "Waiting for confirmation"
 msgstr "নিশ্চিতকরণের অপেক্ষায়"
 
-msgid "The command could not be applied. Try again."
-msgstr "কমান্ড প্রয়োগ করা যায়নি। আবার চেষ্টা করুন।"
+msgid "The command did not complete. Try again."
+msgstr "কমান্ডটি সম্পন্ন হয়নি। আবার চেষ্টা করুন।"
+
+msgid "The change was rejected. The device kept its previous value."
+msgstr "পরিবর্তনটি প্রত্যাখ্যান করা হয়েছে। ডিভাইস আগের মান রেখেছে।"
+
+msgid "The device did not confirm the change. Its current value is unknown."
+msgstr "ডিভাইসটি পরিবর্তনটি নিশ্চিত করেনি। এর বর্তমান মান অজানা।"
+
+msgid "Could not change “{}”. {}."
+msgstr "“{}” বদলানো যায়নি। {}।"
+
+msgid "The device did not confirm the remaining settings."
+msgstr "ডিভাইস বাকি সেটিংসগুলো নিশ্চিত করেনি।"
+
+
+msgid "The connection was lost before the preset application completed. Changes may have been sent to the device but were not confirmed."
+msgstr "প্রিসেট প্রয়োগ শেষ হওয়ার আগে সংযোগ বিচ্ছিন্ন হয়েছে। পরিবর্তনগুলো হয়তো ডিভাইসে পাঠানো হয়েছে, কিন্তু নিশ্চিত হয়নি।"
+
+msgid "The device did not confirm the change to “{}”."
+msgstr "ডিভাইসটি «{}» পরিবর্তনটি নিশ্চিত করেনি।"
+
+msgid "The preset stopped before the change to “{}” was sent."
+msgstr "«{}» পরিবর্তনটি পাঠানোর আগে প্রিসেটটি থেমে গেছে।"
+
+msgid "The preset stopped before the remaining change was sent."
+msgstr "বাকি পরিবর্তনটি পাঠানোর আগে প্রিসেটটি থেমে গেছে।"
+
+msgid "Airplane Mode"
+msgstr "এয়ারপ্লেন মোড"

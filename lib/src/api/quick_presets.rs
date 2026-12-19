@@ -64,6 +64,14 @@ impl QuickPresetActivation {
         }
     }
 
+    /// Drops the last-applied mark while it names `name`, after that saved preset was changed or deleted. A new
+    /// record created later under the same name is not the record that was applied.
+    pub fn forget(&self, name: &str) {
+        if self.last_applied.borrow().as_deref() == Some(name) {
+            self.last_applied.send_replace(None);
+        }
+    }
+
     pub fn watch_for_changes(&self) -> watch::Receiver<Option<String>> {
         self.last_applied.subscribe()
     }
@@ -522,6 +530,35 @@ mod tests {
         });
         assert!(result.is_err());
         assert_eq!(activation.last_applied().as_deref(), Some("First"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn forgetting_an_applied_preset_clears_only_its_own_mark() {
+        let (device, mut writes, handler) = activation_setup().await;
+        let activation = QuickPresetActivation::new(device);
+        let (result, ()) = tokio::join!(activation.activate(&handler, "First".into()), async {
+            writes
+                .recv()
+                .await
+                .unwrap()
+                .send(WriteBehavior::Apply)
+                .unwrap();
+        });
+        result.unwrap();
+        assert_eq!(activation.last_applied().as_deref(), Some("First"));
+
+        activation.forget("Second");
+        assert_eq!(
+            activation.last_applied().as_deref(),
+            Some("First"),
+            "forgetting another record keeps the applied mark"
+        );
+        activation.forget("First");
+        assert_eq!(
+            activation.last_applied(),
+            None,
+            "changing or deleting the applied record clears its mark"
+        );
     }
 
     #[tokio::test(start_paused = true)]

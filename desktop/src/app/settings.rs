@@ -158,6 +158,7 @@ impl App {
         state.set_app_close_to_tray(settings.close_to_tray);
         state.set_tray_battery(settings.tray_items.battery);
         state.set_tray_modes(settings.tray_items.modes);
+        state.set_tray_airplane_mode(settings.tray_items.airplane_mode);
         state.set_tray_presets(settings.tray_items.presets);
         state.set_tray_ldac(settings.tray_items.ldac);
         state.set_app_tray_ldac_available(TrayPlatform::current().offers_ldac());

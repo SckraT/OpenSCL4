@@ -241,8 +241,11 @@ msgstr "Bluetooth ayarları"
 msgid "Could not change “{}”. The device kept its previous value."
 msgstr "“{}” değiştirilemedi. Cihaz önceki değerini korudu."
 
-msgid "The change to “{}” was sent, but the device did not confirm it. Its current value is unknown."
-msgstr "“{}” değişikliği gönderildi, ancak cihaz bunu doğrulamadı. Geçerli değer bilinmiyor."
+msgid "The change to “{}” was not confirmed. Its current value is unknown."
+msgstr "“{}” değişikliği doğrulanmadı. Geçerli değer bilinmiyor."
+
+msgid "The change to “{}” may have been sent, but the device did not confirm it. Its current value is unknown."
+msgstr "“{}” değişikliği gönderilmiş olabilir, ancak cihaz bunu doğrulamadı. Geçerli değer bilinmiyor."
 
 msgid "The change was sent, but the device did not confirm it. The last confirmed curve is shown."
 msgstr "Değişiklik gönderildi, ancak cihaz bunu doğrulamadı. Son doğrulanan eğri gösteriliyor."
@@ -1492,5 +1495,33 @@ msgstr "Bilinmiyor"
 msgid "Waiting for confirmation"
 msgstr "Onay bekleniyor"
 
-msgid "The command could not be applied. Try again."
-msgstr "Komut uygulanamadı. Yeniden deneyin."
+msgid "The command did not complete. Try again."
+msgstr "Komut tamamlanamadı. Yeniden deneyin."
+
+msgid "The change was rejected. The device kept its previous value."
+msgstr "Değişiklik reddedildi. Cihaz önceki değerini korudu."
+
+msgid "The device did not confirm the change. Its current value is unknown."
+msgstr "Cihaz değişikliği doğrulamadı. Geçerli değer bilinmiyor."
+
+msgid "Could not change “{}”. {}."
+msgstr "“{}” değiştirilemedi. {}."
+
+msgid "The device did not confirm the remaining settings."
+msgstr "Cihaz kalan ayarları onaylamadı."
+
+
+msgid "The connection was lost before the preset application completed. Changes may have been sent to the device but were not confirmed."
+msgstr "Bağlantı, ön ayar uygulaması tamamlanmadan kesildi. Değişiklikler cihaza gönderilmiş olabilir ama onaylanmadı."
+
+msgid "The device did not confirm the change to “{}”."
+msgstr "Cihaz “{}” değişikliğini doğrulamadı."
+
+msgid "The preset stopped before the change to “{}” was sent."
+msgstr "Ön ayar, “{}” değişikliği gönderilmeden önce durduruldu."
+
+msgid "The preset stopped before the remaining change was sent."
+msgstr "Ön ayar, kalan değişiklik gönderilmeden önce durduruldu."
+
+msgid "Airplane Mode"
+msgstr "Uçak modu"

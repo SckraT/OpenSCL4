@@ -241,8 +241,11 @@ msgstr "Configurações de Bluetooth"
 msgid "Could not change “{}”. The device kept its previous value."
 msgstr "Não foi possível alterar “{}”. O dispositivo manteve o valor anterior."
 
-msgid "The change to “{}” was sent, but the device did not confirm it. Its current value is unknown."
-msgstr "A alteração de “{}” foi enviada, mas o dispositivo não a confirmou. O valor atual é desconhecido."
+msgid "The change to “{}” was not confirmed. Its current value is unknown."
+msgstr "A alteração de “{}” não foi confirmada. O valor atual é desconhecido."
+
+msgid "The change to “{}” may have been sent, but the device did not confirm it. Its current value is unknown."
+msgstr "A alteração de “{}” pode ter sido enviada, mas o dispositivo não a confirmou. O valor atual é desconhecido."
 
 msgid "The change was sent, but the device did not confirm it. The last confirmed curve is shown."
 msgstr "A alteração foi enviada, mas o dispositivo não a confirmou. A última curva confirmada é exibida."
@@ -1492,5 +1495,33 @@ msgstr "Desconhecido"
 msgid "Waiting for confirmation"
 msgstr "Aguardando confirmação"
 
-msgid "The command could not be applied. Try again."
-msgstr "Não foi possível aplicar o comando. Tente novamente."
+msgid "The command did not complete. Try again."
+msgstr "O comando não foi concluído. Tente novamente."
+
+msgid "The change was rejected. The device kept its previous value."
+msgstr "A alteração foi recusada. O dispositivo manteve o valor anterior."
+
+msgid "The device did not confirm the change. Its current value is unknown."
+msgstr "O dispositivo não confirmou a alteração. O valor atual é desconhecido."
+
+msgid "Could not change “{}”. {}."
+msgstr "Não foi possível alterar “{}”. {}."
+
+msgid "The device did not confirm the remaining settings."
+msgstr "O dispositivo não confirmou as configurações restantes."
+
+
+msgid "The connection was lost before the preset application completed. Changes may have been sent to the device but were not confirmed."
+msgstr "A conexão foi perdida antes de a aplicação do predefinido ser concluída. As alterações podem ter sido enviadas ao dispositivo, mas não foram confirmadas."
+
+msgid "The device did not confirm the change to “{}”."
+msgstr "O dispositivo não confirmou a alteração de “{}”."
+
+msgid "The preset stopped before the change to “{}” was sent."
+msgstr "O predefinido parou antes de a alteração de “{}” ser enviada."
+
+msgid "The preset stopped before the remaining change was sent."
+msgstr "O predefinido parou antes de a alteração restante ser enviada."
+
+msgid "Airplane Mode"
+msgstr "Modo avião"

@@ -91,6 +91,7 @@ impl ContentScale {
 pub struct TrayItems {
     pub battery: bool,
     pub modes: bool,
+    pub airplane_mode: bool,
     pub presets: bool,
     pub ldac: bool,
 }
@@ -100,6 +101,7 @@ impl Default for TrayItems {
         Self {
             battery: true,
             modes: true,
+            airplane_mode: true,
             presets: true,
             ldac: true,
         }
@@ -107,15 +109,16 @@ impl Default for TrayItems {
 }
 
 impl TrayItems {
-    /// Applies one settings-page switch: 0 battery, 1 modes, 2 presets, 3 LDAC. The indices stay stable even where
-    /// LDAC is hidden on Windows, and an index outside that range changes nothing. Returns whether the index named
-    /// a switch.
+    /// Applies one settings-page switch: 0 battery, 1 modes, 2 presets, 3 LDAC, 4 Airplane Mode in the tray.
+    /// The indices stay stable even where LDAC is hidden on Windows, and an index outside that range changes
+    /// nothing. Returns whether the index named a switch.
     pub fn set(&mut self, index: i32, enabled: bool) -> bool {
         match index {
             0 => self.battery = enabled,
             1 => self.modes = enabled,
             2 => self.presets = enabled,
             3 => self.ldac = enabled,
+            4 => self.airplane_mode = enabled,
             _ => return false,
         }
         true
@@ -349,7 +352,10 @@ mod tests {
         let partial: Settings = toml::from_str("[trayItems]\nldac = false\n").unwrap();
         assert!(!partial.tray_items.ldac);
         assert!(
-            partial.tray_items.battery && partial.tray_items.modes && partial.tray_items.presets
+            partial.tray_items.battery
+                && partial.tray_items.modes
+                && partial.tray_items.presets
+                && partial.tray_items.airplane_mode
         );
     }
 
@@ -617,6 +623,7 @@ mod tests {
             let expected = TrayItems {
                 battery: false,
                 modes: true,
+                airplane_mode: true,
                 presets: false,
                 ldac,
             };
@@ -630,8 +637,34 @@ mod tests {
             assert_eq!(Some(&toml::Value::Boolean(true)), items.get("modes"));
             assert_eq!(Some(&toml::Value::Boolean(false)), items.get("presets"));
             assert_eq!(Some(&toml::Value::Boolean(ldac)), items.get("ldac"));
+            assert_eq!(
+                Some(&toml::Value::Boolean(true)),
+                items.get("airplaneMode"),
+                "a document without airplaneMode gets the default true on save"
+            );
             assert_eq!(expected, Config::load(path.clone()).settings.tray_items);
         }
+
+        // The new optional tray item round-trips as false without disturbing the older fields.
+        fs::write(
+            &path,
+            "[trayItems]\nbattery = true\nmodes = true\npresets = true\nldac = true\nairplaneMode = false\n",
+        )
+        .unwrap();
+        let expected = TrayItems {
+            airplane_mode: false,
+            ..TrayItems::default()
+        };
+        let config = Config::load(path.clone());
+        assert_eq!(expected, config.settings.tray_items);
+        config.save();
+        let saved: toml::Value = toml::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        let items = saved.get("trayItems").unwrap().as_table().unwrap();
+        assert_eq!(
+            Some(&toml::Value::Boolean(false)),
+            items.get("airplaneMode")
+        );
+        assert_eq!(expected, Config::load(path.clone()).settings.tray_items);
 
         // The whole table is absent in an old document.
         fs::write(&path, "theme = \"light\"\n").unwrap();
@@ -664,9 +697,9 @@ mod tests {
         );
     }
 
-    /// The settings-page indices are part of the saved contract: 0 battery, 1 modes, 2 presets, 3 LDAC. A switch
-    /// changes its own field, leaves the rest (including a hidden LDAC choice) alone, and an unknown index is a
-    /// no-op.
+    /// The settings-page indices are part of the saved contract: 0 battery, 1 modes, 2 presets, 3 LDAC, 4 Airplane
+    /// Mode in the tray. A switch changes its own field, leaves the rest (including a hidden LDAC choice) alone,
+    /// and an unknown index is a no-op.
     #[test]
     fn tray_item_indices_stay_stable_and_only_change_their_own_field() {
         let mut items = TrayItems::default();
@@ -675,6 +708,7 @@ mod tests {
         assert_eq!(
             TrayItems {
                 battery: false,
+                airplane_mode: true,
                 ..TrayItems::default()
             },
             items
@@ -684,6 +718,7 @@ mod tests {
             TrayItems {
                 battery: false,
                 modes: false,
+                airplane_mode: true,
                 ..TrayItems::default()
             },
             items
@@ -694,6 +729,7 @@ mod tests {
                 battery: false,
                 modes: false,
                 presets: false,
+                airplane_mode: true,
                 ldac: true,
             },
             items
@@ -704,6 +740,7 @@ mod tests {
                 battery: false,
                 modes: false,
                 presets: false,
+                airplane_mode: true,
                 ldac: false,
             },
             items
@@ -711,9 +748,26 @@ mod tests {
         assert!(items.set(3, true));
         assert!(items.ldac, "the LDAC switch is still index 3");
         assert!(!items.battery && !items.modes && !items.presets);
+        assert!(items.airplane_mode);
+
+        assert!(items.set(4, false));
+        assert_eq!(
+            TrayItems {
+                battery: false,
+                modes: false,
+                presets: false,
+                ldac: true,
+                airplane_mode: false,
+            },
+            items,
+            "index 4 changes only the tray Airplane Mode switch"
+        );
+        assert!(items.set(4, true));
+        assert!(items.airplane_mode, "Airplane Mode is index 4");
+        assert!(!items.battery && !items.modes && !items.presets && items.ldac);
 
         let unchanged = items;
-        assert!(!items.set(4, true));
+        assert!(!items.set(5, true));
         assert!(!items.set(-1, true));
         assert_eq!(unchanged, items);
     }

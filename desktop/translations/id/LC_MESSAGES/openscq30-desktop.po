@@ -241,8 +241,11 @@ msgstr "Pengaturan Bluetooth"
 msgid "Could not change “{}”. The device kept its previous value."
 msgstr "Tidak dapat mengubah “{}”. Perangkat tetap memakai nilai sebelumnya."
 
-msgid "The change to “{}” was sent, but the device did not confirm it. Its current value is unknown."
-msgstr "Perubahan “{}” telah dikirim, tetapi perangkat tidak mengonfirmasinya. Nilai saat ini tidak diketahui."
+msgid "The change to “{}” was not confirmed. Its current value is unknown."
+msgstr "Perubahan “{}” tidak dikonfirmasi. Nilai saat ini tidak diketahui."
+
+msgid "The change to “{}” may have been sent, but the device did not confirm it. Its current value is unknown."
+msgstr "Perubahan “{}” mungkin telah dikirim, tetapi perangkat tidak mengonfirmasinya. Nilai saat ini tidak diketahui."
 
 msgid "The change was sent, but the device did not confirm it. The last confirmed curve is shown."
 msgstr "Perubahan telah dikirim, tetapi perangkat tidak mengonfirmasinya. Kurva terakhir yang dikonfirmasi ditampilkan."
@@ -1489,5 +1492,33 @@ msgstr "Tidak diketahui"
 msgid "Waiting for confirmation"
 msgstr "Menunggu konfirmasi"
 
-msgid "The command could not be applied. Try again."
-msgstr "Perintah tidak dapat diterapkan. Coba lagi."
+msgid "The command did not complete. Try again."
+msgstr "Perintah tidak selesai. Coba lagi."
+
+msgid "The change was rejected. The device kept its previous value."
+msgstr "Perubahan ditolak. Perangkat tetap memakai nilai sebelumnya."
+
+msgid "The device did not confirm the change. Its current value is unknown."
+msgstr "Perangkat tidak mengonfirmasi perubahan. Nilai saat ini tidak diketahui."
+
+msgid "Could not change “{}”. {}."
+msgstr "Tidak dapat mengubah “{}”. {}."
+
+msgid "The device did not confirm the remaining settings."
+msgstr "Perangkat tidak mengonfirmasi pengaturan yang tersisa."
+
+
+msgid "The connection was lost before the preset application completed. Changes may have been sent to the device but were not confirmed."
+msgstr "Koneksi terputus sebelum penerapan preset selesai. Perubahan mungkin telah dikirim ke perangkat, tetapi tidak dikonfirmasi."
+
+msgid "The device did not confirm the change to “{}”."
+msgstr "Perangkat tidak mengonfirmasi perubahan “{}”."
+
+msgid "The preset stopped before the change to “{}” was sent."
+msgstr "Preset dihentikan sebelum perubahan “{}” dikirim."
+
+msgid "The preset stopped before the remaining change was sent."
+msgstr "Preset dihentikan sebelum perubahan yang tersisa dikirim."
+
+msgid "Airplane Mode"
+msgstr "Mode pesawat"

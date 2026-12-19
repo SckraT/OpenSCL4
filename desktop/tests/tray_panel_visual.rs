@@ -153,6 +153,10 @@ mod tests {
     const LIGHT_SAGE_CONTAINER: (u8, u8, u8) = (231, 238, 221);
     const LIGHT_SAGE_PRIMARY: (u8, u8, u8) = (82, 99, 71);
     const LIGHT_LINE: (u8, u8, u8) = (220, 214, 224);
+    const DARK_LINE: (u8, u8, u8) = (73, 65, 79);
+    // Theme.surface.transparentize(32%) drawn over the purple primary container (light) and its dark counterpart.
+    const LIGHT_BATTERY_TILE: (u8, u8, u8) = (248, 245, 255);
+    const DARK_BATTERY_TILE: (u8, u8, u8) = (44, 36, 54);
 
     #[test]
     fn both_themes_and_the_chosen_accent_reach_the_drawn_panel() {
@@ -332,7 +336,7 @@ mod tests {
             "the wheel scrolled the device card to the top edge: {:?}",
             shot.pixel(100, 20)
         );
-        // The four 5x5 corner blocks at radius 30 px (24 logical px at 125 % content scale) are outside the rounded
+        // The four 5x5 corner blocks at radius 15 px (12 logical px at 125 % content scale) are outside the rounded
         // surface. Without the rounded clip the card or the bar would paint into them.
         for y in 0..5 {
             for x in 0..5 {
@@ -351,6 +355,66 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn the_panel_outline_and_control_radius_are_drawn_in_both_themes() {
+        for (dark, surface, line) in [
+            (false, LIGHT_SURFACE, LIGHT_LINE),
+            (true, DARK_SURFACE, DARK_LINE),
+        ] {
+            let panel = panel(dark, 1.0, PaletteChoice::Purple);
+            let shot = snapshot(&panel);
+            let mid_x = shot.width / 2;
+            // The software window is taller than the panel's natural height; the device card's first rows are a
+            // straight part of the left outline in both themes.
+            let edge_y = 200.min(shot.pixels.len() / shot.width - 1);
+            let top_row: Vec<_> = (0..4).map(|y| shot.pixel(mid_x, y)).collect();
+            let left_row: Vec<_> = (0..4).map(|x| shot.pixel(x, edge_y)).collect();
+            assert!(
+                same(shot.pixel(mid_x, 0), line),
+                "dark={dark}: the top-centre outline is Theme.line, got {top_row:?}"
+            );
+            assert!(
+                same(shot.pixel(0, edge_y), line),
+                "dark={dark}: the left-centre outline is Theme.line, got {left_row:?}"
+            );
+            assert!(
+                same(shot.pixel(mid_x, 2), surface),
+                "dark={dark}: the outline is one pixel inside the surface, got {:?}",
+                shot.pixel(mid_x, 2)
+            );
+            assert!(
+                !same(shot.pixel(1, 1), surface) && !same(shot.pixel(1, 1), line),
+                "dark={dark}: the corner is rounded outside the silhouette, got {:?}",
+                shot.pixel(1, 1)
+            );
+            // At radius 12 logical px, (6, 6) is inside the corner. A stale 24 px panel radius would have cut it
+            // away; the new control radius keeps the surface there.
+            assert!(
+                same(shot.pixel(6, 6), surface),
+                "dark={dark}: the panel corner uses Theme.radius-control (12 px), got {:?} at (6,6)",
+                shot.pixel(6, 6)
+            );
+            assert!(
+                same(shot.pixel(1, 20), surface),
+                "dark={dark}: the left edge below the 12 px corner is surface, got {:?}",
+                shot.pixel(1, 20)
+            );
+        }
+    }
+
+    #[test]
+    fn battery_tiles_use_the_translucent_surface_over_the_device_card_in_both_themes() {
+        for (dark, tile) in [(false, LIGHT_BATTERY_TILE), (true, DARK_BATTERY_TILE)] {
+            let panel = panel(dark, 1.0, PaletteChoice::Purple);
+            let shot = snapshot(&panel);
+            assert!(
+                shot.count(tile) > 1000,
+                "dark={dark}: the battery tile draws Theme.surface.transparentize(32%) over the card, got {} pixels of {tile:?}",
+                shot.count(tile)
+            );
         }
     }
 }

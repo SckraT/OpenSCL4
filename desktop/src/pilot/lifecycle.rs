@@ -18,7 +18,16 @@
 //! The opener is a seam: the window always talks to this worker, while tests substitute a virtual provider
 //! with injected disconnects instead of the platform transport.
 
-use std::{future::Future, pin::Pin, sync::Arc, time::Duration};
+use std::{
+    future::Future,
+    path::PathBuf,
+    pin::Pin,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 
 use openscl4_models::{D1202_SERVICE_ID, D1202C_SERVICE_ID, ModelDriver};
 use openscl4_session::{
@@ -26,8 +35,9 @@ use openscl4_session::{
 };
 use openscl4_transport::{ConnectTarget, RedactedMac, TransportError};
 use openscl4_transport_mock::{
-    VirtualA3062, VirtualA3116, VirtualA3330, VirtualA3876, VirtualA3949, VirtualA3953,
-    VirtualA3955, VirtualD1202, VirtualD1202C, VirtualD1301, VirtualSoundcoreDevice,
+    ControllableVirtualSoundcoreDevice, VirtualA3062, VirtualA3116, VirtualA3330, VirtualA3876,
+    VirtualA3949, VirtualA3949OneEarbud, VirtualA3953, VirtualA3955, VirtualD1202, VirtualD1202C,
+    VirtualD1301, VirtualSoundcoreDevice,
 };
 use tokio::{
     sync::{mpsc, oneshot},
@@ -111,6 +121,123 @@ impl SessionOpener for VirtualOpener {
     fn open(&self, entry: &DeviceEntry) -> OpenFuture {
         let result = start_virtual_session(entry.model);
         Box::pin(async move { result })
+    }
+}
+
+/// The debug-only one-earbud opener: an A3949 record answers as the one-earbud virtual responder; other models
+/// keep the ordinary virtual responder of their own model. This is for the Windows UI Automation acceptance of a
+/// single earbud only and is never selected by a release build.
+pub(super) struct VirtualOneEarbudOpener;
+
+impl SessionOpener for VirtualOneEarbudOpener {
+    fn open(&self, entry: &DeviceEntry) -> OpenFuture {
+        let result = start_virtual_one_earbud_session(entry.model);
+        Box::pin(async move { result })
+    }
+}
+
+/// Starts the one-earbud responder for an A3949 record; any other model follows the ordinary virtual set.
+pub(super) fn start_virtual_one_earbud_session(
+    model: ModelDriver,
+) -> Result<SessionHandle, OpenError> {
+    if model != ModelDriver::A3949 {
+        return start_virtual_session(model);
+    }
+    let target = virtual_target(virtual_service(model));
+    Ok(SessionRunner::start_with_policy(
+        VirtualA3949OneEarbud,
+        target,
+        ReconnectPolicy::Internal,
+    ))
+}
+
+/// The debug-only controllable fault opener for the UI Automation link-loss scenario.
+///
+/// A3954 records open [`ControllableVirtualSoundcoreDevice`]; other models answer through the ordinary virtual
+/// responder. While the fault directory contains `drop`, the watcher disconnects the current link and refuses new
+/// connects; while it has no `recover` file the session stays in its recovering state. Writing `recover` lets the
+/// next retry confirm a new link on the same session. The directory comes from
+/// `OPENSCL4_PILOT_TEST_FAULT_DIR`, or the system temp directory's `openscl4-pilot-fault` folder when unset.
+pub(super) struct VirtualFaultOpener {
+    control: ControllableVirtualSoundcoreDevice,
+    directory: PathBuf,
+    watcher_started: AtomicBool,
+}
+
+impl VirtualFaultOpener {
+    pub(super) fn new(control: ControllableVirtualSoundcoreDevice, directory: PathBuf) -> Self {
+        Self {
+            control,
+            directory,
+            watcher_started: AtomicBool::new(false),
+        }
+    }
+
+    pub(super) fn from_env() -> Self {
+        let directory = std::env::var_os("OPENSCL4_PILOT_TEST_FAULT_DIR").map_or_else(
+            || std::env::temp_dir().join("openscl4-pilot-fault"),
+            PathBuf::from,
+        );
+        Self::new(ControllableVirtualSoundcoreDevice::default(), directory)
+    }
+}
+
+impl SessionOpener for VirtualFaultOpener {
+    fn open(&self, entry: &DeviceEntry) -> OpenFuture {
+        let model = entry.model;
+        let control = self.control.clone();
+        let directory = self.directory.clone();
+        let start_watcher = !self.watcher_started.swap(true, Ordering::SeqCst);
+        Box::pin(async move {
+            if start_watcher {
+                tokio::spawn(watch_fault_files(control.clone(), directory));
+            }
+            if model == ModelDriver::A3954 {
+                let target = virtual_target(virtual_service(model));
+                Ok(SessionRunner::start_with_policy(
+                    control,
+                    target,
+                    ReconnectPolicy::Internal,
+                ))
+            } else {
+                start_virtual_session(model)
+            }
+        })
+    }
+}
+
+/// Watches the debug fault directory. `drop` is consumed once to disconnect the current link and fail connects;
+/// creating `recover` clears that failure so the session's own retry opens a new link. No release code selects
+/// this opener.
+async fn watch_fault_files(control: ControllableVirtualSoundcoreDevice, directory: PathBuf) {
+    let _ = tokio::fs::create_dir_all(&directory).await;
+    let drop_file = directory.join("drop");
+    let recover_file = directory.join("recover");
+    let mut drop_handled = false;
+    loop {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let drop_exists = tokio::fs::metadata(&drop_file).await.is_ok();
+        if drop_exists && !drop_handled {
+            control.set_connect_failure(true);
+            let disconnected = control.disconnect_current_link();
+            let _ = tokio::fs::remove_file(&drop_file).await;
+            drop_handled = true;
+            tracing::info!(
+                target: "openscq30_desktop::pilot_fault",
+                disconnected,
+                "pilot fault scenario requested a link drop"
+            );
+        } else if !drop_exists {
+            drop_handled = false;
+        }
+        if tokio::fs::metadata(&recover_file).await.is_ok() {
+            control.set_connect_failure(false);
+            let _ = tokio::fs::remove_file(&recover_file).await;
+            tracing::info!(
+                target: "openscq30_desktop::pilot_fault",
+                "pilot fault scenario allows reconnect"
+            );
+        }
     }
 }
 
@@ -787,5 +914,142 @@ mod tests {
         );
 
         lifecycle.shutdown(&runtime);
+    }
+
+    /// Waits for the one session to confirm its state and returns that snapshot.
+    fn wait_ready(handle: &SessionHandle) -> openscl4_models::DeviceState {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            let view = handle.subscribe();
+            if let ConnectionState::Ready(state) = &view.borrow().connection {
+                return *state;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "waiting for the session to be Ready"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn the_one_earbud_debug_opener_confirms_an_a3949_without_its_right_earbud() {
+        let runtime = crate::pilot::build_runtime().expect("the test runtime starts");
+        let handle = runtime.block_on(async {
+            VirtualOneEarbudOpener
+                .open(&saved_entry(ModelDriver::A3949))
+                .await
+                .expect("the one-earbud A3949 opener answers")
+        });
+        let state = wait_ready(&handle);
+        assert_eq!(Some(false), state.tws_connected);
+        assert!(
+            state.battery.left.is_some(),
+            "the remaining earbud reports its battery"
+        );
+        assert_eq!(
+            None, state.battery.right,
+            "the absent right earbud is not reported"
+        );
+        assert!(
+            !state.equalizer_write_available(),
+            "a one-earbud state does not offer the stereo-only equalizer write"
+        );
+        runtime
+            .block_on(handle.close())
+            .expect("the one-earbud session closes");
+    }
+
+    #[test]
+    fn the_virtual_fault_debug_opener_recovers_the_same_session_when_recovery_is_allowed() {
+        use openscl4_models::SoundModeSetting;
+        use openscl4_session::{DispatchError, SessionCommand};
+
+        let runtime = crate::pilot::build_runtime().expect("the test runtime starts");
+        let directory =
+            std::env::temp_dir().join(format!("openscl4-pilot-fault-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).expect("the fault directory is created");
+        let control = ControllableVirtualSoundcoreDevice::default();
+        let opener = VirtualFaultOpener::new(control.clone(), directory.clone());
+        let handle = runtime.block_on(async {
+            opener
+                .open(&saved_entry(ModelDriver::A3954))
+                .await
+                .expect("the fault opener opens the A3954 session")
+        });
+        let initial = wait_ready(&handle);
+        let initial_mode = initial.sound_mode_setting();
+        let before_generation = {
+            let view = handle.subscribe();
+            view.borrow().generation
+        };
+        assert_eq!(1, control.connected_links());
+
+        // The UIA script writes `drop`: the link ends and its session enters recovery, where writes are refused.
+        std::fs::write(directory.join("drop"), b"drop").expect("the drop trigger is written");
+        wait_until("the dropped link to report recovery", || {
+            let view = handle.subscribe();
+            matches!(
+                view.borrow().connection,
+                ConnectionState::Reconnecting { .. }
+            )
+        });
+        assert_eq!(
+            1,
+            control.connected_links(),
+            "no replacement link opens while recovery is held"
+        );
+        let refused = handle.dispatch(SessionCommand::SetSoundMode(SoundModeSetting::NORMAL));
+        assert!(
+            matches!(refused, Err(DispatchError::NotReady)),
+            "a recovering link admits no write"
+        );
+        std::thread::sleep(Duration::from_millis(300));
+        {
+            let view = handle.subscribe();
+            assert!(
+                matches!(
+                    view.borrow().connection,
+                    ConnectionState::Reconnecting { .. }
+                ),
+                "failed reconnect attempts stay in recovery, not Ready or Failed"
+            );
+        }
+        assert_eq!(
+            1,
+            control.connected_links(),
+            "refused reconnect attempts do not open a link"
+        );
+
+        // `recover` lets the next retry open a new link on the same session; no lost command is replayed.
+        std::fs::write(directory.join("recover"), b"recover")
+            .expect("the recover trigger is written");
+        wait_until("the recovered link to confirm Ready", || {
+            let view = handle.subscribe();
+            matches!(view.borrow().connection, ConnectionState::Ready(_))
+        });
+        let after = handle.subscribe().borrow().clone();
+        assert!(
+            after.generation > before_generation,
+            "recovery confirmed a new link generation"
+        );
+        assert_eq!(
+            initial_mode,
+            after
+                .last_confirmed
+                .as_ref()
+                .and_then(|state| state.sound_mode_setting()),
+            "a command refused during recovery is never replayed after it"
+        );
+        assert_eq!(
+            2,
+            control.connected_links(),
+            "one replacement link, still the one SessionHandle"
+        );
+        runtime
+            .block_on(handle.close())
+            .expect("the fault session closes");
+        let _ = std::fs::remove_dir_all(&directory);
     }
 }

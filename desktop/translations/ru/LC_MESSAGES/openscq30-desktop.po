@@ -241,8 +241,11 @@ msgstr "Параметры Bluetooth"
 msgid "Could not change “{}”. The device kept its previous value."
 msgstr "Не удалось изменить «{}». На устройстве осталось прежнее значение."
 
-msgid "The change to “{}” was sent, but the device did not confirm it. Its current value is unknown."
-msgstr "Изменение «{}» отправлено, но устройство его не подтвердило. Текущее значение неизвестно."
+msgid "The change to “{}” was not confirmed. Its current value is unknown."
+msgstr "Изменение «{}» не подтверждено. Текущее значение неизвестно."
+
+msgid "The change to “{}” may have been sent, but the device did not confirm it. Its current value is unknown."
+msgstr "Возможно, изменение «{}» было отправлено, но устройство его не подтвердило. Текущее значение неизвестно."
 
 msgid "The change was sent, but the device did not confirm it. The last confirmed curve is shown."
 msgstr "Изменение отправлено, но устройство его не подтвердило. Показана последняя подтверждённая кривая."
@@ -2019,5 +2022,30 @@ msgstr "Неизвестно"
 msgid "Waiting for confirmation"
 msgstr "Ожидание подтверждения"
 
-msgid "The command could not be applied. Try again."
+msgid "The command did not complete. Try again."
 msgstr "Не удалось выполнить команду. Попробуйте ещё раз."
+
+msgid "The change was rejected. The device kept its previous value."
+msgstr "Изменение отклонено. На устройстве осталось прежнее значение."
+
+msgid "The device did not confirm the change. Its current value is unknown."
+msgstr "Устройство не подтвердило изменение. Текущее значение неизвестно."
+
+msgid "Could not change “{}”. {}."
+msgstr "Не удалось изменить «{}». {}."
+
+msgid "The device did not confirm the remaining settings."
+msgstr "Устройство не подтвердило оставшиеся настройки."
+
+
+msgid "The connection was lost before the preset application completed. Changes may have been sent to the device but were not confirmed."
+msgstr "Соединение прервалось до завершения применения пресета. Изменения могли быть отправлены на устройство, но не были подтверждены."
+
+msgid "The device did not confirm the change to “{}”."
+msgstr "Устройство не подтвердило изменение «{}»."
+
+msgid "The preset stopped before the change to “{}” was sent."
+msgstr "Пресет остановился до отправки изменения «{}»."
+
+msgid "The preset stopped before the remaining change was sent."
+msgstr "Пресет остановился до отправки оставшегося изменения."

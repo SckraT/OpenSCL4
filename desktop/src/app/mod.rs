@@ -27,6 +27,7 @@ mod presets;
 mod settings;
 pub mod tray;
 pub mod tray_panel;
+pub mod tray_panel_host;
 
 pub use tray::show_from_elsewhere;
 
@@ -112,17 +113,6 @@ fn write_failure(command: Command, outcomes: &[SettingWriteOutcome], now: Instan
     } else {
         WriteFailure::Nothing
     }
-}
-
-/// Whether a legacy command writes the `ambientSoundMode` setting the tray mode selection uses.
-fn command_edits_ambient_mode(command: &Command) -> bool {
-    matches!(
-        command,
-        Command::SetSettings(values)
-            if values
-                .iter()
-                .any(|(setting, _)| *setting == SettingId::AmbientSoundMode)
-    )
 }
 
 /// Whether the window's failed command is the ambient-mode write of the tray's failed `key` selection.
@@ -227,6 +217,16 @@ pub struct App {
     editing_preset: Option<String>,
     /// The icon in the notification area, while the settings have it.
     tray: Option<crate::Tray>,
+    /// The separate tray panel window, created once from the first hosted Windows tray icon (before the first click,
+    /// so its layout is settled). It stays alive across icon recreation and is only hidden when the tray goes away;
+    /// tests inject a headless host.
+    tray_panel: Option<tray_panel_host::TrayPanelHost>,
+    /// The stable mode keys the native menu last offered, in menu order. A menu click resolves its index through
+    /// this snapshot, then admits the resolved key from a fresh view; a reordered list never redirects a stale click.
+    tray_menu_modes: RefCell<Vec<String>>,
+    /// Lets a headless test exercise the panel's visibility gate without a platform tray icon.
+    #[cfg(test)]
+    tray_hosted_override: Option<bool>,
     tray_host: bool,
     tray_registered: bool,
     /// The last confirmed snapshot of the current target, kept only for a stale tray view after link loss.
@@ -254,6 +254,9 @@ pub struct App {
     /// The commands the window sent, for the headless tests that assert a selection produced no command.
     #[cfg(test)]
     sent_commands: Vec<Command>,
+    /// The controller's submission IDs for the commands the window sent, parallel to `sent_commands`.
+    #[cfg(test)]
+    sent_command_ids: Vec<u64>,
 }
 
 /// One mode selection made from the tray panel that waits for its confirmed snapshot.
@@ -263,9 +266,12 @@ struct TrayPendingMode {
     key: String,
     /// The admitted action and its view stamp; a result of another target or connection generation is stale.
     request: tray::TrayPanelRequest,
-    /// The confirmed mode key the request started from. A snapshot that reports another mode means the request
-    /// was overtaken rather than confirmed.
-    confirmed: Option<String>,
+    /// The exact legacy command the selection sent. Only this command's failure may end the pending selection; the
+    /// controller runs commands in order, so an earlier command's snapshot or failure is not its result.
+    command: Command,
+    /// The controller's submission ID for that command. Two surfaces can queue value-identical `SetSettings`
+    /// commands; only the result carrying this submission's ID settles this pending selection.
+    command_id: u64,
 }
 
 thread_local! {
@@ -326,6 +332,10 @@ fn start_with_dispatch(
         equalizer: equalizer::EqualizerState::default(),
         editing_preset: None,
         tray: None,
+        tray_panel: None,
+        tray_menu_modes: RefCell::new(Vec::new()),
+        #[cfg(test)]
+        tray_hosted_override: None,
         tray_host: !cfg!(target_os = "linux"),
         tray_registered: false,
         tray_last_confirmed: None,
@@ -339,6 +349,8 @@ fn start_with_dispatch(
         tray_notice_clock,
         #[cfg(test)]
         sent_commands: Vec::new(),
+        #[cfg(test)]
+        sent_command_ids: Vec::new(),
     };
     APP.with(|cell| *cell.borrow_mut() = Some(app));
     install_actions(window);
@@ -422,8 +434,16 @@ fn install_actions(window: &AppWindow) {
             }
         });
     });
-    actions.on_cancel_connect(|| with_app(|app| app.controller.send(Command::CancelConnect)));
-    actions.on_disconnect(|| with_app(|app| app.controller.send(Command::Disconnect)));
+    actions.on_cancel_connect(|| {
+        with_app(|app| {
+            let _ = app.controller.send(Command::CancelConnect);
+        });
+    });
+    actions.on_disconnect(|| {
+        with_app(|app| {
+            let _ = app.controller.send(Command::Disconnect);
+        });
+    });
     actions.on_forget(|mac| {
         with_app(|app| {
             if let Ok(mac) = MacAddr6::from_str(&mac) {
@@ -461,7 +481,9 @@ fn install_actions(window: &AppWindow) {
     actions.on_press(|id| with_app(|app| app.edit(&id, Edit::Press)));
     actions.on_remove_item(|id, index| with_app(|app| app.edit(&id, Edit::Remove(index))));
     actions.on_set_scale(|position| {
-        with_app(|app| app.send(Command::SetSettings(sound_mode_scale_settings(position))));
+        with_app(|app| {
+            let _ = app.send(Command::SetSettings(sound_mode_scale_settings(position)));
+        });
     });
     actions.on_set_side(|side| {
         with_app(|app| {
@@ -509,7 +531,9 @@ fn install_actions(window: &AppWindow) {
         });
     });
     actions.on_apply_preset(|name| {
-        with_app(|app| app.send(Command::ActivatePreset(name.to_string())));
+        with_app(|app| {
+            let _ = app.send(Command::ActivatePreset(name.to_string()));
+        });
     });
     actions.on_open_uri(|uri| {
         if let Err(err) = open::that_detached(uri.as_str()) {
@@ -540,7 +564,7 @@ impl App {
                     tray::TrayReport::Unchanged => {}
                     tray::TrayReport::Changed { reopen } => {
                         if reopen {
-                            self.open_window();
+                            self.show_main_window();
                         }
                         self.tray_host = current.host;
                         self.tray_registered = current.registered;
@@ -732,11 +756,20 @@ impl App {
                     self.tray_mode_lost();
                 }
             }
-            Event::CommandFailed { command, failure } => {
-                let mode_command = command_edits_ambient_mode(&command);
-                match command {
+            Event::CommandFailed {
+                command_id,
+                command,
+                failure,
+            } => {
+                // Only this tray request's own command may end its pending selection. Another ambient-mode command
+                // from the main window (or an earlier connection generation's command), even with identical
+                // values, carries its own submission ID and its own result.
+                let tray_mode_failed = self.tray_mode_pending.as_ref().is_some_and(|pending| {
+                    pending.command_id == command_id && pending.command == command
+                });
+                match &command {
                     Command::Pair(_) => self.add.error = Some(failure),
-                    Command::ActivatePreset(ref name) => {
+                    Command::ActivatePreset(name) => {
                         tracing::warn!("{command:?} failed: {failure:?}");
                         self.equalizer_failed();
                         self.failed_command = Some(Command::ActivatePreset(name.clone()));
@@ -752,16 +785,36 @@ impl App {
                     command => {
                         tracing::warn!("{command:?} failed: {failure:?}");
                         self.equalizer_failed();
-                        self.failed_command = Some(command);
+                        self.failed_command = Some(command.clone());
                         self.failed_unconfirmed = false;
                     }
                 }
-                if mode_command {
-                    self.tray_mode_failed();
+                if tray_mode_failed {
+                    // A command that produced an error without a setting outcome was refused before a confirmed
+                    // write: the device kept its previous value.
+                    self.tray_mode_failed(tray::TrayPanelNotice::ModeRejected);
                 }
             }
-            Event::SettingsNotApplied { command, outcomes } => {
-                let mode_command = command_edits_ambient_mode(&command);
+            Event::SettingsNotApplied {
+                command_id,
+                command,
+                outcomes,
+            } => {
+                let tray_mode_failed = self.tray_mode_pending.as_ref().is_some_and(|pending| {
+                    pending.command_id == command_id && pending.command == command
+                });
+                // A timeout or a dropped link may have reached the device without confirmation. A rejection or an
+                // unsupported value was refused before any frame, so the device kept its previous value.
+                let tray_mode_notice = if outcomes.iter().any(|outcome| {
+                    matches!(
+                        outcome.outcome,
+                        WriteOutcome::TimedOut | WriteOutcome::Disconnected
+                    )
+                }) {
+                    tray::TrayPanelNotice::ModeUnconfirmed
+                } else {
+                    tray::TrayPanelNotice::ModeRejected
+                };
                 tracing::warn!("{}", settings_not_applied_log(&command, &outcomes));
                 // A timeout is a write that may have reached the device without being confirmed; a rejection or an
                 // unsupported value was refused before any frame, so the device kept its previous value.
@@ -792,8 +845,8 @@ impl App {
                     }
                     WriteFailure::Nothing => {}
                 }
-                if mode_command {
-                    self.tray_mode_failed();
+                if tray_mode_failed {
+                    self.tray_mode_failed(tray_mode_notice);
                 }
             }
             Event::PresetApplied { mac_address, name } => {
@@ -889,12 +942,14 @@ impl App {
             (edit, _) => edit,
         };
         match rows::values(snapshot, id, edit) {
-            Some(values) => self.send(Command::SetSettings(values)),
+            Some(values) => {
+                self.send(Command::SetSettings(values));
+            }
             None => tracing::warn!("no change for {id}"),
         }
     }
 
-    fn send(&mut self, command: Command) {
+    fn send(&mut self, command: Command) -> u64 {
         if !matches!(self.connection, Connection::Connected(_))
             && matches!(
                 command,
@@ -906,13 +961,13 @@ impl App {
             )
         {
             tracing::debug!("ignored {command:?} while the device is not connected");
-            return;
+            return 0;
         }
         if matches!(command, Command::ActivatePreset(_)) && self.tray_presets.pending().is_some() {
             // The existing session already applies one preset at a time; a second click while the first waits
             // for confirmation must not enqueue another write.
             tracing::debug!("ignored {command:?} while another preset application is pending");
-            return;
+            return 0;
         }
         #[cfg(test)]
         self.sent_commands.push(command.clone());
@@ -922,8 +977,11 @@ impl App {
         if let Command::ActivatePreset(name) = &command {
             self.tray_presets.begin(name);
         }
-        self.controller.send(command);
+        let command_id = self.controller.send(command);
+        #[cfg(test)]
+        self.sent_command_ids.push(command_id);
         self.render();
+        command_id
     }
 
     fn layout(&self) -> OverviewLayout {
@@ -1128,6 +1186,8 @@ impl App {
 
     fn apply_language(&mut self) {
         self.language = languages::apply(self.config.settings.language.as_deref());
+        // The tray panel is a second Slint compilation unit with its own copy of every @tr binding.
+        slint::update_all_translations();
     }
 
     /// The presentation the saved settings ask for: theme, accent, content scale and card order.
@@ -1657,6 +1717,7 @@ mod tests {
                 app.config.settings.tray_items = TrayItems {
                     battery: true,
                     modes: false,
+                    airplane_mode: true,
                     presets: true,
                     ldac: true,
                 };
@@ -1674,6 +1735,7 @@ mod tests {
             );
             assert!(state.get_tray_battery());
             assert!(!state.get_tray_modes());
+            assert!(state.get_tray_airplane_mode());
             assert!(state.get_tray_presets());
             assert!(
                 state.get_tray_ldac(),
@@ -1699,10 +1761,29 @@ mod tests {
             window.global::<Actions>().invoke_set_tray_item(0, false);
             assert!(!state.get_tray_battery());
             assert!(state.get_tray_ldac());
+            let saved = Config::load(path.clone()).settings;
+            assert_eq!(
+                TrayItems {
+                    battery: false,
+                    ..TrayItems::default()
+                },
+                saved.tray_items
+            );
+
+            window.global::<Actions>().invoke_set_tray_item(4, false);
+            assert!(
+                !state.get_tray_airplane_mode(),
+                "the Airplane Mode tray switch applies without a restart"
+            );
+            assert!(
+                state.get_tray_ldac(),
+                "toggling airplane mode leaves LDAC saved"
+            );
             let saved = Config::load(path).settings;
             assert_eq!(
                 TrayItems {
                     battery: false,
+                    airplane_mode: false,
                     ..TrayItems::default()
                 },
                 saved.tray_items
@@ -2336,6 +2417,7 @@ mod tests {
                 assert_eq!(None, recovering.pending_preset);
                 assert!(!recovering.accepts(&TrayPanelAction::ApplyPreset("Work".into())));
                 app.on_event(Event::CommandFailed {
+                    command_id: 0,
                     command: Command::ActivatePreset("Work".into()),
                     failure: Failure::Other("device refused".into()),
                 });
@@ -2813,6 +2895,7 @@ mod tests {
             ] {
                 with_app(|app| {
                     app.on_event(Event::CommandFailed {
+                        command_id: 0,
                         command: command.clone(),
                         failure: Failure::Other("the storage refused the change".to_owned()),
                     });
@@ -2826,6 +2909,7 @@ mod tests {
             // A command that names its subject still explains the failure above the page.
             with_app(|app| {
                 app.on_event(Event::CommandFailed {
+                    command_id: 0,
                     command: Command::SetSettings(vec![(SettingId::Ldac, Value::Bool(true))]),
                     failure: Failure::Other("the device refused the change".to_owned()),
                 });
@@ -3074,6 +3158,17 @@ mod tests {
             },
             value: value.to_owned().into(),
         }
+    }
+
+    fn tray_ambient_mode_with_airplane(value: &str) -> Setting {
+        let mut setting = tray_ambient_mode(value);
+        if let Setting::Select { setting, .. } = &mut setting {
+            setting.options.insert(0, "AirplaneMode".into());
+            setting
+                .localized_options
+                .insert(0, "Airplane mode".to_owned());
+        }
+        setting
     }
 
     fn tray_settings(ambient: Option<&str>) -> SettingMap {
@@ -3588,6 +3683,11 @@ mod tests {
                     Value::String("Normal".into()),
                 )]);
                 app.on_event(Event::SettingsNotApplied {
+                    command_id: app
+                        .tray_mode_pending
+                        .as_ref()
+                        .expect("the admitted selection is pending")
+                        .command_id,
                     command,
                     outcomes: vec![SettingWriteOutcome {
                         setting_id: SettingId::AmbientSoundMode,
@@ -3596,7 +3696,7 @@ mod tests {
                 });
                 let failed = app.tray_panel_view();
                 assert_eq!(None, failed.pending_mode);
-                assert_eq!(TrayPanelNotice::CommandFailed, failed.notice);
+                assert_eq!(TrayPanelNotice::ModeUnconfirmed, failed.notice);
                 assert_eq!(Some(0), failed.mode_index, "a timeout confirms nothing");
                 assert!(failed.accepts(&TrayPanelAction::Retry));
                 assert_eq!(
@@ -3644,7 +3744,7 @@ mod tests {
                 let recovering = app.tray_panel_view();
                 assert_eq!(TrayPanelConnection::Recovering, recovering.connection);
                 assert_eq!(None, recovering.pending_mode);
-                assert_eq!(TrayPanelNotice::CommandFailed, recovering.notice);
+                assert_eq!(TrayPanelNotice::ModeUnconfirmed, recovering.notice);
                 assert!(!recovering.accepts(&TrayPanelAction::ChooseMode("Normal".into())));
                 assert!(
                     !recovering.accepts(&TrayPanelAction::Retry),
@@ -3692,7 +3792,7 @@ mod tests {
                 let refused = app.tray_panel_view();
                 assert!(!refused.accepts(&TrayPanelAction::ChooseMode("Normal".into())));
                 assert!(!app.tray_choose_mode(stale_key));
-                assert_eq!(TrayPanelNotice::CommandFailed, app.tray_panel_view().notice);
+                assert_eq!(TrayPanelNotice::ModeRejected, app.tray_panel_view().notice);
                 assert_eq!(None, app.tray_panel_view().pending_mode);
                 assert_eq!(
                     2,
@@ -3727,6 +3827,7 @@ mod tests {
                 // A failure of another command (an equalizer write from the main window) is not the tray
                 // mode's retry: its own failed_command is not the panel's failed selection.
                 app.on_event(Event::CommandFailed {
+                    command_id: 0,
                     command: Command::SetSettings(vec![(
                         SettingId::VolumeAdjustments,
                         Value::I32(0),
@@ -3746,6 +3847,11 @@ mod tests {
                     .expect("the ready view admits the mode");
                 assert!(app.tray_choose_mode(request));
                 app.on_event(Event::SettingsNotApplied {
+                    command_id: app
+                        .tray_mode_pending
+                        .as_ref()
+                        .expect("the admitted selection is pending")
+                        .command_id,
                     command: Command::SetSettings(vec![(
                         SettingId::AmbientSoundMode,
                         Value::String("Normal".into()),
@@ -3757,13 +3863,14 @@ mod tests {
                 });
                 let failed = app.tray_panel_view();
                 assert_eq!(None, failed.pending_mode);
-                assert_eq!(TrayPanelNotice::CommandFailed, failed.notice);
+                assert_eq!(TrayPanelNotice::ModeUnconfirmed, failed.notice);
                 assert!(failed.can_retry);
                 assert!(failed.accepts(&TrayPanelAction::Retry));
                 assert_eq!(1, app.sent_commands.len());
 
                 // Another command's later failure does not replace the tray panel's own failed key.
                 app.on_event(Event::CommandFailed {
+                    command_id: 0,
                     command: Command::SetSettings(vec![(
                         SettingId::VolumeAdjustments,
                         Value::I32(0),
@@ -3775,7 +3882,7 @@ mod tests {
                     still.can_retry,
                     "the tray mode retry survives another command's failure"
                 );
-                assert_eq!(TrayPanelNotice::CommandFailed, still.notice);
+                assert_eq!(TrayPanelNotice::ModeUnconfirmed, still.notice);
                 assert_eq!(1, app.sent_commands.len());
 
                 // The panel's Retry is a fresh pending selection of its own key: notice clears, busy is true,
@@ -3817,6 +3924,11 @@ mod tests {
                     .expect("the restored mode is offered");
                 assert!(app.tray_choose_mode(request));
                 app.on_event(Event::SettingsNotApplied {
+                    command_id: app
+                        .tray_mode_pending
+                        .as_ref()
+                        .expect("the admitted selection is pending")
+                        .command_id,
                     command: Command::SetSettings(vec![(
                         SettingId::AmbientSoundMode,
                         Value::String("NoiseCanceling".into()),
@@ -3900,16 +4012,18 @@ mod tests {
                     ],
                     may_have_written: false,
                 };
-                let mode_failure = |mode: &'static str| Event::SettingsNotApplied {
-                    command: Command::SetSettings(vec![(
-                        SettingId::AmbientSoundMode,
-                        Value::String(mode.into()),
-                    )]),
-                    outcomes: vec![SettingWriteOutcome {
-                        setting_id: SettingId::AmbientSoundMode,
-                        outcome: WriteOutcome::TimedOut,
-                    }],
-                };
+                let mode_failure =
+                    |mode: &'static str, command_id: u64| Event::SettingsNotApplied {
+                        command_id,
+                        command: Command::SetSettings(vec![(
+                            SettingId::AmbientSoundMode,
+                            Value::String(mode.into()),
+                        )]),
+                        outcomes: vec![SettingWriteOutcome {
+                            setting_id: SettingId::AmbientSoundMode,
+                            outcome: WriteOutcome::TimedOut,
+                        }],
+                    };
 
                 // 1. A partial preset owns the notice.
                 assert!(app.tray_apply_preset("Work"));
@@ -3960,9 +4074,14 @@ mod tests {
                 assert!(mode_pending.preset_result.is_some());
                 assert!(mode_pending.notice_sequence > after_partial);
 
-                app.on_event(mode_failure("Normal"));
+                let command_id = app
+                    .tray_mode_pending
+                    .as_ref()
+                    .expect("the admitted selection is pending")
+                    .command_id;
+                app.on_event(mode_failure("Normal", command_id));
                 let mode_failed = app.tray_panel_view();
-                assert_eq!(TrayPanelNotice::CommandFailed, mode_failed.notice);
+                assert_eq!(TrayPanelNotice::ModeUnconfirmed, mode_failed.notice);
                 assert_eq!(Some(TrayPanelNoticeOwner::Mode), mode_failed.notice_owner);
                 assert!(
                     mode_failed.preset_notice().is_none(),
@@ -4031,7 +4150,12 @@ mod tests {
                     .admit(TrayPanelAction::ChooseMode("NoiseCanceling".into()))
                     .expect("the ready view admits the mode");
                 assert!(app.tray_choose_mode(request));
-                app.on_event(mode_failure("NoiseCanceling"));
+                let command_id = app
+                    .tray_mode_pending
+                    .as_ref()
+                    .expect("the admitted selection is pending")
+                    .command_id;
+                app.on_event(mode_failure("NoiseCanceling", command_id));
                 let mode_failed = app.tray_panel_view();
                 assert_eq!(Some(TrayPanelNoticeOwner::Mode), mode_failed.notice_owner);
                 assert!(mode_failed.can_retry);
@@ -4058,6 +4182,1417 @@ mod tests {
                 assert!(!preset_applied.accepts(&TrayPanelAction::Retry));
                 assert!(!app.tray_retry());
                 assert!(preset_applied.notice_sequence > after_later_mode_failure);
+            });
+        });
+    }
+
+    /// W7 (#445): the release window's left click uses the same panel host; a platform error or an unhosted tray
+    /// falls back to opening the main window.
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn the_release_tray_panel_toggle_uses_the_one_host_and_falls_back_to_the_main_window() {
+        with_headless_window_at(|window, _events, _| {
+            let (host, surface, _, _) = crate::app::tray_panel_host::test_support::headless_host();
+            with_app(|app| {
+                app.tray_panel = Some(host);
+                app.tray_hosted_override = Some(true);
+                app.render();
+            });
+            with_app(App::toggle_tray_panel);
+            assert_eq!(1, surface.toggles());
+            assert!(surface.is_fake_open(), "the first click shows the panel");
+            with_app(App::toggle_tray_panel);
+            assert_eq!(2, surface.toggles());
+            assert!(!surface.is_fake_open(), "the repeated click hides it");
+
+            surface.fail_next_toggle();
+            with_app(App::toggle_tray_panel);
+            assert!(
+                window.window().is_visible(),
+                "a panel error falls back to the main window"
+            );
+            with_app(|app| {
+                assert!(
+                    app.tray_panel.is_some(),
+                    "the same host stays for the next click after a failed show"
+                );
+            });
+        });
+    }
+
+    /// W7 (#445): the panel's callbacks route through W5/W6 admission from a fresh view; disabled, busy or
+    /// unknown keys send nothing; Retry reaches only the failed mode; Open and Quit reach the app lifecycle.
+    #[test]
+    fn the_release_tray_panel_actions_are_admitted_from_a_fresh_view_and_reach_existing_paths() {
+        use crate::app::tray::{TrayPanelAction, TrayPanelNotice};
+        use openscq30_lib::{
+            device::{SettingWriteOutcome, WriteOutcome},
+            settings::Value,
+        };
+
+        with_headless_window_at(|window, _events, _| {
+            let (host, surface) = crate::app::tray_panel_host::test_support::headless_host_with(
+                Box::new(|action| with_app(|app| app.on_tray_panel_action(action))),
+                Box::new(|| with_app(App::show_main_window)),
+            );
+            with_app(|app| {
+                let mac = MacAddr6::new(0, 0, 0, 0, 0, 1);
+                let model = DeviceModel::SoundcoreA3954;
+                app.paired.push(PairedDevice {
+                    mac_address: mac,
+                    model,
+                    is_demo: true,
+                });
+                app.current = Some(mac);
+                let mut snapshot = tray_snapshot(mac, model, tray_settings(Some("NoiseCanceling")));
+                snapshot.presets.push(QuickPreset {
+                    name: "Work".into(),
+                    fields: vec![QuickPresetField {
+                        setting_id: SettingId::AmbientSoundMode,
+                        value: Value::String("Normal".into()),
+                        is_enabled: true,
+                    }],
+                });
+                app.tray_panel = Some(host);
+                app.tray_hosted_override = Some(true);
+                app.on_event(Event::Connected(snapshot.clone()));
+                app.render();
+
+                let before = app.sent_commands.len();
+                app.on_tray_panel_action(TrayPanelAction::ChooseMode("NoSuchMode".into()));
+                assert_eq!(
+                    before,
+                    app.sent_commands.len(),
+                    "an unknown key sends nothing"
+                );
+
+                app.on_tray_panel_action(TrayPanelAction::ChooseMode("Normal".into()));
+                assert_eq!(Some("Normal".into()), app.tray_panel_view().pending_mode);
+                assert_eq!(before + 1, app.sent_commands.len());
+                {
+                    let panel = app.tray_panel.as_ref().unwrap().panel();
+                    assert_eq!("Normal", panel.get_pending_mode().as_str());
+                    assert!(panel.get_busy());
+                }
+
+                // A busy view admits no second mode or preset write; a preset is not applied by an unknown name.
+                app.on_tray_panel_action(TrayPanelAction::ChooseMode("NoiseCanceling".into()));
+                app.on_tray_panel_action(TrayPanelAction::ApplyPreset("Work".into()));
+                app.on_tray_panel_action(TrayPanelAction::ApplyPreset("Missing".into()));
+                assert_eq!(before + 1, app.sent_commands.len());
+
+                // The failed mode owns the notice and can_retry; the panel's Retry repeats that mode only.
+                app.on_event(Event::SettingsNotApplied {
+                    command_id: app
+                        .tray_mode_pending
+                        .as_ref()
+                        .expect("the admitted selection is pending")
+                        .command_id,
+                    command: Command::SetSettings(vec![(
+                        SettingId::AmbientSoundMode,
+                        Value::String("Normal".into()),
+                    )]),
+                    outcomes: vec![SettingWriteOutcome {
+                        setting_id: SettingId::AmbientSoundMode,
+                        outcome: WriteOutcome::TimedOut,
+                    }],
+                });
+                let failed = app.tray_panel_view();
+                assert_eq!(TrayPanelNotice::ModeUnconfirmed, failed.notice);
+                assert!(failed.can_retry);
+                app.on_tray_panel_action(TrayPanelAction::Retry);
+                assert_eq!(Some("Normal".into()), app.tray_panel_view().pending_mode);
+                assert_eq!(before + 2, app.sent_commands.len());
+
+                let mut confirmed = (*snapshot).clone();
+                confirmed.settings = tray_settings(Some("Normal"));
+                app.on_event(Event::Changed(Box::new(confirmed)));
+                assert_eq!(None, app.tray_panel_view().pending_mode);
+
+                let before_preset = app.sent_commands.len();
+                app.on_tray_panel_action(TrayPanelAction::ApplyPreset("Work".into()));
+                assert_eq!(Some("Work".into()), app.tray_panel_view().pending_preset);
+                assert_eq!(before_preset + 1, app.sent_commands.len());
+                {
+                    let panel = app.tray_panel.as_ref().unwrap().panel();
+                    assert_eq!("Work", panel.get_pending_preset().as_str());
+                }
+                app.on_tray_panel_action(TrayPanelAction::ApplyPreset("Work".into()));
+                app.on_tray_panel_action(TrayPanelAction::ChooseMode("Normal".into()));
+                assert_eq!(
+                    before_preset + 1,
+                    app.sent_commands.len(),
+                    "the busy view admits no second command"
+                );
+            });
+
+            // Invoke the wrapper's user callbacks outside the app borrow, as Slint does.
+            let panel = {
+                let mut panel = None;
+                with_app(|app| panel = app.tray_panel.as_ref().map(|host| host.panel()));
+                panel.expect("the release window keeps its panel host")
+            };
+            panel.invoke_open();
+            assert!(
+                window.window().is_visible(),
+                "the panel's Open restores the main window"
+            );
+            assert!(!surface.is_fake_open(), "Open hides the panel first");
+            panel.invoke_quit();
+            with_app(|app| {
+                assert!(app.tray_panel.is_none(), "Quit releases the panel host");
+            });
+        });
+    }
+
+    /// R2-P1: W2's direct show confirms its placement synchronously inside `toggle_at_cursor`, while the click
+    /// callback still borrows the app. A width-clamped confirmation must hide the panel and open the main window
+    /// from that same borrow, not re-enter `with_app` and be ignored as a nested call.
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn a_synchronous_width_clamp_during_the_click_opens_the_release_main_window() {
+        use crate::tray_window::{TrayPlacement, TrayPoint, TraySize};
+
+        with_headless_window_at(|window, _events, _| {
+            let (host, surface) = crate::app::tray_panel_host::test_support::headless_host_with(
+                Box::new(|action| with_app(|app| app.on_tray_panel_action(action))),
+                Box::new(|| with_app(App::show_main_window)),
+            );
+            with_app(|app| {
+                app.tray_panel = Some(host);
+                app.tray_hosted_override = Some(true);
+                app.render();
+            });
+            let narrow = TrayPlacement {
+                position: TrayPoint::new(0, 0),
+                size: TraySize::new(300, 400),
+                size_clamped: true,
+                dpi: 96,
+            };
+            surface.set_sync_placement(Some(narrow));
+            with_app(App::toggle_tray_panel);
+            assert!(
+                window.window().is_visible(),
+                "the synchronous width clamp opens the main window from inside the click borrow"
+            );
+            assert!(!surface.is_fake_open(), "the width-clamped panel is hidden");
+        });
+    }
+
+    /// P3(d): the real fallback closure of the release host opens the main window after a W2 layout failure.
+    #[test]
+    fn a_layout_failure_through_the_release_host_fallback_opens_the_main_window() {
+        with_headless_window_at(|window, _events, _| {
+            let (host, _surface) = crate::app::tray_panel_host::test_support::headless_host_with(
+                Box::new(|action| with_app(|app| app.on_tray_panel_action(action))),
+                Box::new(|| with_app(App::show_main_window)),
+            );
+            let host_for_test = host.clone();
+            with_app(|app| {
+                app.tray_panel = Some(host);
+                app.tray_hosted_override = Some(true);
+                app.render();
+            });
+            host_for_test.handle_hidden(crate::tray_window::TrayHideReason::LayoutFailed);
+            assert!(
+                window.window().is_visible(),
+                "LayoutFailed reaches the app's main-window fallback"
+            );
+        });
+    }
+
+    /// R2-P2: a main window hidden into the tray is restored by the panel's Open button and by a second launch while
+    /// the panel is open; both close the panel and open no command/session.
+    #[test]
+    fn open_and_a_second_launch_restore_a_release_window_hidden_to_the_tray() {
+        with_headless_window_at(|window, _events, _| {
+            let (host, surface) = crate::app::tray_panel_host::test_support::headless_host_with(
+                Box::new(|action| with_app(|app| app.on_tray_panel_action(action))),
+                Box::new(|| with_app(App::show_main_window)),
+            );
+            let host_for_test = host.clone();
+            with_app(|app| {
+                app.tray_panel = Some(host);
+                app.tray_hosted_override = Some(true);
+                app.render();
+            });
+            window.show().expect("the main window shows");
+            assert!(window.window().is_visible());
+            let mut commands_before = 0;
+            with_app(|app| commands_before = app.sent_commands.len());
+
+            // The user closed the main window into the tray; the panel is then opened from the tray icon.
+            window
+                .window()
+                .hide()
+                .expect("the main window hides into the tray");
+            assert!(!window.window().is_visible());
+            let _ = host_for_test
+                .toggle_at_cursor()
+                .expect("the fake panel shows");
+            assert!(surface.is_fake_open());
+            let panel = {
+                let mut panel = None;
+                with_app(|app| panel = app.tray_panel.as_ref().map(|host| host.panel()));
+                panel.expect("the release window keeps its panel host")
+            };
+            panel.invoke_open();
+            assert!(
+                window.window().is_visible(),
+                "the panel's Open button restores the hidden main window"
+            );
+            assert!(!surface.is_fake_open(), "Open hides the panel first");
+
+            // The main window is hidden into the tray again while the panel is open; a second launch restores it.
+            window
+                .window()
+                .hide()
+                .expect("the main window hides into the tray again");
+            assert!(!window.window().is_visible());
+            let _ = host_for_test
+                .toggle_at_cursor()
+                .expect("the fake panel shows");
+            assert!(surface.is_fake_open());
+            crate::app::show_from_elsewhere();
+            assert!(
+                !surface.is_fake_open(),
+                "the second launch closes the panel"
+            );
+            assert!(
+                window.window().is_visible(),
+                "the second launch restores the main window"
+            );
+            let mut commands_after = 0;
+            with_app(|app| commands_after = app.sent_commands.len());
+            assert_eq!(
+                commands_before, commands_after,
+                "restoring the window sends no new command or session action"
+            );
+        });
+    }
+
+    /// P3(c): switching the target keeps the already created host and republishes the new model into it.
+    #[test]
+    fn switching_the_target_reuses_the_release_panel_host_and_republishes_it() {
+        with_headless_window_at(|_window, _events, _| {
+            let (host, _surface) = crate::app::tray_panel_host::test_support::headless_host_with(
+                Box::new(|action| with_app(|app| app.on_tray_panel_action(action))),
+                Box::new(|| with_app(App::show_main_window)),
+            );
+            let host_for_test = host.clone();
+            let mut initial = None;
+            with_app(|app| {
+                let first = MacAddr6::new(0, 0, 0, 0, 0, 1);
+                app.paired.push(PairedDevice {
+                    mac_address: first,
+                    model: DeviceModel::SoundcoreA3954,
+                    is_demo: true,
+                });
+                app.paired.push(PairedDevice {
+                    mac_address: MacAddr6::new(0, 0, 0, 0, 0, 2),
+                    model: DeviceModel::SoundcoreA3062,
+                    is_demo: true,
+                });
+                app.current = Some(first);
+                app.tray_panel = Some(host);
+                app.tray_hosted_override = Some(true);
+                app.on_event(Event::Connected(tray_snapshot(
+                    first,
+                    DeviceModel::SoundcoreA3954,
+                    tray_settings(Some("NoiseCanceling")),
+                )));
+                initial = app
+                    .tray_panel
+                    .as_ref()
+                    .map(|host| host.panel().get_device_name().to_string());
+            });
+            assert_eq!(
+                Some(crate::view::model_name(DeviceModel::SoundcoreA3954)),
+                initial
+            );
+
+            let mut same_host = false;
+            let mut name = None;
+            with_app(|app| {
+                let second = MacAddr6::new(0, 0, 0, 0, 0, 2);
+                app.current = Some(second);
+                app.on_event(Event::Connected(tray_snapshot(
+                    second,
+                    DeviceModel::SoundcoreA3062,
+                    tray_settings(Some("Normal")),
+                )));
+                same_host = app
+                    .tray_panel
+                    .as_ref()
+                    .is_some_and(|host| host.same_host(&host_for_test));
+                name = app
+                    .tray_panel
+                    .as_ref()
+                    .map(|host| host.panel().get_device_name().to_string());
+            });
+            assert!(same_host, "the existing panel host is reused");
+            assert_eq!(
+                Some(crate::view::model_name(DeviceModel::SoundcoreA3062)),
+                name
+            );
+        });
+    }
+
+    /// S1/S5 and Spec Q2: the release native menu resolves its index through the published key snapshot, admits
+    /// through W5/W6 from a fresh view, hides modes and disables presets while busy, and sends no command then.
+    #[test]
+    fn the_release_native_menu_actions_use_published_keys_and_respect_busy() {
+        use crate::app::tray::tray_menu_view;
+        use openscq30_lib::settings::Value;
+
+        with_headless_window_at(|_window, _events, _| {
+            with_app(|app| {
+                let mac = MacAddr6::new(0, 0, 0, 0, 0, 1);
+                let model = DeviceModel::SoundcoreA3954;
+                app.paired.push(PairedDevice {
+                    mac_address: mac,
+                    model,
+                    is_demo: true,
+                });
+                app.current = Some(mac);
+                let mut snapshot = tray_snapshot(mac, model, tray_settings(Some("NoiseCanceling")));
+                snapshot.presets.push(QuickPreset {
+                    name: "Work".into(),
+                    fields: vec![QuickPresetField {
+                        setting_id: SettingId::AmbientSoundMode,
+                        value: Value::String("Normal".into()),
+                        is_enabled: true,
+                    }],
+                });
+                app.tray_hosted_override = Some(true);
+                app.on_event(Event::Connected(snapshot.clone()));
+                app.render();
+
+                let view = app.tray_panel_view();
+                let expected: Vec<String> = view
+                    .modes
+                    .iter()
+                    .filter(|mode| mode.enabled)
+                    .map(|mode| mode.key.clone())
+                    .collect();
+                assert_eq!(expected, *app.tray_menu_modes.borrow());
+                assert_ne!(Some("Normal"), expected.first().map(String::as_str));
+
+                // The old menu's index 0 is resolved through its own key snapshot to "Normal"; a fresh-list lookup
+                // would pick the confirmed first mode instead.
+                *app.tray_menu_modes.borrow_mut() = vec!["Normal".to_owned()];
+                app.tray_menu_choose_mode(0);
+                assert_eq!(Some("Normal".into()), app.tray_panel_view().pending_mode);
+                assert!(
+                    app.tray_menu_modes.borrow().is_empty(),
+                    "busy hides menu modes"
+                );
+                let menu = tray_menu_view(&app.tray_panel_view(), true);
+                assert!(menu.modes.is_empty());
+                assert!(menu.presets.iter().all(|preset| !preset.enabled));
+
+                let after_choose = app.sent_commands.len();
+                app.tray_menu_choose_mode(0);
+                app.tray_menu_apply_preset("Work");
+                app.tray_menu_set_ldac(true);
+                app.tray_menu_connect();
+                assert_eq!(
+                    after_choose,
+                    app.sent_commands.len(),
+                    "busy/disabled menu actions send no command"
+                );
+
+                let mut confirmed = (*snapshot).clone();
+                confirmed.settings = tray_settings(Some("Normal"));
+                app.on_event(Event::Changed(Box::new(confirmed)));
+                assert_eq!(None, app.tray_panel_view().pending_mode);
+                assert!(
+                    !app.tray_menu_modes.borrow().is_empty(),
+                    "the menu modes return after the confirmation"
+                );
+
+                let before_preset = app.sent_commands.len();
+                app.tray_menu_apply_preset("Work");
+                assert_eq!(Some("Work".into()), app.tray_panel_view().pending_preset);
+                assert_eq!(before_preset + 1, app.sent_commands.len());
+                let before_missing = app.sent_commands.len();
+                app.tray_menu_apply_preset("Missing");
+                assert_eq!(before_missing, app.sent_commands.len());
+            });
+        });
+    }
+
+    /// The optional tray Airplane Mode switch hides that mode from the release panel and menu, remaps the confirmed
+    /// index by key, refuses stale AirplaneMode clicks before admission, and returns the tile live when switched on.
+    #[test]
+    fn the_optional_tray_airplane_mode_hides_and_returns_live_in_panel_and_menu() {
+        use crate::app::tray::{TrayPanelAction, TrayPanelRequest, tray_menu_view};
+
+        with_headless_window_at(|_window, _events, _| {
+            with_app(|app| {
+                let mac = MacAddr6::new(0, 0, 0, 0, 0, 1);
+                let model = DeviceModel::SoundcoreA3954;
+                app.paired.push(PairedDevice {
+                    mac_address: mac,
+                    model,
+                    is_demo: true,
+                });
+                app.current = Some(mac);
+                app.config.settings.tray_items.airplane_mode = true;
+                app.tray_hosted_override = Some(true);
+                let mut settings = tray_settings(None);
+                settings.insert(
+                    SettingId::AmbientSoundMode,
+                    tray_ambient_mode_with_airplane("Normal"),
+                );
+                let snapshot = tray_snapshot(mac, model, settings);
+                app.on_event(Event::Connected(snapshot.clone()));
+                app.render();
+
+                let shown = app.tray_panel_view();
+                assert_eq!(
+                    vec!["AirplaneMode", "NoiseCanceling", "Transparency", "Normal"],
+                    shown
+                        .modes
+                        .iter()
+                        .map(|mode| mode.key.as_str())
+                        .collect::<Vec<_>>()
+                );
+                assert_eq!(Some(3), shown.mode_index, "Normal is confirmed");
+                assert_eq!(
+                    vec!["AirplaneMode", "NoiseCanceling", "Transparency", "Normal"],
+                    app.tray_menu_modes.borrow().clone(),
+                    "the native menu publishes the same four modes"
+                );
+                assert!(shown.accepts(&TrayPanelAction::ChooseMode("AirplaneMode".into())));
+                assert!(
+                    tray_menu_view(&shown, true)
+                        .modes
+                        .iter()
+                        .any(|mode| mode.key == "AirplaneMode")
+                );
+
+                // Switch the tray composition off without restarting: the mode leaves both surfaces and Normal's
+                // index shifts from 3 to 2 (remapped by key, not by list position).
+                app.config.settings.tray_items.airplane_mode = false;
+                app.render();
+                let hidden = app.tray_panel_view();
+                assert_eq!(
+                    vec!["NoiseCanceling", "Transparency", "Normal"],
+                    hidden
+                        .modes
+                        .iter()
+                        .map(|mode| mode.key.as_str())
+                        .collect::<Vec<_>>()
+                );
+                assert_eq!(Some(2), hidden.mode_index);
+                assert_eq!(
+                    vec!["NoiseCanceling", "Transparency", "Normal"],
+                    app.tray_menu_modes.borrow().clone()
+                );
+                assert!(!hidden.accepts(&TrayPanelAction::ChooseMode("AirplaneMode".into())));
+                assert!(
+                    !tray_menu_view(&hidden, false)
+                        .modes
+                        .iter()
+                        .any(|mode| mode.key == "AirplaneMode")
+                );
+
+                // A stale panel request that names the hidden key is refused before a command with no pending mode.
+                let before = app.sent_commands.len();
+                let stale = TrayPanelRequest {
+                    action: TrayPanelAction::ChooseMode("AirplaneMode".into()),
+                    stamp: hidden.stamp,
+                    preset_revision: 0,
+                };
+                assert!(!app.tray_choose_mode(stale));
+                assert_eq!(None, app.tray_panel_view().pending_mode);
+                assert_eq!(before, app.sent_commands.len());
+                // A stale menu key snapshot cannot admit the hidden mode either.
+                *app.tray_menu_modes.borrow_mut() = vec!["AirplaneMode".to_owned()];
+                app.tray_menu_choose_mode(0);
+                assert_eq!(None, app.tray_panel_view().pending_mode);
+                assert_eq!(before, app.sent_commands.len());
+                assert!(
+                    !app.tray_menu_modes
+                        .borrow()
+                        .contains(&"AirplaneMode".to_owned())
+                );
+
+                // If the confirmed mode itself is the hidden one, the index is unknown while hidden and returns
+                // with the original position when the tile is shown again.
+                let mut airplane_snapshot = (*snapshot).clone();
+                let mut airplane_settings = tray_settings(None);
+                airplane_settings.insert(
+                    SettingId::AmbientSoundMode,
+                    tray_ambient_mode_with_airplane("AirplaneMode"),
+                );
+                airplane_snapshot.settings = airplane_settings;
+                app.on_event(Event::Changed(Box::new(airplane_snapshot)));
+                app.render();
+                let hidden_selected = app.tray_panel_view();
+                assert_eq!(None, hidden_selected.mode_index);
+                assert!(
+                    !hidden_selected
+                        .modes
+                        .iter()
+                        .any(|mode| mode.key == "AirplaneMode")
+                );
+
+                app.config.settings.tray_items.airplane_mode = true;
+                app.render();
+                let returned = app.tray_panel_view();
+                assert_eq!(Some(0), returned.mode_index);
+                assert!(returned.modes.iter().any(|mode| mode.key == "AirplaneMode"));
+                assert!(
+                    app.tray_menu_modes
+                        .borrow()
+                        .contains(&"AirplaneMode".to_owned())
+                );
+                assert!(returned.accepts(&TrayPanelAction::ChooseMode("AirplaneMode".into())));
+            });
+        });
+    }
+
+    /// S1: a main-window mode write (Normal) whose snapshot and failure arrive while the tray's Transparency
+    /// selection is pending must not settle or clear that pending selection. Its own snapshot still confirms it.
+    #[test]
+    fn a_main_window_mode_result_does_not_settle_the_trays_pending_mode() {
+        use crate::app::tray::{TrayPanelAction, TrayPanelNotice};
+        use openscq30_lib::device::{SettingWriteOutcome, WriteOutcome};
+
+        with_headless_window(|_window, _| {
+            with_app(|app| {
+                let mac = MacAddr6::new(0, 0, 0, 0, 0, 1);
+                let model = DeviceModel::SoundcoreA3954;
+                app.paired.push(PairedDevice {
+                    mac_address: mac,
+                    model,
+                    is_demo: true,
+                });
+                app.current = Some(mac);
+                app.on_event(Event::Connected(tray_snapshot(
+                    mac,
+                    model,
+                    tray_settings(Some("NoiseCanceling")),
+                )));
+                let mode_command = |key: &'static str| {
+                    Command::SetSettings(vec![(
+                        SettingId::AmbientSoundMode,
+                        Value::String(key.into()),
+                    )])
+                };
+                let rejected = || {
+                    vec![SettingWriteOutcome {
+                        setting_id: SettingId::AmbientSoundMode,
+                        outcome: WriteOutcome::Rejected {
+                            observed: Some(Value::String("NoiseCanceling".into())),
+                        },
+                    }]
+                };
+
+                // The main window asks for Normal; before its answer the tray selects Transparency.
+                app.edit("ambientSoundMode", Edit::Option(2));
+                assert_eq!(1, app.sent_commands.len());
+                let request = app
+                    .tray_panel_view()
+                    .admit(TrayPanelAction::ChooseMode("Transparency".into()))
+                    .expect("the ready view admits Transparency");
+                assert!(app.tray_choose_mode(request));
+                assert_eq!(2, app.sent_commands.len());
+                assert_eq!(
+                    Some("Transparency".into()),
+                    app.tray_panel_view().pending_mode
+                );
+
+                // The main write's intermediate snapshot reports Normal; the tray's Transparency stays pending.
+                app.on_event(Event::Changed(tray_snapshot(
+                    mac,
+                    model,
+                    tray_settings(Some("Normal")),
+                )));
+                let intermediate = app.tray_panel_view();
+                assert_eq!(Some("Transparency".into()), intermediate.pending_mode);
+                assert!(intermediate.busy());
+                assert_eq!(TrayPanelNotice::None, intermediate.notice);
+                assert!(!intermediate.can_retry);
+                assert_eq!(2, app.sent_commands.len());
+
+                // The main write's own failure (a refusal before any frame) is not the tray request's result.
+                app.on_event(Event::SettingsNotApplied {
+                    command_id: 0,
+                    command: mode_command("Normal"),
+                    outcomes: rejected(),
+                });
+                let after_foreign_failure = app.tray_panel_view();
+                assert_eq!(
+                    Some("Transparency".into()),
+                    after_foreign_failure.pending_mode
+                );
+                assert!(after_foreign_failure.busy());
+                assert_eq!(TrayPanelNotice::None, after_foreign_failure.notice);
+                assert!(!after_foreign_failure.can_retry);
+                assert_eq!(
+                    2,
+                    app.sent_commands.len(),
+                    "the foreign failure sends no second command or retry"
+                );
+
+                // The tray request's own confirmed snapshot still settles it as a success.
+                app.on_event(Event::Changed(tray_snapshot(
+                    mac,
+                    model,
+                    tray_settings(Some("Transparency")),
+                )));
+                let confirmed = app.tray_panel_view();
+                assert_eq!(None, confirmed.pending_mode);
+                assert_eq!(Some(1), confirmed.mode_index);
+                assert_eq!(TrayPanelNotice::None, confirmed.notice);
+                assert!(!confirmed.busy());
+                assert_eq!(2, app.sent_commands.len());
+
+                // The same holds when the main write fails with an error event instead of typed outcomes.
+                app.edit("ambientSoundMode", Edit::Option(2));
+                assert_eq!(3, app.sent_commands.len());
+                let request = app
+                    .tray_panel_view()
+                    .admit(TrayPanelAction::ChooseMode("NoiseCanceling".into()))
+                    .expect("the ready view admits NoiseCanceling");
+                assert!(app.tray_choose_mode(request));
+                assert_eq!(4, app.sent_commands.len());
+                app.on_event(Event::Changed(tray_snapshot(
+                    mac,
+                    model,
+                    tray_settings(Some("Normal")),
+                )));
+                app.on_event(Event::CommandFailed {
+                    command_id: 0,
+                    command: mode_command("Normal"),
+                    failure: Failure::Other("device rejected".into()),
+                });
+                let after_foreign_command_failed = app.tray_panel_view();
+                assert_eq!(
+                    Some("NoiseCanceling".into()),
+                    after_foreign_command_failed.pending_mode
+                );
+                assert!(after_foreign_command_failed.busy());
+                assert_eq!(TrayPanelNotice::None, after_foreign_command_failed.notice);
+                assert_eq!(4, app.sent_commands.len());
+                app.on_event(Event::Changed(tray_snapshot(
+                    mac,
+                    model,
+                    tray_settings(Some("NoiseCanceling")),
+                )));
+                let confirmed = app.tray_panel_view();
+                assert_eq!(None, confirmed.pending_mode);
+                assert_eq!(Some(0), confirmed.mode_index);
+                assert_eq!(TrayPanelNotice::None, confirmed.notice);
+                assert_eq!(4, app.sent_commands.len());
+
+                // The tray's own failure still clears its pending selection and offers its own Retry.
+                let request = confirmed
+                    .admit(TrayPanelAction::ChooseMode("Normal".into()))
+                    .expect("the ready view admits Normal");
+                assert!(app.tray_choose_mode(request));
+                assert_eq!(5, app.sent_commands.len());
+                app.on_event(Event::SettingsNotApplied {
+                    command_id: app
+                        .tray_mode_pending
+                        .as_ref()
+                        .expect("the admitted selection is pending")
+                        .command_id,
+                    command: mode_command("Normal"),
+                    outcomes: rejected(),
+                });
+                let own_failure = app.tray_panel_view();
+                assert_eq!(None, own_failure.pending_mode);
+                assert_eq!(TrayPanelNotice::ModeRejected, own_failure.notice);
+                assert_eq!(Some(0), own_failure.mode_index);
+                assert!(own_failure.can_retry);
+                assert!(own_failure.accepts(&TrayPanelAction::Retry));
+                assert_eq!(
+                    5,
+                    app.sent_commands.len(),
+                    "the failure did not repeat the command automatically"
+                );
+            });
+        });
+    }
+
+    /// F5: a legacy refusal before a frame and a timeout after sending are shown as different notices, while the
+    /// confirmed mode stays what the device reported and no automatic repeat is sent.
+    #[test]
+    fn tray_mode_notices_distinguish_refusal_before_send_from_unconfirmed_write() {
+        use crate::app::tray::{TrayPanelAction, TrayPanelNotice};
+        use openscq30_lib::{
+            device::{SettingWriteOutcome, WriteOutcome},
+            settings::Setting,
+        };
+
+        with_headless_window(|_window, _| {
+            with_app(|app| {
+                let mac = MacAddr6::new(0, 0, 0, 0, 0, 1);
+                let model = DeviceModel::SoundcoreA3954;
+                app.paired.push(PairedDevice {
+                    mac_address: mac,
+                    model,
+                    is_demo: true,
+                });
+                app.current = Some(mac);
+                app.on_event(Event::Connected(tray_snapshot(
+                    mac,
+                    model,
+                    tray_settings(Some("NoiseCanceling")),
+                )));
+                let normal_command = || {
+                    Command::SetSettings(vec![(
+                        SettingId::AmbientSoundMode,
+                        Value::String("Normal".into()),
+                    )])
+                };
+                let normal_index = app
+                    .tray_panel_view()
+                    .modes
+                    .iter()
+                    .position(|mode| mode.key == "Normal")
+                    .expect("the fixture offers Normal");
+                let normal_index = i32::try_from(normal_index).expect("the option index fits");
+
+                // A stale action whose mode is no longer offered is refused before a frame: rejected.
+                let stale = app
+                    .tray_panel_view()
+                    .admit(TrayPanelAction::ChooseMode("Normal".into()))
+                    .expect("the original view offers Normal");
+                let mut shortened = tray_settings(Some("NoiseCanceling"));
+                if let Some(Setting::Select { setting, .. }) =
+                    shortened.get_mut(&SettingId::AmbientSoundMode)
+                {
+                    setting.options = ["NoiseCanceling", "Transparency"]
+                        .into_iter()
+                        .map(Into::into)
+                        .collect();
+                    setting.localized_options = ["Noise canceling", "Transparency"]
+                        .into_iter()
+                        .map(str::to_owned)
+                        .collect();
+                }
+                app.on_event(Event::Changed(tray_snapshot(mac, model, shortened)));
+                assert!(!app.tray_choose_mode(stale));
+                let refused = app.tray_panel_view();
+                assert_eq!(TrayPanelNotice::ModeRejected, refused.notice);
+                assert_eq!(Some(0), refused.mode_index);
+                assert_eq!(0, app.sent_commands.len());
+                assert!(!refused.busy());
+
+                // The full list returns; a rejected outcome after the write is a refusal: the device kept its value.
+                app.on_event(Event::Changed(tray_snapshot(
+                    mac,
+                    model,
+                    tray_settings(Some("NoiseCanceling")),
+                )));
+                let request = app
+                    .tray_panel_view()
+                    .admit(TrayPanelAction::ChooseMode("Normal".into()))
+                    .expect("the restored view offers Normal");
+                assert!(app.tray_choose_mode(request));
+                assert_eq!(1, app.sent_commands.len());
+                app.on_event(Event::SettingsNotApplied {
+                    command_id: app
+                        .tray_mode_pending
+                        .as_ref()
+                        .expect("the admitted selection is pending")
+                        .command_id,
+                    command: normal_command(),
+                    outcomes: vec![SettingWriteOutcome {
+                        setting_id: SettingId::AmbientSoundMode,
+                        outcome: WriteOutcome::Rejected {
+                            observed: Some(Value::String("NoiseCanceling".into())),
+                        },
+                    }],
+                });
+                let rejected = app.tray_panel_view();
+                assert_eq!(TrayPanelNotice::ModeRejected, rejected.notice);
+                assert_eq!(Some(0), rejected.mode_index);
+                assert_eq!(1, app.sent_commands.len());
+
+                // A timeout after sending is unconfirmed: the current value is unknown.
+                let request = rejected
+                    .admit(TrayPanelAction::ChooseMode("Normal".into()))
+                    .expect("the ready view admits Normal again");
+                assert!(app.tray_choose_mode(request));
+                assert_eq!(2, app.sent_commands.len());
+                app.on_event(Event::SettingsNotApplied {
+                    command_id: app
+                        .tray_mode_pending
+                        .as_ref()
+                        .expect("the admitted selection is pending")
+                        .command_id,
+                    command: normal_command(),
+                    outcomes: vec![SettingWriteOutcome {
+                        setting_id: SettingId::AmbientSoundMode,
+                        outcome: WriteOutcome::TimedOut,
+                    }],
+                });
+                let unconfirmed = app.tray_panel_view();
+                assert_eq!(TrayPanelNotice::ModeUnconfirmed, unconfirmed.notice);
+                assert_ne!(refused.notice, unconfirmed.notice);
+                assert_eq!(
+                    Some(0),
+                    unconfirmed.mode_index,
+                    "the unconfirmed request is not a confirmed mode"
+                );
+                assert_eq!(
+                    2,
+                    app.sent_commands.len(),
+                    "an unconfirmed write is not repeated automatically"
+                );
+                assert!(unconfirmed.can_retry);
+
+                // A plain command error of this mode is a refusal before a confirmed write.
+                let request = unconfirmed
+                    .admit(TrayPanelAction::ChooseMode("Normal".into()))
+                    .expect("the ready view admits Normal for a plain command failure");
+                assert!(app.tray_choose_mode(request));
+                assert_eq!(3, app.sent_commands.len());
+                app.on_event(Event::CommandFailed {
+                    command_id: app
+                        .tray_mode_pending
+                        .as_ref()
+                        .expect("the admitted selection is pending")
+                        .command_id,
+                    command: normal_command(),
+                    failure: Failure::Other("device refused the mode".into()),
+                });
+                let command_failed = app.tray_panel_view();
+                assert_eq!(TrayPanelNotice::ModeRejected, command_failed.notice);
+                assert_eq!(Some(0), command_failed.mode_index);
+                assert_eq!(3, app.sent_commands.len());
+                assert_ne!(command_failed.notice, unconfirmed.notice);
+
+                // The option index itself is unchanged in the restored view: the fixture's Normal is index 2.
+                assert_eq!(2, normal_index);
+            });
+        });
+    }
+
+    /// A late result of the previous target's pending selection cannot clear or replace the new target's pending
+    /// selection and its clean notice.
+    #[test]
+    fn a_late_mode_failure_of_the_previous_target_does_not_touch_the_new_pending_selection() {
+        use crate::app::tray::{TrayPanelAction, TrayPanelNotice};
+        use openscq30_lib::device::{SettingWriteOutcome, WriteOutcome};
+
+        with_headless_window(|_window, _| {
+            with_app(|app| {
+                let mac_a = MacAddr6::new(0, 0, 0, 0, 0, 1);
+                let mac_b = MacAddr6::new(0, 0, 0, 0, 0, 2);
+                let model = DeviceModel::SoundcoreA3954;
+                for mac in [mac_a, mac_b] {
+                    app.paired.push(PairedDevice {
+                        mac_address: mac,
+                        model,
+                        is_demo: true,
+                    });
+                }
+                app.current = Some(mac_a);
+                app.on_event(Event::Connected(tray_snapshot(
+                    mac_a,
+                    model,
+                    tray_settings(Some("NoiseCanceling")),
+                )));
+                let request = app
+                    .tray_panel_view()
+                    .admit(TrayPanelAction::ChooseMode("Normal".into()))
+                    .expect("the first target admits Normal");
+                assert!(app.tray_choose_mode(request));
+                assert_eq!(1, app.sent_commands.len());
+
+                // Switch to the other target before the first write answers.
+                app.connect(mac_b, false);
+                assert_eq!(None, app.tray_panel_view().pending_mode);
+                app.on_event(Event::Connected(tray_snapshot(
+                    mac_b,
+                    model,
+                    tray_settings(Some("NoiseCanceling")),
+                )));
+                let request = app
+                    .tray_panel_view()
+                    .admit(TrayPanelAction::ChooseMode("Transparency".into()))
+                    .expect("the second target admits Transparency");
+                assert!(app.tray_choose_mode(request));
+                assert_eq!(2, app.sent_commands.len());
+                assert_eq!(
+                    Some("Transparency".into()),
+                    app.tray_panel_view().pending_mode
+                );
+
+                // Both late answers of the previous target's Normal write arrive for the new target.
+                app.on_event(Event::SettingsNotApplied {
+                    command_id: 0,
+                    command: Command::SetSettings(vec![(
+                        SettingId::AmbientSoundMode,
+                        Value::String("Normal".into()),
+                    )]),
+                    outcomes: vec![SettingWriteOutcome {
+                        setting_id: SettingId::AmbientSoundMode,
+                        outcome: WriteOutcome::TimedOut,
+                    }],
+                });
+                app.on_event(Event::CommandFailed {
+                    command_id: 0,
+                    command: Command::SetSettings(vec![(
+                        SettingId::AmbientSoundMode,
+                        Value::String("Normal".into()),
+                    )]),
+                    failure: Failure::Other("late answer".into()),
+                });
+                let still = app.tray_panel_view();
+                assert_eq!(Some("Transparency".into()), still.pending_mode);
+                assert!(still.busy());
+                assert_eq!(TrayPanelNotice::None, still.notice);
+                assert!(!still.can_retry);
+                assert_eq!(2, app.sent_commands.len());
+
+                app.on_event(Event::Changed(tray_snapshot(
+                    mac_b,
+                    model,
+                    tray_settings(Some("Transparency")),
+                )));
+                let confirmed = app.tray_panel_view();
+                assert_eq!(None, confirmed.pending_mode);
+                assert_eq!(Some(1), confirmed.mode_index);
+                assert_eq!(TrayPanelNotice::None, confirmed.notice);
+                assert_eq!(2, app.sent_commands.len());
+            });
+        });
+    }
+
+    /// F4 in the legacy path: the tray's admitted preset request belongs to the saved record's contents, not only
+    /// its name. Replacing or deleting that record invalidates the old request before a command is sent; a fresh
+    /// request from the new view applies the current record.
+    #[test]
+    fn a_legacy_tray_preset_request_is_bound_to_the_saved_records_contents() {
+        use crate::app::tray::TrayPanelAction;
+
+        with_headless_window(|_window, _| {
+            with_app(|app| {
+                let mac = MacAddr6::new(0, 0, 0, 0, 0, 1);
+                let model = DeviceModel::SoundcoreA3954;
+                app.paired.push(PairedDevice {
+                    mac_address: mac,
+                    model,
+                    is_demo: true,
+                });
+                app.current = Some(mac);
+                let mut snapshot = tray_snapshot(mac, model, tray_settings(Some("NoiseCanceling")));
+                snapshot.presets.push(QuickPreset {
+                    name: "Work".into(),
+                    fields: vec![QuickPresetField {
+                        setting_id: SettingId::AmbientSoundMode,
+                        value: Value::String("Normal".into()),
+                        is_enabled: true,
+                    }],
+                });
+                app.on_event(Event::Connected(snapshot.clone()));
+
+                let stale = app
+                    .tray_panel_view()
+                    .admit(TrayPanelAction::ApplyPreset("Work".into()))
+                    .expect("the saved preset is offered");
+                let mut replaced = (*snapshot).clone();
+                replaced.presets[0].fields[0].value = Value::String("Transparency".into());
+                app.on_event(Event::Changed(Box::new(replaced.clone())));
+                assert!(
+                    !app.tray_panel_view().still_admits(&stale),
+                    "replacing the record's contents under its name invalidates the admitted request"
+                );
+                let sent = app.sent_commands.len();
+                assert!(!app.tray_apply_preset_request(&stale));
+                assert!(app.tray_panel_view().pending_preset.is_none());
+                assert_eq!(
+                    sent,
+                    app.sent_commands.len(),
+                    "the stale request sent no command"
+                );
+
+                let fresh = app
+                    .tray_panel_view()
+                    .admit(TrayPanelAction::ApplyPreset("Work".into()))
+                    .expect("the replaced preset is offered");
+                assert!(app.tray_apply_preset_request(&fresh));
+                assert_eq!(sent + 1, app.sent_commands.len());
+                assert!(matches!(
+                    app.sent_commands.last(),
+                    Some(Command::ActivatePreset(name)) if name == "Work"
+                ));
+                app.on_event(Event::PresetApplied {
+                    mac_address: mac,
+                    name: "Work".into(),
+                });
+                assert_eq!(None, app.tray_panel_view().pending_preset);
+
+                let stale_deleted = app
+                    .tray_panel_view()
+                    .admit(TrayPanelAction::ApplyPreset("Work".into()))
+                    .expect("the saved preset is offered before it is deleted");
+                let mut without = (*snapshot).clone();
+                without.presets.clear();
+                app.on_event(Event::Changed(Box::new(without.clone())));
+                assert!(!app.tray_panel_view().still_admits(&stale_deleted));
+                let sent = app.sent_commands.len();
+                assert!(!app.tray_apply_preset_request(&stale_deleted));
+                assert!(app.tray_panel_view().pending_preset.is_none());
+                assert_eq!(
+                    sent,
+                    app.sent_commands.len(),
+                    "the deleted record's request sent no command"
+                );
+
+                let mut recreated = without;
+                recreated.presets.push(QuickPreset {
+                    name: "Work".into(),
+                    fields: vec![QuickPresetField {
+                        setting_id: SettingId::AmbientSoundMode,
+                        value: Value::String("Normal".into()),
+                        is_enabled: true,
+                    }],
+                });
+                app.on_event(Event::Changed(Box::new(recreated)));
+                let fresh = app
+                    .tray_panel_view()
+                    .admit(TrayPanelAction::ApplyPreset("Work".into()))
+                    .expect("the recreated preset is offered");
+                assert!(app.tray_apply_preset_request(&fresh));
+                assert_eq!(sent + 1, app.sent_commands.len());
+            });
+        });
+    }
+
+    /// S1: a confirmed snapshot from the same target/generation that no longer offers the pending mode (its key was
+    /// removed or the mode settings vanished) clears pending with ModeUnconfirmed and records Retry. A snapshot
+    /// that still offers the mode is not proof about the pending write and leaves it waiting.
+    #[test]
+    fn a_confirmed_snapshot_without_the_pending_mode_marks_the_tray_write_unconfirmed() {
+        use crate::app::tray::{TrayPanelAction, TrayPanelNotice};
+        use openscq30_lib::settings::Setting;
+
+        with_headless_window(|_window, _| {
+            with_app(|app| {
+                let mac = MacAddr6::new(0, 0, 0, 0, 0, 1);
+                let model = DeviceModel::SoundcoreA3954;
+                app.paired.push(PairedDevice {
+                    mac_address: mac,
+                    model,
+                    is_demo: true,
+                });
+                app.current = Some(mac);
+                app.on_event(Event::Connected(tray_snapshot(
+                    mac,
+                    model,
+                    tray_settings(Some("NoiseCanceling")),
+                )));
+
+                let request = app
+                    .tray_panel_view()
+                    .admit(TrayPanelAction::ChooseMode("Normal".into()))
+                    .expect("the ready view admits Normal");
+                assert!(app.tray_choose_mode(request));
+                assert_eq!(Some("Normal".into()), app.tray_panel_view().pending_mode);
+                let sent = app.sent_commands.len();
+
+                // Still offering Normal: the snapshot is not proof about this pending write.
+                app.on_event(Event::Changed(tray_snapshot(
+                    mac,
+                    model,
+                    tray_settings(Some("NoiseCanceling")),
+                )));
+                let waiting = app.tray_panel_view();
+                assert_eq!(Some("Normal".into()), waiting.pending_mode);
+                assert!(waiting.busy());
+                assert_eq!(TrayPanelNotice::None, waiting.notice);
+                assert_eq!(sent, app.sent_commands.len());
+
+                // The same target/generation now reports a list without Normal: the write is unconfirmed.
+                let mut shortened = tray_settings(Some("NoiseCanceling"));
+                if let Some(Setting::Select { setting, .. }) =
+                    shortened.get_mut(&SettingId::AmbientSoundMode)
+                {
+                    setting.options = ["NoiseCanceling", "Transparency"]
+                        .into_iter()
+                        .map(Into::into)
+                        .collect();
+                    setting.localized_options = ["Noise canceling", "Transparency"]
+                        .into_iter()
+                        .map(str::to_owned)
+                        .collect();
+                }
+                app.on_event(Event::Changed(tray_snapshot(mac, model, shortened)));
+                let removed = app.tray_panel_view();
+                assert_eq!(None, removed.pending_mode);
+                assert_eq!(TrayPanelNotice::ModeUnconfirmed, removed.notice);
+                assert_eq!(Some("Normal"), app.tray_mode_retry.as_deref());
+                assert!(!removed.busy());
+                assert_eq!(Some(0), removed.mode_index);
+                assert_eq!(sent, app.sent_commands.len());
+
+                // A snapshot without the ambient mode setting disables every offered mode the same way.
+                app.on_event(Event::Changed(tray_snapshot(
+                    mac,
+                    model,
+                    tray_settings(Some("NoiseCanceling")),
+                )));
+                let request = app
+                    .tray_panel_view()
+                    .admit(TrayPanelAction::ChooseMode("Normal".into()))
+                    .expect("the restored view admits Normal");
+                assert!(app.tray_choose_mode(request));
+                let sent = app.sent_commands.len();
+                app.on_event(Event::Changed(tray_snapshot(
+                    mac,
+                    model,
+                    tray_settings(None),
+                )));
+                let disabled = app.tray_panel_view();
+                assert_eq!(None, disabled.pending_mode);
+                assert_eq!(TrayPanelNotice::ModeUnconfirmed, disabled.notice);
+                assert_eq!(Some("Normal"), app.tray_mode_retry.as_deref());
+                assert!(!disabled.busy());
+                assert_eq!(None, disabled.mode_index);
+                assert_eq!(sent, app.sent_commands.len());
+            });
+        });
+    }
+
+    /// S2: two surfaces can queue value-identical legacy mode writes. Only the result carrying the tray
+    /// submission's own controller ID may settle its pending selection; the earlier main-window failure is ignored,
+    /// and the tray write's own confirmed snapshot still settles it.
+    #[test]
+    fn an_earlier_identical_mode_write_does_not_settle_the_trays_pending_mode() {
+        use crate::app::tray::{TrayPanelAction, TrayPanelNotice};
+        use openscq30_lib::device::{SettingWriteOutcome, WriteOutcome};
+
+        with_headless_window(|_window, _| {
+            with_app(|app| {
+                let mac = MacAddr6::new(0, 0, 0, 0, 0, 1);
+                let model = DeviceModel::SoundcoreA3954;
+                app.paired.push(PairedDevice {
+                    mac_address: mac,
+                    model,
+                    is_demo: true,
+                });
+                app.current = Some(mac);
+                app.on_event(Event::Connected(tray_snapshot(
+                    mac,
+                    model,
+                    tray_settings(Some("NoiseCanceling")),
+                )));
+                let rejected = || {
+                    vec![SettingWriteOutcome {
+                        setting_id: SettingId::AmbientSoundMode,
+                        outcome: WriteOutcome::Rejected {
+                            observed: Some(Value::String("NoiseCanceling".into())),
+                        },
+                    }]
+                };
+
+                // The main window asks for Transparency; before it answers the tray queues the same value.
+                app.edit("ambientSoundMode", Edit::Option(1));
+                let main_id = *app
+                    .sent_command_ids
+                    .last()
+                    .expect("the main write was submitted");
+                let request = app
+                    .tray_panel_view()
+                    .admit(TrayPanelAction::ChooseMode("Transparency".into()))
+                    .expect("the ready view admits Transparency");
+                assert!(app.tray_choose_mode(request));
+                let tray_id = *app
+                    .sent_command_ids
+                    .last()
+                    .expect("the tray write was submitted");
+                assert_ne!(main_id, tray_id);
+                assert_eq!(app.sent_commands[0], app.sent_commands[1]);
+                assert_eq!(
+                    Some("Transparency".into()),
+                    app.tray_panel_view().pending_mode
+                );
+                let sent = app.sent_commands.len();
+
+                // The earlier main-window command fails with SettingsNotApplied; the tray selection stays pending.
+                let main_command = app.sent_commands[0].clone();
+                app.on_event(Event::SettingsNotApplied {
+                    command_id: main_id,
+                    command: main_command,
+                    outcomes: rejected(),
+                });
+                let waiting = app.tray_panel_view();
+                assert_eq!(Some("Transparency".into()), waiting.pending_mode);
+                assert!(waiting.busy());
+                assert_eq!(TrayPanelNotice::None, waiting.notice);
+                assert!(!waiting.can_retry);
+                assert_eq!(sent, app.sent_commands.len());
+
+                // The tray request's own confirmed snapshot settles it.
+                app.on_event(Event::Changed(tray_snapshot(
+                    mac,
+                    model,
+                    tray_settings(Some("Transparency")),
+                )));
+                let confirmed = app.tray_panel_view();
+                assert_eq!(None, confirmed.pending_mode);
+                assert_eq!(Some(1), confirmed.mode_index);
+                assert_eq!(TrayPanelNotice::None, confirmed.notice);
+                assert_eq!(sent, app.sent_commands.len());
+
+                // The same holds when the earlier identical main-window write fails with CommandFailed (Normal).
+                app.edit("ambientSoundMode", Edit::Option(2));
+                let main_id = *app
+                    .sent_command_ids
+                    .last()
+                    .expect("the second main write was submitted");
+                let request = app
+                    .tray_panel_view()
+                    .admit(TrayPanelAction::ChooseMode("Normal".into()))
+                    .expect("the ready view admits Normal");
+                assert!(app.tray_choose_mode(request));
+                let tray_id = *app
+                    .sent_command_ids
+                    .last()
+                    .expect("the second tray write was submitted");
+                assert_ne!(main_id, tray_id);
+                assert_eq!(app.sent_commands[2], app.sent_commands[3]);
+                let sent = app.sent_commands.len();
+                app.on_event(Event::CommandFailed {
+                    command_id: main_id,
+                    command: app.sent_commands[2].clone(),
+                    failure: Failure::Other("device rejected the main write".into()),
+                });
+                let waiting = app.tray_panel_view();
+                assert_eq!(Some("Normal".into()), waiting.pending_mode);
+                assert!(waiting.busy());
+                assert_eq!(TrayPanelNotice::None, waiting.notice);
+                assert!(!waiting.can_retry);
+                assert_eq!(sent, app.sent_commands.len());
+                app.on_event(Event::Changed(tray_snapshot(
+                    mac,
+                    model,
+                    tray_settings(Some("Normal")),
+                )));
+                let confirmed = app.tray_panel_view();
+                assert_eq!(None, confirmed.pending_mode);
+                assert_eq!(Some(2), confirmed.mode_index);
+                assert_eq!(TrayPanelNotice::None, confirmed.notice);
+                assert_eq!(sent, app.sent_commands.len());
+            });
+        });
+    }
+
+    /// If the tray Airplane Mode option is turned off while that mode is pending, the accepted command must still
+    /// settle normally: the hidden pending stays busy, a second choice is refused, and a fresh AirplaneMode snapshot
+    /// clears the pending without a false failure notice.
+    #[test]
+    fn a_hidden_pending_airplane_mode_stays_busy_and_confirms_without_a_false_failure() {
+        use crate::app::tray::{TrayPanelAction, TrayPanelNotice, TrayPanelRequest};
+
+        with_headless_window_at(|_window, _events, _| {
+            with_app(|app| {
+                let mac = MacAddr6::new(0, 0, 0, 0, 0, 1);
+                let model = DeviceModel::SoundcoreA3954;
+                app.paired.push(PairedDevice {
+                    mac_address: mac,
+                    model,
+                    is_demo: true,
+                });
+                app.current = Some(mac);
+                app.config.settings.tray_items.airplane_mode = true;
+                app.tray_hosted_override = Some(true);
+                let mut settings = tray_settings(None);
+                settings.insert(
+                    SettingId::AmbientSoundMode,
+                    tray_ambient_mode_with_airplane("Normal"),
+                );
+                let snapshot = tray_snapshot(mac, model, settings);
+                app.on_event(Event::Connected(snapshot.clone()));
+                app.render();
+                let ready = app.tray_panel_view();
+                assert_eq!(Some(3), ready.mode_index);
+                let request = ready
+                    .admit(TrayPanelAction::ChooseMode("AirplaneMode".to_owned()))
+                    .expect("the ready view admits Airplane Mode while its tray option is on");
+                let sent = app.sent_commands.len();
+                assert!(app.tray_choose_mode(request));
+                assert_eq!(sent + 1, app.sent_commands.len());
+                assert_eq!(
+                    Some("AirplaneMode".to_owned()),
+                    app.tray_panel_view().pending_mode
+                );
+
+                // Hide the tile with the option off while the command is still awaiting confirmation.
+                app.config.settings.tray_items.airplane_mode = false;
+                app.render();
+                let hidden = app.tray_panel_view();
+                assert_eq!(
+                    Some("AirplaneMode".to_owned()),
+                    hidden.pending_mode,
+                    "the accepted pending key is kept while its tile is policy-hidden"
+                );
+                assert!(hidden.busy(), "the hidden pending keeps the view busy");
+                assert_eq!(Some(2), hidden.mode_index, "Normal shifted by key");
+                assert!(
+                    hidden
+                        .admit(TrayPanelAction::ChooseMode("Normal".to_owned()))
+                        .is_none(),
+                    "no other mode can be admitted while the hidden pending awaits its result"
+                );
+                let sent = app.sent_commands.len();
+                let blocked = TrayPanelRequest {
+                    action: TrayPanelAction::ChooseMode("Normal".to_owned()),
+                    stamp: hidden.stamp,
+                    preset_revision: 0,
+                };
+                assert!(
+                    !app.tray_choose_mode(blocked),
+                    "the pending guard refuses a second mode choice independently of view busy"
+                );
+                assert_eq!(sent, app.sent_commands.len(), "no second command is sent");
+                assert_eq!(
+                    Some("AirplaneMode".to_owned()),
+                    app.tray_panel_view().pending_mode
+                );
+                assert_eq!(TrayPanelNotice::None, app.tray_panel_view().notice);
+
+                // The fresh confirmed snapshot reports AirplaneMode: success even though its option is still off.
+                let mut confirmed = (*snapshot).clone();
+                let mut changed = tray_settings(None);
+                changed.insert(
+                    SettingId::AmbientSoundMode,
+                    tray_ambient_mode_with_airplane("AirplaneMode"),
+                );
+                confirmed.settings = changed;
+                app.on_event(Event::Changed(Box::new(confirmed)));
+                app.render();
+                let settled = app.tray_panel_view();
+                assert_eq!(None, settled.pending_mode);
+                assert_eq!(
+                    TrayPanelNotice::None,
+                    settled.notice,
+                    "a successful confirmation of a hidden AirplaneMode must not become CommandFailed"
+                );
+                assert_eq!(
+                    None, settled.mode_index,
+                    "the confirmed hidden mode has no visible selected index"
+                );
+                assert!(!settled.modes.iter().any(|mode| mode.key == "AirplaneMode"));
+                assert_eq!(sent, app.sent_commands.len());
+
+                // Turning the option back on shows AirplaneMode as the confirmed selection with no stale notice.
+                app.config.settings.tray_items.airplane_mode = true;
+                app.render();
+                let returned = app.tray_panel_view();
+                assert_eq!(Some(0), returned.mode_index);
+                assert_eq!("AirplaneMode", returned.modes[0].key);
+                assert_eq!(TrayPanelNotice::None, returned.notice);
+                assert!(!returned.busy());
             });
         });
     }

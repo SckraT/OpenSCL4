@@ -14,7 +14,7 @@ mod tests {
     use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
     use openscq30_desktop::tray_panel_ui::{
         PaletteChoice, Theme, TrayPanel, TrayPanelBattery, TrayPanelConnection, TrayPanelMode,
-        TrayPanelPreset,
+        TrayPanelPreset, TrayPanelPresetStop,
     };
     use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
@@ -304,6 +304,16 @@ mod tests {
         }
     }
 
+    fn text_bounds(panel: &TrayPanel, label: &str) -> Bounds {
+        let element = ElementQuery::from_root(panel)
+            .match_accessible_role(AccessibleRole::Text)
+            .find_all()
+            .into_iter()
+            .find(|element| element.accessible_label().as_deref() == Some(label))
+            .unwrap_or_else(|| panic!("the panel has the text {label:?}:\n{}", tree(panel)));
+        Bounds::of(&element)
+    }
+
     #[test]
     fn the_device_card_shows_identity_art_status_and_every_battery_state() {
         let _lock = lock();
@@ -425,6 +435,169 @@ mod tests {
         assert!(
             with_battery > empty + 5.0,
             "a battery row is taller than the empty space: {with_battery} vs {empty}"
+        );
+    }
+
+    #[test]
+    fn battery_tiles_are_compact_and_adapt_to_long_text_and_the_125_percent_scale() {
+        let _lock = lock();
+        install_platform();
+        let harness = Harness::new("en", true, 1.0);
+        let panel = &harness.panel;
+        ready(&harness);
+        panel.set_device_art(slint::Image::default());
+
+        set_batteries(
+            panel,
+            vec![
+                battery(0, 97, true),
+                battery(1, 76, true),
+                battery(2, 60, true),
+            ],
+        );
+        harness.settle();
+        let three = [
+            text_bounds(panel, "Left: 97 %"),
+            text_bounds(panel, "Right: 76 %"),
+            text_bounds(panel, "Case: 60 %"),
+        ];
+        let card = ElementQuery::from_root(panel)
+            .match_accessible_role(AccessibleRole::Region)
+            .find_all()
+            .into_iter()
+            .find(|element| element.accessible_label().as_deref() != Some("Quick controls"))
+            .expect("the device card is a region");
+        let card_bounds = Bounds::of(&card);
+        assert!(
+            card_bounds.bottom - card_bounds.top <= 181.0,
+            "the battery row does not leave spare height in the device card: {card_bounds:?}"
+        );
+        for bounds in three {
+            assert!(
+                bounds.right - bounds.left >= 91.0 && bounds.bottom - bounds.top >= 67.0,
+                "a compact tile follows the main BatteryTile's 92x68 footprint: {bounds:?}"
+            );
+            assert!(
+                bounds.bottom - bounds.top <= 68.75,
+                "the compact tile keeps the 68 px footprint instead of absorbing the card's spare height: {bounds:?}"
+            );
+        }
+        for pair in three.windows(2) {
+            assert!(
+                !pair[0].overlaps(pair[1]),
+                "the three tiles do not overlap: {pair:?}"
+            );
+            assert!(
+                (pair[0].top - pair[1].top).abs() <= 0.75,
+                "the three short tiles share one row: {pair:?}"
+            );
+        }
+
+        set_batteries(panel, vec![battery(0, 97, true), battery(1, 76, true)]);
+        harness.settle();
+        let two = [
+            text_bounds(panel, "Left: 97 %"),
+            text_bounds(panel, "Right: 76 %"),
+        ];
+        assert!((two[0].top - two[1].top).abs() <= 0.75);
+        assert!(!two[0].overlaps(two[1]));
+
+        set_batteries(panel, vec![battery(2, 60, true)]);
+        harness.settle();
+        let one = text_bounds(panel, "Case: 60 %");
+        assert!(
+            one.right - one.left >= 91.0
+                && one.bottom - one.top >= 67.0
+                && one.bottom - one.top <= 68.75
+        );
+        let texts = labels_with_role(panel, AccessibleRole::Text);
+        assert!(
+            !texts.iter().any(|text| text.starts_with("Left:")
+                || text.starts_with("Right:")
+                || text.starts_with("Battery:")),
+            "one battery draws one tile only: {texts:?}"
+        );
+
+        // Russian "Right: Unknown" is the longest short value. At 125 % the tile may wrap to a new row but it must
+        // stay inside the panel, keep its full accessible label and never overlap a neighbour.
+        slint::select_bundled_translation("ru").expect("Russian is bundled in the panel");
+        slint::update_all_translations();
+        panel.global::<Theme>().set_content_scale(1.25);
+        set_batteries(
+            panel,
+            vec![
+                battery(0, 97, true),
+                battery(1, 0, false),
+                battery(2, 60, true),
+            ],
+        );
+        harness.settle();
+        let labels = labels_with_role(panel, AccessibleRole::Text);
+        for expected in ["Левый: 97 %", "Правый: Неизвестно", "Кейс: 60 %"]
+        {
+            assert!(labels.iter().any(|label| label == expected), "{labels:?}");
+        }
+        let large = [
+            text_bounds(panel, "Левый: 97 %"),
+            text_bounds(panel, "Правый: Неизвестно"),
+            text_bounds(panel, "Кейс: 60 %"),
+        ];
+        let (width, _) = logical_size(panel);
+        let margin = 16.0 * 1.25;
+        for bounds in large {
+            assert!(
+                bounds.left >= margin - 0.5 && bounds.right <= width - margin + 0.75,
+                "the tile stays inside the panel at 125 %: {bounds:?} in {width}"
+            );
+            assert!(
+                bounds.right - bounds.left >= 92.0 * 1.25 - 1.0,
+                "the compact size grows with the content scale: {bounds:?}"
+            );
+            assert!(
+                bounds.bottom - bounds.top <= 68.0 * 1.25 + 0.75,
+                "the scaled tile stays at the 68 logical px height at 125 %: {bounds:?}"
+            );
+        }
+        for pair in large.windows(2) {
+            assert!(
+                !pair[0].overlaps(pair[1]),
+                "wrapped battery tiles do not overlap: {pair:?}"
+            );
+        }
+        slint::select_bundled_translation("en").expect("English is bundled in the panel");
+        slint::update_all_translations();
+    }
+
+    #[test]
+    fn the_panel_outline_overlay_does_not_swallow_pointer_clicks() {
+        let _lock = lock();
+        install_platform();
+        let harness = Harness::new("en", false, 1.0);
+        ready(&harness);
+        let panel = &harness.panel;
+        let quit = Bounds::of(&button(panel, "Quit"));
+        let position = slint::LogicalPosition::new(
+            (quit.left + quit.right) / 2.0,
+            (quit.top + quit.bottom) / 2.0,
+        );
+        for event in [
+            slint::platform::WindowEvent::PointerMoved { position },
+            slint::platform::WindowEvent::PointerPressed {
+                position,
+                button: slint::platform::PointerEventButton::Left,
+            },
+            slint::platform::WindowEvent::PointerReleased {
+                position,
+                button: slint::platform::PointerEventButton::Left,
+            },
+        ] {
+            panel.window().dispatch_event(event);
+        }
+        harness.settle();
+        assert_eq!(
+            vec!["quit".to_string()],
+            harness.take_calls(),
+            "the transparent border overlay is not a hit target: a pointer click reaches the footer button"
         );
     }
 
@@ -1017,14 +1190,13 @@ mod tests {
             .set_size(slint::LogicalSize::new(470.0, 800.0));
         harness.settle();
 
-        let below_viewport = |label: &str| {
-            let rect = Bounds::of(&button(panel, label));
-            rect.top >= 800.0 - 0.5 || rect.bottom > 800.0 + 0.5
-        };
+        // With the compact battery tiles and the wider footer padding the scrolled-away presets are no longer
+        // exposed in the accessibility tree until the Flickable brings them into view.
         assert!(
-            below_viewport(last_preset),
-            "the last preset starts outside the 800 px viewport before scrolling: {:?}",
-            Bounds::of(&button(panel, last_preset))
+            buttons(panel)
+                .iter()
+                .all(|control| control.accessible_label().as_deref() != Some(last_preset)),
+            "the last preset starts outside the 800 px viewport and is not exposed before scrolling"
         );
         assert!(
             buttons(panel)
@@ -1168,9 +1340,25 @@ mod tests {
         let panel = &harness.panel;
         ready(&harness);
 
-        let failed = "The command could not be applied. Try again.";
+        // The generic notice is also a preset's only notice when its first write ended as an unconfirmed
+        // result: say only that the command did not complete, never that nothing was applied.
+        let failed = "The command did not complete. Try again.";
         let partial =
             "The preset was not applied in full: the device did not confirm every setting.";
+        // Refused is only RejectedBeforeWrite, QueueTimeout or a synchronous DispatchError, so this wording
+        // is guaranteed by the session: no frame was sent and the device's previous value is untouched.
+        let rejected = "The change was rejected. The device kept its previous value.";
+        // Unconfirmed also covers Disconnected and session errors that may arrive before transmission: the
+        // wording names only the missing confirmation and makes no claim that the change was sent.
+        let unconfirmed = "The device did not confirm the change. Its current value is unknown.";
+        assert!(
+            !unconfirmed.contains("sent"),
+            "the unconfirmed notice must not claim a frame was sent"
+        );
+        assert!(
+            !failed.contains("applied"),
+            "the generic notice must not claim that nothing was applied"
+        );
 
         panel.set_notice(1);
         harness.settle();
@@ -1194,6 +1382,22 @@ mod tests {
         let texts = labels_with_role(panel, AccessibleRole::Text);
         assert!(texts.iter().any(|text| text == partial), "{texts:?}");
         assert!(!texts.iter().any(|text| text == failed));
+
+        panel.set_notice(3);
+        harness.settle();
+        let texts = labels_with_role(panel, AccessibleRole::Text);
+        assert!(texts.iter().any(|text| text == rejected), "{texts:?}");
+        assert!(
+            !texts
+                .iter()
+                .any(|text| text == failed || text == unconfirmed)
+        );
+
+        panel.set_notice(4);
+        harness.settle();
+        let texts = labels_with_role(panel, AccessibleRole::Text);
+        assert!(texts.iter().any(|text| text == unconfirmed), "{texts:?}");
+        assert!(!texts.iter().any(|text| text == failed || text == rejected));
 
         panel.set_notice(7);
         harness.settle();
@@ -1394,6 +1598,20 @@ mod tests {
                 divider.left.abs() <= 0.5 && (divider.right - width).abs() <= 0.75,
                 "scale {scale}: the footer divider spans the full panel width: {divider:?} in {width}"
             );
+            let open = Bounds::of(&button(panel, "Open OpenSCL4"));
+            let quit = Bounds::of(&button(panel, "Quit"));
+            assert!(
+                (open.left - margin).abs() <= 1.0,
+                "scale {scale}: Open starts at the same 16 logical px content margin: {open:?}"
+            );
+            assert!(
+                (width - margin - quit.right).abs() <= 1.0,
+                "scale {scale}: Quit ends at the same 16 logical px content margin, clear of the rounded edge: {quit:?} in {width}"
+            );
+            assert!(
+                quit.left > open.right,
+                "scale {scale}: the two footer actions do not overlap: {open:?} {quit:?}"
+            );
             panel.hide().expect("the panel hides");
         }
     }
@@ -1434,6 +1652,26 @@ mod tests {
                 .any(|text| text == "Не удалось выполнить команду. Попробуйте ещё раз."),
             "the command notice is worded in Russian: {texts:?}"
         );
+        panel.set_notice(3);
+        harness.settle();
+        let texts = labels_with_role(panel, AccessibleRole::Text);
+        assert!(
+            texts
+                .iter()
+                .any(|text| text == "Изменение отклонено. На устройстве осталось прежнее значение."),
+            "the refusal notice is worded in Russian: {texts:?}"
+        );
+        panel.set_notice(4);
+        harness.settle();
+        let texts = labels_with_role(panel, AccessibleRole::Text);
+        assert!(
+            texts.iter().any(|text| {
+                text == "Устройство не подтвердило изменение. Текущее значение неизвестно."
+            }),
+            "the unconfirmed notice is worded in Russian: {texts:?}"
+        );
+        panel.set_notice(1);
+        harness.settle();
         assert!(
             texts.iter().any(|text| text == "Ожидание"),
             "the pending mark comes from the shared StatusIcon in Russian: {texts:?}"
@@ -1588,6 +1826,167 @@ mod tests {
                 .iter()
                 .all(|label| label != "Work" && label != "Music"),
             "no preset is invented when the model sends none: {labels:?}"
+        );
+    }
+
+    /// W7 (#445) additive W6 detail: the panel names the confirmed fields, the first unconfirmed field, the stop
+    /// reason and the skipped count while a preset notice owns the notice slot; a sound-mode notice or no notice
+    /// never shows stale preset detail. The existing skipped count stays when a later notice does not own it.
+    #[test]
+    fn preset_result_detail_is_shown_only_for_the_preset_notice_that_owns_the_slot() {
+        let _lock = lock();
+        install_platform();
+        let harness = Harness::new("en", false, 1.0);
+        let panel = &harness.panel;
+        ready(&harness);
+
+        panel.set_notice(2);
+        panel.set_preset_confirmed("Sound mode, Equalizer".into());
+        panel.set_preset_unconfirmed("LDAC".into());
+        panel.set_preset_stop(TrayPanelPresetStop::Unavailable);
+        panel.set_preset_unavailable_reason(
+            "Changing is available when both earbuds are connected".into(),
+        );
+        panel.set_preset_skipped(2);
+        harness.settle();
+        let texts = labels_with_role(panel, AccessibleRole::Text);
+        for expected in [
+            "The device confirmed these settings before the application stopped: Sound mode, Equalizer.",
+            "Could not change “LDAC”. Changing is available when both earbuds are connected.",
+            "Settings not applied: 2.",
+        ] {
+            assert!(
+                texts.iter().any(|text| text == expected),
+                "missing {expected:?} in {texts:?}"
+            );
+        }
+
+        panel.set_preset_stop(TrayPanelPresetStop::NotConfirmed);
+        harness.settle();
+        let texts = labels_with_role(panel, AccessibleRole::Text);
+        assert!(
+            texts
+                .iter()
+                .any(|text| { text == "The device did not confirm the change to “LDAC”." }),
+            "{texts:?}"
+        );
+        assert!(
+            !texts
+                .iter()
+                .any(|text| text.contains("The device kept its previous value")),
+            "a read-back mismatch or refusal must not claim the device kept the old value: {texts:?}"
+        );
+        assert!(
+            !texts
+                .iter()
+                .any(|text| text.contains(" sent") || text.contains("current value is unknown")),
+            "NotConfirmed may be a refusal without a write: it must not claim the change was sent or may have been sent: {texts:?}"
+        );
+
+        panel.set_preset_stop(TrayPanelPresetStop::Interrupted);
+        harness.settle();
+        let texts = labels_with_role(panel, AccessibleRole::Text);
+        assert!(
+            texts.iter().any(|text| {
+                text == "The preset stopped before the change to “LDAC” was sent."
+            }),
+            "{texts:?}"
+        );
+        assert!(
+            !texts
+                .iter()
+                .any(|text| text.contains("kept its previous value")
+                    || text.contains("current value is unknown")
+                    || text.contains("may have been sent")),
+            "a pre-write interruption must not claim the old value stayed or is unknown: {texts:?}"
+        );
+
+        panel.set_preset_stop(TrayPanelPresetStop::InterruptedMayHaveWritten);
+        harness.settle();
+        let texts = labels_with_role(panel, AccessibleRole::Text);
+        assert!(
+            texts.iter().any(|text| {
+                text == "The change to “LDAC” may have been sent, but the device did not confirm it. Its current value is unknown."
+            }),
+            "{texts:?}"
+        );
+
+        // Field-less reasons (W6 can report no unconfirmed field when the link drops after all outcomes applied).
+        panel.set_preset_unconfirmed("".into());
+        panel.set_notice(2);
+        panel.set_preset_stop(TrayPanelPresetStop::NotConfirmed);
+        harness.settle();
+        let texts = labels_with_role(panel, AccessibleRole::Text);
+        assert!(
+            texts
+                .iter()
+                .any(|text| text == "The device did not confirm the remaining settings."),
+            "{texts:?}"
+        );
+        panel.set_preset_stop(TrayPanelPresetStop::Interrupted);
+        harness.settle();
+        let texts = labels_with_role(panel, AccessibleRole::Text);
+        assert!(
+            texts
+                .iter()
+                .any(|text| { text == "The preset stopped before the remaining change was sent." }),
+            "{texts:?}"
+        );
+        panel.set_preset_stop(TrayPanelPresetStop::InterruptedMayHaveWritten);
+        harness.settle();
+        let texts = labels_with_role(panel, AccessibleRole::Text);
+        assert!(
+            texts.iter().any(|text| {
+                text == "The connection was lost before the preset application completed. Changes may have been sent to the device but were not confirmed."
+            }),
+            "{texts:?}"
+        );
+        assert!(
+            texts
+                .iter()
+                .all(|text| !text.contains("already sent") && !text.contains("already-sent")),
+            "fieldless interrupted-may-have-written must not say the changes were already sent: {texts:?}"
+        );
+        assert!(
+            texts.iter().any(|text| text.contains("may have been sent")),
+            "fieldless interrupted-may-have-written must be hedged: {texts:?}"
+        );
+
+        // A plain failed preset has no field detail; the generic command notice remains, and the skipped count and
+        // confirmed fields it still reports are not dropped.
+        panel.set_notice(1);
+        panel.set_preset_unconfirmed("".into());
+        panel.set_preset_stop(TrayPanelPresetStop::Failed);
+        harness.settle();
+        let texts = labels_with_role(panel, AccessibleRole::Text);
+        assert!(
+            texts
+                .iter()
+                .any(|text| text == "The command did not complete. Try again.")
+        );
+        assert!(texts.iter().any(|text| text == "Settings not applied: 2."));
+        assert!(
+            !texts
+                .iter()
+                .any(|text| text.starts_with("Could not change"))
+        );
+
+        // The mode notice uses the same notice slot: W7 clears the preset detail, so no preset sentence is shown.
+        panel.set_notice(1);
+        panel.set_preset_confirmed("".into());
+        panel.set_preset_stop(TrayPanelPresetStop::None);
+        panel.set_preset_skipped(0);
+        harness.settle();
+        let texts = labels_with_role(panel, AccessibleRole::Text);
+        assert!(
+            !texts
+                .iter()
+                .any(|text| text.starts_with("The device confirmed"))
+        );
+        assert!(
+            !texts
+                .iter()
+                .any(|text| text.starts_with("Settings not applied"))
         );
     }
 }
