@@ -45,6 +45,29 @@ impl Backend {
         self.window.upgrade()
     }
 
+    /// Whether `view` is at least as new as every session state this window has already
+    /// accepted, and records its revision when it is. A watcher snapshot queued before a typed
+    /// completion carries an older revision; it must not publish its older confirmed values over
+    /// the mode/audio/settings state that completion already applied.
+    fn accept_snapshot(&mut self, view: &SessionView) -> bool {
+        if view.generation < self.generation {
+            return false;
+        }
+        if view.generation == self.generation && view.revision < self.view_revision {
+            return false;
+        }
+        self.view_revision = view.revision;
+        true
+    }
+
+    /// Advances the snapshot watermark to the revision on which a typed command of the shown
+    /// generation completed. Later stale snapshots cannot roll back the state that outcome carried.
+    fn observe_revision(&mut self, generation: u64, revision: u64) {
+        if generation == self.generation && revision > self.view_revision {
+            self.view_revision = revision;
+        }
+    }
+
     /// Publishes the catalog and opens the first entry.
     pub(super) fn begin(&mut self) {
         let Some(window) = self.window() else {
@@ -127,16 +150,22 @@ impl Backend {
                 self.publish_panels();
             }
             Event::ViewChanged { epoch, view } => {
-                if epoch == self.epoch && view.generation >= self.generation {
+                if epoch == self.epoch && self.accept_snapshot(&view) {
                     self.publish(&view);
                     self.resume_deferred_mode_retry(None);
                 }
             }
-            Event::ModeFinished { epoch, token, tone } => {
+            Event::ModeFinished {
+                epoch,
+                token,
+                tone,
+                revision,
+            } => {
                 if epoch == self.epoch
                     && let Some(window) = self.window()
                 {
                     let generation = token.generation();
+                    self.observe_revision(generation, revision);
                     self.modes.finish_direct_retry(&token);
                     match tone {
                         None => self.banner.succeed(&window, token),
@@ -155,8 +184,10 @@ impl Backend {
                 if epoch == self.epoch
                     && let Some(window) = self.window()
                 {
+                    let generation = report.generation;
                     let revision = report.revision;
-                    let fresh_confirmed = if report.generation == self.generation {
+                    self.observe_revision(generation, revision);
+                    let fresh_confirmed = if generation == self.generation {
                         crate::pilot::commands::confirmed_state(&report.end)
                     } else {
                         None
@@ -172,6 +203,7 @@ impl Backend {
                 if epoch == self.epoch
                     && let Some(window) = self.window()
                 {
+                    self.observe_revision(report.generation, report.revision);
                     self.settings.apply_report(&window, report);
                     self.publish_panels();
                 }
@@ -228,8 +260,10 @@ impl Backend {
                 epoch,
                 generation,
                 key,
+                revision,
             } => {
                 if epoch == self.epoch && generation == self.generation {
+                    self.observe_revision(generation, revision);
                     tracing::debug!("the tray mode command for {key} finished");
                     if let Some(window) = self.window() {
                         // Republish the page from the state the completion settled. When its confirmed
@@ -796,6 +830,14 @@ impl Backend {
             // pending command's own typed result arrives.
             return;
         }
+        if matches!(action, RetryAction::Preset(_) | RetryAction::Profile(_))
+            && !self.library.retry_ready()
+        {
+            // The library cannot admit an application while a previous command is in flight or
+            // the session is not ready. Do not advance the shown failure's submission identity
+            // for a click that would be refused and never produce a typed result of its own.
+            return;
+        }
         let Some(token) = self.banner.retry(self.generation) else {
             return;
         };
@@ -1083,6 +1125,7 @@ impl Backend {
     fn reset_attempt_views(&mut self) {
         self.epoch += 1;
         self.generation = 0;
+        self.view_revision = 0;
         self.attempt_rejected = false;
         self.tray_connection = TrayPanelConnection::NoDevice;
         // A tray mode selection of the previous target or connection cannot be sent or confirmed any more.
@@ -1295,11 +1338,12 @@ impl Backend {
                 let dispatch = self.dispatch.clone();
                 let epoch = token.epoch();
                 self.runtime.spawn(async move {
-                    let (result, _revision) = pending.wait_with_admission_and_revision().await;
+                    let (result, revision) = pending.wait_with_admission_and_revision().await;
                     dispatch(Event::ModeFinished {
                         epoch,
                         token,
                         tone: tone_of_outcome(&result),
+                        revision,
                     });
                 });
             }

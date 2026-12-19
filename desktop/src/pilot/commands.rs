@@ -86,7 +86,7 @@ pub(super) fn submit(
     let pending = handle.dispatch_in_generation(command, generation)?;
     let dispatch = Arc::clone(dispatch);
     Ok(runtime.spawn(async move {
-        let (end, revision) = match pending.wait_with_revision().await {
+        let (end, revision) = match pending.wait_with_admission_and_revision().await {
             (Ok(outcome), revision) => (End::Outcome(Box::new(outcome)), revision),
             (Err(error), revision) => (End::Command(error), revision),
         };
@@ -183,6 +183,34 @@ mod tests {
         assert!(
             confirmed.is_none(),
             "a refused step confirms no state of its own"
+        );
+    }
+
+    /// A command whose model admission refuses the write after it was queued keeps that typed
+    /// refusal instead of degrading to an unconfirmed write: no frame may have reached the device,
+    /// so the banner says the previous value was kept and the tray can report the real failure.
+    #[test]
+    fn a_command_refused_before_write_keeps_its_admission_distinction() {
+        use crate::pilot::banner::{FailureTone, tone_of_outcome};
+        use openscl4_models::ModelError;
+
+        let refused = CommandError::RejectedBeforeWrite(ModelError::EqualizerUnavailable);
+        let (kind, code, confirmed) = describe(&End::Command(refused.clone()));
+        assert_eq!(PilotOutcome::Failed, kind);
+        assert!(
+            code.contains("CommandError::RejectedBeforeWrite"),
+            "the typed refusal stays visible in the stable code: {code}"
+        );
+        assert!(confirmed.is_none());
+        assert_eq!(
+            Some(FailureTone::Refused),
+            tone_of_outcome(&Err(refused)),
+            "a refusal before transmission must not be shown as an unconfirmed write"
+        );
+        assert_eq!(
+            Some(FailureTone::Unconfirmed),
+            tone_of_outcome(&Err(CommandError::Model(ModelError::EqualizerUnavailable))),
+            "a model error without the pre-write admission distinction stays conservative"
         );
     }
 
