@@ -28,6 +28,9 @@ impl SessionCommand {
             {
                 Err(ModelError::InvalidSoundModeWrite)
             }
+            Self::SetAirplaneMode(automatic) => device
+                .a3954_airplane_mode_write(u8::from(automatic))
+                .map(|_| ()),
             Self::SetAmbientSoundMode(mode)
                 if !capabilities.ambient_sound_mode_write || !model.supports_ambient_mode(mode) =>
             {
@@ -39,6 +42,9 @@ impl SessionCommand {
             {
                 Err(ModelError::InvalidNoiseCancelingModeWrite)
             }
+            Self::SetAmbientCustomNoiseCanceling(level) => device
+                .ambient_custom_noise_canceling_write_steps(level)
+                .map(|_| ()),
             // The managed block writes only the fields the confirmed state reports;
             // the body builder refuses a value outside the model's legacy range.
             Self::SetManagedSoundMode(write)
@@ -311,6 +317,11 @@ impl SessionCommand {
             {
                 Err(ModelError::InvalidEqualizerWrite)
             }
+            Self::SetA3909CustomPreset(_)
+                if device.model != openscl4_models::ModelDriver::A3909 =>
+            {
+                Err(ModelError::InvalidEqualizerWrite)
+            }
             Self::SetImmersiveExperience(_) if !capabilities.immersive_experience_write => {
                 Err(ModelError::InvalidImmersiveExperienceWrite)
             }
@@ -400,7 +411,8 @@ impl SessionCommand {
             | Self::ReadAlarms
             | Self::DiagnosticProbe(_)
             | Self::DeleteAlarm(_)
-            | Self::ApplyQuickPreset(_) => Ok(()),
+            | Self::ApplyQuickPreset(_)
+            | Self::SetA3909CustomPreset(_) => Ok(()),
         }
     }
 

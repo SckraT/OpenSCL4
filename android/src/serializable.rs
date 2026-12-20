@@ -3,12 +3,14 @@ use std::str::FromStr;
 use i18n_embed::unic_langid::subtags;
 use openscq30_lib::{client, connection, device, settings, storage};
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct MacAddr6(pub macaddr::MacAddr6);
 uniffi::custom_type!(MacAddr6, String, {
     try_lift: |val| Ok(MacAddr6(macaddr::MacAddr6::from_str(&val)?)),
     lower: |val| val.0.to_string(),
 });
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Uuid(pub uuid::Uuid);
 uniffi::custom_type!(Uuid, String, {
     try_lift: |val| Ok(Uuid(uuid::Uuid::from_str(&val)?)),
@@ -113,19 +115,21 @@ uniffi::custom_type!(DeviceModel, String, {
     lower: |val| val.0.to_string(),
 });
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CategoryId(pub settings::CategoryId);
 uniffi::custom_type!(CategoryId, String, {
     try_lift: |category_id| Ok(CategoryId(settings::CategoryId::from_str(&category_id)?)),
     lower: |val| val.0.to_string(),
 });
 
-#[derive(Hash, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub struct SettingId(pub settings::SettingId);
 uniffi::custom_type!(SettingId, String, {
     try_lift: |setting_id| Ok(SettingId(settings::SettingId::from_str(&setting_id)?)),
     lower: |val| val.0.to_string(),
 });
 
+#[derive(Clone, Debug, PartialEq)]
 pub struct Setting(pub settings::Setting);
 uniffi::custom_type!(Setting, String, {
     try_lift: |json| Ok(Setting(serde_json::from_str(&json)?)),
@@ -153,11 +157,12 @@ pub enum WriteOutcome {
     Disconnected,
 }
 
-#[derive(Clone, Copy, Debug, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum AvailabilityReason {
     RequiresBothEarbuds,
     NoReadBack,
     NoDeviceState,
+    ModelWithoutWrite,
 }
 
 impl From<device::SettingWriteOutcome> for SettingWriteOutcome {
@@ -195,6 +200,7 @@ impl From<client::availability::AvailabilityReason> for AvailabilityReason {
             }
             client::availability::AvailabilityReason::NoReadBack => Self::NoReadBack,
             client::availability::AvailabilityReason::NoDeviceState => Self::NoDeviceState,
+            client::availability::AvailabilityReason::ModelWithoutWrite => Self::ModelWithoutWrite,
         }
     }
 }

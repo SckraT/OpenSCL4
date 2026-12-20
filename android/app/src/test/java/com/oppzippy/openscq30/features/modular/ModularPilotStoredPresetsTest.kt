@@ -65,6 +65,9 @@ class ModularPilotStoredPresetsTest {
     fun applyingAMigratedPresetUsesTheConfirmedModelAndName() = runBlocking {
         val storedPresets = FakeStoredQuickPresetLibrary(
             namesResult = StoredQuickPresetNames.Available(listOf("В дороге")),
+            identitiesResult = StoredQuickPresetIdentities.Available(
+                listOf(StoredQuickPresetIdentity("В дороге", 12L)),
+            ),
             result = ModularPilotStoredPresetResult(
                 outcome = ModularPilotWriteOutcome.Applied(
                     snapshot(
@@ -73,16 +76,22 @@ class ModularPilotStoredPresetsTest {
                     ).toPilotSnapshot(),
                 ),
                 omittedFields = 2,
+                presetRevision = 12L,
             ),
         )
         val viewModel = viewModel(storedPresets)
         awaitReady(viewModel)
         awaitState(viewModel) { it.storedPresets.isNotEmpty() }
 
-        viewModel.applyStoredPreset("В дороге")
+        viewModel.applyStoredPreset(viewModel.listedTarget("В дороге"))
         val state = awaitState(viewModel) { it.storedPresetResult != null }
 
         assertEquals(listOf("A3954" to "В дороге"), storedPresets.applied)
+        assertEquals(
+            "the application carries the revision of the listed record",
+            listOf(12L),
+            storedPresets.appliedPresetRevisions,
+        )
         assertEquals(2, state.storedPresetResult?.omittedFields)
         assertTrue(state.storedPresetResult?.outcome is ModularPilotWriteOutcome.Applied)
         assertEquals(
@@ -99,13 +108,14 @@ class ModularPilotStoredPresetsTest {
             result = ModularPilotStoredPresetResult(
                 outcome = ModularPilotWriteOutcome.Rejected(ModularPilotRejection.UNSUPPORTED_SETTING),
                 omittedFields = 1,
+                presetRevision = 0L,
             ),
         )
         val viewModel = viewModel(storedPresets)
         awaitReady(viewModel)
         awaitState(viewModel) { it.storedPresets.isNotEmpty() }
 
-        viewModel.applyStoredPreset("Только детекция")
+        viewModel.applyStoredPreset(viewModel.listedTarget("Только детекция"))
         val state = awaitState(viewModel) { it.storedPresetResult != null }
 
         assertEquals(
@@ -124,11 +134,12 @@ class ModularPilotStoredPresetsTest {
         awaitReady(viewModel)
         awaitState(viewModel) { it.storedPresets.isNotEmpty() }
 
+        val card = viewModel.listedTarget("В дороге")
         viewModel.closeSession()
         val closed = awaitState(viewModel) { it.isClosed }
         assertFalse("a closed session cannot apply a stored preset", closed.canApplyStoredPreset)
 
-        viewModel.applyStoredPreset("В дороге")
+        viewModel.applyStoredPreset(card)
         assertTrue("no application may reach a closed session", storedPresets.applied.isEmpty())
         assertNull(viewModel.uiState.value.storedPresetResult)
     }
@@ -211,6 +222,37 @@ class ModularPilotStoredPresetsTest {
         assertNull(state.storedPresetsFailure)
         assertEquals(listOf("В дороге"), state.storedPresets)
     }
+
+    @Test
+    fun aCardOfAReplacedRecordVersionIsNotApplied() = runBlocking {
+        val storedPresets = FakeStoredQuickPresetLibrary(
+            namesResult = StoredQuickPresetNames.Available(listOf("В дороге")),
+            identitiesResult = StoredQuickPresetIdentities.Available(
+                listOf(StoredQuickPresetIdentity("В дороге", 12L)),
+            ),
+        )
+        val viewModel = viewModel(storedPresets)
+        awaitReady(viewModel)
+        val listed = awaitState(viewModel) { it.storedPresets.isNotEmpty() }
+        val card = requireNotNull(listed.storedPresetTargets.firstOrNull { it.name == "В дороге" })
+
+        // The record is edited on another surface and the screen reloads the identities; the composed
+        // card still carries the version it displayed.
+        storedPresets.identitiesResult = StoredQuickPresetIdentities.Available(
+            listOf(StoredQuickPresetIdentity("В дороге", 13L)),
+        )
+        storedPresets.emitStoreUpdate()
+        awaitState(viewModel) { it.storedPresetRevisions["В дороге"] == 13L }
+
+        viewModel.applyStoredPreset(card)
+        assertTrue("a card of a replaced record version is not applied", storedPresets.applied.isEmpty())
+        assertNull(viewModel.uiState.value.storedPresetResult)
+    }
+
+    private fun ModularPilotViewModel.listedTarget(name: String): StoredQuickPresetTarget =
+        requireNotNull(uiState.value.storedPresetTargets.firstOrNull { it.name == name }) {
+            "the screen does not list $name"
+        }
 
     private fun viewModel(storedPresets: StoredQuickPresetLibrary): ModularPilotViewModel =
         ModularPilotViewModel(service, coordinator, storedPresets)

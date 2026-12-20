@@ -493,7 +493,7 @@ impl Library {
 }
 
 /// A save needs a name the profile and preset lists can tell apart.
-fn checked_name(name: &str) -> Result<&str, LibraryError> {
+pub(super) fn checked_name(name: &str) -> Result<&str, LibraryError> {
     let name = name.trim();
     if name.is_empty() {
         return Err(LibraryError::EmptyName);
@@ -632,7 +632,7 @@ fn shared_ambient_select() -> openscq30_lib::settings::Select {
 }
 
 /// The stable model key of a profile: the public code, as the store's examples use it.
-fn key_model(model: ModelDriver) -> &'static str {
+pub(super) fn key_model(model: ModelDriver) -> &'static str {
     model.code()
 }
 

@@ -33,6 +33,8 @@ data class ModularPilotUiState(
     val quickPresetResult: ModularPilotWriteOutcome? = null,
     /** Quick presets migrated from the 1.x profile store for the connected model. */
     val storedPresets: List<String> = emptyList(),
+    /** The stored revision of each listed migrated preset. */
+    val storedPresetRevisions: Map<String, Long> = emptyMap(),
     /** Why the migrated preset library cannot be read; null while it reads normally. */
     val storedPresetsFailure: StoredQuickPresetFailure? = null,
     /** The session's typed result of applying one migrated quick preset. */
@@ -91,6 +93,17 @@ data class ModularPilotUiState(
     val canApplyStoredPreset: Boolean
         get() = isWritable && storedPresets.isNotEmpty()
 
+    /** The identity of each listed migrated preset: the exact record the card was built for. */
+    val storedPresetTargets: List<StoredQuickPresetTarget>
+        get() {
+            val model = snapshot?.model ?: return emptyList()
+            return storedPresets.mapNotNull { name ->
+                storedPresetRevisions[name]?.let { revision ->
+                    StoredQuickPresetTarget(model, name, revision, sessionToken, view.generation)
+                }
+            }
+        }
+
     /** The preset card stays visible to report a store that cannot be read. */
     val showsStoredPresetCard: Boolean
         get() = storedPresets.isNotEmpty() || storedPresetsFailure != null
@@ -127,13 +140,45 @@ class ModularPilotViewModel @Inject constructor(
     /** The model whose migrated presets are loaded, so revisions do not reread the store. */
     private var storedPresetsModel: String? = null
 
+    /** The newest read of the migrated identities; only it may publish its list. */
+    private var storedPresetsLoadGeneration = 0L
+
     init {
         viewModelScope.launch {
             coordinator.pilotState.collect { state ->
                 if (state.sequence > lastSequence) {
                     lastSequence = state.sequence
-                    _uiState.update {
-                        it.copy(view = state.view, sessionToken = state.sessionToken, sequence = state.sequence)
+                    var replaced = false
+                    _uiState.update { current ->
+                        val updated = current.copy(
+                            view = state.view,
+                            sessionToken = state.sessionToken,
+                            sequence = state.sequence,
+                        )
+                        replaced = !updated.sameConnectionAs(current)
+                        if (replaced) {
+                            // Another model, device or connection is another library: a card of the
+                            // previous session must not act on the new one, so the list is cleared until
+                            // the read of the new session publishes. The identity and the cleared list are
+                            // published in one update, so no observer sees the new session with the list
+                            // of the previous one.
+                            updated.copy(
+                                operationError = null,
+                                cycle = null,
+                                lastWrite = null,
+                                equalizerCycle = null,
+                                quickPresetResult = null,
+                                storedPresets = emptyList(),
+                                storedPresetRevisions = emptyMap(),
+                                storedPresetsFailure = null,
+                                storedPresetResult = null,
+                            )
+                        } else {
+                            updated
+                        }
+                    }
+                    if (replaced) {
+                        storedPresetsModel = null
                     }
                     (state.view.connection as? ModularPilotConnection.Ready)?.snapshot?.let { snapshot ->
                         loadStoredPresets(snapshot.model)
@@ -262,47 +307,75 @@ class ModularPilotViewModel @Inject constructor(
     /**
      * Applies one quick preset migrated from the 1.x profile store.
      *
-     * The slot is resolved by the confirmed model and the stored name; the
-     * session writes the fields its projection expresses and reports how many
-     * stored fields stay untouched. The result is the session's typed outcome,
-     * never the requested values.
+     * The card carries the identity of the record it displayed, so neither the model nor the revision is
+     * looked up again by name and an older callback cannot apply the record the store holds now: a card
+     * of another model, another session or a record version the screen no longer lists is not run at
+     * all. The session writes the fields its projection expresses and reports how many stored fields
+     * stay untouched. The result is the session's typed outcome, never the requested values; a result
+     * that arrives after the model, session or connection was replaced is dropped instead of being
+     * shown on the state the screen shows now.
      */
-    fun applyStoredPreset(name: String) {
-        val model = _uiState.value.snapshot?.model ?: return
+    fun applyStoredPreset(target: StoredQuickPresetTarget) {
+        val state = _uiState.value
+        val model = state.snapshot?.model ?: return
+        if (target.model != model ||
+            target.sessionToken != state.sessionToken ||
+            target.generation != state.view.generation ||
+            state.storedPresetRevisions[target.name] != target.revision
+        ) {
+            return
+        }
+        // A null token stays a typed refusal of the action itself, so it is passed on to runAction.
+        val name = target.name
+        val presetRevision = target.revision
+        val revision = state.view.revision
         runAction(
-            perform = { session -> storedPresets.apply(service, model, name, session) },
-            store = { state, result -> state.copy(storedPresetResult = result) },
+            perform = { session ->
+                storedPresets.apply(service, model, name, presetRevision, session, revision)
+            },
+            store = { current, result ->
+                val refusal = result.outcome as? ModularPilotWriteOutcome.Rejected
+                if (refusal?.reason == ModularPilotRejection.STALE_STORED_PRESET) {
+                    // Reload the displayed identities before the next attempt.
+                    storedPresetsModel = null
+                    loadStoredPresets(model)
+                }
+                current.copy(storedPresetResult = result)
+            },
         )
     }
 
-    /** Loads the migrated preset names of one model once per confirmed model and store update. */
+    /** Loads the migrated preset names and record revisions once per confirmed model and store update. */
     private fun loadStoredPresets(model: String) {
         if (storedPresetsModel == model) return
         storedPresetsModel = model
+        val load = ++storedPresetsLoadGeneration
         viewModelScope.launch {
             val result = try {
-                storedPresets.names(model)
+                storedPresets.identities(model)
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (failure: Throwable) {
                 // The list is not silently empty: an unreadable store keeps its
                 // typed reason so the screen can report it next to the migration.
-                StoredQuickPresetNames.Failed(
+                StoredQuickPresetIdentities.Failed(
                     (failure as? ModularProfileStoreException)?.toStoreFailure()
                         ?: StoredQuickPresetFailure.UNEXPECTED,
                 )
             }
             _uiState.update { state ->
-                // A replaced connection may have published another model meanwhile.
-                if (state.snapshot?.model != model) return@update state
+                // A newer read of this session, or a replaced connection, published meanwhile.
+                if (load != storedPresetsLoadGeneration || state.snapshot?.model != model) return@update state
                 when (result) {
-                    is StoredQuickPresetNames.Available -> state.copy(
-                        storedPresets = result.names,
+                    is StoredQuickPresetIdentities.Available -> state.copy(
+                        storedPresets = result.identities.map { it.name },
+                        storedPresetRevisions = result.identities.associate { it.name to it.revision },
                         storedPresetsFailure = null,
                     )
 
-                    is StoredQuickPresetNames.Failed -> state.copy(
+                    is StoredQuickPresetIdentities.Failed -> state.copy(
                         storedPresets = emptyList(),
+                        storedPresetRevisions = emptyMap(),
                         storedPresetsFailure = result.failure,
                     )
                 }
@@ -378,7 +451,8 @@ class ModularPilotViewModel @Inject constructor(
         }
         // The token is the one carried by the displayed snapshot; every write of the action is bound to it,
         // so a write decided from snapshot A is refused instead of reaching session B that replaced it.
-        val token = _uiState.value.sessionToken
+        val displayed = _uiState.value
+        val token = displayed.sessionToken
         if (token == null) {
             // No session owns the displayed snapshot: a typed refusal, not a write to whatever is open now.
             _uiState.update { it.copy(operationError = ModularPilotOperationError.NOT_OPEN) }
@@ -396,25 +470,32 @@ class ModularPilotViewModel @Inject constructor(
                     storedPresetResult = null,
                 )
             }
-            val result = try {
-                perform(token)
+            fun publish(update: (ModularPilotUiState) -> ModularPilotUiState) {
+                _uiState.update { current ->
+                    if (current.sameConnectionAs(displayed)) update(current) else current
+                }
+            }
+
+            try {
+                val result = perform(token)
+                if (service.activeSessionToken == token) {
+                    publish { store(it, result) }
+                }
             } catch (failure: ModularServiceException) {
-                _uiState.update { it.copy(operationError = failure.toPilotOperationError()) }
-                null
+                publish { it.copy(operationError = failure.toPilotOperationError()) }
             } catch (_: ModularSessionNotOpenException) {
-                _uiState.update { it.copy(operationError = ModularPilotOperationError.NOT_OPEN) }
-                null
+                publish { it.copy(operationError = ModularPilotOperationError.NOT_OPEN) }
             } catch (_: ModularSessionReplacedException) {
-                _uiState.update { it.copy(operationError = ModularPilotOperationError.NOT_OPEN) }
-                null
+                publish { it.copy(operationError = ModularPilotOperationError.NOT_OPEN) }
             } finally {
                 _uiState.update { it.copy(busy = false) }
             }
-            if (result != null && service.activeSessionToken == token) {
-                _uiState.update { state -> store(state, result) }
-            }
         }
     }
+
+    private fun ModularPilotUiState.sameConnectionAs(other: ModularPilotUiState): Boolean =
+        sessionToken == other.sessionToken && view.generation == other.view.generation &&
+            snapshot?.model == other.snapshot?.model
 
     /** One changed curve within the confirmed range: the first band moves by one decibel when it can. */
     private fun changedCurve(equalizer: ModularPilotEqualizer): ModularPilotEqualizerCurve {

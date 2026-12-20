@@ -201,6 +201,12 @@ fun SoundSettingEditor(
 
                 is Setting.Action -> SoundActionSetting(name, enabled) { onChange(true.toValue()) }
 
+                is Setting.ActionSelectSetting -> SoundActionSelectSetting(
+                    name,
+                    setting.setting,
+                    enabled,
+                ) { selected -> onChange(selected.toValue()) }
+
                 is Setting.HueColorPicker -> {
                     val (hue, setHue) = throttledState(
                         (requested as? Value.F32Value)?.value ?: setting.hue,
@@ -340,6 +346,9 @@ internal fun writeErrorText(outcome: WriteOutcome): String = when (outcome) {
         AvailabilityReason.NO_READ_BACK -> stringResource(R.string.setting_write_unsupported_no_read_back)
 
         AvailabilityReason.NO_DEVICE_STATE -> stringResource(R.string.setting_availability_no_device_state)
+
+        AvailabilityReason.MODEL_WITHOUT_WRITE ->
+            stringResource(R.string.setting_availability_model_without_write)
     }
 
     is WriteOutcome.Applied -> ""
@@ -369,6 +378,73 @@ private fun SoundSettingLabel(settingId: String, name: String, modifier: Modifie
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
             )
+        }
+    }
+}
+
+/**
+ * Offers a closed set of actions without marking any option as the current value.
+ *
+ * An ACK-only action has no readable state: the row says so explicitly, and
+ * every option is an explicit action button in the sheet rather than a radio
+ * selection. Choosing one sends its stable option code as the action value.
+ */
+@Composable
+private fun SoundActionSelectSetting(name: String, select: Select, enabled: Boolean, onSelect: (String) -> Unit) {
+    var isOpen by rememberSaveable { mutableStateOf(false) }
+    val unknown = stringResource(R.string.modular_action_current_unknown)
+    Surface(
+        onClick = { if (enabled) isOpen = true },
+        enabled = enabled,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+    ) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 76.dp).padding(20.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(name, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    unknown,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Icon(painterResource(R.drawable.equalizer_24px), contentDescription = null)
+        }
+    }
+    if (isOpen) {
+        ModalBottomSheet(
+            onDismissRequest = { isOpen = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        ) {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(name, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+                Text(
+                    unknown,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                select.options.forEachIndexed { index, option ->
+                    val label = select.localizedOptions.getOrElse(index) { option }
+                    TextButton(
+                        onClick = {
+                            onSelect(option)
+                            isOpen = false
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                            .testTag("sound_action_option_$option"),
+                    ) {
+                        Text(label, style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+            }
         }
     }
 }

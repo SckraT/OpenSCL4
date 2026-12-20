@@ -80,6 +80,7 @@ fun SoundOverview(
     hasPower: Boolean,
     hasEqualizerCategory: Boolean = false,
     macAddress: String? = null,
+    firmware: String? = null,
     quickPresets: List<String> = emptyList(),
     activeQuickPreset: String? = null,
     onActivateQuickPreset: (String) -> Unit = {},
@@ -134,6 +135,7 @@ fun SoundOverview(
                 state = ActiveDeviceState.Connected,
                 batteries = batteries,
                 macAddress = macAddress,
+                firmware = firmware,
                 oneEarbudBadge = oneEarbudOnly && showOneEarbudBadge,
                 modifier = Modifier.onGloballyPositioned { cardBottom = it.size.height },
             ) {

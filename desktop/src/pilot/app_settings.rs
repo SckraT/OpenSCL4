@@ -1350,7 +1350,7 @@ fn submit_sleep_audio(
     let handle = handle.clone();
     let dispatch = Arc::clone(dispatch);
     Ok(runtime.spawn(async move {
-        let (result, mut revision) = first.wait_with_revision().await;
+        let (result, mut revision) = first.wait_with_admission_and_revision().await;
         let end = match result {
             Err(error) => End::Command(error),
             Ok(outcome) => {
@@ -1365,7 +1365,8 @@ fn submit_sleep_audio(
                         generation,
                     ) {
                         Ok(pending) => {
-                            let (result, action_revision) = pending.wait_with_revision().await;
+                            let (result, action_revision) =
+                                pending.wait_with_admission_and_revision().await;
                             revision = action_revision;
                             match result {
                                 Ok(outcome) => End::Outcome(Box::new(outcome)),
@@ -1541,6 +1542,16 @@ mod tests {
     fn the_wave_three_catalog_rows_reach_their_device_pages() {
         let runtime = build_runtime().expect("the session runtime");
         let cases: Vec<(DeviceState, Vec<(SettingGroup, &str)>)> = vec![
+            // The restored A3954 shared-catalog rows (airplane update mode and
+            // wind-noise suppression) reach the same device page the other
+            // A3954 sound controls use.
+            (
+                a3954_state(),
+                vec![
+                    (SettingGroup::SoundModes, "airplaneMode"),
+                    (SettingGroup::SoundModes, "windNoiseSuppression"),
+                ],
+            ),
             // The A3062 registers its own Dolby Audio and side tone flags.
             (
                 confirmed_state(&runtime, VirtualA3062),
@@ -1627,11 +1638,11 @@ mod tests {
             ),
             (
                 confirmed_state_with_service(&runtime, VirtualD1202, Some(D1202_SERVICE_ID)),
-                vec!["adaptiveNoiseCanceling"],
+                vec!["adaptiveNoiseCanceling", "windNoiseDetected"],
             ),
             (
                 confirmed_state_with_service(&runtime, VirtualD1202C, Some(D1202C_SERVICE_ID)),
-                vec!["adaptiveNoiseCanceling"],
+                vec!["adaptiveNoiseCanceling", "windNoiseDetected"],
             ),
             // The extended blocks report the read-only adaptive level and the
             // wind-detection flag their registrations expose.
@@ -1639,6 +1650,7 @@ mod tests {
                 confirmed_state(&runtime, VirtualA3947),
                 vec!["adaptiveNoiseCanceling"],
             ),
+            (a3954_state(), vec!["windNoiseDetected"]),
             (
                 confirmed_state(&runtime, VirtualA3955),
                 vec!["adaptiveNoiseCanceling", "windNoiseDetected"],
@@ -2847,5 +2859,62 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The sleep-audio choice keeps the session's pre-write refusal type: on a model without
+    /// the D1301 sleep capability the queued flag command is rejected before any frame, and the
+    /// UI receives `RejectedBeforeWrite` instead of a generic model failure that would claim an
+    /// unconfirmed write.
+    #[test]
+    fn a_sleep_audio_submission_preserves_the_pre_write_refusal() {
+        use crate::pilot::commands::End;
+        use openscl4_models::ModelError;
+        use openscl4_session::CommandError;
+
+        let runtime = build_runtime().expect("session runtime");
+        let (handle, generation) = runtime.block_on(async {
+            let handle = lifecycle::start_virtual_session(ModelDriver::A3062)
+                .expect("an A3062 virtual responder");
+            let mut views = handle.subscribe();
+            let generation = loop {
+                let current = views.borrow_and_update().clone();
+                if matches!(current.connection, ConnectionState::Ready(_)) {
+                    break current.generation;
+                }
+                views.changed().await.expect("the session remains open");
+            };
+            (handle, generation)
+        });
+        let (sender, receiver) = mpsc::channel();
+        let dispatch: Dispatch = Arc::new(|_| {});
+        let _task = submit_sleep_audio(
+            &handle,
+            generation,
+            Some(PostSleepAudio::PlayLocal),
+            runtime.handle(),
+            &dispatch,
+            move |finished| {
+                sender
+                    .send(finished.end)
+                    .expect("the test receives the typed end");
+                Event::Cancelled
+            },
+        )
+        .expect("the flag command enters the session queue");
+        let end = receiver
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the typed end arrives");
+        assert!(
+            matches!(
+                end,
+                End::Command(CommandError::RejectedBeforeWrite(
+                    ModelError::InvalidSleepSettingWrite
+                ))
+            ),
+            "sleep-audio refusal must keep its pre-write admission type"
+        );
+        runtime
+            .block_on(handle.close())
+            .expect("close virtual session");
     }
 }

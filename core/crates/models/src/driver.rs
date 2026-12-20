@@ -170,10 +170,11 @@ impl ModelDriver {
                     | Self::A3933
                     | Self::A3935
                     | Self::A3939
+                    | Self::A3951
             ),
             ambient_transparency_mode_write: matches!(
                 self,
-                Self::A3931 | Self::A3933 | Self::A3935 | Self::A3939
+                Self::A3931 | Self::A3933 | Self::A3935 | Self::A3939 | Self::A3951
             ),
             equalizer_write: matches!(
                 self,
@@ -621,6 +622,7 @@ impl ModelDriver {
     /// Whether the model's state stores the named extended sound-mode field.
     pub const fn supports_extended_sound_mode(self, setting: ExtendedSoundModeSetting) -> bool {
         match self {
+            Self::A3954 => matches!(setting, ExtendedSoundModeSetting::WindNoiseSuppression(_)),
             Self::A3947 => matches!(
                 setting,
                 ExtendedSoundModeSetting::Transparency(_)
@@ -812,7 +814,8 @@ impl ModelDriver {
     /// four-byte ambient block.
     ///
     /// The build order is the legacy `AvailableSoundModes` table, not the wire
-    /// order: `Transport` (0), `Indoor` (2) and `Outdoor` (1).
+    /// order: `Transport` (0), `Indoor` (2) and `Outdoor` (1); the A3951 adds
+    /// `Custom` (3) after them.
     pub const fn ambient_noise_canceling_modes(self) -> &'static [AmbientNoiseCancelingMode] {
         match self {
             Self::A3027 | Self::A3030 => a3027::AMBIENT_NOISE_CANCELING_MODES,
@@ -820,6 +823,7 @@ impl ModelDriver {
             Self::A3031 => a3031::AMBIENT_NOISE_CANCELING_MODES,
             Self::A3931 | Self::A3935 => a3931::AMBIENT_NOISE_CANCELING_MODES,
             Self::A3933 | Self::A3939 => a3933::AMBIENT_NOISE_CANCELING_MODES,
+            Self::A3951 => a3951::AMBIENT_NOISE_CANCELING_MODES,
             _ => &[],
         }
     }
@@ -1118,6 +1122,7 @@ impl ModelDriver {
                 position: body[A3954_SOUND_MODE + 1],
                 airplane_mode: body[A3954_SOUND_MODE + 2],
                 wind_noise_suppression: body[A3954_SOUND_MODE + 3] & 1 != 0,
+                wind_noise_detected: body[A3954_SOUND_MODE + 3] & 2 != 0,
             })),
             equalizer: equalizer_left.or(equalizer_right),
             equalizer_left,

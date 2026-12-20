@@ -30,7 +30,7 @@ use openscl4_models::{
     A3933_EQUALIZER_PRESET, A3933_GAMING_MODE, A3933_SOUND_MODE_FIELDS, A3933_STATE_LENGTH,
     A3933_TOUCH_TONE, A3936_AUTO_POWER_OFF, A3936_BUTTONS, A3936_DUAL_CONNECTIONS,
     A3936_GAMING_MODE, A3936_LDAC, A3936_SOUND_MODE_FIELDS, A3936_TOUCH_TONE,
-    A3944_EQUALIZER_BANDS, A3944_EQUALIZER_PRESET, A3945_EQUALIZER_LEFT_BANDS,
+    A3944_EQUALIZER_BANDS, A3944_EQUALIZER_PRESET, A3945_BUTTONS, A3945_EQUALIZER_LEFT_BANDS,
     A3945_EQUALIZER_PRESET, A3945_EQUALIZER_RIGHT_BANDS, A3945_GAMING_MODE,
     A3945_WEARING_DETECTION, A3947_AUTO_PLAY_PAUSE, A3947_EQUALIZER_BANDS, A3947_EQUALIZER_PRESET,
     A3947_GAMING_MODE, A3947_LIMIT_HIGH_VOLUME, A3947_LOW_BATTERY_PROMPT,
@@ -51,7 +51,7 @@ use openscl4_models::{
     A3954_EQUALIZER_BANDS_SECOND, A3954_EQUALIZER_PRESET, A3954_EQUALIZER_WRITE_BANDS,
     A3954_EQUALIZER_WRITE_HEAR_ID_ENABLED, A3954_EQUALIZER_WRITE_PRESET, A3954_HEAR_ID_ENABLED,
     A3954_LDAC, A3954_LIMIT_HIGH_VOLUME, A3954_LOW_BATTERY_PROMPT, A3954_SOUND_LEAK_COMPENSATION,
-    A3954_SPATIAL_AUDIO, A3954_WEARING_DETECTION, A3955_AMBIENT_SOUND_MODE_CYCLE,
+    A3954_SOUND_MODE, A3954_SPATIAL_AUDIO, A3954_WEARING_DETECTION, A3955_AMBIENT_SOUND_MODE_CYCLE,
     A3955_ANC_PERSONALIZED_TO_EAR_CANAL, A3955_DUAL_CONNECTIONS, A3955_EQUALIZER_BANDS,
     A3955_EQUALIZER_PRESET, A3955_LIMIT_HIGH_VOLUME, A3955_LOW_BATTERY_PROMPT,
     A3955_SOUND_MODE_FIELDS, A3955_TOUCH_TONE, A3957_AMBIENT_SOUND_MODE_CYCLE,
@@ -308,6 +308,28 @@ impl VirtualSoundcoreDevice {
         SoundModeMismatch { initial, reported }
     }
 
+    /// Acknowledges the first sound-mode write but keeps the previous A3954
+    /// airplane-update mode in the confirming state response.
+    ///
+    /// The request's other three control bytes are applied; the mismatch is
+    /// specifically the airplane byte, so the read-back still reports the old
+    /// selection. Later writes apply normally.
+    pub fn with_first_airplane_mode_mismatch(reported_automatic: bool) -> impl TransportProvider {
+        AirplaneModeMismatch { reported_automatic }
+    }
+
+    /// A virtual A3954 whose measured sound-mode control block starts with
+    /// these four explicit bytes (mode, position, airplane, wind bits).
+    ///
+    /// Writes still apply to the virtual state; tests use this to give the
+    /// four-byte write golden nonzero neighbouring fields.
+    pub fn with_a3954_sound_mode_controls(controls: [u8; 4]) -> impl TransportProvider {
+        let state = initial_state(ModelDriver::A3954);
+        state.lock().expect("virtual state lock")[A3954_SOUND_MODE..A3954_SOUND_MODE + 4]
+            .copy_from_slice(&controls);
+        A3954SoundModeControls { state }
+    }
+
     /// Creates a virtual device that retains its settings across links.
     pub fn with_shared_state() -> SharedVirtualSoundcoreDevice {
         SharedVirtualSoundcoreDevice {
@@ -331,6 +353,56 @@ impl VirtualSoundcoreDevice {
 struct SoundModeMismatch {
     initial: SoundModeSetting,
     reported: SoundModeSetting,
+}
+
+struct AirplaneModeMismatch {
+    reported_automatic: bool,
+}
+
+struct A3954SoundModeControls {
+    state: Arc<Mutex<Vec<u8>>>,
+}
+
+#[async_trait]
+impl TransportProvider for A3954SoundModeControls {
+    async fn connect(
+        &self,
+        _target: &ConnectTarget,
+    ) -> Result<Box<dyn TransportLink>, TransportError> {
+        let model = ModelDriver::A3954;
+        let responder = Responder::with_state(
+            model,
+            ResponderOptions {
+                acknowledge_writes: true,
+                apply_equalizer: false,
+            },
+            Arc::clone(&self.state),
+        );
+        Ok(open_link(Some(responder)).0)
+    }
+}
+
+#[async_trait]
+impl TransportProvider for AirplaneModeMismatch {
+    async fn connect(
+        &self,
+        _target: &ConnectTarget,
+    ) -> Result<Box<dyn TransportLink>, TransportError> {
+        let model = ModelDriver::A3954;
+        let mut responder = Responder::with_state(
+            model,
+            ResponderOptions {
+                acknowledge_writes: true,
+                apply_equalizer: false,
+            },
+            initial_state(model),
+        );
+        let ResponderKind::Device(device) = &mut responder.inner else {
+            unreachable!("the virtual A3954 always has a device responder")
+        };
+        device.airplane_mode_mismatch = Some(self.reported_automatic);
+        Ok(open_link(Some(responder)).0)
+    }
 }
 
 #[async_trait]
@@ -763,6 +835,11 @@ impl VirtualA3028 {
 pub struct VirtualA3029;
 
 impl VirtualA3029 {
+    /// Serves the same state with the documented auto power off extra fields.
+    pub fn with_auto_power_off() -> impl TransportProvider {
+        FamilyWithAutoPowerOff(ModelDriver::A3029)
+    }
+
     /// Serves the reference state with the given confirmed ambient mode.
     pub fn with_ambient_mode(mode: SoundMode) -> impl TransportProvider {
         AmbientModeVariant {
@@ -1168,6 +1245,35 @@ impl TransportProvider for VirtualA3949 {
     }
 }
 
+/// A virtual P20i/P25i/R50i that confirms one earbud only: the TWS-connected byte is false (the other side is
+/// absent) and the right battery byte is the absent marker, while the left battery stays present.
+///
+/// The offsets are the measured A3949 state layout (`TWS_STATUS` starts at 0, its connected byte is 1;
+/// `BATTERY_RIGHT` is 3). This is a debug/UIA responder, not a normal release device.
+pub struct VirtualA3949OneEarbud;
+
+#[async_trait]
+impl TransportProvider for VirtualA3949OneEarbud {
+    async fn connect(
+        &self,
+        _target: &ConnectTarget,
+    ) -> Result<Box<dyn TransportLink>, TransportError> {
+        let model = ModelDriver::A3949;
+        let mut state = fixture_body(model, A3949_STATE_REPLY);
+        state[1] = 0;
+        state[3] = u8::MAX;
+        Ok(open_link(Some(Responder::with_state(
+            model,
+            ResponderOptions {
+                acknowledge_writes: true,
+                apply_equalizer: true,
+            },
+            Arc::new(Mutex::new(state)),
+        )))
+        .0)
+    }
+}
+
 impl VirtualA3953 {
     /// Enables multipoint for a reversible peer-action scenario.
     pub fn with_multipoint() -> impl TransportProvider {
@@ -1440,6 +1546,10 @@ struct DeviceResponder {
     /// acknowledges but does not apply one produces a confirmed mismatch with
     /// the link still up. Later writes apply normally.
     sound_mode_mismatch: Option<SoundModeSetting>,
+    /// When set, the next A3954 sound-mode write is acknowledged but the state
+    /// response reports this old airplane-update value instead of the
+    /// requested byte. The other three control bytes still apply.
+    airplane_mode_mismatch: Option<bool>,
     /// The A3116 voice prompt flag, which is read by its own command.
     voice_prompt: bool,
     /// Whether the fixed multipoint list already lost its second peer.
@@ -1528,6 +1638,7 @@ impl DeviceResponder {
             ldac: initial_ldac(model),
             options,
             sound_mode_mismatch: None,
+            airplane_mode_mismatch: None,
             voice_prompt: true,
             peers_forgotten: false,
             a3062_peer_connected: [true, false],
@@ -1608,6 +1719,8 @@ impl DeviceResponder {
                         | ModelDriver::A3955
                         | ModelDriver::A3957
                         | ModelDriver::A3959
+                        | ModelDriver::A3936
+                        | ModelDriver::A3968
                         | ModelDriver::D1202
                         | ModelDriver::D1202C
                 ) || (self.model.has_paired_layout() && self.dual_connections_enabled())
@@ -2072,6 +2185,7 @@ impl DeviceResponder {
             } else if matches!(
                 self.model,
                 ModelDriver::A3926
+                    | ModelDriver::A3945
                     | ModelDriver::A3930
                     | ModelDriver::A3931
                     | ModelDriver::A3933
@@ -2087,6 +2201,7 @@ impl DeviceResponder {
             } else if matches!(
                 self.model,
                 ModelDriver::A3926
+                    | ModelDriver::A3945
                     | ModelDriver::A3930
                     | ModelDriver::A3931
                     | ModelDriver::A3933
@@ -2998,6 +3113,7 @@ impl DeviceResponder {
         // A scripted mismatch acknowledges the frame but reports its own mode;
         // it is consumed here so later writes apply normally.
         let mismatch = self.sound_mode_mismatch.take();
+        let airplane_mismatch = self.airplane_mode_mismatch.take();
         let mut state = self.state.lock().expect("virtual state lock");
         match self.model {
             ModelDriver::A3954 => {
@@ -3017,6 +3133,14 @@ impl DeviceResponder {
                         ])
                     }
                     None => Ok(request),
+                };
+                let write = match (write, airplane_mismatch) {
+                    (Ok(write), Some(reported)) => {
+                        let mut controls = write.bytes();
+                        controls[2] = u8::from(reported);
+                        SoundModeWrite::decode(&controls)
+                    }
+                    (write, _) => write,
                 };
                 write
                     .and_then(|write| write.apply_to_state(&mut state))
@@ -3212,13 +3336,41 @@ impl DeviceResponder {
                 state[A3933_SOUND_MODE_FIELDS].copy_from_slice(body);
                 true
             }
-            ModelDriver::A3930 | ModelDriver::A3951 => {
+            ModelDriver::A3930 => {
                 let [mode @ 0..=2, _nc, _transparency, _custom] = body else {
                     return false;
                 };
-                if matches!(self.model, ModelDriver::A3930) && *mode == 0 {
+                if *mode == 0 {
                     // The A3930 driver does not offer the noise-canceling mode.
                     return false;
+                }
+                state[SOUND_MODES].copy_from_slice(body);
+                true
+            }
+            ModelDriver::A3951 => {
+                let [
+                    mode @ 0..=2,
+                    noise_canceling @ 0..=3,
+                    _transparency @ 0..=1,
+                    custom,
+                ] = body
+                else {
+                    return false;
+                };
+                if *custom > 10 && *custom != u8::MAX {
+                    return false;
+                }
+                // The legacy `SoundModesStateModifier` documents that changing
+                // the noise-canceling sub-mode while Normal or Transparency
+                // applies it without restoring the ambient id. The virtual
+                // device acknowledges such a frame but keeps the reported
+                // block, so only the legacy ordered workaround reaches the
+                // requested state. Transparency and custom changes keep the
+                // reported ambient mode and apply directly.
+                if *mode != SoundMode::NoiseCanceling.wire()
+                    && *noise_canceling != state[SOUND_MODES.start + 1]
+                {
+                    return true;
                 }
                 state[SOUND_MODES].copy_from_slice(body);
                 true
@@ -3585,6 +3737,7 @@ impl DeviceResponder {
                 Some((&FAMILY_ORDER, A3933_BUTTON_CONFIGURATION))
             }
             ModelDriver::A3949 => Some((&A3949_ORDER, A3949_BUTTONS)),
+            ModelDriver::A3945 => Some((&FAMILY_ORDER, A3945_BUTTONS)),
             _ => None,
         }
     }
@@ -4055,10 +4208,11 @@ impl DeviceResponder {
         }
     }
 
-    /// Applies one of the confirmed D1301 sleep settings to the virtual state.
+    /// Applies one of the confirmed D1301 sleep, prompt or button settings to the virtual state.
     ///
     /// The captured state carries the sleep action, its enable flag, both
-    /// listening modes, the noise canceling flag and the four prompt flags. The
+    /// listening modes, the noise canceling flag, the prompts and the four
+    /// packed button entries. The
     /// other `15 85` body (the auto-stop timer) is not modelled and is left
     /// unacknowledged.
     fn d1301_setting_applied(&self, command: [u8; 2], body: &[u8]) -> bool {
@@ -4085,9 +4239,28 @@ impl DeviceResponder {
             (d1301::NOISE_CANCELING_PROMPT_COMMAND, [enabled @ 0..=1]) => {
                 (d1301::NOISE_CANCELING_PROMPT, *enabled)
             }
+            (d1301::LOW_BATTERY_PROMPT_COMMAND, [enabled @ 0..=1]) => {
+                (d1301::LOW_BATTERY_PROMPT, *enabled)
+            }
             (d1301::INCOMING_CALLS_DURING_BLUETOOTH_MODE_COMMAND, [enabled @ 0..=1]) => {
                 (d1301::INCOMING_CALLS_DURING_BLUETOOTH_MODE, *enabled)
             }
+            // The tap-controls flag is inverted on the wire: the paired write
+            // stores the reported disabled byte verbatim.
+            (d1301::TAP_CONTROLS_DISABLED_COMMAND, [disabled @ 0..=1]) => {
+                (d1301::TAP_CONTROLS_DISABLED, *disabled)
+            }
+            (d1301::BUTTON_ACTION_COMMAND, [side @ 0..=1, wire_id, packed]) => {
+                let index = match (*side, *wire_id) {
+                    (0, 0) => 0,
+                    (1, 0) => 1,
+                    (0, 5) => 2,
+                    (1, 5) => 3,
+                    _ => return false,
+                };
+                (d1301::BUTTONS.start + index, *packed)
+            }
+            (d1301::BUTTON_RESET_COMMAND, []) => return true,
             _ => return false,
         };
         let mut state = self.state.lock().expect("virtual state lock");

@@ -1471,7 +1471,7 @@ mod tests {
                 &mac,
                 "setting",
                 "--set",
-                "volumeAdjustments=10,20,30,40,50,60,70,80",
+                "volumeAdjustments=6,3,0,-3,-6,1,-1,-2",
             ],
         );
         assert!(
@@ -3254,7 +3254,7 @@ mod tests {
                 "the Liberty 2 Pro reads its confirmed {id}"
             );
         }
-        let write_curve = format!("volumeAdjustments={curve}");
+        let write_curve = "volumeAdjustments=6,-6,3,-3,0,12,-12,1".to_owned();
         let output = run(
             dir.path(),
             &[
@@ -4678,9 +4678,8 @@ mod tests {
     }
 
     /// The batch-five separate-identity family lists and reads its own confirmed state: both per-earbud batteries and
-    /// firmware versions, the TWS status, the ambient mode and the six-button block with its touch tone. Only the
-    /// ambient mode is a decoded sound-mode setting on this model, so the test keeps to the catalog the confirmed
-    /// state reports.
+    /// firmware versions, the TWS status, the ambient and registered sub-mode settings, and the six-button block with
+    /// its touch tone. The test keeps to the catalog the confirmed state reports.
     #[test]
     fn the_separate_identity_batch_five_family_controls_its_confirmed_state() {
         let dir = tempdir().expect("temporary directory");
@@ -4697,6 +4696,7 @@ mod tests {
             "batteryLevelLeft",
             "batteryLevelRight",
             "customEqualizerProfile",
+            "customNoiseCanceling",
             "presetEqualizerProfile",
             "exportCustomEqualizerProfiles",
             "exportCustomEqualizerProfilesOutput",
@@ -4707,11 +4707,13 @@ mod tests {
             "leftDoublePress",
             "leftLongPress",
             "leftSinglePress",
+            "noiseCancelingMode",
             "resetButtonsToDefault",
             "rightDoublePress",
             "rightLongPress",
             "rightSinglePress",
             "touchTone",
+            "transparencyMode",
             "twsStatus",
             "volumeAdjustments",
             "wearingDetection",
@@ -4731,6 +4733,8 @@ mod tests {
             ("firmwareVersionRight", "01.80"),
             ("twsStatus", "Connected"),
             ("ambientSoundMode", "Normal"),
+            ("noiseCancelingMode", "Transport"),
+            ("transparencyMode", "VocalMode"),
         ] {
             assert_eq!(
                 get_setting_json(dir.path(), &mac, id),
@@ -4742,6 +4746,11 @@ mod tests {
             get_setting_json(dir.path(), &mac, "volumeAdjustments"),
             serde_json::json!({"type": "i16Vec", "value": [-100, -50, 0, 50, 100, -20, 20, 40]}),
             "the A3951 reports its confirmed curve"
+        );
+        assert_eq!(
+            get_setting_json(dir.path(), &mac, "customNoiseCanceling"),
+            serde_json::json!({"type": "i32", "value": 0}),
+            "the A3951 reports its confirmed custom noise-canceling level"
         );
         for id in [
             "leftSinglePress",
@@ -4770,6 +4779,9 @@ mod tests {
         }
         let writes = [
             "ambientSoundMode=NoiseCanceling",
+            "noiseCancelingMode=Indoor",
+            "transparencyMode=FullyTransparent",
+            "customNoiseCanceling=10",
             "leftSinglePress=NextSong",
             "rightSinglePress=NextSong",
             "leftDoublePress=NextSong",
@@ -6733,6 +6745,7 @@ mod tests {
             "realTimeAdaptiveNoiseCanceling",
             "spatialAudioMode",
             "transparencyMode",
+            "windNoiseDetected",
             "windNoiseSuppression",
         ];
         wanted.sort_unstable();
@@ -7149,9 +7162,22 @@ mod tests {
                     .collect::<Vec<_>>(),
                 "{model} lists the legacy table in its own order"
             );
+            let localized_options = entry["setting"]["localizedOptions"]
+                .as_array()
+                .unwrap_or_else(|| panic!("{model} lists localized preset options"));
             assert_eq!(
-                entry["setting"]["localizedOptions"], entry["setting"]["options"],
-                "{model} localizes the legacy identifiers to themselves"
+                expected
+                    .iter()
+                    .map(
+                        |name| openscq30_lib::client::equalizer::factory_preset_label(name)
+                            .unwrap_or_else(|| (*name).to_owned())
+                    )
+                    .collect::<Vec<_>>(),
+                localized_options
+                    .iter()
+                    .map(|label| label.as_str().expect("a localized preset label").to_owned())
+                    .collect::<Vec<_>>(),
+                "{model} shows the localized labels of its factory preset table"
             );
             // The demo states differ in what the captured curve reports; a factory name is accepted only
             // when the model's own table names it, never a foreign one.

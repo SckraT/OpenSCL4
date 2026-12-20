@@ -130,6 +130,8 @@ pub enum Confirmation {
 pub enum WriteTarget {
     /// A positioned sound-mode change.
     SoundMode(SoundModeSetting),
+    /// The A3954 airplane-update mode change.
+    AirplaneMode(bool),
     /// A positioned write that may change only the strength of the active mode.
     SoundModeStrength(SoundModeSetting),
     /// An ambient-mode change without a scale.
@@ -138,6 +140,8 @@ pub enum WriteTarget {
     ManagedSoundMode(ManagedSoundModeWrite),
     /// A noise-canceling sub-mode change of the shared four-byte ambient block.
     AmbientNoiseCancelingMode(AmbientNoiseCancelingMode),
+    /// The A3951 custom noise-canceling level (`0..=10`).
+    AmbientCustomNoiseCanceling(u8),
     /// A gaming-mode flag change.
     GamingMode(bool),
     /// An auto power off value change.
@@ -218,6 +222,9 @@ pub enum WriteTarget {
     D1301(D1301Setting),
     /// An equalizer curve change.
     Equalizer(EqualizerSetting),
+    /// The A3909 custom-preset selection restored from `None`; the read-back
+    /// confirms the custom preset id, not the user gains.
+    A3909CustomPreset(EqualizerSetting),
     /// One button's action change.
     ButtonAction {
         /// The earbud whose button changes.
@@ -424,12 +431,13 @@ pub enum CommandError {
     /// The command expired before it could be sent.
     #[error("session command expired in the queue")]
     QueueTimeout,
-    /// An earlier A3909 equalizer write timed out waiting for its acknowledgement.
+    /// An earlier write timed out waiting for its acknowledgement.
     ///
     /// An empty acknowledgement carries no request ID, so after one timed out
     /// on this connection a later acknowledgement for the same command cannot
-    /// be attributed safely. The write is refused before its frame; reconnect
-    /// to get a connection where no earlier acknowledgement can arrive.
+    /// be attributed safely. A later acknowledgement-only write sharing that
+    /// command is refused before its frame; reconnect to get a connection
+    /// where no earlier acknowledgement can arrive.
     #[error(
         "the previous acknowledgement for command {command:02X?} is ambiguous; reconnect before writing again"
     )]
@@ -810,6 +818,16 @@ pub enum CommandError {
         /// The mode and position reported by the device.
         observed: SoundModeSetting,
     },
+    /// The read-back did not match the requested A3954 airplane-update mode.
+    #[error(
+        "airplane mode did not match the device read-back (requested {requested}, observed {observed:?})"
+    )]
+    AirplaneModeMismatch {
+        /// The requested automatic-update flag (true = AutomaticUpdate).
+        requested: bool,
+        /// The observed automatic-update flag, if the device reported 0 or 1.
+        observed: Option<bool>,
+    },
     /// The read-back did not match the requested mode on a device without a scale.
     #[error(
         "ambient sound mode did not match the device read-back (requested {requested:?}, observed {observed:?})"
@@ -834,6 +852,17 @@ pub enum CommandError {
         ambient: SoundMode,
         /// The ambient mode reported by the device.
         observed_ambient: Option<SoundMode>,
+    },
+    /// The read-back did not match the requested A3951 custom noise-canceling
+    /// level. `observed` is `None` for the `0xFF` absence marker.
+    #[error(
+        "custom noise-canceling level did not match the device read-back (requested {requested}, observed {observed:?})"
+    )]
+    AmbientCustomNoiseCancelingMismatch {
+        /// The custom level requested by the command.
+        requested: u8,
+        /// The level reported by the device, or none for absence.
+        observed: Option<u8>,
     },
     /// The read-back did not match the requested extended sub-mode value.
     #[error(

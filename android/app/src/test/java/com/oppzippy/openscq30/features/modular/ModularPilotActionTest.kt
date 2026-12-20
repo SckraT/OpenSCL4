@@ -3,6 +3,7 @@ package com.oppzippy.openscq30.features.modular
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -95,6 +96,71 @@ class ModularPilotActionTest {
         assertEquals(ModularPilotAction.DISCONNECT, request?.action)
         assertEquals(1L, request?.sequence)
         assertEquals("p", request?.processId)
+    }
+
+    @Test
+    fun aQuickPresetRequestRequiresItsStoredRevision() {
+        assertNull(
+            ModularPilotActionRequest.fromExtras(
+                action = ModularPilotActionRequest.ACTION_QUICK_PRESET_NAME,
+                sequence = 1L,
+                processId = "p",
+                sessionGeneration = 3L,
+                viewRevision = 2L,
+                presetModel = "A3954",
+                presetName = "travel",
+            ),
+        )
+        assertNull(
+            ModularPilotActionRequest.fromExtras(
+                action = ModularPilotActionRequest.ACTION_QUICK_PRESET_NAME,
+                sequence = 1L,
+                processId = "p",
+                sessionGeneration = 3L,
+                viewRevision = 2L,
+                presetModel = "A3954",
+                presetName = "travel",
+                presetRevision = ModularPilotActionRequest.NO_SESSION_GENERATION,
+            ),
+        )
+        val request = ModularPilotActionRequest.fromExtras(
+            action = ModularPilotActionRequest.ACTION_QUICK_PRESET_NAME,
+            sequence = 1L,
+            processId = "p",
+            sessionGeneration = 3L,
+            viewRevision = 2L,
+            presetModel = "A3954",
+            presetName = "travel",
+            presetRevision = 7L,
+        )
+        assertTrue(request?.isComplete() == true)
+        assertEquals(7L, request?.presetRevision)
+    }
+
+    @Test
+    fun aStoredPresetRevisionGetsADistinctIntentIdentity() {
+        val base = ModularPilotActionRequest(
+            action = ModularPilotAction.QUICK_PRESET,
+            sequence = 5L,
+            processId = "process",
+            sessionGeneration = 3L,
+            viewRevision = 8L,
+            presetModel = "A3954",
+            presetName = "travel",
+            presetRevision = 1L,
+        )
+        assertTrue(
+            "the stored revision is part of the intent identity",
+            base.identityKey().endsWith("/preset/A3954/travel/1"),
+        )
+        assertTrue(
+            "a newer stored revision needs its own PendingIntent identity",
+            base.identityKey() != base.copy(presetRevision = 2L).identityKey(),
+        )
+        assertFalse(
+            "a quick preset request without its stored revision is incomplete",
+            base.copy(presetRevision = null).isComplete(),
+        )
     }
 
     @Test

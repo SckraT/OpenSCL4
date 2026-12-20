@@ -9,12 +9,14 @@ import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -386,5 +388,61 @@ class DeviceConnectionControllerTest {
         verify(exactly = 1) { lateResult.close() }
         assertSame(latest, (controller.connectionStatusFlow.value as ConnectionStatus.Connected).deviceManager)
         controller.close()
+    }
+
+    @Test
+    fun releaseWaitsForTheBlockingConnectAndClosesTheLateManager() = runTest {
+        val lateManager = mockManager()
+        val releaseGate = CompletableDeferred<Unit>()
+        val controller = DeviceConnectionController(this, {
+            withContext(NonCancellable) { releaseGate.await() }
+            lateManager
+        }, { throw AssertionError(it) })
+
+        controller.connect("device")
+        runCurrent()
+        val release = backgroundScope.async { controller.release() }
+        runCurrent()
+        assertFalse("release waits until the cancelled native connect finished", release.isCompleted)
+
+        releaseGate.complete(Unit)
+        runCurrent()
+        assertTrue(release.isCompleted)
+        verify(exactly = 1) { lateManager.close() }
+        assertSame(ConnectionStatus.Disconnected, controller.connectionStatusFlow.value)
+    }
+
+    @Test
+    fun releaseWithoutALegacySessionKeepsAwaitingConnection() = runTest {
+        val controller = DeviceConnectionController(this, { throw AssertionError("no connection") }, {})
+
+        controller.release()
+
+        assertSame(ConnectionStatus.AwaitingConnection, controller.connectionStatusFlow.value)
+    }
+
+    @Test
+    fun aSecondReleaseWaitsForTheSameNativeCleanup() = runTest {
+        val lateManager = mockManager()
+        val releaseGate = CompletableDeferred<Unit>()
+        val controller = DeviceConnectionController(this, {
+            withContext(NonCancellable) { releaseGate.await() }
+            lateManager
+        }, { throw AssertionError(it) })
+
+        controller.connect("device")
+        runCurrent()
+        val first = backgroundScope.async { controller.release() }
+        runCurrent()
+        val second = backgroundScope.async { controller.release() }
+        runCurrent()
+        assertFalse("the first release still awaits the native attempt", first.isCompleted)
+        assertFalse("a second release waits for the same cleanup", second.isCompleted)
+
+        releaseGate.complete(Unit)
+        runCurrent()
+        assertTrue(first.isCompleted)
+        assertTrue(second.isCompleted)
+        verify(exactly = 1) { lateManager.close() }
     }
 }

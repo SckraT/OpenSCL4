@@ -25,6 +25,7 @@ class Preferences @Inject constructor(@ApplicationContext context: Context) {
         const val TAG = "Preferences"
 
         private const val PREFERENCE_AUTO_CONNECT = "autoConnect"
+        private const val PREFERENCE_MODULAR_SESSION = "modularSession"
         private const val PREFERENCE_THEME = "theme"
         private const val PREFERENCE_DYNAMIC_COLOR = "dynamicColor"
         private const val PREFERENCE_EARBUDS_COLOR = "earbudsColor"
@@ -55,6 +56,13 @@ class Preferences @Inject constructor(@ApplicationContext context: Context) {
     private val autoConnectPreference = Preference(
         get = { preferences.getBoolean(PREFERENCE_AUTO_CONNECT, false) },
         set = { preferences.edit { putBoolean(PREFERENCE_AUTO_CONNECT, it) } },
+    )
+
+    // The explicit closed-mode opt-in: saved devices connect through the modular session instead of
+    // the legacy path. Off by default until #278 switches the release default.
+    private val modularSessionPreference = Preference(
+        get = { preferences.getBoolean(PREFERENCE_MODULAR_SESSION, false) },
+        set = { preferences.edit { putBoolean(PREFERENCE_MODULAR_SESSION, it) } },
     )
     private val themePreference = Preference(
         get = {
@@ -155,6 +163,7 @@ class Preferences @Inject constructor(@ApplicationContext context: Context) {
 
     private val preferenceKeysToPreferences = mapOf(
         PREFERENCE_AUTO_CONNECT to autoConnectPreference,
+        PREFERENCE_MODULAR_SESSION to modularSessionPreference,
         PREFERENCE_THEME to themePreference,
         PREFERENCE_DYNAMIC_COLOR to dynamicColorPreference,
         PREFERENCE_EARBUDS_COLOR to earbudsColorPreference,
@@ -206,6 +215,11 @@ class Preferences @Inject constructor(@ApplicationContext context: Context) {
     var autoConnect: Boolean
         get() = autoConnectPreference.flow.value
         set(value) = autoConnectPreference.set(value)
+
+    val modularSessionFlow = modularSessionPreference.flow
+    var modularSession: Boolean
+        get() = modularSessionPreference.flow.value
+        set(value) = modularSessionPreference.set(value)
 
     val themeFlow = themePreference.flow
     var theme: ThemeType?

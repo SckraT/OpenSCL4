@@ -1,45 +1,44 @@
 package com.oppzippy.openscq30.features.modular
 
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
-import androidx.core.app.NotificationCompat
-import com.oppzippy.openscq30.MainActivity
-import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.quicksettings.LdacTileService
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
+import com.oppzippy.openscq30.features.statusnotification.storage.FeaturedSettingSlotDao
+import com.oppzippy.openscq30.features.statusnotification.storage.QuickPresetSlotDao
 import com.oppzippy.openscq30.widget.SettingWidget
 import com.oppzippy.openscq30.widget.toWidgetState
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 /**
  * The Android sink of the shared pilot surface projection.
  *
  * It reuses the device notification channel and id, the existing settings widget and the existing LDAC
- * tile; no new user-facing surface is created. The modular pilot has no foreground service before
- * #276/#278, so the legacy `NotificationBuilder` (scoped to the legacy foreground service and its
- * `ConnectionStatus` model) cannot carry this state; this sink renders the same device notification on the
- * same channel and id while the legacy service is stopped. While the legacy service runs, the presenter
+ * tile; no new user-facing surface is created. The device notification of the closed-mode foreground
+ * service is built by the same [ModularDeviceNotification] builder, so the legacy notification builder
+ * cannot compete with this one for the same id. While the legacy service owns the surfaces, the presenter
  * sends [ModularPilotSurface.Suppressed] and this sink leaves the notification, widget and tile to it.
  *
- * Each notification and widget action is built from the published revision (sequence) and the session token
- * that published it; the receiver's intent data URI is unique per revision, so an action of a replaced
- * session cannot inherit a newer request's extras. A disconnect or loss only clears a persisted *modular*
- * widget state: the legacy widget keeps its paired-device list across a process restart.
+ * The user's configured notification slots are read for the public model code of the displayed snapshot
+ * (`legacyDeviceModelKey` resolves the helper's legacy spelling): featured setting ids are rendered from
+ * the shared catalog of the same revision, and quick preset buttons apply the stored preset through the
+ * modular action receiver with the surface revision, session token, session revision and the stored
+ * record revision read while building this surface. Only slots that still resolve to an existing preset
+ * are offered.
  *
- * Only the public model code and confirmed setting values enter the projection; a widget state never
- * carries a Bluetooth address or serial number, and the fallback names are localized resources.
+ * Each surface revision is ordered by the coordinator's monotonic sequence. Only the public model code and
+ * confirmed setting values enter the projection; a widget state never carries a Bluetooth address or serial
+ * number, and the fallback names are localized resources.
  */
-class AndroidModularPilotSurfaceSink @Inject constructor(@ApplicationContext private val context: Context) :
-    ModularPilotSurfaceSink {
-    private val notificationManager = context.getSystemService(NotificationManager::class.java)
-
+class AndroidModularPilotSurfaceSink @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val featuredSettingSlotDao: FeaturedSettingSlotDao,
+    private val quickPresetSlotDao: QuickPresetSlotDao,
+    private val storedQuickPresets: StoredQuickPresetLibrary,
+) : ModularPilotSurfaceSink {
     override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision): Boolean {
         if (surface is ModularPilotSurface.Suppressed) {
             ModularPilotTile.update(surface, null)
@@ -50,15 +49,16 @@ class AndroidModularPilotSurfaceSink @Inject constructor(@ApplicationContext pri
         val widgetPublished = if (surface is ModularPilotSurface.Inactive) {
             widget.resetStaleModularState(context)
         } else {
-            widget.updateState(context, surface.toWidgetState(revision))
+            widget.updateState(context, surface, revision)
         }
         if (!widgetPublished) return false
 
+        val content = notificationContent(surface)
         // Review ownership and publish without suspending on the legacy lifecycle thread.
         return withContext(Dispatchers.Main.immediate) {
             if (DeviceService.systemSurfaceOwnership.value.held) return@withContext false
             ModularPilotTile.update(surface, revision.sessionToken)
-            presentNotification(surface, revision)
+            ModularDeviceNotification.post(context, surface, revision, content)
             LdacTileService.requestUpdate(context)
             true
         }
@@ -70,140 +70,28 @@ class AndroidModularPilotSurfaceSink @Inject constructor(@ApplicationContext pri
         LdacTileService.requestUpdate(context)
     }
 
-    private fun presentNotification(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision) {
-        val notification = notificationFor(surface, revision)
-        if (notification == null) {
-            notificationManager.cancel(DeviceService.NOTIFICATION_ID)
-            return
+    /** The configured notification slots of the displayed model, bound to this revision's catalog. */
+    private suspend fun notificationContent(surface: ModularPilotSurface): ModularDeviceNotification.Content {
+        val model = when (surface) {
+            is ModularPilotSurface.Ready -> surface.deviceLabel
+            is ModularPilotSurface.Reconnecting -> surface.deviceLabel
+            else -> null
+        } ?: return ModularDeviceNotification.Content()
+        val slotModel = legacyDeviceModelKey(model)
+        val featuredSettingIds = featuredSettingSlotDao.allSettingIds(slotModel).first()
+        if (surface !is ModularPilotSurface.Ready || !surface.writable) {
+            return ModularDeviceNotification.Content(featuredSettingIds = featuredSettingIds)
         }
-        ensureChannel()
-        notificationManager.notify(DeviceService.NOTIFICATION_ID, notification)
-    }
-
-    private fun notificationFor(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision): Notification? {
-        val label = surface.deviceLabel ?: context.getString(R.string.modular_pilot_surface_unknown_device)
-        val title = when (surface) {
-            is ModularPilotSurface.Inactive -> return null
-
-            is ModularPilotSurface.Suppressed -> return null
-
-            is ModularPilotSurface.Connecting ->
-                context.getString(R.string.modular_pilot_notification_connecting, label)
-
-            is ModularPilotSurface.Ready -> context.getString(R.string.modular_pilot_notification_connected, label)
-
-            is ModularPilotSurface.Reconnecting ->
-                context.getString(R.string.modular_pilot_notification_reconnecting, label)
-
-            is ModularPilotSurface.Lost -> context.getString(R.string.modular_pilot_notification_lost, label)
-        }
-        val confirmedValues = when (surface) {
-            is ModularPilotSurface.Ready -> surface.confirmedValueLines()
-
-            is ModularPilotSurface.Reconnecting -> surface.confirmedValueLines() + surface.failure.failureLine()
-
-            is ModularPilotSurface.Inactive,
-            is ModularPilotSurface.Suppressed,
-            is ModularPilotSurface.Connecting,
-            is ModularPilotSurface.Lost,
-            -> emptyList()
-        }
-        val status = when (surface) {
-            is ModularPilotSurface.Reconnecting -> context.getString(R.string.modular_pilot_status_reconnecting)
-
-            is ModularPilotSurface.Lost -> context.getString(R.string.modular_pilot_status_failed)
-
-            is ModularPilotSurface.Connecting -> context.getString(R.string.modular_pilot_status_connecting)
-
-            is ModularPilotSurface.Inactive,
-            is ModularPilotSurface.Suppressed,
-            is ModularPilotSurface.Ready,
-            -> null
-        }
-        val text = (confirmedValues + listOfNotNull(status)).joinToString("\n").ifBlank { null }
-
-        val openApp = PendingIntent.getActivity(
-            context,
-            0,
-            Intent(context, MainActivity::class.java).apply { addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP) },
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        val slotNames = quickPresetSlotDao.allNames(slotModel).first()
+        val existingPresets =
+            (storedQuickPresets.identities(model) as? StoredQuickPresetIdentities.Available)
+                ?.identities
+                ?.associate { identity -> identity.name to identity.revision }
+        return modularNotificationContent(
+            surface = surface,
+            featuredSettingIds = featuredSettingIds,
+            slotNames = slotNames,
+            existingPresets = existingPresets,
         )
-        val sessionGeneration = revision.sessionToken?.generation
-        val builder = NotificationCompat.Builder(context, DeviceService.NOTIFICATION_CHANNEL_ID)
-            .setOnlyAlertOnce(true)
-            .setSmallIcon(R.drawable.openscq30_logo_foreground)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setContentIntent(openApp)
-            .addAction(
-                R.drawable.baseline_headset_off_24,
-                context.getString(R.string.modular_pilot_notification_disconnect),
-                PendingIntent.getBroadcast(
-                    context,
-                    ACTION_REQUEST_DISCONNECT,
-                    ModularPilotActionReceiver.disconnectIntent(
-                        context,
-                        revision.sequence,
-                        sessionGeneration,
-                    ),
-                    PendingIntent.FLAG_IMMUTABLE,
-                ),
-            )
-        if (surface is ModularPilotSurface.Lost) {
-            builder.addAction(
-                R.drawable.update_24px,
-                context.getString(R.string.modular_pilot_notification_retry),
-                PendingIntent.getBroadcast(
-                    context,
-                    ACTION_REQUEST_RETRY,
-                    ModularPilotActionReceiver.retryIntent(context, revision.sequence, sessionGeneration),
-                    PendingIntent.FLAG_IMMUTABLE,
-                ),
-            )
-        }
-        return builder.build()
-    }
-
-    private fun ModularPilotSurface.Ready.confirmedValueLines(): List<String> = listOfNotNull(
-        mode?.let {
-            context.getString(R.string.modular_pilot_notification_mode, context.getString(it.summaryRes()))
-        },
-        ldac?.let {
-            context.getString(
-                R.string.modular_pilot_notification_ldac,
-                context.getString(if (it) R.string.modular_pilot_ldac_on else R.string.modular_pilot_ldac_off),
-            )
-        },
-    )
-
-    private fun ModularPilotSurface.Reconnecting.confirmedValueLines(): List<String> = listOfNotNull(
-        mode?.let {
-            context.getString(R.string.modular_pilot_notification_mode, context.getString(it.summaryRes()))
-        },
-        ldac?.let {
-            context.getString(
-                R.string.modular_pilot_notification_ldac,
-                context.getString(if (it) R.string.modular_pilot_ldac_on else R.string.modular_pilot_ldac_off),
-            )
-        },
-    )
-
-    private fun ModularPilotFailure.failureLine(): String = "\n" + context.getString(summaryRes())
-
-    private fun ensureChannel() {
-        val channel = NotificationChannel(
-            DeviceService.NOTIFICATION_CHANNEL_ID,
-            context.getString(R.string.modular_pilot_notification_channel),
-            NotificationManager.IMPORTANCE_LOW,
-        )
-        channel.enableVibration(false)
-        channel.enableLights(false)
-        channel.setSound(null, null)
-        notificationManager.createNotificationChannel(channel)
-    }
-
-    private companion object {
-        const val ACTION_REQUEST_DISCONNECT = 1
-        const val ACTION_REQUEST_RETRY = 2
     }
 }

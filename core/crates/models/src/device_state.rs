@@ -622,6 +622,24 @@ impl DeviceState {
         ))
     }
 
+    /// Whether the confirmed state admits writing `button` on its side.
+    ///
+    /// Only the A3949 with one earbud (`tws_connected == Some(false)`) ties a
+    /// button write to the present host side: the host must be known and match
+    /// the button's side. Every other model (and the A3949 with both earbuds
+    /// connected) leaves both sides writable. The catalog and the write
+    /// admission both use this one predicate so visible rows and accepted
+    /// writes cannot drift apart.
+    pub fn button_side_admitted(self, button: Button) -> bool {
+        if self.model != ModelDriver::A3949 || self.tws_connected != Some(false) {
+            return true;
+        }
+        matches!(
+            (self.host_device, button),
+            (Some(HostDevice::Left), Button::Left) | (Some(HostDevice::Right), Button::Right)
+        )
+    }
+
     /// Builds one button action write and the value a read-back must report.
     ///
     /// The legacy `04 81` body is the side, the press button id and the action
@@ -687,15 +705,10 @@ impl DeviceState {
         // earbud: an absent host means the half cannot be confirmed, and a
         // button on the other side would address the absent earbud.
         let host_device = if self.model == ModelDriver::A3949 && tws_connected == Some(false) {
-            let host = self.host_device.ok_or(ModelError::ButtonUnavailable)?;
-            let side = match host {
-                HostDevice::Left => Button::Left,
-                HostDevice::Right => Button::Right,
-            };
-            if side != button {
+            if !self.button_side_admitted(button) {
                 return Err(ModelError::ButtonUnavailable);
             }
-            Some(host)
+            self.host_device
         } else {
             None
         };

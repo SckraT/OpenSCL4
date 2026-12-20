@@ -6,6 +6,7 @@ use openscl4_models::{Alarm, AlarmRepeat, AlarmWakeUpTune, AutoStopTimerSetting}
 use openscl4_session::SessionCommand;
 use openscq30_lib::settings::{Select, Setting, SettingId, Value};
 
+use super::labels::localized_option_label;
 use super::{CommandTranslationError, MAX_ALARMS, Readout, i32_range, select, toggle};
 
 pub(super) fn targeted_setting(readout: &Readout, setting_id: SettingId) -> Option<Setting> {
@@ -18,6 +19,10 @@ pub(super) fn targeted_setting(readout: &Readout, setting_id: SettingId) -> Opti
         }
         Id::AutoStopTimerDuration => {
             let timer = readout.auto_stop_timer?;
+            // Writing the duration repeats the current enable flag. An unknown flag cannot be
+            // confirmed, so neither a partial control nor a command that would be refused after the
+            // click is published; the timer row itself is already absent in that case.
+            let _enabled = timer.enabled?;
             Some(i32_range(
                 1,
                 i32::from(openscl4_models::d1301::AUTO_STOP_TIMER_MAX_MINUTES),
@@ -25,7 +30,11 @@ pub(super) fn targeted_setting(readout: &Readout, setting_id: SettingId) -> Opti
                 i32::from(timer.duration_minutes),
             ))
         }
-        Id::CreateAlarm => readout.alarms.as_ref().map(|_| Setting::Action),
+        Id::CreateAlarm => readout
+            .alarms
+            .as_ref()
+            .filter(|alarms| alarms.len() < MAX_ALARMS)
+            .map(|_| Setting::Action),
         _ => {
             let (index, field) = alarm_field(setting_id)?;
             let alarms = readout.alarms.as_ref()?;
@@ -43,7 +52,10 @@ pub(super) fn targeted_setting(readout: &Readout, setting_id: SettingId) -> Opti
                 AlarmField::Repeat => Setting::MultiSelect {
                     setting: Select {
                         options: ALARM_DAYS.iter().map(|day| Cow::Borrowed(*day)).collect(),
-                        localized_options: ALARM_DAYS.iter().map(|day| (*day).to_owned()).collect(),
+                        localized_options: ALARM_DAYS
+                            .iter()
+                            .map(|day| localized_option_label(day))
+                            .collect(),
                     },
                     values: ALARM_DAYS
                         .iter()

@@ -6,23 +6,64 @@ import android.util.Log
 import androidx.lifecycle.ViewModelStore
 import com.oppzippy.openscq30.OpenSCQ30Application
 import com.oppzippy.openscq30.android.IntentFactory
+import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
+import com.oppzippy.openscq30.features.equalizer.storage.LegacyEqualizerProfileDao
+import com.oppzippy.openscq30.features.modular.FakeStoredQuickPresetLibrary
+import com.oppzippy.openscq30.features.modular.ModularDeviceService
+import com.oppzippy.openscq30.features.modular.ModularPilotCommandFailure
+import com.oppzippy.openscq30.features.modular.ModularPilotConnection
+import com.oppzippy.openscq30.features.modular.ModularPilotIoStage
+import com.oppzippy.openscq30.features.modular.ModularPilotOperationError
+import com.oppzippy.openscq30.features.modular.ModularPilotPresetStopReason
+import com.oppzippy.openscq30.features.modular.ModularPilotRejection
+import com.oppzippy.openscq30.features.modular.ModularPilotState
+import com.oppzippy.openscq30.features.modular.ModularPilotStoredPresetResult
+import com.oppzippy.openscq30.features.modular.ModularPilotSurfacePresenter
+import com.oppzippy.openscq30.features.modular.ModularPilotTransportFailure
+import com.oppzippy.openscq30.features.modular.ModularPilotView
+import com.oppzippy.openscq30.features.modular.ModularPilotWriteOutcome
+import com.oppzippy.openscq30.features.modular.ModularSessionToken
+import com.oppzippy.openscq30.features.modular.StoredQuickPresetsState
+import com.oppzippy.openscq30.features.modular.snapshot
+import com.oppzippy.openscq30.features.modular.snapshot as fakeSnapshot
+import com.oppzippy.openscq30.features.modular.toPilotSnapshot
+import com.oppzippy.openscq30.features.preferences.Preferences
 import com.oppzippy.openscq30.features.soundcoredevice.service.ConnectionStatus
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceConnectionManager
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
+import com.oppzippy.openscq30.features.statusnotification.storage.FeaturedSettingSlot
+import com.oppzippy.openscq30.features.statusnotification.storage.FeaturedSettingSlotDao
+import com.oppzippy.openscq30.features.statusnotification.storage.QuickPresetSlot
+import com.oppzippy.openscq30.features.statusnotification.storage.QuickPresetSlotDao
 import com.oppzippy.openscq30.lib.bindings.OpenScq30Device
 import com.oppzippy.openscq30.lib.bindings.SessionFailureReason
+import com.oppzippy.openscq30.lib.wrapper.QuickPreset
 import com.oppzippy.openscq30.test.MainDispatcherRule
+import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.slot
+import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -36,6 +77,17 @@ class OpenSCQ30RootViewModelTest {
     private lateinit var disconnectIntent: Intent
     private lateinit var viewModel: OpenSCQ30RootViewModel
     private lateinit var store: ViewModelStore
+    private lateinit var preferences: Preferences
+    private lateinit var modularService: ModularDeviceService
+    private lateinit var modularCoordinator: AutoConnectCoordinator
+    private lateinit var modularPilotSurfacePresenter: ModularPilotSurfacePresenter
+    private lateinit var modularState: MutableStateFlow<ModularPilotState>
+    private lateinit var modularTarget: MutableStateFlow<String?>
+    private lateinit var modularSession: MutableStateFlow<Boolean>
+    private lateinit var quickPresetSlotDao: QuickPresetSlotDao
+    private lateinit var featuredSettingSlotDao: FeaturedSettingSlotDao
+    private lateinit var storedPresets: FakeStoredQuickPresetLibrary
+    private lateinit var serviceRunning: MutableStateFlow<Boolean>
     private val binding = slot<ServiceConnection>()
 
     @Before
@@ -47,13 +99,36 @@ class OpenSCQ30RootViewModelTest {
         every { intentFactory(any(), any()) } returns intent
         every { intentFactory(DeviceService.ACTION_DISCONNECT) } returns disconnectIntent
         every { application.bindService(any(), capture(binding), any<Int>()) } returns true
+        modularSession = MutableStateFlow(false)
+        preferences = mockk(relaxed = true)
+        every { preferences.modularSessionFlow } returns modularSession
+        every { preferences.modularSession } answers { modularSession.value }
+        modularState = MutableStateFlow(closedPilotState())
+        modularTarget = MutableStateFlow(null)
+        modularCoordinator = mockk(relaxed = true)
+        every { modularCoordinator.pilotState } returns modularState
+        modularPilotSurfacePresenter = mockk(relaxed = true)
+        modularService = mockk(relaxed = true)
+        quickPresetSlotDao = mockk(relaxed = true)
+        featuredSettingSlotDao = mockk(relaxed = true)
+        storedPresets = FakeStoredQuickPresetLibrary()
+        serviceRunning = MutableStateFlow(false)
+        mockkObject(DeviceService.Companion)
+        every { DeviceService.isRunning } returns serviceRunning.asStateFlow()
         viewModel = OpenSCQ30RootViewModel(
             session = mockk(relaxed = true),
-            quickPresetSlotDao = mockk(relaxed = true),
-            legacyEqualizerProfileDao = mockk(relaxed = true),
-            featuredSettingSlotDao = mockk(relaxed = true),
+            quickPresetSlotDao = quickPresetSlotDao,
+            legacyEqualizerProfileDao = mockk<LegacyEqualizerProfileDao>(relaxed = true).also {
+                every { it.all() } returns emptyFlow()
+            },
+            featuredSettingSlotDao = featuredSettingSlotDao,
             intentFactory = intentFactory,
             application = application,
+            preferences = preferences,
+            modularDeviceService = modularService,
+            modularCoordinator = modularCoordinator,
+            modularPilotSurfacePresenter = modularPilotSurfacePresenter,
+            storedPresets = storedPresets,
             version2BreakingChangesMessage = mockk(),
         )
         store = ViewModelStore().apply { put("root", viewModel) }
@@ -63,9 +138,21 @@ class OpenSCQ30RootViewModelTest {
         val service = mockk<DeviceService>()
         val binder = mockk<DeviceService.MyBinder>()
         every { service.connectionStatusFlow } returns status
+        every { service.modularPilotState } returns modularState
+        every { service.modularTargetAddress } returns modularTarget
         every { binder.getService() } returns service
         binding.captured.onServiceConnected(null, binder)
     }
+
+    private fun closedPilotState(sequence: Long = 0) = ModularPilotState(
+        sequence = sequence,
+        view = ModularPilotView(
+            revision = 0,
+            generation = 0,
+            connection = ModularPilotConnection.Closed,
+        ),
+        sessionToken = null,
+    )
 
     private fun mockDeviceManager(): DeviceConnectionManager {
         val manager = mockk<DeviceConnectionManager>(relaxed = true)
@@ -75,7 +162,11 @@ class OpenSCQ30RootViewModelTest {
 
     @After
     fun tearDown() {
-        store.clear()
+        try {
+            store.clear()
+        } finally {
+            unmockkObject(DeviceService.Companion)
+        }
     }
 
     @Test
@@ -290,5 +381,1374 @@ class OpenSCQ30RootViewModelTest {
         } finally {
             unmockkStatic(Log::class)
         }
+    }
+
+    @Test
+    fun closedModeUsesTheModularFlowOnlyAfterTheSelectedTargetOwnsTheState() {
+        modularSession.value = true
+        val mac = "AA:BB:CC:DD:EE:FF"
+        viewModel.selectDevice(mac)
+        attachService(MutableStateFlow(ConnectionStatus.AwaitingConnection))
+        assertNull(viewModel.modularScreenState.value)
+        assertNull(viewModel.deviceSettingsManager.value)
+
+        modularState.value = stateOf(
+            sequence = 1,
+            connection = ModularPilotConnection.Connecting,
+        )
+        assertNull("the old target must not be shown under a new selection", viewModel.modularScreenState.value)
+
+        modularTarget.value = mac
+        assertEquals(mac, viewModel.modularScreenState.value?.address)
+        assertTrue(
+            viewModel.modularScreenState.value?.pilotState?.view?.connection is ModularPilotConnection.Connecting,
+        )
+
+        modularState.value = stateOf(
+            sequence = 2,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+        )
+        val ready = viewModel.modularScreenState.value
+        assertEquals(2L, ready?.pilotState?.sequence)
+        assertEquals("A3954", ready?.pilotState?.snapshot()?.model)
+        assertNull(viewModel.deviceSettingsManager.value)
+        verify(exactly = 1) { application.startForegroundService(any()) }
+    }
+
+    @Test
+    fun aClosedToLegacyHandoverKeepsTheBoundServiceAndShowsTheLegacyConnection() {
+        serviceRunning.value = true
+        modularSession.value = true
+        val prior = "AA:BB:CC:DD:EE:FF"
+        val next = "11:22:33:44:55:66"
+        val legacyStatus = MutableStateFlow<ConnectionStatus>(ConnectionStatus.AwaitingConnection)
+        viewModel.selectDevice(prior)
+        attachService(legacyStatus)
+        modularTarget.value = prior
+        modularState.value = stateOf(
+            sequence = 2,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+        )
+        assertEquals(prior, viewModel.modularScreenState.value?.address)
+        verify(exactly = 1) { application.bindService(any(), any(), any<Int>()) }
+
+        // The preference is off and another saved device is selected. DeviceServiceConnections.switchToLegacy
+        // releases the modular session on the same live service and then connects the legacy path.
+        modularSession.value = false
+        every { modularCoordinator.wasExplicitlyDisconnected() } returns true
+        viewModel.selectDevice(next)
+        modularTarget.value = null
+        modularState.value = closedPilotState(sequence = 3)
+
+        assertTrue(
+            "the handover's Closed revision must not unbind the live service",
+            viewModel.connectionStatusFlow.value is ConnectionStatus.Connecting,
+        )
+        verify(exactly = 0) { application.unbindService(any()) }
+
+        legacyStatus.value = ConnectionStatus.Connecting(next)
+        assertTrue(viewModel.connectionStatusFlow.value is ConnectionStatus.Connecting)
+        val manager = mockDeviceManager()
+        legacyStatus.value = ConnectionStatus.Connected(manager, next)
+        assertEquals(next, viewModel.connectionStatusFlow.value.macAddress)
+        assertSame(manager, viewModel.connectionStatusFlow.value.deviceManager)
+        assertNotNull("the screen sees the legacy settings manager", viewModel.deviceSettingsManager.value)
+        assertNull(viewModel.modularScreenState.value)
+        verify(exactly = 0) { application.unbindService(any()) }
+        verify(exactly = 0) { application.stopService(any()) }
+        store.clear()
+    }
+
+    @Test
+    fun aServiceStopStillUnbindsTheClosedModeScreen() {
+        serviceRunning.value = true
+        val mac = "AA:BB:CC:DD:EE:FF"
+        viewModel.selectDevice(mac)
+        attachService(MutableStateFlow<ConnectionStatus>(ConnectionStatus.AwaitingConnection))
+        modularTarget.value = mac
+        modularState.value = stateOf(
+            sequence = 2,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+        )
+        assertEquals(mac, viewModel.modularScreenState.value?.address)
+
+        // The receiver's explicit Disconnect stops the service; DeviceService publishes isRunning=false.
+        serviceRunning.value = false
+
+        verify(exactly = 1) { application.unbindService(any()) }
+        assertEquals(ConnectionStatus.Disconnected, viewModel.connectionStatusFlow.value)
+        assertNull(viewModel.modularScreenState.value)
+    }
+
+    @Test
+    fun switchingSelectionDoesNotShowThePreviousDevicesSnapshotInTheNewCard() {
+        modularSession.value = true
+        val first = "AA:BB:CC:DD:EE:FF"
+        val second = "11:22:33:44:55:66"
+        viewModel.selectDevice(first)
+        attachService(MutableStateFlow(ConnectionStatus.AwaitingConnection))
+        modularTarget.value = first
+        modularState.value = stateOf(
+            sequence = 1,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+        )
+        assertEquals("A3954", viewModel.modularScreenState.value?.pilotState?.snapshot()?.model)
+
+        viewModel.selectDevice(second)
+        assertNull("the old device must disappear as soon as the target changes", viewModel.modularScreenState.value)
+
+        modularTarget.value = second
+        assertNull(
+            "the old revision must wait for a fresh revision of the new target",
+            viewModel.modularScreenState.value,
+        )
+
+        modularState.value = stateOf(
+            sequence = 2,
+            revision = 0,
+            connection = ModularPilotConnection.Connecting,
+            token = null,
+            targetKey = 2,
+        )
+        assertEquals(second, viewModel.modularScreenState.value?.address)
+        assertNull(viewModel.modularScreenState.value?.pilotState?.snapshot())
+
+        modularState.value = stateOf(
+            sequence = 3,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3062")),
+            token = 10,
+            targetKey = 2,
+        )
+        assertEquals("A3062", viewModel.modularScreenState.value?.pilotState?.snapshot()?.model)
+        assertEquals(
+            "the first device's snapshot is no longer reachable",
+            3L,
+            viewModel.modularScreenState.value?.pilotState?.sequence,
+        )
+    }
+
+    @Test
+    fun aNewSequenceFromTheOldSessionAfterTheTargetChangeIsNotShownForTheNewDevice() {
+        modularSession.value = true
+        val first = "AA:BB:CC:DD:EE:FF"
+        val second = "11:22:33:44:55:66"
+        viewModel.selectDevice(first)
+        attachService(MutableStateFlow(ConnectionStatus.AwaitingConnection))
+        modularTarget.value = first
+        modularState.value = stateOf(
+            sequence = 1,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+            targetKey = 1,
+        )
+        assertEquals("A3954", viewModel.modularScreenState.value?.pilotState?.snapshot()?.model)
+
+        viewModel.selectDevice(second)
+        // The service already exposes the selected address while the coordinator still owns the old
+        // campaign. Its live session can publish another revision in that window; that revision keeps
+        // the old campaign key and must not appear under the new target.
+        modularTarget.value = second
+        modularState.value = stateOf(
+            sequence = 2,
+            revision = 2,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+            targetKey = 1,
+        )
+        assertNull(viewModel.modularScreenState.value)
+
+        modularState.value = stateOf(
+            sequence = 3,
+            revision = 0,
+            connection = ModularPilotConnection.Connecting,
+            token = null,
+            targetKey = 2,
+        )
+        assertEquals(second, viewModel.modularScreenState.value?.address)
+        assertNull(viewModel.modularScreenState.value?.pilotState?.snapshot())
+
+        modularState.value = stateOf(
+            sequence = 4,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3062")),
+            token = 10,
+            targetKey = 2,
+        )
+        assertEquals("A3062", viewModel.modularScreenState.value?.pilotState?.snapshot()?.model)
+    }
+
+    @Test
+    fun retryingAFailedModularSessionUsesTheCoordinatorWithTheDisplayedRevision() {
+        modularSession.value = true
+        val mac = "AA:BB:CC:DD:EE:FF"
+        viewModel.selectDevice(mac)
+        attachService(MutableStateFlow(ConnectionStatus.AwaitingConnection))
+        modularTarget.value = mac
+        modularState.value = stateOf(
+            sequence = 1,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+        )
+        modularState.value = stateOf(
+            sequence = 3,
+            revision = 2,
+            connection = ModularPilotConnection.Failed(
+                failure = com.oppzippy.openscq30.features.modular.ModularPilotFailure.Transport(
+                    stage = ModularPilotIoStage.RECEIVE,
+                    failure = ModularPilotTransportFailure.DISCONNECTED,
+                ),
+                lastConfirmed = readySnapshot("A3954"),
+            ),
+            token = 9,
+        )
+
+        viewModel.retryConnection()
+
+        verify(exactly = 1) { modularCoordinator.requestSessionOpen(expectedRevision = 3L) }
+        verify(exactly = 1) { application.startForegroundService(any()) }
+    }
+
+    @Test
+    fun selectingTheActiveClosedModeDeviceAdoptsItsSessionWithoutStartingAnotherOpen() {
+        modularSession.value = true
+        val mac = "AA:BB:CC:DD:EE:FF"
+        viewModel.selectDevice(mac)
+        attachService(MutableStateFlow(ConnectionStatus.AwaitingConnection))
+        modularTarget.value = mac
+        modularState.value = stateOf(
+            sequence = 4,
+            revision = 3,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+        )
+
+        viewModel.selectDevice(mac)
+
+        verify(exactly = 1) { application.startForegroundService(any()) }
+        assertEquals(4L, viewModel.modularScreenState.value?.pilotState?.sequence)
+    }
+
+    @Test
+    fun forgettingTheAdoptedModularTargetWithoutASelectionStopsTheService() {
+        val selectedElsewhere = "11:22:33:44:55:66"
+        val activeModular = "AA:BB:CC:DD:EE:FF"
+        viewModel.selectDevice(selectedElsewhere)
+        attachService(MutableStateFlow(ConnectionStatus.AwaitingConnection))
+        modularTarget.value = activeModular
+        modularState.value = stateOf(
+            sequence = 4,
+            revision = 3,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+        )
+        // A view model created after Activity recreation has no selection; the target presentation and
+        // the service flow still attach the active session to the forgotten saved record.
+        assertEquals(activeModular, viewModel.modularScreenState.value?.address)
+
+        viewModel.onDeviceUnpaired(activeModular)
+
+        verify(exactly = 1) { application.sendBroadcast(disconnectIntent) }
+        verify(exactly = 1) { application.stopService(any()) }
+        assertNull(viewModel.modularScreenState.value)
+    }
+
+    private fun stateOf(
+        sequence: Long,
+        revision: Long = 0,
+        connection: ModularPilotConnection,
+        token: Long? = null,
+        targetKey: Long = 1,
+        generation: Long = 1,
+    ) = ModularPilotState(
+        sequence = sequence,
+        view = ModularPilotView(revision = revision, generation = generation, connection = connection),
+        sessionToken = token?.let(::ModularSessionToken),
+        targetKey = targetKey,
+    )
+
+    @Test
+    fun modularSlotConfigurationReadsAndWritesTheLegacyModelKeyedRoomRows() = runBlocking {
+        modularSession.value = true
+        val mac = "AA:BB:CC:DD:EE:FF"
+        val featuredSlots = MutableStateFlow<List<String?>>(emptyList())
+        val quickSlots = MutableStateFlow<List<String?>>(emptyList())
+        every { featuredSettingSlotDao.allSettingIds("SoundcoreA3954") } returns featuredSlots
+        every { quickPresetSlotDao.allNames("SoundcoreA3954") } returns quickSlots
+        viewModel.selectDevice(mac)
+        attachService(MutableStateFlow(ConnectionStatus.AwaitingConnection))
+        modularTarget.value = mac
+        modularState.value = stateOf(
+            sequence = 2,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+        )
+
+        val collectorScope = CoroutineScope(Dispatchers.Unconfined)
+        try {
+            // The initial state is already two empty slots, before any Room emission.
+            assertEquals(listOf(null, null), viewModel.modularFeaturedSettingSlots.value)
+            assertEquals(listOf(null, null), viewModel.modularQuickPresetSlots.value)
+            collectorScope.launch { viewModel.modularFeaturedSettingSlots.collect {} }
+            collectorScope.launch { viewModel.modularQuickPresetSlots.collect {} }
+            // A new profile has empty Room tables; both slots are still offered
+            // as empty selections, exactly like the legacy DeviceSettingsManager.
+            assertEquals(listOf(null, null), viewModel.modularFeaturedSettingSlots.value)
+            assertEquals(listOf(null, null), viewModel.modularQuickPresetSlots.value)
+
+            featuredSlots.value = listOf("batteryLevelLeft", null)
+            quickSlots.value = listOf("Travel", null)
+            assertEquals(listOf("batteryLevelLeft", null), viewModel.modularFeaturedSettingSlots.value)
+            assertEquals(listOf("Travel", null), viewModel.modularQuickPresetSlots.value)
+
+            viewModel.setModularFeaturedSettingSlot(1, "batteryLevelRight")
+            coVerify {
+                featuredSettingSlotDao.upsert(
+                    FeaturedSettingSlot("SoundcoreA3954", 1, "batteryLevelRight"),
+                )
+            }
+            verify(exactly = 1) { modularPilotSurfacePresenter.refresh() }
+            viewModel.setModularFeaturedSettingSlot(0, null)
+            coVerify { featuredSettingSlotDao.delete("SoundcoreA3954", 0) }
+            verify(exactly = 2) { modularPilotSurfacePresenter.refresh() }
+            viewModel.setModularQuickPresetSlot(0, "Night")
+            coVerify { quickPresetSlotDao.upsert(QuickPresetSlot("SoundcoreA3954", 0, "Night")) }
+            verify(exactly = 3) { modularPilotSurfacePresenter.refresh() }
+            viewModel.setModularQuickPresetSlot(1, null)
+            coVerify { quickPresetSlotDao.delete("SoundcoreA3954", 1) }
+            verify(exactly = 4) { modularPilotSurfacePresenter.refresh() }
+
+            // Removing the last stored slot keeps the two empty selections visible.
+            featuredSlots.value = emptyList()
+            quickSlots.value = emptyList()
+            assertEquals(listOf(null, null), viewModel.modularFeaturedSettingSlots.value)
+            assertEquals(listOf(null, null), viewModel.modularQuickPresetSlots.value)
+        } finally {
+            collectorScope.cancel()
+        }
+    }
+
+    private fun readySnapshot(model: String) = fakeSnapshot(model = model).toPilotSnapshot()
+
+    private fun showModularReady(model: String = "A3954", token: Long = 9, generation: Long = 1) {
+        modularSession.value = true
+        val mac = "AA:BB:CC:DD:EE:FF"
+        viewModel.selectDevice(mac)
+        attachService(MutableStateFlow(ConnectionStatus.AwaitingConnection))
+        modularState.value = stateOf(sequence = 1, connection = ModularPilotConnection.Connecting)
+        modularTarget.value = mac
+        modularState.value = stateOf(
+            sequence = 2,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot(model)),
+            token = token,
+            generation = generation,
+        )
+    }
+
+    private fun presetsOf(vararg presets: Pair<String, Long>): StoredQuickPresetsState =
+        StoredQuickPresetsState.Available(
+            presets.map { (name, revision) -> QuickPreset(name, emptyList(), revision) },
+        )
+
+    private fun confirmedApply(revision: Long): ModularPilotStoredPresetResult = ModularPilotStoredPresetResult(
+        ModularPilotWriteOutcome.AlreadyInState(readySnapshot("A3954")),
+        omittedFields = 0,
+        presetRevision = revision,
+    )
+
+    private fun showModularWithPresets(name: String, revision: Long) {
+        storedPresets.presetsResult = presetsOf(name to revision)
+        showModularReady()
+    }
+
+    /** Applies the record the list shows now, exactly as a card composed from this state does. */
+    private fun clickDisplayed(name: String) {
+        val state = viewModel.modularStoredPresets.value
+        val shown = requireNotNull(state.presets.firstOrNull { it.name == name }) {
+            "the displayed list does not show $name"
+        }
+        viewModel.applyModularStoredPreset(requireNotNull(state.storedPresetTarget(shown)))
+    }
+
+    @Test
+    fun appliedPresetMarkClearsOnANewGenerationOrSessionOfTheSameModel() {
+        storedPresets.result = confirmedApply(4L)
+        showModularWithPresets("В дороге", 4L)
+        clickDisplayed("В дороге")
+        assertEquals("В дороге", viewModel.modularStoredPresets.value.lastApplied)
+        assertEquals(4L, viewModel.modularStoredPresets.value.lastAppliedRevision)
+
+        // Same model and token, but a new connection generation: the old device's mark must clear.
+        modularState.value = stateOf(
+            sequence = 3,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+            generation = 2,
+        )
+        assertNull(viewModel.modularStoredPresets.value.lastApplied)
+        assertNull(viewModel.modularStoredPresets.value.lastAppliedRevision)
+
+        clickDisplayed("В дороге")
+        assertEquals("В дороге", viewModel.modularStoredPresets.value.lastApplied)
+        assertEquals(4L, viewModel.modularStoredPresets.value.lastAppliedRevision)
+        // Same model with a new session token (another device of the same model) clears it too.
+        modularState.value = stateOf(
+            sequence = 4,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 10,
+            generation = 1,
+        )
+        assertNull(viewModel.modularStoredPresets.value.lastApplied)
+        assertNull(viewModel.modularStoredPresets.value.lastAppliedRevision)
+    }
+
+    @Test
+    fun applyingAPresetMissingFromTheDisplayedListDoesNothing() {
+        storedPresets.presetsResult = presetsOf("Другая" to 1L)
+        showModularReady()
+
+        // A card the list no longer shows: the action still carries the identity it was composed for.
+        val state = viewModel.modularStoredPresets.value
+        viewModel.applyModularStoredPreset(
+            ModularStoredPresetActionTarget(
+                model = requireNotNull(state.model),
+                name = "Нет в списке",
+                revision = 1L,
+                sessionToken = state.sessionToken,
+                generation = state.generation,
+            ),
+        )
+        assertTrue("a preset absent from the displayed list is not applied", storedPresets.applied.isEmpty())
+        assertNull(viewModel.modularStoredPresets.value.feedback)
+    }
+
+    @Test
+    fun editingTheAppliedPresetClearsItsMarkAfterTheReload() = runBlocking {
+        storedPresets.result = confirmedApply(1L)
+        showModularWithPresets("Поездка", 1L)
+        clickDisplayed("Поездка")
+        assertEquals("Поездка", viewModel.modularStoredPresets.value.lastApplied)
+
+        // Editing the applied record publishes a new stored revision; the reloaded list must clear the mark.
+        storedPresets.presetsResult = presetsOf("Поездка" to 2L)
+        viewModel.toggleModularStoredPresetField("Поездка", "ambientSoundMode", true)
+
+        val state = viewModel.modularStoredPresets.value
+        assertEquals(2L, state.presets.single().revision)
+        assertNull(state.lastApplied)
+        assertNull(state.lastAppliedRevision)
+    }
+
+    @Test
+    fun editingAnotherPresetKeepsTheAppliedMark() = runBlocking {
+        storedPresets.result = confirmedApply(1L)
+        storedPresets.presetsResult = presetsOf("Поездка" to 1L, "Ночь" to 5L)
+        showModularReady()
+        clickDisplayed("Поездка")
+
+        storedPresets.presetsResult = presetsOf("Поездка" to 1L, "Ночь" to 6L)
+        viewModel.toggleModularStoredPresetField("Ночь", "ambientSoundMode", true)
+
+        val state = viewModel.modularStoredPresets.value
+        assertEquals("Поездка", state.lastApplied)
+        assertEquals(1L, state.lastAppliedRevision)
+        assertEquals(
+            mapOf("Поездка" to 1L, "Ночь" to 6L),
+            state.presets.associate { it.name to it.revision },
+        )
+    }
+
+    @Test
+    fun recreatingADeletedAppliedPresetDoesNotRestoreTheOldMark() = runBlocking {
+        storedPresets.result = confirmedApply(1L)
+        showModularWithPresets("Поездка", 1L)
+        clickDisplayed("Поездка")
+
+        storedPresets.presetsResult = StoredQuickPresetsState.Available(emptyList())
+        viewModel.deleteModularStoredPreset("Поездка")
+        assertNull(viewModel.modularStoredPresets.value.lastApplied)
+
+        storedPresets.presetsResult = presetsOf("Поездка" to 3L)
+        viewModel.saveModularStoredPreset("Поездка")
+
+        val state = viewModel.modularStoredPresets.value
+        assertEquals(3L, state.presets.single().revision)
+        assertNull("a recreated record keeps no old applied mark", state.lastApplied)
+        assertNull(state.lastAppliedRevision)
+    }
+
+    @Test
+    fun aLateResultOfTheOldVersionDoesNotMarkTheEditedPreset() = runBlocking {
+        storedPresets.presetsResult = presetsOf("Поездка" to 1L)
+        val applyStarted = CompletableDeferred<Unit>()
+        val applyResult = CompletableDeferred<ModularPilotStoredPresetResult>()
+        storedPresets.applyHandler = { _, _, _ ->
+            applyStarted.complete(Unit)
+            applyResult.await()
+        }
+        showModularReady()
+        clickDisplayed("Поездка")
+        applyStarted.await()
+
+        // The record changes while the old application is in flight.
+        storedPresets.presetsResult = presetsOf("Поездка" to 2L)
+        storedPresets.emitStoreUpdate()
+        assertEquals(2L, viewModel.modularStoredPresets.value.presets.single().revision)
+
+        // The late success belongs to the old version and must not mark the new record.
+        applyResult.complete(confirmedApply(1L))
+
+        val state = viewModel.modularStoredPresets.value
+        assertNull(state.lastApplied)
+        assertNull(state.lastAppliedRevision)
+        assertEquals(2L, state.presets.single().revision)
+    }
+
+    @Test
+    fun aConfirmedResultOfAnotherVersionDoesNotMarkTheAppliedPreset() {
+        storedPresets.presetsResult = presetsOf("Поездка" to 1L)
+        storedPresets.result = confirmedApply(2L)
+        showModularReady()
+
+        clickDisplayed("Поездка")
+
+        assertNull(viewModel.modularStoredPresets.value.lastApplied)
+        assertNull(viewModel.modularStoredPresets.value.lastAppliedRevision)
+    }
+
+    @Test
+    fun outOfOrderResultsDoNotLetAnOlderAttemptOverwriteANewerOne() = runBlocking {
+        storedPresets.presetsResult = presetsOf("Поездка" to 1L)
+        val firstStarted = CompletableDeferred<Unit>()
+        val secondStarted = CompletableDeferred<Unit>()
+        val firstResult = CompletableDeferred<ModularPilotStoredPresetResult>()
+        val secondResult = CompletableDeferred<ModularPilotStoredPresetResult>()
+        var call = 0
+        storedPresets.applyHandler = { _, _, _ ->
+            when (call++) {
+                0 -> {
+                    firstStarted.complete(Unit)
+                    firstResult.await()
+                }
+
+                1 -> {
+                    secondStarted.complete(Unit)
+                    secondResult.await()
+                }
+
+                else -> error("unexpected extra application")
+            }
+        }
+        showModularReady()
+        clickDisplayed("Поездка")
+        firstStarted.await()
+        clickDisplayed("Поездка")
+        secondStarted.await()
+
+        // The newer attempt completes first with a typed refusal.
+        val refusal = ModularPilotStoredPresetResult(
+            ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_STORED_PRESET),
+            omittedFields = 0,
+            presetRevision = 0L,
+        )
+        secondResult.complete(refusal)
+        assertNull(viewModel.modularStoredPresets.value.lastApplied)
+        assertEquals(
+            ModularStoredPresetFeedback.Result("Поездка", ModularStoredPresetAction.APPLY, refusal),
+            viewModel.modularStoredPresets.value.feedback,
+        )
+
+        // The older attempt arrives later with success; it must not mark or replace the newer feedback.
+        firstResult.complete(confirmedApply(1L))
+        assertNull(viewModel.modularStoredPresets.value.lastApplied)
+        assertNull(viewModel.modularStoredPresets.value.lastAppliedRevision)
+        assertEquals(
+            ModularStoredPresetFeedback.Result("Поездка", ModularStoredPresetAction.APPLY, refusal),
+            viewModel.modularStoredPresets.value.feedback,
+        )
+        assertEquals(listOf(1L, 1L), storedPresets.appliedPresetRevisions)
+    }
+
+    @Test
+    fun anOlderAttemptStillInFlightKeepsANewerConfirmedResultFromMarking() = runBlocking {
+        storedPresets.presetsResult = presetsOf("Поездка" to 1L)
+        val firstStarted = CompletableDeferred<Unit>()
+        val secondStarted = CompletableDeferred<Unit>()
+        val firstResult = CompletableDeferred<ModularPilotStoredPresetResult>()
+        val secondResult = CompletableDeferred<ModularPilotStoredPresetResult>()
+        var call = 0
+        storedPresets.applyHandler = { _, _, _ ->
+            when (call++) {
+                0 -> {
+                    firstStarted.complete(Unit)
+                    firstResult.await()
+                }
+
+                1 -> {
+                    secondStarted.complete(Unit)
+                    secondResult.await()
+                }
+
+                else -> error("unexpected extra application")
+            }
+        }
+        showModularReady()
+        clickDisplayed("Поездка")
+        firstStarted.await()
+        clickDisplayed("Поездка")
+        secondStarted.await()
+
+        // The newer attempt reports a confirmed no-op that publishes no device revision, so the older
+        // attempt can still be admitted after it and leave the device holding its own values. No mark
+        // may name the newer record while that older attempt is in flight.
+        secondResult.complete(confirmedApply(1L))
+        assertNull(
+            "an older attempt in flight keeps the newer result from marking",
+            viewModel.modularStoredPresets.value.lastApplied,
+        )
+        assertNull(viewModel.modularStoredPresets.value.lastAppliedRevision)
+
+        // The older attempt reports afterwards; it is not allowed to mark either.
+        firstResult.complete(confirmedApply(1L))
+        assertNull(viewModel.modularStoredPresets.value.lastApplied)
+        assertNull(viewModel.modularStoredPresets.value.lastAppliedRevision)
+        assertEquals(listOf(1L, 1L), storedPresets.appliedPresetRevisions)
+    }
+
+    @Test
+    fun anOlderReloadCannotPublishAListTheStoreNoLongerHolds() = runBlocking {
+        val firstStarted = CompletableDeferred<Unit>()
+        val firstResult = CompletableDeferred<StoredQuickPresetsState>()
+        val secondStarted = CompletableDeferred<Unit>()
+        val secondResult = CompletableDeferred<StoredQuickPresetsState>()
+        var call = 0
+        storedPresets.presetsHandler = { _ ->
+            when (call++) {
+                0 -> {
+                    firstStarted.complete(Unit)
+                    firstResult.await()
+                }
+
+                else -> {
+                    secondStarted.complete(Unit)
+                    secondResult.await()
+                }
+            }
+        }
+        showModularReady()
+        firstStarted.await()
+        storedPresets.emitStoreUpdate()
+        secondStarted.await()
+
+        // The newer reload finishes first with the edited record; the older one still holds the
+        // version the store no longer confirms and must not publish it afterwards.
+        secondResult.complete(presetsOf("Поездка" to 2L))
+        firstResult.complete(presetsOf("Поездка" to 1L))
+
+        assertEquals(2L, viewModel.modularStoredPresets.value.presets.single().revision)
+    }
+
+    @Test
+    fun aStaleStoredPresetRefusalReloadsTheListSoTheNextAttemptUsesTheCurrentVersion() = runBlocking {
+        var call = 0
+        storedPresets.presetsHandler = { _ ->
+            when (call++) {
+                0 -> presetsOf("Поездка" to 1L)
+                else -> presetsOf("Поездка" to 2L)
+            }
+        }
+        storedPresets.result = ModularPilotStoredPresetResult(
+            ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_STORED_PRESET),
+            omittedFields = 0,
+            presetRevision = 0L,
+        )
+        showModularReady()
+        assertEquals(1L, viewModel.modularStoredPresets.value.presets.single().revision)
+
+        // The record changed on another surface: the attempt formed from version 1 is refused.
+        clickDisplayed("Поездка")
+        assertNull(viewModel.modularStoredPresets.value.lastApplied)
+        assertEquals(
+            "the refused attempt reloads the version the store holds now",
+            2L,
+            viewModel.modularStoredPresets.value.presets.single().revision,
+        )
+
+        // The next attempt is formed from the current version and applies.
+        storedPresets.result = confirmedApply(2L)
+        clickDisplayed("Поездка")
+        assertEquals("Поездка", viewModel.modularStoredPresets.value.lastApplied)
+        assertEquals(2L, viewModel.modularStoredPresets.value.lastAppliedRevision)
+        assertEquals(listOf(1L, 2L), storedPresets.appliedPresetRevisions)
+    }
+
+    @Test
+    fun aFailedSaveKeepsTheLastReadableVersionAndItsMark() = runBlocking {
+        storedPresets.result = confirmedApply(1L)
+        showModularWithPresets("Поездка", 1L)
+        clickDisplayed("Поездка")
+
+        storedPresets.writeFailure = IllegalStateException("disk full")
+        viewModel.saveModularStoredPreset("Поездка")
+
+        val state = viewModel.modularStoredPresets.value
+        assertEquals(
+            "the previous readable version stays available after a failed save",
+            listOf("Поездка" to 1L),
+            state.presets.map { it.name to it.revision },
+        )
+        assertEquals("Поездка", state.lastApplied)
+        assertEquals(1L, state.lastAppliedRevision)
+        assertTrue(state.feedback is ModularStoredPresetFeedback.Failure)
+    }
+
+    @Test
+    fun deletingStoredPresetClearsNotificationSlotsOfBothModelSpellings() = runBlocking {
+        showModularReady()
+        viewModel.deleteModularStoredPreset("В дороге")
+        coVerify(exactly = 1) { quickPresetSlotDao.deleteByName("SoundcoreA3954", "В дороге") }
+        coVerify(exactly = 1) { quickPresetSlotDao.deleteByName("A3954", "В дороге") }
+        verify(exactly = 1) { modularPilotSurfacePresenter.refresh() }
+        assertEquals(
+            ModularStoredPresetAction.DELETE,
+            (viewModel.modularStoredPresets.value.feedback as ModularStoredPresetFeedback.Result).action,
+        )
+    }
+
+    @Test
+    fun aFailedNotificationSlotCleanupIsReportedInsteadOfSwallowed() = runBlocking {
+        showModularReady()
+        coEvery { quickPresetSlotDao.deleteByName(any(), any()) } throws IllegalStateException("disk")
+        viewModel.deleteModularStoredPreset("В дороге")
+        verify(exactly = 1) { modularPilotSurfacePresenter.refresh() }
+        assertEquals(
+            ModularStoredPresetFeedback.Failure(
+                "В дороге",
+                ModularStoredPresetAction.DELETE,
+                ModularPilotOperationError.LOCAL_STORAGE_UNAVAILABLE,
+            ),
+            viewModel.modularStoredPresets.value.feedback,
+        )
+    }
+
+    @Test
+    fun anAmbiguousConfirmationClearsThePreviousMark() = runBlocking {
+        storedPresets.presetsResult = presetsOf("C" to 3L, "A" to 1L, "B" to 2L)
+        storedPresets.result = confirmedApply(3L)
+        showModularReady()
+        clickDisplayed("C")
+        assertEquals("C", viewModel.modularStoredPresets.value.lastApplied)
+
+        // Two attempts overlap: the newer one is confirmed while the older one is still in flight,
+        // so the device may end up holding the values of the older attempt.
+        val a = CompletableDeferred<ModularPilotStoredPresetResult>()
+        val b = CompletableDeferred<ModularPilotStoredPresetResult>()
+        var call = 0
+        storedPresets.applyHandler = { _, _, _ -> if (call++ == 0) a.await() else b.await() }
+        clickDisplayed("A")
+        clickDisplayed("B")
+        b.complete(confirmedApply(2L))
+        a.complete(confirmedApply(1L))
+
+        assertEquals(listOf(3L, 1L, 2L), storedPresets.appliedPresetRevisions)
+        assertNull(
+            "an older mark must be cleared on ambiguous success",
+            viewModel.modularStoredPresets.value.lastApplied,
+        )
+        assertNull(viewModel.modularStoredPresets.value.lastAppliedRevision)
+    }
+
+    @Test
+    fun aConfirmedResultOfADisplacedAttemptClearsTheMarkOfARefusedNewerAttempt() = runBlocking {
+        storedPresets.presetsResult = presetsOf("C" to 3L, "A" to 1L, "B" to 2L)
+        storedPresets.result = confirmedApply(3L)
+        showModularReady()
+        clickDisplayed("C")
+        assertEquals("C", viewModel.modularStoredPresets.value.lastApplied)
+        assertEquals(3L, viewModel.modularStoredPresets.value.lastAppliedRevision)
+
+        val a = CompletableDeferred<ModularPilotStoredPresetResult>()
+        val b = CompletableDeferred<ModularPilotStoredPresetResult>()
+        var call = 0
+        storedPresets.applyHandler = { _, _, _ -> if (call++ == 0) a.await() else b.await() }
+        clickDisplayed("A")
+        clickDisplayed("B")
+
+        // The newer attempt is refused, so nothing it asked for is known to be applied and the mark of C
+        // would survive on its own.
+        val refusal = ModularPilotStoredPresetResult(
+            ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_REVISION),
+            omittedFields = 0,
+            presetRevision = 0L,
+        )
+        b.complete(refusal)
+        assertEquals("C", viewModel.modularStoredPresets.value.lastApplied)
+
+        // The older attempt is admitted afterwards and confirmed: the device may hold its values, so the
+        // mark of C can no longer be trusted.
+        a.complete(confirmedApply(1L))
+
+        assertNull(
+            "a confirmed result of a displaced attempt clears the unreliable mark",
+            viewModel.modularStoredPresets.value.lastApplied,
+        )
+        assertNull(viewModel.modularStoredPresets.value.lastAppliedRevision)
+        assertEquals(
+            "the feedback stays with the newest attempt",
+            ModularStoredPresetFeedback.Result("B", ModularStoredPresetAction.APPLY, refusal),
+            viewModel.modularStoredPresets.value.feedback,
+        )
+        assertEquals(listOf(3L, 1L, 2L), storedPresets.appliedPresetRevisions)
+    }
+
+    @Test
+    fun aLateRefusalOfAPreviousDeviceDoesNotInvalidateTheNewList() = runBlocking {
+        showModularWithPresets("A", 1L)
+        val delayed = CompletableDeferred<ModularPilotStoredPresetResult>()
+        storedPresets.applyHandler = { _, _, _ -> delayed.await() }
+        clickDisplayed("A")
+
+        // Another device of another model takes over while the attempt of the first one is in flight.
+        val b = CompletableDeferred<StoredQuickPresetsState>()
+        var bStarted = false
+        storedPresets.presetsHandler = { model ->
+            if (model == "A3062") {
+                bStarted = true
+                b.await()
+            } else {
+                presetsOf("A" to 2L)
+            }
+        }
+        modularState.value = stateOf(
+            sequence = 3,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3062")),
+            token = 10,
+            generation = 1,
+        )
+        assertTrue(bStarted)
+
+        // The late refusal of the first device must neither reload the old model nor invalidate the
+        // list the new device is loading.
+        delayed.complete(
+            ModularPilotStoredPresetResult(
+                ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_STORED_PRESET),
+                omittedFields = 0,
+                presetRevision = 0L,
+            ),
+        )
+        b.complete(presetsOf("B" to 9L))
+
+        assertEquals("A3062", viewModel.modularStoredPresets.value.model)
+        assertEquals(listOf("B"), viewModel.modularStoredPresets.value.presets.map { it.name })
+    }
+
+    @Test
+    fun aLateRefusalOfAPreviousDeviceOfTheSameModelLeavesTheNewSessionUntouched() = runBlocking {
+        showModularWithPresets("A", 1L)
+        val applyStarted = CompletableDeferred<Unit>()
+        val delayed = CompletableDeferred<ModularPilotStoredPresetResult>()
+        storedPresets.applyHandler = { _, _, _ ->
+            applyStarted.complete(Unit)
+            delayed.await()
+        }
+        clickDisplayed("A")
+        applyStarted.await()
+
+        // Another device of the same model replaces the session while the attempt is in flight.
+        var reads = 0
+        storedPresets.presetsHandler = { _ ->
+            reads += 1
+            presetsOf("A" to 1L)
+        }
+        modularState.value = stateOf(
+            sequence = 3,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 10,
+            generation = 1,
+        )
+        val readsAfterSwitch = reads
+
+        delayed.complete(
+            ModularPilotStoredPresetResult(
+                ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_STORED_PRESET),
+                omittedFields = 0,
+                presetRevision = 0L,
+            ),
+        )
+
+        val state = viewModel.modularStoredPresets.value
+        assertEquals("the late refusal of the previous device starts no read", readsAfterSwitch, reads)
+        assertNull(state.feedback)
+        assertNull(state.lastApplied)
+        assertNull(state.lastAppliedRevision)
+        assertEquals(listOf("A" to 1L), state.presets.map { it.name to it.revision })
+    }
+
+    @Test
+    fun anOlderStaleRefusalAfterACurrentSuccessKeepsTheMarkAndTheList() = runBlocking {
+        showModularWithPresets("A", 1L)
+        val firstStarted = CompletableDeferred<Unit>()
+        val firstResult = CompletableDeferred<ModularPilotStoredPresetResult>()
+        val confirmed = confirmedApply(1L)
+        var call = 0
+        storedPresets.applyHandler = { _, _, _ ->
+            when (call++) {
+                0 -> {
+                    firstStarted.complete(Unit)
+                    firstResult.await()
+                }
+
+                else -> confirmed
+            }
+        }
+        clickDisplayed("A")
+        firstStarted.await()
+
+        // Another device of the same model takes over and applies the record itself.
+        modularState.value = stateOf(
+            sequence = 3,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 10,
+            generation = 1,
+        )
+        clickDisplayed("A")
+        assertEquals("A", viewModel.modularStoredPresets.value.lastApplied)
+        assertEquals(1L, viewModel.modularStoredPresets.value.lastAppliedRevision)
+
+        // The refusal of the replaced session arrives afterwards: it must not undo the mark of the
+        // current session, replace its feedback or reload its list.
+        var reads = 0
+        storedPresets.presetsHandler = { _ ->
+            reads += 1
+            presetsOf("A" to 1L)
+        }
+        firstResult.complete(
+            ModularPilotStoredPresetResult(
+                ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_STORED_PRESET),
+                omittedFields = 0,
+                presetRevision = 0L,
+            ),
+        )
+
+        val state = viewModel.modularStoredPresets.value
+        assertEquals("A", state.lastApplied)
+        assertEquals(1L, state.lastAppliedRevision)
+        assertEquals(
+            ModularStoredPresetFeedback.Result("A", ModularStoredPresetAction.APPLY, confirmed),
+            state.feedback,
+        )
+        assertEquals("the late refusal starts no read", 0, reads)
+    }
+
+    @Test
+    fun aRefusedAttemptDoesNotKeepANewerAttemptFromMarkingWhileTheListIsReloaded() = runBlocking {
+        showModularWithPresets("A", 1L)
+        val firstResult = CompletableDeferred<ModularPilotStoredPresetResult>()
+        val reloadStarted = CompletableDeferred<Unit>()
+        val reloadResult = CompletableDeferred<StoredQuickPresetsState>()
+        var call = 0
+        storedPresets.applyHandler = { _, _, _ ->
+            when (call++) {
+                0 -> firstResult.await()
+                else -> confirmedApply(1L)
+            }
+        }
+        storedPresets.presetsHandler = { _ ->
+            reloadStarted.complete(Unit)
+            reloadResult.await()
+        }
+        clickDisplayed("A")
+
+        // The refused attempt reloads the list, and that read is still running when the next attempt
+        // reports.
+        firstResult.complete(
+            ModularPilotStoredPresetResult(
+                ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_STORED_PRESET),
+                omittedFields = 0,
+                presetRevision = 0L,
+            ),
+        )
+        reloadStarted.await()
+
+        clickDisplayed("A")
+
+        assertEquals(
+            "an attempt that already reported does not keep a newer confirmed result from marking",
+            "A",
+            viewModel.modularStoredPresets.value.lastApplied,
+        )
+        assertEquals(1L, viewModel.modularStoredPresets.value.lastAppliedRevision)
+
+        reloadResult.complete(presetsOf("A" to 2L))
+        assertEquals(2L, viewModel.modularStoredPresets.value.presets.single().revision)
+    }
+
+    @Test
+    fun anOlderStaleRefusalOfTheSameSessionStartsNoRead() = runBlocking {
+        showModularWithPresets("A", 1L)
+        val firstStarted = CompletableDeferred<Unit>()
+        val firstResult = CompletableDeferred<ModularPilotStoredPresetResult>()
+        val confirmed = confirmedApply(1L)
+        var call = 0
+        storedPresets.applyHandler = { _, _, _ ->
+            when (call++) {
+                0 -> {
+                    firstStarted.complete(Unit)
+                    firstResult.await()
+                }
+
+                else -> confirmed
+            }
+        }
+        clickDisplayed("A")
+        firstStarted.await()
+        clickDisplayed("A")
+
+        // The refusal of the displaced attempt arrives in the same session: only the attempt identity
+        // tells it from the current one, and it must not reload the list the current attempt uses.
+        var reads = 0
+        storedPresets.presetsHandler = { _ ->
+            reads += 1
+            presetsOf("A" to 1L)
+        }
+        firstResult.complete(
+            ModularPilotStoredPresetResult(
+                ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_STORED_PRESET),
+                omittedFields = 0,
+                presetRevision = 0L,
+            ),
+        )
+
+        assertEquals("the refusal of the displaced attempt starts no read", 0, reads)
+        assertEquals(
+            ModularStoredPresetFeedback.Result("A", ModularStoredPresetAction.APPLY, confirmed),
+            viewModel.modularStoredPresets.value.feedback,
+        )
+    }
+
+    @Test
+    fun aReadStartedBeforeADisconnectDoesNotPublishIntoTheClosedState() = runBlocking {
+        showModularWithPresets("A", 1L)
+        val readStarted = CompletableDeferred<Unit>()
+        val readResult = CompletableDeferred<StoredQuickPresetsState>()
+        var held = false
+        storedPresets.presetsHandler = { _ ->
+            if (!held) {
+                held = true
+                readStarted.complete(Unit)
+                readResult.await()
+            } else {
+                presetsOf("A" to 2L)
+            }
+        }
+
+        // A store update starts a read that is still running when the connection closes.
+        storedPresets.emitStoreUpdate()
+        readStarted.await()
+        modularState.value = closedPilotState(sequence = 3)
+
+        readResult.complete(presetsOf("A" to 1L))
+
+        val state = viewModel.modularStoredPresets.value
+        assertNull("the read of the closed connection publishes no model", state.model)
+        assertTrue("the read of the closed connection publishes no list", state.presets.isEmpty())
+    }
+
+    @Test
+    fun aStoreUpdateOfThePreviousDeviceDoesNotPublishItsListIntoTheNewOne() = runBlocking {
+        showModularWithPresets("A", 1L)
+        val migrationStarted = CompletableDeferred<Unit>()
+        val migrationRead = CompletableDeferred<StoredQuickPresetsState>()
+        var call = 0
+        storedPresets.presetsHandler = { _ ->
+            when (call++) {
+                0 -> {
+                    migrationStarted.complete(Unit)
+                    migrationRead.await()
+                }
+
+                else -> presetsOf("B" to 9L)
+            }
+        }
+
+        // The migration publishes the store while the first device is still shown: its read is held.
+        storedPresets.emitStoreUpdate()
+        migrationStarted.await()
+
+        // Another device takes over and reads its own list.
+        modularState.value = stateOf(
+            sequence = 3,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3062")),
+            token = 10,
+            generation = 1,
+        )
+        assertEquals(
+            listOf("B" to 9L),
+            viewModel.modularStoredPresets.value.presets.map { it.name to it.revision },
+        )
+
+        // The read the migration started for the previous device must not publish afterwards.
+        migrationRead.complete(presetsOf("A" to 1L))
+        assertEquals(
+            listOf("B" to 9L),
+            viewModel.modularStoredPresets.value.presets.map { it.name to it.revision },
+        )
+    }
+
+    @Test
+    fun aReadOfThePreviousConnectionDoesNotPublishIntoTheReconnectedOne() = runBlocking {
+        showModularWithPresets("A", 1L)
+        val heldStarted = CompletableDeferred<Unit>()
+        val heldResult = CompletableDeferred<StoredQuickPresetsState>()
+        var held = false
+        storedPresets.presetsHandler = { _ ->
+            if (!held) {
+                held = true
+                heldStarted.complete(Unit)
+                heldResult.await()
+            } else {
+                presetsOf("A" to 2L)
+            }
+        }
+
+        // A store update starts a read that is still running when the connection is replaced.
+        storedPresets.emitStoreUpdate()
+        heldStarted.await()
+
+        // The same session reconnects: the new connection generation reads its own list.
+        modularState.value = stateOf(
+            sequence = 3,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+            generation = 2,
+        )
+        assertEquals(
+            listOf("A" to 2L),
+            viewModel.modularStoredPresets.value.presets.map { it.name to it.revision },
+        )
+
+        // The read of the previous connection must not publish the list it read.
+        heldResult.complete(presetsOf("A" to 1L))
+        assertEquals(
+            listOf("A" to 2L),
+            viewModel.modularStoredPresets.value.presets.map { it.name to it.revision },
+        )
+    }
+
+    @Test
+    fun aPartiallyAppliedPresetKeepsTheMarkOfTheLastFullyAppliedRecord() = runBlocking {
+        storedPresets.result = confirmedApply(1L)
+        storedPresets.presetsResult = presetsOf("A" to 1L, "B" to 2L)
+        showModularReady()
+        clickDisplayed("A")
+        assertEquals("A", viewModel.modularStoredPresets.value.lastApplied)
+        assertEquals(1L, viewModel.modularStoredPresets.value.lastAppliedRevision)
+
+        // The next record stops after some of its fields were confirmed. That is not a confirmation, so
+        // the mark still names the record the session applied completely.
+        val partial = ModularPilotStoredPresetResult(
+            ModularPilotWriteOutcome.Failed(
+                ModularPilotCommandFailure.PresetStopped(
+                    confirmed = readySnapshot("A3954"),
+                    reason = ModularPilotPresetStopReason.ReadBackMismatch,
+                ),
+            ),
+            omittedFields = 0,
+            presetRevision = 0L,
+        )
+        storedPresets.result = partial
+        clickDisplayed("B")
+
+        val state = viewModel.modularStoredPresets.value
+        assertEquals("A", state.lastApplied)
+        assertEquals(1L, state.lastAppliedRevision)
+        assertEquals(
+            ModularStoredPresetFeedback.Result("B", ModularStoredPresetAction.APPLY, partial),
+            state.feedback,
+        )
+    }
+
+    @Test
+    fun aClickFromAnOldCardKeepsTheDisplayedRecordIdentity() = runBlocking {
+        showModularWithPresets("A", 1L)
+        // The card is composed from this state, and its callback keeps the snapshot it was built from.
+        val displayed = viewModel.modularStoredPresets.value
+        val shown = displayed.presets.single()
+        val onClick = {
+            viewModel.applyModularStoredPreset(requireNotNull(displayed.storedPresetTarget(shown)))
+        }
+
+        storedPresets.presetsResult = presetsOf("A" to 2L)
+        storedPresets.emitStoreUpdate()
+        assertEquals(2L, viewModel.modularStoredPresets.value.presets.single().revision)
+
+        onClick()
+        assertTrue(
+            "an old card must not apply the record the store holds now: " + storedPresets.applied,
+            storedPresets.applied.isEmpty(),
+        )
+        assertNull(viewModel.modularStoredPresets.value.feedback)
+    }
+
+    @Test
+    fun aClickFromACardOfAReplacedSessionIsNotRun() {
+        storedPresets.presetsResult = presetsOf("Поездка" to 1L)
+        showModularReady()
+        val displayed = viewModel.modularStoredPresets.value
+        val shown = displayed.presets.single()
+        val onClick = {
+            viewModel.applyModularStoredPreset(requireNotNull(displayed.storedPresetTarget(shown)))
+        }
+
+        // Another device of the same model replaces the session the card was composed for.
+        modularState.value = stateOf(
+            sequence = 3,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 10,
+            generation = 1,
+        )
+
+        onClick()
+        assertTrue("a card of a replaced session is not applied", storedPresets.applied.isEmpty())
+        assertNull(viewModel.modularStoredPresets.value.feedback)
+    }
+
+    @Test
+    fun dismissingAnOlderCardCannotSuppressTheNextResult() = runBlocking {
+        storedPresets.presetsResult = presetsOf("A" to 1L, "B" to 2L)
+        storedPresets.result = confirmedApply(1L)
+        showModularReady()
+        clickDisplayed("A")
+        val displayed = requireNotNull(viewModel.modularStoredPresets.value.feedbackAttempt)
+        val delayed = CompletableDeferred<ModularPilotStoredPresetResult>()
+        storedPresets.applyHandler = { _, _, _ -> delayed.await() }
+        clickDisplayed("B")
+        viewModel.dismissModularPresetFeedback(displayed)
+        assertNull(viewModel.modularStoredPresets.value.feedback)
+        val refusal = ModularPilotStoredPresetResult(
+            ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_REVISION),
+            omittedFields = 0,
+            presetRevision = 0L,
+        )
+        delayed.complete(refusal)
+        val expected = ModularStoredPresetFeedback.Result("B", ModularStoredPresetAction.APPLY, refusal)
+        assertEquals(expected, viewModel.modularStoredPresets.value.feedback)
+        viewModel.dismissModularPresetFeedback(displayed)
+        assertEquals(expected, viewModel.modularStoredPresets.value.feedback)
+    }
+
+    @Test
+    fun aDismissalOfTheFirstRefusalCannotHideAnIdenticalSecondRefusal() = runBlocking {
+        showModularWithPresets("A", 1L)
+        storedPresets.result = ModularPilotStoredPresetResult(
+            ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_REVISION),
+            omittedFields = 0,
+            presetRevision = 0L,
+        )
+        clickDisplayed("A")
+        val first = viewModel.modularStoredPresets.value
+        clickDisplayed("A")
+        val second = viewModel.modularStoredPresets.value
+        assertEquals(first.feedback, second.feedback)
+        viewModel.dismissModularPresetFeedback(requireNotNull(first.feedbackAttempt))
+        assertEquals(second.feedback, viewModel.modularStoredPresets.value.feedback)
+        viewModel.dismissModularPresetFeedback(requireNotNull(second.feedbackAttempt))
+        assertNull(viewModel.modularStoredPresets.value.feedback)
+    }
+
+    @Test
+    fun aLateDeleteDoesNotClearANewAppliedVersion() = runBlocking {
+        showModularWithPresets("A", 1L)
+        val delayed = CompletableDeferred<StoredQuickPresetsState>()
+        var reads = 0
+        storedPresets.presetsHandler = {
+            if (reads++ == 0) delayed.await() else presetsOf("A" to 2L)
+        }
+        viewModel.deleteModularStoredPreset("A")
+        assertEquals(1, reads)
+        viewModel.saveModularStoredPreset("A")
+        storedPresets.result = confirmedApply(2L)
+        clickDisplayed("A")
+        assertEquals(2L, viewModel.modularStoredPresets.value.lastAppliedRevision)
+        delayed.complete(presetsOf())
+        val after = viewModel.modularStoredPresets.value
+        assertEquals(2L, after.presets.single().revision)
+        assertEquals(2L, after.lastAppliedRevision)
+        assertEquals("A", after.lastApplied)
+        assertEquals(ModularStoredPresetAction.APPLY, (after.feedback as ModularStoredPresetFeedback.Result).action)
+    }
+
+    @Test
+    fun aLateSuccessAfterLinkLossCannotRestoreTheAppliedMark() = runBlocking {
+        showModularWithPresets("A", 1L)
+        val delayed = CompletableDeferred<ModularPilotStoredPresetResult>()
+        storedPresets.applyHandler = { _, _, _ -> delayed.await() }
+        clickDisplayed("A")
+        loseLinkWithLastConfirmedSnapshot()
+        assertNull(viewModel.modularStoredPresets.value.lastApplied)
+        delayed.complete(confirmedApply(1L))
+        assertNull(viewModel.modularStoredPresets.value.lastApplied)
+        assertNull(viewModel.modularStoredPresets.value.lastAppliedRevision)
+        assertNull(viewModel.modularStoredPresets.value.feedback)
+    }
+
+    @Test
+    fun aRetiredAttemptCannotBlockOrClearANewMarkAfterRecovery() = runBlocking {
+        storedPresets.presetsResult = presetsOf("A" to 1L, "B" to 2L)
+        showModularReady()
+        val delayed = CompletableDeferred<ModularPilotStoredPresetResult>()
+        storedPresets.applyHandler = { _, _, _ -> delayed.await() }
+        clickDisplayed("A")
+        loseLinkWithLastConfirmedSnapshot()
+        modularState.value = stateOf(
+            sequence = 4,
+            revision = 3,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+        )
+        storedPresets.applyHandler = { _, _, _ -> confirmedApply(2L) }
+        clickDisplayed("B")
+        val recovered = viewModel.modularStoredPresets.value
+        assertEquals("B", recovered.lastApplied)
+        assertEquals(2L, recovered.lastAppliedRevision)
+        delayed.complete(confirmedApply(1L))
+        assertEquals(recovered, viewModel.modularStoredPresets.value)
+    }
+
+    private fun loseLinkWithLastConfirmedSnapshot() {
+        modularState.value = stateOf(
+            sequence = 3,
+            revision = 2,
+            connection = ModularPilotConnection.Failed(
+                failure = com.oppzippy.openscq30.features.modular.ModularPilotFailure.Transport(
+                    stage = ModularPilotIoStage.RECEIVE,
+                    failure = ModularPilotTransportFailure.DISCONNECTED,
+                ),
+                lastConfirmed = readySnapshot("A3954"),
+            ),
+            token = 9,
+            generation = 1,
+        )
+        assertTrue(viewModel.modularScreenState.value?.pilotState?.view?.connection is ModularPilotConnection.Failed)
     }
 }

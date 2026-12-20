@@ -7,12 +7,14 @@ import com.oppzippy.openscq30.features.modular.MigratedStoredQuickPresets
 import com.oppzippy.openscq30.features.modular.ModularDeviceService
 import com.oppzippy.openscq30.features.modular.ModularPilotMode
 import com.oppzippy.openscq30.features.modular.ModularPilotWriteOutcome
+import com.oppzippy.openscq30.features.modular.StoredQuickPresetIdentities
 import com.oppzippy.openscq30.features.modular.StoredQuickPresetNames
 import com.oppzippy.openscq30.features.statusnotification.storage.QuickPresetSlot
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
 import com.oppzippy.openscq30.lib.bindings.ModularLegacyMergeOutcome
 import com.oppzippy.openscq30.lib.bindings.mergeLegacyProfileStore
 import com.oppzippy.openscq30.room.AppDatabase
+import com.oppzippy.openscq30.ui.clearQuickPresetSlots
 import java.io.File
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
@@ -106,11 +108,16 @@ class MigratedRoomQuickPresetSlotTest {
                     it.view.connection is ModularConnection.Ready
                 }
             }
+            val presetRevision =
+                (storedPresets.identities(slot.deviceModel) as StoredQuickPresetIdentities.Available)
+                    .identities.single { it.name == slot.name }.revision
             val applied = storedPresets.apply(
                 modularDeviceService,
                 slot.deviceModel,
                 slot.name,
+                presetRevision,
                 requireNotNull(ready.token),
+                ready.view.revision.toLong(),
             )
             assertTrue(
                 "the migrated preset is confirmed: ${applied.outcome}",
@@ -128,5 +135,26 @@ class MigratedRoomQuickPresetSlotTest {
         } finally {
             runBlocking { modularDeviceService.closeSession() }
         }
+    }
+
+    @Test(timeout = 60_000)
+    fun deletingAStoredPresetClearsRoomSlotsOfBothModelSpellings() = runBlocking {
+        val dao = database.quickPresetSlotDao()
+        dao.upsert(QuickPresetSlot("SoundcoreA3954", 0, "В дороге"))
+        dao.upsert(QuickPresetSlot("A3954", 0, "В дороге"))
+        dao.upsert(QuickPresetSlot("A3954", 1, "Другой"))
+        dao.upsert(QuickPresetSlot("SoundcoreA3949", 0, "В дороге"))
+
+        clearQuickPresetSlots(dao, "A3954", "В дороге")
+
+        assertTrue(dao.all("SoundcoreA3954").first().isEmpty())
+        assertEquals(
+            listOf(QuickPresetSlot("A3954", 1, "Другой")),
+            dao.all("A3954").first(),
+        )
+        assertEquals(
+            listOf(QuickPresetSlot("SoundcoreA3949", 0, "В дороге")),
+            dao.all("SoundcoreA3949").first(),
+        )
     }
 }

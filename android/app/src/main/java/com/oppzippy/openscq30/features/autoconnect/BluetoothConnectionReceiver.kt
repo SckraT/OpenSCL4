@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.util.Log
 import androidx.core.content.IntentCompat
+import com.oppzippy.openscq30.android.redactedMacAddress
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -61,7 +62,7 @@ internal class BluetoothConnectionReceiver(
             } catch (ex: CancellationException) {
                 throw ex
             } catch (ex: Exception) {
-                Log.e(TAG, "error auto connecting to ${device.address}", ex)
+                Log.e(TAG, "error auto connecting to ${redactedMacAddress(device.address)}", ex)
             }
         }
     }

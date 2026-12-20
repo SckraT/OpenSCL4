@@ -87,12 +87,16 @@ class ModularPilotSurfaceTest {
         )
 
         ModularPilotTile.update(surface, sessionToken = null)
-        assertEquals(ModularLdacTileState(enabled = true, writable = true, reason = null), ModularPilotTile.state.value)
+        assertEquals(
+            ModularLdacTileState(enabled = true, writable = true, reason = null, viewRevision = 4L),
+            ModularPilotTile.state.value,
+        )
     }
 
     @Test
     fun reconnectingKeepsTheLastConfirmedValuesAndTheTypedCauseForTheWidget() {
         val failed = ModularSessionView(
+            sessionToken = 2uL,
             revision = 5uL,
             generation = 2uL,
             connection = ModularConnection.Reconnecting(
@@ -120,6 +124,7 @@ class ModularPilotSurfaceTest {
     @Test
     fun aLostRevisionCarriesTheRetryRevisionAndTheTypedCause() {
         val failed = ModularSessionView(
+            sessionToken = 2uL,
             revision = 6uL,
             generation = 2uL,
             connection = ModularConnection.Failed(
@@ -189,6 +194,7 @@ class ModularPilotSurfaceTest {
                 enabled = false,
                 writable = false,
                 reason = ModularPilotAvailabilityReason.WRITE_NOT_ADMITTED,
+                viewRevision = 2L,
             ),
             ModularPilotTile.state.value,
         )
@@ -888,6 +894,7 @@ class ModularPilotSurfaceTest {
         ldacAvailability: ModularAvailability = ModularAvailability.Available,
         model: String = "A3954",
     ): ModularPilotView = ModularSessionView(
+        sessionToken = generation.toULong(),
         revision = revision.toULong(),
         generation = generation.toULong(),
         connection = ModularConnection.Ready(

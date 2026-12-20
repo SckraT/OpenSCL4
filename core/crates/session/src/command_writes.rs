@@ -9,13 +9,13 @@ use openscl4_models::{
     BUTTONS_ENABLED_COMMAND, ButtonAction, CALL_BUTTON_CONFIGURATION_COMMAND,
     CASE_FEATURES_COMMAND, CASE_LANGUAGE_COMMAND, DOLBY_AUDIO_COMMAND, DUAL_CONNECTIONS_COMMAND,
     DoublePressConfiguration, EASY_CHAT_COMMAND, ExtendedSoundModeSetting, ExtendedSubmodeControls,
-    IMMERSIVE_EXPERIENCE_COMMAND, LDAC_COMMAND, LDAC_STATE_COMMAND, LIMIT_HIGH_VOLUME_COMMAND,
-    LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND, LOW_BATTERY_PROMPT_COMMAND, LimitHighVolume,
-    ModelError, PRESS_SENSITIVITY_COMMAND, SIDE_TONE_COMMAND, SOUND_LEAK_COMPENSATION_COMMAND,
-    SOUND_MODE_COMMAND, SOUND_MODE_CYCLE_COMMAND, SURROUND_SOUND_COMMAND, SpatialAudioCommand,
-    SpatialAudioState, SpatialAudioWrite, TOUCH_TONE_COMMAND, VOICE_PROMPT_COMMAND,
-    VOLUME_BALANCE_COMMAND, WEARING_DETECTION_COMMAND, WEARING_TONE_COMMAND, WireRequest,
-    d1301::D1301Setting,
+    IMMERSIVE_EXPERIENCE_COMMAND, LDAC_COMMAND, LDAC_STATE_COMMAND, LEGACY_CUSTOM_PRESET_ID,
+    LIMIT_HIGH_VOLUME_COMMAND, LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND, LOW_BATTERY_PROMPT_COMMAND,
+    LimitHighVolume, ModelError, PRESS_SENSITIVITY_COMMAND, SIDE_TONE_COMMAND,
+    SOUND_LEAK_COMPENSATION_COMMAND, SOUND_MODE_COMMAND, SOUND_MODE_CYCLE_COMMAND,
+    SURROUND_SOUND_COMMAND, SpatialAudioCommand, SpatialAudioState, SpatialAudioWrite,
+    TOUCH_TONE_COMMAND, VOICE_PROMPT_COMMAND, VOLUME_BALANCE_COMMAND, WEARING_DETECTION_COMMAND,
+    WEARING_TONE_COMMAND, WireRequest, d1301::D1301Setting,
 };
 
 use crate::command::{Confirmation, ExpectedValues, ResolvedWrite, WriteTarget};
@@ -188,10 +188,12 @@ impl WriteTarget {
         match self {
             Self::VoicePrompt(_) if model == ModelDriver::A3116 => A3116_VOICE_PROMPT_READ_COMMAND,
             Self::SoundMode(_)
+            | Self::AirplaneMode(_)
             | Self::SoundModeStrength(_)
             | Self::AmbientMode(_)
             | Self::ManagedSoundMode(_)
             | Self::AmbientNoiseCancelingMode(_)
+            | Self::AmbientCustomNoiseCanceling(_)
             | Self::GamingMode(_)
             | Self::AutoPowerOff(_)
             | Self::CaseFeatures(_)
@@ -206,6 +208,7 @@ impl WriteTarget {
             | Self::Volume(_)
             | Self::PowerOff
             | Self::Equalizer(_)
+            | Self::A3909CustomPreset(_)
             | Self::ButtonAction { .. }
             | Self::CallButtonAction { .. }
             | Self::DualButtonAction { .. }
@@ -330,6 +333,13 @@ impl WriteTarget {
                 SOUND_MODE_COMMAND,
                 state.sound_mode_write(setting)?.bytes().to_vec(),
             ),
+            Self::AirplaneMode(automatic) => request(
+                SOUND_MODE_COMMAND,
+                state
+                    .a3954_airplane_mode_write(u8::from(automatic))?
+                    .bytes()
+                    .to_vec(),
+            ),
             Self::AmbientMode(mode)
                 if matches!(state.model, ModelDriver::A3947 | ModelDriver::A3955) =>
             {
@@ -396,6 +406,19 @@ impl WriteTarget {
                             .ok_or(ModelError::InvalidNoiseCancelingModeWrite)?,
                         block,
                     });
+                bodies
+                    .into_iter()
+                    .map(|body| WriteStep::frame(SOUND_MODE_COMMAND, body.to_vec()))
+                    .collect()
+            }
+            Self::AmbientCustomNoiseCanceling(level) => {
+                let current_block = state
+                    .ambient_sound_mode_block()
+                    .ok_or(ModelError::InvalidSoundModeWrite)?;
+                let bodies = state.ambient_custom_noise_canceling_write_steps(level)?;
+                let block = bodies.last().copied().unwrap_or(current_block);
+                resolved.expected_ambient_transparency =
+                    Some(AmbientTransparencyExpectation { block });
                 bodies
                     .into_iter()
                     .map(|body| WriteStep::frame(SOUND_MODE_COMMAND, body.to_vec()))
@@ -518,6 +541,12 @@ impl WriteTarget {
                     .map(WriteStep::from_wire)
                     .collect()
             }
+            Self::A3909CustomPreset(setting) => state
+                .model
+                .equalizer_write_requests(setting, raw_state)?
+                .into_iter()
+                .map(WriteStep::from_wire)
+                .collect(),
             Self::ButtonAction {
                 button,
                 gesture,
@@ -810,12 +839,18 @@ impl WriteTarget {
             Self::SoundMode(setting) | Self::SoundModeStrength(setting) => {
                 state.sound_mode_setting() == Some(setting)
             }
+            Self::AirplaneMode(automatic) => {
+                state.a3954_airplane_mode() == Some(u8::from(automatic))
+            }
             Self::AmbientMode(mode) => state.sound_mode == Some(mode),
             Self::ManagedSoundMode(_) => expected
                 .managed_sound_mode
                 .is_some_and(|expected| state.managed_sound_mode_matches(expected)),
             Self::AmbientNoiseCancelingMode(_) => expected
                 .ambient_noise_canceling
+                .is_some_and(|expected| state.ambient_sound_mode_block() == Some(expected.block)),
+            Self::AmbientCustomNoiseCanceling(_) => expected
+                .ambient_transparency
                 .is_some_and(|expected| state.ambient_sound_mode_block() == Some(expected.block)),
             Self::GamingMode(enabled) => state.gaming_mode == Some(enabled),
             Self::AutoPowerOff(_) => expected
@@ -849,6 +884,12 @@ impl WriteTarget {
             Self::Equalizer(_) => expected
                 .equalizer
                 .is_some_and(|expected| state.equalizer_matches(expected)),
+            Self::A3909CustomPreset(_) => {
+                matches!(state.model, ModelDriver::A3909)
+                    && state
+                        .equalizer
+                        .is_some_and(|setting| setting.preset_id == LEGACY_CUSTOM_PRESET_ID)
+            }
             Self::ButtonAction { .. } => {
                 if let Some(expected) = expected.paired_button {
                     state.paired_button_write_matches(expected)
@@ -936,6 +977,13 @@ impl WriteTarget {
                     return Some(ModelError::EqualizerUnavailable);
                 }
                 None
+            }
+            Self::A3909CustomPreset(_) => {
+                if !state.equalizer_write_available() {
+                    Some(ModelError::EqualizerUnavailable)
+                } else {
+                    None
+                }
             }
             Self::Ldac(_) if !state.ldac_write_available() => Some(ModelError::LdacUnavailable),
             Self::ButtonAction {

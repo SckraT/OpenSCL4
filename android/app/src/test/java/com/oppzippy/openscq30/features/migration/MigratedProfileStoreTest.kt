@@ -5,6 +5,7 @@ import com.oppzippy.openscq30.features.modular.MigratedStoredQuickPresets
 import com.oppzippy.openscq30.features.modular.ModularDeviceService
 import com.oppzippy.openscq30.features.modular.ModularPilotMode
 import com.oppzippy.openscq30.features.modular.ModularPilotWriteOutcome
+import com.oppzippy.openscq30.features.modular.StoredQuickPresetIdentities
 import com.oppzippy.openscq30.features.modular.StoredQuickPresetNames
 import com.oppzippy.openscq30.features.statusnotification.storage.QuickPresetSlot
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
@@ -142,11 +143,16 @@ class MigratedProfileStoreTest {
             }
             val token = requireNotNull(ready.token)
 
+            val presetRevision =
+                (storedPresets.identities(slot.deviceModel) as StoredQuickPresetIdentities.Available)
+                    .identities.single { it.name == slot.name }.revision
             val applied = storedPresets.apply(
                 modularDeviceService,
                 slot.deviceModel,
                 slot.name,
+                presetRevision,
                 token,
+                ready.view.revision.toLong(),
             )
             val outcome = applied.outcome
             assertTrue("the migrated preset is confirmed: $outcome", outcome is ModularPilotWriteOutcome.Applied)
@@ -187,6 +193,9 @@ class MigratedProfileStoreTest {
                     it.view.connection is ModularConnection.Ready
                 }
             }
+            val presetRevision =
+                (storedPresets.identities(fixture.model) as StoredQuickPresetIdentities.Available)
+                    .identities.single { it.name == fixture.preset }.revision
             val failure = runCatching {
                 storedPresets.apply(
                     modularDeviceService,
@@ -194,7 +203,9 @@ class MigratedProfileStoreTest {
                     // applied to the connected A3954.
                     "SoundcoreA3062",
                     fixture.preset,
+                    presetRevision,
                     requireNotNull(ready.token),
+                    ready.view.revision.toLong(),
                 )
             }.exceptionOrNull()
             assertTrue(

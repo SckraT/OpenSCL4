@@ -122,6 +122,73 @@ Use `text <=> model` only when the model itself is intentionally two-way. For a 
 cargo test --locked -p openscq30-desktop --test translations
 ```
 
+### The compact Windows tray panel (#441)
+
+`desktop/ui/tray_panel.slint` is a root component, not a page: it imports `Theme`, `Icons`, `Strings` and the shared
+controls, never references `AppState`/`Actions` itself (the shared components import `types.slint` transitively),
+and exposes the tray view contract (`TrayPanelConnection`,
+`TrayPanelBattery`, `TrayPanelMode`, `TrayPanelPreset` and the `TrayPanel` properties and callbacks listed in
+`UI_KIT.md`). `build.rs` compiles it as its own Slint unit with the same bundled translations; `tray_panel_ui` in
+`desktop/src/lib.rs` re-exports `TrayPanel`, its types, `Theme` and `PaletteChoice`. The root file also exports
+`Theme`/`PaletteChoice`, so a host window can set the unit's `Theme.dark`, `Theme.palette` and
+`Theme.content-scale`. When the component is placed in a `Window` (as #445 does), that window keeps the application's
+`default-font-family: "Onest"` and `default-font-size: Theme.font-body`, so the shared `Button` and `Banner` text
+uses the same family as the panel's own text.
+
+`available-height` (default `0px`) is the height budget for the W2 work-area placement: `0` keeps the natural height
+of the present sections, a positive value caps the panel and scrolls its whole content in an 8 px bar at the right
+edge. The bar overlays the right edge (`bar-overlay`) without a gutter and is inset by `Theme.radius-control`; the
+root `clip: true` follows the same 12 px control radius as the sound-mode tiles. The 16 px side paddings and the
+full-width divider stay the mockup's, and the footer actions use that same side padding so Quit stays clear of the
+rounded edge and its focus ring. A transparent overlay `Rectangle` after the `ScrollArea` draws the 1 px
+`Theme.line` outline in both themes. The device card draws its batteries as compact `TrayBatteryTile`s (the main
+window's `BatteryTile` surface, metric value and 3 px progress bar), each pinned to
+`max(68 px × scale, content.preferred-height)`: a plain `HorizontalLayout` at ≤100 % content scale keeps the 68 px
+row compact, while above 100 % a `FlexboxLayout` wraps long translations; the identity row has an
+`80 px × scale` minimum height so it is not squeezed. The optional tray Airplane Mode switch is applied by W7's
+shared `apply_airplane_mode_visibility` view helper to the Windows pilot's panel/menu and the release window's
+tray menu; the modular pilot keeps its previous Linux behaviour, publishing no optional menu sections or
+composition switches and leaving saved values intact. A pending hidden AirplaneMode stays in `pending-mode` and busy until its accepted command settles
+by its original stamp/key; legacy retries do not confuse a successful confirmation with a failure. A focused
+control, including the shared Button's outward 3 px ring, is scrolled into view by the
+shared `ScrollArea`/`Flickable` when Tab reaches it. W7 passes the available height; W3 does not choose a work area
+itself.
+
+The panel's actions are only callbacks — `choose-mode(string key)`, `apply-preset(string key)`, `connect()`,
+`retry()`, `open()` and `quit()`; it never opens a session, a transport or a command. The test seam is the compiled
+component:
+
+W7 (#445) adds the additive preset-detail properties (`preset-confirmed`, `preset-unconfirmed`, `preset-stop`,
+`preset-unavailable-reason`, `preset-skipped`) and the frameless `TrayPanelWindow` wrapper in
+`desktop/ui/tray_panel_window.slint`, compiled as its own unit because a Slint unit exporting a Window only
+generates code for its window components. The wrapper forwards the panel's properties and callbacks, sets the
+application font, and exposes `panel-width` / `panel-height` for W2. Its window unit has its own `Theme` and
+`PaletteChoice` globals; the shared host (`desktop/src/app/tray_panel_host.rs`) sets them from the resolved
+presentation and passes only `TrayPanelView::preset_notice()` fields when a preset result owns the notice. The
+component tests for that detail are in `desktop/tests/tray_panel.rs`; the host mapping/placement tests are in
+`tray_panel_host.rs`.
+
+- `cargo test --locked -p openscq30-desktop --test tray_panel` — the headless accessibility suite through
+  `i-slint-backend-testing`: identity, art, battery states, connection states, enabled/disabled and pending states,
+  keys passed to callbacks, pending on selected/applied tiles, long lists, bounded-height scrolling through Tab,
+  empty-space rules, notices, language/theme/110/125 % content scale, the 15-locale translation checks and Tab order
+  with the visible focus ring.
+- `cargo test --locked -p openscq30-desktop --test tray_panel_visual` — a software-rendered probe
+  (`MinimalSoftwareWindow`) that counts the light, dark, sage, 110 % and 125 % token colours, including the pending
+  ink on a confirmed primary tile, that the panel actually draws.
+
+Its static sources — W3's five (“Quick controls”, “Reconnecting…”, “Unknown”, “Waiting for confirmation” and “The
+command did not complete. Try again.”), the sound-mode notice sources for a refusal before transmitting a write frame
+and an unconfirmed change (“The change was rejected. The device kept its previous value.” and “The device did not confirm
+the change. Its current value is unknown.”) and W7's preset-detail lines (the availability, neutral
+not-confirmed, stopped-before-send and unconfirmed-after-send sentences, the fieldless NotConfirmed/Interrupted
+reasons and the confirmed/skipped notes) — are translated in every language document like the window's text. Notice
+values 3 and 4 are these sound-mode outcomes; 1 remains the generic command failure and 2 the partial preset. The
+unconfirmed wording deliberately names only the missing confirmation: `tone_of_outcome` also returns it for
+`Disconnected` and session errors that can arrive before a frame is sent, while the refusal wording is used only
+for `RejectedBeforeWrite`, `QueueTimeout` and a synchronous `DispatchError`. The panel's screenshots are
+`docs/images/441-*.png`; the evidence note is `docs/evidence/441-tray-panel.txt`.
+
 ## 6. Verify
 
 From the repository root, on the changed tree:
@@ -168,6 +235,46 @@ the legacy backend publishes needs its own check. It reads the checked/selected 
 it also catches a missing `accessible-*` binding. Both entries share one sidebar rule (#358): the scenario reads the
 SOUND and DEVICE group order and opens **Sound and effects** and **Quick presets** from the sidebar in the pilot and,
 with `-ReleaseWindow`, in the release window, and the two runs must agree.
+
+5. **Windows tray panel acceptance** (`scripts/tray-panel-check.ps1`): drives the real notification-area icon with
+   Win32 mouse input, reads the panel through UI Automation and its native right-click menu through the `#32768`
+   popup's Win32 menu (the popup exposes no UIA menu items on Windows), and checks the first-show size, modes,
+   presets, Open, Quit, repeated click, Escape, outside click, second launch and pilot session log. It starts either
+   the release path with `OPENSCQ30_DEMO=A3954` (`-Mode release`) or `--desktop-pilot` with the virtual responder
+   (`-Mode pilot`), and takes `-Language en|ru`, `-Theme light|dark`, `-Device A3954` (`-Mode release` or `pilot`),
+   `-Device A3062|A3949` only with `-Mode pilot` (their saved virtual records), `-ContentScale 100|110|125` (the
+   application content scale), `-EndWith panel|menu` and the debug pilot opener selector
+   `-PilotOpener virtual|virtual-one-earbud|virtual-fault`. `virtual-one-earbud` (`-Mode pilot -Device A3949`) uses
+   the debug `VirtualA3949OneEarbud` responder: the main window shows `1 earbud`, the left battery and a dash for
+   the missing right earbud with the unavailable-equalizer/LDAC note, while the panel shows `Left: 100 %` and
+   `Right: Unknown`; it is never selected by a release build. `-Scenario fault -PilotOpener virtual-fault` runs the
+   focused A3954 link-loss/recovery acceptance: `OPENSCL4_PILOT_TEST_FAULT_DIR` names a directory (default: system
+   temp `openscl4-pilot-fault`); writing `drop` makes the debug `ControllableVirtualSoundcoreDevice` drop the link
+   and refuse connects while `recover` is absent, and writing `recover` lets the same session retry and confirm
+   Ready. Both files are consumed by the app's watcher; the info logs use target `openscq30_desktop::pilot_fault`.
+   The scenario checks Reconnecting with disabled mode tiles, refuses a real click on the disabled Normal tile,
+   checks the held recovery state opens no new session, then writes `recover` and checks the same session returns to
+   Connected without replaying the refused command (the pre-fault slider stays 11 before an intentional post-recovery
+   Normal click moves it to 6). `-Mode release` reads the W7 legacy lifecycle debug lines (target
+   `openscq30_desktop::lifecycle`: `release session opened`, `release transport released`, `release session closed`)
+   with `RUST_LOG=openscq30_desktop::lifecycle=debug,openscq30_lib::api::connection::session=debug`, and checks one
+   installed transport and that exact opened/released/closed order after the natural Quit. A pilot target switch from
+   the initial A3954 session to a saved A3062/A3949 record is checked in its log (`opened,closed,opened`) and in the
+   new panel and native menu, which must carry no previous A3954 name or case battery. Evidence is named
+   `docs/evidence/<issue>-tray-<mode>[-<device>][-one-earbud|-fault]-<language>-<theme>-{checks,uia}.txt` and
+   `docs/images/<issue>-tray-...png`; `scripts/tests/test_tray_panel_check.py` covers its pure geometry, menu,
+   accessibility-tree, log, quit-outcome and scrub helpers. It also checks the fresh main-window state after Open,
+   the supported device's LDAC control on Overview and Sound and effects, tray-item settings without restart, the
+   optional `Airplane Mode`/`Режим полёта` CheckRow (checked by default; saving `airplaneMode = false` removes only
+   the `AirplaneMode` tile/menu item of the release A3954, whose four modes become Noise Canceling, Transparency,
+   Normal; the pilot A3954 keeps its three confirmed modes, and re-enabling saves true and restores the release
+   tile), and the new `TrayBatteryTile` readings stay addressable by their full `<caption>: <value>` labels
+   (`Left: 0 %`, `Right: Unknown`, ...). The A3954 runs record `settings-tray-choices`, `panel-airplane-hidden`,
+   `menu-airplane-hidden`, `panel-airplane-restored` and `menu-airplane-restored` beside the usual screenshots, and
+   that no shell tooltip overlaps the panel when a panel screenshot is taken. The reference Windows host has one
+   display at 125 % (120 DPI); that is a property of the host, not a fixed assumption of the scenario, which reads
+   the window DPI, work area and taskbar it finds. Other display scales and multi-monitor geometry stay with the
+   W2 table tests unless a host provides them.
 
 **Evidence.** A change that alters a screen regenerates the UIA set on the merged tree and commits it:
 `docs/evidence/<issue>-app-check-<language>-{checks,uia}.txt` and `docs/images/<issue>-*.png`, named with the same

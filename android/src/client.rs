@@ -275,7 +275,7 @@ pub fn client_is_only_one_earbud_connected(values: HashMap<String, serializable:
     battery::is_only_one_earbud_connected(&settings(values))
 }
 
-#[derive(Clone, Copy, Debug, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum ClientSettingAvailability {
     Available,
     ReadOnly {

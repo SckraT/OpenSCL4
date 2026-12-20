@@ -108,6 +108,8 @@ impl AlarmChange {
 pub enum SessionCommand {
     /// Set the sound mode and its position on the device's scale.
     SetSoundMode(SoundModeSetting),
+    /// Set the A3954 airplane-update mode without changing its other sound controls.
+    SetAirplaneMode(bool),
     /// Change strength only if the fresh pre-read still reports the selected mode.
     SetSoundModeStrength(SoundModeSetting),
     /// Change one field of the model's managed sound-mode block.
@@ -129,6 +131,13 @@ pub enum SessionCommand {
     /// reported ambient mode restored. A request for the reported sub-mode
     /// resolves to no frame and is confirmed by the fresh pre-read.
     SetAmbientNoiseCancelingMode(AmbientNoiseCancelingMode),
+    /// Set the A3951 custom noise-canceling level (`0..=10`) of the
+    /// separate-identity four-byte ambient block.
+    ///
+    /// The fresh state is echoed with only the custom byte changed. The wire
+    /// absence marker `0xFF` is preserved by unrelated writes and is distinct
+    /// from the real zero level.
+    SetAmbientCustomNoiseCanceling(u8),
     /// Enable or disable gaming mode on a supported device.
     SetGamingMode(bool),
     /// Change one button gesture's action for the earbuds currently in use.
@@ -431,4 +440,7 @@ pub enum SessionCommand {
     DeleteAlarm(u8),
     /// Apply the enabled fields of one quick preset, one write at a time.
     ApplyQuickPreset(QuickPresetValues),
+    /// Restore the A3909 custom preset marker (`presetEqualizerProfile = None`)
+    /// while keeping the current curve; a fresh state confirms only the preset id.
+    SetA3909CustomPreset(EqualizerSetting),
 }

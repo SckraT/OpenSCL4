@@ -20,6 +20,15 @@ import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import com.oppzippy.openscq30.BuildConfig
 import com.oppzippy.openscq30.R
+import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
+import com.oppzippy.openscq30.features.modular.ModularDeviceNotification
+import com.oppzippy.openscq30.features.modular.ModularPilotConnection
+import com.oppzippy.openscq30.features.modular.ModularPilotState
+import com.oppzippy.openscq30.features.modular.ModularPilotSurface
+import com.oppzippy.openscq30.features.modular.ModularPilotSurfacePresenter
+import com.oppzippy.openscq30.features.modular.ModularPilotSurfaceRevision
+import com.oppzippy.openscq30.features.modular.toSurface
+import com.oppzippy.openscq30.features.preferences.Preferences
 import com.oppzippy.openscq30.features.quicksettings.LdacTileService
 import com.oppzippy.openscq30.features.soundcoredevice.connectionBackends
 import com.oppzippy.openscq30.features.statusnotification.storage.FeaturedSettingSlotDao
@@ -36,16 +45,20 @@ import com.oppzippy.openscq30.widget.SettingWidget
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -62,6 +75,9 @@ class DeviceService : LifecycleService() {
 
         /** Intent extra for setting mac address when launching service */
         const val INTENT_EXTRA_MAC_ADDRESS = "com.oppzippy.openscq30.macAddress"
+
+        /** Intent extra for a service start that AutoConnectService requested for an OS event. */
+        const val INTENT_EXTRA_FROM_SYSTEM_EVENT = "com.oppzippy.openscq30.fromSystemEvent"
 
         const val NOTIFICATION_CHANNEL_ID = "com.oppzippy.openscq30.notification.DeviceServiceChannel"
         const val NOTIFICATION_ID = 1
@@ -115,6 +131,51 @@ class DeviceService : LifecycleService() {
     @Inject
     lateinit var featuredSettingSlotDao: FeaturedSettingSlotDao
 
+    @Inject
+    lateinit var preferences: Preferences
+
+    /** The single owner of opening, switching and recovering the modular session. */
+    @Inject
+    lateinit var modularCoordinator: AutoConnectCoordinator
+
+    /** Re-publishes the shared surface state after the foreground notification was rebuilt. */
+    @Inject
+    lateinit var modularPilotSurfacePresenter: ModularPilotSurfacePresenter
+
+    /** Process-wide gate that awaits this service's legacy release before a presence event opens modular. */
+    @Inject
+    lateinit var legacyGate: LegacyConnectionGate
+
+    /**
+     * The shared state of the one modular session of the closed mode.
+     *
+     * The standard screen consumes this flow from #424; the session itself belongs to
+     * [ModularDeviceService] and is driven only through [AutoConnectCoordinator].
+     */
+    val modularPilotState: StateFlow<ModularPilotState>
+        get() = modularCoordinator.pilotState
+
+    /**
+     * The saved address of the target this service's modular session owns, for in-process selection checks.
+     *
+     * The screen never receives or renders this address; only the standard view model uses it to attribute
+     * the shared state to the selected saved record and to keep an old device's revision out of a new card.
+     */
+    val modularTargetAddress: StateFlow<String?>
+        get() = connections.modularTargetAddress
+
+    /** Whether this service still holds the legacy shared surfaces for its widget cleanup. */
+    private var legacySurfacesOwned = false
+
+    /** Identifies this service's registration in [legacyGate]; a replacement service keeps its own. */
+    private val legacyGateOwner = Any()
+
+    /**
+     * Outlives `lifecycleScope`: the connection handover and the release of a destroyed service finish
+     * even after the service lifecycle is cancelled.
+     */
+    private val connectionsScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
     private val connectionController = DeviceConnectionController(
         scope = lifecycleScope,
         connectDevice = { macAddress ->
@@ -136,6 +197,21 @@ class DeviceService : LifecycleService() {
     )
     val connectionStatusFlow: MutableStateFlow<ConnectionStatus> = connectionController.connectionStatusFlow
     private var lostRetentionJob: Job? = null
+
+    /** The single owner of the legacy/modular handover; injected fields are read lazily. */
+    private val connections: DeviceServiceConnections by lazy {
+        DeviceServiceConnections(
+            legacy = connectionController,
+            modular = modularCoordinator,
+            isClosedMode = { preferences.modularSession },
+            scope = connectionsScope,
+            onLegacySurfacesReleased = { releaseLegacySurfaces() },
+            onLegacySurfacesAcquired = { acquireLegacySurfaces() },
+            onLegacyReleaseFailure = { failure ->
+                Log.w(TAG, "the legacy connection did not release cleanly", failure)
+            },
+        )
+    }
 
     private var quickPresetNames = connectionStatusFlow.flatMapLatest { connectionStatus ->
         if (connectionStatus is ConnectionStatus.Connected) {
@@ -162,7 +238,11 @@ class DeviceService : LifecycleService() {
             when (intent?.action) {
                 ACTION_DISCONNECT -> {
                     Log.i(TAG, "got disconnect request, initiating stop service")
-                    connectionController.close()
+                    // The requested disconnect stops this service; it is not a backend switch (#424).
+                    // Publishing the stop before stopSelf lets a still-bound screen release its binding,
+                    // so the bound-only service can reach onDestroy (notification/widget Disconnect path).
+                    _isRunning.value = false
+                    connectionsScope.launch { connections.disconnect() }
                     stopSelf()
                 }
 
@@ -302,7 +382,12 @@ class DeviceService : LifecycleService() {
 
     override fun onCreate() {
         super.onCreate()
-        surfaceOwnership.acquire()
+        if (!preferences.modularSession) {
+            // The closed mode leaves the shared surfaces to the modular surface presenter.
+            surfaceOwnership.acquire()
+            legacySurfacesOwned = true
+        }
+        legacyGate.install(legacyGateOwner) { macAddress -> connections.submitPresenceOpen(macAddress) }
         createNotificationChannel()
 
         lifecycleScope.launch { quickPresetNames.collectLatest { sendNotification() } }
@@ -347,6 +432,7 @@ class DeviceService : LifecycleService() {
 
                     ConnectionStatus.Disconnected -> {
                         lostRetentionJob?.cancel()
+                        if (connections.modularUsed) return@collectLatest
                         stopForeground(STOP_FOREGROUND_REMOVE)
                         stopSelf()
                     }
@@ -367,6 +453,7 @@ class DeviceService : LifecycleService() {
         lifecycleScope.launch {
             val widget = SettingWidget()
             connectionStatusFlow.collectLatest { connectionStatus ->
+                if (preferences.modularSession) return@collectLatest
                 widget.updateAllConnectionStatus(applicationContext, session, connectionStatus)
                 if (connectionStatus is ConnectionStatus.Connected) {
                     connectionStatus.deviceManager.watchForChangeNotification.collectLatest {
@@ -378,6 +465,7 @@ class DeviceService : LifecycleService() {
 
         lifecycleScope.launch {
             connectionStatusFlow.collectLatest { connectionStatus ->
+                if (preferences.modularSession) return@collectLatest
                 if (connectionStatus is ConnectionStatus.Connected) {
                     val device = connectionStatus.deviceManager.device
                     connectionStatus.deviceManager.watchForChangeNotification.collectLatest {
@@ -404,7 +492,13 @@ class DeviceService : LifecycleService() {
         }
 
         lifecycleScope.launch {
-            connectionStatusFlow.collect { _isConnected.value = it is ConnectionStatus.Connected }
+            combine(connectionStatusFlow, modularCoordinator.pilotState) { status, state ->
+                connectionConnected(
+                    modularOwnsConnection = connections.modularActive,
+                    modularReady = state.view.connection is ModularPilotConnection.Ready,
+                    legacyConnected = status is ConnectionStatus.Connected,
+                )
+            }.collect { _isConnected.value = it }
         }
         _isRunning.value = true
     }
@@ -412,12 +506,16 @@ class DeviceService : LifecycleService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
 
-        val notification = buildNotification()
+        val notification = if (usesModularSurfaces()) modularForegroundNotification() else buildNotification()
         startForeground(NOTIFICATION_ID, notification)
+        if (usesModularSurfaces()) modularPilotSurfacePresenter.refresh()
 
         val macAddress = intent?.getStringExtra(INTENT_EXTRA_MAC_ADDRESS)
         if (macAddress != null) {
-            connectionController.connect(macAddress)
+            connections.select(
+                macAddress,
+                fromSystemEvent = intent?.getBooleanExtra(INTENT_EXTRA_FROM_SYSTEM_EVENT, false) == true,
+            )
             sendNotification()
         } else if (connectionStatusFlow.value is ConnectionStatus.Lost) {
             // Bringing the app or service back to the foreground starts a fresh recovery budget.
@@ -428,20 +526,46 @@ class DeviceService : LifecycleService() {
         return START_REDELIVER_INTENT
     }
 
+    /** Releases the legacy shared surfaces before the modular session takes them over. */
+    private suspend fun releaseLegacySurfaces() {
+        if (!legacySurfacesOwned) return
+        legacySurfacesOwned = false
+        surfaceOwnership.releaseAfter { }
+    }
+
+    /** Takes the legacy shared surfaces back when a selection returns to the legacy path. */
+    private fun acquireLegacySurfaces() {
+        if (legacySurfacesOwned) return
+        surfaceOwnership.acquire()
+        legacySurfacesOwned = true
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         Log.i(TAG, "stopping service")
         unregisterReceiver(broadcastReceiver)
         unregisterReceiver(linkReceiver)
         cancelNotification()
+        stopForeground(STOP_FOREGROUND_REMOVE)
         lostRetentionJob?.cancel()
-        connectionController.close()
-        MainScope().launch {
-            surfaceOwnership.releaseAfter {
-                SettingWidget().updateAllConnectionStatus(applicationContext, session, ConnectionStatus.Disconnected)
+        connectionsScope.launch {
+            connections.stop()
+            legacyGate.remove(legacyGateOwner)
+        }
+        if (legacySurfacesOwned) {
+            legacySurfacesOwned = false
+            MainScope().launch {
+                surfaceOwnership.releaseAfter {
+                    SettingWidget().updateAllConnectionStatus(
+                        applicationContext,
+                        session,
+                        ConnectionStatus.Disconnected,
+                    )
+                }
             }
         }
         _ldacState.value = null
+        _isConnected.value = false
         LdacTileService.requestUpdate(applicationContext)
         _isRunning.value = false
     }
@@ -466,7 +590,7 @@ class DeviceService : LifecycleService() {
     private fun createNotificationChannel() {
         val channel = NotificationChannel(
             NOTIFICATION_CHANNEL_ID,
-            "Device Connection Service",
+            getString(R.string.modular_pilot_notification_channel),
             NotificationManager.IMPORTANCE_LOW,
         )
         channel.enableVibration(false)
@@ -477,11 +601,41 @@ class DeviceService : LifecycleService() {
     }
 
     private fun sendNotification() {
+        // The closed mode has one notification publisher: the shared modular surface sink.
+        if (usesModularSurfaces()) return
         // Slot collectors may still emit while a stopped service has bound clients.
         if (connectionStatusFlow.value == ConnectionStatus.Disconnected) return
         val notificationManager =
             getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         notificationManager.notify(NOTIFICATION_ID, buildNotification())
+    }
+
+    /**
+     * Whether the device notification, widget and tile belong to the shared modular surface state.
+     *
+     * The closed mode turns them over from the moment the service starts; the two paths must never post the
+     * same device notification id. `connections.modularActive` also covers a session that stays owned by the
+     * modular path after the closed-mode preference is switched off mid-session.
+     */
+    private fun usesModularSurfaces(): Boolean = preferences.modularSession || connections.modularActive
+
+    /**
+     * The foreground notification of the closed-mode service, built from the one shared surface state.
+     *
+     * The modular surface sink posts the same builder's output (with the configured slots) on every
+     * revision. Before the first revision - or after an explicit disconnect - a connecting placeholder keeps
+     * the foreground service contract until the service stops.
+     */
+    private fun modularForegroundNotification(): Notification {
+        val state = modularCoordinator.pilotState.value
+        val revision = ModularPilotSurfaceRevision(state.sequence, state.sessionToken, state.view.revision)
+        return ModularDeviceNotification.build(applicationContext, state.view.toSurface(), revision)
+            ?: ModularDeviceNotification.build(
+                applicationContext,
+                ModularPilotSurface.Connecting(null),
+                revision,
+            )
+            ?: error("the connecting notification is always present")
     }
 
     private fun cancelNotification() {

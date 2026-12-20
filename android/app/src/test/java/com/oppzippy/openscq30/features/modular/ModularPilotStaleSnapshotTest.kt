@@ -17,6 +17,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -54,8 +55,18 @@ class ModularPilotStaleSnapshotTest {
 
     @Test
     fun aWriteDecidedFromAStaleSnapshotNeverReachesTheNewSession() = runBlocking {
-        val viewModel = ModularPilotViewModel(service, coordinator, FakeStoredQuickPresetLibrary())
-        val displayedA = awaitReady(viewModel)
+        // Control exactly when the display catches up to the real coordinator. The refusal
+        // belongs on A while it is still displayed, and must disappear on transition to B.
+        coordinator.requestSessionOpen()
+        val bridge = awaitNewSubscription(expectedBridges = 1)
+        bridge.emitReady()
+        pumpUntil { coordinator.pilotState.value.view.connection is ModularPilotConnection.Ready }
+        val display = MutableStateFlow(coordinator.pilotState.value)
+        val delayedCoordinator = mockk<AutoConnectCoordinator>(relaxed = true)
+        every { delayedCoordinator.pilotState } returns display
+        val viewModel = ModularPilotViewModel(service, delayedCoordinator, FakeStoredQuickPresetLibrary())
+        pumpUntil { viewModel.uiState.value.canChangeMode }
+        val displayedA = viewModel.uiState.value
         val tokenA = requireNotNull(displayedA.sessionToken)
         val bridgeA = sessions.last()
 
@@ -76,6 +87,13 @@ class ModularPilotStaleSnapshotTest {
         )
         assertEquals(ModularPilotOperationError.NOT_OPEN, viewModel.uiState.value.operationError)
         assertTrue(bridgeA.soundModeWrites.isEmpty())
+
+        val tokenB = requireNotNull(service.publishedSession.value.token)
+        pumpUntil { coordinator.pilotState.value.sessionToken == tokenB }
+        display.value = coordinator.pilotState.value
+        pumpUntil { viewModel.uiState.value.sessionToken == tokenB }
+        assertNull(viewModel.uiState.value.operationError)
+        assertNull(viewModel.uiState.value.lastWrite)
     }
 
     @Test
@@ -99,13 +117,6 @@ class ModularPilotStaleSnapshotTest {
 
         assertEquals(ModularPilotOperationError.NOT_OPEN, viewModel.uiState.value.operationError)
         assertTrue("a null token must not send a command", sessions.created.isEmpty())
-    }
-
-    private suspend fun awaitReady(viewModel: ModularPilotViewModel): ModularPilotUiState {
-        val bridge = awaitNewSubscription(expectedBridges = 1)
-        bridge.emitReady()
-        pumpUntil { viewModel.uiState.value.canChangeMode }
-        return viewModel.uiState.value
     }
 
     private suspend fun awaitNewSubscription(expectedBridges: Int): FakeModularSessionBridge = withTimeout(10.seconds) {

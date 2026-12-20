@@ -55,6 +55,7 @@ import com.oppzippy.openscq30.features.modular.ModularPilotUiState
 import com.oppzippy.openscq30.features.modular.ModularPilotViewModel
 import com.oppzippy.openscq30.features.modular.ModularPilotWriteOutcome
 import com.oppzippy.openscq30.features.modular.StoredQuickPresetFailure
+import com.oppzippy.openscq30.features.modular.StoredQuickPresetTarget
 import com.oppzippy.openscq30.features.modular.failureRes
 import com.oppzippy.openscq30.features.modular.formatGainTenths
 import com.oppzippy.openscq30.features.modular.statusRes
@@ -152,7 +153,7 @@ fun ModularPilotScreen(
             if (state.showsStoredPresetCard) {
                 item {
                     StoredPresetsCard(
-                        presets = state.storedPresets,
+                        presets = state.storedPresetTargets,
                         failure = state.storedPresetsFailure,
                         result = state.storedPresetResult,
                         canApply = state.canApplyStoredPreset,
@@ -279,16 +280,16 @@ private fun MigrationCard(state: LegacyProfileMigrationState, onRetry: () -> Uni
 
 /**
  * The quick presets migrated from 1.x, resolved by the confirmed model and the
- * stored preset name; applying one reports the session's typed result and the
+ * identity of the listed record; applying one reports the session's typed result and the
  * number of 1.x fields outside the pilot projection that stay in the store.
  */
 @Composable
 private fun StoredPresetsCard(
-    presets: List<String>,
+    presets: List<StoredQuickPresetTarget>,
     failure: StoredQuickPresetFailure?,
     result: ModularPilotStoredPresetResult?,
     canApply: Boolean,
-    onApply: (String) -> Unit,
+    onApply: (StoredQuickPresetTarget) -> Unit,
 ) {
     Surface(
         shape = MaterialTheme.shapes.medium,
@@ -307,7 +308,7 @@ private fun StoredPresetsCard(
                     color = MaterialTheme.colorScheme.error,
                 )
             }
-            presets.forEach { name ->
+            presets.forEach { target ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -315,13 +316,13 @@ private fun StoredPresetsCard(
                 ) {
                     Text(
                         modifier = Modifier.weight(1f),
-                        text = name,
+                        text = target.name,
                         style = MaterialTheme.typography.bodyMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     OutlinedButton(
-                        onClick = { onApply(name) },
+                        onClick = { onApply(target) },
                         enabled = canApply,
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) {
@@ -637,6 +638,8 @@ private fun ModularPilotWriteOutcome.confirmedMode(): ModularPilotMode? = when (
 
     is ModularPilotWriteOutcome.Rejected,
     is ModularPilotWriteOutcome.Failed,
+    is ModularPilotWriteOutcome.SleepAudioPartial,
+    is ModularPilotWriteOutcome.SleepAudioMismatch,
     is ModularPilotWriteOutcome.UnsupportedOutcome,
     -> null
 }
@@ -649,6 +652,10 @@ private fun WriteResultRow(label: String, outcome: ModularPilotWriteOutcome) {
             is ModularPilotWriteOutcome.Rejected -> stringResource(outcome.reason.summaryRes())
 
             is ModularPilotWriteOutcome.Failed -> stringResource(outcome.failure.summaryRes())
+
+            is ModularPilotWriteOutcome.SleepAudioPartial -> stringResource(outcome.failure.summaryRes())
+
+            is ModularPilotWriteOutcome.SleepAudioMismatch -> null
 
             is ModularPilotWriteOutcome.Applied -> outcome.snapshot.mode?.let {
                 stringResource(it.summaryRes())

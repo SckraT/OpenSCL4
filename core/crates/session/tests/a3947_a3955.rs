@@ -467,6 +467,27 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn repeating_a_p40i_immersive_action_is_another_acknowledged_action() {
+        let handle = SessionRunner::start(VirtualA3955, target());
+        let baseline = ready(&handle).await;
+        for _ in 0..2 {
+            let result = wait(
+                handle
+                    .dispatch(SessionCommand::SetImmersiveExperience(
+                        ImmersiveExperience::MovieMode,
+                    ))
+                    .expect("queue movie mode"),
+            )
+            .await;
+            assert!(
+                matches!(result, Ok(CommandOutcome::Accepted(state)) if state == baseline),
+                "a repeated explicit action is acknowledged again, never treated as AlreadyInState from a cached value: {result:?}"
+            );
+        }
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn p40i_equalizer_write_is_rejected_while_earbuds_are_disconnected() {
         let mut disconnected = fixture_body(A3955_STATE);
         // The measured TWS status is the second state byte.

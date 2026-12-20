@@ -22,7 +22,7 @@ use crate::model::{
 
 type Device = Arc<dyn OpenSCQ30Device + Send + Sync>;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Command {
     /// What can be paired as the model: Windows' paired devices, or a demo device.
     ListDevices {
@@ -106,11 +106,16 @@ pub enum Event {
     },
     /// The command did nothing; what the device has is unchanged.
     CommandFailed {
+        /// The monotonic submission ID of this exact command, so a late result is not matched to another
+        /// identical command queued by a different surface.
+        command_id: u64,
         command: Command,
         failure: Failure,
     },
     /// The write was sent, but the device did not confirm every requested setting.
     SettingsNotApplied {
+        /// The monotonic submission ID of the command whose write produced these outcomes.
+        command_id: u64,
         command: Command,
         outcomes: Vec<SettingWriteOutcome>,
     },
@@ -118,11 +123,24 @@ pub enum Event {
         mac_address: MacAddr6,
         name: String,
     },
+    /// The preset's write reached the device but not every requested field was confirmed, or the link was lost before
+    /// the activation could be declared complete. `outcomes` are the per-setting results in request order, so a partial
+    /// application can name the fields confirmed before the stop. `may_have_written` says the link/confirmation was
+    /// lost (or an unfinished write may have reached the device), including when every reported outcome was `Applied`.
+    PresetIncomplete {
+        mac_address: MacAddr6,
+        name: String,
+        outcomes: Vec<SettingWriteOutcome>,
+        may_have_written: bool,
+    },
     LegacyProfiles(Vec<(String, LegacyEqualizerProfile)>),
 }
 
 enum Message {
-    Command(Command),
+    Command {
+        command_id: u64,
+        command: Command,
+    },
     Connected {
         generation: u64,
         device: Device,
@@ -141,6 +159,7 @@ enum Message {
 
 pub struct Controller {
     messages: mpsc::UnboundedSender<Message>,
+    next_command_id: std::sync::atomic::AtomicU64,
     runtime: tokio::runtime::Runtime,
 }
 
@@ -186,13 +205,36 @@ impl Controller {
             preset_activation: None,
         };
         runtime.spawn(actor.run(inbox));
-        Ok(Self { messages, runtime })
+        tracing::debug!(
+            target: "openscq30_desktop::lifecycle",
+            "release session opened"
+        );
+        Ok(Self {
+            messages,
+            next_command_id: std::sync::atomic::AtomicU64::new(0),
+            runtime,
+        })
     }
 
-    pub fn send(&self, command: Command) {
-        if self.messages.send(Message::Command(command)).is_err() {
+    /// Submits a command and returns its monotonic submission ID. The ID is reported on a failed command or a
+    /// write whose settings were not applied, so a caller can match the result to its own submission even when two
+    /// surfaces queued commands with identical contents.
+    pub fn send(&self, command: Command) -> u64 {
+        let command_id = self
+            .next_command_id
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            .wrapping_add(1);
+        if self
+            .messages
+            .send(Message::Command {
+                command_id,
+                command,
+            })
+            .is_err()
+        {
             tracing::error!("the controller has stopped");
         }
+        command_id
     }
 
     /// Disconnects and stops, waiting a little at most. Dropping the runtime instead would wait for every blocking
@@ -211,6 +253,10 @@ impl Controller {
         }
         self.runtime
             .shutdown_timeout(deadline.saturating_duration_since(std::time::Instant::now()));
+        tracing::debug!(
+            target: "openscq30_desktop::lifecycle",
+            "release session closed"
+        );
     }
 }
 
@@ -235,13 +281,20 @@ impl Actor {
         self.refresh_paired().await;
         while let Some(message) = inbox.recv().await {
             match message {
-                Message::Command(command) => self.handle(command).await,
+                Message::Command {
+                    command_id,
+                    command,
+                } => self.handle(command_id, command).await,
                 Message::Shutdown(done) => {
                     if let Some((_, task)) = self.connecting.take() {
                         task.abort();
                     }
                     // the connection closes its socket when dropped, which ends the backend's reading thread
                     drop(self.drop_device());
+                    tracing::debug!(
+                        target: "openscq30_desktop::lifecycle",
+                        "release transport released"
+                    );
                     let _ = done.send(());
                     return;
                 }
@@ -284,7 +337,7 @@ impl Actor {
         }
     }
 
-    async fn handle(&mut self, command: Command) {
+    async fn handle(&mut self, command_id: u64, command: Command) {
         match command.clone() {
             Command::ListDevices { model, demo } => {
                 let result = if demo {
@@ -300,7 +353,7 @@ impl Actor {
             }
             Command::Pair(paired_device) => {
                 if let Err(err) = self.session.pair(paired_device).await {
-                    self.failed(command, &err);
+                    self.failed(command_id, command, &err);
                 }
                 self.refresh_paired().await;
             }
@@ -314,7 +367,7 @@ impl Actor {
                     (self.emit)(Event::Disconnected(mac_address));
                 }
                 if let Err(err) = self.session.unpair(mac_address).await {
-                    self.failed(command, &err);
+                    self.failed(command_id, command, &err);
                 }
                 self.refresh_paired().await;
             }
@@ -341,18 +394,24 @@ impl Actor {
                         let outcomes = not_applied(outcomes);
                         if !outcomes.is_empty() {
                             (self.emit)(Event::SettingsNotApplied {
+                                command_id,
                                 command: command.clone(),
                                 outcomes,
                             });
                         }
                     }
-                    Err(err) => self.failed(command, &err),
+                    Err(err) => self.failed(command_id, command, &err),
                 }
             }
             Command::SavePreset(name) => {
                 let Some(device) = self.current() else { return };
-                if let Err(err) = self.presets.save(device.as_ref(), name).await {
-                    self.failed(command, &err);
+                match self.presets.save(device.as_ref(), name.clone()).await {
+                    Ok(()) => {
+                        if let Some(activation) = &self.preset_activation {
+                            activation.forget(&name);
+                        }
+                    }
+                    Err(err) => self.failed(command_id, command, &err),
                 }
                 self.refresh_presets(&device).await;
             }
@@ -364,10 +423,12 @@ impl Actor {
                 let Some(device) = self.current() else { return };
                 if let Err(err) = self
                     .presets
-                    .toggle_field(device.as_ref(), name, setting_id, enabled)
+                    .toggle_field(device.as_ref(), name.clone(), setting_id, enabled)
                     .await
                 {
-                    self.failed(command, &err);
+                    self.failed(command_id, command, &err);
+                } else if let Some(activation) = &self.preset_activation {
+                    activation.forget(&name);
                 }
                 self.refresh_presets(&device).await;
             }
@@ -378,18 +439,46 @@ impl Actor {
                 let Some(activation) = &self.preset_activation else {
                     return;
                 };
-                match activation.activate(&self.presets, name.clone()).await {
-                    Ok(()) => {
+                match activation
+                    .activate_outcomes(&self.presets, name.clone())
+                    .await
+                {
+                    Ok(_) => {
                         (self.emit)(Event::PresetApplied { mac_address, name });
                         self.emit_snapshot(false);
                     }
-                    Err(err) => self.failed(command, &err),
+                    Err(failure) if !failure.outcomes.is_empty() => {
+                        // Classify by the reported outcomes, not only by the error kind: a link that drops after some
+                        // fields were applied returns Disconnected together with those outcomes. The device reported
+                        // what it confirmed through the refreshed snapshot and the outcome list; a partial
+                        // application is not the applied mark.
+                        let may_have_written = matches!(failure.error, device::Error::Disconnected)
+                            || failure.outcomes.iter().any(|outcome| {
+                                matches!(
+                                    outcome.outcome,
+                                    WriteOutcome::TimedOut | WriteOutcome::Disconnected
+                                )
+                            });
+                        self.emit_snapshot(false);
+                        (self.emit)(Event::PresetIncomplete {
+                            mac_address,
+                            name,
+                            outcomes: failure.outcomes,
+                            may_have_written,
+                        });
+                    }
+                    Err(failure) => self.failed(command_id, command, &failure.error),
                 }
             }
             Command::DeletePreset(name) => {
                 let Some(device) = self.current() else { return };
-                if let Err(err) = self.presets.delete(device.as_ref(), name).await {
-                    self.failed(command, &err);
+                match self.presets.delete(device.as_ref(), name.clone()).await {
+                    Ok(()) => {
+                        if let Some(activation) = &self.preset_activation {
+                            activation.forget(&name);
+                        }
+                    }
+                    Err(err) => self.failed(command_id, command, &err),
                 }
                 self.refresh_presets(&device).await;
             }
@@ -398,6 +487,7 @@ impl Actor {
                 for (name, values) in profiles {
                     if let Err(err) = legacy::migrate_profile(device.as_ref(), name, values).await {
                         (self.emit)(Event::CommandFailed {
+                            command_id,
                             command: command.clone(),
                             failure: Failure::Other(format!("{err:#}")),
                         });
@@ -550,12 +640,16 @@ impl Actor {
         }
     }
 
-    fn failed(&self, command: Command, err: &(dyn std::error::Error + 'static)) {
+    fn failed(&self, command_id: u64, command: Command, err: &(dyn std::error::Error + 'static)) {
         tracing::warn!("{command:?} failed: {}", describe(err));
         let failure = err
             .downcast_ref::<device::Error>()
             .map_or_else(|| Failure::Other(describe(err)), failure);
-        (self.emit)(Event::CommandFailed { command, failure });
+        (self.emit)(Event::CommandFailed {
+            command_id,
+            command,
+            failure,
+        });
     }
 }
 
@@ -649,9 +743,17 @@ fn address_at(text: &str) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::{
         sync::mpsc as sync_channel,
         time::{Duration, Instant},
+    };
+
+    use async_trait::async_trait;
+    use openscq30_lib::{
+        client::availability::AvailabilityReason,
+        settings::Setting,
+        storage::{OpenSCQ30Database, QuickPreset, QuickPresetField},
     };
 
     #[test]
@@ -684,7 +786,9 @@ mod tests {
                     Event::Connected(snapshot) | Event::Changed(snapshot) if matches(&snapshot) => {
                         break snapshot;
                     }
-                    Event::CommandFailed { command, failure } => panic!("{command:?}: {failure:?}"),
+                    Event::CommandFailed {
+                        command, failure, ..
+                    } => panic!("{command:?}: {failure:?}"),
                     _ => (),
                 }
             }
@@ -700,6 +804,59 @@ mod tests {
         next_snapshot(&|s| s.presets[0].fields.iter().any(|field| field.is_enabled));
         controller.send(Command::ActivatePreset("First".into()));
         next_snapshot(&|s| s.last_applied_preset.as_deref() == Some("First"));
+
+        // Replacing the applied record under its own name clears its applied mark, even though the record still
+        // matches the confirmed settings.
+        controller.send(Command::SavePreset("First".into()));
+        let replaced = next_snapshot(&|s| s.last_applied_preset.is_none());
+        assert_eq!(1, replaced.presets.len());
+        assert_eq!("First", replaced.presets[0].name);
+        controller.send(Command::ActivatePreset("First".into()));
+        next_snapshot(&|s| s.last_applied_preset.as_deref() == Some("First"));
+
+        // Changing or deleting another record keeps the applied mark of the applied one.
+        controller.send(Command::SavePreset("Other".into()));
+        let other = next_snapshot(&|s| s.presets.iter().any(|p| p.name == "Other"));
+        assert_eq!(other.last_applied_preset.as_deref(), Some("First"));
+        controller.send(Command::DeletePreset("Other".into()));
+        let without_other = next_snapshot(&|s| s.presets.len() == 1);
+        assert_eq!(without_other.last_applied_preset.as_deref(), Some("First"));
+
+        // Editing a field of the applied record also clears its applied mark.
+        controller.send(Command::TogglePresetField {
+            name: "First".into(),
+            setting_id: SettingId::WearingDetection,
+            enabled: false,
+        });
+        let edited =
+            next_snapshot(&|s| {
+                s.presets[0].fields.iter().any(|field| {
+                    field.setting_id == SettingId::WearingDetection && !field.is_enabled
+                }) && s.last_applied_preset.is_none()
+            });
+        assert_eq!("First", edited.presets[0].name);
+        controller.send(Command::TogglePresetField {
+            name: "First".into(),
+            setting_id: SettingId::WearingDetection,
+            enabled: true,
+        });
+        next_snapshot(&|s| {
+            s.presets[0]
+                .fields
+                .iter()
+                .any(|field| field.setting_id == SettingId::WearingDetection && field.is_enabled)
+        });
+        controller.send(Command::ActivatePreset("First".into()));
+        next_snapshot(&|s| s.last_applied_preset.as_deref() == Some("First"));
+
+        // Deleting the applied record clears its mark; a new record created under the same name is not applied.
+        controller.send(Command::DeletePreset("First".into()));
+        let deleted = next_snapshot(&|s| s.presets.is_empty());
+        assert_eq!(None, deleted.last_applied_preset);
+        controller.send(Command::SavePreset("First".into()));
+        let recreated = next_snapshot(&|s| s.presets.len() == 1);
+        assert_eq!(None, recreated.last_applied_preset);
+
         controller.send(Command::Disconnect);
         controller.send(Command::Connect(address));
         let reconnected = next_snapshot(&|s| s.last_applied_preset.is_none());
@@ -779,7 +936,9 @@ mod tests {
                     Event::SettingsNotApplied { outcomes, .. } => {
                         panic!("the demo device did not apply {outcomes:?}")
                     }
-                    Event::CommandFailed { command, failure } => panic!("{command:?}: {failure:?}"),
+                    Event::CommandFailed {
+                        command, failure, ..
+                    } => panic!("{command:?}: {failure:?}"),
                     _ => (),
                 }
             }
@@ -866,5 +1025,268 @@ mod tests {
             elapsed < Duration::from_millis(2500),
             "shutdown took {elapsed:?}"
         );
+    }
+
+    /// What the fake device reports for the two fields of the test preset.
+    #[derive(Clone, Copy)]
+    enum ScriptedPresetWrite {
+        /// The first field is applied, the next one is rejected by the device.
+        AppliedThenRejected,
+        /// Every field is reported applied, then the connection status goes to Disconnected before the activation's
+        /// final check (so the activation fails with Disconnected although it has outcomes).
+        AppliedThenLinkLost,
+        /// The only field is unavailable in the current device state; no write is reported.
+        Unavailable,
+    }
+
+    /// A legacy device double: it reports the configured preset outcomes and no readable settings, so the preset
+    /// handler has nothing to retry on its own.
+    struct ScriptedPresetDevice {
+        status: tokio::sync::watch::Sender<connection::ConnectionStatus>,
+        session_status: tokio::sync::watch::Receiver<connection::SessionStatus>,
+        _session_status_sender: tokio::sync::watch::Sender<connection::SessionStatus>,
+        changes: tokio::sync::watch::Sender<()>,
+        script: ScriptedPresetWrite,
+        writes: AtomicUsize,
+    }
+
+    #[async_trait]
+    impl OpenSCQ30Device for ScriptedPresetDevice {
+        fn connection_status(&self) -> tokio::sync::watch::Receiver<connection::ConnectionStatus> {
+            self.status.subscribe()
+        }
+
+        fn session_status(&self) -> tokio::sync::watch::Receiver<connection::SessionStatus> {
+            self.session_status.clone()
+        }
+
+        fn model(&self) -> DeviceModel {
+            DeviceModel::SoundcoreA3954
+        }
+
+        fn categories(&self) -> Vec<CategoryId> {
+            Vec::new()
+        }
+
+        fn settings_in_category(&self, _category: &CategoryId) -> Vec<SettingId> {
+            Vec::new()
+        }
+
+        fn setting(&self, _setting_id: &SettingId) -> Option<Setting> {
+            None
+        }
+
+        fn watch_for_changes(&self) -> tokio::sync::watch::Receiver<()> {
+            self.changes.subscribe()
+        }
+
+        async fn set_setting_values(
+            &self,
+            values: Vec<(SettingId, Value)>,
+        ) -> device::Result<Vec<SettingWriteOutcome>> {
+            self.writes.fetch_add(1, Ordering::SeqCst);
+            let outcomes = values
+                .iter()
+                .enumerate()
+                .map(|(index, (setting_id, value))| SettingWriteOutcome {
+                    setting_id: *setting_id,
+                    outcome: match self.script {
+                        ScriptedPresetWrite::AppliedThenRejected if index == 0 => {
+                            WriteOutcome::Applied {
+                                observed: value.clone(),
+                            }
+                        }
+                        ScriptedPresetWrite::AppliedThenRejected => {
+                            WriteOutcome::Rejected { observed: None }
+                        }
+                        ScriptedPresetWrite::AppliedThenLinkLost => WriteOutcome::Applied {
+                            observed: value.clone(),
+                        },
+                        ScriptedPresetWrite::Unavailable => WriteOutcome::UnsupportedInState {
+                            reason: AvailabilityReason::RequiresBothEarbuds,
+                        },
+                    },
+                })
+                .collect();
+            if matches!(self.script, ScriptedPresetWrite::AppliedThenLinkLost) {
+                self.status
+                    .send_replace(connection::ConnectionStatus::Disconnected);
+            }
+            Ok(outcomes)
+        }
+    }
+
+    /// Runs the controller's own `Command::ActivatePreset` handling against the scripted device and returns the
+    /// events it emitted.
+    async fn scripted_activation_events(script: ScriptedPresetWrite) -> (Vec<Event>, usize) {
+        let database = Arc::new(
+            OpenSCQ30Database::new_in_memory()
+                .await
+                .expect("the in-memory database opens"),
+        );
+        let model = DeviceModel::SoundcoreA3954;
+        database
+            .upsert_quick_preset(
+                model,
+                QuickPreset {
+                    name: "Work".into(),
+                    fields: vec![
+                        QuickPresetField {
+                            setting_id: SettingId::WearingDetection,
+                            value: Value::Bool(true),
+                            is_enabled: true,
+                        },
+                        QuickPresetField {
+                            setting_id: SettingId::SpatialAudio,
+                            value: Value::Bool(true),
+                            is_enabled: true,
+                        },
+                    ],
+                },
+            )
+            .await
+            .expect("the preset is stored");
+        let (status, _) = tokio::sync::watch::channel(connection::ConnectionStatus::Connected);
+        let (session_status_sender, session_status) =
+            tokio::sync::watch::channel(connection::SessionStatus::Connected);
+        let (changes, _) = tokio::sync::watch::channel(());
+        let device = Arc::new(ScriptedPresetDevice {
+            status,
+            session_status,
+            _session_status_sender: session_status_sender,
+            changes,
+            script,
+            writes: AtomicUsize::new(0),
+        });
+        let device_trait: Device = device.clone();
+        let session = Arc::new(
+            OpenSCQ30Session::new_with_in_memory_db()
+                .await
+                .expect("the in-memory session opens"),
+        );
+        let (events_sender, events) = sync_channel::channel();
+        let emit = Arc::new(move |event: Event| {
+            let _ = events_sender.send(event);
+        });
+        let (messages, _inbox) = mpsc::unbounded_channel();
+        let mut actor = Actor {
+            session,
+            presets: QuickPresetsHandler::new(database),
+            config_dir: std::env::temp_dir(),
+            emit,
+            messages,
+            generation: 1,
+            connecting: None,
+            device: Some((MacAddr6::nil(), device_trait.clone())),
+            watchers: Vec::new(),
+            paired: Vec::new(),
+            preset_list: Vec::new(),
+            preset_activation: Some(QuickPresetActivation::new(device_trait)),
+        };
+        actor
+            .handle(0, Command::ActivatePreset("Work".into()))
+            .await;
+        drop(actor);
+        let writes = device.writes.load(Ordering::SeqCst);
+        (events.try_iter().collect(), writes)
+    }
+
+    fn preset_incomplete(events: &[Event]) -> &Event {
+        events
+            .iter()
+            .find(|event| matches!(event, Event::PresetIncomplete { .. }))
+            .expect("the controller emitted PresetIncomplete")
+    }
+
+    #[tokio::test]
+    async fn a_rejected_preset_field_is_preset_incomplete_with_the_confirmed_field() {
+        let (events, writes) =
+            scripted_activation_events(ScriptedPresetWrite::AppliedThenRejected).await;
+        assert_eq!(1, writes);
+        assert!(
+            events
+                .iter()
+                .all(|event| !matches!(event, Event::CommandFailed { .. })),
+            "a partial preset is not reported as a plain command failure: {events:?}"
+        );
+        let Event::PresetIncomplete {
+            mac_address,
+            name,
+            outcomes,
+            may_have_written,
+        } = preset_incomplete(&events)
+        else {
+            unreachable!()
+        };
+        assert_eq!(&MacAddr6::nil(), mac_address);
+        assert_eq!("Work", name);
+        assert!(!may_have_written);
+        assert_eq!(
+            vec![SettingId::WearingDetection, SettingId::SpatialAudio],
+            outcomes
+                .iter()
+                .map(|outcome| outcome.setting_id)
+                .collect::<Vec<_>>()
+        );
+        assert!(matches!(outcomes[0].outcome, WriteOutcome::Applied { .. }));
+        assert!(matches!(outcomes[1].outcome, WriteOutcome::Rejected { .. }));
+    }
+
+    #[tokio::test]
+    async fn a_preset_that_lost_the_link_after_applied_fields_is_preset_incomplete() {
+        let (events, writes) =
+            scripted_activation_events(ScriptedPresetWrite::AppliedThenLinkLost).await;
+        assert_eq!(1, writes);
+        assert!(
+            events
+                .iter()
+                .all(|event| !matches!(event, Event::CommandFailed { .. })),
+            "the lost-link outcome is not a plain command failure: {events:?}"
+        );
+        let Event::PresetIncomplete {
+            outcomes,
+            may_have_written,
+            ..
+        } = preset_incomplete(&events)
+        else {
+            unreachable!()
+        };
+        assert!(
+            may_have_written,
+            "a lost link may have written the unfinished field"
+        );
+        assert_eq!(2, outcomes.len());
+        assert!(
+            outcomes
+                .iter()
+                .all(|outcome| matches!(outcome.outcome, WriteOutcome::Applied { .. })),
+            "both fields were confirmed before the link was reported lost"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_unavailable_preset_field_is_preset_incomplete_with_its_reason() {
+        let (events, writes) = scripted_activation_events(ScriptedPresetWrite::Unavailable).await;
+        assert_eq!(1, writes);
+        assert!(
+            events
+                .iter()
+                .all(|event| !matches!(event, Event::CommandFailed { .. }))
+        );
+        let Event::PresetIncomplete {
+            outcomes,
+            may_have_written,
+            ..
+        } = preset_incomplete(&events)
+        else {
+            unreachable!()
+        };
+        assert!(!may_have_written);
+        assert!(matches!(
+            outcomes[0].outcome,
+            WriteOutcome::UnsupportedInState {
+                reason: AvailabilityReason::RequiresBothEarbuds
+            }
+        ));
     }
 }

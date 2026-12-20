@@ -2,7 +2,8 @@ use std::{fs, io, path::Path};
 
 use openscl4_models::registry;
 use openscl4_profiles::{
-    EqualizerProfile, ProfileKey, ProfileSnapshot, ProfileStore, ProfileStoreError, QuickPreset,
+    EqualizerProfile, ProfileKey, ProfileLibrary, ProfileSnapshot, ProfileStore, ProfileStoreError,
+    QuickPreset,
 };
 use rusqlite::{Connection, MAIN_DB, OpenFlags};
 use tempfile::NamedTempFile;
@@ -85,8 +86,13 @@ pub fn migrate_legacy_profiles(
 ///
 /// The merged keys follow the same model-code contract as [`migrate_legacy_profiles`]. A retained backup
 /// supplies the snapshot when an earlier attempt was interrupted before the source was copied, or when the
-/// source has since gone. This function performs blocking filesystem and database operations; the caller
-/// serializes concurrent writers.
+/// source has since gone. This function performs blocking filesystem and database operations and must be
+/// called off the UI thread. Concurrent writers of the destination file are serialized by the store itself
+/// within one process: the source and its retained snapshot are read outside that lock, and the merge
+/// re-reads the latest committed library inside the store's serialized read-modify-write instead of
+/// publishing a library read earlier. The publication replaces the file atomically, so a failed write
+/// leaves the committed file as it was; there is no rollback of an earlier step. A second process writing
+/// the same file is outside this contract.
 pub fn merge_legacy_profiles(
     source: &Path,
     backup: &Path,
@@ -96,15 +102,24 @@ pub fn merge_legacy_profiles(
 
     let store = ProfileStore::new(destination);
     // The store is read before the source so a store that cannot be read is reported as its own cause and
-    // neither the source nor a retained copy is touched.
-    let existing = store.load()?;
-    let had_store = existing.is_some();
-    let mut merged = existing.unwrap_or_default();
+    // neither the source nor a retained copy is touched. The merge below re-reads the latest committed
+    // library inside the store's serialized read-modify-write instead of relying on this earlier read.
+    store.load_library()?;
+    // The source is read and retained outside the store lock so a slow database copy does not block
+    // clients that change the destination store.
     let legacy = get_or_create_backup(source, backup)?;
-    let imported = merge_missing(&mut merged, legacy);
-    if imported > 0 || !had_store {
-        store.replace(&merged)?;
-    }
+    let mut imported = 0;
+    store.update_library(|current| {
+        let mut merged = current
+            .map(|versioned| versioned.library.clone())
+            .unwrap_or_default();
+        imported = merge_missing(&mut merged, legacy);
+        if imported > 0 || current.is_none() {
+            Some(merged)
+        } else {
+            None
+        }
+    })?;
     Ok(ProfileMergeOutcome { imported })
 }
 
@@ -121,27 +136,53 @@ fn ensure_distinct(
 }
 
 /// Adds the 1.x records whose model and name the store does not have yet, and counts them.
-fn merge_missing(store: &mut ProfileSnapshot, legacy: ProfileSnapshot) -> usize {
+///
+/// A record whose key the store already carries — live or deleted through the
+/// 2.0 store — is left alone: a repeated merge neither overwrites newer values
+/// nor resurrects a deleted profile or preset.
+fn merge_missing(library: &mut ProfileLibrary, legacy: ProfileSnapshot) -> usize {
     let mut imported = 0;
     for profile in legacy.equalizer_profiles {
-        if store
-            .equalizer_profile(&profile.key.model, &profile.key.name)
-            .is_none()
+        if library
+            .snapshot
+            .equalizer_profiles
+            .iter()
+            .all(|stored| !same_profile_key(&stored.key, &profile.key))
+            && !library
+                .deleted_equalizer_profiles
+                .iter()
+                .any(|deleted| same_profile_key(deleted, &profile.key))
         {
-            store.equalizer_profiles.push(profile);
+            library.snapshot.equalizer_profiles.push(profile);
             imported += 1;
         }
     }
     for preset in legacy.quick_presets {
-        if store
-            .quick_preset(&preset.key.model, &preset.key.name)
-            .is_none()
+        if library
+            .snapshot
+            .quick_presets
+            .iter()
+            .all(|stored| !same_profile_key(&stored.key, &preset.key))
+            && !library
+                .deleted_quick_presets
+                .iter()
+                .any(|deleted| same_profile_key(deleted, &preset.key))
         {
-            store.quick_presets.push(preset);
+            library.snapshot.quick_presets.push(preset);
             imported += 1;
         }
     }
     imported
+}
+
+/// Whether two stored keys name the same model and record, including 1.x model spellings.
+///
+/// A store can still carry a key written with the raw 1.x spelling (`SoundcoreA3954`)
+/// while a merge normalizes the legacy key to the public code (`A3954`). Both name
+/// the same record, so a live or deleted raw key blocks the merge exactly like the
+/// normalized key does.
+fn same_profile_key(left: &ProfileKey, right: &ProfileKey) -> bool {
+    left.name == right.name && stored_model_code(&left.model) == stored_model_code(&right.model)
 }
 
 fn get_or_create_backup(

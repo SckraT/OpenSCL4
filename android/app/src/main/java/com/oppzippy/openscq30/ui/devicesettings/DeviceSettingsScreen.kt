@@ -659,7 +659,7 @@ private fun LostBanner(reason: SessionFailureReason, onRetry: () -> Unit) {
 }
 
 @Composable
-private fun ReconnectingBanner() {
+internal fun ReconnectingBanner() {
     Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
         Row(
             Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
