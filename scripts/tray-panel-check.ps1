@@ -550,6 +550,13 @@ function Get-TrayIcon {
             $insideX = $rect.Left -ge ($overflow.Left - 4) -and $rect.Right -le ($overflow.Right + 4)
             $insideY = $rect.Top -ge ($overflow.Top - 4) -and $rect.Bottom -le ($overflow.Bottom + 4)
             if ($insideX -and $insideY) {
+                # Explorer exposes the overflow icon before the flyout is ready for input.
+                # Let the pointer settle, then recheck the target before the single real click.
+                [TrayNative]::Move([int](($rect.Left + $rect.Right) / 2), [int](($rect.Top + $rect.Bottom) / 2))
+                Start-Sleep -Milliseconds 600
+                if ([TrayNative]::OverflowWindow() -ne $overflowHwnd -or
+                    $element.Current.Name -notlike 'OpenSCL4*' -or
+                    -not $element.Current.BoundingRectangle.Equals($rect)) { continue }
                 return [pscustomobject]@{ Left = [int]$rect.Left; Top = [int]$rect.Top; Right = [int]$rect.Right; Bottom = [int]$rect.Bottom; Place = 'overflow'; TrayRect = $taskbar }
             }
         } catch {}
