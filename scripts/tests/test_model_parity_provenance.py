@@ -194,9 +194,7 @@ class ProvenanceRegistryTest(ProvenanceCase):
                         )
                     elif oracle["kind"] == "fixture":
                         self.assertIn(oracle["path"], contract.ORACLE_FIXTURE_PATHS)
-                        actual = hashlib.sha256(
-                            (ROOT / oracle["path"]).read_bytes()
-                        ).hexdigest()
+                        actual = contract.oracle_sha256(ROOT, oracle["path"])
                         self.assertEqual(actual, oracle["sha256"])
                     elif oracle["kind"] == "doc":
                         self.assertIn(oracle["path"], contract.ORACLE_DOC_PATHS)
@@ -284,9 +282,7 @@ class ProvenanceRegistryTest(ProvenanceCase):
                         )
                     elif oracle["kind"] == "fixture":
                         self.assertIn(oracle["path"], contract.ORACLE_FIXTURE_PATHS)
-                        actual = hashlib.sha256(
-                            (ROOT / oracle["path"]).read_bytes()
-                        ).hexdigest()
+                        actual = contract.oracle_sha256(ROOT, oracle["path"])
                         self.assertEqual(actual, oracle["sha256"])
                     elif oracle["kind"] == "doc":
                         self.assertIn(oracle["path"], contract.ORACLE_DOC_PATHS)

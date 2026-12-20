@@ -1170,6 +1170,7 @@ PROVENANCE_RELATIVE = "docs/model-parity-provenance.json"
 PROVENANCE_SCHEMA_VERSION = 1
 HISTORICAL_SOURCE_PREFIX = "lib/src/devices/"
 PROVENANCE_TEST_PREFIXES = ("core/", "lib/", "android/", "cli/", "transports/")
+PROVENANCE_TEXT_SUFFIXES = (".json", ".md", ".txt")
 PROVENANCE_COMPLETE_SHA = re.compile(r"^[0-9a-f]{40}$")
 PROVENANCE_SHA256 = re.compile(r"^[0-9a-f]{64}$")
 PROVENANCE_SOURCE_TYPES = {
@@ -1235,6 +1236,14 @@ def _safe_repository_path(path_text, prefix: str | None = None) -> bool:
     return True
 
 
+def oracle_sha256(root: Path, relative: str) -> str:
+    """Hash a fixture oracle in canonical LF form, independent of checkout EOL."""
+    data = (Path(root) / relative).read_bytes()
+    if Path(relative).suffix.lower() in PROVENANCE_TEXT_SUFFIXES:
+        data = data.replace(b"\r\n", b"\n")
+    return hashlib.sha256(data).hexdigest()
+
+
 def _sha256_file_cached(root: Path, relative: str) -> str:
     path = Path(root) / relative
     stat = path.stat()
@@ -1242,7 +1251,7 @@ def _sha256_file_cached(root: Path, relative: str) -> str:
     cached = _PROVENANCE_BUNDLE_CACHE.get(("sha", key))
     if cached is not None:
         return cached
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    digest = oracle_sha256(root, relative)
     _PROVENANCE_BUNDLE_CACHE[("sha", key)] = digest
     return digest
 
