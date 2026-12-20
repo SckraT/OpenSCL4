@@ -143,11 +143,14 @@ mod tests {
             .unwrap_or_else(|| panic!("{name} has no Soundcore prefix"))
     }
 
+    /// Model variants kept out of the public catalog and README table.
+    const NON_PUBLIC_MODEL_NAMES: &[&str] = &["SoundcoreDevelopment"];
+
     fn public_models() -> impl Iterator<Item = DeviceModel> {
-        DeviceModel::VARIANTS
-            .iter()
-            .copied()
-            .filter(|model| *model != DeviceModel::SoundcoreDevelopment)
+        DeviceModel::VARIANTS.iter().copied().filter(|model| {
+            let name: &'static str = (*model).into();
+            !NON_PUBLIC_MODEL_NAMES.contains(&name)
+        })
     }
 
     #[test]
@@ -255,5 +258,16 @@ mod tests {
             DeviceModel::SoundcoreDevelopment.demo_mac_address(),
             MacAddr6::from([0, 0, 0, 0, 0, 0x28])
         );
+    }
+
+    #[test]
+    fn non_public_model_names_are_known_variants() {
+        for name in NON_PUBLIC_MODEL_NAMES.iter().copied() {
+            let model = DeviceModel::from_str(name).unwrap();
+            assert!(
+                !public_models().any(|public| public == model),
+                "{name} leaked into the public model catalog"
+            );
+        }
     }
 }

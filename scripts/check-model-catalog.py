@@ -15,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-DEVELOPMENT_MODEL = "SoundcoreDevelopment"
+NON_PUBLIC_MODELS = frozenset({"SoundcoreDevelopment"})
 
 
 def duplicate_models(models: list[str]) -> list[str]:
@@ -24,7 +24,7 @@ def duplicate_models(models: list[str]) -> list[str]:
 
 
 def public_models(models: list[str]) -> list[str]:
-    return [model for model in models if model != DEVELOPMENT_MODEL]
+    return [model for model in models if model not in NON_PUBLIC_MODELS]
 
 
 def readme_models() -> list[str]:
