@@ -15,10 +15,16 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
+DEVELOPMENT_MODEL = "SoundcoreDevelopment"
+
 
 def duplicate_models(models: list[str]) -> list[str]:
     counts = Counter(models)
     return sorted(model for model, count in counts.items() if count > 1)
+
+
+def public_models(models: list[str]) -> list[str]:
+    return [model for model in models if model != DEVELOPMENT_MODEL]
 
 
 def readme_models() -> list[str]:
@@ -41,7 +47,7 @@ def compare_models(listed: list[str], documented: list[str]) -> list[str]:
     readme_duplicates = duplicate_models(documented)
     if readme_duplicates:
         errors.append(f"duplicate model codes in README.md: {readme_duplicates}")
-    listed_public = {model for model in listed if model != "SoundcoreDevelopment"}
+    listed_public = set(public_models(listed))
     documented_set = set(documented)
     missing = sorted(documented_set - listed_public)
     unexpected = sorted(listed_public - documented_set)
@@ -63,7 +69,7 @@ def main() -> int:
     if errors:
         print("\n".join(errors), file=sys.stderr)
         return 1
-    public = {model for model in listed if model != "SoundcoreDevelopment"}
+    public = public_models(listed)
     print(f"{len(public)} public models match README.md")
     return 0
 

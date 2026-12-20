@@ -92,3 +92,43 @@ class CatalogCheckTest(unittest.TestCase):
             ["SoundcoreA3004", "SoundcoreA3004"],
         )
         self.assertTrue(any("duplicate model codes in README.md" in e for e in errors))
+
+
+class DeviceModelDocumentationTest(unittest.TestCase):
+    """Keep the legacy-route instructions pointing at the shared catalog."""
+
+    LEGACY_PATH = "lib/src/devices/device_model.rs"
+    ENUM_PATH = "lib/src/device_model.rs"
+    ADAPTER_MARKERS = ("device_registry", "demo_device_registry")
+
+    def test_model_instructions_point_to_the_shared_catalog(self):
+        documents = [
+            ROOT / "docs" / "device-development.md",
+            ROOT / ".agents" / "skills" / "device-protocol" / "SKILL.md",
+        ]
+        for document in documents:
+            with self.subTest(document=document.name):
+                text = document.read_text(encoding="utf-8")
+                self.assertIn(self.ENUM_PATH, text)
+                for line in text.splitlines():
+                    if self.LEGACY_PATH not in line:
+                        continue
+                    self.assertNotIn(
+                        "DeviceModel",
+                        line,
+                        f"{document.name} points the enum at {self.LEGACY_PATH}",
+                    )
+                    self.assertNotIn(
+                        "enum",
+                        line,
+                        f"{document.name} points the enum at {self.LEGACY_PATH}",
+                    )
+                    self.assertNotIn(
+                        "variant",
+                        line,
+                        f"{document.name} points a variant at {self.LEGACY_PATH}",
+                    )
+                    self.assertTrue(
+                        any(marker in line for marker in self.ADAPTER_MARKERS),
+                        f"{document.name} mentions {self.LEGACY_PATH} outside the legacy adapter: {line}",
+                    )
