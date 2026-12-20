@@ -12,6 +12,7 @@ point in lint.yml.
 
 import importlib.util
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -46,11 +47,77 @@ def write_allowlist(root: Path, exceptions) -> None:
     )
 
 
+PROTECTED_FIXTURE_FILES = {
+    "core/crates/fixture/src/lib.rs": "pub fn fixture() {}\n",
+    "transports/fixture/src/lib.rs": "pub fn fixture() {}\n",
+    "lib/src/client/fixture.rs": "pub fn fixture() {}\n",
+    "desktop/src/pilot/fixture.rs": "pub fn fixture() {}\n",
+    "android/src/modular/fixture.rs": "pub fn fixture() {}\n",
+    "cli/src/fixture.rs": "pub fn fixture() {}\n",
+}
+
+PROTECTED_FIXTURE_MANIFESTS = (
+    "lib/Cargo.toml",
+    "desktop/Cargo.toml",
+    "android/Cargo.toml",
+    "cli/Cargo.toml",
+)
+
+
+def populate_workspace(root: Path, skip_areas=(), skip_manifests=()) -> None:
+    areas = (
+        "core/crates/",
+        "transports/",
+        "lib/src/client/",
+        "desktop/src/pilot/",
+        "android/src/modular/",
+        "cli/",
+    )
+    for relative, text in PROTECTED_FIXTURE_FILES.items():
+        if any(relative.startswith(area) for area in skip_areas):
+            continue
+        write(root, relative, text)
+    for relative in PROTECTED_FIXTURE_MANIFESTS:
+        if relative in skip_manifests:
+            continue
+        write(root, relative, "[package]\nname = \"fixture\"\nversion = \"0.0.0\"\n")
+
+
+def parse_workflow_triggers(text: str) -> dict:
+    triggers = {}
+    in_on = False
+    current = None
+    for line in text.splitlines():
+        if re.match(r"^on:\s*$", line):
+            in_on = True
+            continue
+        if not in_on:
+            continue
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip())
+        if indent == 0:
+            break
+        stripped = line.strip()
+        if indent == 2 and stripped.endswith(":"):
+            current = stripped[:-1].strip("\"'")
+            triggers[current] = {}
+        elif indent == 2 and ":" in stripped:
+            key, value = stripped.split(":", 1)
+            current = key.strip()
+            triggers[current] = {}
+        elif current and indent > 2 and ":" in stripped:
+            key, value = stripped.split(":", 1)
+            triggers[current][key.strip()] = value.strip()
+    return triggers
+
+
 class Fixture(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
         write_allowlist(self.root, [])
+        populate_workspace(self.root)
         self.check = load_module()
 
     def tearDown(self):
@@ -128,9 +195,11 @@ class NegativeExamples(Fixture):
         violations = self.violations(
             relative,
             "use openscq30_lib::DeviceModel;\n"
-            "fn build(model: DeviceModel) { let _ = model.device_registry; }\n",
+            "fn build(model: DeviceModel) { let _ = model.device_registry(); }\n"
+            "fn associated() { let _ = DeviceModel::device_registry; }\n",
         )
         self.assert_violation(violations, relative, 2, "device_registry")
+        self.assert_violation(violations, relative, 3, "device_registry")
 
     def test_new_legacy_device_trait_import_fails(self):
         relative = "android/src/modular/service.rs"
@@ -184,6 +253,93 @@ class NegativeExamples(Fixture):
             "[dependencies]\nlibcosmic = { workspace = true }\n",
         )
         self.assert_violation(violations, "desktop/Cargo.toml", 2, "libcosmic")
+        message = violations[0].message()
+        self.assertNotIn("add a reviewed narrow entry", message)
+        self.assertIn("cannot be allowlisted", message)
+
+    def test_relative_super_legacy_driver_path_from_lib_client_fails(self):
+        cases = (
+            ("lib/src/client/catalog/helpers.rs", "use super::super::super::devices::soundcore::a3954;\n"),
+            ("lib/src/client/equalizer.rs", "use super::super::devices::soundcore::a3954;\n"),
+        )
+        for relative, text in cases:
+            with self.subTest(path=relative):
+                violations = self.violations(relative, text)
+                self.assert_violation(violations, relative, 1, "crate::devices")
+
+    def test_android_modular_using_former_android_adapter_fails(self):
+        relative = "android/src/modular/service.rs"
+        violations = self.violations(relative, "use crate::api::new_session;\n")
+        self.assert_violation(violations, relative, 1, "android::api::new_session")
+
+    def test_glob_import_of_legacy_api_module_fails(self):
+        relative = "lib/src/client/catalog/helpers.rs"
+        violations = self.violations(relative, "use crate::api::*;\n")
+        self.assert_violation(violations, relative, 1, "api::*")
+
+    def test_glob_import_of_openscq30_lib_root_fails(self):
+        relative = "cli/src/cli/device.rs"
+        violations = self.violations(relative, "use openscq30_lib::*;\n")
+        self.assert_violation(violations, relative, 1, "openscq30_lib::*")
+
+    def test_glob_import_of_controller_module_fails(self):
+        relative = "desktop/src/pilot/devices.rs"
+        violations = self.violations(relative, "use crate::controller::*;\n")
+        self.assert_violation(violations, relative, 1, "controller")
+
+    def test_glob_import_of_legacy_device_module_fails(self):
+        relative = "lib/src/client/catalog/helpers.rs"
+        violations = self.violations(relative, "use crate::api::device::*;\n")
+        self.assert_violation(violations, relative, 1, "openscq30_lib::device")
+
+    def test_reexport_outside_protected_path_is_resolved_in_pilot(self):
+        write(self.root, "desktop/src/lib.rs", "pub use controller::Failure as PilotFailure;\n")
+        relative = "desktop/src/pilot/devices.rs"
+        write(self.root, relative, "use crate::PilotFailure;\n")
+        violations = self.check.check(self.root).violations
+        self.assert_violation(violations, relative, 1, "controller::Failure")
+
+    def test_module_reexport_outside_protected_path_is_resolved(self):
+        write(self.root, "desktop/src/lib.rs", "pub use controller as legacy_controller;\n")
+        relative = "desktop/src/pilot/devices.rs"
+        write(self.root, relative, "use crate::legacy_controller::Command;\n")
+        violations = self.check.check(self.root).violations
+        self.assert_violation(violations, relative, 1, "controller::Command")
+
+    def test_lib_root_reexport_of_session_is_resolved(self):
+        write(
+            self.root,
+            "lib/src/lib.rs",
+            "pub use api::session::OpenSCQ30Session as FormerSession;\n",
+        )
+        relative = "lib/src/client/session_user.rs"
+        write(self.root, relative, "use openscq30_lib::FormerSession;\n")
+        violations = self.check.check(self.root).violations
+        self.assert_violation(violations, relative, 1, "OpenSCQ30Session")
+
+    def test_reexport_declared_in_protected_path_is_resolved_for_other_consumers(self):
+        write(
+            self.root,
+            "desktop/src/pilot/app_catalog.rs",
+            "pub(super) use crate::controller::Failure as CatalogFailure;\n",
+        )
+        relative = "desktop/src/pilot/mod.rs"
+        violations = self.violations(
+            relative,
+            "fn record() -> Option<app_catalog::CatalogFailure> { None }\n",
+        )
+        self.assert_violation(violations, relative, 1, "controller::Failure")
+
+    def test_grouped_controller_import_self_target_is_module_not_self(self):
+        relative = "desktop/src/pilot/devices.rs"
+        violations = self.violations(
+            relative,
+            "use crate::controller::{self, Failure};\n",
+        )
+        targets = {(vio.line, vio.target) for vio in violations}
+        self.assertIn((1, "controller"), targets)
+        self.assertIn((1, "controller::Failure"), targets)
+        self.assertFalse(any(target.endswith("::self") for _, target in targets), targets)
 
 
 class PositiveExamples(Fixture):
@@ -228,6 +384,28 @@ class PositiveExamples(Fixture):
             "// use openscq30_lib::OpenSCQ30Session; crate::controller::Command\n"
             "/* crate::devices::soundcore */\n"
             "fn text() -> &'static str { \"OpenSCQ30Session controller::failure\" }\n",
+        )
+        self.assertEqual([], violations)
+
+    def test_relative_super_non_legacy_path_is_allowed(self):
+        violations = self.violations(
+            "lib/src/client/sound_mode.rs",
+            "use super::SettingMap;\n",
+        )
+        self.assertEqual([], violations)
+
+    def test_local_variable_named_controller_is_allowed(self):
+        violations = self.violations(
+            "desktop/src/pilot/devices.rs",
+            "fn go() { let controller = 1; let _ = controller + 1; }\n",
+        )
+        self.assertEqual([], violations)
+
+    def test_struct_field_named_device_registry_is_allowed(self):
+        violations = self.violations(
+            "cli/src/cli/device.rs",
+            "struct Record { device_registry: usize }\n"
+            "fn read(record: Record) -> usize { record.device_registry }\n",
         )
         self.assertEqual([], violations)
 
@@ -302,6 +480,24 @@ class AllowlistRules(Fixture):
         self.assertEqual([], result.violations)
         self.assertEqual(1, len(result.unused))
 
+    def test_missing_file_with_unused_allowance_does_not_fail(self):
+        write_allowlist(
+            self.root,
+            [
+                {
+                    "path": "desktop/src/pilot/removed.rs",
+                    "rule": "legacy-session",
+                    "target": "OpenSCQ30Session",
+                    "max": 1,
+                    "category": "release-catalog",
+                    "reason": "cleanup removed the file and left the allowance for manual pruning",
+                }
+            ],
+        )
+        result = self.check.check(self.root)
+        self.assertEqual([], result.violations)
+        self.assertEqual(1, len(result.unused))
+
     def test_different_symbol_in_an_allowed_file_fails(self):
         relative = "desktop/src/pilot/app_catalog.rs"
         write(self.root, relative, "use openscq30_lib::OpenSCQ30Device;\n")
@@ -339,6 +535,40 @@ class AllowlistRules(Fixture):
             self.check.check(self.root)
 
 
+class AreaCoverage(Fixture):
+    def test_every_protected_area_is_present_and_scanned(self):
+        result = self.check.check(self.root)
+        self.assertGreater(result.checked_files, 0)
+        self.assertEqual([], result.violations)
+        for area in self.check.PROTECTED_AREAS:
+            self.assertIn(area.rstrip("/"), result.occurrences_by_area)
+
+    def test_missing_protected_area_fails_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            write_allowlist(root, [])
+            populate_workspace(root, skip_areas=("android/src/modular/",))
+            with self.assertRaises(self.check.ConfigError):
+                self.check.check(root)
+
+    def test_empty_protected_area_fails_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            write_allowlist(root, [])
+            populate_workspace(root, skip_areas=("android/src/modular/",))
+            (root / "android/src/modular").mkdir(parents=True)
+            with self.assertRaises(self.check.ConfigError):
+                self.check.check(root)
+
+    def test_missing_protected_manifest_fails_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            write_allowlist(root, [])
+            populate_workspace(root, skip_manifests=("desktop/Cargo.toml",))
+            with self.assertRaises(self.check.ConfigError):
+                self.check.check(root)
+
+
 class RepositoryAndCI(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -347,6 +577,17 @@ class RepositoryAndCI(unittest.TestCase):
     def test_repository_check_is_green(self):
         result = self.module.check(ROOT)
         self.assertEqual([], result.violations)
+        self.assertGreater(result.checked_files, 0)
+        for area in self.module.PROTECTED_AREAS:
+            self.assertTrue((ROOT / area).is_dir(), area)
+            self.assertIn(area.rstrip("/"), result.occurrences_by_area)
+
+    def test_desktop_pilot_crate_app_coupling_is_explicit_review_surface(self):
+        docstring = SCRIPT.read_text(encoding="utf-8")
+        self.assertIn("crate::app", docstring)
+        self.assertTrue(
+            any("crate::app" in entry["target"] for entry in self.module.REVIEW_ONLY_DEPENDENCIES)
+        )
 
     def test_allowlist_is_explicit_narrow_and_explained(self):
         data = json.loads(ALLOWLIST.read_text(encoding="utf-8"))
@@ -363,7 +604,6 @@ class RepositoryAndCI(unittest.TestCase):
             self.assertGreater(entry["max"], 0)
             self.assertTrue(entry["reason"].strip())
             self.assertTrue(entry["category"].strip())
-            self.assertTrue((ROOT / entry["path"]).is_file(), entry["path"])
 
     def test_cli_check_is_reproducible_from_the_repository_root(self):
         completed = subprocess.run(
@@ -383,11 +623,23 @@ class RepositoryAndCI(unittest.TestCase):
         self.assertNotIn("--update", source)
         self.assertNotIn("--write", source)
 
-    def test_lint_workflow_runs_the_check_on_pull_requests(self):
+    def test_lint_workflow_runs_the_check_on_all_pull_requests(self):
         workflow = (ROOT / ".github/workflows/lint.yml").read_text(encoding="utf-8")
         self.assertIn("scripts/legacy_boundary_check.py --check", workflow)
-        self.assertIn("pull_request:", workflow)
-        self.assertNotIn("paths-ignore", workflow)
+        triggers = parse_workflow_triggers(workflow)
+        self.assertIn("pull_request", triggers)
+        options = triggers["pull_request"]
+        self.assertNotIn("paths", options)
+        self.assertNotIn("paths-ignore", options)
+        branches = options.get("branches")
+        if branches is not None:
+            self.assertIn('"**"', branches.replace("'", '"'))
+        mutated = workflow.replace(
+            '  pull_request:\n    branches: ["**"]',
+            '  pull_request:\n    branches: ["**"]\n    paths: ["scripts/**"]',
+        )
+        self.assertNotEqual(workflow, mutated, "workflow trigger shape changed; update this test")
+        self.assertIn("paths", parse_workflow_triggers(mutated)["pull_request"])
 
 
 if __name__ == "__main__":

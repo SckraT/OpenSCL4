@@ -19,21 +19,32 @@ Protected consumer paths (Rust sources and their Cargo manifests):
   * android/src/modular/**   Android/UniFFI modular adapter
   * cli/**                   CLI, including its tests
 
+Every protected area and every required protected manifest must exist and
+contain Rust sources.  A missing or renamed protected directory is a
+configuration failure (exit 2), never an empty green scan.
+
 Forbidden legacy targets, detected through direct imports, qualified paths,
-renamed imports (aliases) and re-exports:
-  * legacy-session    OpenSCQ30Session and its CLI helper openscq30_session
-                      (lib/src/api/session.rs)
-  * legacy-device     OpenSCQ30Device / OpenSCQ30DeviceRegistry and the
-                      lib/src/api/device.rs surface
-  * legacy-driver     the former driver modules crate::devices/** inside
-                      openscq30-lib, and the driver factory device_registry
-                      (lib/src/devices/**, including device_model.rs factory)
-  * legacy-connection ConnectionBackends / RfcommBackend / RfcommConnection /
-                      connection_backend (lib/src/connection_backend.rs)
-  * legacy-controller the monolithic desktop controller module
-                      (desktop/src/controller.rs) from desktop/src/pilot
-  * legacy-gui        libcosmic / the openscq30-gui package from any protected
-                      crate (manifest or source)
+relative crate/self/super paths, grouped imports, glob imports, renamed imports
+(aliases) and re-exports (declared inside or outside the protected paths, for
+example in desktop/src/lib.rs or desktop/src/pilot/app_catalog.rs):
+  * legacy-session          OpenSCQ30Session and its CLI helper openscq30_session
+                            (lib/src/api/session.rs)
+  * legacy-device           OpenSCQ30Device / OpenSCQ30DeviceRegistry and the
+                            lib/src/api/device.rs surface
+  * legacy-driver           the former driver modules crate::devices/** inside
+                            openscq30-lib, and the driver factory device_registry
+                            (lib/src/devices/**, including device_model.rs)
+  * legacy-connection       ConnectionBackends / RfcommBackend /
+                            RfcommConnection / connection_backend
+                            (lib/src/connection_backend.rs)
+  * legacy-controller       the monolithic desktop controller module
+                            (desktop/src/controller.rs) from desktop/src/pilot
+  * legacy-android-adapter  the former Android UniFFI adapter module
+                            android/src/api.rs (new_session and its surface)
+  * legacy-reexport         glob imports that expose legacy modules or the
+                            openscq30-lib crate root
+  * legacy-gui              libcosmic / the openscq30-gui package from any
+                            protected crate (manifest or source)
 
 Allowed shared surfaces (not legacy dependencies):
   * openscq30_lib::storage (including 1.x migration helpers such as
@@ -46,12 +57,13 @@ Identity of the exception registry
 ----------------------------------
 Each exception names one consumer file, one rule and one concrete target with
 an upper bound of occurrences, a category and a reason.  Directories, globs
-and package names cannot be allowed.  A new call of a different legacy symbol
-in an allowed file fails because its target has no exception; another call of
-an already allowed symbol fails when it exceeds the recorded bound.  Removing a
-dependency only lowers the count: it never fails, so a cleanup pull request
-does not break its neighbours.  The bound is a ceiling, not an exact count, and
-an unused entry is reported for manual pruning.
+and package names cannot be allowed; protected client manifests cannot be
+allowlisted at all.  A new call of a different legacy symbol in an allowed
+file fails because its target has no exception; another call of an already
+allowed symbol fails when it exceeds the recorded bound.  Removing a dependency
+only lowers the count: it never fails, so a cleanup pull request does not break
+its neighbours.  The bound is a ceiling, not an exact count, and an unused
+entry (including one whose file was removed) is reported for manual pruning.
 
 The allowlist is read-only for this checker.  It is never recomputed from the
 current sources, neither locally nor in CI, so narrowing it after branches are
@@ -62,6 +74,14 @@ What remains for human review (not proven by this static check)
   * the still-shipping legacy paths themselves (gui/, lib/src/devices/**,
     lib/src/api/**, lib/src/connection_backend.rs, desktop/src/controller.rs,
     desktop/src/app/**), which are expected to reference legacy surfaces;
+  * desktop/src/pilot's use of crate::app::{tray, tray_panel, tray_panel_host}
+    and related crate::app items for the shared notification-area, Config,
+    Presentation and TrayBinding behavior.  This is an intentional shared
+    surface between the two desktop windows, so it is not blocked
+    automatically; however desktop/src/app modules still import
+    crate::controller::{Command, DeviceSnapshot}, therefore any change to this
+    coupling or to the pilot's backend/tray wiring requires review of both
+    windows (see REVIEW_ONLY_DEPENDENCIES);
   * test oracles and fixtures that compare against legacy behavior in files
     outside the protected paths, and test code that inspects legacy source
     text (for example include_str! of controller.rs);
@@ -73,7 +93,7 @@ What remains for human review (not proven by this static check)
 Usage:
     python -B scripts/legacy_boundary_check.py --check
 Exit codes: 0 green, 1 forbidden dependency or excess occurrence, 2 malformed
-configuration or invocation.
+configuration, invocation or missing protected coverage.
 """
 
 from __future__ import annotations
@@ -111,12 +131,19 @@ MANIFEST_GLOBS = (
     "transports/*/Cargo.toml",
 )
 
+LIB_CRATE = "lib_crate"
+DESKTOP_CRATE = "desktop_crate"
+ANDROID_CRATE = "android_crate"
+CLI_CRATE = "cli_crate"
+
 RULES = {
     "legacy-session",
     "legacy-device",
     "legacy-driver",
     "legacy-connection",
     "legacy-controller",
+    "legacy-android-adapter",
+    "legacy-reexport",
     "legacy-gui",
 }
 
@@ -126,7 +153,10 @@ TARGET_DESCRIPTIONS = {
     "OpenSCQ30Device": "legacy device trait lib/src/api/device.rs (OpenSCQ30Device)",
     "OpenSCQ30DeviceRegistry": "legacy device registry lib/src/api/device.rs (OpenSCQ30DeviceRegistry)",
     "api::session": "legacy session module lib/src/api/session.rs",
+    "api::*": "glob import of the legacy API module lib/src/api/** (session/device)",
+    "crate::*": "glob import of the openscq30-lib crate root that re-exports legacy symbols",
     "openscq30_lib::device": "legacy device module lib/src/api/device.rs",
+    "openscq30_lib::*": "glob import of the openscq30-lib crate root that re-exports legacy symbols",
     "crate::devices": "legacy driver module lib/src/devices/** (crate::devices)",
     "device_registry": "legacy driver factory device_registry (lib/src/devices/device_model.rs)",
     "ConnectionBackends": "legacy connection backend lib/src/connection_backend.rs (ConnectionBackends)",
@@ -134,9 +164,9 @@ TARGET_DESCRIPTIONS = {
     "RfcommConnection": "legacy connection backend trait RfcommConnection",
     "connection_backend": "legacy connection backend lib/src/connection_backend.rs",
     "controller": "monolithic desktop controller desktop/src/controller.rs",
+    "android::api": "former Android UniFFI adapter android/src/api.rs",
     "libcosmic": "legacy libcosmic client dependency",
     "openscq30-gui": "legacy libcosmic client crate openscq30-gui",
-    "openscq30_lib::*": "glob import of the openscq30-lib crate root that re-exports legacy symbols",
 }
 
 UNIQUE_SYMBOLS = {
@@ -148,16 +178,31 @@ UNIQUE_SYMBOLS = {
     "RfcommBackend": ("legacy-connection", "RfcommBackend"),
     "RfcommConnection": ("legacy-connection", "RfcommConnection"),
     "default_backends": ("legacy-connection", "connection_backend"),
-    "device_registry": ("legacy-driver", "device_registry"),
-    "demo_device_registry": ("legacy-driver", "device_registry"),
     "libcosmic": ("legacy-gui", "libcosmic"),
     "openscq30_gui": ("legacy-gui", "openscq30-gui"),
 }
+
+DRIVER_FACTORY_NAMES = {"device_registry", "demo_device_registry"}
+
+REVIEW_ONLY_DEPENDENCIES = (
+    {
+        "consumer": "desktop/src/pilot/**",
+        "target": "crate::app::{tray, tray_panel, tray_panel_host} and crate::config/presentation",
+        "why_review": (
+            "Intentional shared notification-area, Config, Presentation and TrayBinding surface "
+            "between the release window and the closed pilot; desktop/src/app modules still import "
+            "crate::controller::{Command, DeviceSnapshot}, so changes to this coupling or to the "
+            "pilot backend/tray wiring require review of both windows rather than an automatic block."
+        ),
+    },
+)
 
 IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 TOKEN = re.compile(r"::|[A-Za-z_][A-Za-z0-9_]*|[^\sA-Za-z0-9_]")
 
 LEGACY_USE_AFTER = {None, ";", "{", "}", "pub", ")", "]"}
+
+EXTERNAL_CRATE_PREFIXES = {"openscq30_lib", "openscq30_gui", "libcosmic"}
 
 
 class ConfigError(Exception):
@@ -189,12 +234,20 @@ class Finding:
     def message(self) -> str:
         if self.target.startswith("controller::"):
             description = f"monolithic desktop controller desktop/src/controller.rs ({self.target})"
+        elif self.target.startswith("android::api"):
+            description = f"former Android UniFFI adapter android/src/api.rs ({self.target})"
         else:
             description = TARGET_DESCRIPTIONS.get(self.target, self.target)
+        if self.path.endswith(".toml"):
+            action = "remove it; protected client manifests cannot be allowlisted"
+        else:
+            action = (
+                "remove it or add a reviewed narrow entry to "
+                "scripts/legacy_boundary_allowlist.json"
+            )
         return (
             f"{self.path}:{self.line}: forbidden legacy dependency [{self.rule}] "
-            f"on {self.target} ({description}); remove it or add a reviewed narrow "
-            "entry to scripts/legacy_boundary_allowlist.json"
+            f"on {self.target} ({description}); {action}"
         )
 
 
@@ -236,11 +289,11 @@ def load_allowlist(path: Path, root: Path) -> list[dict]:
         reason = entry["reason"]
         if not isinstance(path_value, str) or not path_value.startswith(PROTECTED_AREAS):
             raise ConfigError(
-                f"exception #{index} path {path_value!r} is outside the narrow protected file prefixes; "
-                "directories and packages cannot be allowed"
+                f"exception #{index} path {path_value!r} is outside the narrow protected source file prefixes; "
+                "directories, packages and protected manifests cannot be allowed"
             )
-        if any(char in path_value for char in "*?[]\\") or not path_value.endswith((".rs", ".toml")):
-            raise ConfigError(f"exception #{index} path {path_value!r} must name one concrete source or manifest file")
+        if any(char in path_value for char in "*?[]\\") or not path_value.endswith(".rs"):
+            raise ConfigError(f"exception #{index} path {path_value!r} must name one concrete source file")
         if rule not in RULES:
             raise ConfigError(f"exception #{index} has unknown rule {rule!r}")
         if not isinstance(target, str) or not target or any(char in target for char in "*?[]"):
@@ -351,6 +404,159 @@ def _is_identifier(text: str) -> bool:
     return bool(IDENTIFIER.fullmatch(text))
 
 
+def _module_parts(tail: str) -> list[str]:
+    parts = tail.split("/")
+    filename = parts[-1]
+    stem = filename[:-3] if filename.endswith(".rs") else filename
+    directories = parts[:-1]
+    if stem == "mod":
+        return directories
+    if stem in {"lib", "main"} and not directories:
+        return []
+    return directories + [stem]
+
+
+def module_context(relative: str) -> tuple[str, list[str]]:
+    path = relative.replace("\\", "/")
+    match = re.match(r"^(lib|desktop|android|cli)/src/(.*\.rs)$", path)
+    if match:
+        crate_id = {
+            "lib": LIB_CRATE,
+            "desktop": DESKTOP_CRATE,
+            "android": ANDROID_CRATE,
+            "cli": CLI_CRATE,
+        }[match.group(1)]
+        return crate_id, _module_parts(match.group(2))
+    match = re.match(r"^cli/tests/(.*\.rs)$", path)
+    if match:
+        return "cli_test_crate", _module_parts(match.group(1))
+    match = re.match(r"^core/crates/([^/]+)/src/(.*\.rs)$", path)
+    if match:
+        return f"core_{match.group(1)}_crate", _module_parts(match.group(2))
+    match = re.match(r"^transports/([^/]+)/src/(.*\.rs)$", path)
+    if match:
+        return f"transport_{match.group(1)}_crate", _module_parts(match.group(2))
+    return "external_crate", []
+
+
+def resolve_path(segments: list[str], relative: str) -> list[str] | None:
+    if not segments:
+        return []
+    crate_id, module_parts = module_context(relative)
+    first = segments[0]
+    if first == "crate":
+        return [crate_id] + segments[1:]
+    if first == "self":
+        return [crate_id] + module_parts + segments[1:]
+    if first == "super":
+        parts = list(module_parts)
+        rest = list(segments)
+        while rest and rest[0] == "super":
+            if not parts:
+                return None
+            parts.pop()
+            rest = rest[1:]
+        return [crate_id] + parts + rest
+    if first in EXTERNAL_CRATE_PREFIXES:
+        return list(segments)
+    return [crate_id] + module_parts + list(segments)
+
+
+def apply_reexports(segments: list[str], reexports: dict) -> list[str]:
+    if not reexports or not segments:
+        return segments
+    mapped = list(segments)
+    seen: set[tuple[str, ...]] = set()
+    for _ in range(5):
+        current = tuple(mapped)
+        if current in seen:
+            break
+        seen.add(current)
+        crate_id = mapped[0]
+        lookup_crate = LIB_CRATE if crate_id == "openscq30_lib" else crate_id
+        rest = mapped[1:]
+        replaced = False
+        for index in range(len(rest) - 1, -1, -1):
+            name = rest[index]
+            key = (lookup_crate, tuple(rest[:index]), name)
+            if key in reexports:
+                mapped = list(reexports[key]) + rest[index + 1 :]
+                replaced = True
+                break
+        if not replaced:
+            break
+    return mapped
+
+
+def _classify_normalized(segments: list[str], glob: bool) -> tuple[str, str] | None:
+    if not segments:
+        return None
+    for segment in segments:
+        if segment in UNIQUE_SYMBOLS:
+            return UNIQUE_SYMBOLS[segment]
+    if glob:
+        if segments == ["openscq30_lib"]:
+            return ("legacy-reexport", "openscq30_lib::*")
+        if segments == [LIB_CRATE]:
+            return ("legacy-reexport", "crate::*")
+        if segments[0] in {LIB_CRATE, "openscq30_lib"} and segments[1:] == ["api"]:
+            return ("legacy-reexport", "api::*")
+    if segments[0] == ANDROID_CRATE and len(segments) >= 2 and segments[1] == "api":
+        if len(segments) >= 3:
+            target = f"android::api::{segments[2]}"
+        else:
+            target = "android::api::*" if glob else "android::api"
+        return ("legacy-android-adapter", target)
+    if segments[0] == DESKTOP_CRATE and len(segments) >= 2 and segments[1] == "controller":
+        member = segments[2] if len(segments) >= 3 else None
+        target = f"controller::{member}" if member else "controller"
+        return ("legacy-controller", target)
+    if segments[0] in {LIB_CRATE, "openscq30_lib"} and len(segments) >= 2:
+        rest = segments[1:]
+        if rest[:1] == ["devices"]:
+            if rest == ["devices", "DeviceModel"] or rest[:3] == [
+                "devices",
+                "device_model",
+                "DeviceModel",
+            ]:
+                return None
+            return ("legacy-driver", "crate::devices")
+        if rest[:1] == ["device"] or rest[:2] == ["api", "device"]:
+            return ("legacy-device", "openscq30_lib::device")
+        if rest[:2] == ["api", "session"]:
+            return ("legacy-session", "api::session")
+        if rest[:1] == ["connection_backend"]:
+            return ("legacy-connection", "connection_backend")
+    if "connection_backend" in segments:
+        return ("legacy-connection", "connection_backend")
+    if "api" in segments and "session" in segments:
+        pairs = list(zip(segments, segments[1:]))
+        if ("api", "session") in pairs:
+            return ("legacy-session", "api::session")
+    if len(segments) > 1 and segments[-1] in DRIVER_FACTORY_NAMES and "DeviceModel" in segments:
+        return ("legacy-driver", "device_registry")
+    return None
+
+
+def _classify_path(
+    segments: list[str],
+    relative: str,
+    reexports: dict,
+) -> tuple[str, str] | None:
+    if not segments:
+        return None
+    glob = segments[-1] == "*"
+    if glob:
+        segments = segments[:-1]
+        if not segments:
+            return None
+    normalized = resolve_path(segments, relative)
+    if normalized is None:
+        return None
+    normalized = apply_reexports(normalized, reexports)
+    return _classify_normalized(normalized, glob)
+
+
 def parse_use_leaves(tokens: list[Token], start: int):
     """Parse a use tree starting after the use keyword until the semicolon."""
     leaves: list[tuple[list[tuple[str, int]], str | None]] = []
@@ -374,6 +580,8 @@ def parse_use_leaves(tokens: list[Token], start: int):
                     continue
             break
         full = prefix + segments
+        if len(full) > 1 and full[-1][0] == "self":
+            full = full[:-1]
         if index < length and tokens[index].text == "{":
             index += 1
             while index < length and tokens[index].text != "}":
@@ -420,50 +628,26 @@ def parse_use_leaves(tokens: list[Token], start: int):
     return leaves, end
 
 
-def _classify_path(segments: list[str], area_path: str) -> tuple[str, str] | None:
-    if not segments:
-        return None
-    glob = segments[-1] == "*"
-    if glob:
-        segments = segments[:-1]
-        if not segments:
-            return None
-    if segments == ["openscq30_lib"] and glob:
-        return ("legacy-session", "openscq30_lib::*")
-    for segment in segments:
-        if segment in UNIQUE_SYMBOLS:
-            return UNIQUE_SYMBOLS[segment]
-    pairs = list(zip(segments, segments[1:]))
-    if ("api", "session") in pairs:
-        return ("legacy-session", "api::session")
-    if ("api", "device") in pairs or segments[:2] == ["openscq30_lib", "device"]:
-        return ("legacy-device", "openscq30_lib::device")
-    if area_path.startswith("lib/") and segments[:2] == ["crate", "device"]:
-        return ("legacy-device", "openscq30_lib::device")
-    if "connection_backend" in segments:
-        return ("legacy-connection", "connection_backend")
-    if area_path.startswith("lib/") and segments[:2] == ["crate", "devices"]:
-        return ("legacy-driver", "crate::devices")
-    if segments[:2] == ["openscq30_lib", "devices"]:
-        return ("legacy-driver", "crate::devices")
-    if area_path.startswith("desktop/"):
-        prefix = 0
-        while prefix < len(segments) and segments[prefix] in {"crate", "self", "super"}:
-            prefix += 1
-        if prefix < len(segments) and segments[prefix] == "controller":
-            member = segments[prefix + 1] if prefix + 1 < len(segments) else None
-            target = f"controller::{member}" if member else "controller"
-            return ("legacy-controller", target)
-    return None
+def _is_pub_use(tokens: list[Token], use_index: int) -> bool:
+    previous = use_index - 1
+    if previous < 0:
+        return False
+    if tokens[previous].text == "pub":
+        return True
+    if tokens[previous].text == ")":
+        depth = 1
+        cursor = previous - 1
+        while cursor >= 0 and depth:
+            if tokens[cursor].text == ")":
+                depth += 1
+            elif tokens[cursor].text == "(":
+                depth -= 1
+            cursor -= 1
+        return cursor >= 0 and tokens[cursor].text == "pub"
+    return False
 
 
-def scan_rust_source(relative: str, text: str) -> list[Occurrence]:
-    cleaned = strip_comments_and_strings(text)
-    tokens = tokenize(cleaned)
-    occurrences: list[Occurrence] = []
-    is_use_token = [False] * len(tokens)
-    imports: dict[str, list[str]] = {}
-
+def _iter_use_statements(tokens: list[Token]):
     index = 0
     while index < len(tokens):
         token = tokens[index]
@@ -473,21 +657,36 @@ def scan_rust_source(relative: str, text: str) -> list[Occurrence]:
             if previous in LEGACY_USE_AFTER and following is not None and following != "<":
                 leaves, end = parse_use_leaves(tokens, index + 1)
                 if end < len(tokens) and tokens[end].text == ";":
-                    for position in range(index, end + 1):
-                        is_use_token[position] = True
-                    for path_parts, alias in leaves:
-                        segments = [name for name, _ in path_parts]
-                        line = path_parts[0][1] if path_parts else token.line
-                        classified = _classify_path(segments, relative)
-                        if classified is not None:
-                            rule, target = classified
-                            occurrences.append(Occurrence(relative, line, rule, target))
-                        imported_name = alias if alias else (segments[-1] if segments else None)
-                        if imported_name and imported_name != "*":
-                            imports[imported_name] = segments
+                    yield index, end, leaves
                     index = end + 1
                     continue
         index += 1
+
+
+def scan_rust_source(
+    relative: str,
+    text: str,
+    reexports: dict,
+) -> list[Occurrence]:
+    cleaned = strip_comments_and_strings(text)
+    tokens = tokenize(cleaned)
+    occurrences: list[Occurrence] = []
+    is_use_token = [False] * len(tokens)
+    imports: dict[str, list[str]] = {}
+
+    for index, end, leaves in _iter_use_statements(tokens):
+        for position in range(index, end + 1):
+            is_use_token[position] = True
+        for path_parts, alias in leaves:
+            segments = [name for name, _ in path_parts]
+            line = path_parts[0][1] if path_parts else tokens[index].line
+            classified = _classify_path(segments, relative, reexports)
+            if classified is not None:
+                rule, target = classified
+                occurrences.append(Occurrence(relative, line, rule, target))
+            imported_name = alias if alias else (segments[-1] if segments else None)
+            if imported_name and imported_name != "*":
+                imports[imported_name] = segments
 
     index = 0
     while index < len(tokens):
@@ -514,7 +713,17 @@ def scan_rust_source(relative: str, text: str) -> list[Occurrence]:
             canonical = imports[segments[0]] + segments[1:]
         else:
             canonical = segments
-        classified = _classify_path(canonical, relative)
+        classified = _classify_path(canonical, relative, reexports)
+        if (
+            classified is None
+            and len(segments) == 1
+            and segments[0] in DRIVER_FACTORY_NAMES
+            and index > 0
+            and tokens[index - 1].text == "."
+            and end + 1 < len(tokens)
+            and tokens[end + 1].text == "("
+        ):
+            classified = ("legacy-driver", "device_registry")
         if classified is not None:
             rule, target = classified
             occurrences.append(Occurrence(relative, token.line, rule, target))
@@ -532,10 +741,10 @@ def scan_manifest(relative: str, text: str) -> list[Occurrence]:
     return occurrences
 
 
-def _protected_rust_files(root: Path) -> list[Path]:
+def _source_roots(root: Path) -> list[Path]:
     files: list[Path] = []
-    for area in PROTECTED_AREAS:
-        directory = root / area
+    for relative in ("lib/src", "desktop/src", "android/src", "cli/src"):
+        directory = root / relative
         if not directory.is_dir():
             continue
         for path in sorted(directory.rglob("*.rs")):
@@ -546,12 +755,82 @@ def _protected_rust_files(root: Path) -> list[Path]:
     return files
 
 
+def _pub_use_items(root: Path):
+    items: list[tuple[tuple[str, tuple[str, ...], str], list[str]]] = []
+    for path in _source_roots(root):
+        relative = path.relative_to(root).as_posix()
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as error:
+            raise ConfigError(f"cannot read {relative}: {error}") from error
+        cleaned = strip_comments_and_strings(text)
+        if not re.search(r"\bpub\b", cleaned):
+            continue
+        tokens = tokenize(cleaned)
+        crate_id, module_parts = module_context(relative)
+        for index, _, leaves in _iter_use_statements(tokens):
+            if not _is_pub_use(tokens, index):
+                continue
+            for path_parts, alias in leaves:
+                segments = [name for name, _ in path_parts]
+                if not segments or segments[-1] == "*":
+                    continue
+                exported_name = alias if alias else segments[-1]
+                if not exported_name or exported_name == "*":
+                    continue
+                resolved = resolve_path(segments, relative)
+                if resolved is None:
+                    continue
+                items.append(((crate_id, tuple(module_parts), exported_name), resolved))
+    return items
+
+
+def collect_reexports(root: Path) -> dict:
+    reexports: dict = {}
+    items = _pub_use_items(root)
+    for _ in range(2):
+        changed = False
+        for key, resolved in items:
+            canonical = apply_reexports(resolved, reexports)
+            if _classify_normalized(canonical, False) is None:
+                continue
+            if reexports.get(key) != canonical:
+                reexports[key] = canonical
+                changed = True
+        if not changed:
+            break
+    return reexports
+
+
+def _protected_rust_files(root: Path) -> list[Path]:
+    files: list[Path] = []
+    for area in PROTECTED_AREAS:
+        directory = root / area
+        if not directory.is_dir():
+            raise ConfigError(
+                f"protected area is missing or renamed: {area.rstrip('/')} must exist and be scanned"
+            )
+        area_files: list[Path] = []
+        for path in sorted(directory.rglob("*.rs")):
+            relative_parts = path.relative_to(root).parts
+            if any(part in {".git", "target", "node_modules"} for part in relative_parts):
+                continue
+            area_files.append(path)
+        if not area_files:
+            raise ConfigError(
+                f"protected area contains no Rust sources: {area.rstrip('/')} must be scanned"
+            )
+        files.extend(area_files)
+    return files
+
+
 def _protected_manifests(root: Path) -> list[Path]:
     manifests: list[Path] = []
     for relative in PROTECTED_MANIFESTS:
         path = root / relative
-        if path.is_file():
-            manifests.append(path)
+        if not path.is_file():
+            raise ConfigError(f"protected manifest is missing or renamed: {relative} must exist")
+        manifests.append(path)
     for pattern in MANIFEST_GLOBS:
         for path in sorted(root.glob(pattern)):
             if path.is_file():
@@ -559,7 +838,9 @@ def _protected_manifests(root: Path) -> list[Path]:
     return sorted(set(manifests))
 
 
-def collect_occurrences(root: Path) -> tuple[list[Occurrence], int]:
+def collect_occurrences(
+    root: Path, reexports: dict
+) -> tuple[list[Occurrence], int]:
     occurrences: list[Occurrence] = []
     files = _protected_rust_files(root)
     for path in files:
@@ -568,7 +849,7 @@ def collect_occurrences(root: Path) -> tuple[list[Occurrence], int]:
             text = path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as error:
             raise ConfigError(f"cannot read {relative}: {error}") from error
-        occurrences.extend(scan_rust_source(relative, text))
+        occurrences.extend(scan_rust_source(relative, text, reexports))
     for path in _protected_manifests(root):
         relative = path.relative_to(root).as_posix()
         try:
@@ -585,7 +866,8 @@ def check(root: Path, allowlist_path: Path | None = None) -> CheckResult:
         allowlist_path = root / ALLOWLIST_RELATIVE
     exceptions = load_allowlist(Path(allowlist_path), root)
     allowances = {(entry["path"], entry["rule"], entry["target"]): entry for entry in exceptions}
-    occurrences, checked_files = collect_occurrences(root)
+    reexports = collect_reexports(root)
+    occurrences, checked_files = collect_occurrences(root, reexports)
     grouped: dict[tuple[str, str, str], list[Occurrence]] = defaultdict(list)
     for occurrence in occurrences:
         grouped[(occurrence.path, occurrence.rule, occurrence.target)].append(occurrence)
@@ -602,7 +884,9 @@ def check(root: Path, allowlist_path: Path | None = None) -> CheckResult:
     violations.sort(key=lambda finding: (finding.path, finding.line, finding.rule, finding.target))
 
     unused = [entry for key, entry in sorted(allowances.items()) if not grouped.get(key)]
-    occurrences_by_area: dict[str, int] = defaultdict(int)
+    occurrences_by_area: dict[str, int] = {
+        area.rstrip("/"): 0 for area in PROTECTED_AREAS
+    }
     for occurrence in occurrences:
         for area in PROTECTED_AREAS:
             if occurrence.path.startswith(area):
@@ -614,7 +898,7 @@ def check(root: Path, allowlist_path: Path | None = None) -> CheckResult:
         exception_count=len(exceptions),
         allowed_occurrences=allowed_count,
         checked_files=checked_files,
-        occurrences_by_area=dict(occurrences_by_area),
+        occurrences_by_area=occurrences_by_area,
     )
 
 
@@ -658,11 +942,10 @@ def main(argv: Iterable[str] | None = None) -> int:
         f"{result.exception_count} exceptions covering {result.allowed_occurrences} allowed "
         f"legacy reference(s)"
     )
-    if result.occurrences_by_area:
-        summary = ", ".join(
-            f"{area}: {count}" for area, count in sorted(result.occurrences_by_area.items())
-        )
-        print(f"allowed legacy references by protected area: {summary}")
+    summary = ", ".join(
+        f"{area}: {count}" for area, count in sorted(result.occurrences_by_area.items())
+    )
+    print(f"allowed legacy references by protected area: {summary}")
     if result.unused:
         names = ", ".join(
             f"{entry['path']} -> {entry['rule']}/{entry['target']}" for entry in result.unused

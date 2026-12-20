@@ -130,11 +130,35 @@
     },
     {
       "path": "desktop/src/pilot/app_wiring.rs",
+      "rule": "legacy-controller",
+      "target": "controller::Failure",
+      "max": 7,
+      "category": "test-legacy-reference",
+      "reason": "The catalog parity tests drive the Add dialog's typed failures through app_catalog::CatalogFailure, which app_catalog re-exports from the release controller Failure type."
+    },
+    {
+      "path": "desktop/src/pilot/app_wiring.rs",
       "rule": "legacy-session",
       "target": "OpenSCQ30Session",
       "max": 2,
       "category": "test-legacy-reference",
       "reason": "The navigation parity test reads the release window's category list from an isolated release session as an independent control."
+    },
+    {
+      "path": "desktop/src/pilot/app_wiring_backend.rs",
+      "rule": "legacy-controller",
+      "target": "controller::Failure",
+      "max": 1,
+      "category": "desktop-release-catalog",
+      "reason": "The pilot window receives the catalog removal error as app_catalog::CatalogFailure so both windows phrase library errors the same way; app_catalog re-exports the release controller Failure type."
+    },
+    {
+      "path": "desktop/src/pilot/mod.rs",
+      "rule": "legacy-controller",
+      "target": "controller::Failure",
+      "max": 3,
+      "category": "desktop-release-catalog",
+      "reason": "The pilot window event enum carries the Add dialog's discovery, pairing and removal results as app_catalog::CatalogFailure, the shared catalog error type that re-exports the release controller Failure."
     },
     {
       "path": "lib/src/client/equalizer.rs",
