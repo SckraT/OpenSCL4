@@ -3,6 +3,7 @@ mod migration;
 mod paired_device;
 mod profile_migration;
 mod quick_preset;
+mod saved_devices;
 mod type_conversions;
 
 use std::{
@@ -19,9 +20,7 @@ use thiserror::Error;
 use tokio::sync::{Semaphore, oneshot};
 use tracing::info_span;
 
-use crate::{
-    api::settings::SettingId, devices::DeviceModel, macros::impl_from_source_error_with_location,
-};
+use crate::{DeviceModel, api::settings::SettingId, macros::impl_from_source_error_with_location};
 
 pub use paired_device::PairedDevice;
 pub use profile_migration::{
@@ -29,6 +28,7 @@ pub use profile_migration::{
     migrate_legacy_profiles, stored_model_code,
 };
 pub use quick_preset::{QuickPreset, QuickPresetField};
+pub use saved_devices::{SavedDevicesError, SavedDevicesStore};
 
 // This needs to be Send + Sync, and rusqlite::Connection is not, so we have to spawn a new thread
 // that owns the connection and communicate with it over a channel.

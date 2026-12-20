@@ -1,9 +1,11 @@
+use std::panic::Location;
+
 use macaddr::MacAddr6;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use tracing::{instrument, warn};
 
-use crate::devices::DeviceModel;
+use crate::DeviceModel;
 
 use super::{
     Error,
@@ -47,7 +49,7 @@ pub fn fetch_all(connection: &Connection) -> Result<Vec<PairedDevice>, Error> {
     Ok(devices)
 }
 
-#[instrument(skip(connection))]
+#[instrument(skip(connection, mac_address))]
 pub fn fetch(
     connection: &Connection,
     mac_address: MacAddr6,
@@ -111,6 +113,44 @@ pub fn delete(connection: &Connection, mac_address: MacAddr6) -> Result<(), Erro
         "DELETE FROM paired_device WHERE mac_address = ?1",
         (SqliteMacAddr6(mac_address),),
     )?;
+    Ok(())
+}
+
+/// Changes the model and demonstration flag of an existing saved record, keeping its address and creation time.
+///
+/// A record that does not exist is `NotFound` and no row is inserted.
+pub fn update(
+    connection: &Connection,
+    mac_address: MacAddr6,
+    paired_device: PairedDevice,
+) -> Result<(), Error> {
+    let changed = connection.execute(
+        "UPDATE paired_device SET model = ?2, is_demo = ?3 WHERE mac_address = ?1",
+        (
+            SqliteMacAddr6(mac_address),
+            SqliteDeviceModel(paired_device.model),
+            paired_device.is_demo,
+        ),
+    )?;
+    if changed == 0 {
+        return Err(Error::NotFound {
+            location: Location::caller(),
+        });
+    }
+    Ok(())
+}
+
+/// Removes an existing saved record; a missing record is `NotFound` instead of a no-op.
+pub fn delete_existing(connection: &Connection, mac_address: MacAddr6) -> Result<(), Error> {
+    let removed = connection.execute(
+        "DELETE FROM paired_device WHERE mac_address = ?1",
+        (SqliteMacAddr6(mac_address),),
+    )?;
+    if removed == 0 {
+        return Err(Error::NotFound {
+            location: Location::caller(),
+        });
+    }
     Ok(())
 }
 
