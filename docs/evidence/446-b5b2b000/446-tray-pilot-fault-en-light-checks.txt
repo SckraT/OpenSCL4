@@ -1,0 +1,27 @@
+PASS the fault-opener pilot connects its initial A3954 session without Bluetooth
+PASS the fault scenario starts with exactly one opened pilot session
+PASS the fault scenario reads the confirmed initial Overview state before the drop
+PASS the real tray click opens the panel over the connected A3954 before the fault
+PASS the ready panel shows Connected and all three mode actions enabled
+PASS the ready panel has no Reconnecting status before the drop
+PASS the fault seam reports the requested link drop with disconnected=true
+PASS the open tray panel switches to Reconnecting after the drop
+PASS the reconnecting panel keeps the three mode tiles visible but disables every one
+PASS the reconnecting panel keeps Noise Canceling as the last confirmed selection and leaves Open and Quit enabled
+PASS the main window reports Not connected and Reconnecting to Liberty 4 Pro after the drop
+PASS the disabled Normal click was delivered to the panel without leaving the Reconnecting state
+PASS during recovery the confirmed Noise Canceling selection is unchanged, all modes stay disabled and no pending confirmation is shown
+PASS with no recover file the session stays Reconnecting and opens no new session
+PASS the fault seam reports recovery allowed
+PASS the same tray panel confirms Connected again and re-enables the mode actions after recovery
+PASS the recovered panel keeps Noise Canceling selected and Normal unselected: the refused command was not replayed
+PASS recovery stays inside the one opened pilot session (no second opened or closed event)
+PASS the main window returns to Connected after recovery and no longer reports Reconnecting
+PASS the recovered main window still shows the pre-fault confirmed mode (slider 11), so the refused Normal command was not replayed
+PASS a new real click on Normal after recovery is confirmed in the same session
+PASS the main window reflects the post-recovery Normal click (slider 6)
+PASS the explicit Quit via panel after recovery was applied to a running process
+PASS the explicit Quit via panel after recovery ends the app naturally with exit code 0 (no forced termination)
+PASS the pilot fault scenario keeps one session: opened once and closed once after the final Quit
+PASS the fault log records exactly one requested link drop and one allowed reconnect
+PASS the pilot log carries no MAC-like device address

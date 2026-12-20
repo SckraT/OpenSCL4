@@ -1,0 +1,120 @@
+scenario: mode=pilot device=A3954 scenario=fault opener=virtual-fault language=en theme=light contentScale=100
+exe: openscl4.exe
+launch: openscl4.exe --desktop-pilot (modular window, fault responder through OPENSCL4_PILOT_TEST_OPENER=virtual-fault)
+main window: hwnd=0x200438 1618x1072 at 224,224
+pilot session events after startup: opened
+fault baseline Overview slider before drop: 11
+saved 446-tray-pilot-fault-en-light-fault-ready-main.png (1618x1072 PrintWindow capture of the app's own window)
+=== open the tray panel on the connected A3954 before the fault ===
+tray icon: place=overflow rect=(2100,1278,2140,1318)
+ready panel tree:
+  Group name='Quick controls' enabled=True focusable=False rect=(1650,775,2120,1282)
+  Text name='OpenSCL4' enabled=True focusable=False rect=(1710,790,2100,815)
+  Group name='Liberty 4 Pro' enabled=True focusable=False rect=(1670,825,2100,1050)
+  Text name='Liberty 4 Pro' enabled=True focusable=False rect=(1795,861,2080,888)
+  Text name='Connected' enabled=True focusable=False rect=(1813,898,2079,918)
+  Text name='Left: 96 %' enabled=True focusable=False rect=(1680,950,1808,1035)
+  Text name='Right: 98 %' enabled=True focusable=False rect=(1815,950,1943,1035)
+  Text name='Case: 100 %' enabled=True focusable=False rect=(1951,950,2079,1035)
+  Group name='Sound mode' enabled=True focusable=False rect=(1670,1070,2100,1185)
+  Button name='Normal' enabled=True focusable=True rect=(1670,1105,1810,1185) toggle=Off
+  Custom name='' enabled=True focusable=False rect=(1726,1118,1753,1145)
+  Button name='Noise Canceling' enabled=True focusable=True rect=(1815,1105,1955,1185) toggle=On
+  Custom name='' enabled=True focusable=False rect=(1871,1118,1898,1145)
+  Button name='Transparency' enabled=True focusable=True rect=(1960,1105,2100,1185) toggle=Off
+  Custom name='' enabled=True focusable=False rect=(2016,1118,2043,1145)
+  Button name='Open OpenSCL4' enabled=True focusable=True rect=(1670,1221,1865,1267)
+  Image name='' enabled=True focusable=False rect=(1687,1234,1707,1254)
+  Text name='Open OpenSCL4' enabled=True focusable=False rect=(1717,1221,1847,1267)
+  Button name='Quit' enabled=True focusable=True rect=(2002,1221,2099,1267)
+  Image name='' enabled=True focusable=False rect=(2020,1234,2040,1254)
+  Text name='Quit' enabled=True focusable=False rect=(2050,1221,2082,1267)
+saved 446-tray-pilot-fault-en-light-fault-ready-panel.png (470x508 physical crop of the app's own window)
+=== drop the link through the fault directory while the panel is open ===
+reconnecting panel tree:
+  Group name='Quick controls' enabled=True focusable=False rect=(1650,775,2120,1282)
+  Text name='OpenSCL4' enabled=True focusable=False rect=(1710,790,2100,815)
+  Group name='Liberty 4 Pro' enabled=True focusable=False rect=(1670,825,2100,1050)
+  Text name='Liberty 4 Pro' enabled=True focusable=False rect=(1795,861,2080,888)
+  Text name='Reconnecting…' enabled=True focusable=False rect=(1813,898,2079,918)
+  Text name='Left: 96 %' enabled=True focusable=False rect=(1680,950,1808,1035)
+  Text name='Right: 98 %' enabled=True focusable=False rect=(1815,950,1943,1035)
+  Text name='Case: 100 %' enabled=True focusable=False rect=(1951,950,2079,1035)
+  Group name='Sound mode' enabled=True focusable=False rect=(1670,1070,2100,1185)
+  Button name='Normal' enabled=False focusable=True rect=(1670,1105,1810,1185) toggle=Off
+  Custom name='' enabled=True focusable=False rect=(1726,1118,1753,1145)
+  Button name='Noise Canceling' enabled=False focusable=True rect=(1815,1105,1955,1185) toggle=On
+  Custom name='' enabled=True focusable=False rect=(1871,1118,1898,1145)
+  Button name='Transparency' enabled=False focusable=True rect=(1960,1105,2100,1185) toggle=Off
+  Custom name='' enabled=True focusable=False rect=(2016,1118,2043,1145)
+  Button name='Open OpenSCL4' enabled=True focusable=True rect=(1670,1221,1865,1267)
+  Image name='' enabled=True focusable=False rect=(1687,1234,1707,1254)
+  Text name='Open OpenSCL4' enabled=True focusable=False rect=(1717,1221,1847,1267)
+  Button name='Quit' enabled=True focusable=True rect=(2002,1221,2099,1267)
+  Image name='' enabled=True focusable=False rect=(2020,1234,2040,1254)
+  Text name='Quit' enabled=True focusable=False rect=(2050,1221,2082,1267)
+saved 446-tray-pilot-fault-en-light-fault-reconnecting-panel.png (470x508 physical crop of the app's own window)
+saved 446-tray-pilot-fault-en-light-fault-reconnecting-main.png (1618x1072 PrintWindow capture of the app's own window)
+=== a real click on the disabled Normal tile during recovery changes nothing and clears any pending write ===
+after disabled Normal click: events=opened reconnecting=True
+panel tree after disabled Normal click:
+  Group name='Quick controls' enabled=True focusable=False rect=(1650,775,2120,1282)
+  Text name='OpenSCL4' enabled=True focusable=False rect=(1710,790,2100,815)
+  Group name='Liberty 4 Pro' enabled=True focusable=False rect=(1670,825,2100,1050)
+  Text name='Liberty 4 Pro' enabled=True focusable=False rect=(1795,861,2080,888)
+  Text name='Reconnecting…' enabled=True focusable=False rect=(1813,898,2079,918)
+  Text name='Left: 96 %' enabled=True focusable=False rect=(1680,950,1808,1035)
+  Text name='Right: 98 %' enabled=True focusable=False rect=(1815,950,1943,1035)
+  Text name='Case: 100 %' enabled=True focusable=False rect=(1951,950,2079,1035)
+  Group name='Sound mode' enabled=True focusable=False rect=(1670,1070,2100,1185)
+  Button name='Normal' enabled=False focusable=True rect=(1670,1105,1810,1185) toggle=Off
+  Custom name='' enabled=True focusable=False rect=(1726,1118,1753,1145)
+  Button name='Noise Canceling' enabled=False focusable=True rect=(1815,1105,1955,1185) toggle=On
+  Custom name='' enabled=True focusable=False rect=(1871,1118,1898,1145)
+  Button name='Transparency' enabled=False focusable=True rect=(1960,1105,2100,1185) toggle=Off
+  Custom name='' enabled=True focusable=False rect=(2016,1118,2043,1145)
+  Button name='Open OpenSCL4' enabled=True focusable=True rect=(1670,1221,1865,1267)
+  Image name='' enabled=True focusable=False rect=(1687,1234,1707,1254)
+  Text name='Open OpenSCL4' enabled=True focusable=False rect=(1717,1221,1847,1267)
+  Button name='Quit' enabled=True focusable=True rect=(2002,1221,2099,1267)
+  Image name='' enabled=True focusable=False rect=(2020,1234,2040,1254)
+  Text name='Quit' enabled=True focusable=False rect=(2050,1221,2082,1267)
+saved 446-tray-pilot-fault-en-light-fault-recovery-held-panel.png (470x508 physical crop of the app's own window)
+=== allow recovery and confirm the same session returns to Ready without replaying the refused command ===
+recovered panel tree:
+  Group name='Quick controls' enabled=True focusable=False rect=(1650,775,2120,1282)
+  Text name='OpenSCL4' enabled=True focusable=False rect=(1710,790,2100,815)
+  Group name='Liberty 4 Pro' enabled=True focusable=False rect=(1670,825,2100,1050)
+  Text name='Liberty 4 Pro' enabled=True focusable=False rect=(1795,861,2080,888)
+  Text name='Connected' enabled=True focusable=False rect=(1813,898,2079,918)
+  Text name='Left: 96 %' enabled=True focusable=False rect=(1680,950,1808,1035)
+  Text name='Right: 98 %' enabled=True focusable=False rect=(1815,950,1943,1035)
+  Text name='Case: 100 %' enabled=True focusable=False rect=(1951,950,2079,1035)
+  Group name='Sound mode' enabled=True focusable=False rect=(1670,1070,2100,1185)
+  Button name='Normal' enabled=True focusable=True rect=(1670,1105,1810,1185) toggle=Off
+  Custom name='' enabled=True focusable=False rect=(1726,1118,1753,1145)
+  Button name='Noise Canceling' enabled=True focusable=True rect=(1815,1105,1955,1185) toggle=On
+  Custom name='' enabled=True focusable=False rect=(1871,1118,1898,1145)
+  Button name='Transparency' enabled=True focusable=True rect=(1960,1105,2100,1185) toggle=Off
+  Custom name='' enabled=True focusable=False rect=(2016,1118,2043,1145)
+  Button name='Open OpenSCL4' enabled=True focusable=True rect=(1670,1221,1865,1267)
+  Image name='' enabled=True focusable=False rect=(1687,1234,1707,1254)
+  Text name='Open OpenSCL4' enabled=True focusable=False rect=(1717,1221,1847,1267)
+  Button name='Quit' enabled=True focusable=True rect=(2002,1221,2099,1267)
+  Image name='' enabled=True focusable=False rect=(2020,1234,2040,1254)
+  Text name='Quit' enabled=True focusable=False rect=(2050,1221,2082,1267)
+after recover: events=opened connected=True
+slider before drop=11 after recovery=11
+saved 446-tray-pilot-fault-en-light-fault-recovered-panel.png (470x508 physical crop of the app's own window)
+saved 446-tray-pilot-fault-en-light-fault-recovered-main.png (1618x1072 PrintWindow capture of the app's own window)
+=== a new real click after recovery is accepted by the same session ===
+saved 446-tray-pilot-fault-en-light-fault-recovered-normal-panel.png (470x508 physical crop of the app's own window)
+=== explicit Quit via panel after recovery ===
+=== application log ===
+log file: logs/openscl4.log (5 lines)
+  OpenSCL4 2.14.0 (windows, x86_64)
+  2026-12-20T08:22:54.829120Z  INFO openscq30_desktop::pilot::lifecycle: the pilot session opened
+  2026-12-20T08:23:19.983219Z  INFO openscq30_desktop::pilot_fault: pilot fault scenario requested a link drop disconnected=true
+  2026-12-20T08:23:22.454495Z  INFO openscq30_desktop::pilot_fault: pilot fault scenario allows reconnect
+  2026-12-20T08:23:23.902360Z  INFO openscq30_desktop::pilot::lifecycle: the pilot session closed
+session events: opened,closed

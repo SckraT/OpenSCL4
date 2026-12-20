@@ -24,13 +24,19 @@ use openscl4_models::{
     ModelDriver,
 };
 use openscl4_session::{
-    CommandError, PresetFieldMismatch, QuickPresetValues, SessionCommand, SessionView,
+    CommandError, ConnectionState, PresetFieldMismatch, QuickPresetValues, SessionCommand,
+    SessionView,
 };
-use openscq30_i18n::Translate;
 use openscq30_lib::settings::SettingId;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
-use crate::{AppState, AppWindow, EqProfile, PresetCard, PresetItem, ToastKind, TransferNote};
+use crate::{
+    AppState, AppWindow, EqProfile, PresetCard, PresetItem, ToastKind, TransferNote,
+    app::tray::{
+        TrayNoticeClock, TrayPanelNotice, TrayPanelPreset, TrayPresetField, TrayPresetProgress,
+        TrayPresetState, TrayPresetStopReason,
+    },
+};
 
 use super::{
     Dispatch, Event,
@@ -42,11 +48,27 @@ use super::{
     profiles::{self, Current},
 };
 
+/// The saved quick preset record a command was admitted for: its model, name, the revision of the stored
+/// record and the attempt/connection generation that admitted it.
+///
+/// The banner's Retry repeats this payload instead of the bare name, so a record edited, overwritten, deleted,
+/// recreated or reloaded after the failed attempt, and a device switch or reconnect, cannot turn the stale
+/// Retry into an application of different content. The fields are record identity and bookkeeping; the name is
+/// user data, never a device identifier.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct PresetRequest {
+    pub(super) model: ModelDriver,
+    pub(super) name: String,
+    pub(super) revision: u64,
+    pub(super) generation: u64,
+    pub(super) epoch: u64,
+}
+
 /// A library command the banner's Retry repeats. It names a saved entry, which is user data, not a device
 /// identifier.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum LibraryRequest {
-    Preset(String),
+    Preset(PresetRequest),
     Profile(String),
 }
 
@@ -90,11 +112,23 @@ pub(super) struct LibraryBinding {
     skipped: i32,
     /// The last preset application stopped before confirming every field.
     partial: bool,
-    /// The fields of the stopped application that the confirmed device state carries, as localized names.
-    preset_confirmed: Vec<String>,
+    /// The fields of the stopped application that the confirmed device state carries. The setting ids are stored
+    /// without a frozen translation, so publishing in another language localizes them again.
+    preset_confirmed: Vec<TrayPresetField>,
     /// The enabled fields of the preset being applied, so a partial stop can name the fields the confirmed
     /// snapshot carries instead of re-reading the saved preset.
     pending_values: Option<QuickPresetValues>,
+    /// The saved record's revision when the pending preset application was accepted: a completion that
+    /// arrives after that record was changed or replaced must not mark the new record as applied.
+    pending_preset_revision: Option<u64>,
+    /// Per-record revisions, bumped when a preset is saved, edited, reloaded or deleted. A request admitted from
+    /// an older view carries the old revision, so a replacement under the same name cannot be applied by it.
+    preset_revisions: std::collections::HashMap<(String, String), u64>,
+    preset_revision_clock: u64,
+    /// The tray panel's preset progress: the preset waiting to confirm and the last typed failure or partial stop.
+    /// It is updated from the existing preset command's completion, so the panel and the presets page share one
+    /// application path and one result.
+    tray_presets: TrayPresetProgress,
     busy: bool,
     pending: Option<CommandToken>,
     waiting: Option<tokio::task::JoinHandle<()>>,
@@ -108,6 +142,7 @@ impl LibraryBinding {
         dispatch: Dispatch,
         banner: BannerBinding,
         transfer: app_transfer::Setup,
+        notice_clock: TrayNoticeClock,
     ) -> Self {
         let profiles::Store { library, error } = store;
         Self {
@@ -136,6 +171,10 @@ impl LibraryBinding {
             partial: false,
             preset_confirmed: Vec::new(),
             pending_values: None,
+            pending_preset_revision: None,
+            preset_revisions: std::collections::HashMap::new(),
+            preset_revision_clock: 0,
+            tray_presets: TrayPresetProgress::with_clock(notice_clock),
             busy: false,
             pending: None,
             waiting: None,
@@ -175,6 +214,9 @@ impl LibraryBinding {
         self.partial = false;
         self.preset_confirmed.clear();
         self.pending_values = None;
+        self.pending_preset_revision = None;
+        self.preset_revisions.clear();
+        self.tray_presets.reset();
         self.busy = false;
         self.pending = None;
         if let Some(waiting) = self.waiting.take() {
@@ -215,14 +257,26 @@ impl LibraryBinding {
         view: &SessionView,
         profile_ready: bool,
     ) {
+        let generation_changed = view.generation != self.generation;
         self.generation = view.generation;
         self.revision = view.revision;
         self.profile_ready = profile_ready;
-        self.connection_ready =
-            matches!(view.connection, openscl4_session::ConnectionState::Ready(_));
+        self.connection_ready = matches!(view.connection, ConnectionState::Ready(_));
+        if !self.connection_ready || generation_changed {
+            // A watch receiver can skip the disconnect and see the next Ready directly.
+            // Matching values on that link do not establish an application there.
+            self.last_applied = None;
+            self.pending_preset_revision = None;
+            self.tray_presets.connection_left_ready();
+        }
         self.confirmed = view.last_confirmed;
         self.model = view.last_confirmed.map(|state| state.model);
         self.publish(window);
+    }
+
+    /// The tray panel's preset progress for this connection.
+    pub(super) fn tray_preset_progress(&self) -> &TrayPresetProgress {
+        &self.tray_presets
     }
 
     /// The library is only usable when the store was read successfully.
@@ -239,6 +293,13 @@ impl LibraryBinding {
             && self.connection_ready
     }
 
+    /// Whether the shown library Retry can actually start an application now. A click the
+    /// binding would refuse for a missing session, model or busy command must not spend a fresh
+    /// banner submission: the shown failure keeps its Retry until the command can be attempted.
+    pub(super) fn retry_ready(&self) -> bool {
+        self.write_ready() && self.model.is_some()
+    }
+
     /// The confirmed mode and curve, as a new profile or preset saves them.
     fn current(&self) -> Current {
         Current {
@@ -247,6 +308,91 @@ impl LibraryBinding {
                 .confirmed
                 .and_then(|state| state.equalizer.or(state.equalizer_left)),
         }
+    }
+
+    /// The shared state of a saved preset against the confirmed settings: applied last and still matching, matching
+    /// without being the last applied one, or not matching. The applied mark belongs to the shown connection and is
+    /// reported only while it is ready and the device still has the preset's enabled values.
+    fn preset_state(&self, name: &str, matches: bool) -> TrayPresetState {
+        if self.connection_ready && self.last_applied.as_deref() == Some(name) && matches {
+            TrayPresetState::AppliedLast
+        } else if matches {
+            TrayPresetState::MatchesCurrent
+        } else {
+            TrayPresetState::NotApplied
+        }
+    }
+
+    /// The saved quick presets as the tray panel's view sees them: the same list, order, shared match rule and
+    /// last-applied mark as the release window's preset cards. Only the library and confirmed state are read; no
+    /// command, subscription or connection is started. A library showing another model offers no presets.
+    pub(super) fn tray_presets(&self, model: ModelDriver) -> Vec<TrayPanelPreset> {
+        if self.model != Some(model) {
+            return Vec::new();
+        }
+        let current = self.current();
+        self.library
+            .presets(model)
+            .into_iter()
+            .map(|preset| {
+                let name = preset.key.name.clone();
+                let matches = self.library.preset_matches(model, &name, current);
+                let state = self.preset_state(&name, matches);
+                let revision = self.preset_revision(model, &name);
+                // The effective-field rule: only fields the modular apply path actually writes count. An action-only
+                // preset, or enabled fields the model cannot write, leave nothing to apply (as the shared
+                // `preset_summary` effective fields do for the release window), so the tray offers no write for it.
+                let writes_something = self
+                    .library
+                    .preset_apply(model, &name)
+                    .is_some_and(|(values, _)| preset_writes_something(&values));
+                TrayPanelPreset {
+                    key: name.clone(),
+                    name,
+                    state,
+                    enabled: self.write_ready() && writes_something,
+                    revision,
+                }
+            })
+            .collect()
+    }
+
+    /// The revision of the saved preset `(model, name)` on this library binding: 0 until its record changes.
+    fn preset_revision(&self, model: ModelDriver, name: &str) -> u64 {
+        self.preset_revisions
+            .get(&(
+                super::profiles::key_model(model).to_owned(),
+                name.to_owned(),
+            ))
+            .copied()
+            .unwrap_or(0)
+    }
+
+    /// The request for the saved preset `name` of `model` as this binding holds it now.
+    fn preset_request(&self, model: ModelDriver, name: &str) -> PresetRequest {
+        PresetRequest {
+            model,
+            name: name.to_owned(),
+            revision: self.preset_revision(model, name),
+            generation: self.generation,
+            epoch: self.epoch,
+        }
+    }
+
+    /// Marks a saved preset as changed: its old revision no longer describes the record, and the last-applied
+    /// mark cannot survive a change to the record that carries it. Other saved presets keep both.
+    fn preset_changed(&mut self, model: ModelDriver, name: &str) {
+        if self.last_applied.as_deref() == Some(name) {
+            self.last_applied = None;
+        }
+        self.preset_revision_clock = self.preset_revision_clock.wrapping_add(1).max(1);
+        self.preset_revisions.insert(
+            (
+                super::profiles::key_model(model).to_owned(),
+                name.to_owned(),
+            ),
+            self.preset_revision_clock,
+        );
     }
 
     /// Publishes the saved profiles onto the Equalizer page and the saved presets onto the presets page and the
@@ -264,7 +410,14 @@ impl LibraryBinding {
         state.set_eq_legacy(ModelRc::new(VecModel::default()));
         state.set_preset_skipped(self.skipped);
         state.set_preset_partial(self.partial);
-        state.set_preset_confirmed(self.preset_confirmed.join(", ").into());
+        state.set_preset_confirmed(
+            self.preset_confirmed
+                .iter()
+                .map(|field| field.label())
+                .collect::<Vec<_>>()
+                .join(", ")
+                .into(),
+        );
         self.publish_transfer(window);
         let Some(model) = model else {
             state.set_eq_profiles(ModelRc::new(VecModel::default()));
@@ -317,8 +470,6 @@ impl LibraryBinding {
             .confirmed
             .is_some_and(|state| state.tws_connected == Some(false));
         state.set_presets_need_both_earbuds(one_earbud);
-        let applied_now =
-            |name: &str| self.connection_ready && self.last_applied.as_deref() == Some(name);
         let cards: Vec<PresetCard> = self
             .library
             .presets(model)
@@ -340,15 +491,13 @@ impl LibraryBinding {
                 // "Applied" is the preset the user applied last **and** the confirmed settings still have its
                 // values. Once any of its settings changes, the device no longer matches it and only the
                 // "matches the current settings" mark can remain (for a preset that does match).
-                let applied = applied_now(&preset.key.name) && matches;
+                let status = self.preset_state(&preset.key.name, matches);
                 PresetCard {
                     name: preset.key.name.clone().into(),
-                    status: if applied {
-                        2
-                    } else if matches {
-                        1
-                    } else {
-                        0
+                    status: match status {
+                        TrayPresetState::NotApplied => 0,
+                        TrayPresetState::MatchesCurrent => 1,
+                        TrayPresetState::AppliedLast => 2,
                     },
                     fields: ModelRc::new(VecModel::from(labels)),
                     more: i32::try_from(enabled.len().saturating_sub(3)).unwrap_or_default(),
@@ -438,9 +587,13 @@ impl LibraryBinding {
         state.set_transfer_count(count);
     }
 
-    /// Applies a saved quick preset through the session.
-    pub(super) fn apply_preset(&mut self, window: &AppWindow, name: &str) {
-        self.apply(window, LibraryRequest::Preset(name.to_owned()), None);
+    /// Applies a saved quick preset through the session. Returns whether the session accepted the command.
+    pub(super) fn apply_preset(&mut self, window: &AppWindow, name: &str) -> bool {
+        let Some(model) = self.model else {
+            return false;
+        };
+        let request = self.preset_request(model, name);
+        self.apply(window, LibraryRequest::Preset(request), None)
     }
 
     /// Applies a saved equalizer profile through the session.
@@ -458,37 +611,73 @@ impl LibraryBinding {
         self.apply(window, request, Some(token));
     }
 
-    fn apply(&mut self, window: &AppWindow, request: LibraryRequest, retry: Option<CommandToken>) {
+    fn apply(
+        &mut self,
+        window: &AppWindow,
+        request: LibraryRequest,
+        retry: Option<CommandToken>,
+    ) -> bool {
         if !self.write_ready() {
-            return;
+            return false;
         }
         let Some(model) = self.model else {
-            return;
+            return false;
         };
         let Some(handle) = self.session.handle() else {
-            return;
+            return false;
         };
+        if let Some(token) = &retry
+            && token.generation() != self.generation
+        {
+            // A retry of a superseded connection generation never reaches the session; its stale banner (if
+            // it is somehow still shown) is dismissed instead.
+            self.banner.dismiss_token(window, token);
+            return false;
+        }
         let (area, name, values, skipped) = match &request {
-            LibraryRequest::Preset(name) => {
-                let Some((values, skipped)) = self.library.preset_apply(model, name) else {
-                    return;
+            LibraryRequest::Preset(preset) => {
+                // Re-check the record and its attempt/generation immediately before sending: the saved
+                // record may have changed since the failed attempt and the banner's Retry must not apply
+                // content the user never selected for retry.
+                if preset.model != model
+                    || preset.epoch != self.epoch
+                    || preset.generation != self.generation
+                    || preset.revision != self.preset_revision(model, &preset.name)
+                {
+                    if let Some(token) = &retry {
+                        self.banner.dismiss_token(window, token);
+                    }
+                    return false;
+                }
+                let Some((values, skipped)) = self.library.preset_apply(model, &preset.name) else {
+                    if let Some(token) = &retry {
+                        self.banner.dismiss_token(window, token);
+                    }
+                    return false;
                 };
-                (Area::Presets, name.clone(), values, skipped)
+                (Area::Presets, preset.name.clone(), values, skipped)
             }
             LibraryRequest::Profile(name) => {
                 let Some(values) = self.library.profile_values(model, name) else {
-                    return;
+                    if let Some(token) = &retry {
+                        self.banner.dismiss_token(window, token);
+                    }
+                    return false;
                 };
                 (Area::Profiles, name.clone(), values, 0)
             }
         };
+        // The tray panel shows the same application the page does: a preset application, whoever started it, is
+        // pending until its typed end, and its result is the one the tray view names.
+        let tracked_preset = (area == Area::Presets).then(|| name.clone());
+        let tracked_revision = (area == Area::Presets).then(|| self.preset_revision(model, &name));
         let generation = self.generation;
         let epoch = self.epoch;
         let token = retry.unwrap_or_else(|| {
             self.banner.submit(
                 generation,
                 match &request {
-                    LibraryRequest::Preset(name) => RetryAction::Preset(name.clone()),
+                    LibraryRequest::Preset(preset) => RetryAction::Preset(preset.clone()),
                     LibraryRequest::Profile(name) => RetryAction::Profile(name.clone()),
                 },
             )
@@ -510,11 +699,29 @@ impl LibraryBinding {
                 },
             },
         ) {
-            Ok(waiting) => waiting,
+            Ok(waiting) => {
+                if let Some(preset) = &tracked_preset {
+                    self.tray_presets.begin(preset);
+                    self.tray_presets.set_skipped(skipped);
+                }
+                waiting
+            }
             Err(error) => {
+                if let Some(preset) = &tracked_preset {
+                    // The command never entered the session queue, so its failure is this attempt's own result.
+                    self.tray_presets.begin(preset);
+                    self.tray_presets.set_skipped(skipped);
+                    self.tray_presets.finish(
+                        preset,
+                        TrayPanelNotice::CommandFailed,
+                        Vec::new(),
+                        None,
+                        TrayPresetStopReason::Failed,
+                    );
+                }
                 self.banner
                     .fail(window, token, super::banner::tone_of_dispatch_error(&error));
-                return;
+                return false;
             }
         };
         self.busy = true;
@@ -527,7 +734,9 @@ impl LibraryBinding {
         // A partial stop names the applied fields from this request against the confirmed snapshot the stop
         // carries; nothing is re-read from the store.
         self.pending_values = (area == Area::Presets).then_some(values);
+        self.pending_preset_revision = tracked_revision;
         self.publish(window);
+        true
     }
 
     /// Publishes the typed end of one library command.
@@ -536,8 +745,35 @@ impl LibraryBinding {
             return;
         };
         let requested = self.pending_values.take();
+        let requested_revision = self.pending_preset_revision.take();
         self.busy = false;
         self.waiting = None;
+        let partial = report.area == Area::Presets && partial_application(&report.end);
+        let confirmed_fields = if partial {
+            confirmed_preset_fields(&report.end, requested)
+        } else {
+            Vec::new()
+        };
+        // The tray panel follows every preset application of this connection, whoever started it. Its typed result
+        // is recorded before the generation check: a command of an earlier generation still reports why the
+        // pending mark went away, while the applied mark below is not set from stale outcomes.
+        if report.area == Area::Presets
+            && let Some(name) = report.name.as_deref()
+        {
+            if tone_of_end(&report.end).is_none() {
+                self.tray_presets.succeed(name);
+            } else {
+                let (notice, unconfirmed_field, reason) =
+                    tray_preset_notice(&report.end, requested, partial, &confirmed_fields);
+                self.tray_presets.finish(
+                    name,
+                    notice,
+                    confirmed_fields.clone(),
+                    unconfirmed_field,
+                    reason,
+                );
+            }
+        }
         if report.generation != self.generation {
             return;
         }
@@ -545,8 +781,8 @@ impl LibraryBinding {
             // A preset that stopped at a field still carries the fields it confirmed before it; the page says the
             // application was partial instead of claiming it was not applied at all, and names the fields the
             // stop's own confirmed snapshot reports.
-            self.partial = partial_application(&report.end);
-            self.preset_confirmed = confirmed_preset_fields(&report.end, requested);
+            self.partial = partial;
+            self.preset_confirmed = confirmed_fields;
         }
         let tone = tone_of_end(&report.end);
         match tone {
@@ -555,8 +791,16 @@ impl LibraryBinding {
                 if report.area == Area::Presets
                     && let Some(name) = report.name
                 {
-                    self.last_applied = Some(name.clone());
-                    toast_preset_applied(window, &name);
+                    // The record may have been replaced or removed while its application was in flight. The write
+                    // confirmed the old content, so it is not the applied mark of a different record now using the
+                    // same name.
+                    let unchanged = self.model.is_some_and(|model| {
+                        Some(self.preset_revision(model, &name)) == requested_revision
+                    });
+                    if self.connection_ready && unchanged {
+                        self.last_applied = Some(name.clone());
+                        toast_preset_applied(window, &name);
+                    }
                     self.publish(window);
                 }
             }
@@ -581,6 +825,11 @@ impl LibraryBinding {
         let Some(model) = self.model else {
             return;
         };
+        // Use the store's key for collision detection, the write and revision invalidation.
+        let Ok(name) = profiles::checked_name(name) else {
+            window.global::<AppState>().set_preset_create_problem(1);
+            return;
+        };
         let Some(existing) = self.existing_preset(model, name) else {
             return;
         };
@@ -601,6 +850,7 @@ impl LibraryBinding {
         let state = window.global::<AppState>();
         match result {
             Ok(()) => {
+                self.preset_changed(model, name);
                 state.set_creating_preset(false);
                 state.set_preset_create_problem(0);
                 self.publish(window);
@@ -616,6 +866,7 @@ impl LibraryBinding {
         };
         match self.library.delete_preset(model, name) {
             Ok(_) => {
+                self.preset_changed(model, name);
                 if self.editing.as_deref() == Some(name) {
                     self.editing = None;
                 }
@@ -799,7 +1050,10 @@ impl LibraryBinding {
             .library
             .set_preset_field_enabled(model, name, setting_id, enabled)
         {
-            Ok(()) => self.publish(window),
+            Ok(()) => {
+                self.preset_changed(model, name);
+                self.publish(window);
+            }
             Err(error) => self.show_store_error(window, &error),
         }
     }
@@ -811,6 +1065,7 @@ impl LibraryBinding {
         };
         match self.library.reload_preset(model, name, self.current()) {
             Ok(()) => {
+                self.preset_changed(model, name);
                 toast(window, ToastKind::PresetLoaded);
                 self.publish(window);
             }
@@ -972,7 +1227,10 @@ fn partial_application(end: &End) -> bool {
 /// that device state reports the requested value. The saved preset is not re-read, so the names describe what the
 /// device confirmed, not what the library happens to hold now. An empty list means the stop happened at the first
 /// field and nothing was confirmed.
-fn confirmed_preset_fields(end: &End, requested: Option<QuickPresetValues>) -> Vec<String> {
+fn confirmed_preset_fields(
+    end: &End,
+    requested: Option<QuickPresetValues>,
+) -> Vec<TrayPresetField> {
     let Some(requested) = requested else {
         return Vec::new();
     };
@@ -1000,14 +1258,67 @@ fn confirmed_preset_fields(end: &End, requested: Option<QuickPresetValues>) -> V
         |setting| confirmed.sound_mode_setting() == Some(setting),
     );
     if mode_confirmed {
-        fields.push(SettingId::AmbientSoundMode.translate());
+        fields.push(TrayPresetField::new(SettingId::AmbientSoundMode));
     }
     if let Some(curve) = requested.equalizer
         && curve_confirmed(curve, confirmed)
     {
-        fields.push(SettingId::VolumeAdjustments.translate());
+        fields.push(TrayPresetField::new(SettingId::VolumeAdjustments));
     }
     fields
+}
+
+/// The tray panel's notice and typed detail of a finished preset application.
+///
+/// Only a typed partial result (`PresetMismatch` or `PresetInterrupted`) is `PartialPreset`; a mismatch names the
+/// field whose read-back differed, an interruption names the first requested field the confirmed snapshot does not
+/// carry and whether the unfinished write may have reached the device. Every other failure is `CommandFailed`.
+fn tray_preset_notice(
+    end: &End,
+    requested: Option<QuickPresetValues>,
+    partial: bool,
+    confirmed: &[TrayPresetField],
+) -> (
+    TrayPanelNotice,
+    Option<TrayPresetField>,
+    TrayPresetStopReason,
+) {
+    if !partial {
+        return (
+            TrayPanelNotice::CommandFailed,
+            None,
+            TrayPresetStopReason::Failed,
+        );
+    }
+    let unconfirmed_field = unconfirmed_preset_field(requested, confirmed);
+    let reason = match end {
+        End::Command(CommandError::PresetInterrupted {
+            may_have_written, ..
+        }) => TrayPresetStopReason::Interrupted {
+            may_have_written: *may_have_written,
+        },
+        _ => TrayPresetStopReason::NotConfirmed,
+    };
+    (TrayPanelNotice::PartialPreset, unconfirmed_field, reason)
+}
+
+/// The first requested preset field the confirmed fields do not include, in application order: the field the
+/// modular session stopped at (it applies sound mode first and the curve second).
+fn unconfirmed_preset_field(
+    requested: Option<QuickPresetValues>,
+    confirmed: &[TrayPresetField],
+) -> Option<TrayPresetField> {
+    let requested = requested?;
+    let is_confirmed = |setting: SettingId| confirmed.iter().any(|field| field.setting == setting);
+    if (requested.sound_mode.is_some() || requested.ambient_sound_mode.is_some())
+        && !is_confirmed(SettingId::AmbientSoundMode)
+    {
+        return Some(TrayPresetField::new(SettingId::AmbientSoundMode));
+    }
+    if requested.equalizer.is_some() && !is_confirmed(SettingId::VolumeAdjustments) {
+        return Some(TrayPresetField::new(SettingId::VolumeAdjustments));
+    }
+    None
 }
 
 /// Whether the confirmed snapshot reports the requested curve, in every channel the model confirms.
@@ -1082,6 +1393,13 @@ fn preset_curve(fields: &[openscl4_profiles::QuickPresetField]) -> slint::Shared
         }
     }
     slint::SharedString::default()
+}
+
+/// Whether the modular preset path would send at least one field: the pilot counterpart of the effective-field
+/// count of the shared `preset_summary`. Duplicate fields collapse to one written value in the conversion, and an
+/// action-only or unsupported field leaves every value empty.
+fn preset_writes_something(values: &QuickPresetValues) -> bool {
+    values.sound_mode.is_some() || values.ambient_sound_mode.is_some() || values.equalizer.is_some()
 }
 
 /// Whether the saved gains are the confirmed curve, padded to the stored band count.

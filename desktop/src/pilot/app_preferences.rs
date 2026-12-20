@@ -12,16 +12,19 @@
 //! running while the window redraws. The language is the release client's own live choice: [`crate::model::languages`]
 //! selects the bundled translation, so Slint re-evaluates every `@tr` binding, and the words this window materialized
 //! from the library are filled again through [`Preferences`]' caller (`Backend::retranslate`). The notification
-//! area's menu sections (battery, sound mode, quick presets, LDAC) are `#268`'s deferred work: the pilot hides their
-//! choice checkboxes instead of showing controls it does not answer, while the icon itself and `closeToTray` are
-//! wired live.
+//! area's new Windows panel/menu sections (battery, sound mode, quick presets) are wired to the same session on
+//! Windows; the pilot keeps its previous Linux behaviour (no optional menu sections or tray composition switches),
+//! while the icon itself and `closeToTray` stay live as before.
 
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::{
     AppState, AppWindow, ToastKind,
     app::tray::{TrayBinding, TrayStatus},
-    config::{Accent, AppTheme, Config, ContentScale, Settings, SoundModeView},
+    config::{
+        Accent, AppTheme, Config, ContentScale, Settings, SoundModeView, TrayCapabilities,
+        TrayPlatform, TrayVisibility,
+    },
     logs,
     model::{
         device_art::{EarbudsColor, art_color},
@@ -35,6 +38,37 @@ use crate::{
 /// Creates the notification area from the settings, so a change of the icon or of `closeToTray` can rebuild it
 /// without a second definition of what the pilot's tray is.
 pub(super) type TrayFactory = Box<dyn Fn(&Settings) -> TrayBinding>;
+
+/// Whether the modular pilot offers the tray-menu composition switches on `platform`.
+///
+/// #438 requires Linux behaviour to stay unchanged. Before W7 the pilot hid all optional tray
+/// sections there; the Windows panel/menu wiring must not expose new pilot menu sections or
+/// saved tray switches on Linux, where no panel is hosted.
+fn pilot_tray_sections(platform: TrayPlatform) -> bool {
+    platform == TrayPlatform::Windows
+}
+
+/// The pilot's LDAC switch availability follows the same Windows-only menu wiring as the other
+/// tray switches; the Windows platform rule still keeps LDAC out of its tray entirely.
+fn pilot_tray_ldac_available(platform: TrayPlatform) -> bool {
+    pilot_tray_sections(platform) && platform.offers_ldac()
+}
+
+/// The native menu/panel visibility the pilot publishes for `platform`. On Linux no optional
+/// section is shown, matching the pre-W7 pilot even when saved settings keep values for Windows.
+fn pilot_tray_visibility(
+    platform: TrayPlatform,
+    settings: &Settings,
+    hosted: bool,
+    capabilities: TrayCapabilities,
+) -> TrayVisibility {
+    if !pilot_tray_sections(platform) {
+        return TrayVisibility::default();
+    }
+    settings
+        .tray_items
+        .visibility(platform, hosted, capabilities)
+}
 
 /// What a settings change makes the window publish again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -130,6 +164,26 @@ impl Preferences {
         &mut self.tray
     }
 
+    /// The saved settings, for the panel's shared visibility rule and device art colour.
+    pub(super) fn settings(&self) -> &Settings {
+        &self.config.settings
+    }
+
+    /// The resolved window appearance applied to the tray panel's own Slint theme globals.
+    pub(super) fn presentation(&self) -> &Presentation {
+        &self.presentation
+    }
+
+    /// The W4 visibility of the battery, modes, presets and LDAC sections for this window's tray state.
+    pub(super) fn tray_visibility(&self, capabilities: TrayCapabilities) -> TrayVisibility {
+        pilot_tray_visibility(
+            TrayPlatform::current(),
+            &self.config.settings,
+            self.tray.hosted(),
+            capabilities,
+        )
+    }
+
     /// Keeps the system title bar on the saved theme, for the platform that lets Slint set the desktop's own.
     pub(super) fn keep_title_bar(&mut self, window: &AppWindow) {
         self.title_bar.keep(window.window());
@@ -186,10 +240,14 @@ impl Preferences {
         state.set_app_close_to_tray(settings.close_to_tray);
         state.set_tray_battery(settings.tray_items.battery);
         state.set_tray_modes(settings.tray_items.modes);
+        state.set_tray_airplane_mode(settings.tray_items.airplane_mode);
         state.set_tray_presets(settings.tray_items.presets);
         state.set_tray_ldac(settings.tray_items.ldac);
-        // The menu's sections stay with #268: the page does not offer choices the pilot has no menu for.
-        state.set_app_tray_items_available(false);
+        let platform = TrayPlatform::current();
+        state.set_app_tray_ldac_available(pilot_tray_ldac_available(platform));
+        // W7 wires the Windows panel/menu sections to the session; Linux keeps the pilot's previous
+        // behaviour, where the optional tray composition choices are not offered.
+        state.set_app_tray_items_available(pilot_tray_sections(platform));
         // The shared Toggle, CheckRow, Segmented option and Swatch controls are part of this window's keyboard
         // chain, as in the release window (#346). The comparison stand keeps the property at its default, false.
         state.set_app_controls_focusable(true);
@@ -276,6 +334,8 @@ impl Preferences {
             .map(|language| language.code.to_string());
         self.config.save();
         let language = crate::model::languages::apply(self.config.settings.language.as_deref());
+        // The tray panel is a separate Slint unit and re-evaluates its own @tr bindings with this update.
+        slint::update_all_translations();
         // The selected language's own names and the page's choice are published in it, without touching the
         // appearance or the session.
         self.publish(window);
@@ -295,15 +355,11 @@ impl Preferences {
 
     /// What the notification area's menu shows, one of its four sections.
     ///
-    /// The choice is kept with the other saved settings, like the release window keeps it, even though this window's
-    /// menu sections are still `#268`'s deferred work.
+    /// The choice is kept with the other saved settings and published by the same shared visibility rule the native
+    /// menu and the tray panel use; the next `render_tray` applies it without a restart.
     pub(super) fn set_tray_item(&mut self, window: &AppWindow, index: i32, on: bool) {
-        match index {
-            0 => self.config.settings.tray_items.battery = on,
-            1 => self.config.settings.tray_items.modes = on,
-            2 => self.config.settings.tray_items.presets = on,
-            3 => self.config.settings.tray_items.ldac = on,
-            _ => return,
+        if !self.config.settings.tray_items.set(index, on) {
+            return;
         }
         self.config.save();
         self.publish(window);
@@ -438,6 +494,7 @@ mod tests {
             crate::config::TrayItems {
                 battery: true,
                 modes: true,
+                airplane_mode: true,
                 presets: true,
                 ldac: true,
             }
@@ -471,6 +528,145 @@ mod tests {
                 .take(2)
                 .collect::<Vec<_>>(),
             "the saved order puts the equalizer before the sound mode"
+        );
+    }
+
+    /// The pilot's tray switches are published and saved through the same indices as the release window. On
+    /// Windows their menu sections are wired; Linux keeps the pre-W7 pilot behaviour without exposing new
+    /// menu sections or composition switches, while saved `ldac` values remain intact.
+    #[test]
+    fn the_pilot_tray_switches_are_saved_live_and_keep_ldac() {
+        use crate::config::{TrayItems, TrayPlatform};
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("openscl4-config.toml");
+        std::fs::write(
+            &path,
+            "language = \"en\"\ntray = true\ncloseToTray = true\n[trayItems]\nbattery = true\nmodes = true\npresets = true\nldac = true\n",
+        )
+        .unwrap();
+        let window = crate::pilot::test_fixtures::headless_window();
+        let mut preferences = Preferences::new(
+            Config::load(path.clone()),
+            TitleBar::default(),
+            TrayBinding::presence(true, true, true),
+            Box::new(|settings| TrayBinding::presence(true, true, settings.close_to_tray)),
+        );
+        preferences.publish(&window);
+        let state = window.global::<AppState>();
+        assert_eq!(
+            pilot_tray_sections(TrayPlatform::current()),
+            state.get_app_tray_items_available(),
+            "the pilot offers tray composition switches only for the Windows menu wiring"
+        );
+        assert_eq!(
+            pilot_tray_ldac_available(TrayPlatform::current()),
+            state.get_app_tray_ldac_available()
+        );
+        assert!(state.get_tray_battery());
+        assert!(state.get_tray_modes());
+        assert!(state.get_tray_airplane_mode());
+        assert!(state.get_tray_presets());
+        assert!(state.get_tray_ldac());
+
+        preferences.set_tray_item(&window, 1, false);
+        assert!(!state.get_tray_modes());
+        assert!(
+            state.get_tray_ldac(),
+            "a neighbour switch never clears saved LDAC"
+        );
+        assert!(state.get_tray_battery() && state.get_tray_presets());
+        let saved = Config::load(path.clone()).settings;
+        assert!(saved.tray && saved.close_to_tray);
+        assert_eq!(
+            TrayItems {
+                modes: false,
+                ..TrayItems::default()
+            },
+            saved.tray_items
+        );
+
+        preferences.set_tray_item(&window, 0, false);
+        preferences.set_tray_item(&window, 2, false);
+        preferences.set_tray_item(&window, 3, false);
+        assert_eq!(
+            TrayItems {
+                battery: false,
+                modes: false,
+                presets: false,
+                airplane_mode: true,
+                ldac: false,
+            },
+            Config::load(path.clone()).settings.tray_items
+        );
+        preferences.set_tray_item(&window, 3, true);
+        assert!(state.get_tray_ldac());
+        assert!(Config::load(path.clone()).settings.tray_items.ldac);
+
+        preferences.set_tray_item(&window, 4, false);
+        assert!(
+            !state.get_tray_airplane_mode(),
+            "the Airplane Mode tray switch is published live"
+        );
+        assert!(!Config::load(path.clone()).settings.tray_items.airplane_mode);
+        assert_eq!(
+            TrayItems {
+                battery: false,
+                modes: false,
+                presets: false,
+                airplane_mode: false,
+                ldac: true,
+            },
+            Config::load(path.clone()).settings.tray_items
+        );
+
+        let before = std::fs::read(&path).unwrap();
+        preferences.set_tray_item(&window, 5, true);
+        assert_eq!(before, std::fs::read(&path).unwrap());
+        assert!(
+            state.get_tray_ldac() && !state.get_tray_airplane_mode(),
+            "an unknown index changes no switch"
+        );
+    }
+
+    /// W7 wires the pilot's new optional menu sections only for Windows. Linux keeps the previous
+    /// pilot behaviour: no optional menu section is visible and no composition switch is offered,
+    /// even with saved values that Windows uses; the saved settings themselves are not rewritten.
+    #[test]
+    fn the_pilot_tray_sections_and_visibility_are_windows_only() {
+        use crate::config::{TrayCapabilities, TrayPlatform};
+
+        let settings = Settings::default();
+        let capabilities = TrayCapabilities {
+            battery: true,
+            modes: true,
+            presets: true,
+            ldac: true,
+        };
+        let windows = TrayPlatform::Windows;
+        let linux = TrayPlatform::Linux;
+        assert!(pilot_tray_sections(windows));
+        assert!(!pilot_tray_sections(linux));
+        assert!(!pilot_tray_ldac_available(windows));
+        assert!(!pilot_tray_ldac_available(linux));
+
+        let visible_windows = pilot_tray_visibility(windows, &settings, true, capabilities);
+        assert!(visible_windows.battery && visible_windows.modes && visible_windows.presets);
+        assert!(
+            !visible_windows.ldac,
+            "Windows never offers LDAC in the tray or its composition switches"
+        );
+        assert_eq!(
+            TrayVisibility::default(),
+            pilot_tray_visibility(linux, &settings, true, capabilities),
+            "the Linux pilot shows none of the newly wired optional menu sections"
+        );
+        assert!(
+            settings.tray_items.battery
+                && settings.tray_items.modes
+                && settings.tray_items.presets
+                && settings.tray_items.ldac,
+            "evaluating Linux visibility leaves the saved settings untouched"
         );
     }
 }

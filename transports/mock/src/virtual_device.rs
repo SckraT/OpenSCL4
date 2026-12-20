@@ -1245,6 +1245,35 @@ impl TransportProvider for VirtualA3949 {
     }
 }
 
+/// A virtual P20i/P25i/R50i that confirms one earbud only: the TWS-connected byte is false (the other side is
+/// absent) and the right battery byte is the absent marker, while the left battery stays present.
+///
+/// The offsets are the measured A3949 state layout (`TWS_STATUS` starts at 0, its connected byte is 1;
+/// `BATTERY_RIGHT` is 3). This is a debug/UIA responder, not a normal release device.
+pub struct VirtualA3949OneEarbud;
+
+#[async_trait]
+impl TransportProvider for VirtualA3949OneEarbud {
+    async fn connect(
+        &self,
+        _target: &ConnectTarget,
+    ) -> Result<Box<dyn TransportLink>, TransportError> {
+        let model = ModelDriver::A3949;
+        let mut state = fixture_body(model, A3949_STATE_REPLY);
+        state[1] = 0;
+        state[3] = u8::MAX;
+        Ok(open_link(Some(Responder::with_state(
+            model,
+            ResponderOptions {
+                acknowledge_writes: true,
+                apply_equalizer: true,
+            },
+            Arc::new(Mutex::new(state)),
+        )))
+        .0)
+    }
+}
+
 impl VirtualA3953 {
     /// Enables multipoint for a reversible peer-action scenario.
     pub fn with_multipoint() -> impl TransportProvider {

@@ -241,8 +241,11 @@ msgstr "Bluetooth の設定"
 msgid "Could not change “{}”. The device kept its previous value."
 msgstr "「{}」を変更できませんでした。デバイスは以前の値のままです。"
 
-msgid "The change to “{}” was sent, but the device did not confirm it. Its current value is unknown."
-msgstr "「{}」の変更は送信されましたが、デバイスは確認していません。現在の値は不明です。"
+msgid "The change to “{}” was not confirmed. Its current value is unknown."
+msgstr "「{}」の変更は確認されていません。現在の値は不明です。"
+
+msgid "The change to “{}” may have been sent, but the device did not confirm it. Its current value is unknown."
+msgstr "「{}」の変更は送信された可能性がありますが、デバイスは確認していません。現在の値は不明です。"
 
 msgid "The change was sent, but the device did not confirm it. The last confirmed curve is shown."
 msgstr "変更は送信されましたが、デバイスは確認していません。最後に確認されたカーブを表示しています。"
@@ -1474,3 +1477,48 @@ msgstr "アーカイブを保存できませんでした。"
 
 msgid "The archive contains the manifest and any frames captured while this page was open. It may contain no frames."
 msgstr "アーカイブにはマニフェストと、このページを開いている間にキャプチャしたフレームが含まれます。フレームが含まれない場合もあります。"
+
+# Tray panel (#441)
+
+msgid "Quick controls"
+msgstr "クイック操作"
+
+msgid "Reconnecting…"
+msgstr "再接続中…"
+
+msgid "Unknown"
+msgstr "不明"
+
+msgid "Waiting for confirmation"
+msgstr "確認を待っています"
+
+msgid "The command did not complete. Try again."
+msgstr "コマンドは完了しませんでした。もう一度お試しください。"
+
+msgid "The change was rejected. The device kept its previous value."
+msgstr "変更は拒否されました。デバイスは以前の値のままです。"
+
+msgid "The device did not confirm the change. Its current value is unknown."
+msgstr "デバイスは変更を確認していません。現在の値は不明です。"
+
+msgid "Could not change “{}”. {}."
+msgstr "「{}」を変更できませんでした。{}。"
+
+msgid "The device did not confirm the remaining settings."
+msgstr "デバイスは残りの設定を確認しませんでした。"
+
+
+msgid "The connection was lost before the preset application completed. Changes may have been sent to the device but were not confirmed."
+msgstr "プリセットの適用が完了する前に接続が失われました。変更はデバイスに送信された可能性がありますが、確認されていません。"
+
+msgid "The device did not confirm the change to “{}”."
+msgstr "デバイスは「{}」の変更を確認しませんでした。"
+
+msgid "The preset stopped before the change to “{}” was sent."
+msgstr "「{}」の変更が送信される前にプリセットが停止しました。"
+
+msgid "The preset stopped before the remaining change was sent."
+msgstr "残りの変更が送信される前にプリセットが停止しました。"
+
+msgid "Airplane Mode"
+msgstr "機内モード"

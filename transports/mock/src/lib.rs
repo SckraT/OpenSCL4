@@ -4,6 +4,11 @@
 
 mod virtual_device;
 
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, AtomicU64, Ordering},
+};
+
 use virtual_device::Responder;
 pub use virtual_device::{
     SharedVirtualSoundcoreDevice, VirtualA3004, VirtualA3005, VirtualA3027, VirtualA3028,
@@ -11,8 +16,8 @@ pub use virtual_device::{
     VirtualA3062, VirtualA3116, VirtualA3330, VirtualA3388, VirtualA3876, VirtualA3909,
     VirtualA3926, VirtualA3930, VirtualA3931, VirtualA3933, VirtualA3935, VirtualA3936,
     VirtualA3939, VirtualA3944, VirtualA3945, VirtualA3947, VirtualA3948, VirtualA3949,
-    VirtualA3951, VirtualA3952, VirtualA3953, VirtualA3955, VirtualA3957, VirtualA3959,
-    VirtualA3968, VirtualD1101, VirtualD1202, VirtualD1202C, VirtualD1301,
+    VirtualA3949OneEarbud, VirtualA3951, VirtualA3952, VirtualA3953, VirtualA3955, VirtualA3957,
+    VirtualA3959, VirtualA3968, VirtualD1101, VirtualD1202, VirtualD1202C, VirtualD1301,
     VirtualIncompatibleA3954, VirtualSoundcoreDevice, VirtualUnknownIdentity, VirtualUnknownTws,
 };
 
@@ -54,6 +59,71 @@ impl TransportProvider for VirtualSoundcoreDevice {
         _target: &ConnectTarget,
     ) -> Result<Box<dyn TransportLink>, TransportError> {
         Ok(open_link(Some(Responder::new(true))).0)
+    }
+}
+
+/// A controllable virtual Liberty 4 Pro for deterministic link-loss scenarios.
+///
+/// Connections open the same A3954 responder as [`VirtualSoundcoreDevice`], while the test can fail further
+/// connects and disconnect the current link through this handle. Clones share that control. This lives in the
+/// test-only mock crate; neither the desktop release transport nor the production session uses it.
+#[derive(Clone, Default)]
+pub struct ControllableVirtualSoundcoreDevice {
+    inner: Arc<ControllableVirtualSoundcoreDeviceInner>,
+}
+
+#[derive(Default)]
+struct ControllableVirtualSoundcoreDeviceInner {
+    connect_failure: AtomicBool,
+    current_link: Mutex<Option<MockDisconnect>>,
+    connected_links: AtomicU64,
+}
+
+impl ControllableVirtualSoundcoreDevice {
+    /// Whether new connects currently fail with [`TransportError::Disconnected`].
+    pub fn set_connect_failure(&self, failing: bool) {
+        self.inner.connect_failure.store(failing, Ordering::SeqCst);
+    }
+
+    /// Drops the most recently opened link, if it is still held; returns whether there was one to drop.
+    pub fn disconnect_current_link(&self) -> bool {
+        let current = self
+            .inner
+            .current_link
+            .lock()
+            .expect("the controllable virtual link slot is not poisoned")
+            .take();
+        if let Some(disconnect) = current {
+            disconnect.disconnect();
+            true
+        } else {
+            false
+        }
+    }
+
+    /// The number of links this device has successfully opened, including reconnects.
+    pub fn connected_links(&self) -> u64 {
+        self.inner.connected_links.load(Ordering::SeqCst)
+    }
+}
+
+#[async_trait]
+impl TransportProvider for ControllableVirtualSoundcoreDevice {
+    async fn connect(
+        &self,
+        _target: &ConnectTarget,
+    ) -> Result<Box<dyn TransportLink>, TransportError> {
+        if self.inner.connect_failure.load(Ordering::SeqCst) {
+            return Err(TransportError::Disconnected);
+        }
+        let (link, disconnect) = open_link(Some(Responder::new(true)));
+        *self
+            .inner
+            .current_link
+            .lock()
+            .expect("the controllable virtual link slot is not poisoned") = Some(disconnect);
+        self.inner.connected_links.fetch_add(1, Ordering::SeqCst);
+        Ok(link)
     }
 }
 

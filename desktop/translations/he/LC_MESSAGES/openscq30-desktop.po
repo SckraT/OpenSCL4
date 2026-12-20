@@ -241,8 +241,11 @@ msgstr "הגדרות Bluetooth"
 msgid "Could not change “{}”. The device kept its previous value."
 msgstr "לא ניתן לשנות את „{}”. המכשיר שמר על הערך הקודם."
 
-msgid "The change to “{}” was sent, but the device did not confirm it. Its current value is unknown."
-msgstr "השינוי ב־״{}״ נשלח, אך ההתקן לא אישר אותו. הערך הנוכחי אינו ידוע."
+msgid "The change to “{}” was not confirmed. Its current value is unknown."
+msgstr "השינוי ב־״{}״ לא אושר. הערך הנוכחי אינו ידוע."
+
+msgid "The change to “{}” may have been sent, but the device did not confirm it. Its current value is unknown."
+msgstr "ייתכן שהשינוי ב־״{}״ נשלח, אך ההתקן לא אישר אותו. הערך הנוכחי אינו ידוע."
 
 msgid "The change was sent, but the device did not confirm it. The last confirmed curve is shown."
 msgstr "השינוי נשלח, אך ההתקן לא אישר אותו. מוצגת העקומה המאושרת האחרונה."
@@ -1477,3 +1480,48 @@ msgstr "לא ניתן היה לשמור את הארכיון."
 
 msgid "The archive contains the manifest and any frames captured while this page was open. It may contain no frames."
 msgstr "הארכיון מכיל את המניפסט וכל פריימים שנלכדו בזמן שהדף הזה היה פתוח. ייתכן שלא יכיל פריימים."
+
+# Tray panel (#441)
+
+msgid "Quick controls"
+msgstr "בקרה מהירה"
+
+msgid "Reconnecting…"
+msgstr "מתחבר מחדש…"
+
+msgid "Unknown"
+msgstr "לא ידוע"
+
+msgid "Waiting for confirmation"
+msgstr "ממתין לאישור"
+
+msgid "The command did not complete. Try again."
+msgstr "הפקודה לא הושלמה. נסו שוב."
+
+msgid "The change was rejected. The device kept its previous value."
+msgstr "השינוי נדחה. המכשיר שמר על הערך הקודם."
+
+msgid "The device did not confirm the change. Its current value is unknown."
+msgstr "ההתקן לא אישר את השינוי. הערך הנוכחי אינו ידוע."
+
+msgid "Could not change “{}”. {}."
+msgstr "לא ניתן לשנות את „{}”. {}."
+
+msgid "The device did not confirm the remaining settings."
+msgstr "המכשיר לא אישר את ההגדרות הנותרות."
+
+
+msgid "The connection was lost before the preset application completed. Changes may have been sent to the device but were not confirmed."
+msgstr "החיבור אבד לפני שהשלמת החלת הפריסט. ייתכן שהשינויים נשלחו למכשיר, אך לא אושרו."
+
+msgid "The device did not confirm the change to “{}”."
+msgstr "ההתקן לא אישר את השינוי ב־״{}״."
+
+msgid "The preset stopped before the change to “{}” was sent."
+msgstr "הפריסט נעצר לפני שהשינוי ב־״{}״ נשלח."
+
+msgid "The preset stopped before the remaining change was sent."
+msgstr "הפריסט נעצר לפני שהשינוי הנותר נשלח."
+
+msgid "Airplane Mode"
+msgstr "מצב טיסה"

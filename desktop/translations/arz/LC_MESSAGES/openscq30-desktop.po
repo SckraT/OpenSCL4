@@ -241,8 +241,11 @@ msgstr "إعدادات البلوتوث"
 msgid "Could not change “{}”. The device kept its previous value."
 msgstr "مقدرناش نغيّر „{}“. الجهاز فضل على القيمة القديمة."
 
-msgid "The change to “{}” was sent, but the device did not confirm it. Its current value is unknown."
-msgstr "تم إرسال تغيير «{}»، لكن الجهاز لم يؤكده. القيمة الحالية غير معروفة."
+msgid "The change to “{}” was not confirmed. Its current value is unknown."
+msgstr "لم يتم تأكيد تغيير «{}». القيمة الحالية غير معروفة."
+
+msgid "The change to “{}” may have been sent, but the device did not confirm it. Its current value is unknown."
+msgstr "ربما أُرسل تغيير «{}»، لكن الجهاز لم يؤكده. القيمة الحالية غير معروفة."
 
 msgid "The change was sent, but the device did not confirm it. The last confirmed curve is shown."
 msgstr "تم إرسال التغيير، لكن الجهاز لم يؤكده. يتم عرض آخر منحنى مؤكد."
@@ -1489,3 +1492,48 @@ msgstr "تعذّر حفظ الأرشيف."
 
 msgid "The archive contains the manifest and any frames captured while this page was open. It may contain no frames."
 msgstr "يحتوي الأرشيف على البيان وأي إطارات تم التقاطها أثناء فتح هذه الصفحة. قد لا يحتوي على أي إطارات."
+
+# Tray panel (#441)
+
+msgid "Quick controls"
+msgstr "عناصر التحكم السريعة"
+
+msgid "Reconnecting…"
+msgstr "جارٍ إعادة الاتصال…"
+
+msgid "Unknown"
+msgstr "غير معروف"
+
+msgid "Waiting for confirmation"
+msgstr "في انتظار التأكيد"
+
+msgid "The command did not complete. Try again."
+msgstr "لم يكتمل تنفيذ الأمر. حاول مرة أخرى."
+
+msgid "The change was rejected. The device kept its previous value."
+msgstr "تم رفض التغيير. الجهاز فضل على القيمة القديمة."
+
+msgid "The device did not confirm the change. Its current value is unknown."
+msgstr "لم يؤكد الجهاز التغيير. القيمة الحالية غير معروفة."
+
+msgid "Could not change “{}”. {}."
+msgstr "مقدرناش نغيّر „{}“. {}."
+
+msgid "The device did not confirm the remaining settings."
+msgstr "الجهاز مأكّدش الإعدادات المتبقية."
+
+
+msgid "The connection was lost before the preset application completed. Changes may have been sent to the device but were not confirmed."
+msgstr "الاتصال اتقطع قبل ما تطبيق البرست يخلص. التغييرات ممكن تكون اتبعتت للجهاز بس ما اتأكدتش."
+
+msgid "The device did not confirm the change to “{}”."
+msgstr "الجهاز مأكّدش تغيير «{}»."
+
+msgid "The preset stopped before the change to “{}” was sent."
+msgstr "البرست وقف قبل ما اتبعت تغيير «{}»."
+
+msgid "The preset stopped before the remaining change was sent."
+msgstr "البرست وقف قبل ما اتبعت التغيير المتبقي."
+
+msgid "Airplane Mode"
+msgstr "وضع الطيران"

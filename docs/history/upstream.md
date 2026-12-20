@@ -279,6 +279,13 @@ setting-row flow and Diagnostics changes are not part of this adaptation (the se
 the diagnostics page is #320's own page). The headless geometric test in `desktop/src/accessibility.rs` and the UI
 Automation phase in `scripts/pilot-app-check.ps1` pin the three centres on one line.
 
+### Tray panel footer button options (#441)
+
+The shared `Button` in `desktop/ui/components/basics.slint` gained two additive properties, `quiet` (the foreground
+becomes `Theme.muted` for a secondary action) and `text-weight` (default 500), so the compact tray panel's footer
+can follow its mockup hierarchy (accent Open at 600, muted Quit at 400) without a page-local button. This is
+OpenSCL4's own extension, not donor code; every earlier `Button` call keeps the same behaviour.
+
 ## Current identity and support
 
 The current clients install as OpenSCL4. The Android release ID is `io.github.sckrat.openscl4`; Windows installer/app identity and Linux desktop ID are separate from upstream. Desktop data lives under `openscl4/` in the platform configuration directory; Android uses its own application sandbox. There is no automatic data import from OpenSCQ30. See [ADR 0003](../adr/0003-separate-application-identity.md).
