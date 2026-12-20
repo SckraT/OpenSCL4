@@ -1,13 +1,9 @@
 //! The sound modes as one scale from 1 to 11, as android/app/src/main/java/com/oppzippy/openscq30/ui/sound/
 //! SoundModeScale.kt: 1 to 5 transparency (1 the strongest), 6 normal, 7 to 11 noise canceling (11 the strongest).
 
-use crate::devices::soundcore::common::structures::{
-    NoiseCancelingMode as LegacyNoiseCancelingMode, TransparencyMode as LegacyTransparencyMode,
-};
 use crate::i18n::fl;
 use crate::settings::{Setting, SettingId, Value};
 use openscl4_models::{AmbientNoiseCancelingMode, ModelDriver, SoundMode, TransparencyMode};
-use openscq30_i18n::Translate;
 
 use super::SettingMap;
 
@@ -86,27 +82,25 @@ pub mod noise_canceling_mode {
 
 /// The window's words for a shared ambient noise-canceling sub-mode.
 ///
-/// The modular state reports the sub-mode as a typed value, without the legacy select's translated options, so a
-/// client translates it here through the legacy registration enum's own `Translate` table instead of repeating the
-/// catalog ids. The words are exactly the ones the release window shows for the same value.
+/// The modular state reports the sub-mode as a typed value, without the legacy select's translated options. The words
+/// live here as the shared client's own data, using the same catalog keys, so a client shows the window's words without
+/// depending on a legacy driver registration.
 pub fn ambient_noise_canceling_mode_label(mode: AmbientNoiseCancelingMode) -> String {
-    let legacy = match mode {
-        AmbientNoiseCancelingMode::Transport => LegacyNoiseCancelingMode::Transport,
-        AmbientNoiseCancelingMode::Outdoor => LegacyNoiseCancelingMode::Outdoor,
-        AmbientNoiseCancelingMode::Indoor => LegacyNoiseCancelingMode::Indoor,
-        AmbientNoiseCancelingMode::Custom => LegacyNoiseCancelingMode::Custom,
-    };
-    legacy.translate()
+    match mode {
+        AmbientNoiseCancelingMode::Transport => fl!("transport"),
+        AmbientNoiseCancelingMode::Outdoor => fl!("outdoor"),
+        AmbientNoiseCancelingMode::Indoor => fl!("indoor"),
+        AmbientNoiseCancelingMode::Custom => fl!("custom"),
+    }
 }
 
-/// The window's words for a shared ambient transparency sub-mode, from the legacy registration enum's own
-/// `Translate` table, so the pilot shows exactly the release window's words.
+/// The window's words for a shared ambient transparency sub-mode, from the shared client's own keys, so the pilot
+/// shows exactly the release window's words without importing a legacy driver registration.
 pub fn ambient_transparency_mode_label(mode: TransparencyMode) -> String {
-    let legacy = match mode {
-        TransparencyMode::FullyTransparent => LegacyTransparencyMode::FullyTransparent,
-        TransparencyMode::VocalMode => LegacyTransparencyMode::VocalMode,
-    };
-    legacy.translate()
+    match mode {
+        TransparencyMode::FullyTransparent => fl!("fully-transparent"),
+        TransparencyMode::VocalMode => fl!("vocal-mode"),
+    }
 }
 
 // Models that keep the mode and its strength as one position from 1 to 11, which is what the scale shows. They offer
@@ -632,14 +626,15 @@ mod tests {
         );
     }
 
-    /// The modular confirmed state carries the typed sub-modes, so the words a client shows for them come from the
-    /// same catalogs as the legacy options; every value a device can report has a label.
+    /// The modular confirmed state carries the typed sub-modes; every value a device can report has a label, from
+    /// the shared client's own keys without a legacy driver registration.
     #[test]
     fn every_shared_ambient_sub_mode_has_the_windows_words() {
         for mode in [
             AmbientNoiseCancelingMode::Transport,
             AmbientNoiseCancelingMode::Outdoor,
             AmbientNoiseCancelingMode::Indoor,
+            AmbientNoiseCancelingMode::Custom,
         ] {
             assert!(!ambient_noise_canceling_mode_label(mode).is_empty());
         }
@@ -732,5 +727,191 @@ mod tests {
         }
         // The core's `SoundMode` order is the shared order: airplane mode is never a choice.
         assert!(!MODE_CHOICES.contains(&SoundMode::AirplaneMode));
+    }
+
+    fn sound_mode_reference() -> serde_json::Value {
+        serde_json::from_str(include_str!("fixtures/sound_mode_reference.json"))
+            .expect("the recorded sound mode reference is JSON")
+    }
+
+    fn serialized_scale_settings(position: i32) -> serde_json::Value {
+        let settings: Vec<(String, serde_json::Value)> = sound_mode_scale_settings(position)
+            .into_iter()
+            .map(|(id, value)| {
+                let id: &str = <&str>::from(id);
+                (
+                    id.to_string(),
+                    serde_json::to_value(value).expect("the value is JSON"),
+                )
+            })
+            .collect();
+        serde_json::to_value(settings).expect("the settings are JSON")
+    }
+
+    fn static_mode(mode: &str) -> &'static str {
+        match mode {
+            ambient_mode::NOISE_CANCELING => ambient_mode::NOISE_CANCELING,
+            ambient_mode::TRANSPARENCY => ambient_mode::TRANSPARENCY,
+            ambient_mode::NORMAL => ambient_mode::NORMAL,
+            ambient_mode::AIRPLANE => ambient_mode::AIRPLANE,
+            other => panic!("the reference names a known mode: {other}"),
+        }
+    }
+
+    /// The shared scale 1..=11, its neutral position and extremes, the sub-mode words, the supported models and the
+    /// unavailable or unknown states match the reference recorded before the client stopped importing the old driver
+    /// enums. The reference is a fixed fixture, not derived from the functions under test.
+    #[test]
+    fn the_sound_mode_scale_matches_the_recorded_reference() {
+        let reference = sound_mode_reference();
+        assert_eq!(reference["constants"]["min"], SCALE_MIN);
+        assert_eq!(reference["constants"]["normal"], SCALE_NORMAL);
+        assert_eq!(reference["constants"]["max"], SCALE_MAX);
+
+        let positions = reference["positions"].as_array().expect("positions");
+        assert_eq!(11, positions.len());
+        for (index, entry) in positions.iter().enumerate() {
+            let position = i32::try_from(index + 1).expect("position fits i32");
+            assert_eq!(entry["position"], position);
+            let mode = entry["mode"].as_str().expect("mode");
+            let strength = entry["strength"]
+                .as_i64()
+                .map(|value| i32::try_from(value).expect("strength fits i32"));
+            assert_eq!(Some((mode, strength)), scale_mode(position), "{position}");
+            assert_eq!(
+                entry["settings"],
+                serialized_scale_settings(position),
+                "{position}"
+            );
+            let strength = strength.unwrap_or(1);
+            assert_eq!(
+                Some(position),
+                sound_mode_scale_value(&device(static_mode(mode), strength, strength)),
+                "{position}"
+            );
+        }
+        assert_eq!(Some((ambient_mode::NORMAL, None)), scale_mode(SCALE_NORMAL));
+        assert_eq!(
+            Some((ambient_mode::TRANSPARENCY, Some(5))),
+            scale_mode(SCALE_MIN)
+        );
+        assert_eq!(
+            Some((ambient_mode::NOISE_CANCELING, Some(5))),
+            scale_mode(SCALE_MAX)
+        );
+
+        for entry in reference["outOfRange"].as_array().expect("out of range") {
+            let position = i32::try_from(entry["position"].as_i64().expect("position"))
+                .expect("position fits i32");
+            assert!(entry["scaleMode"].is_null());
+            assert_eq!(None, scale_mode(position), "{position}");
+        }
+        assert_eq!(
+            reference["clampedSettings"]["0"],
+            serialized_scale_settings(0)
+        );
+        assert_eq!(
+            reference["clampedSettings"]["12"],
+            serialized_scale_settings(12)
+        );
+
+        for entry in reference["scaleValueCases"]
+            .as_array()
+            .expect("scale value cases")
+        {
+            let mode = entry["mode"].as_str().expect("mode");
+            let strength = entry["strength"]
+                .as_i64()
+                .map(|value| i32::try_from(value).expect("strength fits i32"));
+            let expected = entry["expected"]
+                .as_i64()
+                .map(|value| i32::try_from(value).expect("expected fits i32"));
+            assert_eq!(expected, scale_position(mode, strength), "{entry}");
+        }
+
+        for (mode, expected) in reference["ambientLabels"]
+            .as_object()
+            .expect("ambient labels")
+        {
+            assert_eq!(
+                expected.as_str(),
+                ambient_mode_label(mode).as_deref(),
+                "{mode}"
+            );
+        }
+        let noise_labels = reference["noiseCancelingSubModeLabels"]
+            .as_object()
+            .expect("noise canceling labels");
+        assert_eq!(4, noise_labels.len());
+        for (name, expected) in noise_labels {
+            let mode = match name.as_str() {
+                "Transport" => AmbientNoiseCancelingMode::Transport,
+                "Outdoor" => AmbientNoiseCancelingMode::Outdoor,
+                "Indoor" => AmbientNoiseCancelingMode::Indoor,
+                "Custom" => AmbientNoiseCancelingMode::Custom,
+                other => panic!("{other}"),
+            };
+            assert_eq!(
+                expected.as_str(),
+                Some(ambient_noise_canceling_mode_label(mode).as_str()),
+                "{name}"
+            );
+        }
+        let transparency_labels = reference["transparencySubModeLabels"]
+            .as_object()
+            .expect("transparency labels");
+        assert_eq!(2, transparency_labels.len());
+        for (name, expected) in transparency_labels {
+            let mode = match name.as_str() {
+                "FullyTransparent" => TransparencyMode::FullyTransparent,
+                "VocalMode" => TransparencyMode::VocalMode,
+                other => panic!("{other}"),
+            };
+            assert_eq!(
+                expected.as_str(),
+                Some(ambient_transparency_mode_label(mode).as_str()),
+                "{name}"
+            );
+        }
+
+        for case in reference["supportsScale"]
+            .as_array()
+            .expect("supports scale")
+        {
+            let model = case["model"].as_str().expect("model");
+            let modes: Vec<&'static str> = case["modes"]
+                .as_array()
+                .expect("modes")
+                .iter()
+                .map(|mode| static_mode(mode.as_str().expect("mode")))
+                .collect();
+            let settings = if modes.is_empty() {
+                SettingMap::new()
+            } else {
+                SettingMap::from([(SettingId::AmbientSoundMode, select(&modes, modes[0]))])
+            };
+            assert_eq!(
+                case["expected"].as_bool().expect("expected"),
+                supports_sound_mode_scale(model, &settings),
+                "{case}"
+            );
+        }
+        // Unknown or unavailable state has no position and offers no scale.
+        assert!(!supports_sound_mode_scale(
+            "SoundcoreA3954",
+            &SettingMap::new()
+        ));
+        assert_eq!(None, sound_mode_scale_value(&SettingMap::new()));
+        assert_eq!(
+            None,
+            sound_mode_scale_value(&SettingMap::from([(
+                SettingId::ManualNoiseCanceling,
+                strength(3)
+            )]))
+        );
+        assert_eq!(
+            None,
+            sound_mode_scale_value(&device("SomeModeNoDeviceUses", 3, 2))
+        );
     }
 }

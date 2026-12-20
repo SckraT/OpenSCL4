@@ -1796,4 +1796,48 @@ mod tests {
             );
         }
     }
+
+    /// Unknown sound-mode values are refused with the catalog's typed translation error before any command is built,
+    /// and the known values still parse into their typed sub-modes.
+    #[test]
+    fn sound_mode_sub_modes_keep_their_typed_refusals() {
+        use openscl4_models::AmbientNoiseCancelingMode;
+
+        for (code, expected) in [
+            ("Transport", AmbientNoiseCancelingMode::Transport),
+            ("Outdoor", AmbientNoiseCancelingMode::Outdoor),
+            ("Indoor", AmbientNoiseCancelingMode::Indoor),
+            ("Custom", AmbientNoiseCancelingMode::Custom),
+        ] {
+            assert_eq!(
+                Ok(expected),
+                parse_ambient_noise_canceling_mode(code),
+                "{code}"
+            );
+        }
+        assert_eq!(
+            Err(CommandTranslationError),
+            parse_ambient_noise_canceling_mode("SomeModeNoDeviceUses")
+        );
+        for (code, expected) in [
+            ("FullyTransparent", TransparencyMode::FullyTransparent),
+            ("VocalMode", TransparencyMode::VocalMode),
+        ] {
+            assert_eq!(Ok(expected), parse_transparency_mode(code), "{code}");
+        }
+        assert_eq!(
+            Err(CommandTranslationError),
+            parse_transparency_mode("SomeModeNoDeviceUses")
+        );
+        let state = a3954_state();
+        let strengths = RememberedStrengths::default();
+        assert_eq!(
+            CommandTranslationError,
+            ambient_sound_mode_command(&state, "SomeModeNoDeviceUses", &strengths).unwrap_err()
+        );
+        assert_eq!(
+            CommandTranslationError,
+            ambient_sound_mode_command(&state, "AirplaneMode", &strengths).unwrap_err()
+        );
+    }
 }
