@@ -152,7 +152,7 @@ impl Backend {
             Event::ViewChanged { epoch, view } => {
                 if epoch == self.epoch && self.accept_snapshot(&view) {
                     self.publish(&view);
-                    self.resume_deferred_mode_retry(None);
+                    self.resume_deferred_mode_retry();
                 }
             }
             Event::ModeFinished {
@@ -186,16 +186,24 @@ impl Backend {
                 {
                     let generation = report.generation;
                     let revision = report.revision;
+                    // A confirmed preset (including a confirmed prefix of a partial
+                    // application) can arrive before its watch snapshot. Both surfaces
+                    // must see the new mode before another Retry click is admitted.
+                    if generation == self.generation
+                        && revision >= self.view_revision
+                        && let Some(confirmed) =
+                            crate::pilot::commands::confirmed_state(&report.end)
+                        && self
+                            .modes
+                            .observe_audio_confirmation(&window, generation, revision, confirmed)
+                    {
+                        self.devices.confirmed = Some(confirmed);
+                        publish_confirmed(&window, &confirmed, self.preferences.color());
+                        self.devices.publish(&window, self.preferences.color());
+                    }
                     self.observe_revision(generation, revision);
-                    let fresh_confirmed = if generation == self.generation {
-                        crate::pilot::commands::confirmed_state(&report.end)
-                    } else {
-                        None
-                    };
                     self.library.apply_report(&window, report);
-                    self.resume_deferred_mode_retry(
-                        fresh_confirmed.as_ref().map(|state| (state, revision)),
-                    );
+                    self.resume_deferred_mode_retry();
                     self.publish_overview();
                 }
             }
@@ -818,8 +826,8 @@ impl Backend {
             return;
         }
         let Some(action) = self.banner.retry_action(self.generation) else {
-            // Without a failed command the window's Retry reopens the shown device, as the release window does.
-            self.reopen();
+            // The connection is already live. A late click on a retired command
+            // banner must not reopen it or start another session.
             return;
         };
         if matches!(action, RetryAction::Mode(_) | RetryAction::ModeSelection(_))
@@ -932,14 +940,14 @@ impl Backend {
     /// Revalidates a main-window mode Retry that was clicked while a preset was pending. The preset's
     /// typed end (or the reconnect snapshot that dropped its pending progress) makes it eligible; a
     /// still-pending preset leaves it waiting. Both events re-render the tray at their end.
-    fn resume_deferred_mode_retry(&mut self, fresh_confirmed: Option<(&DeviceState, u64)>) {
+    fn resume_deferred_mode_retry(&mut self) {
         let Some(window) = self.window() else {
             return;
         };
         if self.tray_panel_view().pending_preset.is_some() {
             return;
         }
-        let _ = self.modes.resume_deferred_retry(&window, fresh_confirmed);
+        let _ = self.modes.resume_deferred_retry(&window);
     }
 
     /// Clears a failed mode Retry when its tile is no longer offered by the current confirmed state or
@@ -1724,6 +1732,7 @@ impl Backend {
         // whose tile is still offered (a hidden Airplane Mode tile has no retryable panel action). A preset
         // result never offers it. A failed connection keeps its reconnect retry (`can_retry` above).
         view.can_retry |= live
+            && self.preferences.settings().tray_items.modes
             && mode_owns_notice
             && self.modes.tray_retry_key().is_some_and(|key| {
                 view.modes
@@ -1779,7 +1788,11 @@ impl Backend {
         let Some(request) = view.admit(TrayPanelAction::ChooseMode(key)) else {
             return false;
         };
-        self.tray_choose_mode(request)
+        let Some(window) = self.window() else {
+            return false;
+        };
+        self.modes
+            .repeat_tray_selection(&window, request, self.epoch)
     }
 
     /// Applies the saved quick preset with the stable `key` from the tray panel through the one session the window

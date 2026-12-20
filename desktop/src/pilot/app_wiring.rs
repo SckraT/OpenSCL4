@@ -8875,6 +8875,51 @@ mod tests {
     }
 
     #[test]
+    fn a_new_ready_generation_without_an_intermediate_snapshot_clears_the_applied_mark() {
+        let (_directory, window, events, opener) = migrated_window();
+        assert!(tray_apply_preset(PRESET));
+        wait(&window, &events, "the tray preset applied", |_| {
+            tray_panel_view()
+                .presets
+                .iter()
+                .any(|preset| preset.name == PRESET && preset.state == TrayPresetState::AppliedLast)
+        });
+        let confirmed = BACKEND.with(|cell| {
+            cell.borrow()
+                .as_ref()
+                .expect("the pilot backend runs")
+                .devices
+                .confirmed
+                .expect("a confirmed state after the preset")
+        });
+        let epoch = current_epoch();
+        let generation = tray_generation();
+        let after = SessionView {
+            revision: 31,
+            generation: generation + 1,
+            connection: ConnectionState::Ready(confirmed),
+            last_confirmed: Some(confirmed),
+            peers: None,
+        };
+        with_backend(|backend| {
+            backend.on_event(Event::ViewChanged {
+                epoch,
+                view: Arc::new(after),
+            });
+        });
+        let ready = tray_panel_view();
+        let state = ready
+            .presets
+            .iter()
+            .find(|p| p.name == PRESET)
+            .unwrap()
+            .state;
+        super::stop();
+        assert_eq!(1, opener.opens());
+        assert_eq!(TrayPresetState::MatchesCurrent, state);
+    }
+
+    #[test]
     fn a_closed_pilot_session_clears_the_applied_mark_and_keeps_the_saved_entries() {
         let (_directory, window, events, opener) = migrated_window();
         assert!(tray_apply_preset(PRESET));
@@ -13724,6 +13769,21 @@ mod tests {
             "the failed tray write is not repeated automatically"
         );
         assert_eq!(1, opener.opens(), "both writes stayed in the one session");
+        // A Retry must replay the panel's original position rather than accept the
+        // main window's other position as confirmation of the same top-level mode.
+        assert!(retry_tray_mode());
+        wait(
+            &window,
+            &events,
+            "the original tray position confirmed",
+            |window| {
+                !tray_panel_view().busy() && window.global::<AppState>().get_scale_position() == 5
+            },
+        );
+        let frames = ledger.mode_frames();
+        assert_eq!(3, frames.len());
+        assert_eq!(frames[1], frames[2]);
+        assert!(!tray_panel_view().can_retry);
         super::stop();
     }
 
@@ -15668,11 +15728,85 @@ mod tests {
         super::stop();
     }
 
+    #[test]
+    fn a_padded_duplicate_preset_name_requires_replace() {
+        let (_directory, window, events, _opener, ledger) = standard_fault_window();
+        fail_prepared_preset(&window, &events, &ledger);
+        window
+            .global::<Actions>()
+            .invoke_preset_create(format!(" {PRESET} ").into(), false);
+        let problem = window.global::<AppState>().get_preset_create_problem();
+        super::stop();
+        assert_eq!(
+            2, problem,
+            "a duplicate canonical name must require Replace"
+        );
+    }
+
+    #[test]
+    fn a_padded_preset_replacement_invalidates_the_old_card_and_retry() {
+        let (_directory, window, events, _opener, ledger) = standard_fault_window();
+        fail_prepared_preset(&window, &events, &ledger);
+        let stale = tray_panel_view()
+            .admit(TrayPanelAction::ApplyPreset(PRESET.into()))
+            .unwrap();
+        window
+            .global::<Actions>()
+            .invoke_preset_create(format!(" {PRESET} ").into(), true);
+        assert!(!tray_panel_view().still_admits(&stale));
+        let before = ledger.frames().len();
+        assert!(!tray_apply_preset_request(&stale));
+        press_stale_retry(&window, &ledger, before);
+        super::stop();
+    }
+
+    #[test]
+    fn hiding_the_mode_section_blocks_tray_retry_but_preserves_the_main_banner() {
+        let directory = tempfile::tempdir().unwrap();
+        let library = transparency_preset_library(directory.path());
+        let (_directory, window, events, _opener, ledger) = recording_tray_window(library);
+        with_backend(|backend| {
+            backend
+                .preferences
+                .tray_mut()
+                .apply(crate::app::tray::TrayStatus {
+                    host: true,
+                    registered: true,
+                });
+        });
+        window.global::<Actions>().invoke_set_tray_item(1, true);
+        fail_tray_mode(&window, &events, &ledger, "Normal");
+        window.global::<Actions>().invoke_set_tray_item(1, false);
+        assert!(!window.global::<AppState>().get_tray_modes());
+        assert!(!tray_panel_view().can_retry);
+        assert!(!retry_tray_mode());
+        assert_eq!(1, ledger.mode_frames().len());
+        window.global::<Actions>().invoke_retry();
+        wait(&window, &events, "the main Retry confirms Normal", |_| {
+            let view = tray_panel_view();
+            !view.busy()
+                && view
+                    .mode_index
+                    .is_some_and(|index| view.modes[index].key == "Normal")
+        });
+        assert_eq!(2, ledger.mode_frames().len());
+        super::stop();
+    }
+
     /// A mode-changing preset outcome already carries the confirmed mode the deferred Retry must
     /// compare against, even when AudioFinished reaches the window before its ViewChanged snapshot:
     /// the retry for the old target is dismissed without a frame.
     #[test]
     fn a_mode_changing_preset_result_dismisses_a_deferred_retry_before_its_snapshot() {
+        check_preset_before_snapshot(true);
+    }
+
+    #[test]
+    fn a_retry_after_preset_completion_before_the_snapshot_cannot_overwrite_the_new_mode() {
+        check_preset_before_snapshot(false);
+    }
+
+    fn check_preset_before_snapshot(retry_while_pending: bool) {
         let directory = tempfile::tempdir().expect("temporary configuration directory");
         let library = transparency_preset_library(directory.path());
         let (_directory, window, events, opener, ledger) = recording_tray_window(library);
@@ -15683,10 +15817,12 @@ mod tests {
         }
         let release = ledger.hold_next_reply();
         assert!(tray_apply_preset(PRESET));
-        window.global::<Actions>().invoke_retry();
-        let pending = tray_panel_view();
-        assert_eq!(Some("Normal"), pending.pending_mode.as_deref());
-        assert_eq!(Some(PRESET), pending.pending_preset.as_deref());
+        if retry_while_pending {
+            window.global::<Actions>().invoke_retry();
+            let pending = tray_panel_view();
+            assert_eq!(Some("Normal"), pending.pending_mode.as_deref());
+            assert_eq!(Some(PRESET), pending.pending_preset.as_deref());
+        }
         release
             .send(())
             .expect("the held Transparency preset reply is released");
@@ -15707,6 +15843,9 @@ mod tests {
         };
         let audio = held.remove(audio_index);
         dispatch(audio);
+        if !retry_while_pending {
+            window.global::<Actions>().invoke_retry();
+        }
         assert_eq!(
             2,
             ledger.mode_frames().len(),

@@ -262,22 +262,11 @@ impl LibraryBinding {
         self.revision = view.revision;
         self.profile_ready = profile_ready;
         self.connection_ready = matches!(view.connection, ConnectionState::Ready(_));
-        if matches!(
-            view.connection,
-            ConnectionState::Closed
-                | ConnectionState::PoweringOff
-                | ConnectionState::PoweredOff
-                | ConnectionState::Unidentified(_)
-                | ConnectionState::Failed(_)
-        ) {
-            // A session that ended, failed or shut the device down is disconnected: the last applied mark belongs
-            // to the connection that just ended, while the saved entries and their matching state stay. A recovering
-            // link is still the same connection and keeps the mark it restores on Ready (W1's contract).
-            self.last_applied = None;
-        }
         if !self.connection_ready || generation_changed {
-            // A link that left Ready can no longer confirm a pending write; a later typed result of the same
-            // attempt is still admitted by `apply_report`. The preset entries and the applied mark stay.
+            // A watch receiver can skip the disconnect and see the next Ready directly.
+            // Matching values on that link do not establish an application there.
+            self.last_applied = None;
+            self.pending_preset_revision = None;
             self.tray_presets.connection_left_ready();
         }
         self.confirmed = view.last_confirmed;
@@ -808,7 +797,7 @@ impl LibraryBinding {
                     let unchanged = self.model.is_some_and(|model| {
                         Some(self.preset_revision(model, &name)) == requested_revision
                     });
-                    if unchanged {
+                    if self.connection_ready && unchanged {
                         self.last_applied = Some(name.clone());
                         toast_preset_applied(window, &name);
                     }
@@ -834,6 +823,11 @@ impl LibraryBinding {
     /// Saves the confirmed mode and curve as a quick preset, or replaces the saved values of an existing name.
     pub(super) fn create_preset(&mut self, window: &AppWindow, name: &str, replace: bool) {
         let Some(model) = self.model else {
+            return;
+        };
+        // Use the store's key for collision detection, the write and revision invalidation.
+        let Ok(name) = profiles::checked_name(name) else {
+            window.global::<AppState>().set_preset_create_problem(1);
             return;
         };
         let Some(existing) = self.existing_preset(model, name) else {

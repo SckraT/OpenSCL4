@@ -493,7 +493,7 @@ impl Library {
 }
 
 /// A save needs a name the profile and preset lists can tell apart.
-fn checked_name(name: &str) -> Result<&str, LibraryError> {
+pub(super) fn checked_name(name: &str) -> Result<&str, LibraryError> {
     let name = name.trim();
     if name.is_empty() {
         return Err(LibraryError::EmptyName);

@@ -135,6 +135,8 @@ impl ModeRequest {
 /// One tray panel mode selection waiting for its own command's typed completion.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct TrayPendingMode {
+    /// The exact submitted setting, including the strength of a positioned mode.
+    selection: ModeRequest,
     /// The stable mode key the panel showed.
     key: String,
     /// The admitted action and the view stamp it carried; a result of another target or generation is stale.
@@ -234,8 +236,8 @@ pub(super) struct ModesState {
     tray_notice: TrayPanelNotice,
     /// The confirmed mode key of the last snapshot, so a mode changed elsewhere clears an older failure notice.
     tray_seen: Option<String>,
-    /// The stable key of the last tray mode selection that failed, for the panel's explicit Retry.
-    tray_retry: Option<String>,
+    /// The failed selection retains its position even if another surface confirms the same mode.
+    tray_retry: Option<ModeRequest>,
     /// The sequence of the last sound-mode notice change from the shared [`TrayNoticeClock`].
     tray_notice_sequence: u64,
     /// The clock shared with the preset progress; the later of the two notice sequences owns the view's notice.
@@ -360,13 +362,13 @@ impl ModesState {
         if self.tray_pending.is_some() {
             return None;
         }
-        let key = self.tray_retry.as_ref()?;
+        let key = self.tray_retry?.tray_key()?;
         if offered(key) {
             return None;
         }
-        let key = self.tray_retry.take()?;
+        self.tray_retry = None;
         self.set_tray_notice(TrayPanelNotice::None);
-        Some(key)
+        Some(key.to_owned())
     }
 
     /// Clears a direct-mode retry guard after the event loop resolved that exact submission's banner.
@@ -386,14 +388,7 @@ impl ModesState {
     /// target/attempt reset clears the state explicitly, and a stale command of another operation is excluded by
     /// the command, operation, epoch, request and key identity.
     fn matches_tray_pending(&self, pending: &TrayPendingMode) -> bool {
-        self.tray_pending.as_ref().is_some_and(|current| {
-            current.generation == pending.generation
-                && current.epoch == pending.epoch
-                && current.command == pending.command
-                && current.operation == pending.operation
-                && current.request == pending.request
-                && current.key == pending.key
-        })
+        self.tray_pending.as_ref() == Some(pending)
     }
 
     /// Settles the pending tray selection only when `pending` is its exact command identity.
@@ -432,7 +427,7 @@ impl ModesState {
             return TrayCompletion::Confirmed { state_applied };
         };
         let pending = self.tray_pending.take().expect("matched pending selection");
-        self.tray_retry = Some(pending.key);
+        self.tray_retry = Some(pending.selection);
         self.set_tray_notice(tray_notice_for_tone(tone));
         TrayCompletion::Failed
     }
@@ -444,11 +439,8 @@ impl ModesState {
             // queued before delivering the newer outcome) never replaces newer values.
             return false;
         }
-        self.view_revision = view.revision;
-        self.applied_outcome = None;
         let new_generation = view.generation != self.generation;
         self.generation = view.generation;
-        self.confirmed = view.last_confirmed;
         self.ready = matches!(view.connection, ConnectionState::Ready(_));
         if new_generation {
             // A new connection generation confirms its own strengths: the previous generation's memory cannot
@@ -458,6 +450,13 @@ impl ModesState {
             self.retry_in_flight = None;
             self.deferred_retry = None;
         }
+        self.observe_confirmed(view.revision, view.last_confirmed)
+    }
+
+    fn observe_confirmed(&mut self, revision: u64, confirmed: Option<DeviceState>) -> bool {
+        self.view_revision = revision;
+        self.applied_outcome = None;
+        self.confirmed = confirmed;
         if self.ready
             && let Some(state) = self.confirmed.as_ref()
         {
@@ -817,6 +816,28 @@ impl ModesBinding {
         }
     }
 
+    /// A preset can finish before the corresponding watch update. Invalidate stale
+    /// retries synchronously, including clicks arriving between those two events.
+    pub(super) fn observe_audio_confirmation(
+        &self,
+        window: &AppWindow,
+        generation: u64,
+        revision: u64,
+        confirmed: DeviceState,
+    ) -> bool {
+        let mut state = self.lock();
+        if !state.ready || generation != state.generation || revision <= state.view_revision {
+            return false;
+        }
+        let changed = state.observe_confirmed(revision, Some(confirmed));
+        publish_modes(window, &state);
+        drop(state);
+        if changed {
+            self.banner.clear_mode(window, generation);
+        }
+        true
+    }
+
     /// Republishes the page when a tray mode command reached its typed end and returns a confirmed outcome
     /// that is newer than the shown snapshot, so the rest of the window can publish it before the snapshot
     /// arrives. The outcome is taken once; a later snapshot of at least that revision supersedes it.
@@ -1004,20 +1025,13 @@ impl ModesBinding {
     /// Dispatches a deferred main-window Retry once the preset that preceded it settled and the
     /// request is still ready against the confirmed state. An already-confirmed or unavailable target
     /// is abandoned without a frame; a connection or generation change also abandons it.
-    pub(super) fn resume_deferred_retry(
-        &self,
-        window: &AppWindow,
-        fresh_confirmed: Option<(&DeviceState, u64)>,
-    ) -> bool {
+    pub(super) fn resume_deferred_retry(&self, window: &AppWindow) -> bool {
         let (deferred, ready) = {
             let mut state = self.lock();
             let Some(deferred) = state.deferred_retry.clone() else {
                 return false;
             };
-            let confirmed = match fresh_confirmed {
-                Some((confirmed, revision)) if revision > state.view_revision => Some(confirmed),
-                _ => state.confirmed.as_ref(),
-            };
+            let confirmed = state.confirmed.as_ref();
             let ready = state.tray_pending.is_none()
                 && state.retry_in_flight.is_none()
                 && state.ready
@@ -1051,7 +1065,7 @@ impl ModesBinding {
     /// Whether the failed tray mode `key` is still the selection the main window's mode banner describes.
     pub(super) fn owns_tray_retry(&self, key: &str) -> bool {
         let state = self.lock();
-        state.tray_retry.as_deref() == Some(key)
+        state.tray_retry.as_ref().and_then(ModeRequest::tray_key) == Some(key)
             || state
                 .tray_pending
                 .as_ref()
@@ -1099,10 +1113,7 @@ impl ModesBinding {
     ) {
         {
             let mut state = self.lock();
-            if let Some(key) = request.tray_key()
-                && state.tray_retry.as_deref() == Some(key)
-                && state.tray_pending.is_none()
-            {
+            if state.tray_retry == Some(request) && state.tray_pending.is_none() {
                 state.tray_retry = None;
                 state.set_tray_notice(TrayPanelNotice::None);
             }
@@ -1145,8 +1156,50 @@ impl ModesBinding {
     /// snapshot still offers that mode.
     pub(super) fn tray_retry_key(&self) -> Option<String> {
         let state = self.lock();
-        let key = state.tray_retry.as_ref()?;
-        state.mode_offered(key).then(|| key.clone())
+        let key = state.tray_retry?.tray_key()?;
+        state.mode_offered(key).then(|| key.to_owned())
+    }
+
+    /// Repeat the original selection, even when a different strength of the same mode
+    /// was confirmed while this command was pending. A new tile click still uses the catalog.
+    pub(super) fn repeat_tray_selection(
+        &self,
+        window: &AppWindow,
+        panel: TrayPanelRequest,
+        epoch: u64,
+    ) -> bool {
+        let TrayPanelAction::ChooseMode(key) = &panel.action else {
+            return false;
+        };
+        let selection = {
+            let mut state = self.lock();
+            let Some(selection) = state.tray_retry else {
+                return false;
+            };
+            if selection.tray_key() != Some(key.as_str()) {
+                return false;
+            }
+            match state.retry_availability(selection, state.generation) {
+                ModeRequestAvailability::Pending => return false,
+                ModeRequestAvailability::Unavailable
+                | ModeRequestAvailability::AlreadyConfirmed => {
+                    state.tray_retry = None;
+                    state.set_tray_notice(TrayPanelNotice::None);
+                    return false;
+                }
+                ModeRequestAvailability::Ready => selection,
+            }
+        };
+        self.submit_for(
+            window,
+            selection,
+            None,
+            Some(TrayModeSubmission {
+                key: key.clone(),
+                request: panel,
+                epoch,
+            }),
+        )
     }
 
     /// Records a refusal of a tray mode selection that never reached the session.
@@ -1237,7 +1290,7 @@ impl ModesBinding {
     }
 
     /// Clears a tray pending selection that still matches `request` and shows its failure.
-    fn fail_tray(&self, request: &TrayPanelRequest) {
+    fn fail_tray(&self, request: &TrayPanelRequest, selection: ModeRequest) {
         let mut state = self.lock();
         if state
             .tray_pending
@@ -1246,9 +1299,7 @@ impl ModesBinding {
         {
             state.tray_pending = None;
         }
-        if let TrayPanelAction::ChooseMode(key) = &request.action {
-            state.tray_retry = Some(key.clone());
-        }
+        state.tray_retry = Some(selection);
         state.set_tray_notice(TrayPanelNotice::ModeRejected);
     }
 
@@ -1277,7 +1328,7 @@ impl ModesBinding {
         let generation = self.lock().generation;
         let Some(handle) = self.session.handle() else {
             if let Some(tray) = &tray {
-                self.fail_tray(&tray.request);
+                self.fail_tray(&tray.request, request);
             }
             return false;
         };
@@ -1302,6 +1353,7 @@ impl ModesBinding {
                     let operation = state.next_operation;
                     state.next_operation += 1;
                     let pending = TrayPendingMode {
+                        selection: request,
                         key: tray.key,
                         request: tray.request,
                         generation,
@@ -1366,7 +1418,7 @@ impl ModesBinding {
                 self.banner
                     .fail(window, token, tone_of_dispatch_error(&error));
                 if let Some(tray) = &tray {
-                    self.fail_tray(&tray.request);
+                    self.fail_tray(&tray.request, request);
                 }
                 tracing::debug!("the pilot refused the sound-mode change: {error:?}");
                 false
@@ -1526,14 +1578,16 @@ mod tests {
     }
 
     fn tray_pending(
-        key: &str,
+        mode: SoundMode,
         stamp: (u64, u64),
         generation: u64,
         epoch: u64,
         command: u64,
         operation: u64,
     ) -> TrayPendingMode {
+        let key = mode.code();
         TrayPendingMode {
+            selection: ModeRequest::Ambient(mode),
             key: key.to_owned(),
             request: TrayPanelRequest {
                 action: TrayPanelAction::ChooseMode(key.to_owned()),
@@ -2618,7 +2672,7 @@ mod tests {
             Some("NoiseCanceling".to_owned()),
             modes.confirmed_mode_key()
         );
-        let pending = tray_pending("Normal", (1, 1), 1, 1, 1, 1);
+        let pending = tray_pending(SoundMode::Normal, (1, 1), 1, 1, 1, 1);
         modes.tray_pending = Some(pending.clone());
         // A later connection generation reports the requested mode. That snapshot is neither this request's
         // confirmation nor its failure; only the request's own typed completion settles it.
@@ -2643,7 +2697,10 @@ mod tests {
         );
         assert!(modes.tray_pending.is_none());
         assert_eq!(TrayPanelNotice::ModeUnconfirmed, modes.tray_notice);
-        assert_eq!(Some("Normal"), modes.tray_retry.as_deref());
+        assert_eq!(
+            Some("Normal"),
+            modes.tray_retry.as_ref().and_then(ModeRequest::tray_key)
+        );
     }
 
     #[test]
@@ -2652,7 +2709,7 @@ mod tests {
         let mut modes = ModesState::default();
         modes.apply_view(&ready(a3954_state()));
         assert!(modes.mode_offered("Normal"));
-        let pending = tray_pending("Normal", (1, 1), 1, 1, 1, 1);
+        let pending = tray_pending(SoundMode::Normal, (1, 1), 1, 1, 1, 1);
         modes.tray_pending = Some(pending.clone());
 
         // The same connection generation now reports a model/state without sound modes (the A3949 offers none).
@@ -2674,7 +2731,10 @@ mod tests {
         );
         assert!(modes.tray_pending.is_none());
         assert_eq!(TrayPanelNotice::ModeUnconfirmed, modes.tray_notice);
-        assert_eq!(Some("Normal"), modes.tray_retry.as_deref());
+        assert_eq!(
+            Some("Normal"),
+            modes.tray_retry.as_ref().and_then(ModeRequest::tray_key)
+        );
     }
 
     #[test]
@@ -2746,22 +2806,9 @@ mod tests {
 
     #[test]
     fn a_foreign_mode_snapshot_keeps_the_trays_pending_selection_until_its_own_snapshot() {
-        use crate::app::tray::TrayPanelStamp;
-
         let mut modes = ModesState::default();
         modes.apply_view(&ready(a3954_state()));
-        modes.tray_pending = Some(TrayPendingMode {
-            key: "Transparency".into(),
-            request: TrayPanelRequest {
-                action: TrayPanelAction::ChooseMode("Transparency".into()),
-                stamp: TrayPanelStamp::new(1, 1),
-                preset_revision: 0,
-            },
-            generation: 1,
-            epoch: 1,
-            command: CommandId(1),
-            operation: 1,
-        });
+        modes.tray_pending = Some(tray_pending(SoundMode::Transparency, (1, 1), 1, 1, 1, 1));
 
         // A main-window write confirms Normal while the tray's Transparency selection is still waiting. Its snapshot
         // belongs to the other command and must not settle the tray's pending selection.
@@ -2809,37 +2856,14 @@ mod tests {
 
     #[test]
     fn a_failed_tray_completion_settles_only_its_own_request_and_maps_the_tone() {
-        use crate::app::tray::TrayPanelStamp;
         use openscl4_session::{CommandError, SessionError};
 
         let mut modes = ModesState::default();
         let mut base = ready(a3954_state());
         base.generation = 2;
         modes.apply_view(&base);
-        let old = TrayPendingMode {
-            key: "Transparency".into(),
-            request: TrayPanelRequest {
-                action: TrayPanelAction::ChooseMode("Transparency".into()),
-                stamp: TrayPanelStamp::new(1, 1),
-                preset_revision: 0,
-            },
-            generation: 2,
-            epoch: 2,
-            command: CommandId(1),
-            operation: 1,
-        };
-        let current = TrayPendingMode {
-            key: "Transparency".into(),
-            request: TrayPanelRequest {
-                action: TrayPanelAction::ChooseMode("Transparency".into()),
-                stamp: TrayPanelStamp::new(1, 2),
-                preset_revision: 0,
-            },
-            generation: 2,
-            epoch: 2,
-            command: CommandId(2),
-            operation: 2,
-        };
+        let old = tray_pending(SoundMode::Transparency, (1, 1), 2, 2, 1, 1);
+        let current = tray_pending(SoundMode::Transparency, (1, 2), 2, 2, 2, 2);
         modes.tray_pending = Some(current.clone());
 
         // A completion of an older request leaves the newer pending selection and notice untouched.
@@ -2861,21 +2885,13 @@ mod tests {
             modes.finish_tray_command(&current, &Err(CommandError::QueueTimeout), 2)
         );
         assert!(modes.tray_pending.is_none());
-        assert_eq!(Some("Transparency"), modes.tray_retry.as_deref());
+        assert_eq!(
+            Some("Transparency"),
+            modes.tray_retry.as_ref().and_then(ModeRequest::tray_key)
+        );
         assert_eq!(TrayPanelNotice::ModeRejected, modes.tray_notice);
 
-        let next = TrayPendingMode {
-            key: "Transparency".into(),
-            request: TrayPanelRequest {
-                action: TrayPanelAction::ChooseMode("Transparency".into()),
-                stamp: TrayPanelStamp::new(1, 3),
-                preset_revision: 0,
-            },
-            generation: 2,
-            epoch: 2,
-            command: CommandId(3),
-            operation: 3,
-        };
+        let next = tray_pending(SoundMode::Transparency, (1, 3), 2, 2, 3, 3);
         modes.tray_pending = Some(next.clone());
         assert_eq!(
             TrayCompletion::Failed,
@@ -2901,7 +2917,7 @@ mod tests {
     fn a_foreign_snapshot_reporting_the_tray_target_mode_does_not_settle_the_wait() {
         let mut modes = ModesState::default();
         modes.apply_view(&ready(a3954_state()));
-        let pending = tray_pending("Normal", (1, 1), 1, 1, 7, 1);
+        let pending = tray_pending(SoundMode::Normal, (1, 1), 1, 1, 7, 1);
         modes.tray_pending = Some(pending.clone());
         // The main window's command confirmed Normal first. That snapshot belongs to another command and must not
         // settle the tray's own waiting write.
@@ -2929,7 +2945,10 @@ mod tests {
         );
         assert!(modes.tray_pending.is_none());
         assert_eq!(TrayPanelNotice::ModeUnconfirmed, modes.tray_notice);
-        assert_eq!(Some("Normal"), modes.tray_retry.as_deref());
+        assert_eq!(
+            Some("Normal"),
+            modes.tray_retry.as_ref().and_then(ModeRequest::tray_key)
+        );
         assert!(modes.mode_offered("Normal"));
         assert_eq!(Some("Normal".to_owned()), modes.confirmed_mode_key());
         // The notice is not erased by another snapshot that still reports the same confirmed mode.
@@ -2937,7 +2956,10 @@ mod tests {
         later.revision = 3;
         modes.apply_view(&later);
         assert_eq!(TrayPanelNotice::ModeUnconfirmed, modes.tray_notice);
-        assert_eq!(Some("Normal"), modes.tray_retry.as_deref());
+        assert_eq!(
+            Some("Normal"),
+            modes.tray_retry.as_ref().and_then(ModeRequest::tray_key)
+        );
     }
 
     #[test]
@@ -2945,8 +2967,8 @@ mod tests {
         let mut modes = ModesState::default();
         modes.apply_view(&ready(a3954_state()));
         // Same mode, key, stamp and generation as the later request; only the command/operation identity differs.
-        let old = tray_pending("Normal", (1, 1), 1, 1, 1, 1);
-        let new = tray_pending("Normal", (1, 1), 1, 1, 2, 2);
+        let old = tray_pending(SoundMode::Normal, (1, 1), 1, 1, 1, 1);
+        let new = tray_pending(SoundMode::Normal, (1, 1), 1, 1, 2, 2);
         modes.tray_pending = Some(new.clone());
         let old_success = Ok(CommandOutcome::Applied(mode_state(SoundMode::Normal)));
         assert_eq!(
@@ -2988,7 +3010,7 @@ mod tests {
     fn a_pending_hidden_airplane_mode_stays_busy_until_its_own_completion() {
         let mut modes = ModesState::default();
         modes.apply_view(&ready(a3954_state()));
-        let pending = tray_pending(crate::app::tray::TRAY_AIRPLANE_MODE_KEY, (1, 1), 1, 1, 4, 1);
+        let pending = tray_pending(SoundMode::AirplaneMode, (1, 1), 1, 1, 4, 1);
         modes.tray_pending = Some(pending.clone());
         // The shared mode list does not offer AirplaneMode (the tray hides it), but that is not a lost
         // confirmation: the hidden pending selection stays busy until its own command ends.
@@ -3015,16 +3037,16 @@ mod tests {
     fn a_result_of_another_target_epoch_generation_or_command_never_touches_the_current_pending() {
         let mut modes = ModesState::default();
         modes.apply_view(&ready(a3954_state()));
-        let current = tray_pending("Normal", (7, 1), 1, 7, 10, 5);
+        let current = tray_pending(SoundMode::Normal, (7, 1), 1, 7, 10, 5);
         modes.tray_pending = Some(current.clone());
         let success = Ok(CommandOutcome::Applied(mode_state(SoundMode::Normal)));
         // Wrong command id, wrong local operation, wrong epoch, wrong request stamp and wrong generation.
         for stale in [
-            tray_pending("Normal", (7, 1), 1, 7, 9, 5),
-            tray_pending("Normal", (7, 1), 1, 7, 10, 4),
-            tray_pending("Normal", (7, 1), 1, 6, 10, 5),
-            tray_pending("Normal", (6, 1), 1, 7, 10, 5),
-            tray_pending("Normal", (7, 1), 2, 7, 10, 5),
+            tray_pending(SoundMode::Normal, (7, 1), 1, 7, 9, 5),
+            tray_pending(SoundMode::Normal, (7, 1), 1, 7, 10, 4),
+            tray_pending(SoundMode::Normal, (7, 1), 1, 6, 10, 5),
+            tray_pending(SoundMode::Normal, (6, 1), 1, 7, 10, 5),
+            tray_pending(SoundMode::Normal, (7, 1), 2, 7, 10, 5),
         ] {
             assert_eq!(
                 TrayCompletion::Ignored,
@@ -3071,7 +3093,7 @@ mod tests {
         new_target.generation = 1;
         new_target.revision = 1;
         modes.apply_view(&new_target);
-        let new_pending = tray_pending("Transparency", (8, 1), 1, 8, 1, 6);
+        let new_pending = tray_pending(SoundMode::Transparency, (8, 1), 1, 8, 1, 6);
         modes.tray_pending = Some(new_pending.clone());
         assert_eq!(
             TrayCompletion::Ignored,
@@ -3127,7 +3149,7 @@ mod tests {
             "the real session gives the two identical requests distinct command ids: {first_id:?} {second_id:?}"
         );
         let old = tray_pending(
-            "Normal",
+            SoundMode::Normal,
             (1, r1.generation),
             r1.generation,
             1,
@@ -3135,7 +3157,7 @@ mod tests {
             1,
         );
         let new = tray_pending(
-            "Normal",
+            SoundMode::Normal,
             (1, r1.generation),
             r1.generation,
             1,
@@ -3199,7 +3221,7 @@ mod tests {
             .dispatch_in_generation(command, r1.generation)
             .expect("the Normal request is admitted");
         let pending = tray_pending(
-            "Normal",
+            SoundMode::Normal,
             (1, r1.generation),
             r1.generation,
             1,
@@ -3269,7 +3291,7 @@ mod tests {
             .dispatch_in_generation(command_for("Normal"), r1.generation)
             .expect("the tray Normal request is admitted");
         let pending = tray_pending(
-            "Normal",
+            SoundMode::Normal,
             (1, r1.generation),
             r1.generation,
             1,
@@ -3449,7 +3471,7 @@ mod tests {
     fn st01_a_reconnecting_snapshot_before_the_outcome_keeps_pending_and_the_success_clears_it() {
         let mut modes = ModesState::default();
         modes.apply_view(&ready(a3954_state()));
-        let pending = tray_pending("Normal", (1, 1), 1, 1, 7, 1);
+        let pending = tray_pending(SoundMode::Normal, (1, 1), 1, 1, 7, 1);
         modes.tray_pending = Some(pending.clone());
         // R2: the session publishes Ready Normal.
         let mut r2 = ready(mode_state(SoundMode::Normal));
@@ -3507,7 +3529,7 @@ mod tests {
      {
         let mut modes = ModesState::default();
         modes.apply_view(&ready(a3954_state()));
-        let pending = tray_pending("Normal", (1, 1), 1, 1, 8, 1);
+        let pending = tray_pending(SoundMode::Normal, (1, 1), 1, 1, 8, 1);
         modes.tray_pending = Some(pending.clone());
         let mut r2 = ready(mode_state(SoundMode::Normal));
         r2.revision = 2;
@@ -3536,7 +3558,10 @@ mod tests {
         );
         assert!(modes.tray_pending.is_none());
         assert_eq!(TrayPanelNotice::ModeUnconfirmed, modes.tray_notice);
-        assert_eq!(Some("Normal"), modes.tray_retry.as_deref());
+        assert_eq!(
+            Some("Normal"),
+            modes.tray_retry.as_ref().and_then(ModeRequest::tray_key)
+        );
         assert_eq!(Some("Normal".to_owned()), modes.confirmed_mode_key());
         assert_eq!(modes.view_revision, 3);
     }
@@ -3582,13 +3607,16 @@ mod tests {
         );
 
         modes.set_tray_notice(TrayPanelNotice::ModeUnconfirmed);
-        modes.tray_retry = Some("AirplaneMode".to_owned());
+        modes.tray_retry = Some(ModeRequest::Ambient(SoundMode::AirplaneMode));
         assert_eq!(
             None,
             modes.retire_unoffered_tray_retry(|key| key == "AirplaneMode"),
             "an offered tile keeps its Retry"
         );
-        assert_eq!(Some("AirplaneMode"), modes.tray_retry.as_deref());
+        assert_eq!(
+            Some("AirplaneMode"),
+            modes.tray_retry.as_ref().and_then(ModeRequest::tray_key)
+        );
         assert_eq!(
             Some("AirplaneMode".to_owned()),
             modes.retire_unoffered_tray_retry(|_| false)
