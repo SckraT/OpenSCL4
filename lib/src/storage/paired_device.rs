@@ -108,30 +108,15 @@ pub fn upsert(connection: &Connection, paired_device: PairedDevice) -> Result<()
     Ok(())
 }
 
-pub fn delete(connection: &Connection, mac_address: MacAddr6) -> Result<(), Error> {
+fn delete_rows(connection: &Connection, mac_address: MacAddr6) -> Result<usize, rusqlite::Error> {
     connection.execute(
         "DELETE FROM paired_device WHERE mac_address = ?1",
         (SqliteMacAddr6(mac_address),),
-    )?;
-    Ok(())
+    )
 }
 
-/// Changes the model and demonstration flag of an existing saved record, keeping its address and creation time.
-///
-/// A record that does not exist is `NotFound` and no row is inserted.
-pub fn update(
-    connection: &Connection,
-    mac_address: MacAddr6,
-    paired_device: PairedDevice,
-) -> Result<(), Error> {
-    let changed = connection.execute(
-        "UPDATE paired_device SET model = ?2, is_demo = ?3 WHERE mac_address = ?1",
-        (
-            SqliteMacAddr6(mac_address),
-            SqliteDeviceModel(paired_device.model),
-            paired_device.is_demo,
-        ),
-    )?;
+#[track_caller]
+fn require_affected_row(changed: usize) -> Result<(), Error> {
     if changed == 0 {
         return Err(Error::NotFound {
             location: Location::caller(),
@@ -140,18 +125,31 @@ pub fn update(
     Ok(())
 }
 
+pub fn delete(connection: &Connection, mac_address: MacAddr6) -> Result<(), Error> {
+    delete_rows(connection, mac_address)?;
+    Ok(())
+}
+
+/// Changes the model and demonstration flag of the saved record named by `paired_device`, keeping its address
+/// and creation time.
+///
+/// The record's own address is the update target, so one record cannot change another. A record that does not
+/// exist is `NotFound` and no row is inserted.
+pub fn update(connection: &Connection, paired_device: PairedDevice) -> Result<(), Error> {
+    let changed = connection.execute(
+        "UPDATE paired_device SET model = ?2, is_demo = ?3 WHERE mac_address = ?1",
+        (
+            SqliteMacAddr6(paired_device.mac_address),
+            SqliteDeviceModel(paired_device.model),
+            paired_device.is_demo,
+        ),
+    )?;
+    require_affected_row(changed)
+}
+
 /// Removes an existing saved record; a missing record is `NotFound` instead of a no-op.
 pub fn delete_existing(connection: &Connection, mac_address: MacAddr6) -> Result<(), Error> {
-    let removed = connection.execute(
-        "DELETE FROM paired_device WHERE mac_address = ?1",
-        (SqliteMacAddr6(mac_address),),
-    )?;
-    if removed == 0 {
-        return Err(Error::NotFound {
-            location: Location::caller(),
-        });
-    }
-    Ok(())
+    require_affected_row(delete_rows(connection, mac_address)?)
 }
 
 #[cfg(test)]
@@ -289,5 +287,77 @@ mod tests {
             HashSet::from([paired_devices[1]]),
             HashSet::from_iter(fetched_devices)
         );
+    }
+
+    fn migrated_connection() -> Connection {
+        let mut connection = Connection::open_in_memory().expect("open an in-memory database");
+        crate::storage::migration::initialize(&mut connection).expect("create the schema");
+        connection
+    }
+
+    #[test]
+    fn update_changes_only_the_record_it_names() {
+        let connection = migrated_connection();
+        let first = PairedDevice {
+            mac_address: MacAddr6::new(2, 0, 0, 0, 0, 1),
+            model: DeviceModel::SoundcoreA3028,
+            is_demo: false,
+        };
+        let neighbor = PairedDevice {
+            mac_address: MacAddr6::new(2, 0, 0, 0, 0, 2),
+            model: DeviceModel::SoundcoreA3033,
+            is_demo: false,
+        };
+        insert(&connection, first).unwrap();
+        insert(&connection, neighbor).unwrap();
+
+        let changed = PairedDevice {
+            model: DeviceModel::SoundcoreA3035,
+            is_demo: true,
+            ..first
+        };
+        update(&connection, changed).unwrap();
+        assert_eq!(
+            fetch(&connection, first.mac_address).unwrap(),
+            Some(changed)
+        );
+        assert_eq!(
+            fetch(&connection, neighbor.mac_address).unwrap(),
+            Some(neighbor),
+            "the update target comes only from the record it names"
+        );
+
+        let missing = PairedDevice {
+            mac_address: MacAddr6::new(2, 0, 0, 0, 0, 9),
+            model: DeviceModel::SoundcoreA3028,
+            is_demo: false,
+        };
+        assert!(matches!(
+            update(&connection, missing),
+            Err(Error::NotFound { .. })
+        ));
+        assert_eq!(fetch(&connection, missing.mac_address).unwrap(), None);
+        assert_eq!(
+            fetch(&connection, neighbor.mac_address).unwrap(),
+            Some(neighbor)
+        );
+    }
+
+    #[test]
+    fn delete_existing_reports_only_a_missing_record() {
+        let connection = migrated_connection();
+        let saved = PairedDevice {
+            mac_address: MacAddr6::new(2, 0, 0, 0, 0, 1),
+            model: DeviceModel::SoundcoreA3028,
+            is_demo: false,
+        };
+        insert(&connection, saved).unwrap();
+
+        delete_existing(&connection, saved.mac_address).unwrap();
+        assert_eq!(fetch(&connection, saved.mac_address).unwrap(), None);
+        assert!(matches!(
+            delete_existing(&connection, saved.mac_address),
+            Err(Error::NotFound { .. })
+        ));
     }
 }

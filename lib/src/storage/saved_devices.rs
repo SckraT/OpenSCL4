@@ -2,8 +2,9 @@
 //!
 //! The store reads, adds, updates and removes `paired_device` records over the existing schema and migrations
 //! without creating `OpenSCQ30Session`, a driver or a transport. Both APIs use the same database file in the
-//! same schema and observe each other's committed changes. Reads never create a missing database, and the first
-//! add creates the file and schema the legacy client would have created.
+//! same schema and observe each other's committed changes. Reads never create or migrate a database: a missing
+//! file reads as empty, and an existing file without the current schema returns `UnmigratedSchema` and is left
+//! untouched. Only the first `add` creates the directory, database and schema.
 //!
 //! A saved device is only the record: its model, address and whether it is a demonstration device. Reading or
 //! changing it opens no Bluetooth connection and no management session.
@@ -13,7 +14,6 @@ use std::path::{Path, PathBuf};
 use macaddr::MacAddr6;
 use rusqlite::{Connection, OpenFlags};
 use thiserror::Error;
-use tracing::warn;
 
 use super::{Error as StorageError, PairedDevice, migration, paired_device};
 
@@ -28,6 +28,9 @@ pub enum SavedDevicesError {
     /// The record passed to an update names a different address than the target it would change.
     #[error("saved device target does not match the record address")]
     TargetMismatch,
+    /// The existing database file does not have the current saved-device schema and was left unmodified.
+    #[error("saved device database schema is not migrated")]
+    UnmigratedSchema,
     /// The database could not be read or written.
     #[error("saved device storage failed")]
     Storage(#[from] StorageError),
@@ -62,12 +65,13 @@ impl SavedDevicesStore {
 
     /// Returns every readable saved record in the legacy storage order.
     ///
-    /// A missing database reads as an empty list without creating the file. A record this build cannot decode is
-    /// skipped and left in place, exactly as the legacy read does.
+    /// A missing database reads as an empty list without creating the file, and an existing database that does
+    /// not have the current schema is `UnmigratedSchema` without being written. A record this build cannot decode
+    /// is skipped and left in place, exactly as the legacy read does.
     pub async fn list(&self) -> Result<Vec<PairedDevice>, SavedDevicesError> {
         let path = self.path.clone();
         blocking(move || {
-            let Some(connection) = open_connection(&path, false)? else {
+            let Some(connection) = open_existing(&path, read_flags())? else {
                 return Ok(Vec::new());
             };
             paired_device::fetch_all(&connection).map_err(SavedDevicesError::from_storage)
@@ -76,13 +80,16 @@ impl SavedDevicesStore {
     }
 
     /// Returns the saved record of an address, or `None` when the database or the record is missing.
+    ///
+    /// A missing database is not created. An existing database that does not have the current schema is
+    /// `UnmigratedSchema` and is left untouched.
     pub async fn get(
         &self,
         mac_address: MacAddr6,
     ) -> Result<Option<PairedDevice>, SavedDevicesError> {
         let path = self.path.clone();
         blocking(move || {
-            let Some(connection) = open_connection(&path, false)? else {
+            let Some(connection) = open_existing(&path, read_flags())? else {
                 return Ok(None);
             };
             paired_device::fetch(&connection, mac_address).map_err(SavedDevicesError::from_storage)
@@ -96,8 +103,7 @@ impl SavedDevicesStore {
     pub async fn add(&self, paired_device: PairedDevice) -> Result<(), SavedDevicesError> {
         let path = self.path.clone();
         blocking(move || {
-            let connection =
-                open_connection(&path, true)?.expect("creating a database opens its connection");
+            let connection = open_or_create(&path)?;
             paired_device::upsert(&connection, paired_device)
                 .map_err(SavedDevicesError::from_storage)
         })
@@ -107,7 +113,8 @@ impl SavedDevicesStore {
     /// Changes the model and demonstration flag of the record at `target`.
     ///
     /// The record must name the same address and the record must already exist; a missing record or a record of
-    /// another address changes nothing.
+    /// another address changes nothing. A missing database is `NotFound`, and an existing database without the
+    /// current schema is `UnmigratedSchema`.
     pub async fn update(
         &self,
         target: MacAddr6,
@@ -118,10 +125,10 @@ impl SavedDevicesStore {
         }
         let path = self.path.clone();
         blocking(move || {
-            let Some(connection) = open_connection(&path, false)? else {
+            let Some(connection) = open_existing(&path, write_flags())? else {
                 return Err(SavedDevicesError::NotFound);
             };
-            paired_device::update(&connection, target, paired_device)
+            paired_device::update(&connection, paired_device)
                 .map_err(SavedDevicesError::from_storage)
         })
         .await
@@ -130,11 +137,12 @@ impl SavedDevicesStore {
     /// Removes the saved record of an address.
     ///
     /// Only the `paired_device` row is removed: profiles and quick presets are keyed by model and stay. A missing
-    /// record or database is `NotFound` and changes nothing.
+    /// record or database is `NotFound`, and an existing database without the current schema is
+    /// `UnmigratedSchema`; none of them changes anything.
     pub async fn remove(&self, mac_address: MacAddr6) -> Result<(), SavedDevicesError> {
         let path = self.path.clone();
         blocking(move || {
-            let Some(connection) = open_connection(&path, false)? else {
+            let Some(connection) = open_existing(&path, write_flags())? else {
                 return Err(SavedDevicesError::NotFound);
             };
             paired_device::delete_existing(&connection, mac_address)
@@ -154,35 +162,41 @@ where
         .map_err(|_| SavedDevicesError::TaskFailed)?
 }
 
-fn open_connection(path: &Path, create: bool) -> Result<Option<Connection>, SavedDevicesError> {
-    match path.try_exists().map_err(StorageError::from)? {
-        true => {}
-        false if !create => return Ok(None),
-        false => {
-            if let Some(parent) = path
-                .parent()
-                .filter(|parent| !parent.as_os_str().is_empty())
-            {
-                std::fs::create_dir_all(parent).map_err(StorageError::from)?;
-            }
-        }
+fn read_flags() -> OpenFlags {
+    OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI | OpenFlags::SQLITE_OPEN_NO_MUTEX
+}
+
+fn write_flags() -> OpenFlags {
+    OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_URI | OpenFlags::SQLITE_OPEN_NO_MUTEX
+}
+
+/// Opens an existing database for reading or writing without creating or migrating it.
+///
+/// A missing file is `None`. An existing file that does not have the current schema is `UnmigratedSchema` and is
+/// left untouched, so neither a read nor a record change can initialize the schema.
+fn open_existing(path: &Path, flags: OpenFlags) -> Result<Option<Connection>, SavedDevicesError> {
+    if !path.try_exists().map_err(StorageError::from)? {
+        return Ok(None);
     }
-    let mut connection = if create {
-        Connection::open(path).map_err(StorageError::from)?
-    } else {
-        Connection::open_with_flags(
-            path,
-            OpenFlags::SQLITE_OPEN_READ_WRITE
-                | OpenFlags::SQLITE_OPEN_URI
-                | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )
-        .map_err(StorageError::from)?
-    };
-    if let Err(error) = connection.pragma_update(None, "foreign_keys", "ON") {
-        warn!("failed to enable sqlite foreign key support: {error:?}");
+    let connection = Connection::open_with_flags(path, flags).map_err(StorageError::from)?;
+    migration::enable_foreign_keys(&connection);
+    if !migration::is_current_schema(&connection).map_err(StorageError::from)? {
+        return Err(SavedDevicesError::UnmigratedSchema);
     }
-    migration::migrate(&mut connection, migration::MIGRATIONS).map_err(StorageError::from)?;
     Ok(Some(connection))
+}
+
+/// Creates the database directory when needed and applies the current schema on the first write.
+fn open_or_create(path: &Path) -> Result<Connection, SavedDevicesError> {
+    if let Some(parent) = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        std::fs::create_dir_all(parent).map_err(StorageError::from)?;
+    }
+    let mut connection = Connection::open(path).map_err(StorageError::from)?;
+    migration::initialize(&mut connection).map_err(StorageError::from)?;
+    Ok(connection)
 }
 
 #[cfg(test)]
@@ -190,7 +204,7 @@ mod tests {
     use std::{
         ffi::OsString,
         fmt, fs,
-        path::Path,
+        path::{Path, PathBuf},
         sync::{Arc, Mutex, OnceLock},
     };
 
@@ -243,7 +257,10 @@ mod tests {
         device(NEIGHBOR_MAC, DeviceModel::SoundcoreA3004, false)
     }
 
-    /// Builds the 1.x schema with saved devices, profiles and a quick preset the release client left behind.
+    /// Builds the 1.x-shaped schema with saved devices, profiles and a quick preset.
+    ///
+    /// The repository keeps no independent dump of a released 1.x database, so this fixture applies the current
+    /// migrations and marks the result as version 1.
     fn legacy_fixture(path: &Path) {
         let mut connection = Connection::open(path).expect("open the legacy database");
         migration::migrate(&mut connection, migration::MIGRATIONS).expect("create the 1.x schema");
@@ -306,6 +323,30 @@ mod tests {
             .expect("query the preset rows")
             .collect::<Result<Vec<_>, _>>()
             .expect("read the preset rows")
+    }
+
+    struct ReadOnlyFile {
+        path: PathBuf,
+        original: fs::Permissions,
+    }
+
+    impl ReadOnlyFile {
+        fn new(path: &Path) -> Self {
+            let original = fs::metadata(path).expect("read permissions").permissions();
+            let mut permissions = original.clone();
+            permissions.set_readonly(true);
+            fs::set_permissions(path, permissions).expect("set read-only permissions");
+            Self {
+                path: path.to_path_buf(),
+                original,
+            }
+        }
+    }
+
+    impl Drop for ReadOnlyFile {
+        fn drop(&mut self) {
+            let _ = fs::set_permissions(&self.path, self.original.clone());
+        }
     }
 
     fn directory_names(path: &Path) -> Vec<OsString> {
@@ -523,6 +564,111 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn reading_an_existing_unmigrated_database_does_not_write_it() {
+        let directory = tempfile::tempdir().expect("a temporary directory");
+        let empty_path = directory.path().join("empty.sqlite");
+        fs::write(&empty_path, []).expect("create an empty database file");
+        let version_zero_path = directory.path().join("version-zero.sqlite");
+        {
+            let connection =
+                Connection::open(&version_zero_path).expect("open a database at version zero");
+            connection
+                .execute_batch(
+                    "CREATE TABLE synthetic_marker (value TEXT);
+                     INSERT INTO synthetic_marker (value) VALUES ('synthetic');",
+                )
+                .expect("write a schema at version zero");
+        }
+
+        for (label, path) in [("empty", &empty_path), ("version zero", &version_zero_path)] {
+            let store = SavedDevicesStore::new(path);
+            let before = fs::read(path).expect("read the unmigrated database");
+            let listed = store.list().await;
+            let fetched = store.get(REAL_MAC.into()).await;
+            let updated = store.update(REAL_MAC.into(), real_record()).await;
+            let removed = store.remove(REAL_MAC.into()).await;
+            assert_eq!(
+                fs::read(path).expect("read the unmigrated database after reading it"),
+                before,
+                "{label}: reading does not write the database"
+            );
+            assert!(
+                matches!(listed, Err(SavedDevicesError::UnmigratedSchema)),
+                "{label}: listing an unmigrated database is refused"
+            );
+            assert!(
+                matches!(fetched, Err(SavedDevicesError::UnmigratedSchema)),
+                "{label}: getting from an unmigrated database is refused"
+            );
+            assert!(
+                matches!(updated, Err(SavedDevicesError::UnmigratedSchema)),
+                "{label}: updating an unmigrated database is refused"
+            );
+            assert!(
+                matches!(removed, Err(SavedDevicesError::UnmigratedSchema)),
+                "{label}: removing from an unmigrated database is refused"
+            );
+            let connection = Connection::open(path).expect("open the unmigrated database");
+            let version: u32 = connection
+                .query_row("SELECT user_version FROM pragma_user_version", [], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            assert_eq!(version, 0, "{label}: the schema version stays untouched");
+        }
+
+        let empty_store = SavedDevicesStore::new(&empty_path);
+        empty_store
+            .add(real_record())
+            .await
+            .expect("the first add migrates an existing empty file");
+        assert_eq!(empty_store.list().await.unwrap(), vec![real_record()]);
+        let version: u32 = Connection::open(&empty_path)
+            .unwrap()
+            .query_row("SELECT user_version FROM pragma_user_version", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(version, 1);
+
+        let zero_store = SavedDevicesStore::new(&version_zero_path);
+        zero_store
+            .add(real_record())
+            .await
+            .expect("the first add migrates an existing version-zero database");
+        assert_eq!(zero_store.list().await.unwrap(), vec![real_record()]);
+        let connection = Connection::open(&version_zero_path).unwrap();
+        let marker: String = connection
+            .query_row("SELECT value FROM synthetic_marker", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(marker, "synthetic", "migration keeps unrelated data");
+    }
+
+    #[tokio::test]
+    async fn reads_work_on_a_read_only_database_without_writing() {
+        let directory = tempfile::tempdir().expect("a temporary directory");
+        let path = directory.path().join("readonly.sqlite");
+        legacy_fixture(&path);
+        let before = fs::read(&path).expect("read the read-only database");
+        let guard = ReadOnlyFile::new(&path);
+        let store = SavedDevicesStore::new(&path);
+        assert_eq!(
+            store.list().await.expect("list a read-only database").len(),
+            3
+        );
+        assert_eq!(
+            store.get(real_record().mac_address).await.unwrap(),
+            Some(real_record())
+        );
+        assert_eq!(
+            fs::read(&path).expect("read the read-only database again"),
+            before,
+            "reading does not write the read-only database"
+        );
+        drop(guard);
+    }
+
+    #[tokio::test]
     async fn missing_database_and_missing_records_keep_the_existing_read_behaviour() {
         let directory = tempfile::tempdir().expect("a temporary directory");
         let missing_path = directory.path().join("absent").join("database.sqlite");
@@ -673,6 +819,10 @@ mod tests {
         ));
         assert!(matches!(
             broken.update(REAL_MAC.into(), real_record()).await,
+            Err(SavedDevicesError::Storage(_))
+        ));
+        assert!(matches!(
+            broken.add(real_record()).await,
             Err(SavedDevicesError::Storage(_))
         ));
         assert_eq!(
@@ -865,17 +1015,28 @@ mod tests {
 
     fn identifier_forms(marker: MacAddr6) -> Vec<String> {
         let colon = marker.to_string().to_lowercase();
-        let decimal = marker
-            .into_array()
+        let bytes = marker.into_array();
+        let decimal = bytes
             .iter()
             .map(u8::to_string)
             .collect::<Vec<_>>()
             .join(", ");
+        let hex_array = format!(
+            "[{}]",
+            bytes
+                .iter()
+                .map(|byte| format!("0x{byte:02x}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
         vec![
             colon.clone(),
             colon.replace(':', ""),
+            colon.replace(':', "-"),
+            colon.replace(':', " "),
             format!("{marker:?}").to_lowercase(),
             decimal,
+            hex_array,
         ]
     }
 
@@ -958,6 +1119,93 @@ mod tests {
             .await
             .expect_err("a corrupt database is a storage error");
         assert_error_is_safe(&storage, marker);
+        let storage_add = SavedDevicesStore::new(&corrupt)
+            .add(marker_record)
+            .await
+            .expect_err("adding to a corrupt database is a storage error");
+        assert_error_is_safe(&storage_add, marker);
+
+        let undecodable = directory.path().join("undecodable.sqlite");
+        legacy_fixture(&undecodable);
+        {
+            let connection = Connection::open(&undecodable).expect("open the undecodable database");
+            connection
+                .execute(
+                    "INSERT INTO paired_device (mac_address, model, is_demo) VALUES (?1, ?2, ?3)",
+                    params![marker.to_string(), "SoundcoreUnknown", false],
+                )
+                .expect("insert an undecodable marker row");
+        }
+        let undecodable_store = SavedDevicesStore::new(&undecodable);
+        let listed = undecodable_store
+            .list()
+            .await
+            .expect("list over an undecodable row");
+        assert!(
+            !listed.iter().any(|record| record.mac_address == marker),
+            "the undecodable marker row is skipped"
+        );
+        assert_eq!(
+            undecodable_store.get(marker).await.unwrap(),
+            None,
+            "the undecodable marker row is skipped by get as well"
+        );
+
+        let insert_failure = directory.path().join("insert-failure.sqlite");
+        legacy_fixture(&insert_failure);
+        {
+            let connection =
+                Connection::open(&insert_failure).expect("open the insert failure database");
+            connection
+                .execute_batch(
+                    "CREATE TRIGGER synthetic_insert_failure BEFORE INSERT ON paired_device
+                     BEGIN SELECT RAISE(ABORT, 'synthetic insert failure'); END;",
+                )
+                .expect("install a synthetic insert failure");
+        }
+        let insert_store = SavedDevicesStore::new(&insert_failure);
+        let insert_error = insert_store
+            .add(marker_record)
+            .await
+            .expect_err("a failed insert is a storage error");
+        assert!(matches!(insert_error, SavedDevicesError::Storage(_)));
+        assert_error_is_safe(&insert_error, marker);
+        assert_eq!(insert_store.list().await.unwrap().len(), 3);
+        assert_eq!(insert_store.get(marker).await.unwrap(), None);
+
+        let update_failure = directory.path().join("update-failure.sqlite");
+        legacy_fixture(&update_failure);
+        let update_store = SavedDevicesStore::new(&update_failure);
+        update_store
+            .add(marker_record)
+            .await
+            .expect("seed the update failure record");
+        {
+            let connection =
+                Connection::open(&update_failure).expect("open the update failure database");
+            connection
+                .execute_batch(
+                    "CREATE TRIGGER synthetic_update_failure BEFORE UPDATE ON paired_device
+                     BEGIN SELECT RAISE(ABORT, 'synthetic update failure'); END;",
+                )
+                .expect("install a synthetic update failure");
+        }
+        let updated_marker = PairedDevice {
+            model: DeviceModel::SoundcoreA3955,
+            is_demo: true,
+            ..marker_record
+        };
+        let update_error = update_store
+            .update(marker, updated_marker)
+            .await
+            .expect_err("a failed update is a storage error");
+        assert!(matches!(update_error, SavedDevicesError::Storage(_)));
+        assert_error_is_safe(&update_error, marker);
+        assert_eq!(
+            update_store.get(marker).await.unwrap(),
+            Some(marker_record),
+            "a failed update keeps the record"
+        );
 
         let captured = logs.lock().expect("capture lock").join("\n");
         assert_no_identifier(&captured, marker);

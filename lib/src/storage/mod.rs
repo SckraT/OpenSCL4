@@ -125,17 +125,10 @@ impl OpenSCQ30Database {
                         return;
                     }
                 };
-                if let Err(err) = connection.pragma_update(None, "foreign_keys", "ON") {
-                    // foreign keys won't be checked, but we can proceed
-                    tracing::warn!("failed to enable sqlite foreign key support: {err:?}");
+                if let Err(err) = migration::initialize(&mut connection) {
+                    let _ = init_error_sender.send(err);
+                    return;
                 }
-                match migration::migrate(&mut connection, migration::MIGRATIONS) {
-                    Ok(()) => (),
-                    Err(err) => {
-                        let _ = init_error_sender.send(err);
-                        return;
-                    }
-                };
                 mem::drop(init_error_sender);
                 command_receiver
                     .iter()
