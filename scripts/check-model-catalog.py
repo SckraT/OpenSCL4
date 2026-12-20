@@ -9,26 +9,48 @@ import argparse
 import json
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def readme_models() -> set[str]:
+def duplicate_models(models: list[str]) -> list[str]:
+    counts = Counter(models)
+    return sorted(model for model, count in counts.items() if count > 1)
+
+
+def readme_models() -> list[str]:
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     section = readme.split("## Supported devices", 1)[1].split("\n## ", 1)[0]
     codes = re.findall(r"(?m)^\|\s*([A-Z]\d[A-Z0-9]*)\s*\|", section)
-    return {"Soundcore" + code for code in codes}
+    return ["Soundcore" + code for code in codes]
 
 
-def catalog_models(catalog: Path) -> set[str]:
+def catalog_models(catalog: Path) -> list[str]:
     models = json.loads(catalog.read_text(encoding="utf-8"))
-    return {
-        model["model"]
-        for model in models
-        if model["model"] != "SoundcoreDevelopment"
-    }
+    return [model["model"] for model in models]
+
+
+def compare_models(listed: list[str], documented: list[str]) -> list[str]:
+    errors = []
+    catalog_duplicates = duplicate_models(listed)
+    if catalog_duplicates:
+        errors.append(f"duplicate model codes in the catalog: {catalog_duplicates}")
+    readme_duplicates = duplicate_models(documented)
+    if readme_duplicates:
+        errors.append(f"duplicate model codes in README.md: {readme_duplicates}")
+    listed_public = {model for model in listed if model != "SoundcoreDevelopment"}
+    documented_set = set(documented)
+    missing = sorted(documented_set - listed_public)
+    unexpected = sorted(listed_public - documented_set)
+    if missing or unexpected:
+        errors.append(
+            f"the catalog differs from README.md: "
+            f"missing={missing} unexpected={unexpected}"
+        )
+    return errors
 
 
 def main() -> int:
@@ -37,14 +59,12 @@ def main() -> int:
     args = parser.parse_args()
     documented = readme_models()
     listed = catalog_models(args.catalog)
-    if listed != documented:
-        print(
-            f"the catalog differs from README.md: "
-            f"missing={sorted(documented - listed)} unexpected={sorted(listed - documented)}",
-            file=sys.stderr,
-        )
+    errors = compare_models(listed, documented)
+    if errors:
+        print("\n".join(errors), file=sys.stderr)
         return 1
-    print(f"{len(listed)} public models match README.md")
+    public = {model for model in listed if model != "SoundcoreDevelopment"}
+    print(f"{len(public)} public models match README.md")
     return 0
 
 

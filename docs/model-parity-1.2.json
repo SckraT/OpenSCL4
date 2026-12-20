@@ -1,6 +1,6 @@
 {
     "legacyRevision": "7e90bb787a6f7a4f925f1c10a98f48f4b5006413",
-    "source": "lib/src/devices/device_model.rs",
+    "source": "lib/src/device_model.rs",
     "startupOperations": {
         "readState": {
             "command": "0101",

@@ -6,5 +6,7 @@
 // keeps this honest.
 pub mod soundcore;
 
+// The public model catalog lives outside the protocol drivers; re-export it here so the
+// legacy layer and the existing internal paths keep referring to the same shared type.
 mod device_model;
-pub use device_model::*;
+pub use crate::device_model::DeviceModel;

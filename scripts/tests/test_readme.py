@@ -1,3 +1,4 @@
+import importlib.util
 import re
 import unittest
 from pathlib import Path
@@ -11,9 +12,17 @@ READMES = [
 ]
 
 
+def load_catalog_check():
+    path = ROOT / "scripts" / "check-model-catalog.py"
+    spec = importlib.util.spec_from_file_location("check_model_catalog", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 class ReadmeTest(unittest.TestCase):
     def test_generated_readme_matches_template_and_device_catalog(self):
-        source = (ROOT / "lib/src/devices/device_model.rs").read_text(encoding="utf-8")
+        source = (ROOT / "lib/src/device_model.rs").read_text(encoding="utf-8")
         model_enum = source.split("pub enum DeviceModel {", 1)[1].split("\n}", 1)[0]
         models = re.findall(r"\bSoundcore(\w+),", model_enum)
         translations = (ROOT / "lib/i18n/en/openscq30-lib.ftl").read_text(encoding="utf-8")
@@ -41,3 +50,45 @@ class ReadmeTest(unittest.TestCase):
                 actual = {cells[0].strip(): cells[1].strip() for cells in rows[2:]}
                 self.assertEqual(len(actual), len(rows) - 2, "Duplicate device rows")
                 self.assertEqual(actual, expected, "Regenerate the supported-device catalog")
+
+
+class CatalogCheckTest(unittest.TestCase):
+    def test_matching_catalog_excludes_development(self):
+        module = load_catalog_check()
+        self.assertEqual(
+            module.compare_models(
+                ["SoundcoreA3004", "SoundcoreDevelopment"],
+                ["SoundcoreA3004"],
+            ),
+            [],
+        )
+
+    def test_duplicate_catalog_code_is_rejected(self):
+        module = load_catalog_check()
+        errors = module.compare_models(
+            ["SoundcoreA3004", "SoundcoreA3004"],
+            ["SoundcoreA3004"],
+        )
+        self.assertTrue(any("duplicate model codes in the catalog" in e for e in errors))
+        self.assertTrue(any("SoundcoreA3004" in e for e in errors))
+
+    def test_lost_or_unexpected_catalog_code_is_rejected(self):
+        module = load_catalog_check()
+        errors = module.compare_models(
+            ["SoundcoreA3004"],
+            ["SoundcoreA3004", "SoundcoreA3005"],
+        )
+        self.assertTrue(any("missing=['SoundcoreA3005']" in e for e in errors))
+        errors = module.compare_models(
+            ["SoundcoreA3004", "SoundcoreA3005"],
+            ["SoundcoreA3004"],
+        )
+        self.assertTrue(any("unexpected=['SoundcoreA3005']" in e for e in errors))
+
+    def test_duplicate_readme_code_is_rejected(self):
+        module = load_catalog_check()
+        errors = module.compare_models(
+            ["SoundcoreA3004"],
+            ["SoundcoreA3004", "SoundcoreA3004"],
+        )
+        self.assertTrue(any("duplicate model codes in README.md" in e for e in errors))
