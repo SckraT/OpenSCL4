@@ -44,8 +44,9 @@ import org.junit.Test
  * Substitutions: the Android RFCOMM connector, the service discovery source that stands in for
  * `AndroidRfcommServiceDiscovery`, the saved-device list, the closed-mode and autoconnect flags. The
  * session is created without the production profile store, and the second revision below points that store
- * at a damaged temporary file through a direct `setProfileStore` call on the generated session service,
- * which the application never does.
+ * at a damaged temporary file through a direct `setProfileStore` call on the generated session service.
+ * The application does call `setProfileStore` with its own store path; what it never does is hand a
+ * damaged temporary file to a session it just generated.
  * Everything else is real: the generated `ModularSessionService.openReal` binding, the Rust session, the
  * listener callback, [ModularDeviceService], [ModularTargetResolver] and the [AutoConnectCoordinator]
  * recovery. No view state is injected into a surface.
