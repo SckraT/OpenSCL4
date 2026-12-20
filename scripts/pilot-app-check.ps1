@@ -182,7 +182,9 @@ param(
 # rectangle stays one option inside its group and Tab moves the ring from option to option, with one screenshot per
 # scale and theme (#354). A third start on the Sound mode page checks the paragraph the section pages share with the
 # pilot (#355). It runs the release path, not the pilot: the pilot's own keyboard checks stay in the pilot run, and the
-# release checks are named separately.
+# release checks are named separately. On Windows the release window's tray settings list battery, sound modes, the
+# optional Airplane Mode and quick presets without an LDAC row; the device's Sound and effects page keeps its LDAC row
+# and check (#442). The optional Airplane Mode CheckRow sits between Sound mode and Quick presets.
 #
 # `-PilotSettings` runs only the pilot window's Settings page (#354): the closed pilot is the other entry path into the
 # same window and renders the same shared Settings page through the modular backend (#358), so the Theme, Content scale
@@ -305,6 +307,8 @@ $profileExportName = "profiles-$Language-export.json"
 $profileName = '304 road'
 $altProfileName = '304 alt'
 $presetName = '304'
+# The Quit button below the tray-item rows marks the bottom of the Settings list during a full-page scan.
+$quitLabel = if ($Language -eq 'ru') { 'Выйти из OpenSCL4' } else { 'Quit OpenSCL4' }
 $profileGains = @(1.6, -2.4, 3.0, 0.0, -1.5, 2.2, -3.8, 4.1)
 $altProfileGains = @(-3.0, 1.0, 2.0, 4.0, -1.0, 0.5, -2.5, 3.5)
 
@@ -360,6 +364,11 @@ $keyboardFocusCheckNames = @(
     'Space on the tray item CheckRow saves the checked state again',
     'Tab reaches the quick-presets CheckRow',
     'Space on the quick-presets CheckRow saves the unchecked state',
+    'Tab reaches the modes CheckRow',
+    'Tab reaches the Airplane Mode CheckRow',
+    'Space on the Airplane Mode CheckRow saves the unchecked state',
+    'the Airplane Mode CheckRow publishes the changed checked state',
+    'Space on the Airplane Mode CheckRow saves the checked state again',
     'Tab reaches the close-to-notification-area Toggle',
     'Tab reaches a shared Toggle on a device page',
     'Space acts on a device page Toggle'
@@ -1443,6 +1452,8 @@ function Invoke-ReleaseWindowScenario {
     $notificationTitle = if ($Language -eq 'ru') { 'Значок в области уведомлений' } else { 'Notification area icon' }
     $closeTrayTitle = if ($Language -eq 'ru') { 'Закрывать в область уведомлений' } else { 'Close to notification area' }
     $batteryItem = if ($Language -eq 'ru') { 'Заряд' } else { 'Battery' }
+    $modesItem = if ($Language -eq 'ru') { 'Режим звука' } else { 'Sound mode' }
+    $airplaneItem = if ($Language -eq 'ru') { 'Режим полёта' } else { 'Airplane Mode' }
     $presetsItem = if ($Language -eq 'ru') { 'Быстрые пресеты' } else { 'Quick presets' }
     $copyLogs = if ($Language -eq 'ru') { 'Скопировать логи' } else { 'Copy logs' }
     $openDiagnostics = if ($Language -eq 'ru') { 'Открыть диагностику' } else { 'Open diagnostics' }
@@ -1461,6 +1472,20 @@ function Invoke-ReleaseWindowScenario {
     $null = Dump-Tree 'Release window: Settings page'
     Save-Screenshot 'release-settings'
     Check 'the release window opens the Settings page of the demo device' ($tree -match [regex]::Escape($appearance))
+    # The tray-item rows continue below the first viewport. Read the whole Settings page, from Appearance to the
+    # Quit button beneath the rows, so an LDAC row cannot pass just by being off screen (#442 review).
+    $null = Wait-Tree ([regex]::Escape($trayTitle)) 10
+    $releaseSettingsScan = Read-FullPageTree -TopPattern ([regex]::Escape($appearance)) -BottomPattern ([regex]::Escape($quitLabel))
+    Check 'the release Settings page scrolls from Appearance to the tray Quit button' ($releaseSettingsScan.Complete)
+    Check 'the Windows tray settings offer battery, sound modes, the optional airplane mode and presets without LDAC' (
+        ($releaseSettingsScan.Tree -match "CheckBox name='$batteryItem'") -and
+        ($releaseSettingsScan.Tree -match "CheckBox name='$modesItem'") -and
+        ($releaseSettingsScan.Tree -match "CheckBox name='$airplaneItem'") -and
+        ($releaseSettingsScan.Tree -match "CheckBox name='$presetsItem'") -and
+        -not ($releaseSettingsScan.Tree -match "CheckBox name='LDAC'"))
+    # The full-page scan leaves the page at its lower end; the keyboard chain below starts again from the top.
+    Scroll-Top
+    $null = Wait-Tree ([regex]::Escape($appearance)) 10
     Check 'the release window keeps the legacy diagnostics panel on Settings' (
         ($tree -match [regex]::Escape("Button name='$copyLogs'")) -and
         -not ($tree -match [regex]::Escape("Button name='$openDiagnostics'")))
@@ -1567,6 +1592,15 @@ function Invoke-ReleaseWindowScenario {
     Check 'the CheckRow publishes the changed checked state' ((Toggle-State (Name-Pattern $batteryItem)) -eq 'Off')
     Press-Key 0x20
     Check 'Space on the tray item CheckRow saves the checked state again' (Wait-Config 'battery = true')
+    Check 'Tab reaches the modes CheckRow' (Tab-Until (Name-Pattern $modesItem) 3)
+    Check 'Tab reaches the Airplane Mode CheckRow' (Tab-Until (Name-Pattern $airplaneItem) 3)
+    Save-Screenshot 'release-settings-airplane-focus'
+    Press-Key 0x20
+    Check 'Space on the Airplane Mode CheckRow saves the unchecked state' (Wait-Config 'airplaneMode = false')
+    Check 'the Airplane Mode CheckRow publishes the changed checked state' ((Toggle-State (Name-Pattern $airplaneItem)) -eq 'Off')
+    Press-Key 0x20
+    Check 'Space on the Airplane Mode CheckRow saves the checked state again' (Wait-Config 'airplaneMode = true')
+    Check 'the Airplane Mode CheckRow publishes the checked state again' ((Toggle-State (Name-Pattern $airplaneItem)) -eq 'On')
     Check 'Tab reaches the quick-presets CheckRow' (Tab-Until (Name-Pattern $presetsItem) 4)
     Press-Key 0x20
     Check 'Space on the quick-presets CheckRow saves the unchecked state' (Wait-Config 'presets = false')
@@ -2794,6 +2828,8 @@ try {
     $tilesName = if ($Language -eq 'ru') { 'Плитки' } else { 'Tiles' }
     $batteryItem = if ($Language -eq 'ru') { 'Заряд' } else { 'Battery' }
     $quickPresetItem = if ($Language -eq 'ru') { 'Быстрые пресеты' } else { 'Quick presets' }
+    $traySoundModeItem = if ($Language -eq 'ru') { 'Режим звука' } else { 'Sound mode' }
+    $airplaneItem = if ($Language -eq 'ru') { 'Режим полёта' } else { 'Airplane Mode' }
     $settingsConfig = Join-Path $configDirectory 'openscl4-config.toml'
     $settingsLog = Join-Path $configDirectory 'logs/openscl4.log'
     $sessionEventsBefore = @(Get-Content -LiteralPath $settingsLog | Where-Object { $_ -match 'the pilot session (opened|closed)' })
@@ -2821,7 +2857,6 @@ try {
     Check 'the segmented theme choice announces the selected option' (($themeStates -join ',') -eq 'On,Off,Off')
     $paletteStates = @(Toggle-States @($purpleName, $sageName, $roseName))
     Check 'the accent swatches announce the selected palette' (($paletteStates -join ',') -eq 'On,Off,Off')
-    Check 'the pilot offers no tray-menu choices it has no menu for' (-not (($settingsTree -match "CheckBox name='$batteryItem'") -or ($settingsTree -match "CheckBox name='$quickPresetItem'")))
     Check 'the pilot offers no tiles/scale choice it does not answer' (-not ($settingsTree -match [regex]::Escape("Button name='$tilesName'")))
 
     # Tab from the sidebar's Settings entry into the page: the first control is the Theme choice.
@@ -2858,6 +2893,33 @@ try {
     Check 'Tab reaches the notification area choice' ($null -ne $focusedTray -and $focusedTray.Current.Name -eq $trayTitle)
     Press-Key 0x20
     Check 'Space turns the notification area icon on and saves it' (Wait-Config 'tray = true')
+    $null = Wait-Tree-Condition { param($tree) $tree -match [regex]::Escape("Button name='$trayTitle' toggle=On") } 10
+    $trayOnTree = Read-Tree
+    Check 'the notification area icon Toggle publishes the enabled state with the icon on' ($trayOnTree -match [regex]::Escape("Button name='$trayTitle' toggle=On"))
+    # With the icon on the pilot now owns the same native tray menu and tray-item settings as the release window
+    # (#445): battery, sound mode and quick presets appear without restart, while LDAC stays hidden on Windows. The
+    # rows sit below the Toggle and may need a few wheel notches at 125 %, so collect the viewport trees downward.
+    $trayObservedTree = $trayOnTree
+    for ($trayScroll = 0; $trayScroll -lt 6; $trayScroll++) {
+        if (($trayObservedTree -match "CheckBox name='$batteryItem'") -and
+            ($trayObservedTree -match "CheckBox name='$traySoundModeItem'") -and
+            ($trayObservedTree -match "CheckBox name='$airplaneItem'") -and
+            ($trayObservedTree -match "CheckBox name='$quickPresetItem'")) { break }
+        Scroll-Window 1
+        $trayObservedTree += "`n" + (Read-Tree)
+    }
+    $trayOnTree = $trayObservedTree
+    Check 'the pilot with the icon on offers the tray-item choices its native menu uses' (
+        ($trayOnTree -match "CheckBox name='$batteryItem'") -and
+        ($trayOnTree -match "CheckBox name='$traySoundModeItem'") -and
+        ($trayOnTree -match "CheckBox name='$airplaneItem'") -and
+        ($trayOnTree -match "CheckBox name='$quickPresetItem'"))
+    $null = Scroll-Tree ([regex]::Escape($airplaneItem)) 16
+    Check 'the pilot tray settings publish the optional Airplane Mode choice checked by default' ((Toggle-State (Name-Pattern $airplaneItem)) -eq 'On')
+    Check 'the Windows pilot with the icon on offers no LDAC tray choice' (-not ($trayOnTree -match "CheckBox name='LDAC'"))
+    # Bring the Toggle back into view and focus before turning the icon off; scrolling never changed the setting.
+    $null = Scroll-Tree ([regex]::Escape($trayTitle)) 16
+    $null = Focus-Named (Name-Pattern $trayTitle)
     Press-Key 0x20
     Check 'the icon choice is saved off again' (Wait-Config 'tray = false')
     # the home-screen editor is wired: it is reachable from the page by name and opens its dialog. At 125 % the page

@@ -208,11 +208,17 @@ component TrayPanel inherits Panel {
             toggled(on) => { Actions.set-tray-item(1, on); }
         }
         CheckRow {
+            text: @tr("Airplane Mode");
+            checked: AppState.tray-airplane-mode;
+            toggled(on) => { Actions.set-tray-item(4, on); }
+        }
+        CheckRow {
             text: @tr("Quick presets");
             checked: AppState.tray-presets;
             toggled(on) => { Actions.set-tray-item(2, on); }
         }
-        CheckRow {
+        // LDAC stays on the device's own page on every platform; Windows excludes it from the tray settings.
+        if AppState.app-tray-ldac-available: CheckRow {
             text: "LDAC";
             checked: AppState.tray-ldac;
             toggled(on) => { Actions.set-tray-item(3, on); }

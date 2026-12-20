@@ -325,7 +325,7 @@ mod tests {
                     .as_str()
             );
             assert_eq!(
-                "Изменение «Профиль эквалайзера» отправлено, но устройство его не подтвердило. Текущее значение неизвестно.",
+                "Изменение «Профиль эквалайзера» не подтверждено. Текущее значение неизвестно.",
                 catalog
                     .invoke_text(setting_write_unconfirmed(SUBJECT_EQUALIZER_PROFILE))
                     .as_str()
@@ -441,7 +441,7 @@ mod tests {
                 "value."
             ),
             concat!(
-                "The change to “{}” was sent, but the device did not confirm it. Its ",
+                "The change to “{}” was not confirmed. Its ",
                 "current value is unknown."
             ),
         ];

@@ -442,6 +442,112 @@ $helperErrors = $null
         self.assertIn("-Description $profileDeleteDescription", source)
         self.assertIn("-Description $presetDeleteDescription", source)
 
+    def test_tray_checks_read_the_scrolled_release_page_and_the_enabled_pilot_tree(self):
+        source = SCENARIO.read_text(encoding="utf-8")
+        self.assertIn(
+            "$quitLabel = if ($Language -eq 'ru') { 'Выйти из OpenSCL4' } else { 'Quit OpenSCL4' }",
+            source,
+        )
+
+        release_start = source.index("$releaseSettingsScan = Read-FullPageTree")
+        release_end = source.index(
+            "Check 'the release window keeps the legacy diagnostics panel on Settings'"
+        )
+        release = source[release_start:release_end]
+        self.assertIn("-TopPattern ([regex]::Escape($appearance))", release)
+        self.assertIn("-BottomPattern ([regex]::Escape($quitLabel))", release)
+        self.assertIn("$releaseSettingsScan.Complete", release)
+        self.assertIn(
+            "$releaseSettingsScan.Tree -match \"CheckBox name='$presetsItem'\"", release
+        )
+        self.assertIn(
+            "$releaseSettingsScan.Tree -match \"CheckBox name='$airplaneItem'\"", release
+        )
+        self.assertIn(
+            "-not ($releaseSettingsScan.Tree -match \"CheckBox name='LDAC'\")", release
+        )
+        self.assertIn("Scroll-Top", release)
+        self.assertNotIn("($tree -match \"CheckBox name='$presetsItem'\")", release)
+
+        tray_on = source.index(
+            "Check 'Space turns the notification area icon on and saves it'"
+        )
+        tray_off = source.index("Check 'the icon choice is saved off again'", tray_on)
+        enabled = source[tray_on:tray_off]
+        self.assertIn("Wait-Tree-Condition", enabled)
+        self.assertIn("$trayOnTree = Read-Tree", enabled)
+        self.assertIn("CheckBox name='LDAC'", enabled)
+        self.assertIn("CheckBox name='$batteryItem'", enabled)
+        self.assertIn("CheckBox name='$traySoundModeItem'", enabled)
+        self.assertIn("CheckBox name='$airplaneItem'", enabled)
+        self.assertIn("CheckBox name='$quickPresetItem'", enabled)
+        self.assertNotIn("$settingsTree -match \"CheckBox name='LDAC'\"", source)
+        self.assertLess(
+            source.index("$trayOnTree = Read-Tree"),
+            source.index("the Windows pilot with the icon on offers no LDAC tray choice"),
+        )
+        self.assertIn(
+            "$airplaneItem = if ($Language -eq 'ru') { 'Режим полёта' } else { 'Airplane Mode' }",
+            source,
+        )
+        self.assertIn("Tab reaches the Airplane Mode CheckRow", source)
+        self.assertIn("Space on the Airplane Mode CheckRow saves the unchecked state", source)
+        self.assertIn("Space on the Airplane Mode CheckRow saves the checked state again", source)
+        self.assertIn("Wait-Config 'airplaneMode = false'", source)
+        self.assertIn("Wait-Config 'airplaneMode = true'", source)
+        self.assertIn("'Режим полёта'", source)
+
+    def test_a_lower_ldac_row_is_rejected_by_the_full_page_tray_check(self):
+        top = (
+            "Text name='Appearance'\n"
+            "Button name='Notification area icon' toggle=On\n"
+            "CheckBox name='Battery' toggle=On\n"
+            "CheckBox name='Sound mode' toggle=On\n"
+            "CheckBox name='Airplane Mode' toggle=On\n"
+        )
+        lowered = top + "CheckBox name='Quick presets' toggle=On\nCheckBox name='LDAC' toggle=On\n"
+        bottom = lowered + "Button name='Quit OpenSCL4'\n"
+        result = self.run_ps(
+            f"""
+$script:reads = 0
+$trees = @({ps_quote(top)}, {ps_quote(top)}, {ps_quote(lowered)}, {ps_quote(bottom)}, {ps_quote(bottom)}, {ps_quote(bottom)})
+$script:last = ''
+$reader = {{
+    if ($script:reads -lt $trees.Count) {{ $script:last = $trees[$script:reads] }}
+    $script:reads += 1
+    return $script:last
+}}
+$scan = Read-FullPageTree -ReadTree $reader -ScrollTop {{ $script:reads = 0 }} -ScrollDown {{ }} -TopPattern {ps_quote(rx("Appearance"))} -BottomPattern {ps_quote(rx("Button name='Quit OpenSCL4'"))} -MaxNotches 6 -StableReads 2
+$battery = $scan.Tree -match "CheckBox name='Battery'"
+$modes = $scan.Tree -match "CheckBox name='Sound mode'"
+$airplane = $scan.Tree -match "CheckBox name='Airplane Mode'"
+$presets = $scan.Tree -match "CheckBox name='Quick presets'"
+$hasLdac = $scan.Tree -match "CheckBox name='LDAC'"
+[pscustomobject]@{{
+    Complete = $scan.Complete
+    Battery = $battery
+    Modes = $modes
+    Airplane = $airplane
+    Presets = $presets
+    HasLdac = $hasLdac
+    Passed = ($scan.Complete -and $battery -and $modes -and $airplane -and $presets -and -not $hasLdac)
+}} | ConvertTo-Json -Compress
+"""
+        )
+        self.assertTrue(result["Complete"])
+        self.assertTrue(result["Battery"])
+        self.assertTrue(result["Modes"])
+        self.assertTrue(result["Airplane"])
+        self.assertTrue(result["Presets"])
+        self.assertTrue(
+            result["HasLdac"],
+            "the lower viewport LDAC row must be present in the full-page tree",
+        )
+        self.assertFalse(
+            result["Passed"],
+            "the Windows tray check must reject the tree when LDAC is present",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
