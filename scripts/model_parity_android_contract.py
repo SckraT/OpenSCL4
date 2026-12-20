@@ -39,6 +39,7 @@ reference.
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import re
@@ -246,6 +247,13 @@ def _check_oracle_reference(
                 f"{label} {reference!r} must point at legacy lib/src/devices source, "
                 "outside the code under test and mutable mocks"
             )
+        if not (Path(root) / path_text).is_file():
+            error = resolve_historical_source(
+                root, path_text, anchor or None, None
+            )
+            if error:
+                return f"{label} {reference!r}: {error}"
+            return None
     elif kind == "doc":
         if path_text not in ORACLE_DOC_PATHS:
             return (
@@ -431,24 +439,40 @@ def _validate_provenance(errors: list[str], provenance, root: Path, gate) -> Non
         if unexpected:
             errors.append(f"provenance.legacySource has unexpected field(s) {unexpected}")
         path_text = legacy.get("path")
+        revision = legacy.get("revision")
+        symbol = legacy.get("symbol")
         if not isinstance(path_text, str) or not path_text.startswith("lib/src/devices/"):
             errors.append(
                 "provenance.legacySource.path must name a legacy lib/src/devices source"
             )
         else:
             path = Path(root) / path_text
-            if not path.is_file():
-                errors.append(f"provenance.legacySource.path {path_text!r} does not exist")
-            else:
-                symbol = legacy.get("symbol")
+            if path.is_file():
                 if not isinstance(symbol, str) or not symbol.strip():
                     errors.append("provenance.legacySource.symbol is required")
                 elif symbol not in path.read_text(encoding="utf-8", errors="replace"):
                     errors.append(
                         f"provenance.legacySource.symbol {symbol!r} is not in {path_text}"
                     )
-        _require_string(errors, legacy.get("symbol"), "provenance.legacySource.symbol")
-        _require_string(errors, legacy.get("revision"), "provenance.legacySource.revision")
+            else:
+                error = resolve_historical_source(
+                    root,
+                    path_text,
+                    symbol if isinstance(symbol, str) and symbol.strip() else None,
+                    revision if isinstance(revision, str) and revision.strip() else None,
+                )
+                if error:
+                    errors.append(f"provenance.legacySource: {error}")
+        _require_string(errors, symbol, "provenance.legacySource.symbol")
+        _require_string(errors, revision, "provenance.legacySource.revision")
+        if (
+            isinstance(revision, str)
+            and revision.strip()
+            and not PROVENANCE_COMPLETE_SHA.match(revision)
+        ):
+            errors.append(
+                "provenance.legacySource.revision must be a full 40-character lowercase commit SHA"
+            )
         link = legacy.get("link")
         if not isinstance(link, str) or not re.match(r"^https://", link):
             errors.append("provenance.legacySource.link must be an https link")
@@ -1138,3 +1162,877 @@ def validate_handoff(payload, root: Path = ROOT) -> list[str]:
     if "notes" in payload:
         _require_string(errors, payload.get("notes"), "handoff notes")
     return errors
+
+
+# -- historical parity provenance (#487) -----------------------------------
+
+PROVENANCE_RELATIVE = "docs/model-parity-provenance.json"
+PROVENANCE_SCHEMA_VERSION = 1
+HISTORICAL_SOURCE_PREFIX = "lib/src/devices/"
+PROVENANCE_TEST_PREFIXES = ("core/", "lib/", "android/", "cli/", "transports/")
+PROVENANCE_COMPLETE_SHA = re.compile(r"^[0-9a-f]{40}$")
+PROVENANCE_SHA256 = re.compile(r"^[0-9a-f]{64}$")
+PROVENANCE_SOURCE_TYPES = {
+    "legacy_source": "A reference to a preserved legacy protocol source path and symbol at a recorded commit; the ledger stores no executable legacy code.",
+    "sanitized_capture": "A recorded example or captured state whose identifiers were replaced with synthetic values and whose checksum was recomputed.",
+    "reconstruction": "An expectation reconstructed from a recorded reference state by documented field edits or variant synthesis.",
+    "synthetic_reply": "A protocol reply generated from the documented layout with synthetic placeholders; it is not a measured capture.",
+    "legacy_reference": "An unchanged checked-in legacy reference or device-faker fixture.",
+}
+PROVENANCE_EVIDENCE_TYPES = (
+    "sanitized_capture",
+    "reconstruction",
+    "synthetic_reply",
+    "legacy_reference",
+)
+PROVENANCE_SOURCE_FIELDS = {
+    "revision",
+    "path",
+    "symbol",
+    "symbols",
+    "sourceType",
+    "transformations",
+    "oracle",
+    "authorship",
+    "masking",
+    "symbolEvidence",
+}
+PROVENANCE_EVIDENCE_FIELDS = {
+    "id",
+    "revision",
+    "path",
+    "symbol",
+    "sourceType",
+    "transformations",
+    "origin",
+    "oracle",
+    "authorship",
+    "masking",
+}
+_PROVENANCE_BUNDLE_CACHE: dict[tuple, tuple] = {}
+_PROVENANCE_GATE_CACHE: dict[str, object] = {}
+
+
+def _provenance_gate(root: Path):
+    key = str(Path(root).resolve())
+    gate = _PROVENANCE_GATE_CACHE.get(key)
+    if gate is None:
+        gate = _android(Path(root))
+        _PROVENANCE_GATE_CACHE[key] = gate
+    return gate
+
+
+def _safe_repository_path(path_text, prefix: str | None = None) -> bool:
+    if not isinstance(path_text, str) or not path_text or path_text != path_text.strip():
+        return False
+    if "\\" in path_text or path_text.startswith("/") or ":" in path_text:
+        return False
+    parts = path_text.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        return False
+    if prefix is not None and not path_text.startswith(prefix):
+        return False
+    return True
+
+
+def _sha256_file_cached(root: Path, relative: str) -> str:
+    path = Path(root) / relative
+    stat = path.stat()
+    key = (str(path.resolve()), stat.st_mtime_ns, stat.st_size)
+    cached = _PROVENANCE_BUNDLE_CACHE.get(("sha", key))
+    if cached is not None:
+        return cached
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    _PROVENANCE_BUNDLE_CACHE[("sha", key)] = digest
+    return digest
+
+
+def _historical_ref_from_value(value: str):
+    """Extract one legacy source reference from a document string."""
+    if not isinstance(value, str):
+        return None
+    text = value
+    for kind in ("source", "test", "doc", "fixture", "matrix", "run"):
+        prefix = kind + ":"
+        if text.startswith(prefix):
+            if kind not in ("source",):
+                return None
+            text = text[len(prefix):]
+            break
+    path_part, separator, anchor = text.partition("::")
+    path_part = path_part.split("#", 1)[0]
+    if not _safe_repository_path(path_part, HISTORICAL_SOURCE_PREFIX):
+        return None
+    if path_part.startswith(("lib/src/devices/",)) and not re.fullmatch(
+        r"[A-Za-z0-9_./-]+", path_part
+    ):
+        return None
+    return path_part, (anchor if separator and anchor else None)
+
+
+def _walk_strings(value, location: str = ""):
+    if isinstance(value, dict):
+        for key, item in value.items():
+            yield from _walk_strings(item, f"{location}.{key}")
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            yield from _walk_strings(item, f"{location}[{index}]")
+    elif isinstance(value, str):
+        yield location, value
+
+
+def _read_json_doc(root: Path, relative: str):
+    try:
+        return json.loads((Path(root) / relative).read_text(encoding="utf-8")), None
+    except OSError as error:
+        return None, f"cannot read {relative}: {error}"
+    except json.JSONDecodeError as error:
+        return None, f"{relative} is not valid JSON: {error}"
+
+
+def _historical_reference_catalog(root: Path):
+    """Return every legacy-source reference consumed by parity documents."""
+    root = Path(root)
+    references: list[dict] = []
+    errors: list[str] = []
+
+    matrix, error = _read_json_doc(root, "docs/model-parity-1.2.json")
+    if error:
+        errors.append(error)
+    else:
+        legacy_revision = matrix.get("legacyRevision")
+        for _location, value in _walk_strings(matrix):
+            parsed = _historical_ref_from_value(value)
+            if parsed:
+                references.append(
+                    {
+                        "consumer": "matrix",
+                        "path": parsed[0],
+                        "symbol": parsed[1],
+                        "revision": legacy_revision,
+                    }
+                )
+        source = matrix.get("source")
+        if isinstance(source, str):
+            parsed = _historical_ref_from_value(source)
+            if parsed:
+                references.append(
+                    {
+                        "consumer": "matrix",
+                        "path": parsed[0],
+                        "symbol": parsed[1],
+                        "revision": legacy_revision,
+                    }
+                )
+
+    android_doc, error = _read_json_doc(root, "docs/model-parity-android.json")
+    if error:
+        errors.append(error)
+    else:
+        source_revision = android_doc.get("sourceRevision")
+        for _location, value in _walk_strings(android_doc):
+            parsed = _historical_ref_from_value(value)
+            if parsed:
+                references.append(
+                    {
+                        "consumer": "android",
+                        "path": parsed[0],
+                        "symbol": parsed[1],
+                        "revision": source_revision,
+                    }
+                )
+            elif isinstance(value, str) and _safe_repository_path(
+                value, HISTORICAL_SOURCE_PREFIX
+            ):
+                references.append(
+                    {
+                        "consumer": "android",
+                        "path": value,
+                        "symbol": None,
+                        "revision": source_revision,
+                    }
+                )
+
+    fixtures_doc, error = _read_json_doc(
+        root, "docs/model-parity-android-fixtures.json"
+    )
+    if error:
+        errors.append(error)
+    else:
+        for record in fixtures_doc.get("fixtures", []):
+            if not isinstance(record, dict):
+                continue
+            provenance = record.get("provenance", {})
+            if not isinstance(provenance, dict):
+                continue
+            legacy = provenance.get("legacySource", {})
+            if isinstance(legacy, dict):
+                path_text = legacy.get("path")
+                if isinstance(path_text, str) and _safe_repository_path(
+                    path_text, HISTORICAL_SOURCE_PREFIX
+                ):
+                    references.append(
+                        {
+                            "consumer": "fixtures",
+                            "path": path_text,
+                            "symbol": legacy.get("symbol")
+                            if isinstance(legacy.get("symbol"), str)
+                            else None,
+                            "revision": legacy.get("revision")
+                            if isinstance(legacy.get("revision"), str)
+                            else None,
+                        }
+                    )
+            expected = record.get("expected", {})
+            basis_lists = [provenance.get("basis", [])]
+            if isinstance(expected, dict):
+                basis_lists.append(expected.get("basis", []))
+            for basis in basis_lists:
+                if not isinstance(basis, list):
+                    continue
+                for reference_text in basis:
+                    if isinstance(reference_text, str) and reference_text.startswith(
+                        "source:"
+                    ):
+                        parsed = _historical_ref_from_value(reference_text)
+                        if parsed:
+                            references.append(
+                                {
+                                    "consumer": "fixtures",
+                                    "path": parsed[0],
+                                    "symbol": parsed[1],
+                                    "revision": None,
+                                }
+                            )
+
+    surfaces_doc, error = _read_json_doc(root, "docs/model-parity-surfaces.json")
+    if error:
+        errors.append(error)
+    else:
+        for _location, value in _walk_strings(surfaces_doc):
+            parsed = _historical_ref_from_value(value)
+            if parsed:
+                references.append(
+                    {
+                        "consumer": "surfaces",
+                        "path": parsed[0],
+                        "symbol": parsed[1],
+                        "revision": None,
+                    }
+                )
+    return references, errors
+
+
+def historical_reference_inventory(root: Path = ROOT) -> tuple[dict, list[str]]:
+    """Summarise historical source consumers for inventory tests and reports."""
+    references, errors = _historical_reference_catalog(Path(root))
+    by_consumer: dict[str, set[str]] = {}
+    for reference in references:
+        by_consumer.setdefault(reference["consumer"], set()).add(reference["path"])
+    union = set().union(*by_consumer.values()) if by_consumer else set()
+    summary = {
+        "referenceCount": len(references),
+        "byConsumer": {
+            consumer: sorted(paths) for consumer, paths in sorted(by_consumer.items())
+        },
+        "union": sorted(union),
+    }
+    return summary, errors
+
+
+def _validate_oracles(
+    errors: list[str],
+    root: Path,
+    gate,
+    oracles,
+    label: str,
+    require_test: bool = True,
+    require_reference: bool = True,
+) -> None:
+    if not isinstance(oracles, list) or not oracles:
+        errors.append(f"{label}: oracle must be a non-empty list")
+        return
+    kinds = []
+    for index, oracle in enumerate(oracles):
+        item_label = f"{label}.oracle[{index}]"
+        if not isinstance(oracle, dict):
+            errors.append(f"{item_label} must be an object")
+            continue
+        kind = oracle.get("kind")
+        kinds.append(kind)
+        if kind == "test":
+            allowed = {"kind", "path", "symbol"}
+            if set(oracle) - allowed:
+                errors.append(f"{item_label} has unexpected field(s) {sorted(set(oracle) - allowed)}")
+            path_text = oracle.get("path")
+            symbol = oracle.get("symbol")
+            if not _safe_repository_path(path_text) or not isinstance(path_text, str) or not path_text.startswith(PROVENANCE_TEST_PREFIXES):
+                errors.append(f"{item_label}: test oracle path must name a repository test source")
+                continue
+            if not isinstance(symbol, str) or not symbol.strip() or any(ch in symbol for ch in "\r\n"):
+                errors.append(f"{item_label}: test oracle symbol must be a non-empty test name")
+                continue
+            error = gate._resolve_test(path_text, symbol)
+            if error:
+                errors.append(f"{item_label}: {error}")
+        elif kind == "fixture":
+            allowed = {"kind", "path", "sha256", "anchor"}
+            if set(oracle) - allowed:
+                errors.append(f"{item_label} has unexpected field(s) {sorted(set(oracle) - allowed)}")
+            path_text = oracle.get("path")
+            digest = oracle.get("sha256")
+            if not _safe_repository_path(path_text) or path_text not in ORACLE_FIXTURE_PATHS:
+                errors.append(
+                    f"{item_label}: fixture oracle path must name a pinned independent fixture "
+                    "under core/data/ or the legacy-demo snapshot"
+                )
+                continue
+            path = Path(root) / path_text
+            if not path.is_file():
+                errors.append(f"{item_label}: fixture oracle {path_text!r} does not exist")
+                continue
+            if not isinstance(digest, str) or not PROVENANCE_SHA256.match(digest):
+                errors.append(f"{item_label}: fixture oracle sha256 must be a 64-character lowercase hash")
+                continue
+            try:
+                actual = _sha256_file_cached(root, path_text)
+            except OSError as error:
+                errors.append(f"{item_label}: fixture oracle {path_text!r} is unreadable: {error}")
+                continue
+            if actual != digest:
+                errors.append(
+                    f"{item_label}: fixture oracle {path_text!r} sha256 mismatch (recorded {digest}, actual {actual})"
+                )
+            anchor = oracle.get("anchor")
+            if anchor is not None:
+                if not isinstance(anchor, str) or not anchor:
+                    errors.append(f"{item_label}: fixture oracle anchor must be a non-empty string")
+                else:
+                    anchor_error = _exact_oracle_anchor_error(
+                        root, "fixture", path_text, anchor, item_label
+                    )
+                    if anchor_error:
+                        errors.append(anchor_error)
+        elif kind == "doc":
+            allowed = {"kind", "path", "anchor"}
+            if set(oracle) - allowed:
+                errors.append(f"{item_label} has unexpected field(s) {sorted(set(oracle) - allowed)}")
+            path_text = oracle.get("path")
+            anchor = oracle.get("anchor")
+            if path_text not in ORACLE_DOC_PATHS:
+                errors.append(
+                    f"{item_label}: doc oracle {path_text!r} must be one of {list(ORACLE_DOC_PATHS)}"
+                )
+                continue
+            if not isinstance(anchor, str) or not anchor:
+                errors.append(f"{item_label}: doc oracle needs a non-empty exact anchor")
+                continue
+            anchor_error = _exact_oracle_anchor_error(
+                root, "doc", path_text, anchor, item_label
+            )
+            if anchor_error:
+                errors.append(anchor_error)
+        else:
+            errors.append(f"{item_label}: oracle kind must be test, fixture or doc")
+    if require_test and "test" not in kinds:
+        errors.append(f"{label}: oracle needs a live test reference")
+    if require_reference and not any(kind in ("fixture", "doc") for kind in kinds):
+        errors.append(f"{label}: oracle needs an independent fixture or doc reference")
+
+
+def _validate_symbol_evidence(errors: list[str], root: Path, entry: dict, label: str) -> None:
+    symbols = entry.get("symbols")
+    if (
+        not isinstance(symbols, list)
+        or not symbols
+        or not all(isinstance(symbol, str) and symbol.strip() for symbol in symbols)
+        or len(set(symbols)) != len(symbols)
+    ):
+        errors.append(f"{label}: symbols must be a non-empty list of unique non-empty strings")
+        return
+    symbol_primary = entry.get("symbol")
+    if not isinstance(symbol_primary, str) or symbol_primary not in symbols:
+        errors.append(f"{label}: symbol must name one of the recorded symbols")
+    evidence = entry.get("symbolEvidence")
+    if not isinstance(evidence, list) or not evidence:
+        errors.append(f"{label}: symbolEvidence must be a non-empty list")
+        return
+    seen: dict[str, str] = {}
+    for index, item in enumerate(evidence):
+        item_label = f"{label}.symbolEvidence[{index}]"
+        if not isinstance(item, dict) or set(item) != {"symbol", "excerpt", "sha256"}:
+            errors.append(f"{item_label} must contain symbol, excerpt and sha256")
+            continue
+        symbol = item.get("symbol")
+        excerpt = item.get("excerpt")
+        digest = item.get("sha256")
+        if not isinstance(symbol, str) or not symbol:
+            errors.append(f"{item_label}: symbol is required")
+            continue
+        if symbol in seen:
+            errors.append(f"{item_label}: duplicate symbol {symbol!r}")
+            continue
+        seen[symbol] = digest if isinstance(digest, str) else ""
+        if not isinstance(excerpt, str) or not excerpt or "\n" in excerpt or "\r" in excerpt:
+            errors.append(f"{item_label}: excerpt must be a single non-empty line")
+            continue
+        if len(excerpt) > 400:
+            errors.append(f"{item_label}: excerpt is longer than the minimal evidence limit")
+        if symbol not in excerpt:
+            errors.append(f"{item_label}: excerpt does not contain symbol {symbol!r}")
+        if not isinstance(digest, str) or not PROVENANCE_SHA256.match(digest):
+            errors.append(f"{item_label}: sha256 must be a 64-character lowercase hash")
+        elif hashlib.sha256(excerpt.encode("utf-8")).hexdigest() != digest:
+            errors.append(f"{item_label}: excerpt sha256 mismatch")
+        _check_no_private_literals(errors, {"excerpt": excerpt})
+    if set(seen) != set(symbols):
+        errors.append(f"{label}: symbolEvidence must cover every recorded symbol exactly once")
+
+
+def _validate_provenance_source_entry(errors: list[str], entry, root: Path, gate, label: str) -> None:
+    if not isinstance(entry, dict):
+        errors.append(f"{label} must be an object")
+        return
+    unexpected = sorted(set(entry) - PROVENANCE_SOURCE_FIELDS)
+    if unexpected:
+        errors.append(f"{label} has unexpected field(s) {unexpected}")
+    missing = sorted(PROVENANCE_SOURCE_FIELDS - set(entry))
+    if missing:
+        errors.append(f"{label} is missing field(s) {missing}")
+    revision = entry.get("revision")
+    if not isinstance(revision, str) or not PROVENANCE_COMPLETE_SHA.match(revision):
+        errors.append(f"{label}: revision must be a full 40-character lowercase commit SHA")
+    path_text = entry.get("path")
+    if not _safe_repository_path(path_text, HISTORICAL_SOURCE_PREFIX):
+        errors.append(f"{label}: path must be repository-relative under {HISTORICAL_SOURCE_PREFIX}")
+    if entry.get("sourceType") != "legacy_source":
+        errors.append(f"{label}: sourceType must be legacy_source")
+    transformations = entry.get("transformations")
+    if (
+        not isinstance(transformations, list)
+        or not transformations
+        or not all(isinstance(item, str) and item.strip() for item in transformations)
+    ):
+        errors.append(f"{label}: transformations must be a non-empty list of strings")
+    for field in ("authorship", "masking"):
+        _require_string(errors, entry.get(field), f"{label}.{field}")
+    _validate_symbol_evidence(errors, root, entry, label)
+    _validate_oracles(errors, root, gate, entry.get("oracle"), label)
+    _check_no_private_literals(errors, entry)
+
+
+def _validate_provenance_evidence_entry(errors: list[str], entry, root: Path, gate, label: str) -> None:
+    if not isinstance(entry, dict):
+        errors.append(f"{label} must be an object")
+        return
+    unexpected = sorted(set(entry) - PROVENANCE_EVIDENCE_FIELDS)
+    if unexpected:
+        errors.append(f"{label} has unexpected field(s) {unexpected}")
+    missing = sorted(PROVENANCE_EVIDENCE_FIELDS - set(entry))
+    if missing:
+        errors.append(f"{label} is missing field(s) {missing}")
+    _require_string(errors, entry.get("id"), f"{label}.id")
+    revision = entry.get("revision")
+    if not isinstance(revision, str) or not PROVENANCE_COMPLETE_SHA.match(revision):
+        errors.append(f"{label}: revision must be a full 40-character lowercase commit SHA")
+    path_text = entry.get("path")
+    if not _safe_repository_path(path_text, HISTORICAL_SOURCE_PREFIX):
+        errors.append(f"{label}: path must be repository-relative under {HISTORICAL_SOURCE_PREFIX}")
+    _require_string(errors, entry.get("symbol"), f"{label}.symbol")
+    source_type = entry.get("sourceType")
+    if source_type not in PROVENANCE_EVIDENCE_TYPES:
+        errors.append(f"{label}: sourceType must be one of {list(PROVENANCE_EVIDENCE_TYPES)}")
+    transformations = entry.get("transformations")
+    if (
+        not isinstance(transformations, list)
+        or not transformations
+        or not all(isinstance(item, str) and item.strip() for item in transformations)
+    ):
+        errors.append(f"{label}: transformations must be a non-empty list of strings")
+    for field in ("origin", "authorship", "masking"):
+        _require_string(errors, entry.get(field), f"{label}.{field}")
+    origin = entry.get("origin") if isinstance(entry.get("origin"), str) else ""
+    masking = entry.get("masking") if isinstance(entry.get("masking"), str) else ""
+    context = (origin + " " + masking).lower()
+    if source_type == "reconstruction":
+        if not any(token in context for token in ("reconstruct", "derived", "rebuilt", "modified", "edited", "set to", "body[")):
+            errors.append(f"{label}: reconstruction origin must describe the reconstruction")
+    elif source_type == "sanitized_capture":
+        if not any(token in origin.lower() for token in ("issue", "captured", "masked")):
+            errors.append(f"{label}: sanitized_capture origin must identify the masked capture or example")
+    elif source_type == "synthetic_reply":
+        if not re.search(r"synthetic[^.]{0,60}(placeholder|peer|reply)", context):
+            errors.append(f"{label}: synthetic_reply origin must identify synthetic placeholders, not a capture")
+    elif source_type == "legacy_reference":
+        if not any(token in context for token in ("legacy", "reference", "copied", "device-faker", "faker")):
+            errors.append(f"{label}: legacy_reference origin must identify the legacy reference")
+    _validate_oracles(errors, root, gate, entry.get("oracle"), label)
+    _check_no_private_literals(errors, entry)
+
+
+def _validate_evidence_fixture_links(
+    errors: list[str], root: Path, evidence: list, source_entries: list
+) -> None:
+    """Every fixture and pinned oracle in the ledger must stay linked."""
+    fixtures_doc, error = _read_json_doc(root, FIXTURES_RELATIVE)
+    if error:
+        errors.append(error)
+        fixtures = []
+    else:
+        fixtures = fixtures_doc.get("fixtures", []) if isinstance(fixtures_doc, dict) else []
+        if not isinstance(fixtures, list):
+            errors.append(f"{FIXTURES_RELATIVE} fixtures must be a list")
+            fixtures = []
+    evidence_by_id = {
+        entry.get("id"): entry
+        for entry in evidence
+        if isinstance(entry, dict) and isinstance(entry.get("id"), str)
+    }
+    fixture_ids: set[str] = set()
+    for record in fixtures:
+        if not isinstance(record, dict) or not isinstance(record.get("id"), str):
+            continue
+        fixture_id = record["id"]
+        fixture_ids.add(fixture_id)
+        entry = evidence_by_id.get(fixture_id)
+        if entry is None:
+            errors.append(
+                f"fixture {fixture_id!r} has no provenance evidence entry in "
+                f"{PROVENANCE_RELATIVE}"
+            )
+            continue
+        provenance = record.get("provenance")
+        if not isinstance(provenance, dict):
+            continue
+        legacy = provenance.get("legacySource")
+        if isinstance(legacy, dict):
+            for field in ("path", "revision", "symbol"):
+                value = legacy.get(field)
+                if isinstance(value, str) and entry.get(field) != value:
+                    errors.append(
+                        f"evidence {fixture_id!r}.{field} must match fixture "
+                        f"provenance.legacySource.{field}"
+                    )
+        kind = provenance.get("kind")
+        source_type = entry.get("sourceType")
+        if kind == "reconstruction" and source_type != "reconstruction":
+            errors.append(
+                f"evidence {fixture_id!r}: reconstruction fixture must use "
+                "sourceType 'reconstruction'"
+            )
+        elif kind == "legacy_reference" and source_type not in (
+            "legacy_reference",
+            "sanitized_capture",
+        ):
+            errors.append(
+                f"evidence {fixture_id!r}: legacy_reference fixture must remain "
+                "legacy_reference or sanitized_capture"
+            )
+    cited_oracles: set[str] = set()
+    for entry in list(source_entries) + [item for item in evidence if isinstance(item, dict)]:
+        oracles = entry.get("oracle")
+        if not isinstance(oracles, list):
+            continue
+        for oracle in oracles:
+            if isinstance(oracle, dict) and oracle.get("kind") == "fixture":
+                path_text = oracle.get("path")
+                if isinstance(path_text, str):
+                    cited_oracles.add(path_text)
+    for entry in evidence:
+        if not isinstance(entry, dict) or not isinstance(entry.get("id"), str):
+            continue
+        evidence_id = entry["id"]
+        if evidence_id in fixture_ids:
+            continue
+        oracle_path = (
+            evidence_id[len("oracle:"):] if evidence_id.startswith("oracle:") else None
+        )
+        if oracle_path is None or oracle_path not in ORACLE_FIXTURE_PATHS:
+            errors.append(
+                f"evidence entry {evidence_id!r} is not linked to a fixture record "
+                "or a pinned oracle"
+            )
+        elif oracle_path not in cited_oracles:
+            errors.append(
+                f"evidence entry {evidence_id!r} cites a pinned oracle that no "
+                "ledger source or evidence references"
+            )
+
+
+def validate_provenance_data(data, root: Path = ROOT) -> list[str]:
+    """Validate the committed provenance ledger using only local files."""
+    root = Path(root)
+    errors: list[str] = []
+    if not isinstance(data, dict):
+        return ["provenance ledger must be a JSON object"]
+    allowed_top = {"schemaVersion", "legacyRevision", "description", "sourceTypes", "sources", "evidence"}
+    unexpected = sorted(set(data) - allowed_top)
+    if unexpected:
+        errors.append(f"provenance ledger has unexpected field(s) {unexpected}")
+    if data.get("schemaVersion") != PROVENANCE_SCHEMA_VERSION:
+        errors.append(
+            f"provenance ledger schemaVersion must be {PROVENANCE_SCHEMA_VERSION}"
+        )
+    legacy_revision = data.get("legacyRevision")
+    if not isinstance(legacy_revision, str) or not PROVENANCE_COMPLETE_SHA.match(legacy_revision):
+        errors.append("provenance ledger legacyRevision must be a full 40-character lowercase commit SHA")
+    _require_string(errors, data.get("description"), "provenance ledger description")
+    source_types = data.get("sourceTypes")
+    if not isinstance(source_types, dict) or set(source_types) != set(PROVENANCE_SOURCE_TYPES):
+        errors.append(
+            "provenance ledger sourceTypes must define exactly "
+            + ", ".join(sorted(PROVENANCE_SOURCE_TYPES))
+        )
+    else:
+        for name, description in source_types.items():
+            _require_string(errors, description, f"provenance ledger sourceTypes.{name}")
+
+    sources = data.get("sources")
+    evidence = data.get("evidence")
+    if not isinstance(sources, list) or not sources:
+        errors.append("provenance ledger sources must be a non-empty list")
+        sources = []
+    if not isinstance(evidence, list) or not evidence:
+        errors.append("provenance ledger evidence must be a non-empty list")
+        evidence = []
+
+    gate = _provenance_gate(root)
+    seen_pairs: set[tuple] = set()
+    source_entries: list[dict] = []
+    for index, entry in enumerate(sources):
+        label = f"sources[{index}]"
+        if isinstance(entry, dict):
+            path_text = entry.get("path")
+            revision = entry.get("revision")
+            if isinstance(path_text, str):
+                label += f" ({path_text}@{str(revision)[:12]})"
+            pair = (path_text, revision)
+            if pair in seen_pairs:
+                errors.append(f"{label}: duplicate source entry")
+            seen_pairs.add(pair)
+            source_entries.append(entry)
+        _validate_provenance_source_entry(errors, entry, root, gate, label)
+
+    seen_ids: set[str] = set()
+    for index, entry in enumerate(evidence):
+        label = f"evidence[{index}]"
+        if isinstance(entry, dict) and isinstance(entry.get("id"), str):
+            label += f" ({entry['id']})"
+            if entry["id"] in seen_ids:
+                errors.append(f"{label}: duplicate evidence id")
+            seen_ids.add(entry["id"])
+        _validate_provenance_evidence_entry(errors, entry, root, gate, label)
+
+    _validate_evidence_fixture_links(errors, root, evidence, source_entries)
+
+    references, catalog_errors = _historical_reference_catalog(root)
+    errors.extend(catalog_errors)
+    allowed_revisions = {legacy_revision}
+    allowed_revisions.update(
+        reference["revision"] for reference in references if reference["revision"]
+    )
+    for entry in source_entries:
+        revision = entry.get("revision")
+        if isinstance(revision, str) and revision not in allowed_revisions:
+            errors.append(
+                f"source entry {entry.get('path')} uses undeclared historical revision {revision}"
+            )
+    for reference in references:
+        matches = [
+            entry
+            for entry in source_entries
+            if isinstance(entry, dict)
+            and entry.get("path") == reference["path"]
+            and (
+                reference["revision"] is None
+                or entry.get("revision") == reference["revision"]
+            )
+            and (
+                reference["symbol"] is None
+                or (
+                    isinstance(entry.get("symbols"), list)
+                    and reference["symbol"] in entry["symbols"]
+                )
+            )
+        ]
+        if not matches:
+            symbol = (
+                f"::{reference['symbol']}" if reference["symbol"] else ""
+            )
+            revision = (
+                f"@{reference['revision']}" if reference["revision"] else ""
+            )
+            errors.append(
+                f"{reference['consumer']}: historical reference "
+                f"{reference['path']}{symbol}{revision} is not covered by {PROVENANCE_RELATIVE}"
+            )
+    for entry in source_entries:
+        if not isinstance(entry, dict):
+            continue
+        covered = any(
+            reference["path"] == entry.get("path")
+            and (
+                reference["revision"] is None
+                or reference["revision"] == entry.get("revision")
+            )
+            and (
+                reference["symbol"] is None
+                or (
+                    isinstance(entry.get("symbols"), list)
+                    and reference["symbol"] in entry["symbols"]
+                )
+            )
+            for reference in references
+        )
+        if not covered:
+            errors.append(
+                f"source entry {entry.get('path')}@{entry.get('revision')} is not referenced by any consumer"
+            )
+    return errors
+
+
+def validate_provenance(root: Path = ROOT, path: Path | None = None) -> list[str]:
+    root = Path(root)
+    ledger_path = Path(path) if path is not None else root / PROVENANCE_RELATIVE
+    try:
+        data = json.loads(ledger_path.read_text(encoding="utf-8"))
+    except OSError as error:
+        return [f"cannot read {PROVENANCE_RELATIVE}: {error}"]
+    except json.JSONDecodeError as error:
+        return [f"{PROVENANCE_RELATIVE} is not valid JSON: {error}"]
+    return validate_provenance_data(data, root)
+
+
+def _load_provenance_bundle(root: Path):
+    root = Path(root)
+    ledger_path = root / PROVENANCE_RELATIVE
+    try:
+        stat = ledger_path.stat()
+    except OSError as error:
+        return None, [f"cannot read {PROVENANCE_RELATIVE}: {error}"], {}
+    key = (str(ledger_path.resolve()), stat.st_mtime_ns, stat.st_size)
+    cached = _PROVENANCE_BUNDLE_CACHE.get(("bundle", key))
+    if cached is not None:
+        return cached
+    try:
+        data = json.loads(ledger_path.read_text(encoding="utf-8"))
+    except OSError as error:
+        bundle = (None, [f"cannot read {PROVENANCE_RELATIVE}: {error}"], {})
+        _PROVENANCE_BUNDLE_CACHE[("bundle", key)] = bundle
+        return bundle
+    except json.JSONDecodeError as error:
+        bundle = (None, [f"{PROVENANCE_RELATIVE} is not valid JSON: {error}"], {})
+        _PROVENANCE_BUNDLE_CACHE[("bundle", key)] = bundle
+        return bundle
+    errors = validate_provenance_data(data, root)
+    entry_map: dict[tuple, dict] = {}
+    if isinstance(data, dict) and isinstance(data.get("sources"), list):
+        for entry in data["sources"]:
+            if isinstance(entry, dict):
+                entry_map[
+                    (entry.get("path"), entry.get("revision"))
+                ] = entry
+    bundle = (data, errors, entry_map)
+    _PROVENANCE_BUNDLE_CACHE[("bundle", key)] = bundle
+    return bundle
+
+
+def _matching_historical_entries(
+    root: Path, path_text: str, symbol: str | None = None, revision: str | None = None
+):
+    data, errors, entry_map = _load_provenance_bundle(root)
+    if errors:
+        return None, errors[0]
+    matches = [
+        entry
+        for (path, entry_revision), entry in entry_map.items()
+        if path == path_text
+        and (revision is None or entry_revision == revision)
+        and (
+            symbol is None
+            or (
+                isinstance(entry.get("symbols"), list)
+                and symbol in entry["symbols"]
+            )
+        )
+    ]
+    matches.sort(key=lambda entry: (entry.get("revision", ""), entry.get("symbol", "")))
+    if revision is None and symbol is None and isinstance(data, dict):
+        preferred = [
+            entry
+            for entry in matches
+            if entry.get("revision") == data.get("legacyRevision")
+        ]
+        if preferred:
+            matches = preferred + [entry for entry in matches if entry not in preferred]
+    return matches, None
+
+
+def resolve_historical_source(
+    root: Path,
+    path_text: str,
+    symbol: str | None = None,
+    revision: str | None = None,
+) -> str | None:
+    """Resolve a missing legacy source path against the local provenance ledger."""
+    if not _safe_repository_path(path_text, HISTORICAL_SOURCE_PREFIX):
+        return f"historical source {path_text!r} must be a repository-relative lib/src/devices path"
+    matches, error = _matching_historical_entries(root, path_text, symbol, revision)
+    if error:
+        return f"provenance ledger is invalid: {error}"
+    if not matches:
+        symbol_part = f"::{symbol}" if symbol else ""
+        revision_part = f"@{revision}" if revision else ""
+        return (
+            f"historical source {path_text}{symbol_part}{revision_part} is not covered by "
+            f"{PROVENANCE_RELATIVE}"
+        )
+    return None
+
+
+def lookup_historical_source(
+    root: Path,
+    path_text: str,
+    revision: str | None = None,
+    symbol: str | None = None,
+):
+    matches, error = _matching_historical_entries(root, path_text, symbol, revision)
+    if error or not matches:
+        return None
+    return matches[0]
+
+
+def check_historical_references(root: Path = ROOT) -> list[str]:
+    """Verify every consumed historical source without git history or network."""
+    root = Path(root)
+    data, errors, _entry_map = _load_provenance_bundle(root)
+    if errors:
+        return list(errors)
+    references, catalog_errors = _historical_reference_catalog(root)
+    failures = list(catalog_errors)
+    for reference in references:
+        live = root / reference["path"]
+        if live.is_file():
+            if reference["symbol"]:
+                try:
+                    text = live.read_text(encoding="utf-8")
+                except (OSError, UnicodeDecodeError) as error:
+                    failures.append(
+                        f"{reference['consumer']}: historical source {reference['path']} is unreadable: {error}"
+                    )
+                    continue
+                if reference["symbol"] not in text:
+                    failures.append(
+                        f"{reference['consumer']}: live historical source {reference['path']} "
+                        f"does not contain {reference['symbol']!r}"
+                    )
+            continue
+        error = resolve_historical_source(
+            root,
+            reference["path"],
+            reference["symbol"],
+            reference["revision"],
+        )
+        if error:
+            failures.append(f"{reference['consumer']}: {error}")
+    return failures
