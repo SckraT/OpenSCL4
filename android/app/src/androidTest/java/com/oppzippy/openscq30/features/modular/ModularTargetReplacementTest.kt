@@ -25,7 +25,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Only the socket is a double. Both opens use the generated UniFFI bridge and the Rust session. */
+/** The RFCOMM connector is a test double. Both opens use the generated UniFFI bridge and the Rust session. */
 class ModularTargetReplacementTest {
     @Test
     fun replacingACancelledOpenPreservesAccessDeniedAndRejectsTheOldToken() = runBlocking {
@@ -78,6 +78,7 @@ class ModularTargetReplacementTest {
                 val oldToken = requireNotNull(owner.activeSessionToken)
                 owner.closeSession()
                 firstExited.await()
+                assertTrue("cancelling the first open must close its socket", firstClosed.isCompleted)
                 assertTrue(owner.sessionView.value.connection is ModularConnection.Closed)
 
                 owner.openSession(target(2))
