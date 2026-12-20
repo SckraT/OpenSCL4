@@ -6788,10 +6788,16 @@ mod tests {
         assert!(
             restored.presets.iter().any(|preset| {
                 preset.name == PRESET
-                    && preset.state == TrayPresetState::AppliedLast
+                    && preset.state == TrayPresetState::MatchesCurrent
                     && preset.enabled
             }),
-            "the applied mark returns only with a confirmed ready state"
+            "a new connection restores availability and matching, not the last application"
+        );
+        assert!(
+            preset_marks(&window)
+                .iter()
+                .any(|(name, mark)| name == PRESET && *mark == 1),
+            "the main page must agree with the tray after reconnect"
         );
         assert_eq!(1, opener.opens());
         super::stop();
@@ -15798,15 +15804,27 @@ mod tests {
     /// the retry for the old target is dismissed without a frame.
     #[test]
     fn a_mode_changing_preset_result_dismisses_a_deferred_retry_before_its_snapshot() {
-        check_preset_before_snapshot(true);
+        check_preset_before_snapshot(RetryTiming::Pending);
     }
 
     #[test]
     fn a_retry_after_preset_completion_before_the_snapshot_cannot_overwrite_the_new_mode() {
-        check_preset_before_snapshot(false);
+        check_preset_before_snapshot(RetryTiming::AfterResult);
     }
 
-    fn check_preset_before_snapshot(retry_while_pending: bool) {
+    #[test]
+    fn a_newer_setting_result_cannot_hide_a_presets_confirmation_from_retry() {
+        check_preset_before_snapshot(RetryTiming::PendingWithNewerSetting);
+    }
+
+    enum RetryTiming {
+        Pending,
+        PendingWithNewerSetting,
+        AfterResult,
+    }
+
+    fn check_preset_before_snapshot(timing: RetryTiming) {
+        let retry_while_pending = !matches!(timing, RetryTiming::AfterResult);
         let directory = tempfile::tempdir().expect("temporary configuration directory");
         let library = transparency_preset_library(directory.path());
         let (_directory, window, events, opener, ledger) = recording_tray_window(library);
@@ -15842,7 +15860,37 @@ mod tests {
             }
         };
         let audio = held.remove(audio_index);
+        if matches!(timing, RetryTiming::PendingWithNewerSetting) {
+            let wearing =
+                setting_row(&window, Page::Comfort, "wearingDetection").expect("the wearing row");
+            window
+                .global::<Actions>()
+                .invoke_set_toggle("wearingDetection".into(), !wearing.checked);
+            loop {
+                let event = events
+                    .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+                    .expect("the later setting completes");
+                if let Event::SettingsFinished { report, .. } = &event {
+                    let Event::AudioFinished {
+                        report: earlier, ..
+                    } = &audio
+                    else {
+                        unreachable!()
+                    };
+                    assert!(report.revision > earlier.revision);
+                    dispatch(event);
+                    break;
+                }
+                held.push(event);
+            }
+        }
         dispatch(audio);
+        assert!(
+            preset_marks(&window)
+                .iter()
+                .any(|(name, mark)| name == PRESET && *mark == 2),
+            "preset cards must match the confirmed mode before the queued snapshot"
+        );
         if !retry_while_pending {
             window.global::<Actions>().invoke_retry();
         }

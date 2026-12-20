@@ -186,22 +186,20 @@ impl Backend {
                 {
                     let generation = report.generation;
                     let revision = report.revision;
-                    // A confirmed preset (including a confirmed prefix of a partial
-                    // application) can arrive before its watch snapshot. Both surfaces
-                    // must see the new mode before another Retry click is admitted.
-                    if generation == self.generation
-                        && revision >= self.view_revision
-                        && let Some(confirmed) =
-                            crate::pilot::commands::confirmed_state(&report.end)
-                        && self
-                            .modes
-                            .observe_audio_confirmation(&window, generation, revision, confirmed)
-                    {
-                        self.devices.confirmed = Some(confirmed);
-                        publish_confirmed(&window, &confirmed, self.preferences.color());
-                        self.devices.publish(&window, self.preferences.color());
-                    }
                     self.observe_revision(generation, revision);
+                    // A typed completion may precede the queued ViewChanged. Read the
+                    // already published watch value once, without starting another
+                    // watcher. A later settings completion may have advanced the
+                    // watermark beyond this report. Use the same accepted snapshot
+                    // for modes, preset cards and edits before enabling Retry.
+                    if generation == self.generation
+                        && let Some(handle) = self.session.handle()
+                    {
+                        let view = handle.subscribe().borrow().clone();
+                        if self.accept_snapshot(&view) {
+                            self.publish(&view);
+                        }
+                    }
                     self.library.apply_report(&window, report);
                     self.resume_deferred_mode_retry();
                     self.publish_overview();

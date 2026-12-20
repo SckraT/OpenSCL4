@@ -439,8 +439,11 @@ impl ModesState {
             // queued before delivering the newer outcome) never replaces newer values.
             return false;
         }
+        self.view_revision = view.revision;
+        self.applied_outcome = None;
         let new_generation = view.generation != self.generation;
         self.generation = view.generation;
+        self.confirmed = view.last_confirmed;
         self.ready = matches!(view.connection, ConnectionState::Ready(_));
         if new_generation {
             // A new connection generation confirms its own strengths: the previous generation's memory cannot
@@ -450,13 +453,6 @@ impl ModesState {
             self.retry_in_flight = None;
             self.deferred_retry = None;
         }
-        self.observe_confirmed(view.revision, view.last_confirmed)
-    }
-
-    fn observe_confirmed(&mut self, revision: u64, confirmed: Option<DeviceState>) -> bool {
-        self.view_revision = revision;
-        self.applied_outcome = None;
-        self.confirmed = confirmed;
         if self.ready
             && let Some(state) = self.confirmed.as_ref()
         {
@@ -814,28 +810,6 @@ impl ModesBinding {
         if invalidate_mode_retry {
             self.banner.clear_mode(window, generation);
         }
-    }
-
-    /// A preset can finish before the corresponding watch update. Invalidate stale
-    /// retries synchronously, including clicks arriving between those two events.
-    pub(super) fn observe_audio_confirmation(
-        &self,
-        window: &AppWindow,
-        generation: u64,
-        revision: u64,
-        confirmed: DeviceState,
-    ) -> bool {
-        let mut state = self.lock();
-        if !state.ready || generation != state.generation || revision <= state.view_revision {
-            return false;
-        }
-        let changed = state.observe_confirmed(revision, Some(confirmed));
-        publish_modes(window, &state);
-        drop(state);
-        if changed {
-            self.banner.clear_mode(window, generation);
-        }
-        true
     }
 
     /// Republishes the page when a tray mode command reached its typed end and returns a confirmed outcome
