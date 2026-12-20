@@ -8,10 +8,16 @@ import com.oppzippy.openscq30.lib.bindings.AndroidRfcommConnector
 import com.oppzippy.openscq30.lib.bindings.AndroidRfcommException
 import com.oppzippy.openscq30.lib.bindings.AndroidRfcommLink
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
+import com.oppzippy.openscq30.lib.bindings.ModularIoStage
 import com.oppzippy.openscq30.lib.bindings.ModularRfcommService
 import com.oppzippy.openscq30.lib.bindings.ModularRfcommTarget
+import com.oppzippy.openscq30.lib.bindings.ModularSessionFailure
 import com.oppzippy.openscq30.lib.bindings.ModularSessionService
+import com.oppzippy.openscq30.lib.bindings.ModularSnapshot
+import com.oppzippy.openscq30.lib.bindings.ModularTransportFailure
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
+import com.oppzippy.openscq30.lib.wrapper.Setting
+import java.io.File
 import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
@@ -20,32 +26,65 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Real link loss and recovery of the modular session, on the device.
+ * Link loss reported as end of stream on the scripted connector, and recovery of the modular session,
+ * on the device.
  *
- * Substitutions: the Android RFCOMM connector, which serves the recorded D1202 family state and peers
- * frames and reports end of stream on the live link; the service discovery source that stands in for
- * `AndroidRfcommServiceDiscovery`; the saved-device list; the closed-mode and autoconnect flags.
+ * Substitutions: the Android RFCOMM connector, the service discovery source that stands in for
+ * `AndroidRfcommServiceDiscovery`, the saved-device list, the closed-mode and autoconnect flags. The
+ * session is created without the production profile store, and the second revision below points that store
+ * at a damaged temporary file through a direct `setProfileStore` call on the generated session service,
+ * which the application never does.
  * Everything else is real: the generated `ModularSessionService.openReal` binding, the Rust session, the
  * listener callback, [ModularDeviceService], [ModularTargetResolver] and the [AutoConnectCoordinator]
  * recovery. No view state is injected into a surface.
+ *
+ * What the connector serves, and where each frame comes from. The provenance is recorded in
+ * `core/data/README.md`, sections "D1202 and D1202C pilot states" and "D1202 and D1202C dual-connections
+ * peers":
+ *
+ * - [D1202C_STATE_FRAME] and [D1202_STATE_FRAME] are anonymized hardware captures. The first is built from
+ *   the R60i NC state capture of upstream OpenSCQ30 issue #311, the second from the P31i state capture of
+ *   issue #237. Both replace the captured serial with a synthetic one and recalculate the frame checksum;
+ *   they are byte-identical to `core/data/d1202c-pilot-state.bin` and `core/data/d1202-pilot-state.bin`.
+ * - [D1202_PEERS_PAGE_1] and [D1202_PEERS_PAGE_2] are reconstructions, not captures: no physical peer-list
+ *   capture exists, so the pages are built from the legacy `DualConnectionsDevicePacket` container with
+ *   synthetic identifiers. They are byte-identical to `core/data/d1202-peers-page-1.bin` and
+ *   `core/data/d1202-peers-page-2.bin`.
+ * - The second published revision of the lost session is local: a damaged profile store makes the read-out
+ *   fail with a typed cause, so the newest snapshot differs from the first one without a device frame.
+ *   Only the first revision is confirmed by the device; the recovery has to carry the newest one.
+ * - The end of stream is simulated: the connector reports `AndroidRfcommException.EndOfStream` on the live
+ *   link, which is not a recorded device event.
  */
 class ModularLinkLossRecoveryTest {
     @Test(timeout = 180_000)
     fun aLostLinkRecoversThroughTheGeneratedBridgeAndRefusesTheReplacedSession() = runBlocking {
         val connector = D1202ScriptedConnector()
         val discovery = RecordingDiscovery()
+        // A damaged profile store makes the local read-out fail with a typed cause, which changes the
+        // published snapshot without a device frame.
+        val damagedStore = File.createTempFile("openscl4-link-loss-store", ".json")
+        damagedStore.writeText("{")
+        val sessionServices = CopyOnWriteArrayList<ModularSessionService>()
         val service = ModularDeviceService(
             dispatcher = Dispatchers.IO,
-            createSession = { UniFfiModularSessionBridge(ModularSessionService()) },
+            createSession = {
+                val session = ModularSessionService()
+                sessionServices += session
+                UniFfiModularSessionBridge(session)
+            },
             createConnector = { connector },
         )
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -59,6 +98,13 @@ class ModularLinkLossRecoveryTest {
             ),
             closedMode = { true },
         )
+        // Every revision the service publishes is recorded, so the snapshot the loss has to carry is the
+        // last one the session published. The second revision of the lost session is published below
+        // through a local read-out change, which needs no device frame.
+        val published = PublishedRevisions()
+        val recorder = scope.launch(Dispatchers.Unconfined) {
+            service.publishedSession.collect { published.recordPublished(it) }
+        }
         try {
             coordinator.requestSavedDeviceOpen(ADDRESS)
             val first = withTimeout(30_000) {
@@ -68,6 +114,68 @@ class ModularLinkLossRecoveryTest {
             val firstSnapshot = (first.view.connection as ModularConnection.Ready).snapshot
             assertEquals("the device reports the D1202C service first", "D1202C", firstSnapshot.model)
             assertEquals("the first session used one socket: " + connector.trace, 1, connector.targets.size)
+
+            // The loss has to hit an active session. While an attempt is still opening, the coordinator
+            // ignores session revisions, so a loss would travel the failed-attempt branch instead of the
+            // recovery of an active session. The coordinator's own Ready is therefore awaited first.
+            val activeBeforeLoss = withTimeout(30_000) {
+                coordinator.pilotState.first { it.view.connection is ModularPilotConnection.Ready }
+            }
+            assertEquals(
+                "the coordinator activated the session that was opened first",
+                oldToken,
+                activeBeforeLoss.sessionToken,
+            )
+            val activeSnapshot = (activeBeforeLoss.view.connection as ModularPilotConnection.Ready).snapshot
+            assertEquals(
+                "the coordinator shows the service the device reported first",
+                "D1202C",
+                activeSnapshot.model,
+            )
+
+            // The lost session publishes a second revision before the loss. The revision is local: a damaged
+            // profile store makes the read-out fail with a typed cause, so the newest snapshot differs from
+            // the first one without any device frame. A recovery that kept the first one would show here.
+            val firstPublished = requireNotNull(published.firstFor(oldToken)) {
+                "the first session published a Ready snapshot before the loss"
+            }
+            assertEquals(
+                "the recorder saw the revision the test read first",
+                firstSnapshot.withCanonicalActions(),
+                firstPublished.withCanonicalActions(),
+            )
+            assertEquals("only the lost session was opened before the loss", 1, sessionServices.size)
+            sessionServices.first().setProfileStore(damagedStore.path)
+            val newestBeforeLoss = try {
+                withTimeout(30_000) {
+                    service.publishedSession.first { revision ->
+                        revision.token == oldToken &&
+                            revision.view.connection is ModularConnection.Ready &&
+                            (revision.view.connection as ModularConnection.Ready).snapshot.withCanonicalActions() !=
+                            firstPublished.withCanonicalActions()
+                    }
+                }
+            } catch (timeout: TimeoutCancellationException) {
+                throw AssertionError(
+                    "the local read-out revision was not published: " + published.log(),
+                    timeout,
+                )
+            }
+            assertTrue(
+                "the newer revision carries the typed profile-store failure",
+                (newestBeforeLoss.view.connection as ModularConnection.Ready).snapshot.profileStoreFailure != null,
+            )
+
+            // The loss has to hit the session the coordinator activated, and no recovery attempt may have
+            // started before it. Otherwise the recovery below would not be the answer to the injected end of
+            // stream, but the leftover of an earlier failure.
+            assertTrue(
+                "the coordinator still shows the active session when the loss is injected: " +
+                    coordinator.sessionView.value.connection,
+                coordinator.sessionView.value.connection is ModularConnection.Ready,
+            )
+            assertEquals("no socket was opened before the loss", 1, connector.targets.size)
+
             connector.armRecoveryGate()
 
             // The platform link reports end of stream to the live Rust session; nothing is injected into a view.
@@ -77,11 +185,44 @@ class ModularLinkLossRecoveryTest {
                 coordinator.sessionView.first { it.connection is ModularConnection.Reconnecting }
             }
             val recovering = reconnecting.connection as ModularConnection.Reconnecting
-            assertEquals("the recovery keeps the last confirmed snapshot", "D1202C", recovering.lastConfirmed.model)
+            assertEquals(
+                "the recovery started from the injected end of stream, not from another cause",
+                ModularSessionFailure.Transport(
+                    stage = ModularIoStage.RECEIVE,
+                    failure = ModularTransportFailure.DISCONNECTED,
+                ),
+                recovering.failure,
+            )
+            val lastReadyBeforeLoss = requireNotNull(published.lastFor(oldToken)) {
+                "the lost session published at least one Ready snapshot before the loss"
+            }
+            val readySnapshots = published.snapshotsFor(oldToken)
+            assertTrue(
+                "the lost session published more than one Ready revision: " + readySnapshots.size,
+                readySnapshots.size >= 2,
+            )
+            assertNotEquals(
+                "the last published revision is not the first one, so an earlier one would show",
+                readySnapshots.first().withCanonicalActions(),
+                lastReadyBeforeLoss.withCanonicalActions(),
+            )
+            assertEquals(
+                "the recovery keeps the whole last confirmed snapshot, not only its model",
+                lastReadyBeforeLoss.withCanonicalActions(),
+                recovering.lastConfirmed.withCanonicalActions(),
+            )
 
             // The recovery attempt released the replaced session and opened the next socket. The gate holds that
             // open, so the recovery phase below is observed deterministically instead of racing the attempt.
             connector.awaitSecondOpen()
+            val readEndedAt = connector.trace.indexOf("readEnded")
+            val closedAt = connector.trace.indexOf("closeSocket")
+            val secondOpenAt = connector.trace.indexOf("open#2")
+            assertTrue(
+                "the socket of the lost session was closed after the injected end of stream and before the " +
+                    "next one opened: " + connector.trace,
+                readEndedAt in 0 until closedAt && closedAt in 0 until secondOpenAt,
+            )
             val opening = withTimeout(30_000) {
                 service.publishedSession.first { it.token != null && it.token != oldToken }
             }
@@ -96,22 +237,7 @@ class ModularLinkLossRecoveryTest {
                 "the coordinator still shows the recovery: $viewDuringRecovery",
                 viewDuringRecovery is ModularConnection.Reconnecting,
             )
-            val writesDuringRecovery = connector.writes.size
-            val duringRecovery = runCatching { service.setLdac(true, oldToken) }.exceptionOrNull()
-            assertTrue(
-                "a write decided for the lost session is refused during the recovery: $duringRecovery",
-                duringRecovery is ModularSessionReplacedException,
-            )
-            val cycleDuringRecovery = runCatching { service.cycleSoundMode(oldToken) }.exceptionOrNull()
-            assertTrue(
-                "a cycle decided for the lost session is refused during the recovery: $cycleDuringRecovery",
-                cycleDuringRecovery is ModularSessionReplacedException,
-            )
-            assertEquals(
-                "no frame of a refused command reaches the device",
-                writesDuringRecovery,
-                connector.writes.size,
-            )
+            assertStaleCommandsAreRefused(service, connector, oldToken, "during the recovery")
 
             connector.releaseSecondOpen()
 
@@ -131,22 +257,7 @@ class ModularLinkLossRecoveryTest {
             val surfaceSnapshot = (readyState.view.connection as ModularPilotConnection.Ready).snapshot
             assertEquals("the surface state shows the recovered session", "D1202", surfaceSnapshot.model)
 
-            val writesAfterRecovery = connector.writes.size
-            val staleLdac = runCatching { service.setLdac(true, oldToken) }.exceptionOrNull()
-            assertTrue(
-                "a write decided for the replaced session is refused: $staleLdac",
-                staleLdac is ModularSessionReplacedException,
-            )
-            val staleCycle = runCatching { service.cycleSoundMode(oldToken) }.exceptionOrNull()
-            assertTrue(
-                "a cycle decided for the replaced session is refused: $staleCycle",
-                staleCycle is ModularSessionReplacedException,
-            )
-            assertEquals(
-                "no frame of a refused command reaches the device",
-                writesAfterRecovery,
-                connector.writes.size,
-            )
+            assertStaleCommandsAreRefused(service, connector, oldToken, "after the recovery")
 
             assertEquals("the recovery opened a second socket", 2, connector.targets.size)
             assertEquals(
@@ -158,11 +269,97 @@ class ModularLinkLossRecoveryTest {
             assertTrue(discovery.requested.all { it.equals(ADDRESS, ignoreCase = true) })
             assertEquals("one registration per opened session", 2L, service.subscriptionCount)
         } finally {
+            recorder.cancel()
+            damagedStore.delete()
             connector.releaseSecondOpen()
             runCatching { withTimeout(30_000) { coordinator.disconnectSession() } }
             scope.cancel()
             runCatching { service.closeSession() }
         }
+    }
+
+    /**
+     * Asserts that a write and a cycle decided for [staleToken] are refused before a frame reaches the
+     * device. [phase] names the state the refusal is checked in, so a failure says which one broke.
+     */
+    private suspend fun assertStaleCommandsAreRefused(
+        service: ModularDeviceService,
+        connector: D1202ScriptedConnector,
+        staleToken: ModularSessionToken,
+        phase: String,
+    ) {
+        val writesBeforeWrite = connector.writes.size
+        val write = runCatching { service.setLdac(true, staleToken) }.exceptionOrNull()
+        assertTrue(
+            "a write decided for the lost session is refused $phase: $write",
+            write is ModularSessionReplacedException,
+        )
+        assertEquals(
+            "no frame of the refused write reaches the device $phase",
+            writesBeforeWrite,
+            connector.writes.size,
+        )
+        val writesBeforeCycle = connector.writes.size
+        val cycle = runCatching { service.cycleSoundMode(staleToken) }.exceptionOrNull()
+        assertTrue(
+            "a cycle decided for the lost session is refused $phase: $cycle",
+            cycle is ModularSessionReplacedException,
+        )
+        assertEquals(
+            "no frame of the refused cycle reaches the device $phase",
+            writesBeforeCycle,
+            connector.writes.size,
+        )
+    }
+
+    /**
+     * Returns the snapshot with every stateless [Setting.Action] payload replaced by one canonical instance.
+     *
+     * [Setting.Action] carries no state and does not implement equals, so two snapshots that confirm the same
+     * catalog would differ by identity alone. Every other type of the snapshot is a data class, an enum or an
+     * object, so the rest of the comparison stays structural and loses no confirmed field.
+     */
+    private fun ModularSnapshot.withCanonicalActions(): ModularSnapshot = copy(
+        catalog = catalog.map { entry ->
+            if (entry.setting is Setting.Action) entry.copy(setting = CANONICAL_ACTION) else entry
+        },
+    )
+
+    /** Revisions of the sessions the service publishes, in publication order. */
+    private class PublishedRevisions {
+        private val snapshots = CopyOnWriteArrayList<Pair<ModularSessionToken, ModularSnapshot>>()
+        private val entries = CopyOnWriteArrayList<String>()
+
+        fun recordPublished(published: ModularPublishedSession) {
+            val token = published.token ?: return
+            val connection = published.view.connection
+            val snapshot = when (connection) {
+                is ModularConnection.Ready -> connection.snapshot
+                is ModularConnection.Reconnecting -> connection.lastConfirmed
+                is ModularConnection.Failed -> connection.lastConfirmed
+                else -> null
+            }
+            entries += "token=" + token + " rev=" + published.view.revision +
+                " conn=" + connection::class.simpleName +
+                " peersNull=" + (snapshot?.peers == null) +
+                " peers=" + snapshot?.peers?.size +
+                " catalog=" + snapshot?.catalog?.size
+            if (connection is ModularConnection.Ready) {
+                snapshots += token to connection.snapshot
+            }
+        }
+
+        fun log(): String = entries.joinToString(" || ")
+
+        /** Every Ready snapshot the session of [token] published, in publication order. */
+        fun snapshotsFor(token: ModularSessionToken): List<ModularSnapshot> =
+            snapshots.filter { it.first == token }.map { it.second }
+
+        /** The first Ready snapshot the session of [token] published, or null when it published none. */
+        fun firstFor(token: ModularSessionToken): ModularSnapshot? = snapshotsFor(token).firstOrNull()
+
+        /** The last Ready snapshot the session of [token] published, or null when it published none. */
+        fun lastFor(token: ModularSessionToken): ModularSnapshot? = snapshotsFor(token).lastOrNull()
     }
 
     /** Reports the D1202C service first and the D1202 service on the read a recovery attempt makes. */
@@ -253,14 +450,35 @@ class ModularLinkLossRecoveryTest {
         val D1202_UUID: UUID = UUID.fromString("0cf12d31-fac3-4553-bd80-d6832e7d1202")
         val D1202C_UUID: UUID = UUID.fromString("0cf12d31-fac3-4553-bd80-d6832e71202c")
 
+        /** The one instance every stateless action payload is compared through. */
+        val CANONICAL_ACTION = Setting.Action()
+
+        /**
+         * Anonymized R60i NC state capture of upstream OpenSCQ30 issue #311 with a synthetic serial and a
+         * recalculated checksum; byte-identical to `core/data/d1202c-pilot-state.bin`.
+         */
         val D1202C_STATE_FRAME: ByteArray = decodeFrame(
             "Cf8AAAEBAaIAAQEJCQAAMDQuODkwNC44OTEyMDJURVNUMDAwMDAwMDAwNC44OQn+/oOMiIB5e4iXeHj//////////////wD///////////8A////////////AAAAAAAA////////////AP///////////wAAAArx8GZm9PRCQzMAQQEAAQAAADIBAQABAQMAXwAAAAEAAAAAAAAA//////9t",
         )
+
+        /**
+         * Anonymized P31i state capture of upstream OpenSCQ30 issue #237 with the same synthetic serial and a
+         * recalculated checksum; byte-identical to `core/data/d1202-pilot-state.bin`.
+         */
         val D1202_STATE_FRAME: ByteArray = decodeFrame(
             "Cf8AAAEBAaIAAQEJCQAAMDEuODMwMS44MzEyMDJURVNUMDAwMDAwMDAwMS44MwMAAHh4eHh4eHh4eHj///////////////////////////////////////////8AAAD///////////////////////////8AAAr//2Nm//9ERDMAUAAAAAAAADIBAQABAQIAWgAAAAAAAAAAAAAA//////8Y",
         )
+
+        /**
+         * Reconstruction of the first peers page from the legacy `DualConnectionsDevicePacket` container with
+         * synthetic identifiers; byte-identical to `core/data/d1202-peers-page-1.bin`.
+         */
         val D1202_PEERS_PAGE_1: ByteArray =
             decodeFrame("Cf8AAAELATQAAgEoAQIRIjNEVVN5bnRoZXRpYyBQZWVyIE9uZQAAAAAAAAAAAAAAAAAAHw==")
+
+        /**
+         * Second page of the same reconstruction; byte-identical to `core/data/d1202-peers-page-2.bin`.
+         */
         val D1202_PEERS_PAGE_2: ByteArray =
             decodeFrame("Cf8AAAELATQAAgIoAAIRIjNEZlN5bnRoZXRpYyBQZWVyIFR3bwAAAAAAAAAAAAAAAAAASA==")
 
