@@ -193,6 +193,7 @@ impl Backend {
                     // watermark beyond this report. Use the same accepted snapshot
                     // for modes, preset cards and edits before enabling Retry.
                     if generation == self.generation
+                        && crate::pilot::commands::confirmed_state(&report.end).is_some()
                         && let Some(handle) = self.session.handle()
                     {
                         let view = handle.subscribe().borrow().clone();

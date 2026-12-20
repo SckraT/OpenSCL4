@@ -215,7 +215,7 @@ mod tests {
     }
 
     /// A partial preset or an interrupted preset is a typed command error, but it still carries the
-    /// confirmed snapshot of every field before the failing one; deferred Retry revalidation reads it.
+    /// confirmed snapshot of every field before the failing one. This requires revalidation before Retry.
     #[test]
     fn partial_preset_command_errors_carry_their_confirmed_state() {
         use crate::pilot::test_fixtures::a3954_state;
