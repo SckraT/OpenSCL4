@@ -8,6 +8,55 @@ display scales/monitors, physical Bluetooth, packaging and remaining transient p
 acceptance scripts, their tests, GUIDE wording and evidence; the product Rust code is the tested W7 base revision and
 is not modified by this branch.
 
+## Review fixes and Windows rerun on b5b2b000e (2026-12-20)
+
+This rerun supersedes the earlier W7 results below for the eight tray scenarios. The earlier evidence and screenshots
+remain tied to their original builds.
+
+- W7 product commit `b5b2b000e0ab86d2a3d4da2075709cd9c223f68c` was merged into W8 at `246fad256df0c1528d6b3e93bcd742775ad4f415`.
+  The acceptance script revision is `1162d6821b67decb759875ee5ac9c00a92d590d0`. W8 has the same product sources and dependencies as W7.
+- The Windows debug executable came from the W7 worktree with an isolated target, `CARGO_PROFILE_DEV_DEBUG=0`,
+  `CARGO_INCREMENTAL=0` and `cargo test --locked -p openscq30-desktop --no-fail-fast`. It has 110,766,592 bytes
+  and SHA-256 `3D2A43F551FA3671B63A8BFD4540F50957C870E444F427D1B770EB403A46CC55`.
+- The modular path now rejects a duplicate preset after trimming its name, invalidates a replaced record's old
+  actions and clears the last-applied mark on a new connection. Retry preserves the submitted strength. Hiding
+  Modes removes the tray retry while leaving the main banner usable. A confirmed preset updates the mode and
+  saved cards together before Retry, including when a later setting result arrived first.
+- The Desktop suite passed 682 library and 55 integration tests, including the translation checks.
+  Formatting, strict Desktop Clippy and all 146 Python tests passed.
+- The icon was in the Windows overflow flyout. Earlier exploratory runs on an intermediate binary missed the first
+  click there. The harness now lets the pointer settle for 600 ms and checks the same icon and rectangle again
+  before clicking once. This change only affects the overflow branch of the automation. No production timer changed.
+- Results below cover one Windows desktop at 125% with virtual devices and app content scale 100%.
+  They do not establish physical Bluetooth, Linux shell, multi-monitor or other system DPI behavior.
+
+### Windows tray checks
+
+The eight completed runs passed 574 checks. Each used a fresh app configuration and ended with explicit Quit.
+The first A3949 RU run lost foreground during menu restoration while the console test also ran OpenSCL4.
+The harness stopped that run and detected a second process. That attempt is excluded. The isolated rerun passed.
+[English panel](446-b5b2b000/446-tray-pilot-en-light-panel-preset-applied.png) ·
+[Russian panel](446-b5b2b000/446-tray-pilot-ru-dark-panel-preset-applied.png) ·
+[Space One Pro](446-b5b2b000/446-tray-pilot-a3062-en-light-panel-open.png) ·
+[P20i pair](446-b5b2b000/446-tray-pilot-a3949-ru-dark-panel-open.png) ·
+[P20i single](446-b5b2b000/446-tray-pilot-a3949-one-earbud-en-light-panel-open.png)
+
+| Run                               | Passed | Evidence                                                                                                                                          |
+| --------------------------------- | -----: | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| pilot-en-A3062-virtual            |     64 | [checks](446-b5b2b000/446-tray-pilot-a3062-en-light-checks.txt) · [UIA](446-b5b2b000/446-tray-pilot-a3062-en-light-uia.txt)                       |
+| pilot-en-A3949-virtual-one-earbud |     61 | [checks](446-b5b2b000/446-tray-pilot-a3949-one-earbud-en-light-checks.txt) · [UIA](446-b5b2b000/446-tray-pilot-a3949-one-earbud-en-light-uia.txt) |
+| pilot-en-A3954-virtual            |     90 | [checks](446-b5b2b000/446-tray-pilot-en-light-checks.txt) · [UIA](446-b5b2b000/446-tray-pilot-en-light-uia.txt)                                   |
+| pilot-en-A3954-virtual-fault      |     27 | [checks](446-b5b2b000/446-tray-pilot-fault-en-light-checks.txt) · [UIA](446-b5b2b000/446-tray-pilot-fault-en-light-uia.txt)                       |
+| pilot-ru-A3949-virtual            |     58 | [checks](446-b5b2b000/446-tray-pilot-a3949-ru-dark-checks.txt) · [UIA](446-b5b2b000/446-tray-pilot-a3949-ru-dark-uia.txt)                         |
+| pilot-ru-A3954-virtual            |     90 | [checks](446-b5b2b000/446-tray-pilot-ru-dark-checks.txt) · [UIA](446-b5b2b000/446-tray-pilot-ru-dark-uia.txt)                                     |
+| release-en-A3954-virtual          |     92 | [checks](446-b5b2b000/446-tray-release-en-light-checks.txt) · [UIA](446-b5b2b000/446-tray-release-en-light-uia.txt)                               |
+| release-ru-A3954-virtual          |     92 | [checks](446-b5b2b000/446-tray-release-ru-dark-checks.txt) · [UIA](446-b5b2b000/446-tray-release-ru-dark-uia.txt)                                 |
+
+To reproduce, use `pwsh -NoProfile -File scripts/tray-panel-check.ps1 -ExePath <build>/debug/openscl4.exe`
+with `-Mode`, `-Language`, `-Device` and `-PilotOpener` as listed in each run name. Use `-Theme light` for English
+and `-Theme dark` for Russian. Release runs use the default demo opener. Pass `-EndWith panel` for A3062 and
+A3949, and `-Scenario fault` for the virtual-fault opener. Keep the desktop available to the test for real input.
+
 ## Revisions and build
 
 - Base branch and PR: `codex/tray-445-wiring` (draft PR #456). The final base is
