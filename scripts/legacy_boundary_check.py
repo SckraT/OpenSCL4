@@ -40,12 +40,12 @@ desktop/src/pilot/app_catalog.rs):
                             device_registry / demo_device_registry
                             (lib/src/devices/**, including device_model.rs).
                             A method call with either factory name is blocked by
-                            default: only a receiver proven not to be DeviceModel
-                            by a same-file binding annotation, a locally declared
-                            type with a same-named impl method, or a local
-                            struct/enum/type alias is allowed.  Pattern bindings,
-                            helper results, call chains and unannotated locals
-                            are violations, not skips.
+                            default: it is allowed only when a same-file binding
+                            annotation or a locally declared type with a
+                            same-named impl method proves the receiver is not
+                            DeviceModel (import and local type aliases are
+                            resolved).  Pattern bindings, helper results, call
+                            chains and unannotated locals are violations, not skips.
   * legacy-connection       ConnectionBackends / RfcommBackend /
                             RfcommConnection / connection_backend
                             (lib/src/connection_backend.rs)
