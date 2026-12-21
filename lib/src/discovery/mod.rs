@@ -7,12 +7,13 @@
 //! management session: it never creates `OpenSCQ30Session`, builds a legacy
 //! device registry or opens a connection.
 //!
-//! Every search has a generation. Cancelling or starting another search
-//! invalidates the previous result, and [`Discovery::validate`] rejects a stale
-//! snapshot before a client attaches it to a new target. Refusals (permission,
-//! Bluetooth off, empty list, cancellation, stale result) are returned as
-//! [`DiscoveryError`] without substituting a demonstration device. Addresses and
-//! Bluetooth names are redacted in debug output and errors.
+//! Every search has a generation bound to its [`Discovery`] instance. Cancelling
+//! or starting another search invalidates the previous result, and
+//! [`Discovery::validate`] rejects a stale snapshot before a client attaches it
+//! to a new target. Refusals (permission, Bluetooth off, empty list,
+//! cancellation, stale result) are returned as [`DiscoveryError`] without
+//! substituting a demonstration device. Addresses and Bluetooth names are
+//! redacted in debug output and errors.
 
 mod rules;
 mod source;
@@ -20,7 +21,13 @@ mod stub;
 #[cfg(test)]
 mod tests;
 
-use std::{fmt, sync::Arc};
+use std::{
+    fmt,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+};
 
 use tokio::sync::watch;
 use uuid::Uuid;
@@ -35,10 +42,13 @@ pub use rules::{
 pub use source::{DiscoveredDevice, DiscoveryError, DiscoverySource, RedactedMac};
 pub use stub::{StubDiscoveryGate, StubDiscoverySource};
 
+static NEXT_INSTANCE_ID: AtomicU64 = AtomicU64::new(1);
+
 /// One compatible connection variant for adding a discovered device.
 ///
 /// The address keeps the platform selected target; the service and model carry
-/// the shared selection result. The `Debug` output redacts the address and
+/// the shared selection result. `suggested` is true only when the resolved
+/// model equals the requested model. The `Debug` output redacts the address and
 /// Bluetooth name.
 #[derive(Clone, PartialEq, Eq)]
 pub struct ConnectionVariant {
@@ -53,7 +63,7 @@ impl ConnectionVariant {
     fn from_device(device: DiscoveredDevice, requested_model: Option<DeviceModel>) -> Self {
         let (service, model) = rules::resolve_parts(device.name(), device.services());
         let suggested =
-            requested_model.is_some_and(|model| model_matches_name(model, device.name()));
+            requested_model.is_some_and(|requested| model.selected_model() == Some(requested));
         Self {
             address: device.address(),
             name: device.name().to_owned(),
@@ -83,8 +93,8 @@ impl ConnectionVariant {
         &self.model
     }
 
-    /// Whether the device name matches the model requested by the caller,
-    /// preserving the previous add-dialog suggestion.
+    /// Whether the device resolves to the model requested by the caller,
+    /// sharing the same model and service resolution as the connection target.
     pub fn is_suggested(&self) -> bool {
         self.suggested
     }
@@ -106,9 +116,10 @@ impl fmt::Debug for ConnectionVariant {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DiscoveryRequest {
     /// Optional case-insensitive device-name substring, matching the previous
-    /// search box.
+    /// libcosmic GUI search box. A Desktop caller that shows every discovered
+    /// device leaves this unset.
     pub name_query: Option<String>,
-    /// The model chosen in the add dialog; matching devices are marked suggested.
+    /// The model chosen in the add dialog; devices resolving to it are suggested.
     pub requested_model: Option<DeviceModel>,
 }
 
@@ -124,7 +135,7 @@ impl DiscoveryRequest {
         self
     }
 
-    /// Marks devices matching the chosen model as suggested.
+    /// Marks devices resolving to the chosen model as suggested.
     pub fn with_requested_model(mut self, model: DeviceModel) -> Self {
         self.requested_model = Some(model);
         self
@@ -132,13 +143,20 @@ impl DiscoveryRequest {
 }
 
 /// Opaque generation of one discovery search.
+///
+/// A generation carries the owning [`Discovery`] instance as well as the
+/// sequence, so equal sequence numbers from independent instances are not
+/// interchangeable.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct SearchGeneration(u64);
+pub struct SearchGeneration {
+    instance: u64,
+    sequence: u64,
+}
 
 impl SearchGeneration {
     /// Returns the generation's sequence number.
     pub fn sequence(self) -> u64 {
-        self.0
+        self.sequence
     }
 }
 
@@ -180,13 +198,15 @@ struct GenerationState {
 }
 
 struct DiscoveryState {
+    instance: u64,
     generation: watch::Sender<GenerationState>,
 }
 
 /// Cancellable discovery search over a platform source.
 ///
-/// Cloning shares the same generation state, like a session handle: a search
-/// started from one clone supersedes a search started earlier on another.
+/// Cloning shares the same instance and generation state, like a session
+/// handle: a search started from one clone supersedes a search started earlier
+/// on another, and a snapshot from one instance does not validate on another.
 #[derive(Clone)]
 pub struct Discovery {
     source: Arc<dyn DiscoverySource>,
@@ -207,7 +227,10 @@ impl Discovery {
         });
         Self {
             source,
-            state: Arc::new(DiscoveryState { generation }),
+            state: Arc::new(DiscoveryState {
+                instance: NEXT_INSTANCE_ID.fetch_add(1, Ordering::Relaxed),
+                generation,
+            }),
         }
     }
 
@@ -230,18 +253,25 @@ impl Discovery {
         &self,
         request: DiscoveryRequest,
     ) -> Result<DiscoverySnapshot, DiscoveryError> {
+        // Subscribe before publishing the new generation and check the baseline
+        // after publishing: a cancellation racing between publishing and waiting
+        // is then observed either by the baseline check or by `changed()`.
+        let mut superseded = self.state.generation.subscribe();
         let mut sequence = 0;
         self.state.generation.send_modify(|state| {
             state.sequence = state.sequence.wrapping_add(1);
             state.cancelled = false;
             sequence = state.sequence;
         });
-        let mut superseded = self.state.generation.subscribe();
+        let started = *superseded.borrow_and_update();
+        if started.sequence != sequence || started.cancelled {
+            return Err(interruption(started));
+        }
         let outcome = tokio::select! {
             biased;
             () = async {
                 let _ = superseded.changed().await;
-            } => return Err(interruption(*superseded.borrow_and_update())),
+            } => return Err(interruption(*superseded.borrow())),
             result = self.source.discover() => result,
         };
 
@@ -265,25 +295,27 @@ impl Discovery {
         }
         variants.sort_by_key(|variant| !variant.is_suggested());
         Ok(DiscoverySnapshot {
-            generation: SearchGeneration(sequence),
+            generation: SearchGeneration {
+                instance: self.state.instance,
+                sequence,
+            },
             variants,
         })
     }
 
-    /// Checks that a snapshot still belongs to the current search.
+    /// Checks that a snapshot still belongs to this discovery instance and the
+    /// current search.
     ///
-    /// A later search makes the snapshot [`DiscoveryError::Stale`]; cancelling
-    /// makes it [`DiscoveryError::Cancelled`].
+    /// A snapshot from another [`Discovery`] instance, a later search, or a
+    /// search superseded by cancellation is rejected as
+    /// [`DiscoveryError::Stale`].
     pub fn validate(&self, snapshot: &DiscoverySnapshot) -> Result<(), DiscoveryError> {
+        if snapshot.generation.instance != self.state.instance {
+            return Err(DiscoveryError::Stale);
+        }
         let current = *self.state.generation.borrow();
-        if current.sequence == snapshot.generation.0 {
-            if current.cancelled {
-                Err(DiscoveryError::Cancelled)
-            } else {
-                Ok(())
-            }
-        } else if current.cancelled {
-            Err(DiscoveryError::Cancelled)
+        if current.sequence == snapshot.generation.sequence && !current.cancelled {
+            Ok(())
         } else {
             Err(DiscoveryError::Stale)
         }

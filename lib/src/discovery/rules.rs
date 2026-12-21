@@ -44,7 +44,7 @@ impl ModelResolution {
 }
 
 /// The RFCOMM service selected for a discovered device, together with the
-/// model hint carried by the recorded service metadata.
+/// model hint carried by the discovered service metadata.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ServiceSelection {
     service: Uuid,
@@ -57,7 +57,7 @@ impl ServiceSelection {
         self.service
     }
 
-    /// Returns the model selected from the service UUID alone.
+    /// Returns the model selected from the discovered service metadata.
     pub fn model(&self) -> &ModelResolution {
         &self.model
     }
@@ -106,55 +106,45 @@ pub fn is_soundcore_vendor_service(service: Uuid) -> bool {
     service.as_u128() & SOUNDCORE_VENDOR_MASK == SOUNDCORE_VENDOR_UUID
 }
 
-/// Selects the RFCOMM service and the model hint carried by its metadata.
+/// Selects the RFCOMM service and the model hint carried by the service metadata.
 ///
-/// The order matches the previous platform rules: a recorded D1202 family
-/// service (`D1202` or `D1202C`) wins, then the first Soundcore vendor
-/// service, then the serial-port fallback. Both recorded family UUIDs together
-/// are contradictory: the first is still opened, but no single public code is
-/// selected.
+/// The order matches the previous Rust, Desktop and Windows rules: the first
+/// Soundcore vendor RFCOMM service in reported order wins, then the
+/// serial-port fallback. Unlike the current Android client, the recorded
+/// D1202 family is not moved ahead of another vendor service; that client is
+/// not migrated in #489. The selected service's recorded UUID still selects
+/// `D1202` or `D1202C`; both recorded family UUIDs reported together are
+/// contradictory and stay [`ModelResolution::Ambiguous`] instead of silently
+/// picking the first code.
 pub fn select_service(services: &[Uuid]) -> ServiceSelection {
-    let mut family: Vec<(Uuid, ModelDriver)> = Vec::new();
-    for &service in services {
-        if let Some(driver) = registry::identify_service(&service.into_bytes())
-            && !family.iter().any(|(seen, _)| *seen == service)
+    let service = services
+        .iter()
+        .copied()
+        .find(|&service| is_soundcore_vendor_service(service))
+        .unwrap_or(SERIAL_PORT_UUID);
+
+    let mut family: Vec<ModelDriver> = Vec::new();
+    for &candidate in services {
+        if let Some(driver) = registry::identify_service(&candidate.into_bytes())
+            && !family.contains(&driver)
         {
-            family.push((service, driver));
+            family.push(driver);
         }
     }
 
-    match family.as_slice() {
-        [] => {
-            let service = services
-                .iter()
-                .copied()
-                .find(|&service| is_soundcore_vendor_service(service))
-                .unwrap_or(SERIAL_PORT_UUID);
-            ServiceSelection {
-                service,
-                model: ModelResolution::Unknown,
-            }
+    let model = if family.len() > 1 {
+        ModelResolution::Ambiguous {
+            candidates: candidates_in_catalog_order(
+                family.iter().filter_map(|driver| model_for_driver(*driver)),
+            ),
         }
-        [(service, driver)] => {
-            let model = model_for_driver(*driver)
-                .map_or(ModelResolution::Unknown, ModelResolution::Selected);
-            ServiceSelection {
-                service: *service,
-                model,
-            }
-        }
-        [(service, _), ..] => {
-            let candidates = candidates_in_catalog_order(
-                family
-                    .iter()
-                    .filter_map(|(_, driver)| model_for_driver(*driver)),
-            );
-            ServiceSelection {
-                service: *service,
-                model: ModelResolution::Ambiguous { candidates },
-            }
-        }
-    }
+    } else {
+        registry::identify_service(&service.into_bytes())
+            .and_then(model_for_driver)
+            .map_or(ModelResolution::Unknown, ModelResolution::Selected)
+    };
+
+    ServiceSelection { service, model }
 }
 
 struct ModelNames {
@@ -202,24 +192,6 @@ fn model_contains_match(names: &ModelNames, normalized: &str) -> bool {
         .any(|alias| !alias.is_empty() && normalized.contains(alias))
 }
 
-/// Whether the device name matches the model's localized catalog name.
-///
-/// The previous Desktop suggestion compared the lowercase device name with
-/// the brand-less localized model label as a substring. The shared rule keeps
-/// that behavior and also checks the catalog's ` / ` product aliases, so
-/// e.g. `soundcore P20i` matches the A3949 label `P20i / P25i / R50i`.
-pub fn model_matches_name(model: DeviceModel, device_name: &str) -> bool {
-    let normalized = normalize_name(device_name);
-    let names = model_names(model);
-    model_contains_match(&names, &normalized)
-}
-
-/// Case-insensitive substring filter over the discovered device name, matching
-/// the previous search box.
-pub fn matches_name_query(device_name: &str, query: &str) -> bool {
-    device_name.to_lowercase().contains(&query.to_lowercase())
-}
-
 fn resolve_by_name(device_name: &str) -> ModelResolution {
     let normalized = normalize_name(device_name);
     let without_brand = strip_brand(&normalized).to_string();
@@ -254,6 +226,28 @@ fn resolve_by_name(device_name: &str) -> ModelResolution {
     }
 }
 
+/// Whether the device name alone resolves to `model` under the shared name
+/// resolution.
+///
+/// Exact catalog names and ` / ` product aliases win over substring matches,
+/// and the result is the same resolution used by [`resolve_model`], so an
+/// alias of another model never yields a second match. For example
+/// `Soundcore R50i NC` resolves to A3959 and does not match A3949 even though
+/// A3949 lists `R50i` as one of its aliases.
+pub fn model_matches_name(model: DeviceModel, device_name: &str) -> bool {
+    resolve_by_name(device_name) == ModelResolution::Selected(model)
+}
+
+/// Case-insensitive substring filter over the discovered device name.
+///
+/// This reproduces the previous libcosmic GUI search box
+/// (`gui/src/add_device.rs`). The previous Desktop add dialog showed every
+/// discovered device without a name filter; a Desktop caller keeps that
+/// behavior by leaving `DiscoveryRequest::name_query` unset.
+pub fn matches_name_query(device_name: &str, query: &str) -> bool {
+    device_name.to_lowercase().contains(&query.to_lowercase())
+}
+
 /// Resolves the selected service and model together for one discovered device.
 pub(super) fn resolve_parts(name: &str, services: &[Uuid]) -> (Uuid, ModelResolution) {
     let selection = select_service(services);
@@ -269,11 +263,11 @@ pub(super) fn resolve_parts(name: &str, services: &[Uuid]) -> (Uuid, ModelResolu
 /// Resolves the public model of a discovered device from its name and
 /// discovered service UUIDs.
 ///
-/// A recorded D1202 family service selects `D1202` or `D1202C` regardless of
-/// the device name, matching the previous connection metadata rule. Contradictory
-/// family UUIDs stay ambiguous even when the name matches a model. Generic
-/// Soundcore vendor and serial-port services do not carry a public code and fall
-/// back to name matching.
+/// A selected recorded D1202 family service selects `D1202` or `D1202C`
+/// regardless of the device name, matching the previous connection metadata
+/// rule. Contradictory family UUIDs stay ambiguous even when the name matches
+/// a model. Generic Soundcore vendor and serial-port services do not carry a
+/// public code and fall back to name matching.
 pub fn resolve_model(device_name: &str, services: &[Uuid]) -> ModelResolution {
     resolve_parts(device_name, services).1
 }

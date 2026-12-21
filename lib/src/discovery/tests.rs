@@ -1,5 +1,10 @@
-use std::sync::Arc;
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
+use openscl4_models::ModelDriver;
 use uuid::{Uuid, uuid};
 
 use super::*;
@@ -38,25 +43,92 @@ const PUBLIC_MODEL_CODES: [&str; 40] = [
     "A3957", "A3959", "A3968", "A3947", "A3948", "A3949", "D1101", "D1202", "D1202C", "D1301",
 ];
 
+const FORBIDDEN_LEGACY_REFERENCES: &[&str] = &[
+    "OpenSCQ30Session",
+    "OpenSCQ30Database",
+    "OpenSCQ30Device",
+    "device_registry",
+    "demo_device_registry",
+    "demo_mac_address",
+    "connection_backend",
+    "crate::api",
+    "crate::devices",
+    "crate::storage",
+    "RfcommBackend",
+    "RfcommConnection",
+    "ConnectionDescriptor",
+    "PairedDevice",
+];
+
+fn legacy_references(source: &str) -> Vec<&'static str> {
+    let code = source
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    FORBIDDEN_LEGACY_REFERENCES
+        .iter()
+        .copied()
+        .filter(|forbidden| code.contains(forbidden))
+        .collect()
+}
+
+fn collect_rust_sources(directory: &Path, files: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(directory).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            collect_rust_sources(&path, files);
+        } else if path.extension().is_some_and(|extension| extension == "rs") {
+            files.push(path);
+        }
+    }
+}
+
+fn desktop_sample_devices() -> Vec<DiscoveredDevice> {
+    vec![
+        device(1, "Soundcore Liberty 4 Pro", &[SERIAL_PORT, VENDOR_A3954]),
+        device(2, "Soundcore Space One Pro", &[SERIAL_PORT, VENDOR_A3062]),
+        device(3, "soundcore P20i", &[SERIAL_PORT, VENDOR_A3949]),
+        device(4, "Soundcore R50i NC", &[]),
+        device(5, "Soundcore Q30", &[]),
+    ]
+}
+
 #[test]
 fn available_models_are_the_forty_registered_catalog_codes() {
     let models = available_models();
-    let codes: Vec<&str> = models.iter().map(|model| model_code(*model)).collect();
-    assert_eq!(codes, PUBLIC_MODEL_CODES);
-    assert_eq!(models.len(), 40);
-    assert!(models.contains(&M::SoundcoreA3954));
-    assert!(models.contains(&M::SoundcoreA3062));
-    assert!(models.contains(&M::SoundcoreA3949));
+    let expected: Vec<M> = PUBLIC_MODEL_CODES
+        .iter()
+        .map(|code| format!("Soundcore{code}").parse::<M>().unwrap())
+        .collect();
+    assert_eq!(models, expected);
+    let unique: HashSet<&str> = PUBLIC_MODEL_CODES.iter().copied().collect();
+    assert_eq!(unique.len(), PUBLIC_MODEL_CODES.len());
     assert!(!models.contains(&M::SoundcoreDevelopment));
-    for model in &models {
-        assert!(
-            driver_for_model(*model).is_some(),
-            "{model} has no registered driver"
-        );
-    }
-    assert_eq!(driver_for_model(M::SoundcoreDevelopment), None);
+    assert_eq!(model_code(M::SoundcoreA3954), "A3954");
     assert_eq!(model_code(M::SoundcoreD1202), "D1202");
     assert_eq!(model_code(M::SoundcoreD1202C), "D1202C");
+    assert_eq!(
+        driver_for_model(M::SoundcoreA3954),
+        Some(ModelDriver::A3954)
+    );
+    assert_eq!(
+        driver_for_model(M::SoundcoreA3062),
+        Some(ModelDriver::A3062)
+    );
+    assert_eq!(
+        driver_for_model(M::SoundcoreA3949),
+        Some(ModelDriver::A3949)
+    );
+    assert_eq!(
+        driver_for_model(M::SoundcoreD1202),
+        Some(ModelDriver::D1202)
+    );
+    assert_eq!(
+        driver_for_model(M::SoundcoreD1202C),
+        Some(ModelDriver::D1202C)
+    );
+    assert_eq!(driver_for_model(M::SoundcoreDevelopment), None);
 }
 
 #[test]
@@ -68,6 +140,7 @@ fn recorded_family_service_selects_d1202_or_d1202c_by_uuid_not_by_name() {
         selection.model(),
         &ModelResolution::Selected(M::SoundcoreD1202C)
     );
+    assert_eq!(selection.model().selected_model(), Some(M::SoundcoreD1202C));
     assert_eq!(
         resolve_model("soundcore P31i", &d1202c_services),
         ModelResolution::Selected(M::SoundcoreD1202C)
@@ -92,9 +165,22 @@ fn recorded_family_service_selects_d1202_or_d1202c_by_uuid_not_by_name() {
             candidates: vec![M::SoundcoreD1202, M::SoundcoreD1202C],
         }
     );
+    assert_eq!(selection.model().selected_model(), None);
     assert_eq!(
         resolve_model("soundcore P31i", &contradictory),
         ModelResolution::Ambiguous {
+            candidates: vec![M::SoundcoreD1202, M::SoundcoreD1202C],
+        }
+    );
+
+    // Contradictory family metadata stays ambiguous even when another vendor
+    // service is the one opened.
+    let contradictory_with_generic = [VENDOR_A3954, D1202_SERVICE, D1202C_SERVICE];
+    let selection = select_service(&contradictory_with_generic);
+    assert_eq!(selection.service(), VENDOR_A3954);
+    assert_eq!(
+        selection.model(),
+        &ModelResolution::Ambiguous {
             candidates: vec![M::SoundcoreD1202, M::SoundcoreD1202C],
         }
     );
@@ -105,12 +191,38 @@ fn service_selection_matches_the_previous_vendor_then_serial_fallback() {
     let vendor = select_service(&[UNRELATED, SERIAL_PORT, VENDOR_A3954]);
     assert_eq!(vendor.service(), VENDOR_A3954);
     assert_eq!(vendor.model(), &ModelResolution::Unknown);
+    assert_eq!(vendor.model().selected_model(), None);
     assert_eq!(
         resolve_model(
             "Soundcore Liberty 4 Pro",
             &[UNRELATED, SERIAL_PORT, VENDOR_A3954]
         ),
         ModelResolution::Selected(M::SoundcoreA3954)
+    );
+
+    // The previous Rust, Desktop and Windows rule takes the first Soundcore
+    // vendor UUID in reported order; it does not prefer the recorded D1202
+    // family over another vendor service.
+    assert_eq!(
+        select_service(&[VENDOR_A3954, VENDOR_A3062]).service(),
+        VENDOR_A3954
+    );
+    assert_eq!(
+        select_service(&[VENDOR_A3062, VENDOR_A3954]).service(),
+        VENDOR_A3062
+    );
+    let generic_first = select_service(&[VENDOR_A3954, D1202C_SERVICE]);
+    assert_eq!(generic_first.service(), VENDOR_A3954);
+    assert_eq!(generic_first.model(), &ModelResolution::Unknown);
+    assert_eq!(
+        resolve_model("Soundcore Space One Pro", &[VENDOR_A3954, D1202C_SERVICE]),
+        ModelResolution::Selected(M::SoundcoreA3062)
+    );
+    let family_first = select_service(&[D1202C_SERVICE, VENDOR_A3954]);
+    assert_eq!(family_first.service(), D1202C_SERVICE);
+    assert_eq!(
+        family_first.model(),
+        &ModelResolution::Selected(M::SoundcoreD1202C)
     );
 
     let fallback = select_service(&[UNRELATED, SERIAL_PORT]);
@@ -120,15 +232,10 @@ fn service_selection_matches_the_previous_vendor_then_serial_fallback() {
     let empty = select_service(&[]);
     assert_eq!(empty.service(), SERIAL_PORT);
     assert_eq!(empty.model(), &ModelResolution::Unknown);
-
-    assert_eq!(
-        select_service(&[VENDOR_A3954, VENDOR_A3062]).service(),
-        VENDOR_A3954
-    );
 }
 
 #[test]
-fn name_matching_covers_a3954_a3062_a3949_and_records_previous_suggestion_behavior() {
+fn name_matching_covers_a3954_a3062_a3949_and_selects_by_alias_not_by_overlap() {
     assert_eq!(
         resolve_model("Soundcore Liberty 4 Pro", &[]),
         ModelResolution::Selected(M::SoundcoreA3954)
@@ -142,6 +249,10 @@ fn name_matching_covers_a3954_a3062_a3949_and_records_previous_suggestion_behavi
         ModelResolution::Selected(M::SoundcoreA3949)
     );
     assert_eq!(
+        resolve_model("soundcore P25i", &[]),
+        ModelResolution::Selected(M::SoundcoreA3949)
+    );
+    assert_eq!(
         resolve_model("Soundcore R50i", &[]),
         ModelResolution::Selected(M::SoundcoreA3949)
     );
@@ -150,7 +261,15 @@ fn name_matching_covers_a3954_a3062_a3949_and_records_previous_suggestion_behavi
         ModelResolution::Selected(M::SoundcoreA3028)
     );
     assert_eq!(
+        resolve_model("Soundcore Life Q30", &[]),
+        ModelResolution::Selected(M::SoundcoreA3028)
+    );
+    assert_eq!(
         resolve_model("Soundcore R50i NC", &[]),
+        ModelResolution::Selected(M::SoundcoreA3959)
+    );
+    assert_eq!(
+        resolve_model("Soundcore P30i", &[]),
         ModelResolution::Selected(M::SoundcoreA3959)
     );
     assert_eq!(
@@ -164,13 +283,25 @@ fn name_matching_covers_a3954_a3062_a3949_and_records_previous_suggestion_behavi
         }
     );
 
-    // The previous Desktop suggestion compared the lowercase device name with the
-    // lowercase brand-less localized model label as a substring. These expected
-    // values are independent reference data, not produced by the discovery rules.
-    assert!("soundcore liberty 4 pro".contains("liberty 4 pro"));
-    assert!("soundcore space one pro".contains("space one pro"));
-    assert!(!"soundcore p20i".contains("p20i / p25i / r50i"));
+    assert_eq!(
+        resolve_model("Soundcore R50i NC", &[]).selected_model(),
+        Some(M::SoundcoreA3959)
+    );
+    assert_eq!(
+        resolve_model("Soundcore Mystery", &[]).selected_model(),
+        None
+    );
+    assert_eq!(
+        resolve_model("Soundcore Space One Pro Max", &[]).selected_model(),
+        None
+    );
 
+    // `R50i NC` is A3959, not A3949, even though A3949 lists `R50i` as an alias.
+    assert!(!model_matches_name(M::SoundcoreA3949, "Soundcore R50i NC"));
+    assert!(model_matches_name(M::SoundcoreA3959, "Soundcore R50i NC"));
+    assert!(model_matches_name(M::SoundcoreA3949, "soundcore P20i"));
+    assert!(model_matches_name(M::SoundcoreA3949, "Soundcore R50i"));
+    assert!(!model_matches_name(M::SoundcoreA3949, "Soundcore Q30"));
     assert!(model_matches_name(
         M::SoundcoreA3954,
         "Soundcore Liberty 4 Pro"
@@ -179,8 +310,13 @@ fn name_matching_covers_a3954_a3062_a3949_and_records_previous_suggestion_behavi
         M::SoundcoreA3062,
         "Soundcore Space One Pro"
     ));
-    assert!(model_matches_name(M::SoundcoreA3949, "soundcore P20i"));
-    assert!(!model_matches_name(M::SoundcoreA3949, "Soundcore Q30"));
+    assert!(model_matches_name(M::SoundcoreA3028, "Soundcore Q30"));
+    assert!(model_matches_name(M::SoundcoreA3028, "Soundcore Life Q30"));
+    assert!(!model_matches_name(M::SoundcoreA3959, "soundcore P20i"));
+    assert!(!model_matches_name(
+        M::SoundcoreDevelopment,
+        "Soundcore Development Information"
+    ));
 
     assert!(matches_name_query("Soundcore Space One Pro", "SPACE ONE"));
     assert!(matches_name_query("soundcore P20i", "p20"));
@@ -217,30 +353,68 @@ fn corrupted_fixtures_are_rejected_instead_of_silently_selected() {
 
 #[test]
 fn discovery_module_has_no_legacy_session_or_protocol_layer_references() {
-    let sources = [
-        ("mod.rs", include_str!("mod.rs")),
-        ("rules.rs", include_str!("rules.rs")),
-        ("source.rs", include_str!("source.rs")),
-        ("stub.rs", include_str!("stub.rs")),
-    ];
-    for (file, source) in sources {
-        let code: String = source
-            .lines()
-            .filter(|line| !line.trim_start().starts_with("//"))
-            .collect::<Vec<_>>()
-            .join("\n");
-        for forbidden in [
-            "OpenSCQ30Session",
-            "device_registry",
-            "demo_device_registry",
-            "connection_backend",
-            "OpenSCQ30Database",
-            "storage::",
-            "demo_mac_address",
-        ] {
-            assert!(!code.contains(forbidden), "{file} references {forbidden}");
-        }
+    // The scanner must catch a forbidden reference and ignore comments, so a
+    // future module file cannot slip a legacy path past this test.
+    assert_eq!(
+        legacy_references("use crate::devices::DeviceModel;"),
+        vec!["crate::devices"]
+    );
+    assert_eq!(
+        legacy_references("let session = OpenSCQ30Session::new();"),
+        vec!["OpenSCQ30Session"]
+    );
+    assert!(legacy_references("// OpenSCQ30Session is intentionally not referenced").is_empty());
+
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("src")
+        .join("discovery");
+    let mut files = Vec::new();
+    collect_rust_sources(&directory, &mut files);
+    files.sort();
+    let relative: Vec<String> = files
+        .iter()
+        .map(|path| {
+            path.strip_prefix(&directory)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/")
+        })
+        .collect();
+    for expected in ["mod.rs", "rules.rs", "source.rs", "stub.rs"] {
+        assert!(
+            relative.iter().any(|file| file == expected),
+            "{expected} missing from the scanned discovery module"
+        );
     }
+    for (path, name) in files.iter().zip(relative) {
+        if name == "tests.rs" {
+            continue;
+        }
+        let source = std::fs::read_to_string(path).unwrap();
+        let found = legacy_references(&source);
+        assert!(
+            found.is_empty(),
+            "{name} references forbidden legacy paths: {found:?}"
+        );
+    }
+}
+
+#[test]
+fn redacted_mac_matches_the_transport_golden_contract() {
+    let address = RedactedMac::from_octets([0x02, 0x11, 0x22, 0x33, 0x44, 0x55]);
+    assert_eq!(address.octets(), [0x02, 0x11, 0x22, 0x33, 0x44, 0x55]);
+    assert_eq!(format!("{address:?}"), "<redacted-mac>");
+    assert_eq!(format!("{address}"), "<redacted-mac>");
+    assert_eq!(address.to_string(), "<redacted-mac>");
+    assert_eq!(format!("[{address:?}]"), "[<redacted-mac>]");
+    assert_eq!(RedactedMac::from_octets(address.octets()), address);
+    assert_ne!(
+        address,
+        RedactedMac::from_octets([0x02, 0x11, 0x22, 0x33, 0x44, 0x56])
+    );
+    let formatted = format!("{address} {address:?}");
+    assert!(!formatted.contains("02:11"));
+    assert!(!formatted.to_lowercase().contains("0211"));
 }
 
 #[test]
@@ -322,13 +496,116 @@ async fn failure_causes_are_typed_and_never_return_a_demo_device() {
 }
 
 #[tokio::test]
-async fn desktop_source_search_suggests_and_filters_independent_devices() {
+async fn held_stub_failure_is_returned_as_a_typed_cause() {
+    let source = Arc::new(StubDiscoverySource::new());
+    let gate = source.push_held();
+    let discovery = Discovery::new(source.clone());
+    let task = tokio::spawn({
+        let discovery = discovery.clone();
+        async move { discovery.search(DiscoveryRequest::new()).await }
+    });
+    wait_for_calls(&source, 1).await;
+    assert!(gate.fail(DiscoveryError::BluetoothDisabled));
+    assert_eq!(task.await.unwrap(), Err(DiscoveryError::BluetoothDisabled));
+
+    let gate = source.push_held();
+    let task = tokio::spawn({
+        let discovery = discovery.clone();
+        async move { discovery.search(DiscoveryRequest::new()).await }
+    });
+    wait_for_calls(&source, 2).await;
+    discovery.cancel();
+    assert_eq!(task.await.unwrap(), Err(DiscoveryError::Cancelled));
+    assert!(!gate.fail(DiscoveryError::Unavailable));
+}
+
+#[tokio::test]
+async fn suggested_follows_the_resolved_model_including_service_metadata() {
+    let source = Arc::new(StubDiscoverySource::new());
+    source.push_devices(desktop_sample_devices());
+    let discovery = Discovery::new(source.clone());
+    let snapshot = discovery
+        .search(DiscoveryRequest::new().with_requested_model(M::SoundcoreA3949))
+        .await
+        .unwrap();
+    let suggested: Vec<(u8, bool)> = snapshot
+        .variants()
+        .iter()
+        .map(|variant| (variant.address().octets()[5], variant.is_suggested()))
+        .collect();
+    assert_eq!(
+        suggested,
+        vec![(3, true), (1, false), (2, false), (4, false), (5, false),]
+    );
+    let r50i_nc = snapshot.variant_for_address(mac(4)).unwrap();
+    assert_eq!(
+        r50i_nc.model(),
+        &ModelResolution::Selected(M::SoundcoreA3959)
+    );
+    assert!(!r50i_nc.is_suggested());
+
+    for (requested, expected_address) in [
+        (M::SoundcoreA3959, 4u8),
+        (M::SoundcoreA3028, 5),
+        (M::SoundcoreA3949, 3),
+        (M::SoundcoreA3954, 1),
+        (M::SoundcoreA3062, 2),
+    ] {
+        source.push_devices(desktop_sample_devices());
+        let snapshot = discovery
+            .search(DiscoveryRequest::new().with_requested_model(requested))
+            .await
+            .unwrap();
+        let suggested_addresses: Vec<u8> = snapshot
+            .variants()
+            .iter()
+            .filter(|variant| variant.is_suggested())
+            .map(|variant| variant.address().octets()[5])
+            .collect();
+        assert_eq!(
+            suggested_addresses,
+            vec![expected_address],
+            "requested {requested:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn suggested_for_the_d1202_family_follows_the_service_uuid() {
     let source = Arc::new(StubDiscoverySource::new());
     source.push_devices(vec![
-        device(1, "Soundcore Liberty 4 Pro", &[SERIAL_PORT, VENDOR_A3954]),
-        device(2, "Soundcore Space One Pro", &[SERIAL_PORT, VENDOR_A3062]),
-        device(3, "soundcore P20i", &[SERIAL_PORT, VENDOR_A3949]),
+        device(7, "soundcore P31i", &[D1202_SERVICE]),
+        device(8, "soundcore P31i", &[D1202C_SERVICE]),
+        device(9, "soundcore R60i NC", &[D1202C_SERVICE, D1202_SERVICE]),
     ]);
+    let discovery = Discovery::new(source);
+    let snapshot = discovery
+        .search(DiscoveryRequest::new().with_requested_model(M::SoundcoreD1202C))
+        .await
+        .unwrap();
+    let d1202 = snapshot.variant_for_address(mac(7)).unwrap();
+    assert_eq!(d1202.model(), &ModelResolution::Selected(M::SoundcoreD1202));
+    assert!(!d1202.is_suggested());
+    let d1202c = snapshot.variant_for_address(mac(8)).unwrap();
+    assert_eq!(
+        d1202c.model(),
+        &ModelResolution::Selected(M::SoundcoreD1202C)
+    );
+    assert!(d1202c.is_suggested());
+    let contradictory = snapshot.variant_for_address(mac(9)).unwrap();
+    assert_eq!(
+        contradictory.model(),
+        &ModelResolution::Ambiguous {
+            candidates: vec![M::SoundcoreD1202, M::SoundcoreD1202C],
+        }
+    );
+    assert!(!contradictory.is_suggested());
+}
+
+#[tokio::test]
+async fn desktop_source_search_suggests_and_filters_independent_devices() {
+    let source = Arc::new(StubDiscoverySource::new());
+    source.push_devices(desktop_sample_devices());
     let discovery = Discovery::new(source.clone());
     let request = DiscoveryRequest::new()
         .with_requested_model(M::SoundcoreA3062)
@@ -351,21 +628,34 @@ async fn desktop_source_search_suggests_and_filters_independent_devices() {
             (mac(2), ModelResolution::Selected(M::SoundcoreA3062), true),
             (mac(1), ModelResolution::Selected(M::SoundcoreA3954), false),
             (mac(3), ModelResolution::Selected(M::SoundcoreA3949), false),
+            (mac(4), ModelResolution::Selected(M::SoundcoreA3959), false),
+            (mac(5), ModelResolution::Selected(M::SoundcoreA3028), false),
         ]
     );
-    assert!(
-        snapshot
-            .variants()
-            .iter()
-            .all(|variant| variant.service() != SERIAL_PORT)
+    assert_ne!(
+        snapshot.variant_for_address(mac(1)).unwrap().service(),
+        SERIAL_PORT
+    );
+    assert_ne!(
+        snapshot.variant_for_address(mac(2)).unwrap().service(),
+        SERIAL_PORT
+    );
+    assert_ne!(
+        snapshot.variant_for_address(mac(3)).unwrap().service(),
+        SERIAL_PORT
+    );
+    assert_eq!(
+        snapshot.variant_for_address(mac(4)).unwrap().service(),
+        SERIAL_PORT
+    );
+    assert_eq!(
+        snapshot.variant_for_address(mac(5)).unwrap().service(),
+        SERIAL_PORT
     );
     assert!(snapshot.variant_for_address(mac(2)).is_some());
     assert!(snapshot.variant_for_address(mac(99)).is_none());
 
-    source.push_devices(vec![
-        device(1, "Soundcore Liberty 4 Pro", &[SERIAL_PORT, VENDOR_A3954]),
-        device(3, "soundcore P20i", &[SERIAL_PORT, VENDOR_A3949]),
-    ]);
+    source.push_devices(desktop_sample_devices());
     let filtered = discovery
         .search(DiscoveryRequest::new().with_name_query("P20i"))
         .await
@@ -452,6 +742,19 @@ async fn cancel_reports_cancelled_and_drops_the_pending_platform_search() {
 }
 
 #[tokio::test]
+async fn cancel_before_search_does_not_affect_the_next_search() {
+    let source = Arc::new(StubDiscoverySource::new());
+    source.push_devices(vec![device(4, "Soundcore Space One Pro", &[])]);
+    let discovery = Discovery::new(source);
+    discovery.cancel();
+    let snapshot = discovery.search(DiscoveryRequest::new()).await.unwrap();
+    assert_eq!(discovery.validate(&snapshot), Ok(()));
+    let variants = snapshot.into_variants();
+    assert_eq!(variants.len(), 1);
+    assert_eq!(variants[0].address(), mac(4));
+}
+
+#[tokio::test]
 async fn repeated_search_supersedes_old_results_and_rejects_old_targets() {
     let address = mac(9);
     let old_device = DiscoveredDevice::new(address, "soundcore P31i", [D1202_SERVICE]);
@@ -488,6 +791,49 @@ async fn repeated_search_supersedes_old_results_and_rejects_old_targets() {
 }
 
 #[tokio::test]
+async fn search_generation_sequence_advances_and_is_shared_by_clones() {
+    let source = Arc::new(StubDiscoverySource::new());
+    source.push_devices(vec![device(1, "Soundcore Liberty 4 Pro", &[])]);
+    source.push_devices(vec![device(2, "Soundcore Space One Pro", &[])]);
+    source.push_devices(vec![device(3, "soundcore P20i", &[])]);
+    let discovery = Discovery::new(source);
+    let first = discovery.search(DiscoveryRequest::new()).await.unwrap();
+    assert_eq!(first.generation().sequence(), 1);
+    let clone = discovery.clone();
+    let second = clone.search(DiscoveryRequest::new()).await.unwrap();
+    assert_eq!(second.generation().sequence(), 2);
+    assert_ne!(first.generation(), second.generation());
+    assert_eq!(discovery.validate(&first), Err(DiscoveryError::Stale));
+    assert_eq!(discovery.validate(&second), Ok(()));
+    assert_eq!(clone.validate(&second), Ok(()));
+    discovery.cancel();
+    let third = discovery.search(DiscoveryRequest::new()).await.unwrap();
+    assert_eq!(third.generation().sequence(), 4);
+    assert_eq!(discovery.validate(&third), Ok(()));
+}
+
+#[tokio::test]
+async fn snapshot_from_another_discovery_instance_is_rejected() {
+    let source_a = Arc::new(StubDiscoverySource::new());
+    let source_b = Arc::new(StubDiscoverySource::new());
+    source_a.push_devices(vec![device(1, "Soundcore Liberty 4 Pro", &[])]);
+    source_b.push_devices(vec![device(2, "Soundcore Space One Pro", &[])]);
+    let a = Discovery::new(source_a);
+    let b = Discovery::new(source_b);
+    let snap_a = a.search(DiscoveryRequest::new()).await.unwrap();
+    let snap_b = b.search(DiscoveryRequest::new()).await.unwrap();
+    assert_eq!(snap_a.generation().sequence(), 1);
+    assert_eq!(snap_b.generation().sequence(), 1);
+    assert_ne!(snap_a.generation(), snap_b.generation());
+    assert_eq!(a.validate(&snap_a), Ok(()));
+    assert_eq!(b.validate(&snap_b), Ok(()));
+    assert_eq!(b.validate(&snap_a), Err(DiscoveryError::Stale));
+    assert_eq!(a.validate(&snap_b), Err(DiscoveryError::Stale));
+    let a_clone = a.clone();
+    assert_eq!(a_clone.validate(&snap_a), Ok(()));
+}
+
+#[tokio::test]
 async fn stale_snapshot_cannot_be_attached_to_a_later_search() {
     let source = Arc::new(StubDiscoverySource::new());
     let discovery = Discovery::new(source.clone());
@@ -516,5 +862,5 @@ async fn stale_snapshot_cannot_be_attached_to_a_later_search() {
     assert_eq!(discovery.validate(&second), Ok(()));
 
     discovery.cancel();
-    assert_eq!(discovery.validate(&second), Err(DiscoveryError::Cancelled));
+    assert_eq!(discovery.validate(&second), Err(DiscoveryError::Stale));
 }
