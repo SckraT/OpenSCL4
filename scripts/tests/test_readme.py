@@ -22,19 +22,57 @@ CATALOG_TERMS = re.compile(
     r"\b(?:DeviceModel|enum|variants?|models?|вариант\w*|модел\w*)\b",
     re.IGNORECASE,
 )
-INSTRUCTION_INDICATOR = re.compile(
+# Imperative and prescriptive forms are rejected even next to a historical phrase.
+STRONG_INSTRUCTION = re.compile(
     r"\b(?:"
-    r"add|adds|adding|added|edit|edits|editing|create|creates|creating|"
-    r"register|registers|registering|update|updates|updating|modify|modifies|modifying|"
-    r"insert|inserts|inserting|append|appends|declare|declares|define|defines|"
-    r"extend|extends|implement|implements|"
-    r"are\s+added|is\s+added|should\s+be\s+added|must\s+be\s+added|to\s+be\s+added|"
+    r"add|edit|create|register|update|modify|insert|append|declare|define|extend|implement|"
+    r"should\s+be\s+added|must\s+be\s+added|to\s+be\s+added|"
     r"by\s+editing|by\s+adding|by\s+registering|"
-    r"добавить|добавлять|добавьте|добавляется|добавляются|создать|создайте|создавать|"
+    r"добавить|добавлять|добавьте|создать|создайте|создавать|"
     r"зарегистрировать|зарегистрируйте|регистрировать|изменить|измените|обновить|обновите|"
     r"внести|внесите|прописать|пропишите|указать|укажите|объявить|объявите|"
     r"определить|определите|реализовать|реализуйте|расширить|расширьте|"
-    r"нужно\s+добавить|необходимо\s+добавить|должен\s+быть\s+добавлен|должна\s+быть\s+добавлена"
+    r"нужно\s+добавить|необходимо\s+добавить|"
+    r"должен\s+быть\s+добавлен|должна\s+быть\s+добавлена|должно\s+быть\s+добавлено|"
+    r"должны\s+быть\s+добавлены"
+    r")\b",
+    re.IGNORECASE,
+)
+# Third-person, participle and Russian passive forms are treated as instructions
+# unless the clause describes the legacy adapter before the legacy path.
+SECONDARY_INSTRUCTION = re.compile(
+    r"\b(?:"
+    r"adds|adding|added|edits|editing|edited|creates|creating|created|"
+    r"registers|registering|registered|updates|updating|updated|"
+    r"modifies|modifying|modified|inserts|inserting|inserted|"
+    r"appends|appending|appended|declares|declaring|declared|"
+    r"defines|defining|defined|extends|extending|extended|"
+    r"implements|implementing|implemented|"
+    r"добавляется|добавляются|добавлялось|добавлялись|добавлен|добавлена|добавлено|добавлены|"
+    r"созда[её]тся|созда[её]ются|создавался|создавалась|создавалось|создавались|"
+    r"создан|создана|создано|созданы|"
+    r"регистрируется|регистрируются|зарегистрирован|зарегистрирована|зарегистрировано|"
+    r"зарегистрированы|"
+    r"изменяется|изменяются|измен[её]н|изменена|изменено|изменены|"
+    r"обновляется|обновляются|обновл[её]н|обновлена|обновлено|обновлены|"
+    r"определяется|определяются|определ[её]н|определена|определено|определены|"
+    r"зада[её]тся|зада[её]ются|задан|задана|задано|заданы|"
+    r"меняется|меняются|"
+    r"реализуется|реализуются|реализован|реализована|реализовано|реализованы|"
+    r"расширяется|расширяются|расширен|расширена|расширено|расширены|"
+    r"вносится|вносятся|внес[её]н|внесена|внесено|внесены|"
+    r"указывается|указываются|указан|указана|указано|указаны|"
+    r"объявляется|объявляются|объявлен|объявлена|объявлено|объявлены|"
+    r"прописывается|прописываются|прописан|прописана|прописано|прописаны"
+    r")\b",
+    re.IGNORECASE,
+)
+# Past events such as "was added in 2024" are historical statements, not instructions.
+PAST_EVENT_MARKERS = re.compile(
+    r"\b(?:"
+    r"was\s+added\s+in|"
+    r"were\s+added\s+in|"
+    r"был\s+добавлен\s+в|была\s+добавлена\s+в|было\s+добавлено\s+в|были\s+добавлены\s+в"
     r")\b",
     re.IGNORECASE,
 )
@@ -43,16 +81,20 @@ INSTRUCTION_INDICATOR = re.compile(
 EXPLICIT_HISTORICAL_MARKERS = re.compile(
     r"\b(?:"
     r"lived\s+in|"
+    r"used\s+to\s+live\s+in|"
     r"was\s+located\s+in|"
     r"were\s+located\s+in|"
     r"moved\s+from|"
     r"(?:old|original)\s+location\s+(?:was|is)|"
-    r"находился\s+в|находилась\s+в|располагался\s+в|располагалась\s+в"
+    r"находился\s+в|находилась\s+в|располагался\s+в|располагалась\s+в|"
+    r"был\s+расположен\s+в|была\s+расположена\s+в|было\s+расположено\s+в|"
+    r"были\s+расположены\s+в"
     r")\b",
     re.IGNORECASE,
 )
 LEADING_MARKDOWN = re.compile(r"^\s*(?:#{1,6}\s+|(?:[-*+]|\d+[.)]|\(\d+\))\s+)")
-INLINE_MARKDOWN = re.compile(r"\*\*|__|`")
+QUOTE_PREFIX = re.compile(r"^\s*>\s?")
+UNDERSCORE_MARKDOWN = re.compile(r"(?<!\w)_|_(?!\w)")
 LIST_ITEM_START = re.compile(r"^\s*(?:[-*+]|\d+[.)]|\(\d+\))\s+")
 HEADING_START = re.compile(r"^\s*#{1,6}\s+")
 TABLE_ROW_START = re.compile(r"^\s*\|")
@@ -75,19 +117,108 @@ def load_catalog_check():
 
 def normalize_markdown_line(line: str) -> str:
     line = LEADING_MARKDOWN.sub("", line, count=1)
-    return INLINE_MARKDOWN.sub("", line)
+    line = line.replace("**", "").replace("__", "").replace("`", "")
+    line = line.replace("*", "")
+    return UNDERSCORE_MARKDOWN.sub("", line)
 
 
 def iter_clauses(text: str):
-    chars = []
-    line_numbers = []
-    clauses = []
+    blocks = []
+    current_entries = []
+    current_shared = False
+    pending = False
     in_fence = False
+    in_quote = False
+
+    def block_plain_text():
+        return " ".join(line for _, line in current_entries)
 
     def flush():
-        nonlocal chars, line_numbers
-        if not chars:
-            return
+        nonlocal current_entries, current_shared, pending, in_quote
+        if current_entries:
+            blocks.append((current_entries, current_shared))
+        current_entries = []
+        current_shared = False
+        pending = False
+        in_quote = False
+
+    for number, raw_line in enumerate(text.splitlines(), start=1):
+        if FENCE_START.match(raw_line):
+            flush()
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            flush()
+            blocks.append(([(number, raw_line)], False))
+            continue
+        if QUOTE_START.match(raw_line):
+            if not in_quote:
+                flush()
+                in_quote = True
+                current_shared = True
+            quote_line = QUOTE_PREFIX.sub("", raw_line, count=1)
+            current_entries.append((number, normalize_markdown_line(quote_line)))
+            continue
+        if in_quote:
+            flush()
+        if not raw_line.strip():
+            if pending:
+                continue
+            if current_entries and block_plain_text().rstrip().endswith(":"):
+                pending = True
+                current_shared = True
+                continue
+            flush()
+            continue
+        if (
+            not pending
+            and current_entries
+            and block_plain_text().rstrip().endswith(":")
+        ):
+            pending = True
+            current_shared = True
+        is_heading = bool(HEADING_START.match(raw_line))
+        is_list = bool(LIST_ITEM_START.match(raw_line))
+        is_table = bool(TABLE_ROW_START.match(raw_line))
+        if is_table:
+            flush()
+            blocks.append(([(number, normalize_markdown_line(raw_line))], False))
+            continue
+        if is_heading:
+            flush()
+            current_shared = True
+            pending = True
+            current_entries.append((number, normalize_markdown_line(raw_line)))
+            continue
+        if is_list and not pending:
+            flush()
+            current_entries.append((number, normalize_markdown_line(raw_line)))
+            continue
+        if not current_entries:
+            current_entries = [(number, normalize_markdown_line(raw_line))]
+        else:
+            current_entries.append((number, normalize_markdown_line(raw_line)))
+        if pending:
+            current_shared = True
+            pending = False
+    flush()
+
+    clauses = []
+    block_counter = 0
+    for entries, shared in blocks:
+        block_token = None
+        if shared:
+            block_counter += 1
+            block_token = ("block", block_counter)
+        chars = []
+        line_numbers = []
+        for number, line in entries:
+            if chars:
+                chars.append(" ")
+                line_numbers.append(number)
+            for char in line:
+                chars.append(char)
+                line_numbers.append(number)
         start = 0
         for index, char in enumerate(chars):
             boundary = char in ";!?"
@@ -98,51 +229,14 @@ def iter_clauses(text: str):
             if boundary:
                 clause_text = "".join(chars[start:index + 1])
                 if clause_text.strip():
-                    clauses.append((clause_text, line_numbers[start:index + 1]))
+                    clauses.append(
+                        (clause_text, line_numbers[start:index + 1], block_token)
+                    )
                 start = index + 1
         if start < len(chars):
             clause_text = "".join(chars[start:])
             if clause_text.strip():
-                clauses.append((clause_text, line_numbers[start:]))
-        chars = []
-        line_numbers = []
-
-    def append_line(number, line):
-        if chars:
-            chars.append(" ")
-            line_numbers.append(number)
-        for char in line:
-            chars.append(char)
-            line_numbers.append(number)
-
-    for number, raw_line in enumerate(text.splitlines(), start=1):
-        if FENCE_START.match(raw_line):
-            flush()
-            in_fence = not in_fence
-            continue
-        if in_fence:
-            flush()
-            append_line(number, raw_line)
-            flush()
-            continue
-        if not raw_line.strip():
-            flush()
-            continue
-        if (
-            LIST_ITEM_START.match(raw_line)
-            or HEADING_START.match(raw_line)
-            or TABLE_ROW_START.match(raw_line)
-            or QUOTE_START.match(raw_line)
-        ):
-            flush()
-        append_line(number, normalize_markdown_line(raw_line))
-        if (
-            HEADING_START.match(raw_line)
-            or TABLE_ROW_START.match(raw_line)
-            or QUOTE_START.match(raw_line)
-        ):
-            flush()
-    flush()
+                clauses.append((clause_text, line_numbers[start:], block_token))
     return clauses
 
 
@@ -150,19 +244,61 @@ def device_model_documentation_errors(text: str, name: str = "document") -> list
     errors = []
     if SHARED_MODEL_PATH not in text:
         errors.append(f"{name} does not reference {SHARED_MODEL_PATH}")
-    for clause, clause_lines in iter_clauses(text):
-        index = clause.find(LEGACY_MODEL_PATH)
-        if index == -1:
+    clauses = list(iter_clauses(text))
+    for index, (clause, clause_lines, block_token) in enumerate(clauses):
+        legacy_index = clause.find(LEGACY_MODEL_PATH)
+        if legacy_index == -1:
             continue
-        number = clause_lines[index]
+        number = clause_lines[legacy_index]
         snippet = clause.strip()
-        if INSTRUCTION_INDICATOR.search(clause):
+        line_set = set(clause_lines)
+        inherited_instruction = False
+        for other_index, (other, other_lines, other_token) in enumerate(clauses):
+            if other_index == index:
+                continue
+            shares_context = bool(line_set & set(other_lines))
+            if (
+                not shares_context
+                and block_token is not None
+                and other_token == block_token
+            ):
+                shares_context = True
+            if shares_context and (
+                STRONG_INSTRUCTION.search(other)
+                or SECONDARY_INSTRUCTION.search(other)
+            ):
+                inherited_instruction = True
+                break
+        adapter_matches = list(ADAPTER_MARKERS.finditer(clause))
+        adapter_before = any(
+            match.start() < legacy_index for match in adapter_matches
+        )
+        adapter_any = bool(adapter_matches)
+        if STRONG_INSTRUCTION.search(clause):
             errors.append(
                 f"{name}:{number} references {LEGACY_MODEL_PATH} in an imperative model "
                 f"instruction: {snippet}"
             )
             continue
-        if EXPLICIT_HISTORICAL_MARKERS.search(clause):
+        if SECONDARY_INSTRUCTION.search(clause):
+            if PAST_EVENT_MARKERS.search(clause) or (
+                adapter_before and not inherited_instruction
+            ):
+                continue
+            errors.append(
+                f"{name}:{number} references {LEGACY_MODEL_PATH} in an instructional model "
+                f"statement: {snippet}"
+            )
+            continue
+        if PAST_EVENT_MARKERS.search(clause) or EXPLICIT_HISTORICAL_MARKERS.search(clause):
+            continue
+        if inherited_instruction:
+            errors.append(
+                f"{name}:{number} references {LEGACY_MODEL_PATH} in an instruction "
+                f"context: {snippet}"
+            )
+            continue
+        if adapter_before:
             continue
         if CATALOG_TERMS.search(clause):
             errors.append(
@@ -170,7 +306,7 @@ def device_model_documentation_errors(text: str, name: str = "document") -> list
                 f"without an explicit historical marker: {snippet}"
             )
             continue
-        if ADAPTER_MARKERS.search(clause):
+        if adapter_any:
             continue
         errors.append(
             f"{name}:{number} references {LEGACY_MODEL_PATH} without a legacy adapter "
@@ -429,6 +565,64 @@ class DeviceModelDocumentationTest(unittest.TestCase):
         for term in ("model", "models", "модель", "модели"):
             with self.subTest(term=term):
                 self.assertIsNotNone(CATALOG_TERMS.search(term))
+
+    def test_cross_sentence_passive_and_markdown_bypasses_are_rejected(self):
+        bypass_lines = [
+            f"Add a new model. The `device_registry` functions live in `{LEGACY_MODEL_PATH}`.",
+            f"Add a new model. The file is `{LEGACY_MODEL_PATH}` and `device_registry`.",
+            f"Добавьте новую модель. Файл `{LEGACY_MODEL_PATH}` и `device_registry`.",
+            f"Add a new model; the `device_registry` functions live in `{LEGACY_MODEL_PATH}`.",
+            f"New devices are defined in `{LEGACY_MODEL_PATH}` and match arms in `device_registry`.",
+            f"New models are defined in `{LEGACY_MODEL_PATH}`, where the old enum lived in earlier revisions.",
+            f"Новые устройства определяются в `{LEGACY_MODEL_PATH}` и `device_registry`.",
+            f"Новое значение должно быть добавлено в `{LEGACY_MODEL_PATH}` и `device_registry`.",
+            f"_Add_ SoundcoreA9999 to `{LEGACY_MODEL_PATH}` and `device_registry`.",
+            f"_Добавьте_ SoundcoreA9999 в `{LEGACY_MODEL_PATH}` и `device_registry`.",
+            f"_Добавьте_ модель в `{LEGACY_MODEL_PATH}` и `device_registry`.",
+        ]
+        for line in bypass_lines:
+            with self.subTest(line=line):
+                text = f"Shared catalog: `{SHARED_MODEL_PATH}`.\n{line}\n"
+                errors = device_model_documentation_errors(text)
+                self.assertTrue(errors, "bypass instruction was accepted")
+                self.assertIn(f":2 references {LEGACY_MODEL_PATH}", errors[0])
+
+    def test_blockquote_and_block_boundary_bypasses_are_rejected(self):
+        cases = [
+            (
+                f"> Add the variant to `DeviceModel` in\n"
+                f"> `{LEGACY_MODEL_PATH}` and `device_registry`.",
+                ":3 references",
+            ),
+            (
+                f"Add the new model:\n\n- `{LEGACY_MODEL_PATH}` and `device_registry`.",
+                ":4 references",
+            ),
+            (
+                f"### Add a new SoundcoreA9999\n`{LEGACY_MODEL_PATH}` and `device_registry`.",
+                ":3 references",
+            ),
+        ]
+        for block, expected in cases:
+            with self.subTest(text=block):
+                text = f"Shared catalog: `{SHARED_MODEL_PATH}`.\n{block}\n"
+                errors = device_model_documentation_errors(text)
+                self.assertTrue(errors, "block boundary bypass was accepted")
+                self.assertIn(f"{expected} {LEGACY_MODEL_PATH}", errors[0])
+
+    def test_adapter_history_and_descriptive_statements_are_accepted(self):
+        texts = [
+            f"The `device_registry` adapter in `{LEGACY_MODEL_PATH}` creates drivers.",
+            f"The `device_registry` adapter in `{LEGACY_MODEL_PATH}` was added before the split.",
+            f"Match arms for the new model go in `device_registry` in `{LEGACY_MODEL_PATH}`.",
+            f"The enum used to live in `{LEGACY_MODEL_PATH}`.",
+            f"The enum was added in `{LEGACY_MODEL_PATH}` in 2024",
+            f"Enum был расположен в `{LEGACY_MODEL_PATH}`",
+        ]
+        for line in texts:
+            with self.subTest(line=line):
+                text = f"Shared catalog: `{SHARED_MODEL_PATH}`.\n{line}\n"
+                self.assertEqual(device_model_documentation_errors(text), [])
 
     def test_missing_shared_catalog_reference_is_rejected(self):
         text = f"Use `{LEGACY_MODEL_PATH}` for `device_registry`."
