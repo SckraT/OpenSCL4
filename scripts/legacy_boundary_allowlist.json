@@ -70,7 +70,7 @@
       "target": "crate::devices",
       "max": 8,
       "category": "shared-rule-provenance-test",
-      "reason": "Only the test module reads the former mode structures: the_sound_mode_scale_matches_the_recorded_reference compares the recorded labels and the client's own words against the translations of the legacy NoiseCancelingMode and TransparencyMode while the old drivers still exist. The scale itself and its ordering are compared with the recorded reference and the core SoundMode, not with the legacy enums. The production rule no longer reads them, and the entry goes away together with those registrations."
+      "reason": "Only the test module reads the former mode structures: the_sound_mode_scale_matches_the_recorded_reference compares the recorded labels and the client's own words against the translations of the legacy NoiseCancelingMode and TransparencyMode while the old drivers still exist. The scale itself and its ordering are compared with the recorded reference fixture and the client's own ambient_mode constants, not with the legacy enums. The production rule no longer reads them, and the entry goes away together with those registrations."
     }
   ]
 }
