@@ -123,21 +123,21 @@ class OpenSCQ30RootViewModelTest {
     }
 
     private fun newViewModel(session: DaggerLazy<OpenScq30Session>): OpenSCQ30RootViewModel = OpenSCQ30RootViewModel(
-            session = session,
-            quickPresetSlotDao = quickPresetSlotDao,
-            legacyEqualizerProfileDao = mockk<LegacyEqualizerProfileDao>(relaxed = true).also {
-                every { it.all() } returns emptyFlow()
-            },
-            featuredSettingSlotDao = featuredSettingSlotDao,
-            intentFactory = intentFactory,
-            application = application,
-            preferences = preferences,
-            modularDeviceService = modularService,
-            modularCoordinator = modularCoordinator,
-            modularPilotSurfacePresenter = modularPilotSurfacePresenter,
-            storedPresets = storedPresets,
-            version2BreakingChangesMessage = mockk(),
-        )
+        session = session,
+        quickPresetSlotDao = quickPresetSlotDao,
+        legacyEqualizerProfileDao = mockk<LegacyEqualizerProfileDao>(relaxed = true).also {
+            every { it.all() } returns emptyFlow()
+        },
+        featuredSettingSlotDao = featuredSettingSlotDao,
+        intentFactory = intentFactory,
+        application = application,
+        preferences = preferences,
+        modularDeviceService = modularService,
+        modularCoordinator = modularCoordinator,
+        modularPilotSurfacePresenter = modularPilotSurfacePresenter,
+        storedPresets = storedPresets,
+        version2BreakingChangesMessage = mockk(),
+    )
 
     private fun attachService(status: MutableStateFlow<ConnectionStatus>) {
         val service = mockk<DeviceService>()
