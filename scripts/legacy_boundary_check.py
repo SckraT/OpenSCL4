@@ -19,14 +19,18 @@ Protected consumer paths (Rust sources and their Cargo manifests):
   * android/src/modular/**   Android/UniFFI modular adapter
   * cli/**                   CLI, including its tests
 
-Every protected area and every required protected manifest must exist and
-contain Rust sources.  A missing or renamed protected directory is a
-configuration failure (exit 2), never an empty green scan.
+Every protected area and every required protected manifest must exist; each
+crate directory under core/crates and transports must have its Cargo.toml.
+A missing or renamed protected directory, crate manifest or a super path that
+leaves the known module depth is a configuration failure (exit 2), never an
+empty green scan.
 
 Forbidden legacy targets, detected through direct imports, qualified paths,
-relative crate/self/super paths, grouped imports, glob imports, renamed imports
-(aliases) and re-exports (declared inside or outside the protected paths, for
-example in desktop/src/lib.rs or desktop/src/pilot/app_catalog.rs):
+relative crate/self/super paths (including inline mod blocks), grouped imports,
+glob imports, renamed imports (aliases, including an alias used by a later use
+tree) and re-exports (named, module or glob pub use, declared inside or outside
+the protected paths, for example in desktop/src/lib.rs or
+desktop/src/pilot/app_catalog.rs):
   * legacy-session          OpenSCQ30Session and its CLI helper openscq30_session
                             (lib/src/api/session.rs)
   * legacy-device           OpenSCQ30Device / OpenSCQ30DeviceRegistry and the
@@ -41,8 +45,8 @@ example in desktop/src/lib.rs or desktop/src/pilot/app_catalog.rs):
                             (desktop/src/controller.rs) from desktop/src/pilot
   * legacy-android-adapter  the former Android UniFFI adapter module
                             android/src/api.rs (new_session and its surface)
-  * legacy-reexport         glob imports that expose legacy modules or the
-                            openscq30-lib crate root
+  * legacy-reexport         glob imports and glob re-exports that expose
+                            legacy modules or the openscq30-lib crate root
   * legacy-gui              libcosmic / the openscq30-gui package from any
                             protected crate (manifest or source)
 
@@ -126,9 +130,9 @@ PROTECTED_MANIFESTS = (
     "cli/Cargo.toml",
 )
 
-MANIFEST_GLOBS = (
-    "core/crates/*/Cargo.toml",
-    "transports/*/Cargo.toml",
+MANIFEST_CRATE_ROOTS = (
+    "core/crates",
+    "transports",
 )
 
 LIB_CRATE = "lib_crate"
@@ -204,6 +208,8 @@ LEGACY_USE_AFTER = {None, ";", "{", "}", "pub", ")", "]"}
 
 EXTERNAL_CRATE_PREFIXES = {"openscq30_lib", "openscq30_gui", "libcosmic"}
 
+LEGACY_REEXPORT_SKIP_PREFIXES = ("lib/src/devices.rs", "lib/src/devices/")
+
 
 class ConfigError(Exception):
     """The exception registry is missing, malformed or too broad."""
@@ -222,6 +228,30 @@ class Occurrence:
     line: int
     rule: str
     target: str
+
+
+@dataclass(frozen=True)
+class UseLeaf:
+    index: int
+    end: int
+    segments: tuple[str, ...]
+    line: int
+    alias: str | None
+    inline_parts: tuple[str, ...]
+    is_pub: bool
+
+
+@dataclass
+class ReexportIndex:
+    named: dict[tuple[str, tuple[str, ...], str], list[str]]
+    wildcards: dict[tuple[str, tuple[str, ...]], list[list[str]]]
+    children: dict[tuple[str, tuple[str, ...]], set[str]]
+
+
+@dataclass
+class ModuleInfo:
+    names: set[str]
+    has_glob: bool
 
 
 @dataclass(frozen=True)
@@ -400,6 +430,36 @@ def tokenize(cleaned: str) -> list[Token]:
     return tokens
 
 
+def inline_module_contexts(tokens: list[Token]) -> list[tuple[str, ...]]:
+    """Track the inline mod blocks that enclose every token."""
+    contexts: list[tuple[str, ...]] = []
+    stack: list[tuple[int, str]] = []
+    current: list[str] = []
+    depth = 0
+    pending: str | None = None
+    for index, token in enumerate(tokens):
+        if (
+            token.text == "mod"
+            and index + 2 < len(tokens)
+            and _is_identifier(tokens[index + 1].text)
+            and tokens[index + 2].text == "{"
+        ):
+            pending = tokens[index + 1].text
+        elif token.text == "{":
+            depth += 1
+            if pending is not None:
+                stack.append((depth, pending))
+                current.append(pending)
+                pending = None
+        elif token.text == "}":
+            if stack and stack[-1][0] == depth:
+                stack.pop()
+                current.pop()
+            depth = max(0, depth - 1)
+        contexts.append(tuple(current))
+    return contexts
+
+
 def _is_identifier(text: str) -> bool:
     return bool(IDENTIFIER.fullmatch(text))
 
@@ -439,10 +499,15 @@ def module_context(relative: str) -> tuple[str, list[str]]:
     return "external_crate", []
 
 
-def resolve_path(segments: list[str], relative: str) -> list[str] | None:
+def resolve_path(
+    segments: list[str],
+    relative: str,
+    inline_parts: tuple[str, ...] = (),
+) -> list[str]:
     if not segments:
         return []
-    crate_id, module_parts = module_context(relative)
+    crate_id, base_parts = module_context(relative)
+    module_parts = list(base_parts) + list(inline_parts)
     first = segments[0]
     if first == "crate":
         return [crate_id] + segments[1:]
@@ -453,7 +518,10 @@ def resolve_path(segments: list[str], relative: str) -> list[str] | None:
         rest = list(segments)
         while rest and rest[0] == "super":
             if not parts:
-                return None
+                raise ConfigError(
+                    f"cannot resolve relative path {'::'.join(segments)} in {relative}: "
+                    "super goes beyond the known crate root module depth"
+                )
             parts.pop()
             rest = rest[1:]
         return [crate_id] + parts + rest
@@ -462,12 +530,18 @@ def resolve_path(segments: list[str], relative: str) -> list[str] | None:
     return [crate_id] + module_parts + list(segments)
 
 
-def apply_reexports(segments: list[str], reexports: dict) -> list[str]:
-    if not reexports or not segments:
+def apply_reexports(
+    segments: list[str],
+    index: ReexportIndex,
+    use_wildcards: bool = True,
+) -> list[str]:
+    if not index.named and not index.wildcards:
+        return segments
+    if not segments:
         return segments
     mapped = list(segments)
     seen: set[tuple[str, ...]] = set()
-    for _ in range(5):
+    for _ in range(8):
         current = tuple(mapped)
         if current in seen:
             break
@@ -476,12 +550,35 @@ def apply_reexports(segments: list[str], reexports: dict) -> list[str]:
         lookup_crate = LIB_CRATE if crate_id == "openscq30_lib" else crate_id
         rest = mapped[1:]
         replaced = False
-        for index in range(len(rest) - 1, -1, -1):
-            name = rest[index]
-            key = (lookup_crate, tuple(rest[:index]), name)
-            if key in reexports:
-                mapped = list(reexports[key]) + rest[index + 1 :]
+        for position in range(len(rest) - 1, -1, -1):
+            key = (lookup_crate, tuple(rest[:position]), rest[position])
+            if key in index.named:
+                mapped = list(index.named[key]) + rest[position + 1 :]
                 replaced = True
+                break
+        if replaced or not use_wildcards:
+            if not replaced:
+                break
+            continue
+        for position in range(len(rest) - 1, -1, -1):
+            module_key = (lookup_crate, tuple(rest[:position]))
+            targets = index.wildcards.get(module_key)
+            if not targets:
+                continue
+            name = rest[position]
+            if name in index.children.get(module_key, set()):
+                continue
+            for target in targets:
+                target_rest = target[1:] if target else []
+                if target_rest and rest[: len(target_rest)] == target_rest:
+                    continue
+                candidate = list(target) + [name] + rest[position + 1 :]
+                if tuple(candidate) == current:
+                    continue
+                mapped = candidate
+                replaced = True
+                break
+            if replaced:
                 break
         if not replaced:
             break
@@ -538,22 +635,14 @@ def _classify_normalized(segments: list[str], glob: bool) -> tuple[str, str] | N
     return None
 
 
-def _classify_path(
+def _classify_absolute(
     segments: list[str],
-    relative: str,
-    reexports: dict,
+    glob: bool,
+    reexports: ReexportIndex,
 ) -> tuple[str, str] | None:
     if not segments:
         return None
-    glob = segments[-1] == "*"
-    if glob:
-        segments = segments[:-1]
-        if not segments:
-            return None
-    normalized = resolve_path(segments, relative)
-    if normalized is None:
-        return None
-    normalized = apply_reexports(normalized, reexports)
+    normalized = apply_reexports(segments, reexports)
     return _classify_normalized(normalized, glob)
 
 
@@ -663,31 +752,168 @@ def _iter_use_statements(tokens: list[Token]):
         index += 1
 
 
+def collect_use_leaves(
+    tokens: list[Token],
+    inline_contexts: list[tuple[str, ...]],
+) -> list[UseLeaf]:
+    leaves: list[UseLeaf] = []
+    for index, end, parsed in _iter_use_statements(tokens):
+        is_pub = _is_pub_use(tokens, index)
+        inline_parts = inline_contexts[index] if index < len(inline_contexts) else ()
+        for path_parts, alias in parsed:
+            segments = tuple(name for name, _ in path_parts)
+            if not segments:
+                continue
+            line = path_parts[0][1] if path_parts else tokens[index].line
+            leaves.append(
+                UseLeaf(index, end, segments, line, alias, inline_parts, is_pub)
+            )
+    return leaves
+
+
+def _resolve_import_segments(
+    segments: list[str],
+    relative: str,
+    inline_parts: tuple[str, ...],
+    imports: dict[str, list[str]],
+) -> list[str]:
+    if not segments:
+        return []
+    first = segments[0]
+    if first in imports:
+        return imports[first] + list(segments[1:])
+    return resolve_path(segments, relative, inline_parts)
+
+
+def _resolve_imports(
+    relative: str,
+    leaves: list[UseLeaf],
+) -> tuple[list[list[str]], dict[str, list[str]]]:
+    declared_names: set[str] = set()
+    for leaf in leaves:
+        if leaf.alias:
+            declared_names.add(leaf.alias)
+        elif leaf.segments and leaf.segments[-1] != "*":
+            declared_names.add(leaf.segments[-1])
+    imports: dict[str, list[str]] = {}
+    resolved: list[list[str]] = [[] for _ in leaves]
+    remaining = list(range(len(leaves)))
+    passes = 0
+    while remaining and passes <= len(leaves) + 1:
+        passes += 1
+        progressed = False
+        next_remaining: list[int] = []
+        for position in remaining:
+            leaf = leaves[position]
+            segments = list(leaf.segments)
+            first = segments[0]
+            glob = segments[-1] == "*"
+            own_name = leaf.alias if leaf.alias else (segments[-1] if not glob else None)
+            if first in declared_names and first not in imports and first != own_name:
+                next_remaining.append(position)
+                continue
+            base_segments = segments[:-1] if glob else segments
+            canonical = _resolve_import_segments(
+                base_segments, relative, leaf.inline_parts, imports
+            )
+            resolved[position] = canonical
+            name = own_name
+            if name:
+                imports[name] = canonical
+            progressed = True
+        remaining = next_remaining
+        if not progressed:
+            break
+    if remaining:
+        lines = ", ".join(str(leaves[position].line) for position in remaining)
+        raise ConfigError(
+            f"cannot resolve import aliases in {relative} at line(s) {lines}: "
+            "cyclic or unknown alias prefix"
+        )
+    return resolved, imports
+
+
+def _type_contains_device_model(tokens: list[Token], start: int) -> bool:
+    depth = 0
+    cursor = start
+    while cursor < len(tokens):
+        text = tokens[cursor].text
+        if depth == 0 and text in {",", ")", ";", "=", "{"}:
+            break
+        if text == "<":
+            depth += 1
+        elif text == ">":
+            depth = max(0, depth - 1)
+        if text == "DeviceModel":
+            return True
+        cursor += 1
+    return False
+
+
+def _device_model_bindings(tokens: list[Token], is_use_token: list[bool]) -> set[str]:
+    bindings: set[str] = set()
+    for index, token in enumerate(tokens):
+        if is_use_token[index]:
+            continue
+        if token.text == "let":
+            cursor = index + 1
+            if cursor < len(tokens) and tokens[cursor].text == "mut":
+                cursor += 1
+            if cursor < len(tokens) and _is_identifier(tokens[cursor].text):
+                name = tokens[cursor].text
+                cursor += 1
+                if cursor < len(tokens) and tokens[cursor].text == ":":
+                    if _type_contains_device_model(tokens, cursor + 1):
+                        bindings.add(name)
+                elif cursor < len(tokens) and tokens[cursor].text == "=":
+                    probe = cursor + 1
+                    depth = 0
+                    while probe < len(tokens):
+                        text = tokens[probe].text
+                        if depth == 0 and text in {";", ","}:
+                            break
+                        if text in {"(", "[", "{", "<"}:
+                            depth += 1
+                        elif text in {")", "]", "}", ">"}:
+                            depth = max(0, depth - 1)
+                        if text == "DeviceModel":
+                            bindings.add(name)
+                            break
+                        probe += 1
+        if (
+            _is_identifier(token.text)
+            and index + 1 < len(tokens)
+            and tokens[index + 1].text == ":"
+        ):
+            if _type_contains_device_model(tokens, index + 2):
+                bindings.add(token.text)
+    return bindings
+
+
 def scan_rust_source(
     relative: str,
     text: str,
-    reexports: dict,
+    reexports: ReexportIndex,
 ) -> list[Occurrence]:
     cleaned = strip_comments_and_strings(text)
     tokens = tokenize(cleaned)
+    contexts = inline_module_contexts(tokens)
+    leaves = collect_use_leaves(tokens, contexts)
+    resolved, imports = _resolve_imports(relative, leaves)
     occurrences: list[Occurrence] = []
     is_use_token = [False] * len(tokens)
-    imports: dict[str, list[str]] = {}
 
-    for index, end, leaves in _iter_use_statements(tokens):
-        for position in range(index, end + 1):
+    for leaf in leaves:
+        for position in range(leaf.index, min(leaf.end, len(tokens) - 1) + 1):
             is_use_token[position] = True
-        for path_parts, alias in leaves:
-            segments = [name for name, _ in path_parts]
-            line = path_parts[0][1] if path_parts else tokens[index].line
-            classified = _classify_path(segments, relative, reexports)
-            if classified is not None:
-                rule, target = classified
-                occurrences.append(Occurrence(relative, line, rule, target))
-            imported_name = alias if alias else (segments[-1] if segments else None)
-            if imported_name and imported_name != "*":
-                imports[imported_name] = segments
+    for leaf, canonical in zip(leaves, resolved):
+        glob = bool(leaf.segments) and leaf.segments[-1] == "*"
+        classified = _classify_absolute(canonical, glob, reexports)
+        if classified is not None:
+            rule, target = classified
+            occurrences.append(Occurrence(relative, leaf.line, rule, target))
 
+    bindings = _device_model_bindings(tokens, is_use_token)
     index = 0
     while index < len(tokens):
         if is_use_token[index]:
@@ -712,14 +938,15 @@ def scan_rust_source(
         if segments[0] in imports:
             canonical = imports[segments[0]] + segments[1:]
         else:
-            canonical = segments
-        classified = _classify_path(canonical, relative, reexports)
+            canonical = resolve_path(segments, relative, contexts[index])
+        classified = _classify_absolute(canonical, False, reexports)
         if (
             classified is None
             and len(segments) == 1
             and segments[0] in DRIVER_FACTORY_NAMES
-            and index > 0
+            and index >= 2
             and tokens[index - 1].text == "."
+            and tokens[index - 2].text in bindings
             and end + 1 < len(tokens)
             and tokens[end + 1].text == "("
         ):
@@ -755,8 +982,57 @@ def _source_roots(root: Path) -> list[Path]:
     return files
 
 
-def _pub_use_items(root: Path):
-    items: list[tuple[tuple[str, tuple[str, ...], str], list[str]]] = []
+@dataclass
+class SourceAnalysis:
+    pub_items: list[tuple[tuple[str, tuple[str, ...], str], list[str]]]
+    glob_items: list[tuple[tuple[str, tuple[str, ...]], list[str]]]
+    modules: dict[tuple[str, tuple[str, ...]], ModuleInfo]
+    children: dict[tuple[str, tuple[str, ...]], set[str]]
+
+
+def _pub_declared_name(tokens: list[Token], start: int) -> str | None:
+    cursor = start
+    qualifiers = {"async", "unsafe", "extern", "default"}
+    while cursor < len(tokens) and tokens[cursor].text in qualifiers:
+        cursor += 1
+    if (
+        cursor + 1 < len(tokens)
+        and tokens[cursor].text == "const"
+        and tokens[cursor + 1].text == "fn"
+    ):
+        cursor += 1
+    if cursor >= len(tokens):
+        return None
+    keyword = tokens[cursor].text
+    if keyword in {
+        "fn",
+        "struct",
+        "enum",
+        "trait",
+        "type",
+        "const",
+        "static",
+        "mod",
+        "union",
+    }:
+        if cursor + 1 < len(tokens) and _is_identifier(tokens[cursor + 1].text):
+            return tokens[cursor + 1].text
+    return None
+
+
+def _analyze_sources(root: Path) -> SourceAnalysis:
+    pub_items: list[tuple[tuple[str, tuple[str, ...], str], list[str]]] = []
+    glob_items: list[tuple[tuple[str, tuple[str, ...]], list[str]]] = []
+    modules: dict[tuple[str, tuple[str, ...]], ModuleInfo] = {}
+    children: dict[tuple[str, tuple[str, ...]], set[str]] = defaultdict(set)
+
+    def ensure_module(crate_id: str, module_tuple: tuple[str, ...]) -> None:
+        key = (crate_id, module_tuple)
+        if key not in modules:
+            modules[key] = ModuleInfo(set(), False)
+            if module_tuple:
+                children[(crate_id, module_tuple[:-1])].add(module_tuple[-1])
+
     for path in _source_roots(root):
         relative = path.relative_to(root).as_posix()
         try:
@@ -764,42 +1040,108 @@ def _pub_use_items(root: Path):
         except (OSError, UnicodeDecodeError) as error:
             raise ConfigError(f"cannot read {relative}: {error}") from error
         cleaned = strip_comments_and_strings(text)
-        if not re.search(r"\bpub\b", cleaned):
-            continue
         tokens = tokenize(cleaned)
-        crate_id, module_parts = module_context(relative)
-        for index, _, leaves in _iter_use_statements(tokens):
-            if not _is_pub_use(tokens, index):
+        contexts = inline_module_contexts(tokens)
+        crate_id, base_list = module_context(relative)
+        base = tuple(base_list)
+        ensure_module(crate_id, base)
+        for context in set(contexts):
+            for length in range(1, len(context) + 1):
+                ensure_module(crate_id, base + context[:length])
+        for index, token in enumerate(tokens):
+            if token.text != "pub":
                 continue
-            for path_parts, alias in leaves:
-                segments = [name for name, _ in path_parts]
-                if not segments or segments[-1] == "*":
-                    continue
-                exported_name = alias if alias else segments[-1]
-                if not exported_name or exported_name == "*":
-                    continue
-                resolved = resolve_path(segments, relative)
-                if resolved is None:
-                    continue
-                items.append(((crate_id, tuple(module_parts), exported_name), resolved))
-    return items
+            cursor = index + 1
+            if cursor < len(tokens) and tokens[cursor].text == "(":
+                depth = 1
+                cursor += 1
+                while cursor < len(tokens) and depth:
+                    if tokens[cursor].text == "(":
+                        depth += 1
+                    elif tokens[cursor].text == ")":
+                        depth -= 1
+                    cursor += 1
+            if cursor < len(tokens) and tokens[cursor].text == "use":
+                continue
+            name = _pub_declared_name(tokens, cursor)
+            if name:
+                module_key = (crate_id, base + contexts[index])
+                ensure_module(*module_key)
+                modules[module_key].names.add(name)
+        leaves = collect_use_leaves(tokens, contexts)
+        for leaf in leaves:
+            if not leaf.is_pub:
+                continue
+            module_key = (crate_id, base + leaf.inline_parts)
+            ensure_module(*module_key)
+            if leaf.segments and leaf.segments[-1] == "*":
+                modules[module_key].has_glob = True
+            else:
+                exported_name = leaf.alias or leaf.segments[-1]
+                if exported_name:
+                    modules[module_key].names.add(exported_name)
+        if relative.startswith(LEGACY_REEXPORT_SKIP_PREFIXES):
+            continue
+        resolved, _ = _resolve_imports(relative, leaves)
+        for leaf, canonical in zip(leaves, resolved):
+            if not leaf.is_pub:
+                continue
+            module_tuple = base + leaf.inline_parts
+            if leaf.segments and leaf.segments[-1] == "*":
+                glob_items.append(((crate_id, module_tuple), canonical))
+            else:
+                exported_name = leaf.alias or leaf.segments[-1]
+                if exported_name:
+                    pub_items.append(
+                        ((crate_id, module_tuple, exported_name), canonical)
+                    )
+    return SourceAnalysis(pub_items, glob_items, modules, dict(children))
 
 
-def collect_reexports(root: Path) -> dict:
-    reexports: dict = {}
-    items = _pub_use_items(root)
-    for _ in range(2):
+def collect_reexports(root: Path) -> ReexportIndex:
+    analysis = _analyze_sources(root)
+    index = ReexportIndex({}, {}, analysis.children)
+    named_items: list[tuple[tuple[str, tuple[str, ...], str], list[str]]] = list(
+        analysis.pub_items
+    )
+    wildcard_items: list[tuple[tuple[str, tuple[str, ...]], list[str]]] = []
+    for module_key, target in analysis.glob_items:
+        reexport_crate, reexport_module = module_key
+        if target:
+            target_crate = LIB_CRATE if target[0] == "openscq30_lib" else target[0]
+            target_info = analysis.modules.get((target_crate, tuple(target[1:])))
+        else:
+            target_info = None
+        if target_info is not None and not target_info.has_glob:
+            for name in sorted(target_info.names):
+                named_items.append(
+                    ((reexport_crate, reexport_module, name), list(target) + [name])
+                )
+        else:
+            wildcard_items.append((module_key, target))
+    for _ in range(8):
         changed = False
-        for key, resolved in items:
-            canonical = apply_reexports(resolved, reexports)
+        for key, resolved in named_items:
+            canonical = apply_reexports(resolved, index)
             if _classify_normalized(canonical, False) is None:
                 continue
-            if reexports.get(key) != canonical:
-                reexports[key] = canonical
+            key_path = [key[0]] + list(key[1]) + [key[2]]
+            if canonical[: len(key_path)] == key_path:
+                continue
+            if index.named.get(key) != canonical:
+                index.named[key] = canonical
+                changed = True
+        for module_key, target in wildcard_items:
+            canonical = apply_reexports(target, index, use_wildcards=False)
+            if _classify_normalized(canonical, True) is None:
+                continue
+            targets = index.wildcards.setdefault(module_key, [])
+            if canonical not in targets:
+                targets.append(canonical)
                 changed = True
         if not changed:
             break
-    return reexports
+    return index
 
 
 def _protected_rust_files(root: Path) -> list[Path]:
@@ -831,10 +1173,29 @@ def _protected_manifests(root: Path) -> list[Path]:
         if not path.is_file():
             raise ConfigError(f"protected manifest is missing or renamed: {relative} must exist")
         manifests.append(path)
-    for pattern in MANIFEST_GLOBS:
-        for path in sorted(root.glob(pattern)):
-            if path.is_file():
-                manifests.append(path)
+    for area in MANIFEST_CRATE_ROOTS:
+        base = root / area
+        if not base.is_dir():
+            raise ConfigError(
+                f"protected area is missing or renamed: {area} must exist and be scanned"
+            )
+        crate_dirs = [
+            entry
+            for entry in sorted(base.iterdir())
+            if entry.is_dir() and entry.name not in {".git", "target", "node_modules"}
+        ]
+        if not crate_dirs:
+            raise ConfigError(
+                f"protected area contains no crate directories: {area} must contain crates with Cargo.toml"
+            )
+        for crate_dir in crate_dirs:
+            manifest = crate_dir / "Cargo.toml"
+            if not manifest.is_file():
+                relative = manifest.relative_to(root).as_posix()
+                raise ConfigError(
+                    f"protected manifest is missing or renamed: {relative} must exist"
+                )
+            manifests.append(manifest)
     return sorted(set(manifests))
 
 

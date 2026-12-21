@@ -61,6 +61,8 @@ PROTECTED_FIXTURE_MANIFESTS = (
     "desktop/Cargo.toml",
     "android/Cargo.toml",
     "cli/Cargo.toml",
+    "core/crates/fixture/Cargo.toml",
+    "transports/fixture/Cargo.toml",
 )
 
 
@@ -195,11 +197,27 @@ class NegativeExamples(Fixture):
         violations = self.violations(
             relative,
             "use openscq30_lib::DeviceModel;\n"
-            "fn build(model: DeviceModel) { let _ = model.device_registry(); }\n"
+            "fn build(model: &DeviceModel, backends: &B, db: Arc<Db>) {\n"
+            "    let _ = model.device_registry(backends, db);\n"
+            "    let _ = model.demo_device_registry(db);\n"
+            "}\n"
             "fn associated() { let _ = DeviceModel::device_registry; }\n",
         )
-        self.assert_violation(violations, relative, 2, "device_registry")
         self.assert_violation(violations, relative, 3, "device_registry")
+        self.assert_violation(violations, relative, 4, "device_registry")
+        self.assert_violation(violations, relative, 6, "device_registry")
+
+    def test_legacy_driver_factory_call_on_typed_local_fails(self):
+        relative = "cli/src/cli/device.rs"
+        violations = self.violations(
+            relative,
+            "use openscq30_lib::DeviceModel;\n"
+            "fn build(backends: &B, db: Arc<Db>) {\n"
+            "    let model: DeviceModel = build_model();\n"
+            "    let _ = model.device_registry(backends, db);\n"
+            "}\n",
+        )
+        self.assert_violation(violations, relative, 4, "device_registry")
 
     def test_new_legacy_device_trait_import_fails(self):
         relative = "android/src/modular/service.rs"
@@ -240,6 +258,7 @@ class NegativeExamples(Fixture):
         self.assert_violation(violations, relative, 2, "controller::failure")
 
     def test_new_legacy_connection_backend_from_transport_path_fails(self):
+        write(self.root, "transports/mock/Cargo.toml", "[package]\nname = \"mock\"\n")
         relative = "transports/mock/src/lib.rs"
         violations = self.violations(
             relative,
@@ -248,14 +267,21 @@ class NegativeExamples(Fixture):
         self.assert_violation(violations, relative, 1, "ConnectionBackends")
 
     def test_libcosmic_in_a_protected_crate_manifest_fails(self):
-        violations = self.violations(
+        cases = (
             "desktop/Cargo.toml",
-            "[dependencies]\nlibcosmic = { workspace = true }\n",
+            "core/crates/fixture/Cargo.toml",
+            "transports/fixture/Cargo.toml",
         )
-        self.assert_violation(violations, "desktop/Cargo.toml", 2, "libcosmic")
-        message = violations[0].message()
-        self.assertNotIn("add a reviewed narrow entry", message)
-        self.assertIn("cannot be allowlisted", message)
+        for relative in cases:
+            with self.subTest(manifest=relative):
+                violations = self.violations(
+                    relative,
+                    "[dependencies]\nlibcosmic = { workspace = true }\n",
+                )
+                self.assert_violation(violations, relative, 2, "libcosmic")
+                message = [v for v in violations if v.path == relative][0].message()
+                self.assertNotIn("add a reviewed narrow entry", message)
+                self.assertIn("cannot be allowlisted", message)
 
     def test_relative_super_legacy_driver_path_from_lib_client_fails(self):
         cases = (
@@ -341,6 +367,99 @@ class NegativeExamples(Fixture):
         self.assertIn((1, "controller::Failure"), targets)
         self.assertFalse(any(target.endswith("::self") for _, target in targets), targets)
 
+    def test_relative_super_inside_inline_module_is_resolved(self):
+        relative = "lib/src/client/equalizer.rs"
+        violations = self.violations(
+            relative,
+            "mod inner {\n"
+            "    use super::super::super::devices::soundcore::a3954;\n"
+            "}\n",
+        )
+        self.assert_violation(violations, relative, 2, "crate::devices")
+
+    def test_super_beyond_crate_root_fails_closed(self):
+        relative = "lib/src/client/equalizer.rs"
+        with self.assertRaises(self.check.ConfigError):
+            self.violations(
+                relative,
+                "use super::super::super::devices::soundcore::a3954;\n",
+            )
+
+    def test_reexport_inside_inline_module_is_resolved(self):
+        relative = "desktop/src/pilot/devices.rs"
+        forms = (
+            "pub(crate) use super::controller::Failure as F;",
+            "pub(crate) use crate::controller::Failure as F;",
+        )
+        for form in forms:
+            with self.subTest(form=form):
+                write(
+                    self.root,
+                    "desktop/src/lib.rs",
+                    f"mod shared {{\n    {form}\n}}\n",
+                )
+                violations = self.violations(relative, "use crate::shared::F;\n")
+                self.assert_violation(violations, relative, 1, "controller::Failure")
+
+    def test_glob_reexport_of_controller_is_resolved(self):
+        write(self.root, "desktop/src/lib.rs", "pub use controller::*;\n")
+        relative = "desktop/src/pilot/devices.rs"
+        violations = self.violations(relative, "use crate::Failure;\n")
+        self.assert_violation(violations, relative, 1, "controller::Failure")
+
+    def test_glob_reexport_of_controller_with_known_exports_is_resolved(self):
+        write(self.root, "desktop/src/controller.rs", "pub enum Failure { Other }\n")
+        write(self.root, "desktop/src/lib.rs", "pub use controller::*;\n")
+        relative = "desktop/src/pilot/devices.rs"
+        violations = self.violations(relative, "use crate::Failure;\n")
+        self.assert_violation(violations, relative, 1, "controller::Failure")
+
+    def test_glob_reexport_of_android_adapter_is_resolved(self):
+        write(self.root, "android/src/lib.rs", "pub use api::*;\n")
+        relative = "android/src/modular/service.rs"
+        violations = self.violations(relative, "use crate::new_session;\n")
+        self.assert_violation(violations, relative, 1, "android::api::new_session")
+
+    def test_glob_reexport_of_android_adapter_with_known_exports_is_resolved(self):
+        write(self.root, "android/src/api.rs", "pub async fn new_session() {}\n")
+        write(self.root, "android/src/lib.rs", "pub use api::*;\n")
+        relative = "android/src/modular/service.rs"
+        violations = self.violations(relative, "use crate::new_session;\n")
+        self.assert_violation(violations, relative, 1, "android::api::new_session")
+
+    def test_import_alias_in_later_use_tree_is_resolved(self):
+        relative = "desktop/src/pilot/app_catalog.rs"
+        write(self.root, relative, "use crate::controller as c;\nuse c::Command;\n")
+        write_allowlist(
+            self.root,
+            [
+                {
+                    "path": relative,
+                    "rule": "legacy-controller",
+                    "target": "controller",
+                    "max": 1,
+                    "category": "test",
+                    "reason": "the module import is the single reviewed reference",
+                }
+            ],
+        )
+        violations = self.check.check(self.root).violations
+        self.assert_violation(violations, relative, 2, "controller::Command")
+        self.assertEqual(1, len(violations))
+
+    def test_import_alias_declared_after_its_use_is_resolved(self):
+        relative = "desktop/src/pilot/banner.rs"
+        violations = self.violations(
+            relative,
+            "use c::Command;\nuse crate::controller as c;\n",
+        )
+        self.assert_violation(violations, relative, 1, "controller::Command")
+        self.assert_violation(violations, relative, 2, "controller")
+
+    def test_cyclic_import_aliases_fails_closed(self):
+        with self.assertRaises(self.check.ConfigError):
+            self.violations("desktop/src/pilot/cycle.rs", "use a as b;\nuse b as a;\n")
+
 
 class PositiveExamples(Fixture):
     def test_shared_storage_is_allowed(self):
@@ -408,6 +527,40 @@ class PositiveExamples(Fixture):
             "fn read(record: Record) -> usize { record.device_registry }\n",
         )
         self.assertEqual([], violations)
+
+    def test_same_named_method_on_another_type_is_allowed(self):
+        violations = self.violations(
+            "cli/src/cli/device.rs",
+            "struct R;\n"
+            "impl R { fn device_registry(&self) {} }\n"
+            "fn f(r: R) { r.device_registry(); }\n",
+        )
+        self.assertEqual([], violations)
+
+    def test_glob_reexport_of_shared_module_is_allowed(self):
+        write(self.root, "lib/src/storage.rs", "pub struct PairedDevice;\n")
+        write(self.root, "lib/src/lib.rs", "pub use storage::*;\n")
+        violations = self.violations(
+            "lib/src/client/user.rs",
+            "use crate::PairedDevice;\n",
+        )
+        self.assertEqual([], violations)
+
+    def test_glob_reexport_keeps_declared_module_paths(self):
+        write(self.root, "lib/src/lib.rs", "pub use api::*;\n")
+        write(self.root, "lib/src/api.rs", "pub mod settings;\n")
+        write(self.root, "lib/src/api/settings.rs", "pub struct SettingId;\n")
+        write(self.root, "lib/src/devices.rs", "pub mod soundcore {}\n")
+        relative = "lib/src/client/user.rs"
+        violations = self.violations(
+            relative,
+            "use crate::settings::SettingId;\n"
+            "use crate::devices::soundcore::a3954;\n",
+        )
+        self.assertEqual(
+            [(relative, 2, "crate::devices")],
+            [(v.path, v.line, v.target) for v in violations],
+        )
 
     def test_legacy_package_manifests_and_legacy_clients_are_not_checked(self):
         write(self.root, "gui/Cargo.toml", "[dependencies]\nlibcosmic = { workspace = true }\n")
@@ -561,12 +714,14 @@ class AreaCoverage(Fixture):
                 self.check.check(root)
 
     def test_missing_protected_manifest_fails_closed(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            write_allowlist(root, [])
-            populate_workspace(root, skip_manifests=("desktop/Cargo.toml",))
-            with self.assertRaises(self.check.ConfigError):
-                self.check.check(root)
+        for manifest in ("desktop/Cargo.toml", "core/crates/fixture/Cargo.toml", "transports/fixture/Cargo.toml"):
+            with self.subTest(manifest=manifest):
+                with tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    write_allowlist(root, [])
+                    populate_workspace(root, skip_manifests=(manifest,))
+                    with self.assertRaises(self.check.ConfigError):
+                        self.check.check(root)
 
 
 class RepositoryAndCI(unittest.TestCase):
@@ -634,12 +789,20 @@ class RepositoryAndCI(unittest.TestCase):
         branches = options.get("branches")
         if branches is not None:
             self.assertIn('"**"', branches.replace("'", '"'))
-        mutated = workflow.replace(
-            '  pull_request:\n    branches: ["**"]',
-            '  pull_request:\n    branches: ["**"]\n    paths: ["scripts/**"]',
-        )
-        self.assertNotEqual(workflow, mutated, "workflow trigger shape changed; update this test")
-        self.assertIn("paths", parse_workflow_triggers(mutated)["pull_request"])
+        for key in ("paths", "paths-ignore"):
+            with self.subTest(filter=key):
+                mutated = workflow.replace(
+                    '  pull_request:\n    branches: ["**"]',
+                    '  pull_request:\n    branches: ["**"]\n    '
+                    + key
+                    + ': ["scripts/**"]',
+                )
+                self.assertNotEqual(
+                    workflow, mutated, "workflow trigger shape changed; update this test"
+                )
+                options_mutated = parse_workflow_triggers(mutated)["pull_request"]
+                self.assertIn(key, options_mutated)
+                self.assertIn('["scripts/**"]', options_mutated[key])
 
 
 if __name__ == "__main__":
