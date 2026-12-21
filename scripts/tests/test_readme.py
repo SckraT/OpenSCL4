@@ -17,31 +17,22 @@ MODEL_INSTRUCTION_DOCUMENTS = (
 )
 LEGACY_MODEL_PATH = "lib/src/devices/device_model.rs"
 SHARED_MODEL_PATH = "lib/src/device_model.rs"
-ADAPTER_MARKERS = ("device_registry", "demo_device_registry")
-# A legacy path may stay in prose when it names the adapter functions or when the
-# line explicitly marks that location as historical.
-HISTORICAL_MARKERS = (
-    "formerly",
-    "previously",
-    "historically",
-    "used to",
-    "was located",
-    "lived in",
-    "before the move",
-    "old location",
-    "original location",
-    "moved from",
-    "was in",
-    "were in",
-    "ранее",
-    "прежн",
-    "предыдущ",
-    "находился",
-    "располагался",
-    "располагалась",
-    "до переноса",
-    "исходн",
-    "историческ",
+ADAPTER_MARKERS = re.compile(r"\b(?:device_registry|demo_device_registry)\b")
+CATALOG_TERMS = re.compile(
+    r"\b(?:DeviceModel|enum|variants?|вариант\w*)\b", re.IGNORECASE
+)
+# Only an explicit statement about a former location is accepted next to the
+# legacy path; bare words such as "previously" or "прежний" are not enough.
+EXPLICIT_HISTORICAL_MARKERS = re.compile(
+    r"\b(?:"
+    r"lived\s+in|"
+    r"was\s+located\s+in|"
+    r"were\s+located\s+in|"
+    r"moved\s+from|"
+    r"(?:old|original)\s+location\s+(?:was|is)|"
+    r"находился\s+в|находилась\s+в|располагался\s+в|располагалась\s+в"
+    r")\b",
+    re.IGNORECASE,
 )
 RUST_NON_PUBLIC_MODELS = re.compile(
     r"const\s+NON_PUBLIC_MODEL_NAMES\s*:\s*&\[&str\]\s*=\s*&\[(?P<names>.*?)\];",
@@ -65,14 +56,19 @@ def device_model_documentation_errors(text: str, name: str = "document") -> list
     for number, line in enumerate(text.splitlines(), start=1):
         if LEGACY_MODEL_PATH not in line:
             continue
-        if any(marker in line for marker in ADAPTER_MARKERS):
+        if EXPLICIT_HISTORICAL_MARKERS.search(line):
             continue
-        folded = line.casefold()
-        if any(marker in folded for marker in HISTORICAL_MARKERS):
+        if CATALOG_TERMS.search(line):
+            errors.append(
+                f"{name}:{number} references {LEGACY_MODEL_PATH} in a model instruction "
+                f"without an explicit historical marker: {line}"
+            )
+            continue
+        if ADAPTER_MARKERS.search(line):
             continue
         errors.append(
             f"{name}:{number} references {LEGACY_MODEL_PATH} without a legacy adapter "
-            f"or historical marker: {line}"
+            f"or explicit historical marker: {line}"
         )
     return errors
 
@@ -240,6 +236,24 @@ class DeviceModelDocumentationTest(unittest.TestCase):
                 text = f"Shared catalog: `{SHARED_MODEL_PATH}`.\n{line}\n"
                 errors = device_model_documentation_errors(text)
                 self.assertTrue(errors, "outdated instruction was accepted")
+                self.assertIn(f":2 references {LEGACY_MODEL_PATH}", errors[0])
+
+    def test_historical_word_bypasses_are_rejected(self):
+        bypass_lines = [
+            f"- Add the variant to `DeviceModel` in `{LEGACY_MODEL_PATH}` "
+            "and match arms in `device_registry`.",
+            f"- Добавьте вариант в `DeviceModel` в `{LEGACY_MODEL_PATH}` для прежнего слоя.",
+            f"- Добавьте вариант в DeviceModel в {LEGACY_MODEL_PATH} (прежний путь).",
+            f"- Add the variant to DeviceModel in {LEGACY_MODEL_PATH}, previously also used here.",
+            f"- Добавьте вариант в `DeviceModel` в `{LEGACY_MODEL_PATH}` (ранее так и было).",
+            f"- Add the variant to `DeviceModel` in `{LEGACY_MODEL_PATH}` used to define devices.",
+            f"- Добавьте вариант в `DeviceModel` в `{LEGACY_MODEL_PATH}` (исходный файл).",
+        ]
+        for line in bypass_lines:
+            with self.subTest(line=line):
+                text = f"Shared catalog: `{SHARED_MODEL_PATH}`.\n{line}\n"
+                errors = device_model_documentation_errors(text)
+                self.assertTrue(errors, "bypass instruction was accepted")
                 self.assertIn(f":2 references {LEGACY_MODEL_PATH}", errors[0])
 
     def test_missing_shared_catalog_reference_is_rejected(self):
