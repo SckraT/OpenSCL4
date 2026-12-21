@@ -1,11 +1,13 @@
-//! The existing Add device dialog in the closed pilot's window, with the release client's own catalog path.
+//! The existing Add device dialog in the closed pilot's window, with the modular catalog path.
 //!
 //! The dialog is `desktop/ui/pages/add_device.slint`, unchanged in shape: the exact model first, then which of the
-//! platform's paired devices it is. The listing and the write go through [`CatalogPath`]; the production value is
-//! the release client's [`openscq30_lib::OpenSCQ30Session`] over the app's own database, so a device the window adds
-//! is the same saved record the release client would add and the window's catalog opens it through the same
-//! platform transport the release client uses. A model with no modular driver is still written as the release client
-//! writes it and its card names the reason instead of disappearing (the catalog's `UnavailableRecord` rule).
+//! platform's paired devices it is. Discovery goes through the shared [`openscq30_lib::Discovery`] rules over a
+//! platform [`DiscoverySource`] and the write/removal go through the shared
+//! [`openscq30_lib::storage::SavedDevicesStore`] over the app's own database. The dialog, the card and the session
+//! share the same saved record shape and the saved record is opened through the session's own transport, so a device
+//! the window adds is the same saved record the release client would add. A model with no modular driver is still
+//! written as the release client writes it and its card names the reason instead of disappearing (the catalog's
+//! `UnavailableRecord` rule).
 //!
 //! The dialog's demo mode is not offered in this window: the modular core opens saved records through its transport,
 //! and the window's reproducible demo device is the virtual entry (#298). Writing a demo record would be a saved
@@ -13,39 +15,86 @@
 //! and installs no handler that would write one. The release window keeps its demo mode unchanged.
 //!
 //! Every request carries a token: closing the dialog or choosing another model abandons the request it was showing,
-//! and the result of an abandoned request changes nothing. The session owner is not involved in discovery — only
-//! the one [`Lifecycle`](super::lifecycle) worker opens, closes and cancels sessions; this module only lists paired
-//! devices and writes/removes the catalog record.
+//! cancels the platform search and invalidates its discovery generation, and the result of an abandoned request
+//! changes nothing. A selected paired device is written only while its discovery snapshot is still the catalog's
+//! current search, so a stale selection writes no record and opens no card. The session owner is not involved in
+//! discovery — only the one [`Lifecycle`](super::lifecycle) worker opens, closes and cancels sessions; this module
+//! only discovers devices and writes/removes the catalog record.
 
-use std::{future::Future, path::PathBuf, pin::Pin, sync::Arc};
+use std::{
+    future::Future,
+    path::PathBuf,
+    pin::Pin,
+    sync::{Arc, Mutex, PoisonError},
+};
 
 use macaddr::MacAddr6;
-use openscl4_transport::RedactedMac;
+use openscl4_transport::RedactedMac as TransportRedactedMac;
 use openscq30_lib::{
-    DeviceModel, OpenSCQ30Session, connection::ConnectionDescriptor, storage::PairedDevice,
+    DeviceModel, DiscoveredDevice, Discovery, DiscoveryError, DiscoveryRequest, DiscoverySnapshot,
+    DiscoverySource, RedactedMac, StubDiscoverySource,
+    storage::{PairedDevice, SavedDevicesError, SavedDevicesStore},
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
 
-use super::{Dispatch, Event};
-use crate::{
-    AppWindow, FailureKind, PairedOption, controller, model::device_art::EarbudsColor, view,
-};
+use super::{Dispatch, Event, catalog_source};
+use crate::{AppWindow, FailureKind, PairedOption, model::device_art::EarbudsColor, view};
 
 /// The future of one catalog operation, boxed so the seam stays usable as a trait object.
 pub(super) type CatalogFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 
-/// Why a catalog operation failed, in the window's typed terms.
+/// Why a catalog operation failed, in the window's own typed terms.
 ///
-/// It is the release client's own [`controller::Failure`]: the Add dialog and the release window's banner name the
-/// same library errors the same way, and neither keeps a second classification of them.
-pub(super) use crate::controller::Failure as CatalogFailure;
+/// The catalog classifies discovery and storage failures itself; the shared window classification (`FailureKind` and
+/// the message keys) stays the one place that turns a cause into a sentence, so the dialog keeps showing the same
+/// understandable messages as before without reusing the monolith controller's types.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum CatalogFailure {
+    /// The platform reports Bluetooth off or no usable adapter: the dialog's own banner, no failure kind.
+    BluetoothOff,
+    /// Discovery listed no device: the dialog names the not-found sentence.
+    NotFound,
+    /// The platform refused Bluetooth access.
+    PermissionDenied,
+    /// The platform's discovery capability is unavailable.
+    Unavailable,
+    /// The catalog store refused the read or write.
+    Storage,
+    /// The search was abandoned; the dialog shows nothing for it.
+    Cancelled,
+    /// A result or selection of a superseded search; it changes nothing.
+    Stale,
+}
+
+impl From<DiscoveryError> for CatalogFailure {
+    fn from(error: DiscoveryError) -> Self {
+        match error {
+            DiscoveryError::PermissionDenied => Self::PermissionDenied,
+            DiscoveryError::BluetoothDisabled => Self::BluetoothOff,
+            DiscoveryError::Unavailable => Self::Unavailable,
+            DiscoveryError::Empty => Self::NotFound,
+            DiscoveryError::Cancelled => Self::Cancelled,
+            DiscoveryError::Stale => Self::Stale,
+        }
+    }
+}
+
+/// Maps a storage failure to the typed catalog cause; the error formats itself without addresses or names.
+fn storage_failure(error: &SavedDevicesError) -> CatalogFailure {
+    tracing::warn!("the catalog storage operation failed: {error}");
+    CatalogFailure::Storage
+}
 
 /// The dialog's failure tone. Bluetooth-off is the dialog's own banner and has no failure kind.
 fn failure_kind(failure: &CatalogFailure) -> FailureKind {
     match failure {
-        CatalogFailure::BluetoothOff | CatalogFailure::Other(_) => FailureKind::Other,
         CatalogFailure::NotFound => FailureKind::NotFound,
-        CatalogFailure::TimedOut => FailureKind::TimedOut,
+        CatalogFailure::BluetoothOff
+        | CatalogFailure::PermissionDenied
+        | CatalogFailure::Unavailable
+        | CatalogFailure::Storage
+        | CatalogFailure::Cancelled
+        | CatalogFailure::Stale => FailureKind::Other,
     }
 }
 
@@ -53,116 +102,153 @@ fn failure_kind(failure: &CatalogFailure) -> FailureKind {
 /// the dialog draws its own lead-in, so the model carries only the key (#319).
 fn add_failure_message(failure: Option<&CatalogFailure>) -> crate::UiMessage {
     match failure {
-        None => crate::messages::empty(),
+        None | Some(CatalogFailure::Cancelled | CatalogFailure::Stale) => crate::messages::empty(),
         Some(CatalogFailure::NotFound) => crate::messages::connect_not_found(),
-        Some(CatalogFailure::TimedOut) => crate::messages::connect_timed_out(),
-        Some(CatalogFailure::BluetoothOff | CatalogFailure::Other(_)) => {
-            crate::messages::add_failed()
+        Some(
+            CatalogFailure::BluetoothOff
+            | CatalogFailure::PermissionDenied
+            | CatalogFailure::Unavailable
+            | CatalogFailure::Storage,
+        ) => crate::messages::add_failed(),
+    }
+}
+
+/// The modular catalog path: platform discovery and the shared saved-record store the Add dialog uses.
+///
+/// The trait is the seam the window tests substitute: the flow, the dialog state and the window's own actions are
+/// the production ones, while a test supplies which devices the platform reports and observes the catalog write.
+/// The production value is [`ModularCatalog`].
+pub(super) trait CatalogPath: Send + Sync + 'static {
+    /// Runs one discovery search for `model` and returns the generation-bound answer.
+    fn discover(
+        &self,
+        model: DeviceModel,
+    ) -> CatalogFuture<Result<DiscoverySnapshot, CatalogFailure>>;
+    /// Cancels the current search: a pending platform answer is dropped and its result changes nothing.
+    fn cancel(&self);
+    /// Whether `snapshot` still belongs to this catalog's current search.
+    fn validate(&self, snapshot: &DiscoverySnapshot) -> bool;
+    /// Writes the selected record into the app's catalog.
+    fn save(&self, record: PairedDevice) -> CatalogFuture<Result<(), CatalogFailure>>;
+    /// Removes the saved record. The address stays opaque to the window.
+    fn remove(&self, mac: TransportRedactedMac) -> CatalogFuture<Result<(), CatalogFailure>>;
+}
+
+/// The modular catalog path: shared discovery over the platform source and the shared saved-record store.
+///
+/// Every search runs on its own discovery generation; starting a search installs it as current and cancels the
+/// previous one, so a platform answer or a selection from an earlier search is stale. The store is a path handle and
+/// an ordinary load never creates a missing database; only the first `add` does, exactly as the shared store states.
+pub(super) struct ModularCatalog {
+    database: PathBuf,
+    source: Arc<dyn DiscoverySource>,
+    current: Mutex<Option<Discovery>>,
+}
+
+impl ModularCatalog {
+    pub(super) fn new(database: PathBuf) -> Self {
+        Self::with_source(database, catalog_source::platform_source())
+    }
+
+    pub(super) fn with_source(database: PathBuf, source: Arc<dyn DiscoverySource>) -> Self {
+        Self {
+            database,
+            source,
+            current: Mutex::new(None),
+        }
+    }
+
+    fn store(&self) -> SavedDevicesStore {
+        SavedDevicesStore::new(self.database.clone())
+    }
+
+    /// Makes `discovery` the current search and cancels the search it replaces.
+    fn install(&self, discovery: Discovery) {
+        let mut current = self.current.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(previous) = current.replace(discovery) {
+            previous.cancel();
         }
     }
 }
 
-/// The release client's catalog path: the platform discovery and the saved-record store the Add dialog uses.
-///
-/// The trait is the seam the window tests substitute: the flow, the dialog state and the window's own actions are
-/// the production ones, while a test supplies which paired devices the platform lists. The production value is
-/// [`ReleaseCatalog`], the release client's `OpenSCQ30Session` over the app's database.
-pub(super) trait CatalogPath: Send + Sync + 'static {
-    /// The platform's paired devices of `model`, as `OpenSCQ30Session::list_devices` reports them.
+impl CatalogPath for ModularCatalog {
     fn discover(
         &self,
         model: DeviceModel,
-    ) -> CatalogFuture<Result<Vec<ConnectionDescriptor>, CatalogFailure>>;
-    /// Writes the selected record into the app's catalog, as `OpenSCQ30Session::pair` does.
-    fn save(&self, record: PairedDevice) -> CatalogFuture<Result<(), CatalogFailure>>;
-    /// Removes the saved record, as `OpenSCQ30Session::unpair` does. The address stays opaque to the window.
-    fn remove(&self, mac: RedactedMac) -> CatalogFuture<Result<(), CatalogFailure>>;
-}
-
-/// The release client's catalog path: the same `OpenSCQ30Session` operations `desktop/src/controller.rs` runs.
-///
-/// A session is opened per operation, so the pilot never holds the release database open while it is not in use;
-/// the startup catalog load stays read-only, and a missing database file is created only by the first operation
-/// that opens a session for the Add dialog (discovery, write or removal).
-pub(super) struct ReleaseCatalog {
-    database: PathBuf,
-}
-
-impl ReleaseCatalog {
-    pub(super) fn new(database: PathBuf) -> Self {
-        Self { database }
-    }
-}
-
-impl CatalogPath for ReleaseCatalog {
-    fn discover(
-        &self,
-        model: DeviceModel,
-    ) -> CatalogFuture<Result<Vec<ConnectionDescriptor>, CatalogFailure>> {
-        let database = self.database.clone();
+    ) -> CatalogFuture<Result<DiscoverySnapshot, CatalogFailure>> {
+        // The debug-only UI Automation seam substitutes the platform source, not the shared discovery rules or
+        // the store: the dialog still runs a real search over the synthetic answer, and pairing still writes the
+        // same saved record. A release build ignores the variable.
+        let source = test_discovery_source(model).unwrap_or_else(|| Arc::clone(&self.source));
+        let discovery = Discovery::from_source(source);
+        // Install synchronously, before the returned future is polled, so two quick model choices settle in the
+        // order the window asked for them and the later choice owns the current generation.
+        self.install(discovery.clone());
         Box::pin(async move {
-            // The debug-only UI Automation seam: one synthetic paired device for the chosen model, so the window's
-            // real Add flow (dialog, model choice, catalog write, Connect) can be driven without Bluetooth. The
-            // record it writes is a normal saved record; only the discovery answer is substituted. A release build
-            // ignores the variable.
-            if let Some(found) = test_discovery(model) {
-                return found;
-            }
-            let session = OpenSCQ30Session::new(database)
+            discovery
+                .search(DiscoveryRequest::new().with_requested_model(model))
                 .await
-                .map_err(|error| controller::failure(&error))?;
-            session
-                .list_devices(model)
-                .await
-                .map_err(|error| controller::failure(&error))
+                .map_err(CatalogFailure::from)
         })
+    }
+
+    fn cancel(&self) {
+        let current = self.current.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(discovery) = current.as_ref() {
+            discovery.cancel();
+        }
+    }
+
+    fn validate(&self, snapshot: &DiscoverySnapshot) -> bool {
+        let current = self.current.lock().unwrap_or_else(PoisonError::into_inner);
+        current
+            .as_ref()
+            .is_some_and(|discovery| discovery.validate(snapshot).is_ok())
     }
 
     fn save(&self, record: PairedDevice) -> CatalogFuture<Result<(), CatalogFailure>> {
-        let database = self.database.clone();
+        let store = self.store();
         Box::pin(async move {
-            let session = OpenSCQ30Session::new(database)
+            store
+                .add(record)
                 .await
-                .map_err(|error| controller::failure(&error))?;
-            session
-                .pair(record)
-                .await
-                .map_err(|error| controller::failure(&error))
+                .map_err(|error| storage_failure(&error))
         })
     }
 
-    fn remove(&self, mac: RedactedMac) -> CatalogFuture<Result<(), CatalogFailure>> {
-        let database = self.database.clone();
+    fn remove(&self, mac: TransportRedactedMac) -> CatalogFuture<Result<(), CatalogFailure>> {
+        let store = self.store();
         Box::pin(async move {
-            let session = OpenSCQ30Session::new(database)
+            store
+                .remove(MacAddr6::from(mac.octets()))
                 .await
-                .map_err(|error| controller::failure(&error))?;
-            session
-                .unpair(MacAddr6::from(mac.octets()))
-                .await
-                .map_err(|error| controller::failure(&error))
+                .map_err(|error| storage_failure(&error))
         })
     }
 }
 
 /// The debug-only discovery answer of the UI Automation scenario, when it asks for one.
 ///
-/// It is one synthetic paired device of the chosen model: the dialog's suggestion rule matches it to the model, and
+/// It is one synthetic paired device of the chosen model: the shared suggestion rule matches it to the model, and
 /// pairing it writes the same `PairedDevice` row the platform path writes. A value that names a model code (such as
 /// `A3005`) makes the discovery of that model answer the window's typed not-found failure instead, so the UI
 /// Automation scenario can drive the dialog's translated failure state. A release build never calls the seam.
-fn test_discovery(model: DeviceModel) -> Option<Result<Vec<ConnectionDescriptor>, CatalogFailure>> {
+fn test_discovery_source(model: DeviceModel) -> Option<Arc<dyn DiscoverySource>> {
     if !cfg!(debug_assertions) {
         return None;
     }
     let requested = std::env::var("OPENSCL4_PILOT_TEST_DISCOVERY").ok()?;
+    let stub = StubDiscoverySource::new();
     if requested == view::model_code(model) {
-        return Some(Err(CatalogFailure::NotFound));
+        stub.push_error(DiscoveryError::Empty);
+    } else {
+        stub.push_devices(vec![DiscoveredDevice::new(
+            RedactedMac::from_octets([0x02, 0, 0, 0, 0, 1]),
+            view::model_name(model),
+            [openscq30_lib::SERIAL_PORT_UUID],
+        )]);
     }
-    Some(Ok(vec![ConnectionDescriptor {
-        name: view::model_name(model),
-        mac_address: MacAddr6::from([0x02, 0, 0, 0, 0, 1]),
-    }]))
+    Some(Arc::new(stub))
 }
 
 /// The dialog's published state and the request it is showing.
@@ -179,7 +265,8 @@ struct AddFlow {
     token: u64,
     loading: bool,
     bluetooth_off: bool,
-    found: Vec<ConnectionDescriptor>,
+    /// The discovery answer of the current request, bound to its search generation.
+    snapshot: Option<DiscoverySnapshot>,
     failure: Option<CatalogFailure>,
     /// Whether the paired device rows are being written to the catalog.
     pairing: bool,
@@ -207,23 +294,25 @@ impl AddFlow {
             state.set_add_model_art(view::art_image(model, color));
             state.set_add_model_is_speaker(view::is_speaker(model));
         }
-        let model_name = self
-            .model
-            .map(|model| view::model_name(model).to_lowercase())
-            .unwrap_or_default();
         let mut options: Vec<PairedOption> = self
-            .found
-            .iter()
-            .enumerate()
-            .map(|(position, device)| PairedOption {
-                // The pilot keeps addresses out of the window: the row carries its position in the discovery
-                // result, and the pairing request resolves it. A stale row of an abandoned request names no device.
-                mac: position.to_string().into(),
-                name: device.name.clone().into(),
-                suggested: !model_name.is_empty()
-                    && device.name.to_lowercase().contains(&model_name),
+            .snapshot
+            .as_ref()
+            .map(|snapshot| {
+                snapshot
+                    .variants()
+                    .iter()
+                    .enumerate()
+                    .map(|(position, device)| PairedOption {
+                        // The pilot keeps addresses out of the window: the row carries its position in the
+                        // discovery result, and the pairing request resolves it. A stale row of an abandoned
+                        // request names no device.
+                        mac: position.to_string().into(),
+                        name: device.name().to_owned().into(),
+                        suggested: device.is_suggested(),
+                    })
+                    .collect()
             })
-            .collect();
+            .unwrap_or_default();
         options.sort_by_key(|option| !option.suggested);
         state.set_paired_options(ModelRc::new(VecModel::from(options)));
         state.set_add_failure_kind(
@@ -249,7 +338,7 @@ impl AddFlow {
         self.adding = false;
         self.loading = false;
         self.pairing = false;
-        self.found.clear();
+        self.snapshot = None;
         self.token = self.token.wrapping_add(1);
     }
 
@@ -264,7 +353,7 @@ impl AddFlow {
         self.model = Some(model);
         self.failure = None;
         self.bluetooth_off = false;
-        self.found.clear();
+        self.snapshot = None;
         self.loading = true;
         self.token = self.token.wrapping_add(1);
         self.token
@@ -278,7 +367,7 @@ impl AddFlow {
         let _ = self.model?;
         self.failure = None;
         self.bluetooth_off = false;
-        self.found.clear();
+        self.snapshot = None;
         self.loading = true;
         self.token = self.token.wrapping_add(1);
         Some(self.token)
@@ -288,51 +377,66 @@ impl AddFlow {
     fn discovered(
         &mut self,
         token: u64,
-        result: Result<Vec<ConnectionDescriptor>, CatalogFailure>,
+        result: Result<DiscoverySnapshot, CatalogFailure>,
     ) -> bool {
         if token != self.token || !self.adding || self.pairing {
             return false;
         }
+        // A cancelled or superseded answer is not a failure of the dialog; an abandoned request already moved the
+        // token, so this only guards a cancellation racing the result.
+        if matches!(
+            result,
+            Err(CatalogFailure::Cancelled | CatalogFailure::Stale)
+        ) {
+            return false;
+        }
         self.loading = false;
         match result {
-            Ok(found) => {
+            Ok(snapshot) => {
                 self.bluetooth_off = false;
                 self.failure = None;
-                self.found = found;
+                self.snapshot = Some(snapshot);
             }
             Err(CatalogFailure::BluetoothOff) => {
-                self.found.clear();
+                self.snapshot = None;
                 self.failure = None;
                 self.bluetooth_off = true;
             }
             Err(failure) => {
-                self.found.clear();
+                self.snapshot = None;
                 self.failure = Some(failure);
             }
         }
         true
     }
 
-    /// The record a paired-device row names, with the request token that will write it.
+    /// The record a paired-device row names and the discovery answer it belongs to.
     ///
-    /// A row of an abandoned request resolves nothing, and a second click while the first write runs is ignored.
-    fn begin_pair(&mut self, handle: &str) -> Option<(PairedDevice, u64)> {
+    /// A row of an abandoned or cleared answer resolves nothing, and a second click while the first write runs is
+    /// ignored. The caller validates the snapshot before the write starts.
+    fn selection(&self, handle: &str) -> Option<(PairedDevice, DiscoverySnapshot)> {
         if !self.adding || self.pairing {
             return None;
         }
         let model = self.model?;
         let position = handle.parse::<usize>().ok()?;
-        let device = self.found.get(position)?;
+        let snapshot = self.snapshot.clone()?;
+        let device = snapshot.variants().get(position)?;
         let record = PairedDevice {
-            mac_address: device.mac_address,
+            mac_address: MacAddr6::from(device.address().octets()),
             model,
             is_demo: false,
         };
+        Some((record, snapshot))
+    }
+
+    /// Starts the catalog write for the selected row and returns the request token.
+    fn begin_pair(&mut self) -> u64 {
         self.pairing = true;
         self.loading = true;
         self.failure = None;
         self.token = self.token.wrapping_add(1);
-        Some((record, self.token))
+        self.token
     }
 
     /// The typed result of one catalog write.
@@ -351,7 +455,7 @@ impl AddFlow {
             Ok(record) => {
                 if open {
                     self.adding = false;
-                    self.found.clear();
+                    self.snapshot = None;
                 }
                 Some(PairOutcome { record, open })
             }
@@ -405,11 +509,12 @@ impl CatalogBinding {
     ///
     /// The release dialog closes itself by clearing `AppState.adding` (`pages/add_device.slint`), so the dialog's
     /// backend has to notice that before a result still in flight could publish the open dialog again. That close
-    /// is the same abandonment as choosing another model: the request token moves on and a late discovery changes
-    /// nothing.
+    /// is the same abandonment as choosing another model: the request token moves on, the platform search is
+    /// cancelled and a late discovery changes nothing.
     fn sync(&mut self, window: &AppWindow) {
         if self.add.adding && !window.global::<crate::AppState>().get_adding() {
             self.add.close();
+            self.path.cancel();
         }
     }
 
@@ -466,13 +571,18 @@ impl CatalogBinding {
     /// Writes the device a paired-device row names into the app's catalog.
     pub(super) fn pair(&mut self, window: &AppWindow, color: EarbudsColor, handle: &str) {
         self.sync(window);
-        let Some((record, token)) = self.add.begin_pair(handle) else {
+        let Some((saved, snapshot)) = self.add.selection(handle) else {
             return;
         };
+        if !self.path.validate(&snapshot) {
+            // A selection of a superseded or cancelled search writes no record and opens no card.
+            tracing::debug!("ignored a paired-device selection of a superseded discovery");
+            return;
+        }
+        let token = self.add.begin_pair();
         self.add.publish(window, color);
         let path = Arc::clone(&self.path);
         let dispatch = Arc::clone(&self.dispatch);
-        let saved = record;
         self.runtime.spawn(async move {
             let result = path.save(saved).await.map(|()| saved);
             dispatch(Event::Paired { token, result });
@@ -485,9 +595,15 @@ impl CatalogBinding {
         window: &AppWindow,
         color: EarbudsColor,
         token: u64,
-        result: Result<Vec<ConnectionDescriptor>, CatalogFailure>,
+        result: Result<DiscoverySnapshot, CatalogFailure>,
     ) {
         self.sync(window);
+        if let Ok(snapshot) = &result
+            && !self.path.validate(snapshot)
+        {
+            // A superseded discovery answer changes nothing.
+            return;
+        }
         if self.add.discovered(token, result) {
             self.add.publish(window, color);
         }
@@ -509,7 +625,7 @@ impl CatalogBinding {
 
     /// Removes one saved record from the app's catalog. The window removes the card from the result's event, so a
     /// storage failure never drops a card the catalog still has.
-    pub(super) fn remove_record(&self, mac: RedactedMac) {
+    pub(super) fn remove_record(&self, mac: TransportRedactedMac) {
         let path = Arc::clone(&self.path);
         let dispatch = Arc::clone(&self.dispatch);
         self.runtime.spawn(async move {
@@ -520,10 +636,204 @@ impl CatalogBinding {
 
     fn spawn_discovery(&self, model: DeviceModel, token: u64) {
         let path = Arc::clone(&self.path);
+        // Build the discovery future on the UI thread so the catalog installs this search as current in the order
+        // the window asked for it, before the background task is polled.
+        let discovery = path.discover(model);
         let dispatch = Arc::clone(&self.dispatch);
         self.runtime.spawn(async move {
-            let result = path.discover(model).await;
+            let result = discovery.await;
             dispatch(Event::DiscoveryFinished { token, result });
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn probe_device(name: &str) -> DiscoveredDevice {
+        DiscoveredDevice::new(
+            RedactedMac::from_octets([0x02, 0, 0, 0, 0, 1]),
+            name,
+            [openscq30_lib::SERIAL_PORT_UUID],
+        )
+    }
+
+    #[test]
+    fn discovery_refusals_map_to_the_typed_catalog_causes() {
+        assert_eq!(
+            CatalogFailure::PermissionDenied,
+            DiscoveryError::PermissionDenied.into()
+        );
+        assert_eq!(
+            CatalogFailure::BluetoothOff,
+            DiscoveryError::BluetoothDisabled.into()
+        );
+        assert_eq!(
+            CatalogFailure::Unavailable,
+            DiscoveryError::Unavailable.into()
+        );
+        assert_eq!(CatalogFailure::NotFound, DiscoveryError::Empty.into());
+        assert_eq!(CatalogFailure::Cancelled, DiscoveryError::Cancelled.into());
+        assert_eq!(CatalogFailure::Stale, DiscoveryError::Stale.into());
+        assert_eq!(
+            FailureKind::NotFound,
+            failure_kind(&CatalogFailure::NotFound)
+        );
+        for failure in [
+            CatalogFailure::BluetoothOff,
+            CatalogFailure::PermissionDenied,
+            CatalogFailure::Unavailable,
+            CatalogFailure::Storage,
+        ] {
+            assert_eq!(FailureKind::Other, failure_kind(&failure));
+            assert_eq!(
+                crate::messages::ADD_FAILED,
+                add_failure_message(Some(&failure)).key.as_str()
+            );
+        }
+        assert_eq!(
+            crate::messages::CONNECT_NOT_FOUND,
+            add_failure_message(Some(&CatalogFailure::NotFound))
+                .key
+                .as_str()
+        );
+        assert_eq!(
+            crate::messages::empty(),
+            add_failure_message(Some(&CatalogFailure::Cancelled))
+        );
+    }
+
+    #[test]
+    fn every_storage_error_is_a_typed_storage_failure() {
+        for error in [
+            SavedDevicesError::NotFound,
+            SavedDevicesError::TargetMismatch,
+            SavedDevicesError::UnmigratedSchema,
+            SavedDevicesError::MissingDatabase,
+            SavedDevicesError::TaskFailed,
+        ] {
+            assert_eq!(CatalogFailure::Storage, storage_failure(&error));
+        }
+    }
+
+    #[tokio::test]
+    async fn constructing_the_catalog_creates_no_database_and_the_store_is_the_only_writer() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let database = directory.path().join("database.sqlite");
+        let catalog =
+            ModularCatalog::with_source(database.clone(), Arc::new(StubDiscoverySource::new()));
+        assert!(
+            !database.exists(),
+            "constructing the catalog creates no database"
+        );
+        let record = PairedDevice {
+            mac_address: MacAddr6::from([0x02, 0, 0, 0, 0, 1]),
+            model: DeviceModel::SoundcoreA3062,
+            is_demo: false,
+        };
+        catalog.save(record).await.expect("the record is saved");
+        let store = SavedDevicesStore::new(&database);
+        assert_eq!(
+            Some(record),
+            store
+                .get(record.mac_address)
+                .await
+                .expect("the record reads")
+        );
+        catalog
+            .remove(TransportRedactedMac::from_octets([0x02, 0, 0, 0, 0, 1]))
+            .await
+            .expect("the record is removed");
+        assert_eq!(
+            None,
+            store
+                .get(record.mac_address)
+                .await
+                .expect("the removal reads")
+        );
+        assert_eq!(
+            Err(CatalogFailure::Storage),
+            catalog
+                .remove(TransportRedactedMac::from_octets([0x02, 0, 0, 0, 0, 9]))
+                .await,
+            "removing a missing record is a typed storage failure"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_corrupt_database_refuses_the_catalog_write_and_removal() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let database = directory.path().join("database.sqlite");
+        std::fs::write(&database, b"not a sqlite database").expect("write the corrupt fixture");
+        let catalog = ModularCatalog::with_source(database, Arc::new(StubDiscoverySource::new()));
+        let record = PairedDevice {
+            mac_address: MacAddr6::from([0x02, 0, 0, 0, 0, 1]),
+            model: DeviceModel::SoundcoreA3062,
+            is_demo: false,
+        };
+        assert_eq!(Err(CatalogFailure::Storage), catalog.save(record).await);
+        assert_eq!(
+            Err(CatalogFailure::Storage),
+            catalog
+                .remove(TransportRedactedMac::from_octets([0x02, 0, 0, 0, 0, 1]))
+                .await
+        );
+    }
+
+    #[tokio::test]
+    async fn a_later_search_or_cancellation_invalidates_the_previous_selection() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let source = Arc::new(StubDiscoverySource::new());
+        source.push_devices(vec![probe_device("Space One Pro")]);
+        source.push_devices(vec![probe_device("Space One Pro")]);
+        let catalog = ModularCatalog::with_source(directory.path().join("database.sqlite"), source);
+        let first = catalog
+            .discover(DeviceModel::SoundcoreA3062)
+            .await
+            .expect("the first search lists the device");
+        assert!(catalog.validate(&first));
+        let second = catalog
+            .discover(DeviceModel::SoundcoreA3062)
+            .await
+            .expect("the second search lists the device");
+        assert!(
+            !catalog.validate(&first),
+            "a selection of the previous search is stale"
+        );
+        assert!(catalog.validate(&second));
+        catalog.cancel();
+        assert!(
+            !catalog.validate(&second),
+            "a selection of a cancelled search is stale"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_search_returns_cancelled_and_releases_the_platform_answer() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let source = Arc::new(StubDiscoverySource::new());
+        let gate = source.push_held();
+        let catalog = Arc::new(ModularCatalog::with_source(
+            directory.path().join("database.sqlite"),
+            source.clone(),
+        ));
+        let running = tokio::spawn(catalog.discover(DeviceModel::SoundcoreA3062));
+        for _ in 0..100 {
+            if source.calls() > 0 {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(1, source.calls(), "the platform source was polled");
+        catalog.cancel();
+        assert_eq!(
+            Err(CatalogFailure::Cancelled),
+            running.await.expect("the search task did not panic")
+        );
+        assert!(
+            !gate.release(vec![probe_device("Space One Pro")]),
+            "cancellation dropped the pending platform answer"
+        );
     }
 }

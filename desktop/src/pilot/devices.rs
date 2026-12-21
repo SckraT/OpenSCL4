@@ -36,7 +36,7 @@ use openscl4_session::{ConnectionState, ModelDriver, SessionError, SessionView, 
 use openscl4_transport::RedactedMac;
 use openscq30_lib::{
     DeviceModel,
-    storage::{OpenSCQ30Database, PairedDevice},
+    storage::{PairedDevice, SavedDevicesStore},
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
 
@@ -307,24 +307,14 @@ pub(super) fn normalize_labels(entries: &mut [DeviceEntry]) {
     }
 }
 
-/// Reads the release client's saved devices and maps every record through the modular core's registry.
+/// Reads the app's saved devices and maps every record through the modular core's registry.
 ///
-/// A missing database means the release client has never saved a device yet; the pilot then offers only the
-/// virtual device and creates no file of its own.
+/// The read goes through the shared saved-record store, which never creates or migrates a database: a missing file
+/// reads as an empty list, so the pilot offers only the virtual device and creates no file of its own. An existing
+/// database with another schema or a storage failure is reported with its stable code and left untouched.
 pub(super) async fn load(config_dir: &Path) -> Catalog {
-    let path = config_dir.join(DATABASE_FILE);
-    if !path.exists() {
-        return Catalog::new(Vec::new(), None);
-    }
-    let database = match OpenSCQ30Database::new_file(path).await {
-        Ok(database) => database,
-        Err(error) => {
-            // The storage error formats itself without the database path or device identifiers.
-            tracing::warn!("the pilot could not open the saved device list: {error}");
-            return Catalog::new(Vec::new(), Some(CatalogError::Database));
-        }
-    };
-    match database.fetch_all_paired_devices().await {
+    let store = SavedDevicesStore::new(config_dir.join(DATABASE_FILE));
+    match store.list().await {
         Ok(records) => {
             let (entries, unavailable) = saved_records(&records);
             for record in &unavailable {
@@ -338,6 +328,7 @@ pub(super) async fn load(config_dir: &Path) -> Catalog {
             Catalog::new(entries, None).with_unavailable(unavailable)
         }
         Err(error) => {
+            // The storage error formats itself without the database path or device identifiers.
             tracing::warn!("the pilot could not read the saved device list: {error}");
             Catalog::new(Vec::new(), Some(CatalogError::Database))
         }
@@ -599,7 +590,7 @@ pub(super) const REGISTERED_DRIVERS: usize = 40;
 mod tests {
     use macaddr::MacAddr6;
     use openscl4_models::registry;
-    use openscq30_lib::DeviceModel;
+    use openscq30_lib::{DeviceModel, storage::OpenSCQ30Database};
 
     use super::*;
 
@@ -900,5 +891,79 @@ mod tests {
             DeviceModel::SoundcoreDevelopment,
             catalog.unavailable()[0].model
         );
+    }
+
+    #[tokio::test]
+    async fn an_ordinary_load_creates_no_database_or_directory_when_both_are_missing() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let missing = directory.path().join("not-created-yet");
+        let catalog = load(&missing).await;
+        assert_eq!(catalog.entries().len(), 1);
+        assert!(catalog.entries()[0].demo);
+        assert_eq!(catalog.error_code(), "");
+        assert!(
+            !missing.exists(),
+            "a load creates no configuration directory"
+        );
+        assert!(
+            !missing.join(DATABASE_FILE).exists(),
+            "a load creates no database file"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_unreadable_database_is_reported_and_left_untouched() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let path = directory.path().join(DATABASE_FILE);
+        std::fs::write(&path, b"not a sqlite database").expect("write the corrupt fixture");
+        let catalog = load(directory.path()).await;
+        assert_eq!(catalog.entries().len(), 1);
+        assert!(catalog.entries()[0].demo);
+        assert_eq!(catalog.error_code(), "SavedDevices(Database)");
+        assert_eq!(
+            b"not a sqlite database".as_slice(),
+            std::fs::read(&path)
+                .expect("the fixture still reads")
+                .as_slice(),
+            "the failed read leaves the database untouched"
+        );
+    }
+
+    #[tokio::test]
+    async fn saved_and_demonstration_records_survive_a_restart_with_the_virtual_demo_entry() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let store = SavedDevicesStore::new(directory.path().join(DATABASE_FILE));
+        let real = record([0, 0, 0, 0, 0, 1], DeviceModel::SoundcoreA3954, false);
+        let demo = record([0, 0, 0, 0, 0, 2], DeviceModel::SoundcoreA3062, true);
+        store.add(real).await.expect("save the saved record");
+        store
+            .add(demo)
+            .await
+            .expect("save the demonstration record");
+
+        // A fresh store and a fresh catalog load read both records after a restart: the saved record is offered
+        // next to the virtual demonstration entry, while a stored demonstration record stays a record of the
+        // shared store instead of a second platform entry.
+        let reopened = SavedDevicesStore::new(directory.path().join(DATABASE_FILE));
+        let records = reopened
+            .list()
+            .await
+            .expect("the records read after a restart");
+        assert!(records.contains(&real));
+        assert!(records.contains(&demo));
+        let catalog = load(directory.path()).await;
+        assert_eq!(catalog.error_code(), "");
+        let entries = catalog.entries();
+        assert_eq!(
+            2,
+            entries.len(),
+            "the virtual demo entry and the saved record"
+        );
+        assert!(
+            entries[0].demo,
+            "the virtual demonstration entry is offered"
+        );
+        assert_eq!(entries[1].label, "Liberty 4 Pro");
+        assert!(matches!(entries[1].source, DeviceSource::Saved(_)));
     }
 }
