@@ -46,7 +46,7 @@ and lib/src/devices/** are skipped, see the human review notes below):
                             (method::<T>(...)).  A qualified path to either
                             name through DeviceModel or through any alias,
                             re-export or Deref wrapper of it is a violation as
-                            well, in every spelling: ordinary paths
+                            well, including: ordinary paths
                             (DeviceModel::device_registry,
                             Model::demo_device_registry::<T>(...)), angle-
                             bracketed qualified paths
@@ -153,6 +153,9 @@ What remains for human review (not proven by this static check)
     every file that might be #[path]-loaded is not viable because the real
     tree has such files (desktop/src/pilot/app_wiring_backend.rs uses
     super:: routinely, so a blanket rejection would break the green scan);
+  * local alias and Deref propagation stops at a fixed point. Cross-file
+    indexing is bounded to 32 passes, and individual re-export and model
+    target lookups to 8 rewrites each. Review longer chains manually;
   * cross-file re-export and pub type alias chains are indexed only from
     lib/src, desktop/src, android/src and cli/src; declarations in
     core/crates/**, transports/** and cli/tests/** are not indexed for alias
@@ -411,7 +414,7 @@ class CheckResult:
     occurrences_by_area: dict[str, int]
 
 
-def load_allowlist(path: Path, root: Path) -> list[dict]:
+def load_allowlist(path: Path) -> list[dict]:
     if not path.is_file():
         raise ConfigError(f"allowlist not found: {path}")
     try:
@@ -1336,6 +1339,35 @@ def _impl_details(
 TypeResolver = Callable[[list[str], int], bool]
 
 
+def _path_resolver(
+    tokens: list[Token],
+    relative: str,
+    contexts: list[tuple[str, ...]],
+    imports: dict[str, list[str]],
+) -> Callable[[list[str], int], list[str]]:
+    def resolve(segments: list[str], index: int) -> list[str]:
+        # A leading :: names an external crate even if a local import shadows it.
+        if index > 0 and tokens[index - 1].text == "::":
+            return segments
+        return _resolve_import_segments(segments, relative, contexts[index], imports)
+
+    return resolve
+
+
+def _starts_path(tokens: list[Token], cursor: int, start: int) -> bool:
+    """Distinguish a leading :: from the separator inside a path."""
+    if cursor == start or tokens[cursor - 1].text != "::":
+        return True
+    if cursor == start + 1:
+        return True
+    if cursor >= start + 3 and tokens[cursor - 3].text == "'":
+        return True  # &'a ::crate_name::Type
+    before = tokens[cursor - 2].text
+    return before in {"mut", "const", "dyn", "impl", "as", "return"} or (
+        not _is_identifier(before) and before not in {">", ")"}
+    )
+
+
 def _type_path_chains(
     tokens: list[Token], start: int, end: int
 ) -> list[tuple[list[str], int]]:
@@ -1343,8 +1375,11 @@ def _type_path_chains(
     cursor = start
     while cursor < end:
         text = tokens[cursor].text
-        if _is_identifier(text) and (
-            cursor == 0 or tokens[cursor - 1].text not in {"::", ".", "'"}
+        if (
+            _is_identifier(text)
+            and text not in {"mut", "const", "dyn", "impl", "as"}
+            and (cursor == start or tokens[cursor - 1].text not in {".", "'"})
+            and _starts_path(tokens, cursor, start)
         ):
             segments = [text]
             probe = cursor + 1
@@ -1393,9 +1428,62 @@ def _type_alias_declarations(
     return aliases
 
 
+def _deref_targets(
+    tokens: list[Token],
+    impl_details: list[ImplDetail],
+    generic_scopes: list[tuple[str, int, int]],
+    type_alias_decls: list[tuple[str, int, int, int]],
+    chain_canonical: Callable[[list[str], int], list[str]],
+) -> Iterable[tuple[list[str], list[str], tuple[int, int]]]:
+    """Use the same wrapper and Target rules in the file scan and repository index."""
+
+    def first_chain(start: int, end: int) -> tuple[list[str], int] | None:
+        chains = _type_path_chains(tokens, start, end)
+        return chains[0] if chains else None
+
+    for detail in impl_details:
+        if detail.trait_start is None or detail.trait_end is None:
+            continue
+        trait_chain = first_chain(detail.trait_start, detail.trait_end)
+        if trait_chain is None:
+            continue
+        trait_segments, trait_index = trait_chain
+        trait_canonical = chain_canonical(trait_segments, trait_index)
+        if not trait_canonical or trait_canonical[-1] not in {"Deref", "DerefMut"}:
+            continue
+        self_chain = first_chain(detail.self_start, detail.self_end)
+        if self_chain is None:
+            continue
+        self_segments, self_index = self_chain
+        if self_segments == ["Self"]:
+            continue
+        if tokens[detail.self_start].text in {"dyn", "impl"}:
+            continue
+        if (
+            len(self_segments) == 1
+            and self_segments[0]
+            in _active_generic_parameters(generic_scopes, detail.impl_index)
+        ):
+            continue
+        self_canonical = chain_canonical(self_segments, self_index)
+        if not self_canonical:
+            continue
+        target_ranges = _impl_associated_type_ranges(
+            tokens,
+            type_alias_decls,
+            detail.body_open,
+            detail.body_close,
+            "Target",
+        )
+        if not target_ranges:
+            continue
+        for target in target_ranges:
+            yield self_segments, self_canonical, target
+
+
 def _device_model_type_names(
     tokens: list[Token],
-    is_use_token: list[bool],
+    aliases: list[tuple[str, int, int, int]],
     imports: dict[str, list[str]],
     reexports: ReexportIndex,
     resolver: TypeResolver,
@@ -1404,15 +1492,10 @@ def _device_model_type_names(
     for name, canonical in imports.items():
         if _path_is_device_model(canonical, reexports):
             names.add(name)
-    aliases: list[tuple[str, int, int]] = [
-        (alias, start, end)
-        for alias, start, end, _declaration in _type_alias_declarations(
-            tokens, is_use_token
-        )
-    ]
-    for _ in range(4):
+    # Each successful pass adds a declared name. Cycles without a seed stop immediately.
+    while True:
         changed = False
-        for alias, start, end in aliases:
+        for alias, start, end, _ in aliases:
             if alias in names:
                 continue
             if _type_contains_device_model(tokens, start, names, end, resolver):
@@ -1444,9 +1527,7 @@ def _type_contains_device_model(
         if _is_identifier(text):
             if text in type_names:
                 return True
-            if resolver is not None and (
-                cursor == 0 or tokens[cursor - 1].text != "::"
-            ):
+            if resolver is not None and _starts_path(tokens, cursor, start):
                 segments = [text]
                 probe = cursor + 1
                 while (
@@ -1489,9 +1570,7 @@ def _expression_contains_device_model(
                 and tokens[cursor + 1].text == "("
             ):
                 return True
-            if resolver is not None and (
-                cursor == 0 or tokens[cursor - 1].text != "::"
-            ):
+            if resolver is not None and _starts_path(tokens, cursor, start):
                 segments = [text]
                 probe = cursor + 1
                 while (
@@ -1876,9 +1955,7 @@ def scan_rust_source(
                 return True
         return any(segment in type_names for segment in canonical)
 
-    def chain_canonical(segments: list[str], token_index: int) -> list[str]:
-        inline_parts = contexts[token_index] if token_index < len(contexts) else ()
-        return _resolve_import_segments(segments, relative, inline_parts, imports)
+    chain_canonical = _path_resolver(tokens, relative, contexts, imports)
 
     def type_is_device_model(segments: list[str], token_index: int) -> bool:
         if not segments:
@@ -1897,7 +1974,7 @@ def scan_rust_source(
         return canonical_is_device_model(chain_canonical(segments, token_index))
 
     type_names = _device_model_type_names(
-        tokens, is_use_token, imports, reexports, type_is_device_model
+        tokens, type_alias_decls, imports, reexports, type_is_device_model
     )
     for alias, _start, _end, declaration_index in type_alias_decls:
         if alias not in type_names:
@@ -1911,51 +1988,11 @@ def scan_rust_source(
             tuple(resolve_path([alias], relative, inline_parts))
         )
 
-    def first_chain(start: int, end: int) -> tuple[list[str], int] | None:
-        chains = _type_path_chains(tokens, start, end)
-        return chains[0] if chains else None
-
-    deref_candidates: list[
-        tuple[list[str], list[str], tuple[int, int]]
-    ] = []
-    for detail in impl_details:
-        if detail.trait_start is None or detail.trait_end is None:
-            continue
-        trait_chain = first_chain(detail.trait_start, detail.trait_end)
-        if trait_chain is None:
-            continue
-        trait_segments, trait_index = trait_chain
-        trait_canonical = chain_canonical(trait_segments, trait_index)
-        if not trait_canonical or trait_canonical[-1] not in {"Deref", "DerefMut"}:
-            continue
-        self_chain = first_chain(detail.self_start, detail.self_end)
-        if self_chain is None:
-            continue
-        self_segments, self_index = self_chain
-        if self_segments == ["Self"]:
-            continue
-        if tokens[detail.self_start].text in {"dyn", "impl"}:
-            continue
-        if (
-            len(self_segments) == 1
-            and self_segments[0]
-            in _active_generic_parameters(generic_scopes, detail.impl_index)
-        ):
-            continue
-        self_canonical = chain_canonical(self_segments, self_index)
-        if not self_canonical:
-            continue
-        target_ranges = _impl_associated_type_ranges(
-            tokens,
-            type_alias_decls,
-            detail.body_open,
-            detail.body_close,
-            "Target",
-        )
-        if not target_ranges:
-            continue
-        deref_candidates.append((self_segments, self_canonical, target_ranges[0]))
-    for _ in range(8):
+    deref_candidates = list(
+        _deref_targets(tokens, impl_details, generic_scopes, type_alias_decls, chain_canonical)
+    )
+    # Each change adds a name or canonical path from the finite wrapper list.
+    while True:
         changed = False
         for self_segments, self_canonical, target_range in deref_candidates:
             wrapper_name = self_segments[-1]
@@ -2116,10 +2153,7 @@ def scan_rust_source(
                         type_names,
                     )
         else:
-            if segments[0] in imports:
-                canonical = imports[segments[0]] + segments[1:]
-            else:
-                canonical = resolve_path(segments, relative, contexts[index])
+            canonical = chain_canonical(segments, index)
             classified = _classify_absolute(
                 canonical,
                 False,
@@ -2300,116 +2334,29 @@ def _analyze_sources(root: Path) -> SourceAnalysis:
         for leaf in leaves:
             for position in range(leaf.index, min(leaf.end, len(tokens) - 1) + 1):
                 is_use_token[position] = True
-        for index, token in enumerate(tokens):
-            if is_use_token[index] or token.text != "type":
-                continue
-            if not _has_pub_modifier(tokens, index):
-                continue
-            if index + 1 >= len(tokens) or not _is_identifier(tokens[index + 1].text):
-                continue
-            alias = tokens[index + 1].text
-            cursor = index + 2
-            while cursor < len(tokens) and tokens[cursor].text not in {"=", ";"}:
-                cursor += 1
-            if cursor >= len(tokens) or tokens[cursor].text != "=":
-                continue
-            start = cursor + 1
-            end = start
-            depth = 0
-            while end < len(tokens):
-                text = tokens[end].text
-                if depth == 0 and text == ";":
-                    break
-                if text in {"(", "[", "{", "<"}:
-                    depth += 1
-                elif text in {")", "]", "}", ">"}:
-                    depth = max(0, depth - 1)
-                end += 1
-            inline_parts = contexts[index] if index < len(contexts) else ()
-            paths: list[list[str]] = []
-            for segments, chain_index in _type_path_chains(tokens, start, end):
-                chain_inline = (
-                    contexts[chain_index]
-                    if chain_index < len(contexts)
-                    else inline_parts
-                )
-                canonical = _resolve_import_segments(
-                    segments, relative, chain_inline, imports
-                )
-                if canonical:
-                    paths.append(canonical)
-            if paths:
-                type_aliases.append(
-                    ((crate_id, base + inline_parts, alias), paths)
-                )
-        impl_details = _impl_details(tokens, is_use_token)
-        generic_scopes = _generic_scopes(tokens, is_use_token)
+
+        chain_canonical = _path_resolver(tokens, relative, contexts, imports)
+
+        def canonical_paths(start: int, end: int) -> list[list[str]]:
+            return [
+                chain_canonical(segments, index)
+                for segments, index in _type_path_chains(tokens, start, end)
+            ]
+
         type_alias_decls = _type_alias_declarations(tokens, is_use_token)
-        for detail in impl_details:
-            if detail.trait_start is None or detail.trait_end is None:
-                continue
-            trait_chains = _type_path_chains(
-                tokens, detail.trait_start, detail.trait_end
-            )
-            if not trait_chains:
-                continue
-            trait_segments, trait_index = trait_chains[0]
-            trait_inline = (
-                contexts[trait_index] if trait_index < len(contexts) else ()
-            )
-            trait_canonical = _resolve_import_segments(
-                trait_segments, relative, trait_inline, imports
-            )
-            if not trait_canonical or trait_canonical[-1] not in {"Deref", "DerefMut"}:
-                continue
-            self_chains = _type_path_chains(
-                tokens, detail.self_start, detail.self_end
-            )
-            if not self_chains:
-                continue
-            self_segments, self_index = self_chains[0]
-            if self_segments == ["Self"]:
-                continue
-            if tokens[detail.self_start].text in {"dyn", "impl"}:
-                continue
-            if (
-                len(self_segments) == 1
-                and self_segments[0]
-                in _active_generic_parameters(generic_scopes, detail.impl_index)
-            ):
-                continue
-            self_inline = (
-                contexts[self_index] if self_index < len(contexts) else ()
-            )
-            canonical_self = _resolve_import_segments(
-                self_segments, relative, self_inline, imports
-            )
+        for alias, start, end, index in type_alias_decls:
+            if _has_pub_modifier(tokens, index):
+                paths = canonical_paths(start, end)
+                if paths:
+                    type_aliases.append(((crate_id, base + contexts[index], alias), paths))
+
+        for _, canonical_self, (start, end) in _deref_targets(
+            tokens, _impl_details(tokens, is_use_token), _generic_scopes(tokens, is_use_token),
+            type_alias_decls, chain_canonical,
+        ):
             if len(canonical_self) < 2:
                 continue
-            target_ranges = _impl_associated_type_ranges(
-                tokens,
-                type_alias_decls,
-                detail.body_open,
-                detail.body_close,
-                "Target",
-            )
-            if not target_ranges:
-                continue
-            target_paths: list[list[str]] = []
-            for target_start, target_end in target_ranges:
-                for chain_segments, chain_index in _type_path_chains(
-                    tokens, target_start, target_end
-                ):
-                    chain_inline = (
-                        contexts[chain_index]
-                        if chain_index < len(contexts)
-                        else self_inline
-                    )
-                    canonical = _resolve_import_segments(
-                        chain_segments, relative, chain_inline, imports
-                    )
-                    if canonical:
-                        target_paths.append(canonical)
+            target_paths = canonical_paths(start, end)
             if not target_paths:
                 continue
             key_crate = (
@@ -2602,7 +2549,7 @@ def check(root: Path, allowlist_path: Path | None = None) -> CheckResult:
     root = Path(root)
     if allowlist_path is None:
         allowlist_path = root / ALLOWLIST_RELATIVE
-    exceptions = load_allowlist(Path(allowlist_path), root)
+    exceptions = load_allowlist(Path(allowlist_path))
     allowances = {(entry["path"], entry["rule"], entry["target"]): entry for entry in exceptions}
     reexports = collect_reexports(root)
     occurrences, checked_files = collect_occurrences(root, reexports)

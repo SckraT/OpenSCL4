@@ -516,6 +516,68 @@ class NegativeExamples(Fixture):
         )
         self.assert_violation(violations, relative, 3, "device_registry")
 
+    def test_absolute_deref_trait_cannot_hide_a_legacy_receiver(self):
+        relative = "cli/src/cli/device.rs"
+        violations = self.violations(
+            relative,
+            f"use {OPENSCQ30_LIB}::DeviceModel;\n"
+            "struct W(DeviceModel);\n"
+            "impl ::std::ops::Deref for W { type Target = DeviceModel; "
+            "fn deref(&self) -> &DeviceModel { &self.0 } }\n"
+            "fn f(w: W) { w.device_registry(); }\n",
+        )
+        self.assert_violation(violations, relative, 4, "device_registry")
+
+    def test_absolute_model_alias_in_annotation_and_qualified_call(self):
+        write(self.root, "lib/src/lib.rs", "pub type Alias = crate::devices::DeviceModel;\n")
+        relative = "cli/src/cli/device.rs"
+        violations = self.violations(
+            relative,
+            f"fn f(m: ::{OPENSCQ30_LIB}::Alias) {{\n"
+            "    m.device_registry();\n"
+            f"    <::{OPENSCQ30_LIB}::Alias>::device_registry(&m);\n"
+            "}\n",
+        )
+        for line in (2, 3):
+            with self.subTest(line=line):
+                self.assert_violation(violations, relative, line, "device_registry")
+
+    def test_absolute_model_alias_after_lifetime_and_in_expression(self):
+        write(self.root, "lib/src/lib.rs", "pub type Alias = crate::devices::DeviceModel;\n")
+        relative = "cli/src/cli/device.rs"
+        violations = self.violations(
+            relative,
+            f"fn f<'a>(m: &'a ::{OPENSCQ30_LIB}::Alias) {{\n"
+            "    m.device_registry();\n"
+            f"    let other = ::{OPENSCQ30_LIB}::Alias::default();\n"
+            "    other.device_registry();\n"
+            "}\n",
+        )
+        for line in (2, 4):
+            with self.subTest(line=line):
+                self.assert_violation(violations, relative, line, "device_registry")
+
+    def test_absolute_model_alias_ignores_a_shadowing_import(self):
+        write(self.root, "lib/src/lib.rs", "pub type Alias = crate::devices::DeviceModel;\n")
+        relative = "cli/src/cli/device.rs"
+        violations = self.violations(
+            relative,
+            f"use crate::other as {OPENSCQ30_LIB};\n"
+            f"fn f(m: ::{OPENSCQ30_LIB}::Alias) {{ m.device_registry(); }}\n",
+        )
+        self.assert_violation(violations, relative, 2, "device_registry")
+
+    def test_reverse_local_alias_chain_has_no_four_pass_cutoff(self):
+        relative = "cli/src/cli/device.rs"
+        violations = self.violations(
+            relative,
+            "type First = Second; type Second = Third; type Third = Fourth;\n"
+            "type Fourth = Fifth; type Fifth = Sixth;\n"
+            f"type Sixth = {OPENSCQ30_LIB}::DeviceModel;\n"
+            "fn f(m: First) { m.device_registry(); }\n",
+        )
+        self.assert_violation(violations, relative, 4, "device_registry")
+
     def test_deref_wrapper_of_device_model_receiver_fails(self):
         relative = "cli/src/cli/device.rs"
         violations = self.violations(
@@ -1092,6 +1154,24 @@ class PositiveExamples(Fixture):
         )
         self.assertEqual([], violations)
 
+    def test_cyclic_local_aliases_do_not_block_the_scan(self):
+        violations = self.violations(
+            "cli/src/cli/device.rs",
+            "type First = Second; type Second = First;\n"
+            "struct Other; impl Other { fn device_registry(&self) {} }\n"
+            "fn f(m: Other) { m.device_registry(); }\n",
+        )
+        self.assertEqual([], violations)
+
+    def test_absolute_non_model_alias_is_still_allowed(self):
+        write(self.root, "lib/src/lib.rs", "pub struct Other; impl Other { pub fn device_registry(&self) {} } pub type Alias = Other;\n")
+        self.assertEqual([], self.violations(
+            "cli/src/cli/device.rs",
+            f"fn f(m: ::{OPENSCQ30_LIB}::Alias) {{\n"
+            f"    <::{OPENSCQ30_LIB}::Alias>::device_registry(&m);\n"
+            "}\n",
+        ))
+
     def test_deref_wrapper_of_other_type_receiver_is_allowed(self):
         violations = self.violations(
             "cli/src/cli/device.rs",
@@ -1145,6 +1225,22 @@ class PositiveExamples(Fixture):
 
 
 class AllowlistRules(Fixture):
+    def test_allowlist_is_never_rewritten_by_the_checker(self):
+        registry = self.root / "scripts/legacy_boundary_allowlist.json"
+        # Noncanonical whitespace exposes even a rewrite with unchanged entries.
+        registry.write_bytes(b'{ "schema": 1, "exceptions" : [] }\n\n')
+        original = registry.read_bytes()
+        for source, expected in (("", 0), ("use openscq30_lib::OpenSCQ30Session;", 1)):
+            with self.subTest(expected=expected):
+                write(self.root, "cli/src/cli/device.rs", source)
+                result = subprocess.run(
+                    [sys.executable, "-B", str(SCRIPT), "--root", str(self.root), "--check"],
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(expected, result.returncode, result.stdout + result.stderr)
+                self.assertEqual(original, registry.read_bytes())
+
     def test_unlisted_file_is_rejected_and_listed_file_is_bounded(self):
         relative = "desktop/src/pilot/app_catalog.rs"
         write(self.root, relative, "use openscq30_lib::OpenSCQ30Session;\n")
@@ -1345,13 +1441,6 @@ class RepositoryAndCI(unittest.TestCase):
         )
         self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
         self.assertIn("legacy boundary check passed", completed.stdout)
-
-    def test_allowlist_is_never_rewritten_by_the_checker(self):
-        self.assertFalse(hasattr(self.module, "write_allowlist"))
-        self.assertFalse(hasattr(self.module, "update_allowlist"))
-        source = SCRIPT.read_text(encoding="utf-8")
-        self.assertNotIn("--update", source)
-        self.assertNotIn("--write", source)
 
     def test_lint_workflow_runs_the_check_on_all_pull_requests(self):
         workflow = (ROOT / ".github/workflows/lint.yml").read_text(encoding="utf-8")
