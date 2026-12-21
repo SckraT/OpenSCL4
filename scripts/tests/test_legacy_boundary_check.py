@@ -23,6 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts/legacy_boundary_check.py"
 ALLOWLIST = ROOT / "scripts/legacy_boundary_allowlist.json"
+OPENSCQ30_LIB = "openscq30_" + "lib"
 
 
 def load_module():
@@ -434,6 +435,257 @@ class NegativeExamples(Fixture):
         )
         self.assert_violation(violations, relative, 2, "device_registry")
 
+    def test_angle_qualified_device_model_factory_paths_fail(self):
+        relative = "cli/src/cli/device.rs"
+        violations = self.violations(
+            relative,
+            f"use {OPENSCQ30_LIB}::DeviceModel;\n"
+            "fn f<B>(m: &DeviceModel, b: &B) {\n"
+            "    let _ = <DeviceModel>::device_registry(m, b);\n"
+            "    let _ = <DeviceModel>::demo_device_registry::<B>(m, b);\n"
+            f"    let _ = <{OPENSCQ30_LIB}::DeviceModel>::device_registry(m, b);\n"
+            "}\n",
+        )
+        self.assert_violation(violations, relative, 3, "device_registry")
+        self.assert_violation(violations, relative, 4, "device_registry")
+        self.assert_violation(violations, relative, 5, "device_registry")
+
+    def test_angle_qualified_crate_driver_factory_path_fails(self):
+        relative = "lib/src/client/user.rs"
+        violations = self.violations(
+            relative,
+            "fn f(m: &crate::devices::DeviceModel) {\n"
+            "    let _ = <crate::devices::DeviceModel>::device_registry(m);\n"
+            "}\n",
+        )
+        self.assert_violation(violations, relative, 2, "device_registry")
+
+    def test_angle_qualified_factory_call_through_local_type_alias_fails(self):
+        relative = "cli/src/cli/device.rs"
+        violations = self.violations(
+            relative,
+            f"use {OPENSCQ30_LIB}::DeviceModel;\n"
+            "type Model = DeviceModel;\n"
+            "fn f(m: &Model) {\n"
+            "    let _ = <Model>::device_registry(m);\n"
+            "}\n",
+        )
+        self.assert_violation(violations, relative, 4, "device_registry")
+
+    def test_angle_qualified_factory_call_through_cross_file_alias_fails(self):
+        write(
+            self.root,
+            "lib/src/lib.rs",
+            "pub use devices::DeviceModel as Alias;\n",
+        )
+        relative = "cli/src/cli/device.rs"
+        violations = self.violations(
+            relative,
+            f"use {OPENSCQ30_LIB}::Alias;\n"
+            "fn f<B>(m: &Alias, b: &B) {\n"
+            "    let _ = <Alias>::device_registry(m, b);\n"
+            "    let _ = <Alias>::demo_device_registry::<B>(m, b);\n"
+            "}\n",
+        )
+        self.assert_violation(violations, relative, 3, "device_registry")
+        self.assert_violation(violations, relative, 4, "device_registry")
+
+    def test_self_qualified_factory_call_in_device_model_impl_fails(self):
+        relative = "cli/src/cli/device.rs"
+        violations = self.violations(
+            relative,
+            f"use {OPENSCQ30_LIB}::DeviceModel;\n"
+            "trait RegistryCall {}\n"
+            "impl RegistryCall for DeviceModel {\n"
+            "    fn f<B>(m: &DeviceModel, b: &B) {\n"
+            "        let _ = Self::device_registry(m, b);\n"
+            "        let _ = <Self>::demo_device_registry::<B>(m, b);\n"
+            "    }\n"
+            "}\n",
+        )
+        self.assert_violation(violations, relative, 5, "device_registry")
+        self.assert_violation(violations, relative, 6, "device_registry")
+
+    def test_self_qualified_factory_call_in_alias_impl_fails(self):
+        relative = "cli/src/cli/device.rs"
+        violations = self.violations(
+            relative,
+            f"use {OPENSCQ30_LIB}::DeviceModel;\n"
+            "type Model = DeviceModel;\n"
+            "impl Model { fn call(m: &Model) { let _ = Self::device_registry(m); } }\n",
+        )
+        self.assert_violation(violations, relative, 3, "device_registry")
+
+    def test_deref_wrapper_of_device_model_receiver_fails(self):
+        relative = "cli/src/cli/device.rs"
+        violations = self.violations(
+            relative,
+            f"use {OPENSCQ30_LIB}::DeviceModel;\n"
+            "struct W(DeviceModel);\n"
+            "impl std::ops::Deref for W { type Target = DeviceModel; fn deref(&self) -> &DeviceModel { &self.0 } }\n"
+            "fn f(w: W) { let _ = w.device_registry(); }\n",
+        )
+        self.assert_violation(violations, relative, 4, "device_registry")
+
+    def test_cross_file_deref_wrapper_of_device_model_receiver_fails(self):
+        write(
+            self.root,
+            "lib/src/wrapper.rs",
+            f"use {OPENSCQ30_LIB}::DeviceModel;\n"
+            "pub struct W(DeviceModel);\n"
+            "impl std::ops::Deref for W { type Target = DeviceModel; fn deref(&self) -> &DeviceModel { &self.0 } }\n",
+        )
+        relative = "lib/src/client/user.rs"
+        violations = self.violations(
+            relative,
+            "use crate::wrapper::W;\n"
+            "fn f(w: W) { let _ = w.device_registry(); }\n",
+        )
+        self.assert_violation(violations, relative, 2, "device_registry")
+
+    def test_chained_local_deref_wrappers_of_device_model_fail(self):
+        relative = "cli/src/cli/device.rs"
+        violations = self.violations(
+            relative,
+            f"use {OPENSCQ30_LIB}::DeviceModel;\n"
+            "struct W(DeviceModel);\n"
+            "struct W2(W);\n"
+            "impl std::ops::Deref for W { type Target = DeviceModel; fn deref(&self) -> &DeviceModel { &self.0 } }\n"
+            "impl std::ops::Deref for W2 { type Target = W; fn deref(&self) -> &W { &self.0 } }\n"
+            "fn f(w: W2) { let _ = w.device_registry(); }\n",
+        )
+        self.assert_violation(violations, relative, 6, "device_registry")
+
+    def test_generic_deref_bound_receiver_fails(self):
+        relative = "cli/src/cli/device.rs"
+        violations = self.violations(
+            relative,
+            f"use {OPENSCQ30_LIB}::DeviceModel;\n"
+            "fn f<T: std::ops::Deref<Target = DeviceModel>>(w: &T) { let _ = w.device_registry(); }\n"
+            "fn g<T>(w: &T) where T: std::ops::Deref<Target = DeviceModel> { let _ = w.device_registry(); }\n",
+        )
+        self.assert_violation(violations, relative, 2, "device_registry")
+        self.assert_violation(violations, relative, 3, "device_registry")
+
+    def test_dyn_and_impl_trait_factory_receivers_fail(self):
+        relative = "cli/src/cli/device.rs"
+        violations = self.violations(
+            relative,
+            "trait Legacy { fn device_registry(&self); }\n"
+            "fn f(w: &dyn Legacy) { let _ = w.device_registry(); }\n"
+            "fn g(w: impl Legacy) { let _ = w.device_registry(); }\n",
+        )
+        self.assert_violation(violations, relative, 2, "device_registry")
+        self.assert_violation(violations, relative, 3, "device_registry")
+
+    def test_alias_to_reference_of_device_model_receiver_fails(self):
+        relative = "cli/src/cli/device.rs"
+        violations = self.violations(
+            relative,
+            f"use {OPENSCQ30_LIB}::DeviceModel;\n"
+            "type ModelRef = &'static DeviceModel;\n"
+            "fn f(m: ModelRef) { let _ = m.device_registry(); }\n",
+        )
+        self.assert_violation(violations, relative, 3, "device_registry")
+
+    def test_chained_glob_reexports_keep_device_model_alias(self):
+        write(
+            self.root,
+            "lib/src/a.rs",
+            "pub use crate::devices::DeviceModel as A1;\n"
+            "pub use crate::settings::*;\n",
+        )
+        write(self.root, "lib/src/b.rs", "pub use crate::a::*;\n")
+        write(
+            self.root,
+            "lib/src/lib.rs",
+            "pub mod a;\npub mod b;\npub use b::*;\n",
+        )
+        relative = "lib/src/client/user.rs"
+        violations = self.violations(
+            relative,
+            "use crate::A1;\n"
+            "fn f(m: A1) { let _ = m.device_registry(); }\n",
+        )
+        self.assert_violation(violations, relative, 2, "device_registry")
+
+    def test_inline_module_glob_reexport_chain_keeps_device_model_alias(self):
+        write(
+            self.root,
+            "lib/src/alias.rs",
+            "pub mod deep { pub use crate::devices::DeviceModel as Alias; }\n"
+            "pub use crate::settings::*;\n"
+            "pub use self::deep::*;\n",
+        )
+        write(self.root, "lib/src/lib.rs", "pub mod alias;\npub use alias::*;\n")
+        relative = "lib/src/client/user.rs"
+        violations = self.violations(
+            relative,
+            "use crate::Alias;\n"
+            "fn f(m: Alias) { let _ = m.device_registry(); }\n",
+        )
+        self.assert_violation(violations, relative, 2, "device_registry")
+
+    def test_three_step_glob_reexports_keep_device_model_alias(self):
+        write(
+            self.root,
+            "lib/src/a.rs",
+            "pub use crate::devices::DeviceModel as A1;\n",
+        )
+        write(self.root, "lib/src/b.rs", "pub use crate::a::*;\n")
+        write(self.root, "lib/src/c.rs", "pub use crate::b::*;\n")
+        write(
+            self.root,
+            "lib/src/lib.rs",
+            "pub mod a;\npub mod b;\npub mod c;\npub use c::*;\n",
+        )
+        relative = "lib/src/client/user.rs"
+        violations = self.violations(
+            relative,
+            "use crate::A1;\n"
+            "fn f(m: A1) { let _ = m.device_registry(); }\n",
+        )
+        self.assert_violation(violations, relative, 2, "device_registry")
+
+    def test_chained_glob_reexports_of_controller_are_resolved(self):
+        write(
+            self.root,
+            "desktop/src/reexport.rs",
+            "pub use crate::controller::*;\n",
+        )
+        write(
+            self.root,
+            "desktop/src/lib.rs",
+            "pub mod reexport;\npub use reexport::*;\n",
+        )
+        relative = "desktop/src/pilot/devices.rs"
+        violations = self.violations(relative, "use crate::Failure;\n")
+        self.assert_violation(violations, relative, 1, "controller::Failure")
+
+    def test_angle_qualified_self_as_trait_factory_path_fails(self):
+        relative = "cli/src/cli/device.rs"
+        violations = self.violations(
+            relative,
+            f"use {OPENSCQ30_LIB}::DeviceModel;\n"
+            "trait RegistryCall {}\n"
+            "impl RegistryCall for DeviceModel {\n"
+            "    fn f(m: &DeviceModel) { let _ = <Self as RegistryCall>::device_registry(m); }\n"
+            "}\n",
+        )
+        self.assert_violation(violations, relative, 4, "device_registry")
+
+    def test_renamed_deref_trait_wrapper_receiver_fails(self):
+        relative = "cli/src/cli/device.rs"
+        violations = self.violations(
+            relative,
+            f"use {OPENSCQ30_LIB}::DeviceModel;\n"
+            "use std::ops::Deref as D;\n"
+            "struct W(DeviceModel);\n"
+            "impl D for W { type Target = DeviceModel; fn deref(&self) -> &DeviceModel { &self.0 } }\n"
+            "fn f(w: W) { let _ = w.device_registry(); }\n",
+        )
+        self.assert_violation(violations, relative, 5, "device_registry")
+
     def test_cli_integration_test_super_depth_uses_target_crate_root(self):
         cases = (
             ("cli/tests/pilot_a3954.rs", "use super::X;\n"),
@@ -817,6 +1069,46 @@ class PositiveExamples(Fixture):
             "type Alias = R;\n"
             "impl R { fn device_registry(&self) {} }\n"
             "fn f(r: Alias) { let _ = Alias::device_registry(&r); }\n",
+        )
+        self.assertEqual([], violations)
+
+    def test_angle_qualified_factory_call_on_foreign_type_is_allowed(self):
+        violations = self.violations(
+            "cli/src/cli/device.rs",
+            "struct Other;\n"
+            "impl Other { fn device_registry(&self) {} }\n"
+            "fn f(o: &Other) { let _ = <Other>::device_registry(o); }\n",
+        )
+        self.assertEqual([], violations)
+
+    def test_self_qualified_factory_call_in_foreign_impl_is_allowed(self):
+        violations = self.violations(
+            "cli/src/cli/device.rs",
+            "struct Other;\n"
+            "impl Other {\n"
+            "    fn device_registry(&self) {}\n"
+            "    fn call() { let _ = Self::device_registry(&Other); let _ = <Self>::device_registry(&Other); }\n"
+            "}\n",
+        )
+        self.assertEqual([], violations)
+
+    def test_deref_wrapper_of_other_type_receiver_is_allowed(self):
+        violations = self.violations(
+            "cli/src/cli/device.rs",
+            "struct Other;\n"
+            "impl Other { fn device_registry(&self) {} }\n"
+            "struct W(Other);\n"
+            "impl std::ops::Deref for W { type Target = Other; fn deref(&self) -> &Other { &self.0 } }\n"
+            "fn f(w: W) { let _ = w.device_registry(); }\n",
+        )
+        self.assertEqual([], violations)
+
+    def test_angle_qualified_non_factory_path_is_allowed(self):
+        violations = self.violations(
+            "cli/src/cli/device.rs",
+            "struct Other;\n"
+            "impl Other { fn new() -> Self { Other } }\n"
+            "fn f() -> Other { <Other>::new() }\n",
         )
         self.assertEqual([], violations)
 
