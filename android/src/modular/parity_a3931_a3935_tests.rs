@@ -56,6 +56,7 @@ const STATE_LENGTH: usize = 44;
 const BUTTON_BLOCK_START: usize = 24;
 const BUTTON_ENTRY_COUNT: usize = 6;
 const TWS_CONNECTED_OFFSET: usize = 1;
+const LEFT_BATTERY_OFFSET: usize = 2;
 
 /// The legacy action names the shared catalog publishes for the family's
 /// `COMMON_BUTTON_ACTIONS` table (`[0, 1, 2, 3, 4, 5, 6]`).
@@ -1457,7 +1458,11 @@ fn a3931_a3935_tws_change_uses_the_fresh_half_and_rejects_the_stale_half() {
 
         // Negative: the read-back carries the requested id only in the other
         // (stale connected) half; the write-time high half stays old -> mismatch.
-        let wrong_half_read_back = body_with_action(&disconnected_initial, case, 0x16);
+        let mut wrong_half_read_back = body_with_action(&disconnected_initial, case, 0x16);
+        // A pre-read may still be queued for publication when the command returns.
+        // Mark only the read-back, independently of the gesture being checked.
+        assert_ne!(disconnected_initial[LEFT_BATTERY_OFFSET], 4);
+        wrong_half_read_back[LEFT_BATTERY_OFFSET] = 4; // 4 of 5 levels = 80%.
         assert_eq!(wrong_half_read_back[case.action_offset], 0x16);
         let device = ScriptedDevice::new(
             code,
@@ -1488,7 +1493,10 @@ fn a3931_a3935_tws_change_uses_the_fresh_half_and_rejects_the_stale_half() {
         );
         let published = wait_for(&open.service, |view| {
             view.revision > ready.revision
-                && matches!(view.connection, ModularConnection::Ready { .. })
+                && matches!(
+                    &view.connection,
+                    ModularConnection::Ready { snapshot } if snapshot.battery.left == Some(80)
+                )
         });
         let after = snapshot_of(&published);
         assert_eq!(
