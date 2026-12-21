@@ -9,6 +9,7 @@ pub mod client;
 mod connection_backend;
 mod device_model;
 mod devices;
+pub mod discovery;
 pub mod i18n;
 pub(crate) mod macros;
 pub(crate) mod serialization;
@@ -18,5 +19,10 @@ pub mod util;
 pub use api::*;
 pub use connection_backend::*;
 pub use device_model::DeviceModel;
+pub use discovery::{
+    ConnectionVariant, DiscoveredDevice, Discovery, DiscoveryError, DiscoveryRequest,
+    DiscoverySnapshot, DiscoverySource, ModelResolution, SearchGeneration, ServiceSelection,
+    StubDiscoverySource,
+};
 
 extern crate self as openscq30_lib;
