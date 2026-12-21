@@ -14,9 +14,10 @@
 //! record no transport here could open, so the pilot hides that part of the dialog (`AppState.add-demo-unavailable`)
 //! and installs no handler that would write one. The release window keeps its demo mode unchanged.
 //!
-//! Every request carries a token: closing the dialog or choosing another model abandons the request it was showing,
-//! cancels the platform search and invalidates its discovery generation, and the result of an abandoned request
-//! changes nothing. A selected paired device is written only while its discovery snapshot is still the catalog's
+//! Every request carries a token. Choosing another model abandons the current request. Closing the dialog clears
+//! the window flag. The next add-dialog action or discovery/pairing result triggers sync, which cancels the
+//! outstanding search before a late result can change the dialog.
+//! A selected paired device is written only while its discovery snapshot is still the catalog's
 //! current search, so a stale selection writes no record and opens no card. The session owner is not involved in
 //! discovery — only the one [`Lifecycle`](super::lifecycle) worker opens, closes and cancels sessions; this module
 //! only discovers devices and writes/removes the catalog record.
@@ -234,7 +235,9 @@ impl CatalogPath for ModularCatalog {
 /// `A3005`) makes the discovery of that model answer the window's typed not-found failure instead, so the UI
 /// Automation scenario can drive the dialog's translated failure state. A release build never calls the seam.
 fn test_discovery_source(model: DeviceModel) -> Option<Arc<dyn DiscoverySource>> {
-    if !cfg!(debug_assertions) {
+    // Headless tests inject their own source. A developer's UIA environment must never
+    // replace it, even when the test binary was built with debug assertions.
+    if cfg!(test) || !cfg!(debug_assertions) {
         return None;
     }
     let requested = std::env::var("OPENSCL4_PILOT_TEST_DISCOVERY").ok()?;
@@ -507,10 +510,8 @@ impl CatalogBinding {
 
     /// Follows the window when the dialog's own close button was used.
     ///
-    /// The release dialog closes itself by clearing `AppState.adding` (`pages/add_device.slint`), so the dialog's
-    /// backend has to notice that before a result still in flight could publish the open dialog again. That close
-    /// is the same abandonment as choosing another model: the request token moves on, the platform search is
-    /// cancelled and a late discovery changes nothing.
+    /// The close button clears only `AppState.adding`. The next add-dialog action or
+    /// discovery/pairing result calls this method to invalidate the token and cancel the outstanding search.
     fn sync(&mut self, window: &AppWindow) {
         if self.add.adding && !window.global::<crate::AppState>().get_adding() {
             self.add.close();
