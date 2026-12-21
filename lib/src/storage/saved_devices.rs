@@ -4,7 +4,8 @@
 //! without creating `OpenSCQ30Session`, a driver or a transport. Both APIs use the same database file in the
 //! same schema and observe each other's committed changes. Reads never create or migrate a database: a missing
 //! file reads as empty, and an existing file without the current schema returns `UnmigratedSchema` and is left
-//! untouched. Only the first `add` creates the directory, database and schema.
+//! untouched. Only the first `add` creates the directory, database and schema, while `initialize` can migrate
+//! an existing older database without creating a missing one or adding a device record.
 //!
 //! A saved device is only the record: its model, address and whether it is a demonstration device. Reading or
 //! changing it opens no Bluetooth connection and no management session.
@@ -31,17 +32,20 @@ pub enum SavedDevicesError {
     /// The existing database file does not have the current saved-device schema and was left unmodified.
     #[error("saved device database schema is not migrated")]
     UnmigratedSchema,
+    /// The database file does not exist, so initialization has nothing to migrate.
+    #[error("saved device database does not exist")]
+    MissingDatabase,
     /// The database could not be read or written.
     #[error("saved device storage failed")]
-    Storage(#[from] StorageError),
+    Storage(#[source] StorageError),
     /// The blocking database operation did not complete.
     #[error("saved device storage task failed")]
     TaskFailed,
 }
 
 impl SavedDevicesError {
-    fn from_storage(error: StorageError) -> Self {
-        match error {
+    fn from_storage(error: impl Into<StorageError>) -> Self {
+        match error.into() {
             StorageError::NotFound { .. } => Self::NotFound,
             other => Self::Storage(other),
         }
@@ -110,6 +114,33 @@ impl SavedDevicesStore {
         .await
     }
 
+    /// Migrates an existing database to the current schema without creating a missing database or a record.
+    ///
+    /// A missing database returns `MissingDatabase` and creates nothing, including its directory. An existing
+    /// database with an older schema is migrated in place, an already current database is left as is, and a
+    /// database with a newer schema returns `UnmigratedSchema` without being written.
+    pub async fn initialize(&self) -> Result<(), SavedDevicesError> {
+        let path = self.path.clone();
+        blocking(move || {
+            let Some(mut connection) = open_existing_connection(&path, write_flags())? else {
+                return Err(SavedDevicesError::MissingDatabase);
+            };
+            let version =
+                migration::schema_version(&connection).map_err(SavedDevicesError::from_storage)?;
+            let current = migration::current_schema_version();
+            if version == current {
+                Ok(())
+            } else if version < current {
+                migration::migrate(&mut connection, migration::MIGRATIONS)
+                    .map_err(SavedDevicesError::from_storage)?;
+                Ok(())
+            } else {
+                Err(SavedDevicesError::UnmigratedSchema)
+            }
+        })
+        .await
+    }
+
     /// Changes the model and demonstration flag of the record at `target`.
     ///
     /// The record must name the same address and the record must already exist; a missing record or a record of
@@ -170,32 +201,44 @@ fn write_flags() -> OpenFlags {
     OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_URI | OpenFlags::SQLITE_OPEN_NO_MUTEX
 }
 
-/// Opens an existing database for reading or writing without creating or migrating it.
-///
-/// A missing file is `None`. An existing file that does not have the current schema is `UnmigratedSchema` and is
-/// left untouched, so neither a read nor a record change can initialize the schema.
-fn open_existing(path: &Path, flags: OpenFlags) -> Result<Option<Connection>, SavedDevicesError> {
-    if !path.try_exists().map_err(StorageError::from)? {
+/// Opens an existing database connection without creating, migrating or checking its schema.
+fn open_existing_connection(
+    path: &Path,
+    flags: OpenFlags,
+) -> Result<Option<Connection>, SavedDevicesError> {
+    if !path.try_exists().map_err(SavedDevicesError::from_storage)? {
         return Ok(None);
     }
-    let connection = Connection::open_with_flags(path, flags).map_err(StorageError::from)?;
+    let connection =
+        Connection::open_with_flags(path, flags).map_err(SavedDevicesError::from_storage)?;
     migration::enable_foreign_keys(&connection);
-    if !migration::is_current_schema(&connection).map_err(StorageError::from)? {
+    Ok(Some(connection))
+}
+
+/// Opens an existing database for reading or writing without creating or migrating it.
+///
+/// A missing file is `None`. An existing file that does not have exactly the current schema is
+/// `UnmigratedSchema` and is left untouched, so neither a read nor a record change can initialize the schema.
+fn open_existing(path: &Path, flags: OpenFlags) -> Result<Option<Connection>, SavedDevicesError> {
+    let Some(connection) = open_existing_connection(path, flags)? else {
+        return Ok(None);
+    };
+    if !migration::is_current_schema(&connection).map_err(SavedDevicesError::from_storage)? {
         return Err(SavedDevicesError::UnmigratedSchema);
     }
     Ok(Some(connection))
 }
 
-/// Creates the database directory when needed and applies the current schema on the first write.
+/// Creates the database directory and file when needed and applies the current schema on the first write.
 fn open_or_create(path: &Path) -> Result<Connection, SavedDevicesError> {
     if let Some(parent) = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
     {
-        std::fs::create_dir_all(parent).map_err(StorageError::from)?;
+        std::fs::create_dir_all(parent).map_err(SavedDevicesError::from_storage)?;
     }
-    let mut connection = Connection::open(path).map_err(StorageError::from)?;
-    migration::initialize(&mut connection).map_err(StorageError::from)?;
+    let mut connection = Connection::open(path).map_err(SavedDevicesError::from_storage)?;
+    migration::initialize(&mut connection).map_err(SavedDevicesError::from_storage)?;
     Ok(connection)
 }
 
@@ -215,8 +258,8 @@ mod tests {
     use crate::{
         DeviceModel,
         storage::{
-            OpenSCQ30Database, PairedDevice, ProfileMigrationOutcome, SavedDevicesError,
-            SavedDevicesStore, migrate_legacy_profiles,
+            Error as StorageError, OpenSCQ30Database, PairedDevice, ProfileMigrationOutcome,
+            SavedDevicesError, SavedDevicesStore, migrate_legacy_profiles,
         },
     };
 
@@ -297,6 +340,16 @@ mod tests {
                 ("SoundcoreA3954", PRESET, PRESET_FIELDS),
             )
             .expect("insert a legacy quick preset");
+    }
+
+    fn version_zero_fixture(path: &Path) {
+        let connection = Connection::open(path).expect("open a database at version zero");
+        connection
+            .execute_batch(
+                "CREATE TABLE synthetic_marker (value TEXT);
+                 INSERT INTO synthetic_marker (value) VALUES ('synthetic');",
+            )
+            .expect("write a schema at version zero");
     }
 
     fn profile_rows(path: &Path) -> Vec<(String, String, String)> {
@@ -569,16 +622,7 @@ mod tests {
         let empty_path = directory.path().join("empty.sqlite");
         fs::write(&empty_path, []).expect("create an empty database file");
         let version_zero_path = directory.path().join("version-zero.sqlite");
-        {
-            let connection =
-                Connection::open(&version_zero_path).expect("open a database at version zero");
-            connection
-                .execute_batch(
-                    "CREATE TABLE synthetic_marker (value TEXT);
-                     INSERT INTO synthetic_marker (value) VALUES ('synthetic');",
-                )
-                .expect("write a schema at version zero");
-        }
+        version_zero_fixture(&version_zero_path);
 
         for (label, path) in [("empty", &empty_path), ("version zero", &version_zero_path)] {
             let store = SavedDevicesStore::new(path);
@@ -642,6 +686,115 @@ mod tests {
             .query_row("SELECT value FROM synthetic_marker", [], |row| row.get(0))
             .unwrap();
         assert_eq!(marker, "synthetic", "migration keeps unrelated data");
+    }
+
+    #[tokio::test]
+    async fn initialize_migrates_existing_older_databases_without_creating_a_missing_one() {
+        let directory = tempfile::tempdir().expect("a temporary directory");
+        let missing_path = directory.path().join("absent").join("database.sqlite");
+        let missing = SavedDevicesStore::new(&missing_path);
+        assert!(matches!(
+            missing.initialize().await,
+            Err(SavedDevicesError::MissingDatabase)
+        ));
+        assert!(
+            !missing_path.exists(),
+            "initialize does not create a missing database"
+        );
+        assert!(
+            !missing_path.parent().expect("a parent").exists(),
+            "initialize does not create a missing database directory"
+        );
+
+        let empty_path = directory.path().join("empty.sqlite");
+        fs::write(&empty_path, []).expect("create an empty database file");
+        let empty_store = SavedDevicesStore::new(&empty_path);
+        empty_store
+            .initialize()
+            .await
+            .expect("initialize migrates an existing empty file");
+        assert!(
+            empty_store.list().await.unwrap().is_empty(),
+            "migration adds no device record"
+        );
+        let version: u32 = Connection::open(&empty_path)
+            .unwrap()
+            .query_row("SELECT user_version FROM pragma_user_version", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(version, 1);
+
+        let version_zero_path = directory.path().join("version-zero.sqlite");
+        version_zero_fixture(&version_zero_path);
+        let zero_store = SavedDevicesStore::new(&version_zero_path);
+        zero_store
+            .initialize()
+            .await
+            .expect("initialize migrates an existing version-zero database");
+        assert!(zero_store.list().await.unwrap().is_empty());
+        let connection = Connection::open(&version_zero_path).unwrap();
+        let marker: String = connection
+            .query_row("SELECT value FROM synthetic_marker", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(marker, "synthetic", "migration keeps unrelated data");
+
+        let current_path = directory.path().join("current.sqlite");
+        legacy_fixture(&current_path);
+        let before = fs::read(&current_path).expect("read the current database");
+        let current_store = SavedDevicesStore::new(&current_path);
+        current_store
+            .initialize()
+            .await
+            .expect("initialize accepts an already current database");
+        assert_eq!(current_store.list().await.unwrap().len(), 3);
+        assert_eq!(
+            fs::read(&current_path).expect("read the current database after initialize"),
+            before,
+            "initialize does not rewrite an already current database"
+        );
+    }
+
+    #[tokio::test]
+    async fn future_schema_version_is_refused_without_writing() {
+        let directory = tempfile::tempdir().expect("a temporary directory");
+        let path = directory.path().join("future.sqlite");
+        legacy_fixture(&path);
+        {
+            let connection = Connection::open(&path).expect("open the future database");
+            connection
+                .execute_batch("PRAGMA user_version = 2;")
+                .expect("mark a future schema version");
+        }
+        let before = fs::read(&path).expect("read the future database");
+        let store = SavedDevicesStore::new(&path);
+        let listed = store.list().await;
+        let fetched = store.get(REAL_MAC.into()).await;
+        let updated = store.update(REAL_MAC.into(), real_record()).await;
+        let removed = store.remove(REAL_MAC.into()).await;
+        let initialized = store.initialize().await;
+        assert_eq!(
+            fs::read(&path).expect("read the future database after store operations"),
+            before,
+            "store operations do not write a future database"
+        );
+        assert!(matches!(listed, Err(SavedDevicesError::UnmigratedSchema)));
+        assert!(matches!(fetched, Err(SavedDevicesError::UnmigratedSchema)));
+        assert!(matches!(updated, Err(SavedDevicesError::UnmigratedSchema)));
+        assert!(matches!(removed, Err(SavedDevicesError::UnmigratedSchema)));
+        assert!(matches!(
+            initialized,
+            Err(SavedDevicesError::UnmigratedSchema)
+        ));
+    }
+
+    #[test]
+    fn storage_not_found_maps_to_saved_device_not_found() {
+        let location = std::panic::Location::caller();
+        assert!(matches!(
+            SavedDevicesError::from_storage(StorageError::NotFound { location }),
+            SavedDevicesError::NotFound
+        ));
     }
 
     #[tokio::test]
@@ -823,6 +976,10 @@ mod tests {
         ));
         assert!(matches!(
             broken.add(real_record()).await,
+            Err(SavedDevicesError::Storage(_))
+        ));
+        assert!(matches!(
+            broken.initialize().await,
             Err(SavedDevicesError::Storage(_))
         ));
         assert_eq!(

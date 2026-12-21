@@ -19,12 +19,13 @@ pub fn migrate(
     migrations: &[Migration],
 ) -> Result<(), rusqlite::Error> {
     let tx = connection.transaction_with_behavior(TransactionBehavior::Exclusive)?;
-    let version = current_version(&tx)?;
+    let version = schema_version(&tx)?;
     debug!("on migration version {version}");
+    let start = usize::try_from(version).unwrap_or(usize::MAX);
 
-    if version < migrations.len() {
-        for (i, migration) in migrations[version..].iter().enumerate() {
-            debug!("starting migration {}", version + i);
+    if start < migrations.len() {
+        for (i, migration) in migrations[start..].iter().enumerate() {
+            debug!("starting migration {}", start + i);
             match migration {
                 Migration::Sql(sql) => {
                     tx.execute_batch(sql)?;
@@ -54,15 +55,20 @@ pub fn enable_foreign_keys(connection: &Connection) {
     }
 }
 
-/// Reports whether the connection already sees the latest schema, without writing or starting a transaction.
-pub fn is_current_schema(connection: &Connection) -> Result<bool, rusqlite::Error> {
-    Ok(current_version(connection)? >= MIGRATIONS.len())
+/// Reads the schema version stored in the database without writing or starting a transaction.
+pub fn schema_version(connection: &Connection) -> Result<u32, rusqlite::Error> {
+    connection.query_row("SELECT user_version FROM pragma_user_version", [], |row| {
+        row.get::<_, u32>(0)
+    })
 }
 
-fn current_version(connection: &Connection) -> Result<usize, rusqlite::Error> {
-    let version =
-        connection.query_row("SELECT user_version FROM pragma_user_version", [], |row| {
-            row.get::<_, u32>(0)
-        })?;
-    Ok(usize::try_from(version).expect("current migration number should fit within usize"))
+/// The schema version this build creates and expects.
+pub fn current_schema_version() -> u32 {
+    u32::try_from(MIGRATIONS.len()).unwrap_or(u32::MAX)
+}
+
+/// Reports whether the connection already sees exactly the current schema, without writing or starting a
+/// transaction.
+pub fn is_current_schema(connection: &Connection) -> Result<bool, rusqlite::Error> {
+    Ok(schema_version(connection)? == current_schema_version())
 }
