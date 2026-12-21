@@ -16,6 +16,7 @@ import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
 import com.oppzippy.openscq30.lib.bindings.OpenScq30Session
 import com.oppzippy.openscq30.lib.wrapper.ConnectionDescriptor
 import com.oppzippy.openscq30.test.MainDispatcherRule
+import dagger.Lazy as DaggerLazy
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.impl.annotations.MockK
@@ -46,10 +47,11 @@ class DeviceSettingsManagerTest {
         val mockIntent: Intent = mockk(relaxed = true)
         every { intentFactory(any(), any()) } returns mockIntent
 
+        val session = mockk<OpenScq30Session>().apply {
+            coEvery { listDemoDevices(any()) } returns listOf(ConnectionDescriptor("Test", "00:00:00:00:00:00"))
+        }
         val viewModel = OpenSCQ30RootViewModel(
-            session = mockk<OpenScq30Session>().apply {
-                coEvery { listDemoDevices(any()) } returns listOf(ConnectionDescriptor("Test", "00:00:00:00:00:00"))
-            },
+            session = DaggerLazy { session },
             quickPresetSlotDao = mockk(relaxed = true),
             legacyEqualizerProfileDao = mockk<LegacyEqualizerProfileDao>(relaxed = true).also {
                 every { it.all() } returns emptyFlow()
@@ -78,7 +80,7 @@ class DeviceSettingsManagerTest {
         every { intentFactory(application, DeviceService::class.java) } returns mockk()
 
         val viewModel = OpenSCQ30RootViewModel(
-            session = mockk(relaxed = true),
+            session = DaggerLazy { mockk(relaxed = true) },
             quickPresetSlotDao = mockk(relaxed = true),
             legacyEqualizerProfileDao = mockk<LegacyEqualizerProfileDao>(relaxed = true).also {
                 every { it.all() } returns emptyFlow()

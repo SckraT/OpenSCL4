@@ -36,9 +36,11 @@ import com.oppzippy.openscq30.features.statusnotification.storage.FeaturedSettin
 import com.oppzippy.openscq30.features.statusnotification.storage.QuickPresetSlot
 import com.oppzippy.openscq30.features.statusnotification.storage.QuickPresetSlotDao
 import com.oppzippy.openscq30.lib.bindings.OpenScq30Device
+import com.oppzippy.openscq30.lib.bindings.OpenScq30Session
 import com.oppzippy.openscq30.lib.bindings.SessionFailureReason
 import com.oppzippy.openscq30.lib.wrapper.QuickPreset
 import com.oppzippy.openscq30.test.MainDispatcherRule
+import dagger.Lazy as DaggerLazy
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -88,6 +90,7 @@ class OpenSCQ30RootViewModelTest {
     private lateinit var featuredSettingSlotDao: FeaturedSettingSlotDao
     private lateinit var storedPresets: FakeStoredQuickPresetLibrary
     private lateinit var serviceRunning: MutableStateFlow<Boolean>
+    private lateinit var intentFactory: IntentFactory
     private val binding = slot<ServiceConnection>()
 
     @Before
@@ -95,7 +98,7 @@ class OpenSCQ30RootViewModelTest {
         application = mockk(relaxed = true)
         intent = mockk(relaxed = true)
         disconnectIntent = mockk(relaxed = true)
-        val intentFactory = mockk<IntentFactory>()
+        intentFactory = mockk<IntentFactory>()
         every { intentFactory(any(), any()) } returns intent
         every { intentFactory(DeviceService.ACTION_DISCONNECT) } returns disconnectIntent
         every { application.bindService(any(), capture(binding), any<Int>()) } returns true
@@ -115,24 +118,26 @@ class OpenSCQ30RootViewModelTest {
         serviceRunning = MutableStateFlow(false)
         mockkObject(DeviceService.Companion)
         every { DeviceService.isRunning } returns serviceRunning.asStateFlow()
-        viewModel = OpenSCQ30RootViewModel(
-            session = mockk(relaxed = true),
-            quickPresetSlotDao = quickPresetSlotDao,
-            legacyEqualizerProfileDao = mockk<LegacyEqualizerProfileDao>(relaxed = true).also {
-                every { it.all() } returns emptyFlow()
-            },
-            featuredSettingSlotDao = featuredSettingSlotDao,
-            intentFactory = intentFactory,
-            application = application,
-            preferences = preferences,
-            modularDeviceService = modularService,
-            modularCoordinator = modularCoordinator,
-            modularPilotSurfacePresenter = modularPilotSurfacePresenter,
-            storedPresets = storedPresets,
-            version2BreakingChangesMessage = mockk(),
-        )
+        viewModel = newViewModel(DaggerLazy { mockk(relaxed = true) })
         store = ViewModelStore().apply { put("root", viewModel) }
     }
+
+    private fun newViewModel(session: DaggerLazy<OpenScq30Session>): OpenSCQ30RootViewModel = OpenSCQ30RootViewModel(
+        session = session,
+        quickPresetSlotDao = quickPresetSlotDao,
+        legacyEqualizerProfileDao = mockk<LegacyEqualizerProfileDao>(relaxed = true).also {
+            every { it.all() } returns emptyFlow()
+        },
+        featuredSettingSlotDao = featuredSettingSlotDao,
+        intentFactory = intentFactory,
+        application = application,
+        preferences = preferences,
+        modularDeviceService = modularService,
+        modularCoordinator = modularCoordinator,
+        modularPilotSurfacePresenter = modularPilotSurfacePresenter,
+        storedPresets = storedPresets,
+        version2BreakingChangesMessage = mockk(),
+    )
 
     private fun attachService(status: MutableStateFlow<ConnectionStatus>) {
         val service = mockk<DeviceService>()
@@ -415,6 +420,76 @@ class OpenSCQ30RootViewModelTest {
         assertEquals("A3954", ready?.pilotState?.snapshot()?.model)
         assertNull(viewModel.deviceSettingsManager.value)
         verify(exactly = 1) { application.startForegroundService(any()) }
+    }
+
+    @Test
+    fun closedModeScreenNeverCreatesTheLegacySession() {
+        var legacyCalls = 0
+        val legacySession = object : DaggerLazy<OpenScq30Session> {
+            override fun get(): OpenScq30Session {
+                legacyCalls++
+                error("the closed mode must not create the legacy session")
+            }
+        }
+        val closedViewModel = newViewModel(legacySession)
+        val closedStore = ViewModelStore().apply { put("closed", closedViewModel) }
+        try {
+            modularSession.value = true
+            val mac = "AA:BB:CC:DD:EE:FF"
+            val next = "11:22:33:44:55:66"
+            val serviceStatus = MutableStateFlow<ConnectionStatus>(ConnectionStatus.AwaitingConnection)
+            closedViewModel.selectDevice(mac)
+            attachService(serviceStatus)
+            modularTarget.value = mac
+            modularState.value = stateOf(
+                sequence = 2,
+                revision = 1,
+                connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+                token = 9,
+            )
+            assertEquals(mac, closedViewModel.modularScreenState.value?.address)
+            assertNull(closedViewModel.deviceSettingsManager.value)
+
+            // A modular reconnect changes only the modular state; the legacy session stays unrequested.
+            modularState.value = stateOf(
+                sequence = 3,
+                revision = 1,
+                connection = ModularPilotConnection.Connecting,
+                token = 9,
+                generation = 2,
+            )
+            modularState.value = stateOf(
+                sequence = 4,
+                revision = 2,
+                connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+                token = 10,
+                generation = 2,
+            )
+            assertEquals(mac, closedViewModel.modularScreenState.value?.address)
+
+            // Switching the saved target in closed mode keeps the same service and legacy session unused.
+            closedViewModel.selectDevice(next)
+            modularTarget.value = next
+            modularState.value = stateOf(
+                sequence = 5,
+                revision = 1,
+                connection = ModularPilotConnection.Connecting,
+                token = 11,
+                targetKey = 2,
+            )
+            assertEquals(next, closedViewModel.modularScreenState.value?.address)
+            assertNull(closedViewModel.deviceSettingsManager.value)
+
+            // An explicit stop and the final clear release the screen without requesting a legacy session.
+            closedViewModel.stopDeviceService()
+            assertEquals(ConnectionStatus.Disconnected, closedViewModel.connectionStatusFlow.value)
+            assertNull(closedViewModel.modularScreenState.value)
+            closedStore.clear()
+            assertNull(closedViewModel.deviceSettingsManager.value)
+            assertEquals("the closed mode must not request the legacy session", 0, legacyCalls)
+        } finally {
+            closedStore.clear()
+        }
     }
 
     @Test

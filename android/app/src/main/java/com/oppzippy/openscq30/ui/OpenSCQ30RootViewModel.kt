@@ -46,6 +46,7 @@ import com.oppzippy.openscq30.lib.bindings.OpenScq30Session
 import com.oppzippy.openscq30.lib.wrapper.QuickPreset
 import com.oppzippy.openscq30.lib.wrapper.Value
 import com.oppzippy.openscq30.ui.utils.ToastHandler
+import dagger.Lazy as DaggerLazy
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -185,7 +186,7 @@ internal fun ModularStoredPresetsUiState.admitsStoredPresetTarget(target: Modula
 
 @HiltViewModel
 class OpenSCQ30RootViewModel @Inject constructor(
-    private val session: OpenScq30Session,
+    private val session: DaggerLazy<OpenScq30Session>,
     private val application: Application,
     private val intentFactory: IntentFactory,
     private val quickPresetSlotDao: QuickPresetSlotDao,
@@ -458,7 +459,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
         } else if (deviceSettingsManager.value?.deviceManager !== manager) {
             deviceSettingsManager.value?.close()
             deviceSettingsManager.value = DeviceSettingsManager(
-                session = session,
+                session = session.get(),
                 deviceManager = manager,
                 parent = viewModelScope.coroutineContext.job,
                 quickPresetSlotDao = quickPresetSlotDao,

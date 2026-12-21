@@ -161,7 +161,7 @@ internal class ModularTargetResolver(
                 failed(ModularTransportFailure.UNAVAILABLE)
             }
 
-            ConnectionBackend.MODULAR_REAL -> resolveRfcomm(macAddress)
+            ConnectionBackend.MODULAR_REAL -> resolveRfcomm(canonicalMacAddress(macAddress))
         }
     }
 

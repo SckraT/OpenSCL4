@@ -27,6 +27,7 @@ import com.oppzippy.openscq30.features.modular.ModularPilotState
 import com.oppzippy.openscq30.features.modular.ModularPilotSurface
 import com.oppzippy.openscq30.features.modular.ModularPilotSurfacePresenter
 import com.oppzippy.openscq30.features.modular.ModularPilotSurfaceRevision
+import com.oppzippy.openscq30.features.modular.SavedDevicesCatalog
 import com.oppzippy.openscq30.features.modular.toSurface
 import com.oppzippy.openscq30.features.preferences.Preferences
 import com.oppzippy.openscq30.features.quicksettings.LdacTileService
@@ -42,6 +43,7 @@ import com.oppzippy.openscq30.lib.bindings.clientSettingAvailability
 import com.oppzippy.openscq30.lib.wrapper.Setting
 import com.oppzippy.openscq30.lib.wrapper.Value
 import com.oppzippy.openscq30.widget.SettingWidget
+import dagger.Lazy as DaggerLazy
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlin.time.Duration.Companion.milliseconds
@@ -119,8 +121,16 @@ class DeviceService : LifecycleService() {
         val ldacState = _ldacState.asStateFlow()
     }
 
+    /** The legacy session is created lazily so the closed-mode path never constructs it. */
     @Inject
-    lateinit var session: OpenScq30Session
+    lateinit var legacySession: DaggerLazy<OpenScq30Session>
+
+    private val session: OpenScq30Session
+        get() = legacySession.get()
+
+    /** The shared saved-device catalog used by widget updates. */
+    @Inject
+    lateinit var savedDevices: SavedDevicesCatalog
 
     @Inject
     lateinit var notificationBuilder: NotificationBuilder
@@ -347,7 +357,7 @@ class DeviceService : LifecycleService() {
                         lifecycleScope.launch {
                             SettingWidget().updateConnectionStatus(
                                 applicationContext,
-                                session,
+                                { savedDevices.list() },
                                 connectionStatusFlow.value,
                                 glanceId,
                             )
@@ -454,10 +464,14 @@ class DeviceService : LifecycleService() {
             val widget = SettingWidget()
             connectionStatusFlow.collectLatest { connectionStatus ->
                 if (preferences.modularSession) return@collectLatest
-                widget.updateAllConnectionStatus(applicationContext, session, connectionStatus)
+                widget.updateAllConnectionStatus(applicationContext, { savedDevices.list() }, connectionStatus)
                 if (connectionStatus is ConnectionStatus.Connected) {
                     connectionStatus.deviceManager.watchForChangeNotification.collectLatest {
-                        widget.updateAllConnectionStatus(applicationContext, session, connectionStatus)
+                        widget.updateAllConnectionStatus(
+                            applicationContext,
+                            { savedDevices.list() },
+                            connectionStatus,
+                        )
                     }
                 }
             }
@@ -558,7 +572,7 @@ class DeviceService : LifecycleService() {
                 surfaceOwnership.releaseAfter {
                     SettingWidget().updateAllConnectionStatus(
                         applicationContext,
-                        session,
+                        { savedDevices.list() },
                         ConnectionStatus.Disconnected,
                     )
                 }

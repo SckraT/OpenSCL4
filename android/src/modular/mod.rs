@@ -16,6 +16,9 @@
 mod catalog;
 #[cfg(test)]
 mod catalog_tests;
+mod discovery;
+#[cfg(test)]
+mod discovery_tests;
 #[cfg(test)]
 mod parity_a3028_a3029_tests;
 #[cfg(test)]
@@ -36,6 +39,9 @@ mod profiles;
 mod rfcomm;
 #[cfg(test)]
 mod rfcomm_tests;
+mod saved_devices;
+#[cfg(test)]
+mod saved_devices_tests;
 mod service;
 #[cfg(test)]
 mod tests;
