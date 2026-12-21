@@ -316,7 +316,11 @@ pub fn sound_mode_scale_settings(position: i32) -> Vec<(SettingId, Value)> {
 
 #[cfg(test)]
 mod tests {
+    use crate::devices::soundcore::common::structures::{
+        NoiseCancelingMode as LegacyNoiseCancelingMode, TransparencyMode as LegacyTransparencyMode,
+    };
     use crate::settings::{Range, Select};
+    use openscq30_i18n::Translate;
     use strum::VariantArray;
 
     use super::*;
@@ -872,6 +876,61 @@ mod tests {
                 Some(ambient_transparency_mode_label(mode).as_str()),
                 "{name}"
             );
+        }
+
+        // While the legacy driver enums remain, the recorded labels and the client's own words equal the
+        // translations the client produced before it stopped importing them.
+        for (name, legacy, mode) in [
+            (
+                "Transport",
+                LegacyNoiseCancelingMode::Transport,
+                AmbientNoiseCancelingMode::Transport,
+            ),
+            (
+                "Outdoor",
+                LegacyNoiseCancelingMode::Outdoor,
+                AmbientNoiseCancelingMode::Outdoor,
+            ),
+            (
+                "Indoor",
+                LegacyNoiseCancelingMode::Indoor,
+                AmbientNoiseCancelingMode::Indoor,
+            ),
+            (
+                "Custom",
+                LegacyNoiseCancelingMode::Custom,
+                AmbientNoiseCancelingMode::Custom,
+            ),
+        ] {
+            let label = legacy.translate();
+            assert_eq!(
+                Some(label.as_str()),
+                noise_labels.get(name).and_then(serde_json::Value::as_str),
+                "{name} recorded label"
+            );
+            assert_eq!(label, ambient_noise_canceling_mode_label(mode), "{name}");
+        }
+        for (name, legacy, mode) in [
+            (
+                "FullyTransparent",
+                LegacyTransparencyMode::FullyTransparent,
+                TransparencyMode::FullyTransparent,
+            ),
+            (
+                "VocalMode",
+                LegacyTransparencyMode::VocalMode,
+                TransparencyMode::VocalMode,
+            ),
+        ] {
+            let label = legacy.translate();
+            assert_eq!(
+                Some(label.as_str()),
+                transparency_labels
+                    .get(name)
+                    .and_then(serde_json::Value::as_str),
+                "{name} recorded label"
+            );
+            assert_eq!(label, ambient_transparency_mode_label(mode), "{name}");
         }
 
         for case in reference["supportsScale"]
