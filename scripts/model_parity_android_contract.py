@@ -1272,9 +1272,7 @@ def _historical_ref_from_value(value: str):
     path_part = path_part.split("#", 1)[0]
     if not _safe_repository_path(path_part, HISTORICAL_SOURCE_PREFIX):
         return None
-    if path_part.startswith(("lib/src/devices/",)) and not re.fullmatch(
-        r"[A-Za-z0-9_./-]+", path_part
-    ):
+    if not re.fullmatch(r"[A-Za-z0-9_./-]+", path_part):
         return None
     return path_part, (anchor if separator and anchor else None)
 
@@ -1300,7 +1298,7 @@ def _read_json_doc(root: Path, relative: str):
 
 
 def _historical_reference_catalog(root: Path):
-    """Return every legacy-source reference consumed by parity documents."""
+    """Return each distinct legacy-source reference consumed by parity documents."""
     root = Path(root)
     references: list[dict] = []
     errors: list[str] = []
@@ -1321,19 +1319,6 @@ def _historical_reference_catalog(root: Path):
                         "revision": legacy_revision,
                     }
                 )
-        source = matrix.get("source")
-        if isinstance(source, str):
-            parsed = _historical_ref_from_value(source)
-            if parsed:
-                references.append(
-                    {
-                        "consumer": "matrix",
-                        "path": parsed[0],
-                        "symbol": parsed[1],
-                        "revision": legacy_revision,
-                    }
-                )
-
     android_doc, error = _read_json_doc(root, "docs/model-parity-android.json")
     if error:
         errors.append(error)
@@ -1429,7 +1414,20 @@ def _historical_reference_catalog(root: Path):
                         "revision": None,
                     }
                 )
-    return references, errors
+    deduplicated: list[dict] = []
+    seen: set[tuple] = set()
+    for reference in references:
+        key = (
+            reference["consumer"],
+            reference["path"],
+            reference["symbol"],
+            reference["revision"],
+        )
+        if key in seen:
+            continue
+        seen.add(key)
+        deduplicated.append(reference)
+    return deduplicated, errors
 
 
 def historical_reference_inventory(root: Path = ROOT) -> tuple[dict, list[str]]:

@@ -158,6 +158,29 @@ class ProvenanceRegistryTest(ProvenanceCase):
         self.assertEqual(ledger_paths, set(summary["union"]))
         self.assertGreaterEqual(summary["referenceCount"], len(summary["union"]))
 
+    def test_inventory_deduplicates_consumer_references(self):
+        summary, errors = contract.historical_reference_inventory(ROOT)
+        self.assertEqual([], errors)
+        references, catalog_errors = contract._historical_reference_catalog(ROOT)
+        self.assertEqual([], catalog_errors)
+        keys = [
+            (
+                reference["consumer"],
+                reference["path"],
+                reference["symbol"],
+                reference["revision"],
+            )
+            for reference in references
+        ]
+        self.assertEqual(len(keys), len(set(keys)))
+        self.assertEqual(len(keys), summary["referenceCount"])
+        for consumer, paths in summary["byConsumer"].items():
+            self.assertEqual(
+                {key[1] for key in keys if key[0] == consumer},
+                set(paths),
+                consumer,
+            )
+
     def test_source_entries_record_full_provenance_and_live_oracles(self):
         ledger = ledger_data()
         matrix = load_json(ROOT / "docs/model-parity-1.2.json")
@@ -584,12 +607,14 @@ class ProvenanceMutationTest(ProvenanceCase):
         )
 
     def test_rejects_uncovered_and_orphan_source_entries(self):
+        summary, inventory_errors = contract.historical_reference_inventory(ROOT)
+        self.assertEqual([], inventory_errors)
+        target_path = summary["union"][0]
         data = copy.deepcopy(self.ledger)
-        matrix = load_json(ROOT / "docs/model-parity-1.2.json")
-        target_path = matrix["source"]
         data["sources"] = [
             entry for entry in data["sources"] if entry["path"] != target_path
         ]
+        self.assertLess(len(data["sources"]), len(self.ledger["sources"]))
         errors = contract.validate_provenance_data(data, ROOT)
         self.assert_error(errors, "is not covered by docs/model-parity-provenance.json")
         data = copy.deepcopy(self.ledger)
@@ -628,10 +653,12 @@ class IsolatedTreeProvenanceTest(ProvenanceCase):
         self.assertEqual([], contract.check_historical_references(root))
         self.assertEqual([], contract.validate_fixture_registry(root))
         matrix = load_json(root / "docs/model-parity-1.2.json")
+        ledger = ledger_data(root)
+        recorded = max(ledger["sources"], key=lambda item: len(item["symbols"]))
         entry = contract.lookup_historical_source(
-            root, matrix["source"], revision=matrix.get("legacyRevision")
+            root, recorded["path"], revision=recorded["revision"]
         )
-        self.assertIsNotNone(entry)
+        self.assertEqual(recorded, entry)
         self.assertEqual(
             {model["code"] for model in matrix["models"]},
             models_from_symbols(entry["symbols"]),
