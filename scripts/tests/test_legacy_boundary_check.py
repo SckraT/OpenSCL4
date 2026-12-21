@@ -277,6 +277,119 @@ class NegativeExamples(Fixture):
         )
         self.assert_violation(violations, relative, 2, "device_registry")
 
+    def test_legacy_driver_factory_call_with_turbofish_on_device_model_param_fails(self):
+        relative = "cli/src/cli/device.rs"
+        violations = self.violations(
+            relative,
+            "use openscq30_lib::DeviceModel;\n"
+            "fn f<B>(m: &DeviceModel, b: &B, db: Arc<Db>) {\n"
+            "    let _ = m.device_registry::<B>(b, db);\n"
+            "    let _ = m.demo_device_registry::<Option<B>>(db);\n"
+            "    let _ = m.device_registry::<fn() -> B>(b, db);\n"
+            "}\n",
+        )
+        self.assert_violation(violations, relative, 3, "device_registry")
+        self.assert_violation(violations, relative, 4, "device_registry")
+        self.assert_violation(violations, relative, 5, "device_registry")
+
+    def test_legacy_driver_factory_call_with_turbofish_on_call_chain_fails(self):
+        relative = "cli/src/cli/device.rs"
+        violations = self.violations(
+            relative,
+            "use openscq30_lib::DeviceModel;\n"
+            "fn f<B>(b: &B) { let _ = DeviceModel::from_code(\"A3954\").device_registry::<B>(b); }\n",
+        )
+        self.assert_violation(violations, relative, 2, "device_registry")
+
+    def test_legacy_driver_factory_call_with_turbofish_on_helper_result_fails(self):
+        relative = "cli/src/cli/device.rs"
+        violations = self.violations(
+            relative,
+            "use openscq30_lib::DeviceModel;\n"
+            "fn current() -> DeviceModel { todo!() }\n"
+            "fn f<B>(b: &B) { let m = current(); let _ = m.device_registry::<B>(b); }\n",
+        )
+        self.assert_violation(violations, relative, 3, "device_registry")
+
+    def test_legacy_driver_factory_call_with_turbofish_on_renamed_type_fails(self):
+        relative = "cli/src/cli/device.rs"
+        violations = self.violations(
+            relative,
+            "use openscq30_lib::DeviceModel as Model;\n"
+            "fn f(m: &Model) { let _ = m.device_registry::<u8>(); }\n",
+        )
+        self.assert_violation(violations, relative, 2, "device_registry")
+
+    def test_cross_file_reexported_device_model_alias_is_blocked(self):
+        write(
+            self.root,
+            "lib/src/lib.rs",
+            "pub use devices::DeviceModel as Alias;\n",
+        )
+        relative = "lib/src/client/user.rs"
+        violations = self.violations(
+            relative,
+            "use crate::Alias;\n"
+            "fn f(m: Alias) { let _ = m.device_registry(); }\n",
+        )
+        self.assert_violation(violations, relative, 2, "device_registry")
+
+    def test_desktop_reexported_device_model_alias_is_blocked_across_files(self):
+        write(
+            self.root,
+            "desktop/src/alias.rs",
+            "pub use openscq30_lib::DeviceModel as Alias;\n",
+        )
+        relative = "desktop/src/pilot/user.rs"
+        violations = self.violations(
+            relative,
+            "use crate::alias::Alias;\n"
+            "fn f(m: Alias) { let _ = m.demo_device_registry(); }\n",
+        )
+        self.assert_violation(violations, relative, 2, "device_registry")
+
+    def test_chained_device_model_reexports_are_blocked_across_files(self):
+        write(
+            self.root,
+            "lib/src/lib.rs",
+            "pub use devices::DeviceModel as Alias;\n"
+            "pub use crate::Alias as Chained;\n",
+        )
+        relative = "lib/src/client/user.rs"
+        violations = self.violations(
+            relative,
+            "use crate::Chained;\n"
+            "fn f(m: Chained) { let _ = m.device_registry(); }\n",
+        )
+        self.assert_violation(violations, relative, 2, "device_registry")
+
+    def test_pub_type_alias_of_device_model_is_blocked_across_files(self):
+        write(
+            self.root,
+            "lib/src/lib.rs",
+            "pub type Model = crate::devices::DeviceModel;\n",
+        )
+        relative = "lib/src/client/user.rs"
+        violations = self.violations(
+            relative,
+            "use crate::Model;\n"
+            "fn f(m: Model) { let _ = m.device_registry(); }\n",
+        )
+        self.assert_violation(violations, relative, 2, "device_registry")
+
+    def test_qualified_reexported_device_model_alias_in_annotation_is_blocked(self):
+        write(
+            self.root,
+            "desktop/src/alias.rs",
+            "pub use openscq30_lib::DeviceModel as Alias;\n",
+        )
+        relative = "desktop/src/pilot/user.rs"
+        violations = self.violations(
+            relative,
+            "fn f(m: crate::alias::Alias) { let _ = m.device_registry(); }\n",
+        )
+        self.assert_violation(violations, relative, 1, "device_registry")
+
     def test_cli_integration_test_super_depth_uses_target_crate_root(self):
         cases = (
             ("cli/tests/pilot_a3954.rs", "use super::X;\n"),
@@ -627,6 +740,29 @@ class PositiveExamples(Fixture):
         violations = self.violations(
             "cli/tests/pilot_a3954/disconnect.rs",
             "use super::support::Helper;\n",
+        )
+        self.assertEqual([], violations)
+
+    def test_turbofish_factory_call_on_proven_other_type_is_allowed(self):
+        violations = self.violations(
+            "cli/src/cli/device.rs",
+            "struct R;\n"
+            "impl R { fn device_registry<B>(&self) {} }\n"
+            "fn f(r: R) { r.device_registry::<u8>(); }\n",
+        )
+        self.assertEqual([], violations)
+
+    def test_unrelated_cross_file_type_alias_is_allowed(self):
+        write(
+            self.root,
+            "lib/src/lib.rs",
+            "pub type Setting = crate::settings::SettingId;\n",
+        )
+        relative = "lib/src/client/user.rs"
+        violations = self.violations(
+            relative,
+            "use crate::Setting;\n"
+            "fn f(x: Setting) { let _ = x.device_registry(); }\n",
         )
         self.assertEqual([], violations)
 

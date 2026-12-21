@@ -39,13 +39,27 @@ desktop/src/pilot/app_catalog.rs):
                             openscq30-lib, and the driver factory
                             device_registry / demo_device_registry
                             (lib/src/devices/**, including device_model.rs).
-                            A method call with either factory name is blocked by
-                            default: it is allowed only when a same-file binding
-                            annotation or a locally declared type with a
-                            same-named impl method proves the receiver is not
-                            DeviceModel (import and local type aliases are
-                            resolved).  Pattern bindings, helper results, call
-                            chains and unannotated locals are violations, not skips.
+                            A method call to device_registry or
+                            demo_device_registry is a violation by default,
+                            including calls written with a turbofish
+                            (method::<T>(...)).  It is allowed only when the
+                            receiver is proven not to be DeviceModel: a
+                            same-file binding annotation (fn/let/closure
+                            parameter or struct field) whose resolved type is
+                            neither DeviceModel nor an alias of it; the self
+                            receiver of an impl block on a locally declared
+                            struct/enum/union that defines an impl fn with that
+                            name; or a let binding initialized from such a
+                            local type.  Type names are resolved through the
+                            file's imports, local type aliases, and cross-file
+                            pub use re-exports and pub type aliases indexed
+                            from lib/src, desktop/src, android/src and cli/src,
+                            including chains of renamed re-exports.  Every
+                            other receiver - if let/match/for patterns, helper
+                            results, call chains such as
+                            DeviceModel::from_code("...").device_registry(...),
+                            unannotated locals, unresolved helpers - is a
+                            violation, not a skip.
   * legacy-connection       ConnectionBackends / RfcommBackend /
                             RfcommConnection / connection_backend
                             (lib/src/connection_backend.rs)
@@ -100,6 +114,19 @@ What remains for human review (not proven by this static check)
   * comments, documentation and string literals (deliberately ignored);
   * runtime/transitive reachability through shared modules such as
     lib/src/storage, which still use DeviceModel internally during migration;
+  * module depth is derived from the source file path; a #[path = "..."]
+    mod ...; attribute that changes the module depth (for example
+    desktop/src/pilot/app_wiring.rs loading app_wiring_backend.rs, or the
+    #[path] wiring in cli/tests and core/crates tests) is not modelled, so
+    relative self/super paths in such files are reviewed manually;
+  * cross-file re-export and pub type alias chains are indexed only from
+    lib/src, desktop/src, android/src and cli/src; declarations in
+    core/crates/**, transports/** and cli/tests/** are not indexed for alias
+    resolution (protected files there are still scanned for forbidden
+    imports and paths, and allowlisted only through the exception registry);
+  * a reference to device_registry / demo_device_registry taken without a
+    call (no following call parentheses, with or without a turbofish) is not
+    treated as a method call;
   * generated bindings, Kotlin code under android/app/ and UI files.
 
 Usage:
@@ -117,7 +144,7 @@ import sys
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable
+from typing import Callable, Iterable
 
 ROOT = Path(__file__).resolve().parents[1]
 ALLOWLIST_RELATIVE = "scripts/legacy_boundary_allowlist.json"
@@ -254,6 +281,7 @@ class ReexportIndex:
     named: dict[tuple[str, tuple[str, ...], str], list[str]]
     wildcards: dict[tuple[str, tuple[str, ...]], list[list[str]]]
     children: dict[tuple[str, tuple[str, ...]], set[str]]
+    device_model: dict[tuple[str, tuple[str, ...], str], list[str]]
 
 
 @dataclass
@@ -664,6 +692,36 @@ def _classify_absolute(
     return _classify_normalized(normalized, glob)
 
 
+def _device_model_target(
+    segments: list[str], index: ReexportIndex
+) -> list[str] | None:
+    """Resolve a canonical path through re-exports and DeviceModel aliases."""
+    if not segments:
+        return None
+    mapped = apply_reexports(segments, index)
+    for _ in range(8):
+        if "DeviceModel" in mapped:
+            return mapped
+        crate_id = mapped[0]
+        lookup_crate = LIB_CRATE if crate_id == "openscq30_lib" else crate_id
+        rest = mapped[1:]
+        replaced = False
+        for position in range(len(rest) - 1, -1, -1):
+            key = (lookup_crate, tuple(rest[:position]), rest[position])
+            target = index.device_model.get(key)
+            if target is not None:
+                mapped = list(target) + rest[position + 1 :]
+                replaced = True
+                break
+        if not replaced:
+            break
+    return mapped if "DeviceModel" in mapped else None
+
+
+def _path_is_device_model(segments: list[str], index: ReexportIndex) -> bool:
+    return _device_model_target(segments, index) is not None
+
+
 def parse_use_leaves(tokens: list[Token], start: int):
     """Parse a use tree starting after the use keyword until the semicolon."""
     leaves: list[tuple[list[tuple[str, int]], str | None]] = []
@@ -735,8 +793,8 @@ def parse_use_leaves(tokens: list[Token], start: int):
     return leaves, end
 
 
-def _is_pub_use(tokens: list[Token], use_index: int) -> bool:
-    previous = use_index - 1
+def _has_pub_modifier(tokens: list[Token], index: int) -> bool:
+    previous = index - 1
     if previous < 0:
         return False
     if tokens[previous].text == "pub":
@@ -752,6 +810,10 @@ def _is_pub_use(tokens: list[Token], use_index: int) -> bool:
             cursor -= 1
         return cursor >= 0 and tokens[cursor].text == "pub"
     return False
+
+
+def _is_pub_use(tokens: list[Token], use_index: int) -> bool:
+    return _has_pub_modifier(tokens, use_index)
 
 
 def _iter_use_statements(tokens: list[Token]):
@@ -885,14 +947,45 @@ def _split_top_level(
     return segments
 
 
+TypeResolver = Callable[[list[str], int], bool]
+
+
+def _type_path_chains(
+    tokens: list[Token], start: int, end: int
+) -> list[tuple[list[str], int]]:
+    chains: list[tuple[list[str], int]] = []
+    cursor = start
+    while cursor < end:
+        text = tokens[cursor].text
+        if _is_identifier(text) and (
+            cursor == 0 or tokens[cursor - 1].text not in {"::", "."}
+        ):
+            segments = [text]
+            probe = cursor + 1
+            while (
+                probe + 1 < end
+                and tokens[probe].text == "::"
+                and _is_identifier(tokens[probe + 1].text)
+            ):
+                segments.append(tokens[probe + 1].text)
+                probe += 2
+            chains.append((segments, cursor))
+            cursor = probe
+        else:
+            cursor += 1
+    return chains
+
+
 def _device_model_type_names(
     tokens: list[Token],
     is_use_token: list[bool],
     imports: dict[str, list[str]],
+    reexports: ReexportIndex,
+    resolver: TypeResolver,
 ) -> set[str]:
     names = {"DeviceModel"}
     for name, canonical in imports.items():
-        if "DeviceModel" in canonical:
+        if _path_is_device_model(canonical, reexports):
             names.add(name)
     aliases: list[tuple[str, int, int]] = []
     for index, token in enumerate(tokens):
@@ -924,7 +1017,7 @@ def _device_model_type_names(
         for alias, start, end in aliases:
             if alias in names:
                 continue
-            if _type_contains_device_model(tokens, start, names, end):
+            if _type_contains_device_model(tokens, start, names, end, resolver):
                 names.add(alias)
                 changed = True
         if not changed:
@@ -937,6 +1030,7 @@ def _type_contains_device_model(
     start: int,
     type_names: set[str],
     end: int | None = None,
+    resolver: TypeResolver | None = None,
 ) -> bool:
     limit = len(tokens) if end is None else min(end, len(tokens))
     depth = 0
@@ -949,8 +1043,23 @@ def _type_contains_device_model(
             depth += 1
         elif text == ">":
             depth = max(0, depth - 1)
-        if _is_identifier(text) and text in type_names:
-            return True
+        if _is_identifier(text):
+            if text in type_names:
+                return True
+            if resolver is not None and (
+                cursor == 0 or tokens[cursor - 1].text != "::"
+            ):
+                segments = [text]
+                probe = cursor + 1
+                while (
+                    probe + 1 < limit
+                    and tokens[probe].text == "::"
+                    and _is_identifier(tokens[probe + 1].text)
+                ):
+                    segments.append(tokens[probe + 1].text)
+                    probe += 2
+                if len(segments) > 1 and resolver(segments, cursor):
+                    return True
         cursor += 1
     return False
 
@@ -961,6 +1070,7 @@ def _expression_contains_device_model(
     type_names: set[str],
     device_model_functions: set[str],
     device_model_bindings: set[str],
+    resolver: TypeResolver | None = None,
 ) -> bool:
     depth = 0
     cursor = start
@@ -981,6 +1091,20 @@ def _expression_contains_device_model(
                 and tokens[cursor + 1].text == "("
             ):
                 return True
+            if resolver is not None and (
+                cursor == 0 or tokens[cursor - 1].text != "::"
+            ):
+                segments = [text]
+                probe = cursor + 1
+                while (
+                    probe + 1 < len(tokens)
+                    and tokens[probe].text == "::"
+                    and _is_identifier(tokens[probe + 1].text)
+                ):
+                    segments.append(tokens[probe + 1].text)
+                    probe += 2
+                if len(segments) > 1 and resolver(segments, cursor):
+                    return True
         cursor += 1
     return False
 
@@ -1010,6 +1134,38 @@ def _leading_identifier(tokens: list[Token], start: int) -> str | None:
         cursor += 1
     if cursor < len(tokens) and _is_identifier(tokens[cursor].text):
         return tokens[cursor].text
+    return None
+
+
+def _call_open_after(tokens: list[Token], end: int) -> int | None:
+    """Return the '(' of a call after `end`, allowing a `::<...>` turbofish."""
+    cursor = end + 1
+    if (
+        cursor + 1 < len(tokens)
+        and tokens[cursor].text == "::"
+        and tokens[cursor + 1].text == "<"
+    ):
+        depth = 0
+        probe = cursor + 1
+        while probe < len(tokens):
+            text = tokens[probe].text
+            if text == "<":
+                depth += 1
+            elif text == ">":
+                if probe > cursor + 1 and tokens[probe - 1].text == "-":
+                    probe += 1
+                    continue
+                depth -= 1
+                if depth == 0:
+                    break
+            elif depth == 0 and text in {";", "{", "}", ")"}:
+                return None
+            probe += 1
+        if probe >= len(tokens) or depth != 0:
+            return None
+        cursor = probe + 1
+    if cursor < len(tokens) and tokens[cursor].text == "(":
+        return cursor
     return None
 
 
@@ -1085,6 +1241,7 @@ def _device_model_functions(
     tokens: list[Token],
     is_use_token: list[bool],
     type_names: set[str],
+    resolver: TypeResolver | None = None,
 ) -> set[str]:
     functions: set[str] = set()
     for index, token in enumerate(tokens):
@@ -1106,7 +1263,9 @@ def _device_model_functions(
             after + 1 < len(tokens)
             and tokens[after].text == "-"
             and tokens[after + 1].text == ">"
-            and _type_contains_device_model(tokens, after + 2, type_names)
+            and _type_contains_device_model(
+                tokens, after + 2, type_names, None, resolver
+            )
         ):
             functions.add(name)
     return functions
@@ -1118,6 +1277,7 @@ def _device_model_bindings(
     type_names: set[str],
     device_model_functions: set[str],
     local_factory_types: set[str],
+    resolver: TypeResolver | None = None,
 ) -> tuple[set[str], set[str]]:
     device_model: set[str] = set()
     safe: set[str] = set()
@@ -1125,7 +1285,9 @@ def _device_model_bindings(
     def classify(name: str, type_start: int, type_end: int | None = None) -> None:
         if name in {"self", "_"}:
             return
-        if _type_contains_device_model(tokens, type_start, type_names, type_end):
+        if _type_contains_device_model(
+            tokens, type_start, type_names, type_end, resolver
+        ):
             device_model.add(name)
         else:
             safe.add(name)
@@ -1204,7 +1366,12 @@ def _device_model_bindings(
         elif cursor < len(tokens) and tokens[cursor].text == "=":
             value_start = cursor + 1
             if _expression_contains_device_model(
-                tokens, value_start, type_names, device_model_functions, device_model
+                tokens,
+                value_start,
+                type_names,
+                device_model_functions,
+                device_model,
+                resolver,
             ):
                 device_model.add(name)
                 safe.discard(name)
@@ -1224,7 +1391,9 @@ def _device_model_bindings(
             and tokens[index + 1].text == ":"
             and token.text not in {"self", "_"}
         ):
-            if _type_contains_device_model(tokens, index + 2, type_names):
+            if _type_contains_device_model(
+                tokens, index + 2, type_names, None, resolver
+            ):
                 device_model.add(token.text)
     return device_model, safe
 
@@ -1267,6 +1436,12 @@ def scan_rust_source(
     leaves = collect_use_leaves(tokens, contexts)
     resolved, imports = _resolve_imports(relative, leaves)
     occurrences: list[Occurrence] = []
+
+    def type_is_device_model(segments: list[str], token_index: int) -> bool:
+        inline_parts = contexts[token_index] if token_index < len(contexts) else ()
+        canonical = _resolve_import_segments(segments, relative, inline_parts, imports)
+        return _path_is_device_model(canonical, reexports)
+
     is_use_token = [False] * len(tokens)
 
     for leaf in leaves:
@@ -1279,15 +1454,24 @@ def scan_rust_source(
             rule, target = classified
             occurrences.append(Occurrence(relative, leaf.line, rule, target))
 
-    type_names = _device_model_type_names(tokens, is_use_token, imports)
-    device_model_functions = _device_model_functions(tokens, is_use_token, type_names)
+    type_names = _device_model_type_names(
+        tokens, is_use_token, imports, reexports, type_is_device_model
+    )
+    device_model_functions = _device_model_functions(
+        tokens, is_use_token, type_names, type_is_device_model
+    )
     local_types = _local_type_names(tokens, is_use_token)
     impl_blocks = _impl_blocks(tokens, is_use_token)
     local_factory_types = _local_factory_types(
         tokens, is_use_token, local_types, type_names
     )
     bindings, safe_bindings = _device_model_bindings(
-        tokens, is_use_token, type_names, device_model_functions, local_factory_types
+        tokens,
+        is_use_token,
+        type_names,
+        device_model_functions,
+        local_factory_types,
+        type_is_device_model,
     )
     index = 0
     while index < len(tokens):
@@ -1321,8 +1505,7 @@ def scan_rust_source(
             and segments[0] in DRIVER_FACTORY_NAMES
             and index >= 2
             and tokens[index - 1].text == "."
-            and end + 1 < len(tokens)
-            and tokens[end + 1].text == "("
+            and _call_open_after(tokens, end) is not None
             and not _receiver_is_proven_non_device_model(
                 index - 2,
                 tokens,
@@ -1370,6 +1553,7 @@ class SourceAnalysis:
     glob_items: list[tuple[tuple[str, tuple[str, ...]], list[str]]]
     modules: dict[tuple[str, tuple[str, ...]], ModuleInfo]
     children: dict[tuple[str, tuple[str, ...]], set[str]]
+    type_aliases: list[tuple[tuple[str, tuple[str, ...], str], list[list[str]]]]
 
 
 def _pub_declared_name(tokens: list[Token], start: int) -> str | None:
@@ -1407,6 +1591,9 @@ def _analyze_sources(root: Path) -> SourceAnalysis:
     glob_items: list[tuple[tuple[str, tuple[str, ...]], list[str]]] = []
     modules: dict[tuple[str, tuple[str, ...]], ModuleInfo] = {}
     children: dict[tuple[str, tuple[str, ...]], set[str]] = defaultdict(set)
+    type_aliases: list[
+        tuple[tuple[str, tuple[str, ...], str], list[list[str]]]
+    ] = []
 
     def ensure_module(crate_id: str, module_tuple: tuple[str, ...]) -> None:
         key = (crate_id, module_tuple)
@@ -1464,7 +1651,7 @@ def _analyze_sources(root: Path) -> SourceAnalysis:
                     modules[module_key].names.add(exported_name)
         if relative.startswith(LEGACY_REEXPORT_SKIP_PREFIXES):
             continue
-        resolved, _ = _resolve_imports(relative, leaves)
+        resolved, imports = _resolve_imports(relative, leaves)
         for leaf, canonical in zip(leaves, resolved):
             if not leaf.is_pub:
                 continue
@@ -1477,16 +1664,68 @@ def _analyze_sources(root: Path) -> SourceAnalysis:
                     pub_items.append(
                         ((crate_id, module_tuple, exported_name), canonical)
                     )
-    return SourceAnalysis(pub_items, glob_items, modules, dict(children))
+        is_use_token = [False] * len(tokens)
+        for leaf in leaves:
+            for position in range(leaf.index, min(leaf.end, len(tokens) - 1) + 1):
+                is_use_token[position] = True
+        for index, token in enumerate(tokens):
+            if is_use_token[index] or token.text != "type":
+                continue
+            if not _has_pub_modifier(tokens, index):
+                continue
+            if index + 1 >= len(tokens) or not _is_identifier(tokens[index + 1].text):
+                continue
+            alias = tokens[index + 1].text
+            cursor = index + 2
+            while cursor < len(tokens) and tokens[cursor].text not in {"=", ";"}:
+                cursor += 1
+            if cursor >= len(tokens) or tokens[cursor].text != "=":
+                continue
+            start = cursor + 1
+            end = start
+            depth = 0
+            while end < len(tokens):
+                text = tokens[end].text
+                if depth == 0 and text == ";":
+                    break
+                if text in {"(", "[", "{", "<"}:
+                    depth += 1
+                elif text in {")", "]", "}", ">"}:
+                    depth = max(0, depth - 1)
+                end += 1
+            inline_parts = contexts[index] if index < len(contexts) else ()
+            paths: list[list[str]] = []
+            for segments, chain_index in _type_path_chains(tokens, start, end):
+                chain_inline = (
+                    contexts[chain_index]
+                    if chain_index < len(contexts)
+                    else inline_parts
+                )
+                canonical = _resolve_import_segments(
+                    segments, relative, chain_inline, imports
+                )
+                if canonical:
+                    paths.append(canonical)
+            if paths:
+                type_aliases.append(
+                    ((crate_id, base + inline_parts, alias), paths)
+                )
+    return SourceAnalysis(pub_items, glob_items, modules, dict(children), type_aliases)
 
 
 def collect_reexports(root: Path) -> ReexportIndex:
     analysis = _analyze_sources(root)
-    index = ReexportIndex({}, {}, analysis.children)
+    index = ReexportIndex({}, {}, analysis.children, {})
     named_items: list[tuple[tuple[str, tuple[str, ...], str], list[str]]] = list(
         analysis.pub_items
     )
     wildcard_items: list[tuple[tuple[str, tuple[str, ...]], list[str]]] = []
+    device_model_items: list[
+        tuple[tuple[str, tuple[str, ...], str], list[str]]
+    ] = [(key, list(resolved)) for key, resolved in analysis.pub_items]
+    for key, paths in analysis.type_aliases:
+        for path in paths:
+            device_model_items.append((key, list(path)))
     for module_key, target in analysis.glob_items:
         reexport_crate, reexport_module = module_key
         if target:
@@ -1496,8 +1735,12 @@ def collect_reexports(root: Path) -> ReexportIndex:
             target_info = None
         if target_info is not None and not target_info.has_glob:
             for name in sorted(target_info.names):
+                candidate = list(target) + [name]
                 named_items.append(
-                    ((reexport_crate, reexport_module, name), list(target) + [name])
+                    ((reexport_crate, reexport_module, name), candidate)
+                )
+                device_model_items.append(
+                    ((reexport_crate, reexport_module, name), list(candidate))
                 )
         else:
             wildcard_items.append((module_key, target))
@@ -1512,6 +1755,16 @@ def collect_reexports(root: Path) -> ReexportIndex:
                 continue
             if index.named.get(key) != canonical:
                 index.named[key] = canonical
+                changed = True
+        for key, resolved in device_model_items:
+            canonical = _device_model_target(resolved, index)
+            if canonical is None:
+                continue
+            key_path = [key[0]] + list(key[1]) + [key[2]]
+            if canonical[: len(key_path)] == key_path:
+                continue
+            if index.device_model.get(key) != canonical:
+                index.device_model[key] = canonical
                 changed = True
         for module_key, target in wildcard_items:
             canonical = apply_reexports(target, index, use_wildcards=False)
