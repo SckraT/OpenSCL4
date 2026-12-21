@@ -61,16 +61,16 @@
       "rule": "legacy-driver",
       "target": "crate::devices",
       "max": 33,
-      "category": "shared-rule-legacy-table",
-      "reason": "The shared equalizer rule reads the former factory preset registration tables and legacy equalizer modules to keep setting ids, labels and validation compatible until cleanup."
+      "category": "shared-rule-provenance-test",
+      "reason": "Only the test module reads the former factory preset registrations: the_core_factory_tables_are_the_legacy_registrations compares the core tables entry for entry while the old drivers still exist. The production rule no longer reads the legacy modules, and the entry goes away together with those registrations."
     },
     {
       "path": "lib/src/client/sound_mode.rs",
       "rule": "legacy-driver",
       "target": "crate::devices",
       "max": 8,
-      "category": "shared-rule-legacy-table",
-      "reason": "The shared sound-mode scale maps against the former mode structures so both clients keep the same mode names and ordering until cleanup."
+      "category": "shared-rule-provenance-test",
+      "reason": "Only the test module reads the former mode structures: the tests compare the shared sound-mode scale and its ordering against the legacy NoiseCancelingMode and TransparencyMode while the old drivers still exist. The production rule no longer reads them, and the entry goes away together with those registrations."
     }
   ]
 }
