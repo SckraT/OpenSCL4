@@ -53,19 +53,20 @@ class ModularCatalogEndToEndTest {
             assertTrue(catalog.list().isEmpty())
             assertFalse("a read must not create the database", File(path).exists())
 
-            val saved = PairedDevice(ADDRESS_A3954.lowercase(), "SoundcoreA3954", false)
+            // The shared binding serializes the MAC address in the canonical uppercase form of MacAddr6.
+            val saved = PairedDevice(ADDRESS_A3954, "SoundcoreA3954", false)
             catalog.pair(saved)
             assertTrue(File(path).exists())
             assertEquals(listOf(saved), catalog.list())
 
             newSession(path).use { legacy ->
                 assertEquals(listOf(saved), legacy.pairedDevices())
-                val other = PairedDevice(ADDRESS_P31I.lowercase(), "SoundcoreD1202C", false)
+                val other = PairedDevice(ADDRESS_P31I, "SoundcoreD1202C", false)
                 legacy.pair(other)
                 assertEquals(setOf(saved, other), catalog.list().toSet())
-                catalog.unpair(ADDRESS_A3954.lowercase())
+                catalog.unpair(ADDRESS_A3954)
                 assertEquals(listOf(other), legacy.pairedDevices())
-                catalog.unpair(ADDRESS_P31I.lowercase())
+                catalog.unpair(ADDRESS_P31I)
                 assertTrue(legacy.pairedDevices().isEmpty())
             }
             assertTrue(catalog.list().isEmpty())
@@ -85,17 +86,19 @@ class ModularCatalogEndToEndTest {
         )
         val discovery = ModularDiscovery(source)
         val bridge = UniFfiDiscoveryBridge(discovery)
+        val reportedFailures = mutableListOf<DiscoveryFailure>()
         val selection = ModularDeviceSelectionDiscovery(
             bridge = bridge,
             demoDescriptor = { model -> modularDemoDescriptor(model) },
             unknownName = "Unknown",
             ioDispatcher = Dispatchers.IO,
+            onFailure = { reportedFailures += it },
         )
 
         val variants = bridge.search(DeviceDiscoveryRequest(nameQuery = null, model = "SoundcoreA3954"))
         assertEquals(
-            listOf(ADDRESS_A3954.lowercase(), ADDRESS_P31I.lowercase(), ADDRESS_R60I.lowercase()),
-            variants.map { it.address.lowercase() },
+            listOf(ADDRESS_A3954, ADDRESS_P31I, ADDRESS_R60I),
+            variants.map { it.address },
         )
         val a3954 = variants.first { it.address.equals(ADDRESS_A3954, ignoreCase = true) }
         assertEquals("SoundcoreA3954", a3954.selectedModel)
@@ -113,13 +116,13 @@ class ModularCatalogEndToEndTest {
         val listed = selection.listDevices("SoundcoreA3954", isDemoMode = false)
         assertEquals(
             listOf(
-                ConnectionDescriptor("Soundcore Liberty 4 Pro", ADDRESS_A3954.lowercase()),
-                ConnectionDescriptor("soundcore P31i", ADDRESS_P31I.lowercase()),
-                ConnectionDescriptor("soundcore R60i NC", ADDRESS_R60I.lowercase()),
+                ConnectionDescriptor("Soundcore Liberty 4 Pro", ADDRESS_A3954),
+                ConnectionDescriptor("soundcore P31i", ADDRESS_P31I),
+                ConnectionDescriptor("soundcore R60i NC", ADDRESS_R60I),
             ),
             listed,
         )
-        assertEquals(ADDRESS_R60I.lowercase(), listed.last().macAddress)
+        assertEquals(ADDRESS_R60I, listed.last().macAddress)
 
         val expectedDemo = requireNotNull(modularDemoDescriptor("SoundcoreA3954"))
         val demo = selection.listDevices("SoundcoreA3954", isDemoMode = true)
@@ -136,6 +139,10 @@ class ModularCatalogEndToEndTest {
         source.failure = null
         source.devices = emptyList()
         assertTrue(selection.listDevices("SoundcoreA3954", isDemoMode = false).isEmpty())
+        assertEquals(
+            listOf(DiscoveryFailure.PERMISSION_DENIED, DiscoveryFailure.EMPTY),
+            reportedFailures,
+        )
     }
 
     private companion object {

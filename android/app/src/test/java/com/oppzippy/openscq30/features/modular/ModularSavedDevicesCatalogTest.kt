@@ -226,6 +226,7 @@ class ModularSavedDevicesCatalogTest {
         )
         val demo = ConnectionDescriptor("Soundcore A3954", DEMO_ADDRESS)
         var demoLookups = 0
+        val reportedFailures = mutableListOf<DiscoveryFailure>()
         val discovery = ModularDeviceSelectionDiscovery(
             bridge = bridge,
             demoDescriptor = { model ->
@@ -234,6 +235,7 @@ class ModularSavedDevicesCatalogTest {
             },
             unknownName = "Unknown",
             ioDispatcher = Dispatchers.Unconfined,
+            onFailure = { reportedFailures += it },
         )
 
         val real = discovery.listDevices("SoundcoreA3954", isDemoMode = false)
@@ -266,6 +268,7 @@ class ModularSavedDevicesCatalogTest {
                 discovery.listDevices("SoundcoreA3954", isDemoMode = false).isEmpty(),
             )
         }
+        assertEquals(failures, reportedFailures)
     }
 
     @Test

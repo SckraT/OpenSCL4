@@ -37,6 +37,12 @@ enum class DiscoveryFailure {
 /** A typed discovery refusal; Kotlin maps the failure onto its own localized text. */
 class DiscoveryException(val failure: DiscoveryFailure) : Exception(failure.name)
 
+private const val DISCOVERY_TAG = "ModularDeviceSelectionDiscovery"
+
+private fun logDiscoveryFailure(failure: DiscoveryFailure) {
+    Log.w(DISCOVERY_TAG, "modular discovery failed: $failure")
+}
+
 /** One compatible connection variant returned by the shared discovery. */
 data class DiscoveryVariant(
     val address: String,
@@ -177,6 +183,7 @@ internal class ModularDeviceSelectionDiscovery(
     private val demoDescriptor: (String) -> ConnectionDescriptor?,
     private val unknownName: String,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val onFailure: (DiscoveryFailure) -> Unit = ::logDiscoveryFailure,
 ) {
     suspend fun listDevices(model: String, isDemoMode: Boolean): List<ConnectionDescriptor> {
         if (isDemoMode) {
@@ -196,13 +203,9 @@ internal class ModularDeviceSelectionDiscovery(
             runCatching { bridge.cancel() }
             throw cancellation
         } catch (error: DiscoveryException) {
-            Log.w(TAG, "modular discovery failed: ${error.failure}")
+            onFailure(error.failure)
             emptyList()
         }
-    }
-
-    private companion object {
-        const val TAG = "ModularDeviceSelectionDiscovery"
     }
 }
 

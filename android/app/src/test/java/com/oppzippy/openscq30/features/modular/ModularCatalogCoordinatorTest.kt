@@ -4,7 +4,11 @@ import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.features.soundcoredevice.ModularTargetResolver
 import com.oppzippy.openscq30.features.soundcoredevice.RfcommServiceDiscovery
 import com.oppzippy.openscq30.features.soundcoredevice.RfcommServiceDiscoverySource
+import com.oppzippy.openscq30.lib.bindings.AndroidRfcommConnector
+import com.oppzippy.openscq30.lib.bindings.AndroidRfcommLink
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
+import com.oppzippy.openscq30.lib.bindings.ModularRfcommService
+import com.oppzippy.openscq30.lib.bindings.ModularRfcommTarget
 import com.oppzippy.openscq30.lib.bindings.OpenScq30Session
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
 import dagger.Lazy as DaggerLazy
@@ -78,7 +82,11 @@ class ModularCatalogCoordinatorTest {
             }
         }
         val bridges = FakeModularSessions()
-        val service = ModularDeviceService(StandardTestDispatcher(testScheduler), bridges)
+        val service = ModularDeviceService(
+            StandardTestDispatcher(testScheduler),
+            bridges,
+            { FakeConnector() },
+        )
         val coordinator = AutoConnectCoordinator(
             isAutoConnectEnabled = { true },
             session = service,
@@ -122,6 +130,15 @@ class ModularCatalogCoordinatorTest {
         recovery.emitReady()
         runCurrent()
         assertTrue(coordinator.sessionView.value.connection is ModularConnection.Ready)
+    }
+
+    private class FakeConnector : AndroidRfcommConnector {
+        override suspend fun open(target: ModularRfcommTarget, link: AndroidRfcommLink): ModularRfcommService =
+            error("the fake bridge does not open a platform socket")
+
+        override suspend fun write(data: ByteArray) = error("the fake bridge does not write")
+
+        override fun closeSocket() = Unit
     }
 
     private companion object {
