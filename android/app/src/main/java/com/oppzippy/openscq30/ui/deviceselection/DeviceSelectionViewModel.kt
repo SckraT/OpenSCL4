@@ -14,18 +14,20 @@ import androidx.lifecycle.viewModelScope
 import com.oppzippy.openscq30.MainActivity
 import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.autoconnect.observeCompanionPresenceForAutoconnect
+import com.oppzippy.openscq30.features.modular.DeviceSelectionDiscovery
+import com.oppzippy.openscq30.features.modular.SavedDevicesCatalog
+import com.oppzippy.openscq30.features.modular.SavedDevicesCatalogException
 import com.oppzippy.openscq30.features.phonelink.AndroidPhoneLinkMonitor
 import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
 import com.oppzippy.openscq30.features.preferences.Preferences
-import com.oppzippy.openscq30.features.soundcoredevice.connectionBackends
 import com.oppzippy.openscq30.lib.bindings.OpenScq30Exception
-import com.oppzippy.openscq30.lib.bindings.OpenScq30Session
 import com.oppzippy.openscq30.lib.wrapper.ConnectionDescriptor
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
 import com.oppzippy.openscq30.ui.utils.ToastHandler
 import com.oppzippy.openscq30.widget.SettingWidget
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -38,7 +40,8 @@ import kotlinx.coroutines.launch
 @HiltViewModel
 class DeviceSelectionViewModel @Inject constructor(
     private val application: Application,
-    private val session: OpenScq30Session,
+    private val deviceCatalog: SavedDevicesCatalog,
+    private val deviceDiscovery: DeviceSelectionDiscovery,
     private val toastHandler: ToastHandler,
     private val preferences: Preferences,
     private val phoneLinkMonitor: AndroidPhoneLinkMonitor,
@@ -116,8 +119,10 @@ class DeviceSelectionViewModel @Inject constructor(
         viewModelScope.launch {
             val widget = SettingWidget()
             // TODO instead make this a global event of some sort that can be subscribed to
-            pairedDevices.collectLatest {
-                widget.updatePairedDevices(application, session.pairedDevices())
+            pairedDevices.collectLatest { devices ->
+                if (devices != null) {
+                    widget.updatePairedDevices(application, devices)
+                }
             }
         }
     }
@@ -131,6 +136,11 @@ class DeviceSelectionViewModel @Inject constructor(
                     pairReal(activity, pairedDevice, onPaired)
                 }
                 refreshPairedDevices()
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (ex: SavedDevicesCatalogException) {
+                Log.e(TAG, "error pairing with ${pairedDevice.model}: ${ex.failure}")
+                toastHandler.add(R.string.error_pairing, Toast.LENGTH_SHORT)
             } catch (ex: OpenScq30Exception) {
                 Log.e(TAG, "error pairing with ${pairedDevice.model}", ex)
                 toastHandler.add(R.string.error_pairing, Toast.LENGTH_SHORT)
@@ -139,7 +149,7 @@ class DeviceSelectionViewModel @Inject constructor(
     }
 
     private suspend fun pairDemo(pairedDevice: PairedDevice, onPaired: () -> Unit) {
-        session.pair(pairedDevice)
+        deviceCatalog.pair(pairedDevice)
         onPaired()
     }
 
@@ -149,7 +159,19 @@ class DeviceSelectionViewModel @Inject constructor(
      */
     private fun onDevicePaired(pairedDevice: PairedDevice, onPaired: () -> Unit) {
         viewModelScope.launch {
-            session.pair(pairedDevice)
+            try {
+                deviceCatalog.pair(pairedDevice)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (ex: SavedDevicesCatalogException) {
+                Log.e(TAG, "error pairing with ${pairedDevice.model}: ${ex.failure}")
+                toastHandler.add(R.string.error_pairing, Toast.LENGTH_SHORT)
+                return@launch
+            } catch (ex: OpenScq30Exception) {
+                Log.e(TAG, "error pairing with ${pairedDevice.model}", ex)
+                toastHandler.add(R.string.error_pairing, Toast.LENGTH_SHORT)
+                return@launch
+            }
             refreshPairedDevices()
             if (preferences.autoConnect) {
                 observeCompanionPresenceForAutoconnect(application)
@@ -210,10 +232,22 @@ class DeviceSelectionViewModel @Inject constructor(
 
     fun unpair(activity: Activity, pairedDevice: PairedDevice, onUnpaired: () -> Unit = {}) {
         viewModelScope.launch {
+            try {
+                deviceCatalog.unpair(pairedDevice.macAddress)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (ex: SavedDevicesCatalogException) {
+                Log.e(TAG, "error unpairing ${pairedDevice.model}: ${ex.failure}")
+                toastHandler.add(R.string.error_pairing, Toast.LENGTH_SHORT)
+                return@launch
+            } catch (ex: OpenScq30Exception) {
+                Log.e(TAG, "error unpairing ${pairedDevice.model}", ex)
+                toastHandler.add(R.string.error_pairing, Toast.LENGTH_SHORT)
+                return@launch
+            }
             // Unpair before removing the association, since if something goes wrong, it's less broken to still be
             // associated but not be paired with openscq30_lib rather than the other way around. The other way around would
             // show the user a device available to connect to that we can't actually connect to.
-            session.unpair(pairedDevice.macAddress)
             onUnpaired()
             refreshPairedDevices()
             if (!pairedDevice.isDemo) {
@@ -231,12 +265,21 @@ class DeviceSelectionViewModel @Inject constructor(
     }
 
     fun refreshPairedDevices() {
-        viewModelScope.launch { _pairedDevices.value = session.pairedDevices() }
+        viewModelScope.launch {
+            _pairedDevices.value = try {
+                deviceCatalog.list()
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (ex: SavedDevicesCatalogException) {
+                Log.w(TAG, "error reading paired devices: ${ex.failure}")
+                emptyList()
+            } catch (ex: OpenScq30Exception) {
+                Log.w(TAG, "error reading paired devices", ex)
+                emptyList()
+            }
+        }
     }
 
-    suspend fun listDevices(model: String, isDemoMode: Boolean): List<ConnectionDescriptor> = if (isDemoMode) {
-        session.listDemoDevices(model)
-    } else {
-        session.listDevicesWithBackends(connectionBackends(application, viewModelScope), model)
-    }
+    suspend fun listDevices(model: String, isDemoMode: Boolean): List<ConnectionDescriptor> =
+        deviceDiscovery.listDevices(model, isDemoMode, viewModelScope)
 }

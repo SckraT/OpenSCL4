@@ -13,13 +13,17 @@ import kotlin.io.path.Path
 import kotlin.io.path.pathString
 import kotlinx.coroutines.runBlocking
 
+/** The SQLite database shared by the legacy session and the modular saved-device catalog. */
+internal fun openscq30DatabasePath(context: Context): String =
+    Path(context.applicationInfo.dataDir).resolve("openscq30_lib.sqlite").pathString
+
 @Module
 @InstallIn(SingletonComponent::class)
 object OpenSCQ30SessionModule {
     @Provides
     @Singleton
     fun provideOpenSCQ30Session(@ApplicationContext context: Context): OpenScq30Session {
-        val dataDir = Path(context.applicationInfo.dataDir)
-        return runBlocking { newSession(dataDir.resolve("openscq30_lib.sqlite").pathString) }
+        val path = openscq30DatabasePath(context)
+        return runBlocking { newSession(path) }
     }
 }

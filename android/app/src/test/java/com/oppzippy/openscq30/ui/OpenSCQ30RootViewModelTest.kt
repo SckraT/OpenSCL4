@@ -39,6 +39,7 @@ import com.oppzippy.openscq30.lib.bindings.OpenScq30Device
 import com.oppzippy.openscq30.lib.bindings.SessionFailureReason
 import com.oppzippy.openscq30.lib.wrapper.QuickPreset
 import com.oppzippy.openscq30.test.MainDispatcherRule
+import dagger.Lazy as DaggerLazy
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -116,7 +117,7 @@ class OpenSCQ30RootViewModelTest {
         mockkObject(DeviceService.Companion)
         every { DeviceService.isRunning } returns serviceRunning.asStateFlow()
         viewModel = OpenSCQ30RootViewModel(
-            session = mockk(relaxed = true),
+            session = DaggerLazy { mockk(relaxed = true) },
             quickPresetSlotDao = quickPresetSlotDao,
             legacyEqualizerProfileDao = mockk<LegacyEqualizerProfileDao>(relaxed = true).also {
                 every { it.all() } returns emptyFlow()

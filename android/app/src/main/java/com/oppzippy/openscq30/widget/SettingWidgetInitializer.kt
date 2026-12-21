@@ -5,15 +5,15 @@ import android.content.Context
 import android.content.Intent
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import com.oppzippy.openscq30.features.modular.ModularPilotSurfacePresenter
+import com.oppzippy.openscq30.features.modular.SavedDevicesCatalog
 import com.oppzippy.openscq30.features.soundcoredevice.service.ConnectionStatus
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
-import com.oppzippy.openscq30.lib.bindings.OpenScq30Session
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 
 class SettingWidgetInitializer @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val session: OpenScq30Session,
+    private val savedDevices: SavedDevicesCatalog,
     private val pilotSurfaces: ModularPilotSurfacePresenter,
 ) {
     internal suspend fun initialize(
@@ -27,7 +27,13 @@ class SettingWidgetInitializer @Inject constructor(
                 widget.updateState(context, glanceId, surface, revision)
             },
             publishLegacy = {
-                widget.updateConnectionStatus(context, session, legacyStatus(), glanceId, refreshUnchanged = true)
+                widget.updateConnectionStatus(
+                    context,
+                    { savedDevices.list() },
+                    legacyStatus(),
+                    glanceId,
+                    refreshUnchanged = true,
+                )
                 // A running legacy service can provide its current state even before the activity binds.
                 if (DeviceService.isRunning.value) {
                     context.sendBroadcast(
