@@ -63,7 +63,7 @@ This will be 5 bytes matching `/[0-9]{2}\.[0-9]{2}/`, so it should be easy to id
 ## openscq30-lib implementation
 
 1. Add the device model to the `DeviceModel` enum in `lib/src/device_model.rs` and its name to `lib/i18n/en/openscq30-lib.ftl`
-2. Add match arms for the new device in `device_registry` and `demo_device_registry` in `lib/src/devices/device_model.rs`
+2. Match arms for the new device go in `device_registry` and `demo_device_registry` in `lib/src/devices/device_model.rs`
 3. Add a module for the device in `lib/src/devices/soundcore/`
 4. Create a struct for storing the device's state. Use any of the other devices as an example. The important part is `#[derive(Has)]`.
 5. Create a struct for the device's state update packet, and implement `From<YourStateUpdatePacket>` for your state packet. The state update packet should implement Default, InboundPacket, and OutboundPacket. The OutboundPacket implementation is used for demo devices. Again, refer to other devices here for examples.
