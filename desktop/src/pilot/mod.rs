@@ -34,6 +34,7 @@ mod app_transfer;
 mod app_wiring;
 mod audio;
 mod banner;
+mod catalog_source;
 mod commands;
 mod connection;
 mod devices;
@@ -155,10 +156,7 @@ enum Event {
     /// request the dialog abandoned (closed, another model, a refresh) changes nothing.
     DiscoveryFinished {
         token: u64,
-        result: Result<
-            Vec<openscq30_lib::connection::ConnectionDescriptor>,
-            app_catalog::CatalogFailure,
-        >,
+        result: Result<openscq30_lib::DiscoverySnapshot, app_catalog::CatalogFailure>,
     },
     /// The Add device dialog's catalog write finished: the selected record is saved, or the typed cause is shown.
     Paired {
