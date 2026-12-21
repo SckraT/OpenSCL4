@@ -37,8 +37,8 @@ use crate::serializable;
 /// Typed failure of one discovery search or snapshot validation.
 ///
 /// The variants carry no address, device name, serial number or platform
-/// message; Kotlin maps them onto its own localized text instead of printing
-/// the English display text.
+/// message; Kotlin maps them to a typed `DiscoveryFailure` and logs it, and
+/// user-visible text stays out of scope.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error, uniffi::Error)]
 pub enum ModularDiscoveryError {
     /// Bluetooth access was denied or its permission was revoked.

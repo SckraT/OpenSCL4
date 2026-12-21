@@ -34,7 +34,7 @@ enum class DiscoveryFailure {
     RUNTIME_UNAVAILABLE,
 }
 
-/** A typed discovery refusal; Kotlin maps the failure onto its own localized text. */
+/** A typed discovery refusal; Kotlin logs the failure, and user-visible text stays out of scope. */
 class DiscoveryException(val failure: DiscoveryFailure) : Exception(failure.name)
 
 private const val DISCOVERY_TAG = "ModularDeviceSelectionDiscovery"
