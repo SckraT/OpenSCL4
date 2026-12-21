@@ -140,11 +140,31 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(filtered.variants().len(), 2);
-        assert!(
-            filtered
-                .variants()
-                .iter()
-                .all(|variant| matches_name_query(variant.name(), "p31i"))
+        let filtered_names: Vec<&str> = filtered
+            .variants()
+            .iter()
+            .map(|variant| variant.name())
+            .collect();
+        assert_eq!(filtered_names, vec!["soundcore P31i", "soundcore P31i"]);
+        let filtered_addresses: Vec<[u8; 6]> = filtered
+            .variants()
+            .iter()
+            .map(|variant| variant.address().octets())
+            .collect();
+        assert_eq!(
+            filtered_addresses,
+            vec![
+                [0x02, 0x00, 0x00, 0x00, 0x00, 0x13],
+                [0x02, 0x00, 0x00, 0x00, 0x00, 0x14],
+            ]
+        );
+        assert_eq!(
+            filtered.variants()[0].model(),
+            &ModelResolution::Selected(DeviceModel::SoundcoreD1202)
+        );
+        assert_eq!(
+            filtered.variants()[1].model(),
+            &ModelResolution::Selected(DeviceModel::SoundcoreD1202C)
         );
 
         assert_eq!(

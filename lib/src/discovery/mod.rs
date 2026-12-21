@@ -136,6 +136,11 @@ impl DiscoveryRequest {
     }
 
     /// Marks devices resolving to the chosen model as suggested.
+    ///
+    /// `available_models()` excludes `SoundcoreDevelopment`. Requesting it is
+    /// accepted, but no discovered device resolves to it and `suggested` stays
+    /// `false`; callers iterate the public models from `available_models()`.
+    /// This is a known limitation for the #493 client migration.
     pub fn with_requested_model(mut self, model: DeviceModel) -> Self {
         self.requested_model = Some(model);
         self
