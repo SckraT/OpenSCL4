@@ -1,5 +1,5 @@
 use rusqlite::{Connection, TransactionBehavior};
-use tracing::{debug, instrument};
+use tracing::{debug, instrument, warn};
 
 pub enum Migration {
     Sql(&'static str),
@@ -19,17 +19,13 @@ pub fn migrate(
     migrations: &[Migration],
 ) -> Result<(), rusqlite::Error> {
     let tx = connection.transaction_with_behavior(TransactionBehavior::Exclusive)?;
-    let version = usize::try_from(tx.query_row(
-        "SELECT user_version FROM pragma_user_version",
-        [],
-        |row| row.get::<_, u32>(0),
-    )?)
-    .expect("current migration number should fit within usize");
+    let version = schema_version(&tx)?;
     debug!("on migration version {version}");
+    let start = usize::try_from(version).unwrap_or(usize::MAX);
 
-    if version < migrations.len() {
-        for (i, migration) in migrations[version..].iter().enumerate() {
-            debug!("starting migration {}", version + i);
+    if start < migrations.len() {
+        for (i, migration) in migrations[start..].iter().enumerate() {
+            debug!("starting migration {}", start + i);
             match migration {
                 Migration::Sql(sql) => {
                     tx.execute_batch(sql)?;
@@ -44,4 +40,35 @@ pub fn migrate(
         debug!("migrated to {}", migrations.len());
     }
     tx.commit()
+}
+
+/// Enables foreign-key checks on the connection and applies every pending migration.
+pub fn initialize(connection: &mut Connection) -> Result<(), rusqlite::Error> {
+    enable_foreign_keys(connection);
+    migrate(connection, MIGRATIONS)
+}
+
+/// Enables SQLite foreign-key enforcement for this connection, warning if it is refused.
+pub fn enable_foreign_keys(connection: &Connection) {
+    if let Err(err) = connection.pragma_update(None, "foreign_keys", "ON") {
+        warn!("failed to enable sqlite foreign key support: {err:?}");
+    }
+}
+
+/// Reads the schema version stored in the database without writing or starting a transaction.
+pub fn schema_version(connection: &Connection) -> Result<u32, rusqlite::Error> {
+    connection.query_row("SELECT user_version FROM pragma_user_version", [], |row| {
+        row.get::<_, u32>(0)
+    })
+}
+
+/// The schema version this build creates and expects.
+pub fn current_schema_version() -> u32 {
+    u32::try_from(MIGRATIONS.len()).unwrap_or(u32::MAX)
+}
+
+/// Reports whether the connection already sees exactly the current schema, without writing or starting a
+/// transaction.
+pub fn is_current_schema(connection: &Connection) -> Result<bool, rusqlite::Error> {
+    Ok(schema_version(connection)? == current_schema_version())
 }
