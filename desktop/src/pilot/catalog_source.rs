@@ -323,7 +323,7 @@ async fn bluez_discover() -> Result<Vec<DiscoveredDevice>, DiscoveryError> {
 #[cfg(target_os = "linux")]
 fn classify_zbus_error(error: &zbus::Error) -> DiscoveryError {
     match error {
-        zbus::Error::MethodError(name, _, _) => classify_bluez_error_name(&name.to_string()),
+        zbus::Error::MethodError(name, _, _) => classify_bluez_error_name(name.as_str()),
         _ => DiscoveryError::Unavailable,
     }
 }
@@ -358,9 +358,8 @@ fn bool_property(
     properties: &std::collections::HashMap<String, zbus::zvariant::OwnedValue>,
     key: &str,
 ) -> Option<bool> {
-    properties
-        .get(key)
-        .and_then(|value| bool::try_from(value).ok())
+    let value = properties.get(key)?;
+    bool::try_from(value).ok()
 }
 
 #[cfg(target_os = "linux")]
