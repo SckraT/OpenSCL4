@@ -7,6 +7,12 @@
 //! untouched. Only the first `add` creates the directory, database and schema, while `initialize` can migrate
 //! an existing older database without creating a missing one or adding a device record.
 //!
+//! Reads are not snapshot-isolated across their two statements: the schema version check and the following
+//! query run as separate statements, so a schema version committed by another connection between them is not
+//! covered by the check and the read may observe the changed schema or fail as a storage error. Reads never
+//! write, create or migrate the database, so this accepted limitation cannot change stored data; write paths
+//! keep their schema check and record change in one transaction.
+//!
 //! A saved device is only the record: its model, address and whether it is a demonstration device. Reading or
 //! changing it opens no Bluetooth connection and no management session.
 
@@ -72,6 +78,10 @@ impl SavedDevicesStore {
     /// A missing database reads as an empty list without creating the file, and an existing database that does
     /// not have the current schema is `UnmigratedSchema` without being written. A record this build cannot decode
     /// is skipped and left in place, exactly as the legacy read does.
+    ///
+    /// The schema check and the query are separate statements, so a schema change committed between them is not
+    /// covered by the check: the call can observe the changed schema or return a storage error. Reading never
+    /// writes, creates or migrates the database.
     pub async fn list(&self) -> Result<Vec<PairedDevice>, SavedDevicesError> {
         let path = self.path.clone();
         blocking(move || {
@@ -87,6 +97,9 @@ impl SavedDevicesStore {
     ///
     /// A missing database is not created. An existing database that does not have the current schema is
     /// `UnmigratedSchema` and is left untouched.
+    ///
+    /// As with `list`, the schema check and the query are separate statements, so a schema change committed
+    /// between them can be observed or surface as a storage error; reading never writes.
     pub async fn get(
         &self,
         mac_address: MacAddr6,
@@ -241,10 +254,11 @@ fn open_existing_connection(
     Ok(Some(connection))
 }
 
-/// Opens an existing database for reading or writing without creating or migrating it.
+/// Opens an existing database for reading without creating, migrating or writing it.
 ///
 /// A missing file is `None`. An existing file that does not have exactly the current schema is
-/// `UnmigratedSchema` and is left untouched, so neither a read nor a record change can initialize the schema.
+/// `UnmigratedSchema` and is left untouched. The check and the caller's query are separate statements, so a
+/// schema change committed between them is not covered by the check; the connection does not write either way.
 fn open_existing(path: &Path, flags: OpenFlags) -> Result<Option<Connection>, SavedDevicesError> {
     let Some(connection) = open_existing_connection(path, flags)? else {
         return Ok(None);
@@ -328,9 +342,12 @@ mod test_point {
         collections::HashMap,
         path::{Path, PathBuf},
         sync::{Arc, Condvar, Mutex, OnceLock},
+        time::Duration,
     };
 
     use tokio::sync::oneshot;
+
+    const TEST_POINT_TIMEOUT: Duration = Duration::from_secs(10);
 
     struct Slot {
         entered: Mutex<Option<oneshot::Sender<()>>>,
@@ -356,9 +373,21 @@ mod test_point {
 
     impl Gate {
         pub async fn entered(&mut self) {
-            (&mut self.entered)
-                .await
-                .expect("the operation reached its test point");
+            self.entered_within(TEST_POINT_TIMEOUT).await;
+        }
+
+        pub async fn entered_within(&mut self, timeout: Duration) {
+            match tokio::time::timeout(timeout, &mut self.entered).await {
+                Ok(Ok(())) => {}
+                Ok(Err(_)) => {
+                    panic!(
+                        "the operation dropped its test point sender without reaching the test point"
+                    )
+                }
+                Err(_) => panic!(
+                    "the operation did not reach its transaction-boundary test point within {timeout:?}; it may have failed or blocked before the test point"
+                ),
+            }
         }
 
         pub fn release(&self) {
@@ -423,6 +452,7 @@ mod tests {
         fmt, fs,
         path::{Path, PathBuf},
         sync::{Arc, Mutex, OnceLock},
+        time::Duration,
     };
 
     use macaddr::MacAddr6;
@@ -1268,6 +1298,15 @@ mod tests {
             version, 1,
             "the rolled-back future schema version is not applied"
         );
+    }
+
+    #[tokio::test]
+    #[should_panic(expected = "did not reach its transaction-boundary test point within")]
+    async fn a_missing_operation_times_out_with_an_explicit_test_point_error() {
+        let directory = tempfile::tempdir().expect("a temporary directory");
+        let path = directory.path().join("missing-operation.sqlite");
+        let mut gate = test_point::pause_at(&path);
+        gate.entered_within(Duration::from_millis(20)).await;
     }
 
     #[tokio::test]
