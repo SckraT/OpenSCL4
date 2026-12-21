@@ -437,6 +437,42 @@ class ProvenanceMutationTest(ProvenanceCase):
             "symbolEvidence must cover every recorded symbol exactly once",
         )
 
+    def test_peer_page_oracles_require_their_own_source_and_synthetic_reply(self):
+        ids = (
+            "oracle:core/data/a3035-a3040-peers-reference.json",
+            "oracle:core/data/a3954-peers-reference.json",
+        )
+        for field, value in (
+            ("revision", "0" * 40),
+            ("path", "lib/src/devices/soundcore/a3954.rs"),
+            ("symbol", "dual_connections_disconnect"),
+            ("sourceType", "legacy_reference"),
+            ("oracle", None),
+        ):
+            with self.subTest(field=field):
+                data = copy.deepcopy(self.ledger)
+                for entry in data["evidence"]:
+                    if entry["id"] not in ids:
+                        continue
+                    if field == "oracle":
+                        entry["oracle"] = [
+                            item for item in entry["oracle"]
+                            if item.get("path") != entry["id"].removeprefix("oracle:")
+                        ]
+                    else:
+                        entry[field] = value
+                errors = contract.validate_provenance_data(data, ROOT)
+                for evidence_id in ids:
+                    self.assert_error(errors, f"evidence {evidence_id!r}.{field}")
+
+    def test_rejects_missing_peer_page_evidence(self):
+        data = self.ledger
+        missing = "oracle:core/data/a3954-peers-reference.json"
+        data["evidence"] = [item for item in data["evidence"] if item["id"] != missing]
+        self.assert_error(
+            contract.validate_provenance_data(data, ROOT), f"missing evidence {missing!r}"
+        )
+
     def test_rejects_corrupted_oracles_and_self_confirming_references(self):
         data = copy.deepcopy(self.ledger)
         oracle = self.first_oracle(data, "fixture")

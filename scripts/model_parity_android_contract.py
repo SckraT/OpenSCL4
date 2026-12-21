@@ -1735,35 +1735,65 @@ def _validate_evidence_fixture_links(
                 f"evidence {fixture_id!r}: legacy_reference fixture must remain "
                 "legacy_reference or sanitized_capture"
             )
-    cited_oracles: set[str] = set()
-    for entry in list(source_entries) + [item for item in evidence if isinstance(item, dict)]:
-        oracles = entry.get("oracle")
-        if not isinstance(oracles, list):
+    # These synthetic page sets are pinned outside the fixture registry.
+    # A citation by a different ledger entry cannot establish their provenance.
+    peer_pages = {
+        f"oracle:{path}": path
+        for path in ORACLE_FIXTURE_PATHS
+        if path.endswith("-peers-reference.json")
+    }
+    for evidence_id, path in peer_pages.items():
+        if evidence_id not in evidence_by_id:
+            errors.append(f"missing evidence {evidence_id!r}")
             continue
-        for oracle in oracles:
-            if isinstance(oracle, dict) and oracle.get("kind") == "fixture":
-                path_text = oracle.get("path")
-                if isinstance(path_text, str):
-                    cited_oracles.add(path_text)
-    for entry in evidence:
-        if not isinstance(entry, dict) or not isinstance(entry.get("id"), str):
-            continue
-        evidence_id = entry["id"]
-        if evidence_id in fixture_ids:
-            continue
-        oracle_path = (
-            evidence_id[len("oracle:"):] if evidence_id.startswith("oracle:") else None
+        _validate_peer_page_evidence(
+            errors, root, path, evidence_by_id[evidence_id], source_entries
         )
-        if oracle_path is None or oracle_path not in ORACLE_FIXTURE_PATHS:
+    for evidence_id in evidence_by_id:
+        if evidence_id not in fixture_ids and evidence_id not in peer_pages:
             errors.append(
                 f"evidence entry {evidence_id!r} is not linked to a fixture record "
                 "or a pinned oracle"
             )
-        elif oracle_path not in cited_oracles:
-            errors.append(
-                f"evidence entry {evidence_id!r} cites a pinned oracle that no "
-                "ledger source or evidence references"
-            )
+
+
+def _validate_peer_page_evidence(
+    errors: list[str], root: Path, path: str, entry: dict, sources: list[dict]
+) -> None:
+    label = f"evidence {entry['id']!r}"
+    oracles = entry.get("oracle")
+    if not isinstance(oracles, list) or not any(
+        isinstance(item, dict) and item.get("kind") == "fixture" and item.get("path") == path
+        for item in oracles
+    ):
+        errors.append(f"{label}.oracle must cite its own pinned fixture")
+    doc, error = _read_json_doc(root, path)
+    if error:
+        errors.append(error)
+        return
+    pages = doc.get("peerPages") if isinstance(doc, dict) else None
+    source = pages.get("formatSource") if isinstance(pages, dict) else None
+    if not isinstance(source, str) or "::" not in source:
+        errors.append(f"{label}: missing peerPages.formatSource in {path}")
+        return
+    source_path, symbol = source.rsplit("::", 1)
+    revision = doc.get("legacyRevision")
+    for field, expected in (
+        ("path", source_path),
+        ("revision", revision),
+        ("symbol", symbol),
+        ("sourceType", "synthetic_reply"),
+    ):
+        if entry.get(field) != expected:
+            errors.append(f"{label}.{field} must match {path} ({expected})")
+    if not any(
+        item.get("path") == source_path
+        and item.get("revision") == revision
+        and isinstance(item.get("symbols"), list)
+        and symbol in item["symbols"]
+        for item in sources
+    ):
+        errors.append(f"{label}: no matching source entry for {source}")
 
 
 def validate_provenance_data(data, root: Path = ROOT) -> list[str]:
