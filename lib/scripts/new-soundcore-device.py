@@ -28,7 +28,7 @@ prepend_text_to_file(devices_dir / "soundcore.rs", f"pub mod {device_model.lower
 prepend_text_to_file(lib_dir / "i18n" / "en" / "openscq30-lib.ftl", f"soundcore-{device_model.lower()} = {localized_device_model}\n")
 
 def add_device_model_to_enum(device_model: str):
-    path = devices_dir / "device_model.rs"
+    path = lib_dir / "src" / "device_model.rs"
     lines = path.read_text().splitlines()
 
     new_enum_variant= f"    Soundcore{device_model},"

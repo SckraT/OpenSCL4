@@ -1,77 +1,15 @@
 use std::sync::Arc;
 
-use macaddr::MacAddr6;
-use openscq30_i18n_macros::Translate;
-use serde::{Deserialize, Serialize};
-use strum::{AsRefStr, Display, EnumIter, EnumString, IntoStaticStr, VariantArray};
-
 use crate::{
     api::device::{self, OpenSCQ30DeviceRegistry},
     connection_backend::ConnectionBackends,
+    device_model::DeviceModel,
     devices::soundcore,
     storage::OpenSCQ30Database,
 };
 
-#[derive(
-    Debug,
-    PartialEq,
-    Eq,
-    Clone,
-    Copy,
-    Hash,
-    VariantArray,
-    AsRefStr,
-    Display,
-    EnumIter,
-    IntoStaticStr,
-    EnumString,
-    Serialize,
-    Deserialize,
-    Translate,
-)]
-pub enum DeviceModel {
-    SoundcoreA3004,
-    SoundcoreA3005,
-    SoundcoreA3027,
-    SoundcoreA3028,
-    SoundcoreA3029,
-    SoundcoreA3030,
-    SoundcoreA3031,
-    SoundcoreA3033,
-    SoundcoreA3035,
-    SoundcoreA3040,
-    SoundcoreA3062,
-    SoundcoreA3116,
-    SoundcoreA3330,
-    SoundcoreA3388,
-    SoundcoreA3876,
-    SoundcoreA3909,
-    SoundcoreA3926,
-    SoundcoreA3930,
-    SoundcoreA3931,
-    SoundcoreA3933,
-    SoundcoreA3936,
-    SoundcoreA3944,
-    SoundcoreA3945,
-    SoundcoreA3951,
-    SoundcoreA3952,
-    SoundcoreA3953,
-    SoundcoreA3939,
-    SoundcoreA3935,
-    SoundcoreA3954,
-    SoundcoreA3955,
-    SoundcoreA3957,
-    SoundcoreA3959,
-    SoundcoreA3968,
-    SoundcoreA3947,
-    SoundcoreA3948,
-    SoundcoreA3949,
-    SoundcoreD1101,
-    SoundcoreD1202,
-    SoundcoreD1202C,
-    SoundcoreD1301,
-    SoundcoreDevelopment,
-}
+// Legacy compatibility layer: builds the old device registries for the public
+// model catalog. New clients read `crate::device_model::DeviceModel` directly.
 
 impl DeviceModel {
     pub async fn device_registry<B: ConnectionBackends + 'static>(
@@ -194,22 +132,20 @@ impl DeviceModel {
             Self::SoundcoreDevelopment => new_soundcore_device!(soundcore::development),
         }
     }
-
-    pub fn demo_mac_address(&self) -> MacAddr6 {
-        let index = Self::VARIANTS
-            .iter()
-            .position(|variant| variant == self)
-            .unwrap_or_default();
-        let mac_address_bytes: [u8; 6] = (index as u64).to_be_bytes()[2..].try_into().unwrap();
-        MacAddr6::from(mac_address_bytes)
-    }
 }
 
 #[cfg(test)]
 mod tests {
-    use strum::IntoEnumIterator;
+    use macaddr::MacAddr6;
+    use strum::{IntoEnumIterator, VariantArray};
 
-    use crate::api::settings::{Setting, Value};
+    use crate::{
+        api::{
+            connection,
+            settings::{Setting, Value},
+        },
+        connection_backend::mock::rfcomm::MockRfcommBackend,
+    };
 
     use super::*;
 
@@ -266,6 +202,29 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    struct MockBackends;
+
+    impl ConnectionBackends for MockBackends {
+        type Rfcomm = MockRfcommBackend;
+
+        async fn rfcomm(&self) -> connection::Result<Self::Rfcomm> {
+            let (_inbound_sender, inbound_receiver) = tokio::sync::mpsc::channel(1);
+            let (outbound_sender, _outbound_receiver) = tokio::sync::mpsc::channel(1);
+            Ok(MockRfcommBackend::new(inbound_receiver, outbound_sender))
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn legacy_device_registry_creates_a_driver_for_every_model() {
+        let database = Arc::new(OpenSCQ30Database::new_in_memory().await.unwrap());
+        for model in DeviceModel::VARIANTS {
+            model
+                .device_registry(&MockBackends, database.clone())
+                .await
+                .unwrap_or_else(|err| panic!("{model} device registry: {err:?}"));
         }
     }
 }

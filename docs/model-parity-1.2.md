@@ -1,7 +1,7 @@
 # Матрица переноса моделей в OpenSCL4 1.2.x
 
 [Матрица моделей](model-parity-1.2.json) включает все 40 публичных кодов из
-[`DeviceModel`](../lib/src/devices/device_model.rs) на ревизии `7e90bb78`.
+[`DeviceModel`](../lib/src/device_model.rs); на закреплённой ревизии `7e90bb78` enum находился в `lib/src/devices/device_model.rs`.
 По каждому коду указаны действующий драйвер, парсер состояния, запросы при
 подключении, модули настроек и идентификаторы, видимые в деморежиме.
 [Задача #184](https://github.com/SckraT/OpenSCL4/issues/184) ·
@@ -30,7 +30,7 @@ A3027/A3030, A3028/A3029, A3931/A3935, A3933/A3939 и D1202/D1202C. В legacy
 кода по входящему кадру проверяется отдельно. Для D1202 и D1202C общий серийный
 номер состояния называет только семейство; публичный код выбирается по
 записанным метаданным подключения — RFCOMM service UUID.
-[Диспетчер моделей](../lib/src/devices/device_model.rs) ·
+[Диспетчер прежних драйверов](../lib/src/devices/device_model.rs) ·
 [Общие парсеры](../lib/src/devices/soundcore/common/packet/inbound.rs) ·
 [Общие сборщики](../lib/src/devices/soundcore/common/packet/outbound.rs)
 
