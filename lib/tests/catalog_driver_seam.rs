@@ -6,15 +6,18 @@
 //! (`public_models_map_one_to_one_to_the_modular_registry`), and the rules
 //! layer is pinned to the forty public codes by
 //! `lib/src/discovery/tests.rs::available_models_are_the_forty_registered_catalog_codes`.
-//! Two directions stay open between those owners:
+//! Neither owner runs the other side's code, so both directions across the
+//! seam are asserted here:
 //!
-//! * every driver registered in `openscl4_models::registry::DRIVERS` has to be
-//!   reachable through the public discovery surface, so a registered driver
-//!   that nothing exposes cannot disappear from discovery unnoticed;
-//! * every model the rules expose has to survive the stored-name round trip
-//!   that `cli/src/session.rs::storage_model` performs
-//!   (`DeviceModel::from_str` on `"Soundcore" + code`), so a catalog variant
-//!   whose code lost that prefix fails here instead of at the CLI boundary.
+//! * every driver registered in `openscl4_models::registry::DRIVERS` is
+//!   reachable through the public discovery surface. The two owners above
+//!   imply it together, but neither suite runs both halves, so a registered
+//!   driver that nothing exposes cannot disappear from discovery unnoticed;
+//! * every model the rules expose survives the stored-name round trip that
+//!   `cli/src/session.rs::storage_model` performs (`DeviceModel::from_str` on
+//!   `"Soundcore" + code`). No predecessor composes the production
+//!   `model_code` with `from_str`, so a catalog variant whose code lost that
+//!   prefix fails here instead of at the CLI boundary.
 
 #[cfg(test)]
 mod tests {
