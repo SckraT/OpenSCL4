@@ -125,17 +125,13 @@ impl SavedDevicesStore {
             let Some(mut connection) = open_existing_connection(&path, write_flags())? else {
                 return Err(SavedDevicesError::MissingDatabase);
             };
-            let version =
-                migration::schema_version(&connection).map_err(SavedDevicesError::from_storage)?;
-            let current = migration::current_schema_version();
-            if version == current {
-                Ok(())
-            } else if version < current {
-                migration::migrate(&mut connection, migration::MIGRATIONS)
-                    .map_err(SavedDevicesError::from_storage)?;
-                Ok(())
-            } else {
-                Err(SavedDevicesError::UnmigratedSchema)
+            match migration::migrate_existing(&mut connection)
+                .map_err(SavedDevicesError::from_storage)?
+            {
+                migration::ExistingMigration::Newer => Err(SavedDevicesError::UnmigratedSchema),
+                migration::ExistingMigration::Current | migration::ExistingMigration::Migrated => {
+                    Ok(())
+                }
             }
         })
         .await
@@ -201,16 +197,31 @@ fn write_flags() -> OpenFlags {
     OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_URI | OpenFlags::SQLITE_OPEN_NO_MUTEX
 }
 
+fn is_cannot_open(error: &rusqlite::Error) -> bool {
+    matches!(
+        error,
+        rusqlite::Error::SqliteFailure(code, _) if code.code == rusqlite::ErrorCode::CannotOpen
+    )
+}
+
 /// Opens an existing database connection without creating, migrating or checking its schema.
+///
+/// The open flags never create a file. A `SQLITE_CANTOPEN` error is absence when the file is gone, closing the
+/// gap between an existence check and the open; an existing but unopenable path is still a storage error.
 fn open_existing_connection(
     path: &Path,
     flags: OpenFlags,
 ) -> Result<Option<Connection>, SavedDevicesError> {
-    if !path.try_exists().map_err(SavedDevicesError::from_storage)? {
-        return Ok(None);
-    }
-    let connection =
-        Connection::open_with_flags(path, flags).map_err(SavedDevicesError::from_storage)?;
+    let connection = match Connection::open_with_flags(path, flags) {
+        Ok(connection) => connection,
+        Err(error) if is_cannot_open(&error) => {
+            if path.try_exists().map_err(SavedDevicesError::from_storage)? {
+                return Err(SavedDevicesError::from_storage(error));
+            }
+            return Ok(None);
+        }
+        Err(error) => return Err(SavedDevicesError::from_storage(error)),
+    };
     migration::enable_foreign_keys(&connection);
     Ok(Some(connection))
 }
@@ -229,17 +240,39 @@ fn open_existing(path: &Path, flags: OpenFlags) -> Result<Option<Connection>, Sa
     Ok(Some(connection))
 }
 
-/// Creates the database directory and file when needed and applies the current schema on the first write.
+/// Opens or creates the database for a write, applying the current schema only when it is older.
+///
+/// The directory and file are created when missing. An existing (or concurrently created) database with a schema
+/// newer than this build is refused as `UnmigratedSchema` before any migration or record write.
 fn open_or_create(path: &Path) -> Result<Connection, SavedDevicesError> {
+    let existed = path.try_exists().map_err(SavedDevicesError::from_storage)?;
     if let Some(parent) = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
     {
         std::fs::create_dir_all(parent).map_err(SavedDevicesError::from_storage)?;
     }
-    let mut connection = Connection::open(path).map_err(SavedDevicesError::from_storage)?;
-    migration::initialize(&mut connection).map_err(SavedDevicesError::from_storage)?;
-    Ok(connection)
+    let mut connection = if existed {
+        match Connection::open_with_flags(path, write_flags()) {
+            Ok(connection) => connection,
+            Err(error) if is_cannot_open(&error) => {
+                if path.try_exists().map_err(SavedDevicesError::from_storage)? {
+                    return Err(SavedDevicesError::from_storage(error));
+                }
+                Connection::open(path).map_err(SavedDevicesError::from_storage)?
+            }
+            Err(error) => return Err(SavedDevicesError::from_storage(error)),
+        }
+    } else {
+        Connection::open(path).map_err(SavedDevicesError::from_storage)?
+    };
+    migration::enable_foreign_keys(&connection);
+    match migration::migrate_existing(&mut connection).map_err(SavedDevicesError::from_storage)? {
+        migration::ExistingMigration::Newer => Err(SavedDevicesError::UnmigratedSchema),
+        migration::ExistingMigration::Current | migration::ExistingMigration::Migrated => {
+            Ok(connection)
+        }
+    }
 }
 
 #[cfg(test)]
@@ -249,6 +282,7 @@ mod tests {
         fmt, fs,
         path::{Path, PathBuf},
         sync::{Arc, Mutex, OnceLock},
+        time::Duration,
     };
 
     use macaddr::MacAddr6;
@@ -258,8 +292,8 @@ mod tests {
     use crate::{
         DeviceModel,
         storage::{
-            Error as StorageError, OpenSCQ30Database, PairedDevice, ProfileMigrationOutcome,
-            SavedDevicesError, SavedDevicesStore, migrate_legacy_profiles,
+            OpenSCQ30Database, PairedDevice, ProfileMigrationOutcome, SavedDevicesError,
+            SavedDevicesStore, migrate_legacy_profiles,
         },
     };
 
@@ -773,6 +807,7 @@ mod tests {
         let updated = store.update(REAL_MAC.into(), real_record()).await;
         let removed = store.remove(REAL_MAC.into()).await;
         let initialized = store.initialize().await;
+        let added = store.add(real_record()).await;
         assert_eq!(
             fs::read(&path).expect("read the future database after store operations"),
             before,
@@ -786,15 +821,75 @@ mod tests {
             initialized,
             Err(SavedDevicesError::UnmigratedSchema)
         ));
+        assert!(
+            matches!(added, Err(SavedDevicesError::UnmigratedSchema)),
+            "add must refuse a future schema without writing"
+        );
     }
 
-    #[test]
-    fn storage_not_found_maps_to_saved_device_not_found() {
-        let location = std::panic::Location::caller();
-        assert!(matches!(
-            SavedDevicesError::from_storage(StorageError::NotFound { location }),
-            SavedDevicesError::NotFound
-        ));
+    #[tokio::test]
+    async fn initialize_refuses_a_future_schema_written_by_a_concurrent_writer() {
+        let directory = tempfile::tempdir().expect("a temporary directory");
+        let path = directory.path().join("concurrent.sqlite");
+        version_zero_fixture(&path);
+        let writer = Connection::open(&path).expect("open the writer database");
+        writer
+            .execute_batch("BEGIN IMMEDIATE; PRAGMA user_version = 2;")
+            .expect("hold a write transaction with a future schema version");
+        let store = SavedDevicesStore::new(&path);
+        let task = tokio::spawn(async move { store.initialize().await });
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        writer.execute_batch("COMMIT;").expect("commit the writer");
+        drop(writer);
+        let result = task.await.expect("initialize task");
+        assert!(
+            matches!(result, Err(SavedDevicesError::UnmigratedSchema)),
+            "initialize must refuse the committed future schema instead of returning Ok"
+        );
+        let connection = Connection::open(&path).expect("open the database after initialize");
+        let version: u32 = connection
+            .query_row("SELECT user_version FROM pragma_user_version", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(
+            version, 2,
+            "initialize does not change the future schema version"
+        );
+        let paired_tables: i64 = connection
+            .query_row(
+                "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'paired_device'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            paired_tables, 0,
+            "initialize does not create the schema over a future database"
+        );
+    }
+
+    #[tokio::test]
+    async fn missing_record_storage_not_found_maps_to_saved_device_not_found() {
+        let directory = tempfile::tempdir().expect("a temporary directory");
+        let path = directory.path().join("database.sqlite");
+        legacy_fixture(&path);
+        let store = SavedDevicesStore::new(&path);
+        let removed = store.remove(MISSING_MAC.into()).await;
+        let updated = store
+            .update(
+                MISSING_MAC.into(),
+                device(MISSING_MAC, DeviceModel::SoundcoreA3954, false),
+            )
+            .await;
+        assert!(
+            matches!(removed, Err(SavedDevicesError::NotFound)),
+            "removing a missing row maps storage NotFound to saved-device NotFound"
+        );
+        assert!(
+            matches!(updated, Err(SavedDevicesError::NotFound)),
+            "updating a missing row maps storage NotFound to saved-device NotFound"
+        );
     }
 
     #[tokio::test]
