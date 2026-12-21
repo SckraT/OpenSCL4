@@ -358,7 +358,7 @@ CREATE UNIQUE INDEX idx_equalizer_profile_volume_adjustments ON equalizer_profil
             );
             let error = stderr(&output);
             assert!(
-                error.contains("saved device database schema is not migrated"),
+                error.contains("saved device database schema is not the current version"),
                 "{args:?}: {error}"
             );
             assert_no_identifier(&error, DEMO_MAC);
