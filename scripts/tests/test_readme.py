@@ -17,7 +17,10 @@ MODEL_INSTRUCTION_DOCUMENTS = (
 )
 LEGACY_MODEL_PATH = "lib/src/devices/device_model.rs"
 SHARED_MODEL_PATH = "lib/src/device_model.rs"
-ADAPTER_MARKERS = re.compile(r"\b(?:device_registry|demo_device_registry)\b")
+ADAPTER_MARKERS = re.compile(
+    r"\b(?:device_registry|demo_device_registry|legacy\s+adapters?)\b",
+    re.IGNORECASE,
+)
 CATALOG_TERMS = re.compile(
     r"\b(?:DeviceModel|enum|variants?|models?|вариант\w*|модел\w*)\b",
     re.IGNORECASE,
@@ -67,7 +70,8 @@ SECONDARY_INSTRUCTION = re.compile(
     r")\b",
     re.IGNORECASE,
 )
-# Past events such as "was added in 2024" are historical statements, not instructions.
+# Past events such as "was added in 2024" or "New models were added in ..." are
+# accepted as historical statements; this is an intentional boundary of the guard.
 PAST_EVENT_MARKERS = re.compile(
     r"\b(?:"
     r"was\s+added\s+in|"
@@ -123,9 +127,10 @@ def normalize_markdown_line(line: str) -> str:
 
 
 def iter_clauses(text: str):
+    # Heading or colon-introduced instruction context is merged into the next
+    # block only; later blocks keep their own block token.
     blocks = []
     current_entries = []
-    current_shared = False
     pending = False
     in_fence = False
     in_quote = False
@@ -134,28 +139,32 @@ def iter_clauses(text: str):
         return " ".join(line for _, line in current_entries)
 
     def flush():
-        nonlocal current_entries, current_shared, pending, in_quote
+        nonlocal current_entries, pending, in_quote
         if current_entries:
-            blocks.append((current_entries, current_shared))
+            blocks.append(current_entries)
         current_entries = []
-        current_shared = False
         pending = False
         in_quote = False
 
     for number, raw_line in enumerate(text.splitlines(), start=1):
         if FENCE_START.match(raw_line):
-            flush()
-            in_fence = not in_fence
+            if in_fence:
+                flush()
+                in_fence = False
+            else:
+                colon_context = bool(current_entries) and block_plain_text().rstrip().endswith(":")
+                if not (pending or colon_context):
+                    flush()
+                pending = False
+                in_fence = True
             continue
         if in_fence:
-            flush()
-            blocks.append(([(number, raw_line)], False))
+            current_entries.append((number, raw_line))
             continue
         if QUOTE_START.match(raw_line):
             if not in_quote:
                 flush()
                 in_quote = True
-                current_shared = True
             quote_line = QUOTE_PREFIX.sub("", raw_line, count=1)
             current_entries.append((number, normalize_markdown_line(quote_line)))
             continue
@@ -166,7 +175,6 @@ def iter_clauses(text: str):
                 continue
             if current_entries and block_plain_text().rstrip().endswith(":"):
                 pending = True
-                current_shared = True
                 continue
             flush()
             continue
@@ -176,17 +184,15 @@ def iter_clauses(text: str):
             and block_plain_text().rstrip().endswith(":")
         ):
             pending = True
-            current_shared = True
         is_heading = bool(HEADING_START.match(raw_line))
         is_list = bool(LIST_ITEM_START.match(raw_line))
         is_table = bool(TABLE_ROW_START.match(raw_line))
         if is_table:
             flush()
-            blocks.append(([(number, normalize_markdown_line(raw_line))], False))
+            blocks.append([(number, normalize_markdown_line(raw_line))])
             continue
         if is_heading:
             flush()
-            current_shared = True
             pending = True
             current_entries.append((number, normalize_markdown_line(raw_line)))
             continue
@@ -199,17 +205,12 @@ def iter_clauses(text: str):
         else:
             current_entries.append((number, normalize_markdown_line(raw_line)))
         if pending:
-            current_shared = True
             pending = False
     flush()
 
     clauses = []
-    block_counter = 0
-    for entries, shared in blocks:
-        block_token = None
-        if shared:
-            block_counter += 1
-            block_token = ("block", block_counter)
+    for block_id, entries in enumerate(blocks, start=1):
+        block_token = ("block", block_id)
         chars = []
         line_numbers = []
         for number, line in entries:
@@ -256,19 +257,22 @@ def device_model_documentation_errors(text: str, name: str = "document") -> list
         for other_index, (other, other_lines, other_token) in enumerate(clauses):
             if other_index == index:
                 continue
-            shares_context = bool(line_set & set(other_lines))
-            if (
-                not shares_context
-                and block_token is not None
-                and other_token == block_token
-            ):
-                shares_context = True
-            if shares_context and (
+            shares_context = other_token == block_token or bool(
+                line_set & set(other_lines)
+            )
+            if not shares_context:
+                continue
+            if not (
                 STRONG_INSTRUCTION.search(other)
                 or SECONDARY_INSTRUCTION.search(other)
             ):
-                inherited_instruction = True
-                break
+                continue
+            # Instructions scoped to the shared catalog or the legacy adapter do
+            # not taint a following declarative location clause in the same block.
+            if SHARED_MODEL_PATH in other or ADAPTER_MARKERS.search(other):
+                continue
+            inherited_instruction = True
+            break
         adapter_matches = list(ADAPTER_MARKERS.finditer(clause))
         adapter_before = any(
             match.start() < legacy_index for match in adapter_matches
@@ -610,10 +614,60 @@ class DeviceModelDocumentationTest(unittest.TestCase):
                 self.assertTrue(errors, "block boundary bypass was accepted")
                 self.assertIn(f"{expected} {LEGACY_MODEL_PATH}", errors[0])
 
+    def test_multiline_paragraph_and_fence_bypasses_are_rejected(self):
+        cases = [
+            (
+                f"Shared catalog: `{SHARED_MODEL_PATH}`.\n"
+                "Add a new model.\n"
+                f"The `device_registry` functions live in `{LEGACY_MODEL_PATH}`.",
+                ":3 references",
+            ),
+            (
+                f"Shared catalog: `{SHARED_MODEL_PATH}`.\n"
+                "- Add a new model.\n"
+                f"  The `device_registry` functions live in `{LEGACY_MODEL_PATH}`.",
+                ":3 references",
+            ),
+            (
+                f"Shared catalog: `{SHARED_MODEL_PATH}`.\n"
+                "Add the variant to `DeviceModel` in:\n"
+                "```\n"
+                f"// `{LEGACY_MODEL_PATH}` `demo_device_registry`\n"
+                "```",
+                ":4 references",
+            ),
+        ]
+        for text, expected in cases:
+            with self.subTest(text=text):
+                errors = device_model_documentation_errors(text)
+                self.assertTrue(errors, "multiline bypass was accepted")
+                self.assertIn(f"{expected} {LEGACY_MODEL_PATH}", errors[0])
+
+    def test_past_event_and_block_context_boundaries_are_intentional(self):
+        texts = [
+            f"Shared catalog: `{SHARED_MODEL_PATH}`.\n"
+            f"New models were added in `{LEGACY_MODEL_PATH}` and `device_registry`.",
+            f"Shared catalog: `{SHARED_MODEL_PATH}`.\n"
+            f"Новые модели были добавлены в `{LEGACY_MODEL_PATH}` и `device_registry`.",
+            f"Shared catalog: `{SHARED_MODEL_PATH}`.\n"
+            "### Add a new SoundcoreA9999\n\n"
+            f"Add the variant to `DeviceModel` in `{SHARED_MODEL_PATH}`.\n\n"
+            f"The `device_registry` functions live in `{LEGACY_MODEL_PATH}`.",
+            f"Shared catalog: `{SHARED_MODEL_PATH}`.\n\n"
+            "Add the new model:\n\n"
+            f"- Add the variant to `DeviceModel` in `{SHARED_MODEL_PATH}`.\n\n"
+            f"- The `device_registry` functions live in `{LEGACY_MODEL_PATH}`.",
+        ]
+        for text in texts:
+            with self.subTest(text=text):
+                self.assertEqual(device_model_documentation_errors(text), [])
+
     def test_adapter_history_and_descriptive_statements_are_accepted(self):
         texts = [
             f"The `device_registry` adapter in `{LEGACY_MODEL_PATH}` creates drivers.",
             f"The `device_registry` adapter in `{LEGACY_MODEL_PATH}` was added before the split.",
+            f"The legacy adapter in `{LEGACY_MODEL_PATH}` creates drivers.",
+            f"The legacy adapter in `{LEGACY_MODEL_PATH}` was added before the split.",
             f"Match arms for the new model go in `device_registry` in `{LEGACY_MODEL_PATH}`.",
             f"The enum used to live in `{LEGACY_MODEL_PATH}`.",
             f"The enum was added in `{LEGACY_MODEL_PATH}` in 2024",
