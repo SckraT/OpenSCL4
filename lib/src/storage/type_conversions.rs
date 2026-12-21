@@ -6,7 +6,7 @@ use rusqlite::{
     types::{FromSql, FromSqlError, FromSqlResult, ToSqlOutput, Value, ValueRef},
 };
 
-use crate::devices::DeviceModel;
+use crate::DeviceModel;
 
 pub struct SqliteMacAddr6(pub MacAddr6);
 impl FromSql for SqliteMacAddr6 {
