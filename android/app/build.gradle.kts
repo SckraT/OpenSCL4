@@ -256,13 +256,6 @@ tasks.withType<Test>().configureEach {
         },
     ).withPropertyName("hostNativeLibrary")
     systemProperty("jna.library.path", cargoTargetDirectory.resolve("debug").absolutePath)
-    testLogging {
-        events("failed")
-        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
-        showStackTraces = true
-        showExceptions = true
-        showCauses = true
-    }
 }
 
 // Robolectric loads the host UniFFI library inside its own sandbox classloader; a
