@@ -390,6 +390,50 @@ class NegativeExamples(Fixture):
         )
         self.assert_violation(violations, relative, 1, "device_registry")
 
+    def test_ufcs_legacy_driver_factory_call_through_local_type_alias_fails(self):
+        relative = "cli/src/cli/device.rs"
+        violations = self.violations(
+            relative,
+            "use openscq30_lib::DeviceModel;\n"
+            "type Model = DeviceModel;\n"
+            "async fn f<B>(m: &Model, bt: &B, store: Arc<Store>) {\n"
+            "    let _ = Model::device_registry::<B>(m, bt, store).await;\n"
+            "}\n",
+        )
+        self.assert_violation(violations, relative, 4, "device_registry")
+
+    def test_ufcs_legacy_driver_factory_call_through_cross_file_alias_fails(self):
+        write(
+            self.root,
+            "lib/src/lib.rs",
+            "pub use devices::DeviceModel as Alias;\n",
+        )
+        relative = "cli/src/cli/device.rs"
+        violations = self.violations(
+            relative,
+            "use openscq30_lib::Alias;\n"
+            "async fn f<B>(m: &Alias, bt: &B, store: Arc<Store>) {\n"
+            "    let _ = Alias::demo_device_registry::<B>(m, bt, store).await;\n"
+            "}\n",
+        )
+        self.assert_violation(violations, relative, 3, "device_registry")
+
+    def test_glob_reexport_of_module_with_glob_keeps_device_model_alias(self):
+        write(
+            self.root,
+            "lib/src/alias.rs",
+            "pub use crate::devices::DeviceModel as Alias;\n"
+            "pub use crate::settings::*;\n",
+        )
+        write(self.root, "lib/src/lib.rs", "pub mod alias;\npub use alias::*;\n")
+        relative = "lib/src/client/user.rs"
+        violations = self.violations(
+            relative,
+            "use crate::Alias;\n"
+            "fn f(m: Alias) { let _ = m.device_registry(); }\n",
+        )
+        self.assert_violation(violations, relative, 2, "device_registry")
+
     def test_cli_integration_test_super_depth_uses_target_crate_root(self):
         cases = (
             ("cli/tests/pilot_a3954.rs", "use super::X;\n"),
@@ -763,6 +807,16 @@ class PositiveExamples(Fixture):
             relative,
             "use crate::Setting;\n"
             "fn f(x: Setting) { let _ = x.device_registry(); }\n",
+        )
+        self.assertEqual([], violations)
+
+    def test_ufcs_factory_call_through_alias_of_other_type_is_allowed(self):
+        violations = self.violations(
+            "cli/src/cli/device.rs",
+            "struct R;\n"
+            "type Alias = R;\n"
+            "impl R { fn device_registry(&self) {} }\n"
+            "fn f(r: Alias) { let _ = Alias::device_registry(&r); }\n",
         )
         self.assertEqual([], violations)
 

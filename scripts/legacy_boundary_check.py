@@ -30,7 +30,8 @@ relative crate/self/super paths (including inline mod blocks), grouped imports,
 glob imports, renamed imports (aliases, including an alias used by a later use
 tree) and re-exports (named, module or glob pub use, declared inside or outside
 the protected paths, for example in desktop/src/lib.rs or
-desktop/src/pilot/app_catalog.rs):
+desktop/src/pilot/app_catalog.rs; pub use declarations under lib/src/devices.rs
+and lib/src/devices/** are skipped, see the human review notes below):
   * legacy-session          OpenSCQ30Session and its CLI helper openscq30_session
                             (lib/src/api/session.rs)
   * legacy-device           OpenSCQ30Device / OpenSCQ30DeviceRegistry and the
@@ -42,7 +43,13 @@ desktop/src/pilot/app_catalog.rs):
                             A method call to device_registry or
                             demo_device_registry is a violation by default,
                             including calls written with a turbofish
-                            (method::<T>(...)).  It is allowed only when the
+                            (method::<T>(...)).  A qualified path to either
+                            name through DeviceModel or through any alias of
+                            it (DeviceModel::device_registry,
+                            Model::demo_device_registry::<T>(...), with local
+                            type aliases and cross-file re-exports resolved)
+                            is a violation as well.  A method call is allowed
+                            only when the
                             receiver is proven not to be DeviceModel: a
                             same-file binding annotation (fn/let/closure
                             parameter or struct field) whose resolved type is
@@ -118,12 +125,34 @@ What remains for human review (not proven by this static check)
     mod ...; attribute that changes the module depth (for example
     desktop/src/pilot/app_wiring.rs loading app_wiring_backend.rs, or the
     #[path] wiring in cli/tests and core/crates tests) is not modelled, so
-    relative self/super paths in such files are reviewed manually;
+    relative self/super paths in such files are reviewed manually.  This
+    gap is fail-open in one direction: desktop/src/lib.rs with
+    #[path = "pilot/nested/evil.rs"] mod deep; gives evil.rs the real
+    module path crate::deep, so "use super::controller::Failure;" reaches
+    crate::controller, while the path-derived depth resolves it to
+    desktop_crate::pilot::nested::controller and reports nothing.  The
+    opposite direction stays fail-closed: when the path-derived depth is
+    shallower than the real module depth, a super chain past the modelled
+    crate root raises ConfigError (exit 2).  Closing the first direction
+    requires #[path]-aware module depth; rejecting relative super paths in
+    every file that might be #[path]-loaded is not viable because the real
+    tree has such files (desktop/src/pilot/app_wiring_backend.rs uses
+    super:: routinely, so a blanket rejection would break the green scan);
   * cross-file re-export and pub type alias chains are indexed only from
     lib/src, desktop/src, android/src and cli/src; declarations in
     core/crates/**, transports/** and cli/tests/** are not indexed for alias
     resolution (protected files there are still scanned for forbidden
-    imports and paths, and allowlisted only through the exception registry);
+    imports and paths, and allowlisted only through the exception registry).
+    cli/tests/** remains reachable because cli/Cargo.toml depends on
+    openscq30-lib, while core/crates/** and transports/** would need a new
+    Cargo dependency before such an alias could be reached;
+  * pub use declarations in lib/src/devices.rs and lib/src/devices/** are
+    not collected into the re-export index (LEGACY_REEXPORT_SKIP_PREFIXES):
+    those paths are the legacy driver modules and are expected to reference
+    each other; their declared module metadata is still recorded and direct
+    crate::devices paths are still classified, while anything re-exported
+    only through those declarations is reviewed manually instead of being
+    resolved through the re-export index;
   * a reference to device_registry / demo_device_registry taken without a
     call (no following call parentheses, with or without a turbofish) is not
     treated as a method call;
@@ -685,10 +714,18 @@ def _classify_absolute(
     segments: list[str],
     glob: bool,
     reexports: ReexportIndex,
+    local_type_aliases: set[tuple[str, ...]] | None = None,
 ) -> tuple[str, str] | None:
     if not segments:
         return None
     normalized = apply_reexports(segments, reexports)
+    if len(normalized) > 1 and normalized[-1] in DRIVER_FACTORY_NAMES:
+        prefix = normalized[:-1]
+        if _path_is_device_model(prefix, reexports) or (
+            local_type_aliases is not None
+            and tuple(prefix) in local_type_aliases
+        ):
+            return ("legacy-driver", "device_registry")
     return _classify_normalized(normalized, glob)
 
 
@@ -976,18 +1013,10 @@ def _type_path_chains(
     return chains
 
 
-def _device_model_type_names(
-    tokens: list[Token],
-    is_use_token: list[bool],
-    imports: dict[str, list[str]],
-    reexports: ReexportIndex,
-    resolver: TypeResolver,
-) -> set[str]:
-    names = {"DeviceModel"}
-    for name, canonical in imports.items():
-        if _path_is_device_model(canonical, reexports):
-            names.add(name)
-    aliases: list[tuple[str, int, int]] = []
+def _type_alias_declarations(
+    tokens: list[Token], is_use_token: list[bool]
+) -> list[tuple[str, int, int, int]]:
+    aliases: list[tuple[str, int, int, int]] = []
     for index, token in enumerate(tokens):
         if is_use_token[index] or token.text != "type":
             continue
@@ -1011,7 +1040,27 @@ def _device_model_type_names(
             elif text in {")", "]", "}", ">"}:
                 depth = max(0, depth - 1)
             end += 1
-        aliases.append((alias, start, end))
+        aliases.append((alias, start, end, index))
+    return aliases
+
+
+def _device_model_type_names(
+    tokens: list[Token],
+    is_use_token: list[bool],
+    imports: dict[str, list[str]],
+    reexports: ReexportIndex,
+    resolver: TypeResolver,
+) -> set[str]:
+    names = {"DeviceModel"}
+    for name, canonical in imports.items():
+        if _path_is_device_model(canonical, reexports):
+            names.add(name)
+    aliases: list[tuple[str, int, int]] = [
+        (alias, start, end)
+        for alias, start, end, _declaration in _type_alias_declarations(
+            tokens, is_use_token
+        )
+    ]
     for _ in range(4):
         changed = False
         for alias, start, end in aliases:
@@ -1457,6 +1506,18 @@ def scan_rust_source(
     type_names = _device_model_type_names(
         tokens, is_use_token, imports, reexports, type_is_device_model
     )
+    local_type_aliases: set[tuple[str, ...]] = set()
+    for alias, _start, _end, declaration_index in _type_alias_declarations(
+        tokens, is_use_token
+    ):
+        if alias not in type_names:
+            continue
+        inline_parts = (
+            contexts[declaration_index]
+            if declaration_index < len(contexts)
+            else ()
+        )
+        local_type_aliases.add(tuple(resolve_path([alias], relative, inline_parts)))
     device_model_functions = _device_model_functions(
         tokens, is_use_token, type_names, type_is_device_model
     )
@@ -1498,7 +1559,9 @@ def scan_rust_source(
             canonical = imports[segments[0]] + segments[1:]
         else:
             canonical = resolve_path(segments, relative, contexts[index])
-        classified = _classify_absolute(canonical, False, reexports)
+        classified = _classify_absolute(
+            canonical, False, reexports, local_type_aliases
+        )
         if (
             classified is None
             and len(segments) == 1
@@ -1743,6 +1806,12 @@ def collect_reexports(root: Path) -> ReexportIndex:
                     ((reexport_crate, reexport_module, name), list(candidate))
                 )
         else:
+            if target_info is not None:
+                for name in sorted(target_info.names):
+                    candidate = list(target) + [name]
+                    device_model_items.append(
+                        ((reexport_crate, reexport_module, name), list(candidate))
+                    )
             wildcard_items.append((module_key, target))
     for _ in range(8):
         changed = False
