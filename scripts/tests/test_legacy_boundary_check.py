@@ -567,6 +567,42 @@ class NegativeExamples(Fixture):
         )
         self.assert_violation(violations, relative, 2, "device_registry")
 
+    def test_absolute_use_keeps_the_external_crate_despite_shadowing(self):
+        write(self.root, "lib/src/lib.rs", "pub type Alias = crate::devices::DeviceModel;\n")
+        relative = "cli/src/cli/device.rs"
+        violations = self.violations(
+            relative,
+            f"use crate::other as {OPENSCQ30_LIB};\n"
+            f"use ::{OPENSCQ30_LIB}::Alias as Model;\n"
+            "fn f(m: Model) { m.device_registry(); }\n",
+        )
+        self.assert_violation(violations, relative, 3, "device_registry")
+
+    def test_private_alias_of_deref_wrapper_in_unindexed_cli_test(self):
+        relative = "cli/tests/check_device.rs"
+        violations = self.violations(
+            relative,
+            f"use {OPENSCQ30_LIB}::DeviceModel;\n"
+            "struct W(DeviceModel); type Alias = W;\n"
+            "impl ::std::ops::Deref for W { type Target = DeviceModel; "
+            "fn deref(&self) -> &DeviceModel { &self.0 } }\n"
+            "fn f(w: Alias) { w.device_registry(); }\n",
+        )
+        self.assert_violation(violations, relative, 4, "device_registry")
+
+    def test_absolute_model_path_in_a_public_alias_in_another_module(self):
+        write(
+            self.root, "desktop/src/catalog.rs",
+            f"pub type Alias = ::{OPENSCQ30_LIB}::DeviceModel;\n",
+        )
+        relative = "desktop/src/pilot/app_catalog.rs"
+        violations = self.violations(
+            relative,
+            "use crate::catalog::Alias;\n"
+            "fn f(m: Alias) { m.device_registry(); }\n",
+        )
+        self.assert_violation(violations, relative, 2, "device_registry")
+
     def test_reverse_local_alias_chain_has_no_four_pass_cutoff(self):
         relative = "cli/src/cli/device.rs"
         violations = self.violations(
@@ -1160,6 +1196,22 @@ class PositiveExamples(Fixture):
             "type First = Second; type Second = First;\n"
             "struct Other; impl Other { fn device_registry(&self) {} }\n"
             "fn f(m: Other) { m.device_registry(); }\n",
+        )
+        self.assertEqual([], violations)
+
+    def test_shadowing_model_import_does_not_change_absolute_foreign_type(self):
+        write(
+            self.root, "lib/src/lib.rs",
+            "pub struct Other; impl Other { pub fn device_registry(&self) {} } "
+            "pub type Alias = Other;\n",
+        )
+        violations = self.violations(
+            "cli/src/cli/device.rs",
+            f"use ::{OPENSCQ30_LIB}::DeviceModel as {OPENSCQ30_LIB};\n"
+            f"fn f(m: ::{OPENSCQ30_LIB}::Alias) {{\n"
+            f"    <::{OPENSCQ30_LIB}::Alias>::device_registry(&m);\n"
+            "    m.device_registry();\n"
+            "}\n",
         )
         self.assertEqual([], violations)
 

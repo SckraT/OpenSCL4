@@ -341,6 +341,7 @@ class UseLeaf:
     alias: str | None
     inline_parts: tuple[str, ...]
     is_pub: bool
+    absolute: bool
 
 
 @dataclass
@@ -835,6 +836,7 @@ def parse_use_leaves(tokens: list[Token], start: int):
         nonlocal index
         segments: list[tuple[str, int]] = []
         if index < length and tokens[index].text == "::":
+            segments.append(("::", tokens[index].line))
             index += 1
         while index < length:
             token = tokens[index]
@@ -944,12 +946,15 @@ def collect_use_leaves(
         is_pub = _is_pub_use(tokens, index)
         inline_parts = inline_contexts[index] if index < len(inline_contexts) else ()
         for path_parts, alias in parsed:
+            absolute = bool(path_parts) and path_parts[0][0] == "::"
+            if absolute:
+                path_parts = path_parts[1:]
             segments = tuple(name for name, _ in path_parts)
             if not segments:
                 continue
             line = path_parts[0][1] if path_parts else tokens[index].line
             leaves.append(
-                UseLeaf(index, end, segments, line, alias, inline_parts, is_pub)
+                UseLeaf(index, end, segments, line, alias, inline_parts, is_pub, absolute)
             )
     return leaves
 
@@ -992,11 +997,14 @@ def _resolve_imports(
             first = segments[0]
             glob = segments[-1] == "*"
             own_name = leaf.alias if leaf.alias else (segments[-1] if not glob else None)
-            if first in declared_names and first not in imports and first != own_name:
+            if (
+                not leaf.absolute and first in declared_names
+                and first not in imports and first != own_name
+            ):
                 next_remaining.append(position)
                 continue
             base_segments = segments[:-1] if glob else segments
-            canonical = _resolve_import_segments(
+            canonical = base_segments if leaf.absolute else _resolve_import_segments(
                 base_segments, relative, leaf.inline_parts, imports
             )
             resolved[position] = canonical
@@ -1339,6 +1347,10 @@ def _impl_details(
 TypeResolver = Callable[[list[str], int], bool]
 
 
+def _after_path_separator(tokens: list[Token], index: int) -> bool:
+    return index > 0 and tokens[index - 1].text == "::"
+
+
 def _path_resolver(
     tokens: list[Token],
     relative: str,
@@ -1347,7 +1359,7 @@ def _path_resolver(
 ) -> Callable[[list[str], int], list[str]]:
     def resolve(segments: list[str], index: int) -> list[str]:
         # A leading :: names an external crate even if a local import shadows it.
-        if index > 0 and tokens[index - 1].text == "::":
+        if _after_path_separator(tokens, index):
             return segments
         return _resolve_import_segments(segments, relative, contexts[index], imports)
 
@@ -1481,31 +1493,6 @@ def _deref_targets(
             yield self_segments, self_canonical, target
 
 
-def _device_model_type_names(
-    tokens: list[Token],
-    aliases: list[tuple[str, int, int, int]],
-    imports: dict[str, list[str]],
-    reexports: ReexportIndex,
-    resolver: TypeResolver,
-) -> set[str]:
-    names = {"DeviceModel"}
-    for name, canonical in imports.items():
-        if _path_is_device_model(canonical, reexports):
-            names.add(name)
-    # Each successful pass adds a declared name. Cycles without a seed stop immediately.
-    while True:
-        changed = False
-        for alias, start, end, _ in aliases:
-            if alias in names:
-                continue
-            if _type_contains_device_model(tokens, start, names, end, resolver):
-                names.add(alias)
-                changed = True
-        if not changed:
-            break
-    return names
-
-
 def _type_contains_device_model(
     tokens: list[Token],
     start: int,
@@ -1525,7 +1512,7 @@ def _type_contains_device_model(
         elif text == ">":
             depth = max(0, depth - 1)
         if _is_identifier(text):
-            if text in type_names:
+            if text in type_names and not _after_path_separator(tokens, cursor):
                 return True
             if resolver is not None and _starts_path(tokens, cursor, start):
                 segments = [text]
@@ -1562,7 +1549,10 @@ def _expression_contains_device_model(
         elif text in {")", "]", "}", ">"}:
             depth = max(0, depth - 1)
         if _is_identifier(text):
-            if text in type_names or text in device_model_bindings:
+            if (
+                not _after_path_separator(tokens, cursor)
+                and (text in type_names or text in device_model_bindings)
+            ):
                 return True
             if (
                 text in device_model_functions
@@ -1971,50 +1961,35 @@ def scan_rust_source(
             return canonical_is_device_model(
                 state.self_canonical + list(segments[1:])
             )
-        return canonical_is_device_model(chain_canonical(segments, token_index))
+        canonical = chain_canonical(segments, token_index)
+        if _after_path_separator(tokens, token_index):
+            return _path_is_device_model(canonical, reexports)
+        return canonical_is_device_model(canonical)
 
-    type_names = _device_model_type_names(
-        tokens, type_alias_decls, imports, reexports, type_is_device_model
+    type_names.add("DeviceModel")
+    type_names.update(
+        name for name, path in imports.items() if _path_is_device_model(path, reexports)
     )
-    for alias, _start, _end, declaration_index in type_alias_decls:
-        if alias not in type_names:
-            continue
-        inline_parts = (
-            contexts[declaration_index]
-            if declaration_index < len(contexts)
-            else ()
+    candidates = [
+        (alias, tuple(resolve_path([alias], relative, contexts[index])), (start, end))
+        for alias, start, end, index in type_alias_decls
+    ]
+    candidates.extend(
+        (segments[-1], tuple(path), target)
+        for segments, path, target in _deref_targets(
+            tokens, impl_details, generic_scopes, type_alias_decls, chain_canonical
         )
-        local_device_model_paths.add(
-            tuple(resolve_path([alias], relative, inline_parts))
-        )
-
-    deref_candidates = list(
-        _deref_targets(tokens, impl_details, generic_scopes, type_alias_decls, chain_canonical)
     )
-    # Each change adds a name or canonical path from the finite wrapper list.
+    # Aliases and Deref wrappers can depend on one another in either order.
+    # Each successful pass adds a declared name or path, so even cycles terminate.
     while True:
         changed = False
-        for self_segments, self_canonical, target_range in deref_candidates:
-            wrapper_name = self_segments[-1]
-            if (
-                wrapper_name in type_names
-                and tuple(self_canonical) in local_device_model_paths
-            ):
+        for name, path, (start, end) in candidates:
+            if name in type_names and path in local_device_model_paths:
                 continue
-            target_start, target_end = target_range
-            if not _type_contains_device_model(
-                tokens,
-                target_start,
-                type_names,
-                target_end,
-                type_is_device_model,
-            ):
-                continue
-            if wrapper_name not in type_names:
-                type_names.add(wrapper_name)
-                changed = True
-            if tuple(self_canonical) not in local_device_model_paths:
-                local_device_model_paths.add(tuple(self_canonical))
+            if _type_contains_device_model(tokens, start, type_names, end, type_is_device_model):
+                type_names.add(name)
+                local_device_model_paths.add(path)
                 changed = True
         if not changed:
             break
@@ -2051,22 +2026,6 @@ def scan_rust_source(
         impl_states.append(
             ImplState(detail, self_canonical, self_is_device_model, self_unproven)
         )
-
-    def chain_is_device_model(segments: list[str], token_index: int) -> bool:
-        if not segments:
-            return False
-        if segments[0] == "Self":
-            state = enclosing_impl_state(token_index)
-            if state is None:
-                return True
-            if state.self_is_device_model or state.self_unproven:
-                return True
-            if state.self_canonical is None:
-                return True
-            return canonical_is_device_model(
-                state.self_canonical + list(segments[1:])
-            )
-        return canonical_is_device_model(chain_canonical(segments, token_index))
 
     device_model_functions = _device_model_functions(
         tokens, is_use_token, type_names, type_is_device_model
@@ -2106,7 +2065,7 @@ def scan_rust_source(
                 if tail and tail[-1] in DRIVER_FACTORY_NAMES:
                     inner_chains = _type_path_chains(tokens, index + 1, close)
                     base_is_device_model = any(
-                        chain_is_device_model(segments, chain_index)
+                        type_is_device_model(segments, chain_index)
                         for segments, chain_index in inner_chains
                     )
                     unproven = _type_is_unproven(
@@ -2159,7 +2118,7 @@ def scan_rust_source(
                 False,
                 reexports,
                 local_device_model_paths,
-                type_names,
+                None if _after_path_separator(tokens, index) else type_names,
             )
         if (
             classified is None
