@@ -122,8 +122,7 @@ class OpenSCQ30RootViewModelTest {
         store = ViewModelStore().apply { put("root", viewModel) }
     }
 
-    private fun newViewModel(session: DaggerLazy<OpenScq30Session>): OpenSCQ30RootViewModel =
-        OpenSCQ30RootViewModel(
+    private fun newViewModel(session: DaggerLazy<OpenScq30Session>): OpenSCQ30RootViewModel = OpenSCQ30RootViewModel(
             session = session,
             quickPresetSlotDao = quickPresetSlotDao,
             legacyEqualizerProfileDao = mockk<LegacyEqualizerProfileDao>(relaxed = true).also {
