@@ -42,19 +42,38 @@ pub fn migrate(
 /// `ExistingMigration::Newer` without changing the database.
 pub fn migrate_existing(connection: &mut Connection) -> Result<ExistingMigration, rusqlite::Error> {
     let tx = connection.transaction_with_behavior(TransactionBehavior::Exclusive)?;
-    let version = schema_version(&tx)?;
+    match migrate_existing_in(&tx)? {
+        ExistingMigration::Newer => {
+            tx.rollback()?;
+            Ok(ExistingMigration::Newer)
+        }
+        ExistingMigration::Current => {
+            tx.rollback()?;
+            Ok(ExistingMigration::Current)
+        }
+        ExistingMigration::Migrated => {
+            tx.commit()?;
+            Ok(ExistingMigration::Migrated)
+        }
+    }
+}
+
+/// Checks the schema version and applies migrations inside a caller-owned transaction.
+///
+/// An older schema is migrated, the current schema is left as is, and a newer schema is reported as
+/// `ExistingMigration::Newer` without writing. The caller owns the transaction boundary, so the schema check
+/// and its outcome stay atomic with whatever else the caller writes in the same transaction.
+pub fn migrate_existing_in(tx: &Transaction<'_>) -> Result<ExistingMigration, rusqlite::Error> {
+    let version = schema_version(tx)?;
     debug!("on migration version {version}");
     let current = current_schema_version();
     if version > current {
-        tx.rollback()?;
         return Ok(ExistingMigration::Newer);
     }
     if version == current {
-        tx.rollback()?;
         return Ok(ExistingMigration::Current);
     }
-    apply_migrations(&tx, version, MIGRATIONS)?;
-    tx.commit()?;
+    apply_migrations(tx, version, MIGRATIONS)?;
     Ok(ExistingMigration::Migrated)
 }
 

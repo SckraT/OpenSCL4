@@ -13,7 +13,7 @@
 use std::path::{Path, PathBuf};
 
 use macaddr::MacAddr6;
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use thiserror::Error;
 
 use super::{Error as StorageError, PairedDevice, migration, paired_device};
@@ -103,13 +103,29 @@ impl SavedDevicesStore {
 
     /// Saves a record, replacing an existing record of the same address as the legacy `pair` does.
     ///
-    /// A missing database and its directory are created and migrated here, on the first write.
+    /// A missing database and its directory are created and migrated here, on the first write. The schema
+    /// check, any migration and the record write share one exclusive transaction, so a schema written by a
+    /// concurrent writer is either seen and refused before writing or cannot start until this write commits.
     pub async fn add(&self, paired_device: PairedDevice) -> Result<(), SavedDevicesError> {
         let path = self.path.clone();
         blocking(move || {
-            let connection = open_or_create(&path)?;
-            paired_device::upsert(&connection, paired_device)
-                .map_err(SavedDevicesError::from_storage)
+            let mut connection = open_or_create(&path)?;
+            test_point::pause(&path);
+            let tx = connection
+                .transaction_with_behavior(TransactionBehavior::Exclusive)
+                .map_err(SavedDevicesError::from_storage)?;
+            match migration::migrate_existing_in(&tx).map_err(SavedDevicesError::from_storage)? {
+                migration::ExistingMigration::Newer => {
+                    tx.rollback().map_err(SavedDevicesError::from_storage)?;
+                    Err(SavedDevicesError::UnmigratedSchema)
+                }
+                migration::ExistingMigration::Current | migration::ExistingMigration::Migrated => {
+                    paired_device::upsert(&tx, paired_device)
+                        .map_err(SavedDevicesError::from_storage)?;
+                    tx.commit().map_err(SavedDevicesError::from_storage)?;
+                    Ok(())
+                }
+            }
         })
         .await
     }
@@ -125,6 +141,7 @@ impl SavedDevicesStore {
             let Some(mut connection) = open_existing_connection(&path, write_flags())? else {
                 return Err(SavedDevicesError::MissingDatabase);
             };
+            test_point::pause(&path);
             match migration::migrate_existing(&mut connection)
                 .map_err(SavedDevicesError::from_storage)?
             {
@@ -152,11 +169,10 @@ impl SavedDevicesStore {
         }
         let path = self.path.clone();
         blocking(move || {
-            let Some(connection) = open_existing(&path, write_flags())? else {
-                return Err(SavedDevicesError::NotFound);
-            };
-            paired_device::update(&connection, paired_device)
-                .map_err(SavedDevicesError::from_storage)
+            write_current_schema(&path, |connection| {
+                paired_device::update(connection, paired_device)
+                    .map_err(SavedDevicesError::from_storage)
+            })
         })
         .await
     }
@@ -169,11 +185,10 @@ impl SavedDevicesStore {
     pub async fn remove(&self, mac_address: MacAddr6) -> Result<(), SavedDevicesError> {
         let path = self.path.clone();
         blocking(move || {
-            let Some(connection) = open_existing(&path, write_flags())? else {
-                return Err(SavedDevicesError::NotFound);
-            };
-            paired_device::delete_existing(&connection, mac_address)
-                .map_err(SavedDevicesError::from_storage)
+            write_current_schema(&path, |connection| {
+                paired_device::delete_existing(connection, mac_address)
+                    .map_err(SavedDevicesError::from_storage)
+            })
         })
         .await
     }
@@ -240,10 +255,10 @@ fn open_existing(path: &Path, flags: OpenFlags) -> Result<Option<Connection>, Sa
     Ok(Some(connection))
 }
 
-/// Opens or creates the database for a write, applying the current schema only when it is older.
+/// Opens or creates the database connection for a write without migrating its schema.
 ///
-/// The directory and file are created when missing. An existing (or concurrently created) database with a schema
-/// newer than this build is refused as `UnmigratedSchema` before any migration or record write.
+/// The directory and file are created when missing. The schema is checked and, only when older, migrated in the
+/// same exclusive transaction that writes the record, so the check cannot go stale before the write.
 fn open_or_create(path: &Path) -> Result<Connection, SavedDevicesError> {
     let existed = path.try_exists().map_err(SavedDevicesError::from_storage)?;
     if let Some(parent) = path
@@ -252,7 +267,7 @@ fn open_or_create(path: &Path) -> Result<Connection, SavedDevicesError> {
     {
         std::fs::create_dir_all(parent).map_err(SavedDevicesError::from_storage)?;
     }
-    let mut connection = if existed {
+    let connection = if existed {
         match Connection::open_with_flags(path, write_flags()) {
             Ok(connection) => connection,
             Err(error) if is_cannot_open(&error) => {
@@ -267,10 +282,136 @@ fn open_or_create(path: &Path) -> Result<Connection, SavedDevicesError> {
         Connection::open(path).map_err(SavedDevicesError::from_storage)?
     };
     migration::enable_foreign_keys(&connection);
-    match migration::migrate_existing(&mut connection).map_err(SavedDevicesError::from_storage)? {
-        migration::ExistingMigration::Newer => Err(SavedDevicesError::UnmigratedSchema),
-        migration::ExistingMigration::Current | migration::ExistingMigration::Migrated => {
-            Ok(connection)
+    Ok(connection)
+}
+
+/// Changes an existing record in one immediate transaction that first confirms the exact current schema.
+///
+/// A missing database is `NotFound`. The write lock is held before the schema version is read, so a concurrent
+/// writer cannot commit a different schema between the check and the change. A database that is not exactly
+/// current is rolled back as `UnmigratedSchema` and left untouched.
+fn write_current_schema<T>(
+    path: &Path,
+    write: impl FnOnce(&Connection) -> Result<T, SavedDevicesError>,
+) -> Result<T, SavedDevicesError> {
+    let Some(mut connection) = open_existing_connection(path, write_flags())? else {
+        return Err(SavedDevicesError::NotFound);
+    };
+    test_point::pause(path);
+    let tx = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(SavedDevicesError::from_storage)?;
+    if !migration::is_current_schema(&tx).map_err(SavedDevicesError::from_storage)? {
+        tx.rollback().map_err(SavedDevicesError::from_storage)?;
+        return Err(SavedDevicesError::UnmigratedSchema);
+    }
+    let value = write(&tx)?;
+    tx.commit().map_err(SavedDevicesError::from_storage)?;
+    Ok(value)
+}
+
+/// A test-only synchronization point between a store operation and its test.
+///
+/// In non-test builds this is a no-op. In unit tests a gate registered for a database path pauses the operation
+/// just before it starts its write transaction, so a test can arrange a concurrent writer without a sleep. The
+/// production code calls it unconditionally, and it only acts when the test registered that exact path.
+#[cfg(not(test))]
+mod test_point {
+    use std::path::Path;
+
+    pub fn pause(_path: &Path) {}
+}
+
+#[cfg(test)]
+mod test_point {
+    use std::{
+        collections::HashMap,
+        path::{Path, PathBuf},
+        sync::{Arc, Condvar, Mutex, OnceLock},
+    };
+
+    use tokio::sync::oneshot;
+
+    struct Slot {
+        entered: Mutex<Option<oneshot::Sender<()>>>,
+        released: Mutex<bool>,
+        release: Condvar,
+    }
+
+    fn slots() -> &'static Mutex<HashMap<PathBuf, Arc<Slot>>> {
+        static SLOTS: OnceLock<Mutex<HashMap<PathBuf, Arc<Slot>>>> = OnceLock::new();
+        SLOTS.get_or_init(|| Mutex::new(HashMap::new()))
+    }
+
+    fn release_slot(slot: &Slot) {
+        *slot.released.lock().expect("test point release lock") = true;
+        slot.release.notify_all();
+    }
+
+    pub struct Gate {
+        path: PathBuf,
+        slot: Arc<Slot>,
+        entered: oneshot::Receiver<()>,
+    }
+
+    impl Gate {
+        pub async fn entered(&mut self) {
+            (&mut self.entered)
+                .await
+                .expect("the operation reached its test point");
+        }
+
+        pub fn release(&self) {
+            release_slot(&self.slot);
+        }
+    }
+
+    impl Drop for Gate {
+        fn drop(&mut self) {
+            release_slot(&self.slot);
+            slots()
+                .lock()
+                .expect("test point map lock")
+                .remove(&self.path);
+        }
+    }
+
+    pub fn pause_at(path: &Path) -> Gate {
+        let (sender, entered) = oneshot::channel();
+        let slot = Arc::new(Slot {
+            entered: Mutex::new(Some(sender)),
+            released: Mutex::new(false),
+            release: Condvar::new(),
+        });
+        slots()
+            .lock()
+            .expect("test point map lock")
+            .insert(path.to_path_buf(), slot.clone());
+        Gate {
+            path: path.to_path_buf(),
+            slot,
+            entered,
+        }
+    }
+
+    pub fn pause(path: &Path) {
+        let Some(slot) = slots()
+            .lock()
+            .expect("test point map lock")
+            .get(path)
+            .cloned()
+        else {
+            return;
+        };
+        if let Some(sender) = slot.entered.lock().expect("test point entered lock").take() {
+            let _ = sender.send(());
+        }
+        let mut released = slot.released.lock().expect("test point release lock");
+        while !*released {
+            released = slot
+                .release
+                .wait(released)
+                .expect("test point release wait");
         }
     }
 }
@@ -282,7 +423,6 @@ mod tests {
         fmt, fs,
         path::{Path, PathBuf},
         sync::{Arc, Mutex, OnceLock},
-        time::Duration,
     };
 
     use macaddr::MacAddr6;
@@ -297,7 +437,7 @@ mod tests {
         },
     };
 
-    use super::super::migration;
+    use super::{super::migration, test_point};
 
     const REAL_MAC: [u8; 6] = [0x02, 0x00, 0x00, 0x00, 0x10, 0x01];
     const DEMO_MAC: [u8; 6] = [0x02, 0x00, 0x00, 0x00, 0x10, 0x02];
@@ -836,11 +976,14 @@ mod tests {
         writer
             .execute_batch("BEGIN IMMEDIATE; PRAGMA user_version = 2;")
             .expect("hold a write transaction with a future schema version");
+        let mut gate = test_point::pause_at(&path);
         let store = SavedDevicesStore::new(&path);
         let task = tokio::spawn(async move { store.initialize().await });
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        gate.entered().await;
         writer.execute_batch("COMMIT;").expect("commit the writer");
         drop(writer);
+        gate.release();
+        drop(gate);
         let result = task.await.expect("initialize task");
         assert!(
             matches!(result, Err(SavedDevicesError::UnmigratedSchema)),
@@ -866,6 +1009,264 @@ mod tests {
         assert_eq!(
             paired_tables, 0,
             "initialize does not create the schema over a future database"
+        );
+    }
+
+    #[tokio::test]
+    async fn add_refuses_a_future_schema_committed_by_a_waiting_writer_without_writing() {
+        let directory = tempfile::tempdir().expect("a temporary directory");
+        let control_path = directory.path().join("control.sqlite");
+        let path = directory.path().join("waited.sqlite");
+        version_zero_fixture(&control_path);
+        fs::copy(&control_path, &path).expect("copy the version-zero database");
+
+        let control_writer = Connection::open(&control_path).expect("open the control writer");
+        control_writer
+            .execute_batch("BEGIN IMMEDIATE; PRAGMA user_version = 2; COMMIT;")
+            .expect("commit the future schema without a waiting operation");
+
+        let writer = Connection::open(&path).expect("open the writer database");
+        writer
+            .execute_batch("BEGIN IMMEDIATE; PRAGMA user_version = 2;")
+            .expect("hold a write transaction with a future schema version");
+        let mut gate = test_point::pause_at(&path);
+        let store = SavedDevicesStore::new(&path);
+        let task = tokio::spawn(async move { store.add(real_record()).await });
+        gate.entered().await;
+        writer.execute_batch("COMMIT;").expect("commit the writer");
+        drop(writer);
+        gate.release();
+        drop(gate);
+        let result = task.await.expect("add task");
+
+        assert!(
+            matches!(result, Err(SavedDevicesError::UnmigratedSchema)),
+            "add must refuse the future schema committed while it waited"
+        );
+        assert_eq!(
+            fs::read(&path).expect("read the refused database"),
+            fs::read(&control_path).expect("read the control database"),
+            "add leaves the database byte-for-byte as the committed writer left it"
+        );
+        let connection = Connection::open(&path).expect("open the refused database");
+        let paired_tables: i64 = connection
+            .query_row(
+                "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'paired_device'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            paired_tables, 0,
+            "add does not create the schema over a future database"
+        );
+        let marker: String = connection
+            .query_row("SELECT value FROM synthetic_marker", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(
+            marker, "synthetic",
+            "add keeps the existing version-zero data"
+        );
+    }
+
+    #[tokio::test]
+    async fn update_refuses_a_future_schema_committed_by_a_waiting_writer_without_writing() {
+        let directory = tempfile::tempdir().expect("a temporary directory");
+        let control_path = directory.path().join("control.sqlite");
+        let path = directory.path().join("waited.sqlite");
+        legacy_fixture(&control_path);
+        fs::copy(&control_path, &path).expect("copy the current database");
+
+        let control_writer = Connection::open(&control_path).expect("open the control writer");
+        control_writer
+            .execute_batch("BEGIN IMMEDIATE; PRAGMA user_version = 2; COMMIT;")
+            .expect("commit the future schema without a waiting operation");
+
+        let writer = Connection::open(&path).expect("open the writer database");
+        writer
+            .execute_batch("BEGIN IMMEDIATE; PRAGMA user_version = 2;")
+            .expect("hold a write transaction with a future schema version");
+        let mut gate = test_point::pause_at(&path);
+        let store = SavedDevicesStore::new(&path);
+        let changed = PairedDevice {
+            model: DeviceModel::SoundcoreA3955,
+            is_demo: true,
+            ..real_record()
+        };
+        let task =
+            tokio::spawn(async move { store.update(real_record().mac_address, changed).await });
+        gate.entered().await;
+        writer.execute_batch("COMMIT;").expect("commit the writer");
+        drop(writer);
+        gate.release();
+        drop(gate);
+        let result = task.await.expect("update task");
+
+        assert!(
+            matches!(result, Err(SavedDevicesError::UnmigratedSchema)),
+            "update must refuse the future schema committed while it waited"
+        );
+        assert_eq!(
+            fs::read(&path).expect("read the refused database"),
+            fs::read(&control_path).expect("read the control database"),
+            "update leaves the database byte-for-byte as the committed writer left it"
+        );
+        let connection = Connection::open(&path).expect("open the refused database");
+        let model: String = connection
+            .query_row(
+                "SELECT model FROM paired_device WHERE mac_address = ?1",
+                [real_record().mac_address.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            model,
+            <DeviceModel as Into<&'static str>>::into(DeviceModel::SoundcoreA3954),
+            "update leaves the record unchanged"
+        );
+    }
+
+    #[tokio::test]
+    async fn remove_refuses_a_future_schema_committed_by_a_waiting_writer_without_writing() {
+        let directory = tempfile::tempdir().expect("a temporary directory");
+        let control_path = directory.path().join("control.sqlite");
+        let path = directory.path().join("waited.sqlite");
+        legacy_fixture(&control_path);
+        fs::copy(&control_path, &path).expect("copy the current database");
+
+        let control_writer = Connection::open(&control_path).expect("open the control writer");
+        control_writer
+            .execute_batch("BEGIN IMMEDIATE; PRAGMA user_version = 2; COMMIT;")
+            .expect("commit the future schema without a waiting operation");
+
+        let writer = Connection::open(&path).expect("open the writer database");
+        writer
+            .execute_batch("BEGIN IMMEDIATE; PRAGMA user_version = 2;")
+            .expect("hold a write transaction with a future schema version");
+        let mut gate = test_point::pause_at(&path);
+        let store = SavedDevicesStore::new(&path);
+        let task = tokio::spawn(async move { store.remove(demo_record().mac_address).await });
+        gate.entered().await;
+        writer.execute_batch("COMMIT;").expect("commit the writer");
+        drop(writer);
+        gate.release();
+        drop(gate);
+        let result = task.await.expect("remove task");
+
+        assert!(
+            matches!(result, Err(SavedDevicesError::UnmigratedSchema)),
+            "remove must refuse the future schema committed while it waited"
+        );
+        assert_eq!(
+            fs::read(&path).expect("read the refused database"),
+            fs::read(&control_path).expect("read the control database"),
+            "remove leaves the database byte-for-byte as the committed writer left it"
+        );
+        let connection = Connection::open(&path).expect("open the refused database");
+        let kept: i64 = connection
+            .query_row(
+                "SELECT count(*) FROM paired_device WHERE mac_address = ?1",
+                [demo_record().mac_address.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(kept, 1, "remove leaves the record in place");
+    }
+
+    #[tokio::test]
+    async fn writes_work_again_after_a_waiting_future_writer_rolls_back() {
+        let directory = tempfile::tempdir().expect("a temporary directory");
+        let path = directory.path().join("rolled-back.sqlite");
+        legacy_fixture(&path);
+        let store = SavedDevicesStore::new(&path);
+
+        {
+            let writer = Connection::open(&path).expect("open the writer database");
+            writer
+                .execute_batch("BEGIN IMMEDIATE; PRAGMA user_version = 2;")
+                .expect("hold a write transaction with a future schema version");
+            let mut gate = test_point::pause_at(&path);
+            let changed = PairedDevice {
+                model: DeviceModel::SoundcoreA3955,
+                is_demo: true,
+                ..real_record()
+            };
+            let task = tokio::spawn({
+                let store = store.clone();
+                async move { store.update(real_record().mac_address, changed).await }
+            });
+            gate.entered().await;
+            writer
+                .execute_batch("ROLLBACK;")
+                .expect("roll the writer back");
+            drop(writer);
+            gate.release();
+            drop(gate);
+            task.await
+                .expect("update task")
+                .expect("update works after the writer rolls back");
+            assert_eq!(
+                store.get(real_record().mac_address).await.unwrap(),
+                Some(changed)
+            );
+        }
+
+        {
+            let writer = Connection::open(&path).expect("open the writer database");
+            writer
+                .execute_batch("BEGIN IMMEDIATE; PRAGMA user_version = 2;")
+                .expect("hold a write transaction with a future schema version");
+            let mut gate = test_point::pause_at(&path);
+            let task = tokio::spawn({
+                let store = store.clone();
+                async move { store.remove(demo_record().mac_address).await }
+            });
+            gate.entered().await;
+            writer
+                .execute_batch("ROLLBACK;")
+                .expect("roll the writer back");
+            drop(writer);
+            gate.release();
+            drop(gate);
+            task.await
+                .expect("remove task")
+                .expect("remove works after the writer rolls back");
+            assert_eq!(store.get(demo_record().mac_address).await.unwrap(), None);
+        }
+
+        {
+            let writer = Connection::open(&path).expect("open the writer database");
+            writer
+                .execute_batch("BEGIN IMMEDIATE; PRAGMA user_version = 2;")
+                .expect("hold a write transaction with a future schema version");
+            let mut gate = test_point::pause_at(&path);
+            let added = device(MISSING_MAC, DeviceModel::SoundcoreA3954, false);
+            let task = tokio::spawn({
+                let store = store.clone();
+                async move { store.add(added).await }
+            });
+            gate.entered().await;
+            writer
+                .execute_batch("ROLLBACK;")
+                .expect("roll the writer back");
+            drop(writer);
+            gate.release();
+            drop(gate);
+            task.await
+                .expect("add task")
+                .expect("add works after the writer rolls back");
+            assert_eq!(store.get(added.mac_address).await.unwrap(), Some(added));
+        }
+
+        let connection = Connection::open(&path).expect("open the database");
+        let version: u32 = connection
+            .query_row("SELECT user_version FROM pragma_user_version", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(
+            version, 1,
+            "the rolled-back future schema version is not applied"
         );
     }
 
