@@ -253,6 +253,25 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn every_public_driver_selects_its_own_stored_profile_model() {
+        let models = openscq30_lib::available_models();
+        assert_eq!(40, models.len());
+        for expected in models {
+            let code = openscq30_lib::model_code(expected);
+            let driver = registry::by_code(code).expect("a public model has a driver");
+            assert_eq!(
+                storage_model(driver).expect("stored model"),
+                expected,
+                "{code}"
+            );
+            assert_eq!(
+                openscq30_lib::storage::stored_model_code(expected.as_ref()),
+                code
+            );
+        }
+    }
+
     fn record(mac: [u8; 6], model: DeviceModel, is_demo: bool) -> PairedDevice {
         PairedDevice {
             mac_address: MacAddr6::from(mac),

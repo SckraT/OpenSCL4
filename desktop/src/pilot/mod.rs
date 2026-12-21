@@ -361,11 +361,7 @@ fn launch(
             report(Event::TrayStatus(status));
         });
     }
-    let catalog = runtime.block_on(devices::load(config_dir));
-    // The first start carries the 1.x profiles and presets over before the catalog opens the same database;
-    // a later start opens the already active store. The platform client keeps owning the devices and the
-    // settings, so neither is moved into the store.
-    let library = open_library(config_dir);
+    let (library, catalog) = runtime.block_on(devices::load_startup(config_dir));
     // The icon's menu keeps the app: Open shows the window, Connect opens the selected session again and Quit ends
     // the session after the event loop returns.
     let tray = environment.tray(
@@ -417,7 +413,7 @@ fn open_library(config_dir: &Path) -> profiles::Store {
 }
 
 /// [`open_library`] with the import step as a parameter, so a test can exercise the library path of an import
-/// whose completion marker could not be written. Production always passes [`migration::run`].
+/// whose completion marker could not be written or reuse the result of the startup import.
 fn open_library_with(
     config_dir: &Path,
     import: impl FnOnce(&Path) -> Result<migration::Outcome, migration::Error>,

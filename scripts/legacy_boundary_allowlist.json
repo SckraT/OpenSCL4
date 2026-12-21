@@ -60,7 +60,7 @@
       "path": "lib/src/client/equalizer.rs",
       "rule": "legacy-driver",
       "target": "crate::devices",
-      "max": 33,
+      "max": 29,
       "category": "shared-rule-provenance-test",
       "reason": "Only the test module reads the former factory preset registrations: the_core_factory_tables_are_the_legacy_registrations compares the core tables entry for entry while the old drivers still exist. The production rule no longer reads the legacy modules, and the entry goes away together with those registrations."
     },
