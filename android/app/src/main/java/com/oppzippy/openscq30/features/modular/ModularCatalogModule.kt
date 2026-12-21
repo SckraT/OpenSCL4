@@ -58,7 +58,7 @@ object ModularCatalogModule {
         modular = ModularDeviceSelectionDiscovery(
             bridge = UniFfiDiscoveryBridge(discovery),
             demoDescriptor = { model -> runCatching { modularDemoDescriptor(model) }.getOrNull() },
-            unknownName = context.getString(R.string.unknown),
+            unknownName = { context.getString(R.string.unknown) },
         ),
         legacySession = session,
         application = context,

@@ -181,7 +181,7 @@ interface DeviceSelectionDiscovery {
 internal class ModularDeviceSelectionDiscovery(
     private val bridge: DiscoveryBridge,
     private val demoDescriptor: (String) -> ConnectionDescriptor?,
-    private val unknownName: String,
+    private val unknownName: () -> String,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val onFailure: (DiscoveryFailure) -> Unit = ::logDiscoveryFailure,
 ) {
@@ -194,7 +194,7 @@ internal class ModularDeviceSelectionDiscovery(
                 bridge.search(DeviceDiscoveryRequest(nameQuery = null, model = model))
             }.map { variant ->
                 ConnectionDescriptor(
-                    name = variant.name.ifBlank { unknownName },
+                    name = variant.name.ifBlank { unknownName() },
                     macAddress = variant.address,
                 )
             }

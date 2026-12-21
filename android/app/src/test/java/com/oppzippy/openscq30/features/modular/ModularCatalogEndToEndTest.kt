@@ -90,7 +90,7 @@ class ModularCatalogEndToEndTest {
         val selection = ModularDeviceSelectionDiscovery(
             bridge = bridge,
             demoDescriptor = { model -> modularDemoDescriptor(model) },
-            unknownName = "Unknown",
+            unknownName = { "Unknown" },
             ioDispatcher = Dispatchers.IO,
             onFailure = { reportedFailures += it },
         )

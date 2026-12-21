@@ -1,14 +1,21 @@
 package com.oppzippy.openscq30.features.modular
 
+import android.content.Context
+import com.oppzippy.openscq30.R
+import com.oppzippy.openscq30.features.preferences.Preferences
 import com.oppzippy.openscq30.features.soundcoredevice.ModularTargetResolution
 import com.oppzippy.openscq30.features.soundcoredevice.ModularTargetResolver
 import com.oppzippy.openscq30.features.soundcoredevice.RfcommServiceDiscovery
 import com.oppzippy.openscq30.features.soundcoredevice.RfcommServiceDiscoverySource
+import com.oppzippy.openscq30.lib.bindings.ModularConnectionVariant
+import com.oppzippy.openscq30.lib.bindings.ModularDiscovery
+import com.oppzippy.openscq30.lib.bindings.ModularDiscoverySnapshot
 import com.oppzippy.openscq30.lib.bindings.OpenScq30Session
 import com.oppzippy.openscq30.lib.wrapper.ConnectionDescriptor
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
 import dagger.Lazy as DaggerLazy
 import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockk
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
@@ -233,7 +240,7 @@ class ModularSavedDevicesCatalogTest {
                 demoLookups++
                 if (model == "SoundcoreA3954") demo else null
             },
-            unknownName = "Unknown",
+            unknownName = { "Unknown" },
             ioDispatcher = Dispatchers.Unconfined,
             onFailure = { reportedFailures += it },
         )
@@ -292,7 +299,7 @@ class ModularSavedDevicesCatalogTest {
             modular = ModularDeviceSelectionDiscovery(
                 bridge = FakeDiscoveryBridge(variants = listOf(variant)),
                 demoDescriptor = { null },
-                unknownName = "Unknown",
+                unknownName = { "Unknown" },
                 ioDispatcher = Dispatchers.Unconfined,
             ),
             legacySession = DaggerLazy {
@@ -352,6 +359,45 @@ class ModularSavedDevicesCatalogTest {
         bridge.devices.clear()
         assertTrue(resolver.resolve(ADDRESS) is ModularTargetResolution.Failed)
         assertEquals(0, legacySession.calls)
+    }
+
+    @Test
+    fun unknownNameIsResolvedAtMappingTimeSoALocaleChangeAppliesWithoutRebuildingTheSingleton() = runTest {
+        var localizedUnknown = "Unknown"
+        val context = mockk<Context>(relaxed = true)
+        every { context.getString(R.string.unknown) } answers { localizedUnknown }
+        val preferences = mockk<Preferences>(relaxed = true)
+        every { preferences.modularSession } returns true
+        val variant = ModularConnectionVariant(
+            address = ADDRESS,
+            name = "",
+            serviceUuid = UUID.fromString("0cf12d31-fac3-4553-bd80-d6832e7b3954"),
+            selectedModel = "SoundcoreA3954",
+            ambiguousModels = emptyList(),
+            isSuggested = true,
+        )
+        val snapshot = mockk<ModularDiscoverySnapshot>()
+        every { snapshot.variants() } returns listOf(variant)
+        val discovery = mockk<ModularDiscovery>()
+        every { discovery.search(any()) } returns snapshot
+        every { discovery.validate(snapshot) } returns Unit
+        val selection = ModularCatalogModule.provideDeviceSelectionDiscovery(
+            context = context,
+            preferences = preferences,
+            discovery = discovery,
+            session = DaggerLazy { error("the legacy session must not be created") },
+        )
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+
+        assertEquals(
+            listOf(ConnectionDescriptor("Unknown", ADDRESS)),
+            selection.listDevices("SoundcoreA3954", isDemoMode = false, scope = scope),
+        )
+        localizedUnknown = "Неизвестно"
+        assertEquals(
+            listOf(ConnectionDescriptor("Неизвестно", ADDRESS)),
+            selection.listDevices("SoundcoreA3954", isDemoMode = false, scope = scope),
+        )
     }
 
     private companion object {
