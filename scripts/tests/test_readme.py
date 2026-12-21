@@ -17,8 +17,25 @@ MODEL_INSTRUCTION_DOCUMENTS = (
 )
 LEGACY_MODEL_PATH = "lib/src/devices/device_model.rs"
 SHARED_MODEL_PATH = "lib/src/device_model.rs"
+# Names and location phrases that denote the legacy adapter layer: the
+# `device_registry`/`demo_device_registry` symbols, `legacy adapter(s)`,
+# `(legacy) compatibility adapter(s)`/`(legacy) compatibility layer(s)`, and
+# bare `adapter(s)` only when the clause states where it lives (`lives/live in`,
+# `resides/reside in`, `is/are in`, `is/are defined/implemented/located in`,
+# `can be found in`, optionally with `functions`/`module` as its subject).
+# A marker before the legacy path makes the clause describe the adapter; a
+# marker only after the path does not.
 ADAPTER_MARKERS = re.compile(
-    r"\b(?:device_registry|demo_device_registry|legacy\s+adapters?)\b",
+    r"\b(?:"
+    r"device_registry|demo_device_registry|"
+    r"legacy\s+adapters?|"
+    r"(?:legacy\s+)?compatibility\s+(?:adapters?|layers?)|"
+    r"adapters?\s+(?:(?:functions?|modules?)\s+)?(?:lives?|resides?)\s+in|"
+    r"adapters?\s+(?:(?:functions?|modules?)\s+)?(?:"
+    r"(?:is|are)\s+in|"
+    r"(?:is|are)\s+(?:defined|implemented|located)\s+in|"
+    r"can\s+be\s+found\s+in)"
+    r")\b",
     re.IGNORECASE,
 )
 CATALOG_TERMS = re.compile(
@@ -241,6 +258,21 @@ def iter_clauses(text: str):
     return clauses
 
 
+# Rule for a clause that references the legacy path:
+# 1. A strong imperative always fails, even with a historical or adapter phrase.
+# 2. A secondary/passive form is accepted only as a past event, or as a
+#    statement about the adapter (its marker appears before the legacy path in
+#    the same clause) when no other clause in the block contributes an
+#    instruction; otherwise it fails.
+# 3. A past-event or explicit-historical statement is accepted.
+# 4. Otherwise a clause inheriting an instruction from any other clause in the
+#    same block (before or after it) fails, unless that other clause already
+#    targets the shared catalog or the adapter.
+# 5. Otherwise a clause with an adapter marker before the legacy path is
+#    accepted.
+# 6. Otherwise a clause with catalog terms fails; otherwise a clause that
+#    mentions an adapter marker (even after the path) is accepted; anything
+#    else fails.
 def device_model_documentation_errors(text: str, name: str = "document") -> list[str]:
     errors = []
     if SHARED_MODEL_PATH not in text:
@@ -267,8 +299,9 @@ def device_model_documentation_errors(text: str, name: str = "document") -> list
                 or SECONDARY_INSTRUCTION.search(other)
             ):
                 continue
-            # Instructions scoped to the shared catalog or the legacy adapter do
-            # not taint a following declarative location clause in the same block.
+            # Inheritance is block-wide and independent of clause order: any
+            # instruction in the same block counts, except instructions already
+            # scoped to the shared catalog or the legacy adapter.
             if SHARED_MODEL_PATH in other or ADAPTER_MARKERS.search(other):
                 continue
             inherited_instruction = True
@@ -636,6 +669,36 @@ class DeviceModelDocumentationTest(unittest.TestCase):
                 "```",
                 ":4 references",
             ),
+            (
+                f"Shared catalog: `{SHARED_MODEL_PATH}`.\n"
+                f"The `device_registry` functions live in `{LEGACY_MODEL_PATH}`.\n"
+                "Add a new model.",
+                ":2 references",
+            ),
+            (
+                f"Shared catalog: `{SHARED_MODEL_PATH}`.\n"
+                f"- The `device_registry` functions live in `{LEGACY_MODEL_PATH}`.\n"
+                "  Add a new model.",
+                ":2 references",
+            ),
+            (
+                f"Shared catalog: `{SHARED_MODEL_PATH}`.\n"
+                f"The `device_registry` functions live in `{LEGACY_MODEL_PATH}`.\n"
+                "Добавьте новую модель.",
+                ":2 references",
+            ),
+            (
+                f"Shared catalog: `{SHARED_MODEL_PATH}`.\n"
+                f"The `device_registry` functions live in `{LEGACY_MODEL_PATH}`;"
+                " add a new model.",
+                ":2 references",
+            ),
+            (
+                f"Shared catalog: `{SHARED_MODEL_PATH}`.\n"
+                f"The `device_registry` functions live in `{LEGACY_MODEL_PATH}`.\n"
+                "New models are defined in the service.",
+                ":2 references",
+            ),
         ]
         for text, expected in cases:
             with self.subTest(text=text):
@@ -668,6 +731,22 @@ class DeviceModelDocumentationTest(unittest.TestCase):
             f"The `device_registry` adapter in `{LEGACY_MODEL_PATH}` was added before the split.",
             f"The legacy adapter in `{LEGACY_MODEL_PATH}` creates drivers.",
             f"The legacy adapter in `{LEGACY_MODEL_PATH}` was added before the split.",
+            f"The compatibility adapter lives in `{LEGACY_MODEL_PATH}`.",
+            f"The compatibility adapters live in `{LEGACY_MODEL_PATH}`.",
+            f"The compatibility layer lives in `{LEGACY_MODEL_PATH}`.",
+            f"The legacy compatibility adapter lives in `{LEGACY_MODEL_PATH}`.",
+            f"The legacy compatibility layer lives in `{LEGACY_MODEL_PATH}`.",
+            f"The adapter lives in `{LEGACY_MODEL_PATH}`.",
+            f"The adapters live in `{LEGACY_MODEL_PATH}`.",
+            f"The adapter functions live in `{LEGACY_MODEL_PATH}`.",
+            f"The adapter module resides in `{LEGACY_MODEL_PATH}`.",
+            f"The adapter is in `{LEGACY_MODEL_PATH}`.",
+            f"The adapter functions are in `{LEGACY_MODEL_PATH}`.",
+            f"The adapter is defined in `{LEGACY_MODEL_PATH}`.",
+            f"The adapter is implemented in `{LEGACY_MODEL_PATH}`.",
+            f"The adapter is located in `{LEGACY_MODEL_PATH}`.",
+            f"The adapter can be found in `{LEGACY_MODEL_PATH}`.",
+            f"The compatibility adapter that builds the old device registry lives in `{LEGACY_MODEL_PATH}`.",
             f"Match arms for the new model go in `device_registry` in `{LEGACY_MODEL_PATH}`.",
             f"The enum used to live in `{LEGACY_MODEL_PATH}`.",
             f"The enum was added in `{LEGACY_MODEL_PATH}` in 2024",
@@ -677,6 +756,51 @@ class DeviceModelDocumentationTest(unittest.TestCase):
             with self.subTest(line=line):
                 text = f"Shared catalog: `{SHARED_MODEL_PATH}`.\n{line}\n"
                 self.assertEqual(device_model_documentation_errors(text), [])
+
+    def test_adapter_synonym_markers_do_not_exempt_instructions(self):
+        cases = [
+            (
+                "Add the new model to the compatibility adapter in "
+                f"`{LEGACY_MODEL_PATH}`.",
+                ":2 references",
+                "imperative model instruction",
+            ),
+            (
+                "Add the variant to `DeviceModel` in the legacy compatibility layer in "
+                f"`{LEGACY_MODEL_PATH}`.",
+                ":2 references",
+                "imperative model instruction",
+            ),
+            (
+                f"Add a new model.\nThe compatibility adapter lives in `{LEGACY_MODEL_PATH}`.",
+                ":3 references",
+                "instruction context",
+            ),
+            (
+                f"Add a new model.\nThe adapter lives in `{LEGACY_MODEL_PATH}`.",
+                ":3 references",
+                "instruction context",
+            ),
+            (
+                f"Add a new model.\nThe legacy compatibility layer lives in `{LEGACY_MODEL_PATH}`.",
+                ":3 references",
+                "instruction context",
+            ),
+            (
+                f"The adapter lives in `{LEGACY_MODEL_PATH}`.\nAdd a new model.",
+                ":2 references",
+                "instruction context",
+            ),
+        ]
+        for block, expected_line, expected_kind in cases:
+            with self.subTest(block=block):
+                text = f"Shared catalog: `{SHARED_MODEL_PATH}`.\n{block}\n"
+                errors = device_model_documentation_errors(text)
+                self.assertTrue(errors, "instruction with adapter synonym was accepted")
+                self.assertIn(
+                    f"{expected_line} {LEGACY_MODEL_PATH} in an {expected_kind}",
+                    errors[0],
+                )
 
     def test_missing_shared_catalog_reference_is_rejected(self):
         text = f"Use `{LEGACY_MODEL_PATH}` for `device_registry`."
