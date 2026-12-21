@@ -349,7 +349,7 @@ struct Setup {
     library: super::profiles::Store,
     /// The platform dialogs and clipboard of the equalizer page's import and export panels.
     transfer: app_transfer::Setup,
-    /// The release client's catalog path: the Add dialog's discovery and the saved-record writes.
+    /// The modular catalog path: the Add dialog's discovery and the saved-record writes.
     catalog: Arc<dyn CatalogPath>,
     /// The diagnostics page's save-dialog seam.
     diagnostics: app_diagnostics::Setup,
@@ -826,7 +826,7 @@ struct Backend {
     banner: BannerBinding,
     settings: SettingsBinding,
     library: LibraryBinding,
-    /// The Add device dialog and the release client's catalog path behind it.
+    /// The Add device dialog and the modular catalog path behind it.
     catalog: app_catalog::CatalogBinding,
     diagnostics: DiagnosticsBinding,
     /// The app's own settings page: the saved appearance, card order, language and notification area, and the
@@ -11356,6 +11356,75 @@ mod tests {
                 "no record was written by a cancelled discovery"
             );
         }
+        super::stop();
+    }
+
+    /// A paired-device row the catalog no longer answers for writes nothing: the catalog path has started a newer
+    /// search (a refresh or another model choice installs it and cancels the previous one), so the row the dialog
+    /// still shows belongs to the superseded discovery. The click returns before the write starts: the database
+    /// keeps its records, no card is added, no session opens and the dialog stays at its paired step. Without that
+    /// check in `CatalogBinding::pair` the same click would write the record and open the card.
+    #[test]
+    fn a_stale_row_of_a_superseded_search_writes_no_record_and_adds_no_card() {
+        let (directory, window, events, opener, catalog) =
+            catalog_window(None, vec![discovered_space_one_pro()]);
+        let database = directory
+            .path()
+            .join(crate::pilot::migration::DATABASE_FILE);
+        let actions = window.global::<Actions>();
+        actions.invoke_open_add_device();
+        actions.invoke_choose_model("A3062".into());
+        wait(&window, &events, "the paired device row", |window| {
+            let state = window.global::<AppState>();
+            !state.get_add_loading() && state.get_paired_options().row_count() == 1
+        });
+        let option = window
+            .global::<AppState>()
+            .get_paired_options()
+            .row_data(0)
+            .expect("the paired device row");
+
+        // The catalog path starts a newer search while the dialog still shows the previous answer's row. The
+        // production `ModularCatalog::discover` installs the new discovery and cancels the old one before its
+        // future is polled, so the shown snapshot is superseded from this point on.
+        let _superseding = catalog.discover(openscq30_lib::DeviceModel::SoundcoreA3062);
+        actions.invoke_pair(option.mac.clone(), option.name.clone());
+
+        // The stale click returns before the write starts: the dialog is at rest on the row it already shows.
+        {
+            let state = window.global::<AppState>();
+            assert!(
+                !state.get_add_loading(),
+                "a stale row starts no catalog write"
+            );
+            assert!(state.get_adding(), "the dialog stays at its paired step");
+            assert_eq!(
+                1,
+                state.get_paired_options().row_count(),
+                "the row the dialog shows is left as it was"
+            );
+        }
+        settle(&events);
+        assert_eq!(
+            2,
+            window.global::<AppState>().get_devices().row_count(),
+            "no card was added for the stale row"
+        );
+        let records = stored_records(&database);
+        assert_eq!(
+            1,
+            records.len(),
+            "the stale selection wrote no record: {}",
+            record_summary(&records)
+        );
+        assert!(
+            records
+                .iter()
+                .all(|record| record.model != openscq30_lib::DeviceModel::SoundcoreA3062),
+            "no record of the chosen model arrived: {}",
+            record_summary(&records)
+        );
+        assert_eq!(1, opener.opens(), "the stale selection opened no session");
         super::stop();
     }
 

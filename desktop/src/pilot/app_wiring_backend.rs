@@ -1917,8 +1917,8 @@ pub(super) fn install_actions(window: &AppWindow) {
     actions.on_retry(|| with_backend(Backend::retry));
     actions.on_connect(|mac| with_backend(|backend| backend.connect(mac.as_str())));
     // The device page's actions this backend installs (#301): Cancel and Disconnect release the one session through
-    // the worker, the catalog's Add dialog writes through the release client's own path, and Forget releases the
-    // record's session before removing its record.
+    // the worker, the catalog's Add dialog runs discovery and the record write through the modular catalog path,
+    // and Forget releases the record's session before removing its record.
     actions.on_cancel_connect(|| with_backend(Backend::release_session));
     actions.on_disconnect(|| with_backend(Backend::release_session));
     actions.on_open_add_device(|| with_backend(Backend::open_add_device));
