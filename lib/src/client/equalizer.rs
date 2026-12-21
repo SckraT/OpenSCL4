@@ -478,11 +478,13 @@ mod tests {
         let mut distinct = std::collections::BTreeSet::new();
         for name in &names {
             distinct.insert(*name);
-            assert_eq!(
-                labels.get(*name).and_then(serde_json::Value::as_str),
-                factory_preset_label(name).as_deref(),
-                "{name} has the window's words"
-            );
+            let Some(recorded) = labels.get(*name).and_then(serde_json::Value::as_str) else {
+                panic!("{name} recorded label");
+            };
+            let Some(client) = factory_preset_label(name) else {
+                panic!("{name} client label");
+            };
+            assert_eq!(recorded, client, "{name} has the window's words");
         }
         assert_eq!(30, distinct.len(), "the core tables name 30 presets");
         assert_eq!(None, factory_preset_label("SomePresetNoDeviceUses"));
@@ -689,7 +691,8 @@ mod tests {
             }
         }
 
-        let common = entries(&common_settings().presets);
+        let legacy_common = common_settings();
+        let common = entries(&legacy_common.presets);
         for model in [
             ModelDriver::A3004,
             ModelDriver::A3027,
@@ -710,7 +713,8 @@ mod tests {
             check(model, common.clone());
         }
 
-        let type_2 = entries(&common_settings_type_2().presets);
+        let legacy_type_2 = common_settings_type_2();
+        let type_2 = entries(&legacy_type_2.presets);
         for model in [
             ModelDriver::A3388,
             ModelDriver::A3936,
@@ -729,45 +733,28 @@ mod tests {
         }
 
         // The models whose registration names its own table, and the two model modules the core keeps.
-        check(
-            ModelDriver::A3005,
-            entries(&a3005::equalizer_settings().presets),
-        );
-        check(
-            ModelDriver::A3035,
-            entries(&a3035::legacy_equalizer_settings().presets),
-        );
-        check(
-            ModelDriver::A3040,
-            entries(&a3040::legacy_equalizer_settings().presets),
-        );
-        check(
-            ModelDriver::A3062,
-            entries(&a3062::legacy_equalizer_settings().presets),
-        );
-        check(
-            ModelDriver::A3330,
-            entries(&a3330::equalizer_settings().presets),
-        );
-        check(
-            ModelDriver::A3876,
-            entries(&a3876::equalizer_settings().presets),
-        );
-        check(
-            ModelDriver::A3944,
-            entries(&a3944::equalizer_settings().presets),
-        );
-        check(
-            ModelDriver::A3952,
-            entries(&a3952::equalizer_settings().presets),
-        );
-        check(
-            ModelDriver::D1101,
-            entries(&d1101::equalizer_settings().presets),
-        );
+        let legacy_a3005 = a3005::equalizer_settings();
+        check(ModelDriver::A3005, entries(&legacy_a3005.presets));
+        let legacy_a3035 = a3035::legacy_equalizer_settings();
+        check(ModelDriver::A3035, entries(&legacy_a3035.presets));
+        let legacy_a3040 = a3040::legacy_equalizer_settings();
+        check(ModelDriver::A3040, entries(&legacy_a3040.presets));
+        let legacy_a3062 = a3062::legacy_equalizer_settings();
+        check(ModelDriver::A3062, entries(&legacy_a3062.presets));
+        let legacy_a3330 = a3330::equalizer_settings();
+        check(ModelDriver::A3330, entries(&legacy_a3330.presets));
+        let legacy_a3876 = a3876::equalizer_settings();
+        check(ModelDriver::A3876, entries(&legacy_a3876.presets));
+        let legacy_a3944 = a3944::equalizer_settings();
+        check(ModelDriver::A3944, entries(&legacy_a3944.presets));
+        let legacy_a3952 = a3952::equalizer_settings();
+        check(ModelDriver::A3952, entries(&legacy_a3952.presets));
+        let legacy_d1101 = d1101::equalizer_settings();
+        check(ModelDriver::D1101, entries(&legacy_d1101.presets));
         // The A3116 legacy table is a nine-band whole-decibel scale with flat curves; the core keeps the shared
         // ten-band shape, so the measured first nine bands are compared and the tenth stays zero.
-        let a3116_legacy = entries(&a3116::modules::equalizer::module_settings().presets);
+        let legacy_a3116 = a3116::modules::equalizer::module_settings();
+        let a3116_legacy = entries(&legacy_a3116.presets);
         let a3116_core =
             openscl4_models::factory_presets(ModelDriver::A3116).expect("the six-entry table");
         assert_eq!(a3116_legacy.len(), a3116_core.len());
@@ -784,7 +771,8 @@ mod tests {
 
         // The A3909 legacy table is the eight-band whole-decibel scale; the core keeps tenths of a decibel and the
         // same shared names, so the values are scaled before they are compared.
-        let a3909_legacy = entries(&a3909::legacy_equalizer_settings().presets);
+        let legacy_a3909 = a3909::legacy_equalizer_settings();
+        let a3909_legacy = entries(&legacy_a3909.presets);
         let a3909_core =
             openscl4_models::factory_presets(ModelDriver::A3909).expect("the named A3909 table");
         assert_eq!(a3909_legacy.len(), a3909_core.len());
@@ -825,55 +813,19 @@ mod tests {
         let reference = equalizer_reference();
         let recorded = reference["tables"].as_object().expect("tables object");
         let legacy_tables = [
-            ("common", shared_entries(&common_settings().presets, 1)),
-            (
-                "commonType2",
-                shared_entries(&common_settings_type_2().presets, 1),
-            ),
-            (
-                "A3005",
-                shared_entries(&a3005::equalizer_settings().presets, 1),
-            ),
-            (
-                "A3035",
-                shared_entries(&a3035::legacy_equalizer_settings().presets, 1),
-            ),
-            (
-                "A3040",
-                shared_entries(&a3040::legacy_equalizer_settings().presets, 1),
-            ),
-            (
-                "A3062",
-                shared_entries(&a3062::legacy_equalizer_settings().presets, 1),
-            ),
-            (
-                "A3116",
-                shared_entries(&a3116::modules::equalizer::module_settings().presets, 1),
-            ),
-            (
-                "A3330",
-                shared_entries(&a3330::equalizer_settings().presets, 1),
-            ),
-            (
-                "A3876",
-                shared_entries(&a3876::equalizer_settings().presets, 1),
-            ),
-            (
-                "A3909",
-                shared_entries(&a3909::legacy_equalizer_settings().presets, 10),
-            ),
-            (
-                "A3944",
-                shared_entries(&a3944::equalizer_settings().presets, 1),
-            ),
-            (
-                "A3952",
-                shared_entries(&a3952::equalizer_settings().presets, 1),
-            ),
-            (
-                "D1101",
-                shared_entries(&d1101::equalizer_settings().presets, 1),
-            ),
+            ("common", shared_entries(&legacy_common.presets, 1)),
+            ("commonType2", shared_entries(&legacy_type_2.presets, 1)),
+            ("A3005", shared_entries(&legacy_a3005.presets, 1)),
+            ("A3035", shared_entries(&legacy_a3035.presets, 1)),
+            ("A3040", shared_entries(&legacy_a3040.presets, 1)),
+            ("A3062", shared_entries(&legacy_a3062.presets, 1)),
+            ("A3116", shared_entries(&legacy_a3116.presets, 1)),
+            ("A3330", shared_entries(&legacy_a3330.presets, 1)),
+            ("A3876", shared_entries(&legacy_a3876.presets, 1)),
+            ("A3909", shared_entries(&legacy_a3909.presets, 10)),
+            ("A3944", shared_entries(&legacy_a3944.presets, 1)),
+            ("A3952", shared_entries(&legacy_a3952.presets, 1)),
+            ("D1101", shared_entries(&legacy_d1101.presets, 1)),
         ];
         assert_eq!(
             legacy_tables.len(),
@@ -898,16 +850,16 @@ mod tests {
 
         // The recorded labels and the client's words are the legacy tables' own localized-name closures.
         let mut legacy_labels = std::collections::BTreeMap::new();
-        for preset in &common_settings().presets {
+        for preset in &legacy_common.presets {
             legacy_labels.insert(preset.name, (preset.localized_name)());
         }
-        for preset in &a3116::modules::equalizer::module_settings().presets {
+        for preset in &legacy_a3116.presets {
             legacy_labels.insert(preset.name, (preset.localized_name)());
         }
-        for preset in &a3876::equalizer_settings().presets {
+        for preset in &legacy_a3876.presets {
             legacy_labels.insert(preset.name, (preset.localized_name)());
         }
-        for preset in &d1101::equalizer_settings().presets {
+        for preset in &legacy_d1101.presets {
             legacy_labels.insert(preset.name, (preset.localized_name)());
         }
         let labels = reference["labels"].as_object().expect("labels object");
@@ -1000,13 +952,16 @@ mod tests {
                     *curve, preset.setting.volume_adjustments,
                     "{code} {name} curve"
                 );
-                assert_eq!(
-                    labels
-                        .get(name.as_str())
-                        .and_then(serde_json::Value::as_str),
-                    factory_preset_label(preset.name).as_deref(),
-                    "{code} {name} label"
-                );
+                let Some(recorded) = labels
+                    .get(name.as_str())
+                    .and_then(serde_json::Value::as_str)
+                else {
+                    panic!("{code} {name} recorded label");
+                };
+                let Some(client) = factory_preset_label(preset.name) else {
+                    panic!("{code} {name} client label");
+                };
+                assert_eq!(recorded, client, "{code} {name} label");
             }
         }
         // The Motion+ presets rewrite the flat nine-band curve and pad the invisible tenth band.
