@@ -408,11 +408,12 @@ fn end_event_loop() {
 /// application one, so no test reads or writes the user's data. A failed import opens an empty, read-only
 /// library instead of activating anything: the reason becomes the library's stable code and the next start
 /// retries from the kept source or its retained snapshot.
+#[cfg(test)]
 fn open_library(config_dir: &Path) -> profiles::Store {
     open_library_with(config_dir, migration::run)
 }
 
-/// [`open_library`] with the import step as a parameter, so a test can exercise the library path of an import
+/// Accepts the import step as a parameter, so a test can exercise the library path of an import
 /// whose completion marker could not be written or reuse the result of the startup import.
 fn open_library_with(
     config_dir: &Path,

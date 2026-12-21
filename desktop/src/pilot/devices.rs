@@ -310,38 +310,38 @@ pub(super) fn normalize_labels(entries: &mut [DeviceEntry]) {
 /// Import the original profile snapshot before upgrading the catalog. A version-zero database
 /// has no profile tables yet. Retry that import only after a successful schema upgrade.
 pub(super) async fn load_startup(config_dir: &Path) -> (super::profiles::Store, Catalog) {
-    let imported = super::migration::run(config_dir);
-    let (catalog, upgraded) = load_catalog(config_dir).await;
-    let library = match imported {
-        Err(super::migration::Error::Sqlite) if upgraded => super::open_library(config_dir),
-        result => super::open_library_with(config_dir, |_| result),
-    };
-    (library, catalog)
-}
-
-#[cfg(test)]
-pub(super) async fn load(config_dir: &Path) -> Catalog {
-    load_catalog(config_dir).await.0
-}
-
-/// Reads the app's saved devices and maps every record through the modular core's registry.
-///
-/// A missing file reads as an empty list. Only a schema mismatch needs a writable connection:
-/// the shared store upgrades older databases and refuses newer ones without writing them.
-async fn load_catalog(config_dir: &Path) -> (Catalog, bool) {
+    let mut imported = super::migration::run(config_dir);
     let store = SavedDevicesStore::new(config_dir.join(DATABASE_FILE));
     let mut records = store.list().await;
-    let mut upgraded = false;
-    if matches!(records, Err(SavedDevicesError::UnmigratedSchema)) {
+    // Migration 0 creates both profile tables and rolls back if either already exists.
+    // Skip automatic startup migration after a failed marker, snapshot, record or store check.
+    let sqlite_error = matches!(imported, Err(super::migration::Error::Sqlite));
+    if matches!(records, Err(SavedDevicesError::UnmigratedSchema))
+        && (imported.is_ok() || sqlite_error)
+    {
         records = match store.initialize().await {
             Ok(()) => {
-                upgraded = true;
+                if sqlite_error {
+                    imported = super::migration::run(config_dir);
+                }
                 store.list().await
             }
             Err(error) => Err(error),
         };
     }
-    let catalog = match records {
+    let library = super::open_library_with(config_dir, |_| imported);
+    let catalog = catalog_from_records(records);
+    (library, catalog)
+}
+
+#[cfg(test)]
+pub(super) async fn load(config_dir: &Path) -> Catalog {
+    load_startup(config_dir).await.1
+}
+
+/// Maps saved devices through the modular registry without exposing storage errors to the window.
+fn catalog_from_records(records: Result<Vec<PairedDevice>, SavedDevicesError>) -> Catalog {
+    match records {
         Ok(records) => {
             let (entries, unavailable) = saved_records(&records);
             for record in &unavailable {
@@ -359,8 +359,7 @@ async fn load_catalog(config_dir: &Path) -> (Catalog, bool) {
             tracing::warn!("the pilot could not read the saved device list: {error}");
             Catalog::new(Vec::new(), Some(CatalogError::Database))
         }
-    };
-    (catalog, upgraded)
+    }
 }
 
 /// Selects the saved records that open through the modular core and names the ones that cannot.
@@ -960,6 +959,24 @@ mod tests {
                 .expect("current schema")
                 .is_empty()
         );
+    }
+
+    #[tokio::test]
+    async fn an_unsupported_import_marker_blocks_automatic_migration_at_startup() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let path = directory.path().join(DATABASE_FILE);
+        std::fs::write(&path, []).expect("existing version-zero database");
+        let marker = directory.path().join(crate::pilot::migration::MARKER_FILE);
+        std::fs::write(&marker, br#"{"schema_version":2}"#).expect("future marker");
+        let (library, catalog) = load_startup(directory.path()).await;
+        assert!(library.error.is_some());
+        assert_eq!("SavedDevices(Database)", catalog.error_code());
+        assert_eq!(0, std::fs::metadata(&path).expect("original file").len());
+
+        std::fs::remove_file(marker).expect("repair marker");
+        let (library, catalog) = load_startup(directory.path()).await;
+        assert!(library.error.is_none());
+        assert_eq!("", catalog.error_code());
     }
 
     #[tokio::test]

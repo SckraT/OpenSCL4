@@ -220,14 +220,18 @@ impl CatalogPath for ModularCatalog {
     fn remove(&self, mac: TransportRedactedMac) -> CatalogFuture<Result<(), CatalogFailure>> {
         let store = self.store();
         Box::pin(async move {
-            store
-                .initialize()
-                .await
-                .map_err(|error| storage_failure(&error))?;
-            store
-                .remove(MacAddr6::from(mac.octets()))
-                .await
-                .map_err(|error| storage_failure(&error))
+            let address = MacAddr6::from(mac.octets());
+            let result = match store.remove(address).await {
+                Err(SavedDevicesError::UnmigratedSchema) => {
+                    store
+                        .initialize()
+                        .await
+                        .map_err(|error| storage_failure(&error))?;
+                    store.remove(address).await
+                }
+                result => result,
+            };
+            result.map_err(|error| storage_failure(&error))
         })
     }
 }
