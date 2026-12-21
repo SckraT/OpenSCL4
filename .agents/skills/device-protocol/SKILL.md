@@ -31,7 +31,7 @@ Use [device development](../../../docs/device-development.md) and the existing d
 
 - Add the variant to `DeviceModel` in `lib/src/device_model.rs`.
 - Add its name to the English catalog `lib/i18n/en/openscq30-lib.ftl`.
-- Add match arms in `device_registry` and `demo_device_registry` in `lib/src/devices/device_model.rs`.
+- Match arms go in `device_registry` and `demo_device_registry` in `lib/src/devices/device_model.rs`.
 
 Done when `cargo run -q --locked -p openscq30-cli --bin openscl4-cli -- list-models --json` contains the new model.
 

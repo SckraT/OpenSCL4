@@ -76,8 +76,8 @@ impl DeviceModel {
             .iter()
             .position(|variant| variant == self)
             .unwrap_or_default();
-        let mac_address_bytes: [u8; 6] = (index as u64).to_be_bytes()[2..].try_into().unwrap();
-        MacAddr6::from(mac_address_bytes)
+        let [_, _, b2, b3, b4, b5, b6, b7] = (index as u64).to_be_bytes();
+        MacAddr6::from([b2, b3, b4, b5, b6, b7])
     }
 }
 
