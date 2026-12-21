@@ -21,6 +21,10 @@ ADAPTER_MARKERS = re.compile(r"\b(?:device_registry|demo_device_registry)\b")
 CATALOG_TERMS = re.compile(
     r"\b(?:DeviceModel|enum|variants?|вариант\w*)\b", re.IGNORECASE
 )
+IMPERATIVE_INSTRUCTION = re.compile(
+    r"^\s*(?:(?:[-*]|\d+\.)\s+)?(?:Add|Добавьте|Register|Зарегистрируйте)\b",
+    re.IGNORECASE,
+)
 # Only an explicit statement about a former location is accepted next to the
 # legacy path; bare words such as "previously" or "прежний" are not enough.
 EXPLICIT_HISTORICAL_MARKERS = re.compile(
@@ -55,6 +59,12 @@ def device_model_documentation_errors(text: str, name: str = "document") -> list
         errors.append(f"{name} does not reference {SHARED_MODEL_PATH}")
     for number, line in enumerate(text.splitlines(), start=1):
         if LEGACY_MODEL_PATH not in line:
+            continue
+        if IMPERATIVE_INSTRUCTION.search(line):
+            errors.append(
+                f"{name}:{number} references {LEGACY_MODEL_PATH} in an imperative model "
+                f"instruction: {line}"
+            )
             continue
         if EXPLICIT_HISTORICAL_MARKERS.search(line):
             continue
@@ -220,8 +230,8 @@ class DeviceModelDocumentationTest(unittest.TestCase):
     def test_legacy_adapter_reference_is_accepted(self):
         text = (
             f"Add the variant to `DeviceModel` in `{SHARED_MODEL_PATH}`.\n"
-            "Add match arms in `device_registry` and `demo_device_registry` in "
-            f"`{LEGACY_MODEL_PATH}`."
+            "Add match arms in `device_registry` and `demo_device_registry`.\n"
+            f"The `device_registry` and `demo_device_registry` functions live in `{LEGACY_MODEL_PATH}`."
         )
         self.assertEqual(device_model_documentation_errors(text), [])
 
@@ -248,6 +258,8 @@ class DeviceModelDocumentationTest(unittest.TestCase):
             f"- Добавьте вариант в `DeviceModel` в `{LEGACY_MODEL_PATH}` (ранее так и было).",
             f"- Add the variant to `DeviceModel` in `{LEGACY_MODEL_PATH}` used to define devices.",
             f"- Добавьте вариант в `DeviceModel` в `{LEGACY_MODEL_PATH}` (исходный файл).",
+            f"- Add the variant to `DeviceModel` in `{LEGACY_MODEL_PATH}`; the old enum lived in another file.",
+            f"- Register the new model in `{LEGACY_MODEL_PATH}` and `device_registry`.",
         ]
         for line in bypass_lines:
             with self.subTest(line=line):
