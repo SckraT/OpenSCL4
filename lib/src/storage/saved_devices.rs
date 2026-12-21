@@ -35,8 +35,10 @@ pub enum SavedDevicesError {
     /// The record passed to an update names a different address than the target it would change.
     #[error("saved device target does not match the record address")]
     TargetMismatch,
-    /// The existing database file does not have the current saved-device schema and was left unmodified.
-    #[error("saved device database schema is not migrated")]
+    /// The existing database file does not have the exact schema version this build expects and was left
+    /// unmodified: its schema is either older than this build (not migrated yet) or newer (migrated by a newer
+    /// build).
+    #[error("saved device database schema is not the current version")]
     UnmigratedSchema,
     /// The database file does not exist, so initialization has nothing to migrate.
     #[error("saved device database does not exist")]
@@ -556,6 +558,22 @@ mod tests {
             .expect("write a schema at version zero");
     }
 
+    /// Builds a version-zero database whose `quick_preset` table conflicts with `0.sql`.
+    ///
+    /// The migration creates `paired_device` and its index before it reaches the conflicting
+    /// `CREATE TABLE quick_preset`, so a rollback must remove those already-created objects too.
+    fn conflicting_version_zero_fixture(path: &Path) {
+        let connection = Connection::open(path).expect("open the conflicting database");
+        connection
+            .execute_batch(
+                "CREATE TABLE quick_preset (name TEXT);
+                 INSERT INTO quick_preset (name) VALUES ('synthetic-existing-preset');
+                 CREATE TABLE synthetic_marker (value TEXT);
+                 INSERT INTO synthetic_marker (value) VALUES ('synthetic');",
+            )
+            .expect("write a conflicting schema at version zero");
+    }
+
     fn profile_rows(path: &Path) -> Vec<(String, String, String)> {
         let connection = Connection::open(path).expect("open the database");
         let mut statement = connection
@@ -957,6 +975,63 @@ mod tests {
             before,
             "initialize does not rewrite an already current database"
         );
+    }
+
+    #[tokio::test]
+    async fn a_failed_migration_rolls_back_every_statement_and_keeps_the_original_database() {
+        let directory = tempfile::tempdir().expect("a temporary directory");
+        let source = directory.path().join("conflicting-source.sqlite");
+        conflicting_version_zero_fixture(&source);
+        let original = fs::read(&source).expect("read the conflicting source");
+
+        for operation in ["add", "initialize"] {
+            let path = directory.path().join(format!("{operation}.sqlite"));
+            fs::copy(&source, &path).expect("copy the conflicting database");
+            let store = SavedDevicesStore::new(&path);
+            let result = match operation {
+                "add" => store.add(real_record()).await,
+                _ => store.initialize().await,
+            };
+            assert!(
+                matches!(result, Err(SavedDevicesError::Storage(_))),
+                "{operation} maps the failed migration to Storage"
+            );
+            assert_eq!(
+                fs::read(&path).expect("read the database after the failed migration"),
+                original,
+                "{operation} rolls the failed migration back byte for byte"
+            );
+            let connection =
+                Connection::open(&path).expect("open the database after the failed migration");
+            let version: u32 = connection
+                .query_row("SELECT user_version FROM pragma_user_version", [], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            assert_eq!(version, 0, "{operation} keeps the schema version at zero");
+            let paired_tables: i64 = connection
+                .query_row(
+                    "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'paired_device'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(
+                paired_tables, 0,
+                "{operation} rolls back the tables created before the failure"
+            );
+            let preset: String = connection
+                .query_row("SELECT name FROM quick_preset", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(
+                preset, "synthetic-existing-preset",
+                "{operation} keeps the conflicting rows"
+            );
+            let marker: String = connection
+                .query_row("SELECT value FROM synthetic_marker", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(marker, "synthetic", "{operation} keeps the unrelated rows");
+        }
     }
 
     #[tokio::test]
