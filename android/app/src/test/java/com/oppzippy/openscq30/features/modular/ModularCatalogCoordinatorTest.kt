@@ -27,9 +27,7 @@ import org.junit.Test
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ModularCatalogCoordinatorTest {
-    private class CatalogBridge(
-        val devices: MutableList<PairedDevice>,
-    ) : SavedDevicesBridge {
+    private class CatalogBridge(val devices: MutableList<PairedDevice>) : SavedDevicesBridge {
         val calls = mutableListOf<String>()
 
         override fun initialize() {

@@ -162,11 +162,7 @@ internal class AndroidModularDiscoverySource(
 
 /** Lists the devices offered by the add-device screen through shared discovery or the legacy session. */
 interface DeviceSelectionDiscovery {
-    suspend fun listDevices(
-        model: String,
-        isDemoMode: Boolean,
-        scope: CoroutineScope,
-    ): List<ConnectionDescriptor>
+    suspend fun listDevices(model: String, isDemoMode: Boolean, scope: CoroutineScope): List<ConnectionDescriptor>
 }
 
 /**

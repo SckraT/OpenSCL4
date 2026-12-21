@@ -142,9 +142,7 @@ internal class ModularSavedDevicesCatalog(
 }
 
 /** The unchanged legacy session path, kept until #278 switches the default. */
-internal class LegacySavedDevicesCatalog(
-    private val session: Lazy<OpenScq30Session>,
-) : SavedDevicesCatalog {
+internal class LegacySavedDevicesCatalog(private val session: Lazy<OpenScq30Session>) : SavedDevicesCatalog {
     override suspend fun list(): List<PairedDevice> = session.get().pairedDevices()
 
     override suspend fun pair(device: PairedDevice) = session.get().pair(device)

@@ -27,9 +27,8 @@ import org.junit.Test
  * real generated bindings are exercised by ModularCatalogEndToEndTest.
  */
 class ModularSavedDevicesCatalogTest {
-    private class FakeSavedDevicesBridge(
-        val devices: MutableList<PairedDevice> = mutableListOf(),
-    ) : SavedDevicesBridge {
+    private class FakeSavedDevicesBridge(val devices: MutableList<PairedDevice> = mutableListOf()) :
+        SavedDevicesBridge {
         val calls = mutableListOf<String>()
         val initializeFailures = mutableListOf<SavedDevicesFailure>()
 
@@ -60,9 +59,7 @@ class ModularSavedDevicesCatalogTest {
         }
     }
 
-    private class CountingCatalog(
-        private val devices: List<PairedDevice> = emptyList(),
-    ) : SavedDevicesCatalog {
+    private class CountingCatalog(private val devices: List<PairedDevice> = emptyList()) : SavedDevicesCatalog {
         val calls = mutableListOf<String>()
 
         override suspend fun list(): List<PairedDevice> {
