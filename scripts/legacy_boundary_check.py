@@ -36,8 +36,16 @@ desktop/src/pilot/app_catalog.rs):
   * legacy-device           OpenSCQ30Device / OpenSCQ30DeviceRegistry and the
                             lib/src/api/device.rs surface
   * legacy-driver           the former driver modules crate::devices/** inside
-                            openscq30-lib, and the driver factory device_registry
-                            (lib/src/devices/**, including device_model.rs)
+                            openscq30-lib, and the driver factory
+                            device_registry / demo_device_registry
+                            (lib/src/devices/**, including device_model.rs).
+                            A method call with either factory name is blocked by
+                            default: only a receiver proven not to be DeviceModel
+                            by a same-file binding annotation, a locally declared
+                            type with a same-named impl method, or a local
+                            struct/enum/type alias is allowed.  Pattern bindings,
+                            helper results, call chains and unannotated locals
+                            are violations, not skips.
   * legacy-connection       ConnectionBackends / RfcommBackend /
                             RfcommConnection / connection_backend
                             (lib/src/connection_backend.rs)
@@ -476,6 +484,16 @@ def _module_parts(tail: str) -> list[str]:
     return directories + [stem]
 
 
+def _cli_test_module_parts(tail: str) -> list[str]:
+    parts = tail.split("/")
+    if len(parts) == 1:
+        return []
+    relative = "/".join(parts[1:])
+    if relative == "main.rs":
+        return []
+    return _module_parts(relative)
+
+
 def module_context(relative: str) -> tuple[str, list[str]]:
     path = relative.replace("\\", "/")
     match = re.match(r"^(lib|desktop|android|cli)/src/(.*\.rs)$", path)
@@ -489,7 +507,7 @@ def module_context(relative: str) -> tuple[str, list[str]]:
         return crate_id, _module_parts(match.group(2))
     match = re.match(r"^cli/tests/(.*\.rs)$", path)
     if match:
-        return "cli_test_crate", _module_parts(match.group(1))
+        return "cli_test_crate", _cli_test_module_parts(match.group(1))
     match = re.match(r"^core/crates/([^/]+)/src/(.*\.rs)$", path)
     if match:
         return f"core_{match.group(1)}_crate", _module_parts(match.group(2))
@@ -833,61 +851,409 @@ def _resolve_imports(
     return resolved, imports
 
 
-def _type_contains_device_model(tokens: list[Token], start: int) -> bool:
+def _matching_token(
+    tokens: list[Token], start: int, opening: str, closing: str
+) -> int | None:
+    depth = 0
+    for cursor in range(start, len(tokens)):
+        text = tokens[cursor].text
+        if text == opening:
+            depth += 1
+        elif text == closing:
+            depth -= 1
+            if depth == 0:
+                return cursor
+    return None
+
+
+def _split_top_level(
+    tokens: list[Token], start: int, end: int
+) -> list[tuple[int, int]]:
+    segments: list[tuple[int, int]] = []
+    segment_start = start
+    depth = 0
+    for cursor in range(start, end):
+        text = tokens[cursor].text
+        if text in {"(", "[", "{", "<"}:
+            depth += 1
+        elif text in {")", "]", "}", ">"}:
+            depth = max(0, depth - 1)
+        elif text == "," and depth == 0:
+            segments.append((segment_start, cursor))
+            segment_start = cursor + 1
+    segments.append((segment_start, end))
+    return segments
+
+
+def _device_model_type_names(
+    tokens: list[Token],
+    is_use_token: list[bool],
+    imports: dict[str, list[str]],
+) -> set[str]:
+    names = {"DeviceModel"}
+    for name, canonical in imports.items():
+        if "DeviceModel" in canonical:
+            names.add(name)
+    aliases: list[tuple[str, int, int]] = []
+    for index, token in enumerate(tokens):
+        if is_use_token[index] or token.text != "type":
+            continue
+        if index + 1 >= len(tokens) or not _is_identifier(tokens[index + 1].text):
+            continue
+        alias = tokens[index + 1].text
+        cursor = index + 2
+        while cursor < len(tokens) and tokens[cursor].text not in {"=", ";"}:
+            cursor += 1
+        if cursor >= len(tokens) or tokens[cursor].text != "=":
+            continue
+        start = cursor + 1
+        end = start
+        depth = 0
+        while end < len(tokens):
+            text = tokens[end].text
+            if depth == 0 and text == ";":
+                break
+            if text in {"(", "[", "{", "<"}:
+                depth += 1
+            elif text in {")", "]", "}", ">"}:
+                depth = max(0, depth - 1)
+            end += 1
+        aliases.append((alias, start, end))
+    for _ in range(4):
+        changed = False
+        for alias, start, end in aliases:
+            if alias in names:
+                continue
+            if _type_contains_device_model(tokens, start, names, end):
+                names.add(alias)
+                changed = True
+        if not changed:
+            break
+    return names
+
+
+def _type_contains_device_model(
+    tokens: list[Token],
+    start: int,
+    type_names: set[str],
+    end: int | None = None,
+) -> bool:
+    limit = len(tokens) if end is None else min(end, len(tokens))
     depth = 0
     cursor = start
-    while cursor < len(tokens):
+    while cursor < limit:
         text = tokens[cursor].text
-        if depth == 0 and text in {",", ")", ";", "=", "{"}:
+        if depth == 0 and text in {",", ")", ";", "=", "{", "where", "|"}:
             break
         if text == "<":
             depth += 1
         elif text == ">":
             depth = max(0, depth - 1)
-        if text == "DeviceModel":
+        if _is_identifier(text) and text in type_names:
             return True
         cursor += 1
     return False
 
 
-def _device_model_bindings(tokens: list[Token], is_use_token: list[bool]) -> set[str]:
-    bindings: set[str] = set()
+def _expression_contains_device_model(
+    tokens: list[Token],
+    start: int,
+    type_names: set[str],
+    device_model_functions: set[str],
+    device_model_bindings: set[str],
+) -> bool:
+    depth = 0
+    cursor = start
+    while cursor < len(tokens):
+        text = tokens[cursor].text
+        if depth == 0 and text in {";", ","}:
+            break
+        if text in {"(", "[", "{", "<"}:
+            depth += 1
+        elif text in {")", "]", "}", ">"}:
+            depth = max(0, depth - 1)
+        if _is_identifier(text):
+            if text in type_names or text in device_model_bindings:
+                return True
+            if (
+                text in device_model_functions
+                and cursor + 1 < len(tokens)
+                and tokens[cursor + 1].text == "("
+            ):
+                return True
+        cursor += 1
+    return False
+
+
+def _annotation_in_segment(
+    tokens: list[Token], start: int, end: int
+) -> tuple[str, int] | None:
+    depth = 0
+    for cursor in range(start, end):
+        text = tokens[cursor].text
+        if text in {"(", "[", "{", "<"}:
+            depth += 1
+        elif text in {")", "]", "}", ">"}:
+            depth = max(0, depth - 1)
+        elif text == ":" and depth == 0:
+            if cursor > start and _is_identifier(tokens[cursor - 1].text):
+                name = tokens[cursor - 1].text
+                if name not in {"self", "_"}:
+                    return name, cursor + 1
+            return None
+    return None
+
+
+def _leading_identifier(tokens: list[Token], start: int) -> str | None:
+    cursor = start
+    while cursor < len(tokens) and tokens[cursor].text in {"&", "mut"}:
+        cursor += 1
+    if cursor < len(tokens) and _is_identifier(tokens[cursor].text):
+        return tokens[cursor].text
+    return None
+
+
+def _local_type_names(tokens: list[Token], is_use_token: list[bool]) -> set[str]:
+    names: set[str] = set()
+    for index, token in enumerate(tokens):
+        if is_use_token[index] or token.text not in {"struct", "enum", "union", "type"}:
+            continue
+        if index + 1 < len(tokens) and _is_identifier(tokens[index + 1].text):
+            names.add(tokens[index + 1].text)
+    return names
+
+
+def _impl_blocks(
+    tokens: list[Token], is_use_token: list[bool]
+) -> list[tuple[int, int, str | None]]:
+    blocks: list[tuple[int, int, str | None]] = []
+    for index, token in enumerate(tokens):
+        if is_use_token[index] or token.text != "impl":
+            continue
+        cursor = index + 1
+        depth = 0
+        candidates: list[str] = []
+        while cursor < len(tokens):
+            text = tokens[cursor].text
+            if text == "<":
+                depth += 1
+            elif text == ">":
+                depth = max(0, depth - 1)
+            elif depth == 0 and text == "for":
+                candidates = []
+            elif depth == 0 and text in {"{", "where", ";"}:
+                break
+            elif (
+                depth == 0
+                and _is_identifier(text)
+                and cursor > 0
+                and tokens[cursor - 1].text != "::"
+            ):
+                candidates.append(text)
+            cursor += 1
+        if cursor >= len(tokens) or tokens[cursor].text != "{":
+            continue
+        close = _matching_token(tokens, cursor, "{", "}")
+        if close is None:
+            continue
+        blocks.append((cursor, close, candidates[-1] if candidates else None))
+    return blocks
+
+
+def _local_factory_types(
+    tokens: list[Token],
+    is_use_token: list[bool],
+    local_types: set[str],
+    type_names: set[str],
+) -> set[str]:
+    result: set[str] = set()
+    for start, end, type_name in _impl_blocks(tokens, is_use_token):
+        if not type_name or type_name not in local_types or type_name in type_names:
+            continue
+        for cursor in range(start, end):
+            if (
+                tokens[cursor].text == "fn"
+                and cursor + 1 < end
+                and tokens[cursor + 1].text in DRIVER_FACTORY_NAMES
+            ):
+                result.add(type_name)
+                break
+    return result
+
+
+def _device_model_functions(
+    tokens: list[Token],
+    is_use_token: list[bool],
+    type_names: set[str],
+) -> set[str]:
+    functions: set[str] = set()
+    for index, token in enumerate(tokens):
+        if is_use_token[index] or token.text != "fn":
+            continue
+        if index + 1 >= len(tokens) or not _is_identifier(tokens[index + 1].text):
+            continue
+        name = tokens[index + 1].text
+        open_index = index + 2
+        while open_index < len(tokens) and tokens[open_index].text not in {"(", ";", "{"}:
+            open_index += 1
+        if open_index >= len(tokens) or tokens[open_index].text != "(":
+            continue
+        close_index = _matching_token(tokens, open_index, "(", ")")
+        if close_index is None:
+            continue
+        after = close_index + 1
+        if (
+            after + 1 < len(tokens)
+            and tokens[after].text == "-"
+            and tokens[after + 1].text == ">"
+            and _type_contains_device_model(tokens, after + 2, type_names)
+        ):
+            functions.add(name)
+    return functions
+
+
+def _device_model_bindings(
+    tokens: list[Token],
+    is_use_token: list[bool],
+    type_names: set[str],
+    device_model_functions: set[str],
+    local_factory_types: set[str],
+) -> tuple[set[str], set[str]]:
+    device_model: set[str] = set()
+    safe: set[str] = set()
+
+    def classify(name: str, type_start: int, type_end: int | None = None) -> None:
+        if name in {"self", "_"}:
+            return
+        if _type_contains_device_model(tokens, type_start, type_names, type_end):
+            device_model.add(name)
+        else:
+            safe.add(name)
+
+    for index, token in enumerate(tokens):
+        if is_use_token[index] or token.text != "fn":
+            continue
+        if index + 1 >= len(tokens) or not _is_identifier(tokens[index + 1].text):
+            continue
+        open_index = index + 2
+        while open_index < len(tokens) and tokens[open_index].text not in {"(", ";", "{"}:
+            open_index += 1
+        if open_index >= len(tokens) or tokens[open_index].text != "(":
+            continue
+        close_index = _matching_token(tokens, open_index, "(", ")")
+        if close_index is None:
+            continue
+        for seg_start, seg_end in _split_top_level(tokens, open_index + 1, close_index):
+            annotation = _annotation_in_segment(tokens, seg_start, seg_end)
+            if annotation is not None:
+                name, type_start = annotation
+                classify(name, type_start, seg_end)
+
+    for index, token in enumerate(tokens):
+        if is_use_token[index] or token.text != "|":
+            continue
+        if index == 0 or tokens[index - 1].text not in {
+            "=", "(", ",", "{", ";", "return", "move", "=>", "["
+        }:
+            continue
+        end = index + 1
+        depth = 0
+        while end < len(tokens):
+            text = tokens[end].text
+            if text in {"(", "[", "{"}:
+                depth += 1
+            elif text in {")", "]", "}"}:
+                if depth == 0:
+                    break
+                depth -= 1
+            elif text in {"|", ";"} and depth == 0:
+                break
+            end += 1
+        if end >= len(tokens) or tokens[end].text != "|":
+            continue
+        for seg_start, seg_end in _split_top_level(tokens, index + 1, end):
+            annotation = _annotation_in_segment(tokens, seg_start, seg_end)
+            if annotation is not None:
+                name, type_start = annotation
+                classify(name, type_start, seg_end)
+
+    for index, token in enumerate(tokens):
+        if is_use_token[index] or token.text != "let":
+            continue
+        cursor = index + 1
+        if cursor < len(tokens) and tokens[cursor].text == "mut":
+            cursor += 1
+        if cursor >= len(tokens) or not _is_identifier(tokens[cursor].text):
+            continue
+        name = tokens[cursor].text
+        cursor += 1
+        if cursor < len(tokens) and tokens[cursor].text == ":":
+            type_start = cursor + 1
+            type_end = type_start
+            depth = 0
+            while type_end < len(tokens):
+                text = tokens[type_end].text
+                if depth == 0 and text in {"=", ";", ","}:
+                    break
+                if text in {"(", "[", "{", "<"}:
+                    depth += 1
+                elif text in {")", "]", "}", ">"}:
+                    depth = max(0, depth - 1)
+                type_end += 1
+            classify(name, type_start, type_end)
+        elif cursor < len(tokens) and tokens[cursor].text == "=":
+            value_start = cursor + 1
+            if _expression_contains_device_model(
+                tokens, value_start, type_names, device_model_functions, device_model
+            ):
+                device_model.add(name)
+                safe.discard(name)
+            else:
+                leading = _leading_identifier(tokens, value_start)
+                if leading in local_factory_types or leading in safe:
+                    safe.add(name)
+                else:
+                    safe.discard(name)
+
     for index, token in enumerate(tokens):
         if is_use_token[index]:
             continue
-        if token.text == "let":
-            cursor = index + 1
-            if cursor < len(tokens) and tokens[cursor].text == "mut":
-                cursor += 1
-            if cursor < len(tokens) and _is_identifier(tokens[cursor].text):
-                name = tokens[cursor].text
-                cursor += 1
-                if cursor < len(tokens) and tokens[cursor].text == ":":
-                    if _type_contains_device_model(tokens, cursor + 1):
-                        bindings.add(name)
-                elif cursor < len(tokens) and tokens[cursor].text == "=":
-                    probe = cursor + 1
-                    depth = 0
-                    while probe < len(tokens):
-                        text = tokens[probe].text
-                        if depth == 0 and text in {";", ","}:
-                            break
-                        if text in {"(", "[", "{", "<"}:
-                            depth += 1
-                        elif text in {")", "]", "}", ">"}:
-                            depth = max(0, depth - 1)
-                        if text == "DeviceModel":
-                            bindings.add(name)
-                            break
-                        probe += 1
         if (
             _is_identifier(token.text)
             and index + 1 < len(tokens)
             and tokens[index + 1].text == ":"
+            and token.text not in {"self", "_"}
         ):
-            if _type_contains_device_model(tokens, index + 2):
-                bindings.add(token.text)
-    return bindings
+            if _type_contains_device_model(tokens, index + 2, type_names):
+                device_model.add(token.text)
+    return device_model, safe
+
+
+def _receiver_is_proven_non_device_model(
+    receiver_index: int,
+    tokens: list[Token],
+    device_model: set[str],
+    safe: set[str],
+    impl_blocks: list[tuple[int, int, str | None]],
+    local_factory_types: set[str],
+) -> bool:
+    receiver = tokens[receiver_index].text
+    if receiver == "self":
+        enclosing: tuple[int, str | None] | None = None
+        for start, end, type_name in impl_blocks:
+            if start < receiver_index < end:
+                if enclosing is None or start > enclosing[0]:
+                    enclosing = (start, type_name)
+        return (
+            enclosing is not None
+            and enclosing[1] is not None
+            and enclosing[1] in local_factory_types
+        )
+    if not _is_identifier(receiver):
+        return False
+    if receiver in device_model:
+        return False
+    return receiver in safe
 
 
 def scan_rust_source(
@@ -913,7 +1279,16 @@ def scan_rust_source(
             rule, target = classified
             occurrences.append(Occurrence(relative, leaf.line, rule, target))
 
-    bindings = _device_model_bindings(tokens, is_use_token)
+    type_names = _device_model_type_names(tokens, is_use_token, imports)
+    device_model_functions = _device_model_functions(tokens, is_use_token, type_names)
+    local_types = _local_type_names(tokens, is_use_token)
+    impl_blocks = _impl_blocks(tokens, is_use_token)
+    local_factory_types = _local_factory_types(
+        tokens, is_use_token, local_types, type_names
+    )
+    bindings, safe_bindings = _device_model_bindings(
+        tokens, is_use_token, type_names, device_model_functions, local_factory_types
+    )
     index = 0
     while index < len(tokens):
         if is_use_token[index]:
@@ -946,9 +1321,16 @@ def scan_rust_source(
             and segments[0] in DRIVER_FACTORY_NAMES
             and index >= 2
             and tokens[index - 1].text == "."
-            and tokens[index - 2].text in bindings
             and end + 1 < len(tokens)
             and tokens[end + 1].text == "("
+            and not _receiver_is_proven_non_device_model(
+                index - 2,
+                tokens,
+                bindings,
+                safe_bindings,
+                impl_blocks,
+                local_factory_types,
+            )
         ):
             classified = ("legacy-driver", "device_registry")
         if classified is not None:

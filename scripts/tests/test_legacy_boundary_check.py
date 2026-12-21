@@ -219,6 +219,75 @@ class NegativeExamples(Fixture):
         )
         self.assert_violation(violations, relative, 4, "device_registry")
 
+    def test_legacy_driver_factory_call_on_chained_receiver_fails(self):
+        relative = "cli/src/cli/device.rs"
+        violations = self.violations(
+            relative,
+            "use openscq30_lib::DeviceModel;\n"
+            "fn f() { let _ = DeviceModel::from_code(\"A3954\").device_registry(); }\n",
+        )
+        self.assert_violation(violations, relative, 2, "device_registry")
+
+    def test_legacy_driver_factory_call_on_renamed_type_fails(self):
+        relative = "cli/src/cli/device.rs"
+        violations = self.violations(
+            relative,
+            "use openscq30_lib::DeviceModel as Model;\n"
+            "fn f(m: &Model) { let _ = m.device_registry(); }\n",
+        )
+        self.assert_violation(violations, relative, 2, "device_registry")
+
+    def test_legacy_driver_factory_call_on_local_type_alias_fails(self):
+        relative = "cli/src/cli/device.rs"
+        violations = self.violations(
+            relative,
+            "use openscq30_lib::DeviceModel;\n"
+            "type Model = DeviceModel;\n"
+            "fn f(m: &Model) { let _ = m.device_registry(); }\n",
+        )
+        self.assert_violation(violations, relative, 3, "device_registry")
+
+    def test_legacy_driver_factory_call_through_helper_result_fails(self):
+        relative = "cli/src/cli/device.rs"
+        violations = self.violations(
+            relative,
+            "use openscq30_lib::DeviceModel;\n"
+            "fn current() -> DeviceModel { todo!() }\n"
+            "fn f() { let m = current(); let _ = m.device_registry(); }\n",
+        )
+        self.assert_violation(violations, relative, 3, "device_registry")
+
+    def test_legacy_driver_factory_call_on_unresolved_helper_fails(self):
+        relative = "cli/src/cli/device.rs"
+        violations = self.violations(
+            relative,
+            "fn f() {\n"
+            "    let m = make_model();\n"
+            "    m.device_registry();\n"
+            "}\n",
+        )
+        self.assert_violation(violations, relative, 3, "device_registry")
+
+    def test_legacy_driver_factory_call_on_if_let_binding_fails(self):
+        relative = "cli/src/cli/device.rs"
+        violations = self.violations(
+            relative,
+            "use openscq30_lib::DeviceModel;\n"
+            "fn f(x: Option<DeviceModel>) { if let Some(m) = x { let _ = m.device_registry(); } }\n",
+        )
+        self.assert_violation(violations, relative, 2, "device_registry")
+
+    def test_cli_integration_test_super_depth_uses_target_crate_root(self):
+        cases = (
+            ("cli/tests/pilot_a3954.rs", "use super::X;\n"),
+            ("cli/tests/pilot_a3954/main.rs", "use super::X;\n"),
+            ("cli/tests/pilot_a3954/disconnect.rs", "use super::super::X;\n"),
+        )
+        for relative, text in cases:
+            with self.subTest(path=relative):
+                with self.assertRaises(self.check.ConfigError):
+                    self.violations(relative, text)
+
     def test_new_legacy_device_trait_import_fails(self):
         relative = "android/src/modular/service.rs"
         violations = self.violations(
@@ -534,6 +603,30 @@ class PositiveExamples(Fixture):
             "struct R;\n"
             "impl R { fn device_registry(&self) {} }\n"
             "fn f(r: R) { r.device_registry(); }\n",
+        )
+        self.assertEqual([], violations)
+
+    def test_annotated_non_device_model_binding_is_allowed(self):
+        violations = self.violations(
+            "cli/src/cli/device.rs",
+            "struct Other;\n"
+            "fn f(other: Other) { other.device_registry(); }\n",
+        )
+        self.assertEqual([], violations)
+
+    def test_local_type_with_same_named_impl_method_is_allowed(self):
+        violations = self.violations(
+            "cli/src/cli/device.rs",
+            "struct Other;\n"
+            "impl Other { fn device_registry(&self) {} }\n"
+            "fn f() { let other = Other; other.device_registry(); }\n",
+        )
+        self.assertEqual([], violations)
+
+    def test_cli_integration_test_child_module_relative_path_is_allowed(self):
+        violations = self.violations(
+            "cli/tests/pilot_a3954/disconnect.rs",
+            "use super::support::Helper;\n",
         )
         self.assertEqual([], violations)
 
