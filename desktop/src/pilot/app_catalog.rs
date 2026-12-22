@@ -220,10 +220,18 @@ impl CatalogPath for ModularCatalog {
     fn remove(&self, mac: TransportRedactedMac) -> CatalogFuture<Result<(), CatalogFailure>> {
         let store = self.store();
         Box::pin(async move {
-            store
-                .remove(MacAddr6::from(mac.octets()))
-                .await
-                .map_err(|error| storage_failure(&error))
+            let address = MacAddr6::from(mac.octets());
+            let result = match store.remove(address).await {
+                Err(SavedDevicesError::UnmigratedSchema) => {
+                    store
+                        .initialize()
+                        .await
+                        .map_err(|error| storage_failure(&error))?;
+                    store.remove(address).await
+                }
+                result => result,
+            };
+            result.map_err(|error| storage_failure(&error))
         })
     }
 }
@@ -759,6 +767,28 @@ mod tests {
                 .remove(TransportRedactedMac::from_octets([0x02, 0, 0, 0, 0, 9]))
                 .await,
             "removing a missing record is a typed storage failure"
+        );
+    }
+
+    #[tokio::test]
+    async fn removing_a_missing_record_prepares_an_older_database_without_adding_a_record() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let database = directory.path().join("database.sqlite");
+        std::fs::write(&database, []).expect("existing version-zero database");
+        let catalog =
+            ModularCatalog::with_source(database.clone(), Arc::new(StubDiscoverySource::new()));
+        assert_eq!(
+            Err(CatalogFailure::Storage),
+            catalog
+                .remove(TransportRedactedMac::from_octets([0x02, 0, 0, 0, 0, 9]))
+                .await
+        );
+        assert!(
+            SavedDevicesStore::new(database)
+                .list()
+                .await
+                .expect("current schema")
+                .is_empty()
         );
     }
 

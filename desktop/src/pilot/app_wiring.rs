@@ -185,12 +185,11 @@ pub(super) fn run() -> anyhow::Result<()> {
     // catalog opens the same database.
     #[cfg(windows)]
     crate::single_instance::hold_setup_mutex();
-    let Some(library) = claim_and_import(&config_dir, || {
+    let Some((library, mut catalog)) = claim_and_import(&runtime, &config_dir, || {
         crate::single_instance::claim(&config_dir, show_from_elsewhere)
     }) else {
         return Ok(());
     };
-    let mut catalog = runtime.block_on(devices::load(&config_dir));
     let test_opener = test_opener_kind();
     let opener: Arc<dyn SessionOpener> = if let Some(test_opener) = test_opener {
         // Debug-only UI Automation seam: a saved record opens through the virtual responder of its own model, so the
@@ -292,13 +291,14 @@ pub(super) fn run() -> anyhow::Result<()> {
 /// can neither run the merge nor write the marker of the app that owns the folder. The claim runs before the import
 /// and the first start runs the import before the catalog opens the same database.
 fn claim_and_import(
+    runtime: &tokio::runtime::Runtime,
     config_dir: &Path,
     claim: impl FnOnce() -> bool,
-) -> Option<super::profiles::Store> {
+) -> Option<(super::profiles::Store, devices::Catalog)> {
     if !claim() {
         return None;
     }
-    Some(super::open_library(config_dir))
+    Some(runtime.block_on(devices::load_startup(config_dir)))
 }
 
 /// The debug-only UI Automation opener selected by `OPENSCL4_PILOT_TEST_OPENER`.
@@ -9107,10 +9107,11 @@ mod tests {
         let marker = directory.path().join(MARKER_FILE);
         let store = directory.path().join(STORE_FILE);
 
+        let runtime = build_runtime().expect("the pilot runtime starts");
         // A later start loses the one-app claim before it opens the store or runs the import: it writes neither the
         // marker nor the store of the app that owns the folder.
         assert!(
-            claim_and_import(directory.path(), || false).is_none(),
+            claim_and_import(&runtime, directory.path(), || false).is_none(),
             "a later start opens no library"
         );
         assert!(!store.exists(), "a later start writes no store");
@@ -9121,7 +9122,7 @@ mod tests {
 
         // The first start claims the folder first and only then imports the 1.x data.
         assert!(
-            claim_and_import(directory.path(), || true).is_some(),
+            claim_and_import(&runtime, directory.path(), || true).is_some(),
             "the first start opens the imported library"
         );
         assert!(store.exists(), "the first start publishes the store");

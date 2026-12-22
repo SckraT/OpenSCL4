@@ -525,16 +525,16 @@ mod tests {
         );
         // The A3909's named table carries the same identifiers the legacy module names; the page shows
         // them, not a fallback.
-        let a3909 = factory_presets(ModelDriver::A3909);
+        let a3909_presets = factory_presets(ModelDriver::A3909);
         assert_eq!(
             Some("SoundcoreSignature"),
-            a3909.first().map(|preset| preset.name)
+            a3909_presets.first().map(|preset| preset.name)
         );
         assert_eq!(
             Some("TrebleReducer"),
-            a3909.last().map(|preset| preset.name)
+            a3909_presets.last().map(|preset| preset.name)
         );
-        assert_eq!(22, a3909.len());
+        assert_eq!(22, a3909_presets.len());
     }
 
     fn equalizer_reference() -> serde_json::Value {

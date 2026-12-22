@@ -36,7 +36,7 @@ use openscl4_session::{ConnectionState, ModelDriver, SessionError, SessionView, 
 use openscl4_transport::RedactedMac;
 use openscq30_lib::{
     DeviceModel,
-    storage::{PairedDevice, SavedDevicesStore},
+    storage::{PairedDevice, SavedDevicesError, SavedDevicesStore},
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
 
@@ -307,14 +307,41 @@ pub(super) fn normalize_labels(entries: &mut [DeviceEntry]) {
     }
 }
 
-/// Reads the app's saved devices and maps every record through the modular core's registry.
-///
-/// The read goes through the shared saved-record store, which never creates or migrates a database: a missing file
-/// reads as an empty list, so the pilot offers only the virtual device and creates no file of its own. An existing
-/// database with another schema or a storage failure is reported with its stable code and left untouched.
-pub(super) async fn load(config_dir: &Path) -> Catalog {
+/// Import the original profile snapshot before upgrading the catalog. A version-zero database
+/// has no profile tables yet. Retry that import only after a successful schema upgrade.
+pub(super) async fn load_startup(config_dir: &Path) -> (super::profiles::Store, Catalog) {
+    let mut imported = super::migration::run(config_dir);
     let store = SavedDevicesStore::new(config_dir.join(DATABASE_FILE));
-    match store.list().await {
+    let mut records = store.list().await;
+    // Migration 0 creates both profile tables and rolls back if either already exists.
+    // Skip automatic startup migration after a failed marker, snapshot, record or store check.
+    let sqlite_error = matches!(imported, Err(super::migration::Error::Sqlite));
+    if matches!(records, Err(SavedDevicesError::UnmigratedSchema))
+        && (imported.is_ok() || sqlite_error)
+    {
+        records = match store.initialize().await {
+            Ok(()) => {
+                if sqlite_error {
+                    imported = super::migration::run(config_dir);
+                }
+                store.list().await
+            }
+            Err(error) => Err(error),
+        };
+    }
+    let library = super::open_library_with(config_dir, |_| imported);
+    let catalog = catalog_from_records(records);
+    (library, catalog)
+}
+
+#[cfg(test)]
+pub(super) async fn load(config_dir: &Path) -> Catalog {
+    load_startup(config_dir).await.1
+}
+
+/// Maps saved devices through the modular registry without exposing storage errors to the window.
+fn catalog_from_records(records: Result<Vec<PairedDevice>, SavedDevicesError>) -> Catalog {
+    match records {
         Ok(records) => {
             let (entries, unavailable) = saved_records(&records);
             for record in &unavailable {
@@ -909,6 +936,68 @@ mod tests {
             !missing.join(DATABASE_FILE).exists(),
             "a load creates no database file"
         );
+    }
+
+    #[tokio::test]
+    async fn loading_an_existing_empty_database_prepares_it_for_saved_devices() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let path = directory.path().join(DATABASE_FILE);
+        std::fs::write(&path, []).expect("existing version-zero database");
+
+        let (library, catalog) = load_startup(directory.path()).await;
+        assert!(
+            library.error.is_none(),
+            "profile import recovers on the same start"
+        );
+        assert_eq!("", catalog.error_code());
+        assert_eq!(1, catalog.entries().len());
+        assert!(catalog.entries()[0].demo);
+        assert!(
+            SavedDevicesStore::new(path)
+                .list()
+                .await
+                .expect("current schema")
+                .is_empty()
+        );
+    }
+
+    #[tokio::test]
+    async fn an_unsupported_import_marker_blocks_automatic_migration_at_startup() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let path = directory.path().join(DATABASE_FILE);
+        std::fs::write(&path, []).expect("existing version-zero database");
+        let marker = directory.path().join(crate::pilot::migration::MARKER_FILE);
+        std::fs::write(&marker, br#"{"schema_version":2}"#).expect("future marker");
+        let (library, catalog) = load_startup(directory.path()).await;
+        assert!(library.error.is_some());
+        assert_eq!("SavedDevices(Database)", catalog.error_code());
+        assert_eq!(0, std::fs::metadata(&path).expect("original file").len());
+
+        std::fs::remove_file(marker).expect("repair marker");
+        let (library, catalog) = load_startup(directory.path()).await;
+        assert!(library.error.is_none());
+        assert_eq!("", catalog.error_code());
+    }
+
+    #[tokio::test]
+    async fn a_future_catalog_is_refused_without_changing_its_bytes() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let path = directory.path().join(DATABASE_FILE);
+        std::fs::write(&path, []).expect("empty database");
+        SavedDevicesStore::new(&path)
+            .initialize()
+            .await
+            .expect("current database");
+        let mut bytes = std::fs::read(&path).expect("SQLite file");
+        // SQLite stores PRAGMA user_version as a big-endian integer at offset 60.
+        bytes[60..64].copy_from_slice(&i32::MAX.to_be_bytes());
+        std::fs::write(&path, &bytes).expect("future schema");
+
+        assert_eq!(
+            "SavedDevices(Database)",
+            load(directory.path()).await.error_code()
+        );
+        assert_eq!(bytes, std::fs::read(path).expect("untouched database"));
     }
 
     #[tokio::test]
