@@ -1,12 +1,22 @@
 import hashlib
+import importlib.util
 import json
 import re
+import sys
 import unittest
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
 MATRIX_PATH = ROOT / "docs/model-parity-1.2.json"
+CONTRACT_PATH = ROOT / "scripts/model_parity_android_contract.py"
+
+_PROVENANCE_SPEC = importlib.util.spec_from_file_location(
+    "model_parity_android_contract_provenance_sources", CONTRACT_PATH
+)
+provenance = importlib.util.module_from_spec(_PROVENANCE_SPEC)
+sys.modules[_PROVENANCE_SPEC.name] = provenance
+_PROVENANCE_SPEC.loader.exec_module(provenance)
 REFERENCE_PATH = ROOT / "core/data/a3028-a3029-mode-reference.json"
 A3931_REFERENCE_PATH = ROOT / "core/data/a3931-a3935-state-reference.json"
 A3933_REFERENCE_PATH = ROOT / "core/data/a3933-a3939-state-reference.json"
@@ -17,18 +27,41 @@ D1301_REFERENCE_PATH = ROOT / "core/data/d1301-sleep-reference.json"
 
 
 class ModelParityTest(unittest.TestCase):
-    def assert_source_exists(self, reference):
+    def assert_source_exists(self, reference, revision=None):
         path, _, symbol = reference.partition("::")
         source = ROOT / path
-        self.assertTrue(source.is_file(), reference)
-        if symbol:
-            self.assertIn(symbol, source.read_text(encoding="utf-8"), reference)
+        if source.is_file():
+            if symbol:
+                self.assertIn(symbol, source.read_text(encoding="utf-8"), reference)
+            return
+        if path.startswith("lib/src/devices/"):
+            error = provenance.resolve_historical_source(
+                ROOT, path, symbol or None, revision
+            )
+            self.assertIsNone(error, reference)
+            return
+        self.fail(f"{reference}: source does not exist")
 
     def test_every_public_model_resolves_its_operations(self):
         matrix = json.loads(MATRIX_PATH.read_text(encoding="utf-8"))
-        source = (ROOT / matrix["source"]).read_text(encoding="utf-8")
-        enum = source.split("pub enum DeviceModel {", 1)[1].split("\n}", 1)[0]
-        codes = set(re.findall(r"\bSoundcore([AD]\d+\w*),", enum))
+        legacy_revision = matrix.get("legacyRevision")
+        source_path = ROOT / matrix["source"]
+        if source_path.is_file():
+            source = source_path.read_text(encoding="utf-8")
+            enum = source.split("pub enum DeviceModel {", 1)[1].split("\n}", 1)[0]
+            codes = set(re.findall(r"\bSoundcore([AD]\d+\w*),", enum))
+        else:
+            entry = provenance.lookup_historical_source(
+                ROOT, matrix["source"], revision=legacy_revision
+            )
+            self.assertIsNotNone(
+                entry, f"historical source {matrix['source']} has no provenance"
+            )
+            codes = {
+                code
+                for symbol in entry["symbols"]
+                for code in re.findall(r"\bSoundcore([AD]\d+\w*)\b", symbol)
+            }
         models = {entry["code"]: entry for entry in matrix["models"]}
         self.assertEqual(len(models), len(matrix["models"]), "Duplicate model code")
         self.assertEqual(set(models), codes)
@@ -37,16 +70,16 @@ class ModelParityTest(unittest.TestCase):
         modules = matrix["moduleOperations"]
         for name, operation in startup.items():
             with self.subTest(startup=name):
-                self.assert_source_exists(operation["outbound"])
+                self.assert_source_exists(operation["outbound"], legacy_revision)
                 if operation["inbound"] != "model.stateParserSource":
-                    self.assert_source_exists(operation["inbound"])
+                    self.assert_source_exists(operation["inbound"], legacy_revision)
         self.assertEqual(
             set(modules), {name for model in models.values() for name in model["modules"]}
         )
         for code, model in models.items():
             with self.subTest(model=code):
-                self.assert_source_exists(model["legacyDriver"])
-                self.assert_source_exists(model["stateParserSource"])
+                self.assert_source_exists(model["legacyDriver"], legacy_revision)
+                self.assert_source_exists(model["stateParserSource"], legacy_revision)
                 reads = set(model["startup"]) | set(model.get("conditionalStartup", {}))
                 self.assertLessEqual(reads, set(startup))
                 overrides = model.get("operationSources", {})
@@ -57,15 +90,15 @@ class ModelParityTest(unittest.TestCase):
                     inbound = operation["inboundState"]
                     if inbound.startswith("model."):
                         inbound = model[inbound.removeprefix("model.")]
-                    self.assert_source_exists(inbound)
+                    self.assert_source_exists(inbound, legacy_revision)
         for name, operation in modules.items():
             with self.subTest(operation=name):
                 self.assertLessEqual(set(operation["outboundRead"]), set(startup))
                 for field in ("registration", "availability", "inboundState"):
                     if not operation[field].startswith("model."):
-                        self.assert_source_exists(operation[field])
+                        self.assert_source_exists(operation[field], legacy_revision)
                 for reference in operation["outboundWrite"] + operation.get("inboundUpdates", []):
-                    self.assert_source_exists(reference)
+                    self.assert_source_exists(reference, legacy_revision)
                 self.assertTrue(operation["evidence"])
                 self.assertTrue(operation["result"])
         for variant in matrix["operationVariants"]:
@@ -74,7 +107,7 @@ class ModelParityTest(unittest.TestCase):
                     self.assertIn(variant["operation"], models[code]["modules"])
                 for field in ("inbound", "outbound", "availabilitySource", "reference"):
                     if field in variant:
-                        self.assert_source_exists(variant[field])
+                        self.assert_source_exists(variant[field], legacy_revision)
                 self.assertTrue(variant["evidence"])
                 self.assertTrue(variant["result"])
         for code, model in models.items():
@@ -85,7 +118,7 @@ class ModelParityTest(unittest.TestCase):
                         # A refused operation documents the absence of a
                         # frame with an explicit sentinel instead of a path.
                         if reference and not reference.startswith("none:"):
-                            self.assert_source_exists(reference.split("#", 1)[0])
+                            self.assert_source_exists(reference.split("#", 1)[0], legacy_revision)
                     test = entry.get("test")
                     if test:
                         path, _, symbol = test.partition("::")
@@ -817,7 +850,7 @@ class ModelParityTest(unittest.TestCase):
             for field in ("inbound", "outbound", "test"):
                 reference = entry.get(field)
                 if reference:
-                    self.assert_source_exists(reference)
+                    self.assert_source_exists(reference, matrix.get("legacyRevision"))
         variants = {
             entry["operation"]: entry
             for entry in matrix["operationVariants"]
