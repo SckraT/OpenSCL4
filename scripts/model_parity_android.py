@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import importlib.util
 import json
 import re
 import sys
@@ -525,6 +526,23 @@ def _cell_status(raw) -> tuple[str, str | None]:
     if isinstance(raw, dict):
         return raw.get("status"), raw.get("exception")
     raise GateError("a surface cell must be a status string or an object")
+
+
+_CONTRACT_MODULE = None
+
+
+def _contract_module():
+    global _CONTRACT_MODULE
+    if _CONTRACT_MODULE is None:
+        script = Path(__file__).with_name("model_parity_android_contract.py")
+        spec = importlib.util.spec_from_file_location(
+            "model_parity_android_contract_fallback", script
+        )
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        spec.loader.exec_module(module)
+        _CONTRACT_MODULE = module
+    return _CONTRACT_MODULE
 
 
 class AndroidGate:
@@ -1273,6 +1291,16 @@ class AndroidGate:
             return self._resolve_test(path_text, anchor)
         path = self.root / path_text
         if not path.is_file():
+            if path_text.startswith("lib/src/devices/"):
+                error = _contract_module().resolve_historical_source(
+                    self.root,
+                    path_text,
+                    anchor or None,
+                    self.data.get("sourceRevision"),
+                )
+                if error is None:
+                    return None
+                return f"evidence target {path_text} does not exist: {error}"
             return f"evidence target {path_text} does not exist"
         if not anchor:
             return None

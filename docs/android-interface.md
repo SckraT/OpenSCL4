@@ -642,14 +642,17 @@ read/write/notification/widget rows and the system actions and storages, with
 `scripts/model_parity_android.py --check` (A0) / `--check --strict` (A6, #431)
 as the gate. At ROOT_SHA the stock screens used the legacy `OpenScq30Session`; with #424 the
 closed-mode standard screen consumes the shared catalog and session, while the default path still
-uses the legacy backend. The #431 strict gate is **not accepted yet**: 167 rows are verified,
-27 rows are gap, 0 rows are row-level exceptions; 82 shared-surface capability gaps are
-63 resolved and 19 gap. The only Android exception is capability-scoped AEXC-001 for
-serialNumber/caseSerialNumber under OD-001 #138 privacy (123 capability-level entries). The owner
-rejected Android exceptions for five technical groups on 2026-12-16, so `--check` (A0) is green
-while `--check --strict` is intentionally red with 46 blocking items (27 row gaps + 19 open
-capabilityGaps). The evidence, including the 40-model real-snapshot notification/widget projection
-tests, is recorded in [`docs/evidence/431-android-parity.md`](evidence/431-android-parity.md).
+uses the legacy backend. On the A6 revision the strict gate is **accepted**: 194 rows are verified
+(160 model rows and 34 application rows), no row is a gap or a row-level exception, and all 82
+shared-surface capability gaps are resolved. The only Android exception is capability-scoped
+AEXC-001 for serialNumber/caseSerialNumber under OD-001 #138 privacy (123 capability-level entries);
+the owner rejected Android exceptions for five technical groups on 2026-12-16, so those rows were
+closed by work instead. The earlier counts — 167 verified and 27 gap rows, 63 resolved and 19 open
+capability gaps, 46 blocking items in `--check --strict` — are historical and describe the matrix
+before that work. The evidence, including the 40-model real-snapshot notification/widget projection
+tests, is recorded in [`docs/evidence/431-android-parity.md`](evidence/431-android-parity.md), and
+the accepted state in
+[`docs/evidence/431-android-a6-acceptance.md`](evidence/431-android-a6-acceptance.md).
 
 ## Stored preset versions and late results
 

@@ -1,0 +1,180 @@
+{
+  "schema": 1,
+  "baseline_commit": "7e6398532116a20f46ca10c84a14cdb1c3f5eb25",
+  "reduction_policy": [
+    "This file is an explicit, reviewed register of existing legacy references from modular paths. The checker reads it and never recomputes it from the current sources, locally or in CI.",
+    "After migration branches are merged, the integrator reduces the register in a normal reviewed pull request: lower a max ceiling when references are removed, delete an entry once its usage is zero, and keep the reason tied to the remaining consumer.",
+    "Removing a legacy reference never fails this check, even while the ceiling is still higher, so cleanup pull requests do not need to coordinate with neighbours just to stay green. CI reports unused entries for manual pruning but does not edit them.",
+    "Adding a new legacy dependency or raising a ceiling is never automatic: it requires an explicit reviewed edit with a reason and remains tracked against the migration cleanup."
+  ],
+  "exceptions": [
+    {
+      "path": "cli/src/cli/device.rs",
+      "rule": "legacy-session",
+      "target": "openscq30_session",
+      "max": 2,
+      "category": "cli-saved-device-catalog",
+      "reason": "The saved-device commands resolve the saved record through the CLI's legacy catalog helper; the device session itself is opened through the modular SessionHandle."
+    },
+    {
+      "path": "cli/src/cli/pair.rs",
+      "rule": "legacy-session",
+      "target": "OpenSCQ30Session",
+      "max": 4,
+      "category": "cli-saved-device-catalog",
+      "reason": "The pair add/remove/list subcommands still write and read the paired-device catalog through the release OpenSCQ30Session so the stored format stays compatible."
+    },
+    {
+      "path": "cli/src/cli/pair.rs",
+      "rule": "legacy-session",
+      "target": "openscq30_session",
+      "max": 2,
+      "category": "cli-saved-device-catalog",
+      "reason": "The pair subcommands obtain the legacy catalog session through the shared CLI helper."
+    },
+    {
+      "path": "cli/src/lib.rs",
+      "rule": "legacy-session",
+      "target": "OpenSCQ30Session",
+      "max": 3,
+      "category": "cli-saved-device-catalog",
+      "reason": "The shared CLI helper constructs the release session only for saved-device catalog commands; modular pilots use openscl4_session directly."
+    },
+    {
+      "path": "cli/src/lib.rs",
+      "rule": "legacy-session",
+      "target": "openscq30_session",
+      "max": 1,
+      "category": "cli-saved-device-catalog",
+      "reason": "Definition of the CLI saved-device catalog helper that wraps the release session."
+    },
+    {
+      "path": "cli/src/session.rs",
+      "rule": "legacy-session",
+      "target": "OpenSCQ30Session",
+      "max": 2,
+      "category": "cli-saved-device-catalog",
+      "reason": "saved_device reads the paired record from the release catalog before opening the modular SessionHandle; no settings or device operations use the legacy session."
+    },
+    {
+      "path": "cli/tests/pilot_a3954/disconnect.rs",
+      "rule": "legacy-connection",
+      "target": "ConnectionBackends",
+      "max": 2,
+      "category": "test-legacy-reference",
+      "reason": "The disconnect regression compares the modular pilot with an explicit reconnect through the former A3954 driver and its connection backends."
+    },
+    {
+      "path": "cli/tests/pilot_a3954/disconnect.rs",
+      "rule": "legacy-connection",
+      "target": "RfcommBackend",
+      "max": 2,
+      "category": "test-legacy-reference",
+      "reason": "The test device implements the legacy RFCOMM backend to prove the disconnected write is never replayed by the former driver."
+    },
+    {
+      "path": "cli/tests/pilot_a3954/disconnect.rs",
+      "rule": "legacy-connection",
+      "target": "RfcommConnection",
+      "max": 3,
+      "category": "test-legacy-reference",
+      "reason": "The test device implements the legacy RFCOMM connection surface for the explicit legacy comparison."
+    },
+    {
+      "path": "cli/tests/pilot_a3954/disconnect.rs",
+      "rule": "legacy-session",
+      "target": "OpenSCQ30Session",
+      "max": 2,
+      "category": "test-legacy-reference",
+      "reason": "The regression opens an isolated in-memory release session as the legacy control case for the modular disconnect behavior."
+    },
+    {
+      "path": "desktop/src/pilot/app_catalog.rs",
+      "rule": "legacy-controller",
+      "target": "controller",
+      "max": 1,
+      "category": "desktop-release-catalog",
+      "reason": "The Add device dialog shares the release controller's failure vocabulary from desktop/src/controller.rs; the controller itself is not started by the pilot."
+    },
+    {
+      "path": "desktop/src/pilot/app_catalog.rs",
+      "rule": "legacy-controller",
+      "target": "controller::Failure",
+      "max": 25,
+      "category": "desktop-release-catalog",
+      "reason": "The Add dialog classifies catalog errors with the release controller Failure type so both windows phrase library errors the same way."
+    },
+    {
+      "path": "desktop/src/pilot/app_catalog.rs",
+      "rule": "legacy-controller",
+      "target": "controller::failure",
+      "max": 6,
+      "category": "desktop-release-catalog",
+      "reason": "The Add dialog maps release session errors through the release controller failure helper for the same banner wording."
+    },
+    {
+      "path": "desktop/src/pilot/app_catalog.rs",
+      "rule": "legacy-session",
+      "target": "OpenSCQ30Session",
+      "max": 4,
+      "category": "desktop-release-catalog",
+      "reason": "The Add device dialog lists, pairs and unpairs saved records through the release session over the app database, as the release controller does; no device settings or session control use it."
+    },
+    {
+      "path": "desktop/src/pilot/app_wiring.rs",
+      "rule": "legacy-controller",
+      "target": "controller::DeviceSnapshot",
+      "max": 1,
+      "category": "test-legacy-reference",
+      "reason": "The navigation parity test builds the release window's DeviceSnapshot to compare its pages with the pilot's published pages."
+    },
+    {
+      "path": "desktop/src/pilot/app_wiring.rs",
+      "rule": "legacy-controller",
+      "target": "controller::Failure",
+      "max": 7,
+      "category": "test-legacy-reference",
+      "reason": "The catalog parity tests drive the Add dialog's typed failures through app_catalog::CatalogFailure, which app_catalog re-exports from the release controller Failure type."
+    },
+    {
+      "path": "desktop/src/pilot/app_wiring.rs",
+      "rule": "legacy-session",
+      "target": "OpenSCQ30Session",
+      "max": 2,
+      "category": "test-legacy-reference",
+      "reason": "The navigation parity test reads the release window's category list from an isolated release session as an independent control."
+    },
+    {
+      "path": "desktop/src/pilot/app_wiring_backend.rs",
+      "rule": "legacy-controller",
+      "target": "controller::Failure",
+      "max": 1,
+      "category": "desktop-release-catalog",
+      "reason": "The pilot window receives the catalog removal error as app_catalog::CatalogFailure so both windows phrase library errors the same way; app_catalog re-exports the release controller Failure type."
+    },
+    {
+      "path": "desktop/src/pilot/mod.rs",
+      "rule": "legacy-controller",
+      "target": "controller::Failure",
+      "max": 3,
+      "category": "desktop-release-catalog",
+      "reason": "The pilot window event enum carries the Add dialog's discovery, pairing and removal results as app_catalog::CatalogFailure, the shared catalog error type that re-exports the release controller Failure."
+    },
+    {
+      "path": "lib/src/client/equalizer.rs",
+      "rule": "legacy-driver",
+      "target": "crate::devices",
+      "max": 40,
+      "category": "shared-rule-legacy-table",
+      "reason": "The shared equalizer rule reads the former factory preset registration tables and legacy equalizer modules to keep setting ids, labels and validation compatible until cleanup."
+    },
+    {
+      "path": "lib/src/client/sound_mode.rs",
+      "rule": "legacy-driver",
+      "target": "crate::devices",
+      "max": 8,
+      "category": "shared-rule-legacy-table",
+      "reason": "The shared sound-mode scale maps against the former mode structures so both clients keep the same mode names and ordering until cleanup."
+    }
+  ]
+}

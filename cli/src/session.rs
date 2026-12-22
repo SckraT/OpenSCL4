@@ -17,7 +17,7 @@ use openscl4_session::{
     UnidentifiedReason, UnidentifiedState, registry,
 };
 use openscl4_transport::{ConnectTarget, RedactedMac, TransportError};
-use openscq30_lib::{DeviceModel, OpenSCQ30Session, storage::PairedDevice};
+use openscq30_lib::{DeviceModel, storage::SavedDevicesStore};
 
 use crate::virtual_device;
 
@@ -164,16 +164,12 @@ impl std::fmt::Display for UnidentifiedStateError {
 impl std::error::Error for UnidentifiedStateError {}
 
 /// Finds one saved device by its address.
-pub async fn saved_device(
-    session: &OpenSCQ30Session,
-    mac: MacAddr6,
-) -> anyhow::Result<SavedDevice> {
-    let saved = session
-        .paired_devices()
-        .await?
-        .into_iter()
-        .find(|device: &PairedDevice| device.mac_address == mac);
-    // The error names no address: the caller selected it.
+///
+/// An existing older database is migrated before the lookup; a missing database is not created
+/// and reads as no saved device. The error names no address: the caller selected it.
+pub async fn saved_device(store: &SavedDevicesStore, mac: MacAddr6) -> anyhow::Result<SavedDevice> {
+    crate::prepare_saved_devices(store).await?;
+    let saved = store.get(mac).await?;
     let saved = saved.ok_or_else(|| anyhow::anyhow!("the selected device is not saved"))?;
     Ok(SavedDevice::new(
         saved.mac_address,
@@ -253,8 +249,87 @@ pub async fn local_profiles(model: ModelDriver) -> anyhow::Result<LocalProfiles>
 mod tests {
     use macaddr::MacAddr6;
     use openscl4_models::{D1202_SERVICE_ID, D1202C_SERVICE_ID};
+    use openscq30_lib::storage::{PairedDevice, SavedDevicesStore};
 
     use super::*;
+
+    fn record(mac: [u8; 6], model: DeviceModel, is_demo: bool) -> PairedDevice {
+        PairedDevice {
+            mac_address: MacAddr6::from(mac),
+            model,
+            is_demo,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_removed_record_never_selects_another_saved_device() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let path = directory.path().join("database.sqlite");
+        let store = SavedDevicesStore::new(&path);
+        store
+            .add(record(
+                [2, 0, 0, 0, 0, 2],
+                DeviceModel::SoundcoreA3953,
+                true,
+            ))
+            .await
+            .expect("save the neighbor");
+
+        let error = saved_device(&store, MacAddr6::from([2, 0, 0, 0, 0, 1]))
+            .await
+            .expect_err("a removed target must not select the neighbor");
+        assert!(error.to_string().contains("not saved"), "{error}");
+        assert_eq!(store.list().await.expect("list the records").len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_replaced_record_selects_the_changed_model() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let path = directory.path().join("database.sqlite");
+        let store = SavedDevicesStore::new(&path);
+        let mac = [2, 0, 0, 0, 0, 1];
+        store
+            .add(record(mac, DeviceModel::SoundcoreA3954, true))
+            .await
+            .expect("save the first model");
+        let saved = saved_device(&store, MacAddr6::from(mac))
+            .await
+            .expect("select the saved record");
+        assert_eq!(
+            saved.driver().expect("a supported driver"),
+            ModelDriver::A3954
+        );
+
+        store
+            .add(record(mac, DeviceModel::SoundcoreA3953, true))
+            .await
+            .expect("replace the model of the same address");
+        let saved = saved_device(&store, MacAddr6::from(mac))
+            .await
+            .expect("select the replaced record");
+        assert_eq!(saved.model_code(), "SoundcoreA3953");
+        assert_eq!(
+            saved.driver().expect("a supported driver"),
+            ModelDriver::A3953
+        );
+    }
+
+    #[tokio::test]
+    async fn a_missing_database_is_not_created_by_the_lookup() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let path = directory.path().join("nested").join("database.sqlite");
+        let store = SavedDevicesStore::new(&path);
+
+        let error = saved_device(&store, MacAddr6::from([2, 0, 0, 0, 0, 1]))
+            .await
+            .expect_err("a missing database has no saved device");
+        assert!(error.to_string().contains("not saved"), "{error}");
+        assert!(!path.exists(), "the lookup must not create the database");
+        assert!(
+            !path.parent().expect("database parent").exists(),
+            "the lookup must not create the database directory"
+        );
+    }
 
     fn saved(model: DeviceModel) -> SavedDevice {
         SavedDevice::new(MacAddr6::new(0, 0, 0, 0, 0, 1), model, false)

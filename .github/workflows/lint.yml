@@ -47,6 +47,8 @@ jobs:
           persist-credentials: false
       - name: Check documentation, protocol fixtures and release tooling
         run: python3 -m unittest discover -s scripts/tests -v
+      - name: Check modular clients against legacy dependencies
+        run: python3 -B scripts/legacy_boundary_check.py --check
       # The parity surface gate is closed: --report prints the 3403/3403 = 100 % readiness
       # for the record and always exits 0 on a structurally valid document, while --check
       # is the fail-closed policy step. It exits 1 on any unknown/missing row and on an
