@@ -1,3 +1,7 @@
+//! Explicit comparison boundary: this test only reconnects through the former `OpenSCQ30Session`
+//! protocol path to check that the modular pilot does not replay a disconnected write. It is a
+//! test-side reference to the former implementation and is not part of the CLI product path.
+
 use std::{
     collections::HashSet,
     sync::{

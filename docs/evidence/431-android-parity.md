@@ -1,5 +1,7 @@
 # #431 — Android A6: capability-scoped privacy exception, честные gap и shared/Desktop consistency
 
+> [Итоговая виртуальная приёмка #431](431-android-a6-acceptance.md) — 40 кодов, 194/194 строк подтверждены. Числа предыдущих раундов ниже сохранены для истории.
+
 Тикет: [#431](https://github.com/SckraT/OpenSCL4/issues/431), часть
 [#420](https://github.com/SckraT/OpenSCL4/issues/420), волна
 [#261](https://github.com/SckraT/OpenSCL4/issues/261), условия

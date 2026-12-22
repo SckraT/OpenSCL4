@@ -16,7 +16,7 @@ use std::{ffi::OsString, path::PathBuf, process::ExitCode};
 use anyhow::anyhow;
 use clap::ArgMatches;
 use dirs::config_dir;
-use openscq30_lib::OpenSCQ30Session;
+use openscq30_lib::storage::{SavedDevicesError, SavedDevicesStore};
 use tracing::level_filters::LevelFilter;
 use tracing_subscriber::{EnvFilter, filter::filter_fn, prelude::*};
 
@@ -86,10 +86,16 @@ async fn run_matches(
     }
 }
 
-pub(crate) async fn openscq30_session() -> anyhow::Result<OpenSCQ30Session> {
-    OpenSCQ30Session::new(database_path()?)
-        .await
-        .map_err(Into::into)
+/// Migrates an existing older saved-device database before a database operation.
+///
+/// A missing database is left absent, so a read or removal never creates it prematurely; the
+/// operation then reports its usual missing-database result. A newer schema is refused without
+/// being written.
+pub(crate) async fn prepare_saved_devices(store: &SavedDevicesStore) -> anyhow::Result<()> {
+    match store.initialize().await {
+        Ok(()) | Err(SavedDevicesError::MissingDatabase) => Ok(()),
+        Err(error) => Err(error.into()),
+    }
 }
 
 /// The sqlite database the command line keeps its saved devices and profiles in.

@@ -1,0 +1,311 @@
+{
+  "ambientLabels": {
+    "AirplaneMode": "Airplane Mode",
+    "NoiseCanceling": "Noise Canceling",
+    "Normal": "Normal",
+    "SomeModeNoDeviceUses": null,
+    "Transparency": "Transparency"
+  },
+  "clampedSettings": {
+    "0": [
+      [
+        "ambientSoundMode",
+        {
+          "type": "string",
+          "value": "Transparency"
+        }
+      ],
+      [
+        "manualTransparency",
+        {
+          "type": "i32",
+          "value": 5
+        }
+      ]
+    ],
+    "12": [
+      [
+        "ambientSoundMode",
+        {
+          "type": "string",
+          "value": "NoiseCanceling"
+        }
+      ],
+      [
+        "manualNoiseCanceling",
+        {
+          "type": "i32",
+          "value": 5
+        }
+      ]
+    ]
+  },
+  "constants": {
+    "max": 11,
+    "min": 1,
+    "normal": 6
+  },
+  "noiseCancelingSubModeLabels": {
+    "Custom": "Custom",
+    "Indoor": "Indoor",
+    "Outdoor": "Outdoor",
+    "Transport": "Transport"
+  },
+  "scaleValueCases": [
+    {"mode": "Transparency", "strength": 5, "expected": 1},
+    {"mode": "Transparency", "strength": 1, "expected": 5},
+    {"mode": "Normal", "strength": null, "expected": 6},
+    {"mode": "NoiseCanceling", "strength": 1, "expected": 7},
+    {"mode": "NoiseCanceling", "strength": 5, "expected": 11},
+    {"mode": "NoiseCanceling", "strength": null, "expected": 7},
+    {"mode": "Transparency", "strength": null, "expected": 5},
+    {"mode": "AirplaneMode", "strength": null, "expected": null},
+    {"mode": "SomeModeNoDeviceUses", "strength": 3, "expected": null}
+  ],
+  "supportsScale": [
+    {"model": "SoundcoreA3954", "modes": ["NoiseCanceling", "Transparency", "Normal"], "expected": true},
+    {"model": "SoundcoreA3954", "modes": ["NoiseCanceling", "Transparency"], "expected": false},
+    {"model": "SoundcoreA3951", "modes": ["NoiseCanceling", "Transparency", "Normal"], "expected": false},
+    {"model": "SoundcoreA3954", "modes": [], "expected": false}
+  ],
+  "outOfRange": [
+    {
+      "position": 0,
+      "scaleMode": null
+    },
+    {
+      "position": 12,
+      "scaleMode": null
+    }
+  ],
+  "positions": [
+    {
+      "mode": "Transparency",
+      "position": 1,
+      "settings": [
+        [
+          "ambientSoundMode",
+          {
+            "type": "string",
+            "value": "Transparency"
+          }
+        ],
+        [
+          "manualTransparency",
+          {
+            "type": "i32",
+            "value": 5
+          }
+        ]
+      ],
+      "strength": 5
+    },
+    {
+      "mode": "Transparency",
+      "position": 2,
+      "settings": [
+        [
+          "ambientSoundMode",
+          {
+            "type": "string",
+            "value": "Transparency"
+          }
+        ],
+        [
+          "manualTransparency",
+          {
+            "type": "i32",
+            "value": 4
+          }
+        ]
+      ],
+      "strength": 4
+    },
+    {
+      "mode": "Transparency",
+      "position": 3,
+      "settings": [
+        [
+          "ambientSoundMode",
+          {
+            "type": "string",
+            "value": "Transparency"
+          }
+        ],
+        [
+          "manualTransparency",
+          {
+            "type": "i32",
+            "value": 3
+          }
+        ]
+      ],
+      "strength": 3
+    },
+    {
+      "mode": "Transparency",
+      "position": 4,
+      "settings": [
+        [
+          "ambientSoundMode",
+          {
+            "type": "string",
+            "value": "Transparency"
+          }
+        ],
+        [
+          "manualTransparency",
+          {
+            "type": "i32",
+            "value": 2
+          }
+        ]
+      ],
+      "strength": 2
+    },
+    {
+      "mode": "Transparency",
+      "position": 5,
+      "settings": [
+        [
+          "ambientSoundMode",
+          {
+            "type": "string",
+            "value": "Transparency"
+          }
+        ],
+        [
+          "manualTransparency",
+          {
+            "type": "i32",
+            "value": 1
+          }
+        ]
+      ],
+      "strength": 1
+    },
+    {
+      "mode": "Normal",
+      "position": 6,
+      "settings": [
+        [
+          "ambientSoundMode",
+          {
+            "type": "string",
+            "value": "Normal"
+          }
+        ]
+      ],
+      "strength": null
+    },
+    {
+      "mode": "NoiseCanceling",
+      "position": 7,
+      "settings": [
+        [
+          "ambientSoundMode",
+          {
+            "type": "string",
+            "value": "NoiseCanceling"
+          }
+        ],
+        [
+          "manualNoiseCanceling",
+          {
+            "type": "i32",
+            "value": 1
+          }
+        ]
+      ],
+      "strength": 1
+    },
+    {
+      "mode": "NoiseCanceling",
+      "position": 8,
+      "settings": [
+        [
+          "ambientSoundMode",
+          {
+            "type": "string",
+            "value": "NoiseCanceling"
+          }
+        ],
+        [
+          "manualNoiseCanceling",
+          {
+            "type": "i32",
+            "value": 2
+          }
+        ]
+      ],
+      "strength": 2
+    },
+    {
+      "mode": "NoiseCanceling",
+      "position": 9,
+      "settings": [
+        [
+          "ambientSoundMode",
+          {
+            "type": "string",
+            "value": "NoiseCanceling"
+          }
+        ],
+        [
+          "manualNoiseCanceling",
+          {
+            "type": "i32",
+            "value": 3
+          }
+        ]
+      ],
+      "strength": 3
+    },
+    {
+      "mode": "NoiseCanceling",
+      "position": 10,
+      "settings": [
+        [
+          "ambientSoundMode",
+          {
+            "type": "string",
+            "value": "NoiseCanceling"
+          }
+        ],
+        [
+          "manualNoiseCanceling",
+          {
+            "type": "i32",
+            "value": 4
+          }
+        ]
+      ],
+      "strength": 4
+    },
+    {
+      "mode": "NoiseCanceling",
+      "position": 11,
+      "settings": [
+        [
+          "ambientSoundMode",
+          {
+            "type": "string",
+            "value": "NoiseCanceling"
+          }
+        ],
+        [
+          "manualNoiseCanceling",
+          {
+            "type": "i32",
+            "value": 5
+          }
+        ]
+      ],
+      "strength": 5
+    }
+  ],
+  "transparencySubModeLabels": {
+    "FullyTransparent": "Fully Transparent",
+    "VocalMode": "Vocal Mode"
+  }
+}
