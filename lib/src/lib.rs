@@ -7,6 +7,7 @@
 mod api;
 pub mod client;
 mod connection_backend;
+mod device_model;
 mod devices;
 pub mod i18n;
 pub(crate) mod macros;
@@ -16,6 +17,6 @@ pub mod util;
 
 pub use api::*;
 pub use connection_backend::*;
-pub use devices::DeviceModel;
+pub use device_model::DeviceModel;
 
 extern crate self as openscq30_lib;
