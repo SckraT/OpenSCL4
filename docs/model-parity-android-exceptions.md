@@ -14,12 +14,11 @@ dedup surfaces; an id such as `EXC-001` has no meaning for Android. The Android
 gate rejects a row that cites such an id. The only Android exception is
 `AEXC-001`, backed by the privacy owner decision `OD-001` (#138) and scoped to
 the capabilities `serialNumber` and `caseSerialNumber` on read rows. It is a
-**capability-level** exception (row field `capabilityExceptions`), not a
-whole-row exception; all other capabilities on those rows remain verified or gap
-according to their own evidence. The owner rejected Android exceptions for the
-other technical/capture groups on 2026-12-16 (no GitHub owner-decision anchor was
-given); those capabilities remain `gap` with ticket `#431` and are not listed in
-this registry.
+**capability-level** exception (row field `capabilityExceptions`). All other
+capabilities on these rows require their own evidence. The owner rejected
+exceptions for the other technical and capture groups on 16 December 2026.
+The [final A6 report](evidence/431-android-a6-acceptance.md) records how
+issue #431 passed the strict gate with the original privacy scope intact.
 
 The owner decision of [17 December 2026](https://github.com/SckraT/OpenSCL4/issues/431#issuecomment-7800235061)
 allows virtual acceptance for the seven dependent models from legacy
