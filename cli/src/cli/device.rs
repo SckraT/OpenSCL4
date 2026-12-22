@@ -5,22 +5,23 @@ use macaddr::MacAddr6;
 use openscl4_session::{DeviceState, ModelDriver, SessionHandle};
 use openscq30_lib::client::catalog::{self, Readout};
 use openscq30_lib::settings::{self, CategoryId, Setting, SettingId};
+use openscq30_lib::storage::SavedDevicesStore;
 use serde::Serialize;
 use strum::VariantArray;
 use tabled::{Table, Tabled};
 
 use crate::{
+    database_path,
     fmt::{CustomDisplaySetting, DisplayableValue},
-    openscq30_session,
     session::{self, LocalProfiles, execute},
 };
 
 pub async fn handle(matches: &ArgMatches) -> anyhow::Result<()> {
-    let database = openscq30_session().await?;
     let mac_address = *matches
         .get_one::<MacAddr6>("mac-address")
         .expect("mac address is required");
-    let saved = session::saved_device(&database, mac_address).await?;
+    let store = SavedDevicesStore::new(database_path()?);
+    let saved = session::saved_device(&store, mac_address).await?;
     let handle = session::start(saved).await?;
     run_with_session(matches, handle, session::local_profiles).await
 }
@@ -513,6 +514,23 @@ mod tests {
         assert!(
             handle.subscribe().borrow().connection.is_terminal(),
             "the session must be released after the command"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_refused_setting_still_closes_the_session() {
+        let handle = virtual_a3954();
+        let result = run_with_session(
+            &device_matches(&["setting", "--get", "serialNumber"]),
+            handle.clone(),
+            session::local_profiles,
+        )
+        .await;
+        let error = result.expect_err("the reserved identifier must be refused");
+        assert!(error.to_string().contains("serialNumber"), "{error}");
+        assert!(
+            handle.subscribe().borrow().connection.is_terminal(),
+            "the session must be released on the command failure too"
         );
     }
 
