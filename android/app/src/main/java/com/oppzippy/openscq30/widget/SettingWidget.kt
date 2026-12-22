@@ -99,6 +99,7 @@ import dagger.hilt.components.SingletonComponent
 import java.math.BigDecimal
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -237,11 +238,17 @@ class SettingWidget : GlanceAppWidget() {
         context: Context,
         session: OpenScq30Session,
         connectionStatus: ConnectionStatus,
+    ) = updateAllConnectionStatus(context, { session.pairedDevices() }, connectionStatus)
+
+    internal suspend fun updateAllConnectionStatus(
+        context: Context,
+        pairedDevices: suspend () -> List<PairedDevice>,
+        connectionStatus: ConnectionStatus,
     ) {
         val manager = GlanceAppWidgetManager(context)
 
         manager.getGlanceIds(javaClass).forEach { glanceId ->
-            updateConnectionStatus(context, session, connectionStatus, glanceId)
+            updateConnectionStatus(context, pairedDevices, connectionStatus, glanceId)
         }
     }
 
@@ -326,7 +333,35 @@ class SettingWidget : GlanceAppWidget() {
         connectionStatus: ConnectionStatus,
         glanceId: GlanceId,
         refreshUnchanged: Boolean = false,
+    ) = updateConnectionStatus(
+        context,
+        { session.pairedDevices() },
+        connectionStatus,
+        glanceId,
+        refreshUnchanged,
+    )
+
+    internal suspend fun updateConnectionStatus(
+        context: Context,
+        pairedDevices: suspend () -> List<PairedDevice>,
+        connectionStatus: ConnectionStatus,
+        glanceId: GlanceId,
+        refreshUnchanged: Boolean = false,
     ) {
+        val disconnectedDevices = when (connectionStatus) {
+            ConnectionStatus.Disconnected,
+            ConnectionStatus.AwaitingConnection,
+            -> try {
+                pairedDevices()
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                Log.w(TAG, "failed to read paired devices for widget")
+                emptyList()
+            }
+
+            else -> null
+        }
         var isChanged = false
         updateAppWidgetState(context, glanceId) { preferences ->
             val recoveryState = recoveryWidgetState(
@@ -336,7 +371,7 @@ class SettingWidget : GlanceAppWidget() {
             val newState = recoveryState ?: when (connectionStatus) {
                 ConnectionStatus.Disconnected,
                 ConnectionStatus.AwaitingConnection,
-                -> SettingWidgetState.Disconnected(session.pairedDevices())
+                -> SettingWidgetState.Disconnected(disconnectedDevices.orEmpty())
 
                 is ConnectionStatus.Connecting -> SettingWidgetState.Connecting(connectionStatus.macAddress)
 

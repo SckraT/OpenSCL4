@@ -17,9 +17,9 @@ import com.oppzippy.openscq30.MainActivity
 import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.android.AndroidBluetoothProfiles
 import com.oppzippy.openscq30.android.redactedMacAddress
+import com.oppzippy.openscq30.features.modular.SavedDevicesCatalog
 import com.oppzippy.openscq30.features.preferences.Preferences
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
-import com.oppzippy.openscq30.lib.bindings.OpenScq30Session
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.launch
@@ -51,7 +51,7 @@ class AutoConnectService : LifecycleService() {
     lateinit var preferences: Preferences
 
     @Inject
-    lateinit var session: OpenScq30Session
+    lateinit var deviceCatalog: SavedDevicesCatalog
 
     /** The application-scoped owner of the modular pilot's session; the same event that starts a device feeds it. */
     @Inject
@@ -65,7 +65,7 @@ class AutoConnectService : LifecycleService() {
         val coordinator = AutoConnectCoordinator(
             isAutoConnectEnabled = { preferences.autoConnect },
             associatedAddresses = ::associatedAddresses,
-            savedDevices = { session.pairedDevices() },
+            savedDevices = { deviceCatalog.list() },
             connect = autoConnectDevice(
                 startDeviceService = ::startDeviceService,
                 requestPilotSession = sessionCoordinator::requestSessionSystemEvent,

@@ -6,7 +6,6 @@ import com.oppzippy.openscq30.features.preferences.Preferences
 import com.oppzippy.openscq30.features.soundcoredevice.AndroidRfcommServiceDiscovery
 import com.oppzippy.openscq30.features.soundcoredevice.ModularTargetResolver
 import com.oppzippy.openscq30.features.soundcoredevice.service.LegacyConnectionGate
-import com.oppzippy.openscq30.lib.bindings.OpenScq30Session
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
 import dagger.Module
 import dagger.Provides
@@ -45,16 +44,16 @@ object ModularDeviceServiceModule {
     fun provideAutoConnectCoordinator(
         service: ModularDeviceService,
         preferences: Preferences,
-        session: OpenScq30Session,
+        savedDevices: SavedDevicesCatalog,
         legacyGate: LegacyConnectionGate,
         @ApplicationContext context: Context,
     ): AutoConnectCoordinator = AutoConnectCoordinator(
         isAutoConnectEnabled = { preferences.autoConnect },
         session = service,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-        savedPilotAddress = { savedA3954Address(session.pairedDevices()) },
+        savedPilotAddress = { savedA3954Address(savedDevices.list()) },
         targetResolver = ModularTargetResolver(
-            savedDevices = { session.pairedDevices() },
+            savedDevices = { savedDevices.list() },
             discovery = AndroidRfcommServiceDiscovery(context.applicationContext),
         ),
         closedMode = { preferences.modularSession },

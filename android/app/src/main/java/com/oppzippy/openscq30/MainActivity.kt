@@ -20,6 +20,7 @@ import com.oppzippy.openscq30.ui.OpenSCQ30Root
 import com.oppzippy.openscq30.ui.theme.ThemeType
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
+import javax.inject.Provider
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
@@ -33,7 +34,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     @Inject
-    lateinit var session: OpenScq30Session
+    lateinit var sessionProvider: Provider<OpenScq30Session>
+
+    /** Legacy session, created only when the legacy path or an instrumented test reads it. */
+    val session: OpenScq30Session
+        get() = sessionProvider.get()
 
     @Inject
     lateinit var preferences: Preferences
