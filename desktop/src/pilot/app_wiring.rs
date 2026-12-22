@@ -257,7 +257,7 @@ pub(super) fn run() -> anyhow::Result<()> {
             make_tray,
             library,
             transfer: app_transfer::Setup::platform(),
-            catalog: Arc::new(app_catalog::ReleaseCatalog::new(
+            catalog: Arc::new(app_catalog::ModularCatalog::new(
                 config_dir.join(devices::DATABASE_FILE),
             )),
             diagnostics: app_diagnostics::Setup {
@@ -349,7 +349,7 @@ struct Setup {
     library: super::profiles::Store,
     /// The platform dialogs and clipboard of the equalizer page's import and export panels.
     transfer: app_transfer::Setup,
-    /// The release client's catalog path: the Add dialog's discovery and the saved-record writes.
+    /// The modular catalog path: the Add dialog's discovery and the saved-record writes.
     catalog: Arc<dyn CatalogPath>,
     /// The diagnostics page's save-dialog seam.
     diagnostics: app_diagnostics::Setup,
@@ -826,7 +826,7 @@ struct Backend {
     banner: BannerBinding,
     settings: SettingsBinding,
     library: LibraryBinding,
-    /// The Add device dialog and the release client's catalog path behind it.
+    /// The Add device dialog and the modular catalog path behind it.
     catalog: app_catalog::CatalogBinding,
     diagnostics: DiagnosticsBinding,
     /// The app's own settings page: the saved appearance, card order, language and notification area, and the
@@ -1845,7 +1845,7 @@ mod tests {
                 }),
                 library,
                 transfer,
-                catalog: Arc::new(app_catalog::ReleaseCatalog::new(test_catalog_path())),
+                catalog: Arc::new(app_catalog::ModularCatalog::new(test_catalog_path())),
                 diagnostics,
                 end_event_loop: {
                     let requests = Arc::clone(&self.end_requests);
@@ -10754,71 +10754,36 @@ mod tests {
         super::stop();
     }
 
-    /// A paired device the substituted discovery answers with: the Space One Pro the virtual opener confirms.
-    fn discovered_space_one_pro() -> openscq30_lib::connection::ConnectionDescriptor {
-        openscq30_lib::connection::ConnectionDescriptor {
-            name: "Space One Pro".to_owned(),
-            mac_address: macaddr::MacAddr6::from([0x02, 0, 0, 0, 0, 1]),
-        }
+    /// A discovered device the substituted platform source answers with: the Space One Pro the virtual opener
+    /// confirms.
+    fn discovered_device(name: &str) -> openscq30_lib::DiscoveredDevice {
+        openscq30_lib::DiscoveredDevice::new(
+            openscq30_lib::RedactedMac::from_octets([0x02, 0, 0, 0, 0, 1]),
+            name,
+            [openscq30_lib::SERIAL_PORT_UUID],
+        )
     }
 
-    /// The release client's catalog path with a substituted platform discovery.
+    fn discovered_space_one_pro() -> openscq30_lib::DiscoveredDevice {
+        discovered_device("Space One Pro")
+    }
+
+    /// The platform discovery the substituted catalog answers with.
     ///
-    /// The Add dialog, the catalog write and the removal are the production ones: the write and the removal open
-    /// the release client's own `OpenSCQ30Session` over the isolated test database. Only the platform's answer about
-    /// which paired devices exist is the test's, exactly the part Bluetooth would answer in a real run.
-    struct TestCatalog {
-        database: std::path::PathBuf,
-        found: Mutex<Vec<openscq30_lib::connection::ConnectionDescriptor>>,
-        /// The typed failure the next discovery answers with, when a test wants the dialog's error state.
-        failure: Mutex<Option<app_catalog::CatalogFailure>>,
-        opener: Arc<VirtualTestOpener>,
-        /// Set by `remove`: whether every session the window opened was already released when the catalog write ran.
-        released_before_removal: Arc<Mutex<Option<bool>>>,
+    /// Every search reads the shared scripted answer: a typed failure when a test wants the dialog's error state,
+    /// or the configured discovered devices. The production discovery rules, generation checks and the shared
+    /// storage are real; only the platform's answer about which devices exist is the test's, exactly the part
+    /// Bluetooth would answer in a real run.
+    struct TestCatalogSource {
+        found: Mutex<Vec<openscq30_lib::DiscoveredDevice>>,
+        failure: Mutex<Option<openscq30_lib::DiscoveryError>>,
     }
 
-    impl TestCatalog {
-        fn new(
-            directory: &std::path::Path,
-            opener: Arc<VirtualTestOpener>,
-            found: Vec<openscq30_lib::connection::ConnectionDescriptor>,
-        ) -> Arc<Self> {
-            Arc::new(Self {
-                database: directory.join(crate::pilot::migration::DATABASE_FILE),
-                found: Mutex::new(found),
-                failure: Mutex::new(None),
-                opener,
-                released_before_removal: Arc::new(Mutex::new(None)),
-            })
-        }
-
-        /// Makes the next discovery answer a typed failure instead of the paired devices.
-        fn fail_discovery(&self, failure: app_catalog::CatalogFailure) {
-            *self.failure.lock().expect("the failure is not poisoned") = Some(failure);
-        }
-
-        fn released_before_removal(&self) -> Option<bool> {
-            *self
-                .released_before_removal
-                .lock()
-                .expect("the observation is not poisoned")
-        }
-
-        fn inner(&self) -> app_catalog::ReleaseCatalog {
-            app_catalog::ReleaseCatalog::new(self.database.clone())
-        }
-    }
-
-    impl CatalogPath for TestCatalog {
-        fn discover(
+    #[async_trait::async_trait]
+    impl openscq30_lib::DiscoverySource for TestCatalogSource {
+        async fn discover(
             &self,
-            _model: openscq30_lib::DeviceModel,
-        ) -> app_catalog::CatalogFuture<
-            Result<
-                Vec<openscq30_lib::connection::ConnectionDescriptor>,
-                app_catalog::CatalogFailure,
-            >,
-        > {
+        ) -> Result<Vec<openscq30_lib::DiscoveredDevice>, openscq30_lib::DiscoveryError> {
             let failure = self
                 .failure
                 .lock()
@@ -10829,14 +10794,85 @@ mod tests {
                 .lock()
                 .expect("the discovery answer is not poisoned")
                 .clone();
-            Box::pin(async move { failure.map_or(Ok(found), Err) })
+            failure.map_or(Ok(found), Err)
+        }
+    }
+
+    /// The modular catalog path with a substituted platform discovery.
+    ///
+    /// The Add dialog, the discovery rules and generation checks, the catalog write and the removal are the
+    /// production ones over the shared saved-record store in the isolated test database. Only the platform's answer
+    /// about which devices exist is the test's.
+    struct TestCatalog {
+        inner: app_catalog::ModularCatalog,
+        source: Arc<TestCatalogSource>,
+        opener: Arc<VirtualTestOpener>,
+        /// Set by `remove`: whether every session the window opened was already released when the catalog write ran.
+        released_before_removal: Arc<Mutex<Option<bool>>>,
+    }
+
+    impl TestCatalog {
+        fn new(
+            directory: &std::path::Path,
+            opener: Arc<VirtualTestOpener>,
+            found: Vec<openscq30_lib::DiscoveredDevice>,
+        ) -> Arc<Self> {
+            let source = Arc::new(TestCatalogSource {
+                found: Mutex::new(found),
+                failure: Mutex::new(None),
+            });
+            let inner = app_catalog::ModularCatalog::with_source(
+                directory.join(crate::pilot::migration::DATABASE_FILE),
+                source.clone(),
+            );
+            Arc::new(Self {
+                inner,
+                source,
+                opener,
+                released_before_removal: Arc::new(Mutex::new(None)),
+            })
+        }
+
+        /// Makes the next discovery answer a typed failure instead of the discovered devices.
+        fn fail_discovery(&self, failure: openscq30_lib::DiscoveryError) {
+            *self
+                .source
+                .failure
+                .lock()
+                .expect("the failure is not poisoned") = Some(failure);
+        }
+
+        fn released_before_removal(&self) -> Option<bool> {
+            *self
+                .released_before_removal
+                .lock()
+                .expect("the observation is not poisoned")
+        }
+    }
+
+    impl CatalogPath for TestCatalog {
+        fn discover(
+            &self,
+            model: openscq30_lib::DeviceModel,
+        ) -> app_catalog::CatalogFuture<
+            Result<openscq30_lib::DiscoverySnapshot, app_catalog::CatalogFailure>,
+        > {
+            self.inner.discover(model)
+        }
+
+        fn cancel(&self) {
+            self.inner.cancel();
+        }
+
+        fn validate(&self, snapshot: &openscq30_lib::DiscoverySnapshot) -> bool {
+            self.inner.validate(snapshot)
         }
 
         fn save(
             &self,
             record: openscq30_lib::storage::PairedDevice,
         ) -> app_catalog::CatalogFuture<Result<(), app_catalog::CatalogFailure>> {
-            self.inner().save(record)
+            self.inner.save(record)
         }
 
         fn remove(
@@ -10854,7 +10890,7 @@ mod tests {
                 .released_before_removal
                 .lock()
                 .expect("the observation is not poisoned") = Some(released);
-            self.inner().remove(mac)
+            self.inner.remove(mac)
         }
     }
 
@@ -10943,7 +10979,7 @@ mod tests {
     /// and the recording virtual opener: the test transport the session opens through.
     fn catalog_window(
         extra: Option<(openscq30_lib::DeviceModel, [u8; 6])>,
-        found: Vec<openscq30_lib::connection::ConnectionDescriptor>,
+        found: Vec<openscq30_lib::DiscoveredDevice>,
     ) -> (
         tempfile::TempDir,
         AppWindow,
@@ -11068,9 +11104,10 @@ mod tests {
     }
 
     #[test]
-    fn a_device_added_through_the_release_catalog_path_is_stored_and_connects_from_the_window() {
+    fn a_device_added_through_the_modular_catalog_path_is_stored_and_connects_from_the_window() {
         // Criterion 1 and 3: an isolated 1.x database and the test transport, from Add to a connected session, all
-        // through the release client's own catalog path (`OpenSCQ30Session::pair` over the app's database).
+        // through the modular catalog path (shared discovery rules over the substituted platform source and the
+        // shared `SavedDevicesStore` over the app's database).
         let (directory, window, events, opener, _catalog) =
             catalog_window(None, vec![discovered_space_one_pro()]);
         let database = directory
@@ -11185,6 +11222,36 @@ mod tests {
             library.quick_preset("A3954", PRESET).is_some(),
             "the migrated quick preset stays"
         );
+        // The saved record survives a restart: the shared store reads it and a fresh catalog load offers the
+        // added device next to the virtual entry and the 1.x record, with no extra database write.
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("a current-thread test runtime");
+        let stored = runtime
+            .block_on(
+                openscq30_lib::storage::SavedDevicesStore::new(database.clone())
+                    .get(macaddr::MacAddr6::from([0x02, 0, 0, 0, 0, 1])),
+            )
+            .expect("the added record reads through the shared store");
+        assert_eq!(
+            Some(openscq30_lib::DeviceModel::SoundcoreA3062),
+            stored.map(|record| record.model),
+            "the stored record keeps the chosen model"
+        );
+        let reloaded = runtime.block_on(devices::load(directory.path()));
+        assert_eq!(
+            3,
+            reloaded.entries().len(),
+            "the virtual entry, the 1.x record and the added record after a restart"
+        );
+        assert!(
+            reloaded
+                .entries()
+                .iter()
+                .any(|entry| entry.label == "Space One Pro"),
+            "the added record is offered after a restart"
+        );
         super::stop();
     }
 
@@ -11194,12 +11261,13 @@ mod tests {
     #[test]
     fn the_add_dialog_shows_a_typed_failure_as_a_catalog_message() {
         let (_directory, window, events, _opener, catalog) = catalog_window(None, vec![]);
-        catalog.fail_discovery(app_catalog::CatalogFailure::NotFound);
+        catalog.fail_discovery(openscq30_lib::DiscoveryError::Empty);
         let actions = window.global::<Actions>();
         actions.invoke_open_add_device();
         actions.invoke_choose_model("A3062".into());
         wait(&window, &events, "the dialog's typed failure", |window| {
-            window.global::<AppState>().get_add_failure_kind() == FailureKind::NotFound
+            let state = window.global::<AppState>();
+            !state.get_add_loading() && state.get_add_failure_kind() == FailureKind::NotFound
         });
         {
             let state = window.global::<AppState>();
@@ -11212,12 +11280,11 @@ mod tests {
         }
 
         // A cause without a typed sentence gets the dialog's own generic advice as a catalog message.
-        catalog.fail_discovery(app_catalog::CatalogFailure::Other(
-            "store failed".to_owned(),
-        ));
+        catalog.fail_discovery(openscq30_lib::DiscoveryError::Unavailable);
         actions.invoke_refresh_paired();
         wait(&window, &events, "the dialog's generic failure", |window| {
-            window.global::<AppState>().get_add_failure_kind() == FailureKind::Other
+            let state = window.global::<AppState>();
+            !state.get_add_loading() && state.get_add_failure_kind() == FailureKind::Other
         });
         assert_eq!(
             crate::messages::ADD_FAILED,
@@ -11227,6 +11294,40 @@ mod tests {
                 .key
                 .as_str()
         );
+
+        // A refused permission is a typed generic failure with the same understandable advice.
+        catalog.fail_discovery(openscq30_lib::DiscoveryError::PermissionDenied);
+        actions.invoke_refresh_paired();
+        wait(
+            &window,
+            &events,
+            "the dialog's permission failure",
+            |window| {
+                let state = window.global::<AppState>();
+                !state.get_add_loading()
+                    && state.get_add_failure_kind() == FailureKind::Other
+                    && state.get_add_error_message().key.as_str() == crate::messages::ADD_FAILED
+            },
+        );
+
+        // Bluetooth off is the dialog's own banner: no failure kind and no error message.
+        catalog.fail_discovery(openscq30_lib::DiscoveryError::BluetoothDisabled);
+        actions.invoke_refresh_paired();
+        wait(
+            &window,
+            &events,
+            "the dialog's bluetooth-off banner",
+            |window| {
+                let state = window.global::<AppState>();
+                !state.get_add_loading() && state.get_add_bluetooth_off()
+            },
+        );
+        {
+            let state = window.global::<AppState>();
+            assert_eq!(FailureKind::None, state.get_add_failure_kind());
+            assert_eq!(crate::messages::empty(), state.get_add_error_message());
+            assert_eq!(0, state.get_paired_options().row_count());
+        }
         super::stop();
     }
 
@@ -11255,6 +11356,239 @@ mod tests {
                 "no record was written by a cancelled discovery"
             );
         }
+        super::stop();
+    }
+
+    /// A paired-device row the catalog no longer answers for writes nothing: the catalog path has started a newer
+    /// search (a refresh or another model choice installs it and cancels the previous one), so the row the dialog
+    /// still shows belongs to the superseded discovery. The click returns before the write starts: the database
+    /// keeps its records, no card is added, no session opens and the dialog stays at its paired step. Without that
+    /// check in `CatalogBinding::pair` the same click would write the record and open the card.
+    #[test]
+    fn a_stale_row_of_a_superseded_search_writes_no_record_and_adds_no_card() {
+        let (directory, window, events, opener, catalog) =
+            catalog_window(None, vec![discovered_space_one_pro()]);
+        let database = directory
+            .path()
+            .join(crate::pilot::migration::DATABASE_FILE);
+        let actions = window.global::<Actions>();
+        actions.invoke_open_add_device();
+        actions.invoke_choose_model("A3062".into());
+        wait(&window, &events, "the paired device row", |window| {
+            let state = window.global::<AppState>();
+            !state.get_add_loading() && state.get_paired_options().row_count() == 1
+        });
+        let option = window
+            .global::<AppState>()
+            .get_paired_options()
+            .row_data(0)
+            .expect("the paired device row");
+
+        // The catalog path starts a newer search while the dialog still shows the previous answer's row. The
+        // production `ModularCatalog::discover` installs the new discovery and cancels the old one before its
+        // future is polled, so the shown snapshot is superseded from this point on.
+        let _superseding = catalog.discover(openscq30_lib::DeviceModel::SoundcoreA3062);
+        actions.invoke_pair(option.mac.clone(), option.name.clone());
+
+        // The stale click returns before the write starts: the dialog is at rest on the row it already shows.
+        {
+            let state = window.global::<AppState>();
+            assert!(
+                !state.get_add_loading(),
+                "a stale row starts no catalog write"
+            );
+            assert!(state.get_adding(), "the dialog stays at its paired step");
+            assert_eq!(
+                1,
+                state.get_paired_options().row_count(),
+                "the row the dialog shows is left as it was"
+            );
+        }
+        settle(&events);
+        assert_eq!(
+            2,
+            window.global::<AppState>().get_devices().row_count(),
+            "no card was added for the stale row"
+        );
+        let records = stored_records(&database);
+        assert_eq!(
+            1,
+            records.len(),
+            "the stale selection wrote no record: {}",
+            record_summary(&records)
+        );
+        assert!(
+            records
+                .iter()
+                .all(|record| record.model != openscq30_lib::DeviceModel::SoundcoreA3062),
+            "no record of the chosen model arrived: {}",
+            record_summary(&records)
+        );
+        assert_eq!(1, opener.opens(), "the stale selection opened no session");
+        super::stop();
+    }
+
+    /// A database error on the catalog write is a typed storage failure: the dialog stays open with the generic
+    /// advice, no card is added and the stored catalog is untouched. The corrupted database is a file fixture, no
+    /// hardware or UI Automation is involved.
+    #[test]
+    fn a_catalog_storage_failure_keeps_the_dialog_and_writes_no_card() {
+        let directory = tempfile::tempdir().expect("temporary configuration directory");
+        let database = directory
+            .path()
+            .join(crate::pilot::migration::DATABASE_FILE);
+        std::fs::write(&database, b"not a sqlite database")
+            .expect("the corrupt fixture is writable");
+        let opener = Arc::new(VirtualTestOpener::new());
+        let catalog = TestCatalog::new(
+            directory.path(),
+            Arc::clone(&opener),
+            vec![discovered_space_one_pro()],
+        );
+        let device_catalog = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("a current-thread test runtime")
+            .block_on(devices::load(directory.path()));
+        assert_eq!(
+            "SavedDevices(Database)",
+            device_catalog.error_code(),
+            "the unreadable database is reported without stopping the window"
+        );
+        let window = seeded_headless_window();
+        let mut setup = TestSeams::default().setup(
+            TrayBinding::presence(false, false, true),
+            test_config(),
+            crate::pilot::open_library(directory.path()),
+            app_diagnostics::Setup {
+                chooser: Arc::new(|| None),
+            },
+        );
+        setup.catalog = Arc::clone(&catalog) as Arc<dyn CatalogPath>;
+        let events = start_for_test_with_catalog(&window, opener.clone(), device_catalog, setup);
+        wait_for_connected(&window, &events);
+        assert_eq!(
+            1,
+            window.global::<AppState>().get_devices().row_count(),
+            "the virtual entry is still offered without a readable database"
+        );
+        let actions = window.global::<Actions>();
+        actions.invoke_open_add_device();
+        actions.invoke_choose_model("A3062".into());
+        wait(&window, &events, "the paired device row", |window| {
+            let state = window.global::<AppState>();
+            !state.get_add_loading() && state.get_paired_options().row_count() == 1
+        });
+        let option = window
+            .global::<AppState>()
+            .get_paired_options()
+            .row_data(0)
+            .expect("the paired device row");
+        actions.invoke_pair(option.mac.clone(), option.name.clone());
+        wait(
+            &window,
+            &events,
+            "the storage failure in the dialog",
+            |window| {
+                let state = window.global::<AppState>();
+                !state.get_add_loading()
+                    && state.get_add_failure_kind() == FailureKind::Other
+                    && state.get_add_error_message().key.as_str() == crate::messages::ADD_FAILED
+            },
+        );
+        {
+            let state = window.global::<AppState>();
+            assert!(
+                state.get_adding(),
+                "the dialog stays open on the failed write"
+            );
+            assert_eq!(1, state.get_devices().row_count(), "no card was added");
+        }
+        assert_eq!(
+            b"not a sqlite database".as_slice(),
+            std::fs::read(&database)
+                .expect("the fixture still reads")
+                .as_slice(),
+            "the failed write leaves the database file untouched"
+        );
+        assert_eq!(1, opener.opens(), "the failure opened no second session");
+        super::stop();
+    }
+
+    /// Criterion 3: a reversible setting write is confirmed by fresh snapshots and updates both the main window and
+    /// the tray view through the one control session; restoring the previous mode confirms again without opening a
+    /// second session.
+    #[test]
+    fn a_reversible_write_updates_both_views_through_the_one_session() {
+        let window = seeded_headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let seams = TestSeams::default();
+        let events = start_for_test_with(
+            &window,
+            opener.clone(),
+            seams.setup(
+                TrayBinding::presence(true, true, true),
+                test_config(),
+                test_library(),
+                app_diagnostics::Setup {
+                    chooser: Arc::new(|| None),
+                },
+            ),
+        );
+        wait_for_connected(&window, &events);
+        assert_eq!(1, opener.opens());
+        assert_eq!(
+            1,
+            opener.handles().len(),
+            "one session serves window and tray"
+        );
+        let initial = tray_panel_view();
+        assert_eq!(TrayPanelConnection::Ready, initial.connection);
+        assert_eq!(
+            Some("NoiseCanceling"),
+            initial
+                .mode_index
+                .map(|index| initial.modes[index].key.as_str()),
+            "the fixture starts in noise canceling"
+        );
+
+        // A write from the main window is confirmed by a fresh snapshot and reaches the tray view.
+        window.global::<Actions>().invoke_set_scale(6);
+        wait(&window, &events, "the confirmed Normal scale", |window| {
+            window.global::<AppState>().get_scale_position() == 6
+        });
+        let written = tray_panel_view();
+        assert_eq!(
+            Some("Normal"),
+            written
+                .mode_index
+                .map(|index| written.modes[index].key.as_str()),
+            "the tray view follows the main window's confirmed write"
+        );
+
+        // Restoring from the tray view is confirmed by the same session and reaches the main window again.
+        assert!(choose_tray_mode("NoiseCanceling"));
+        wait(
+            &window,
+            &events,
+            "the restored noise canceling mode",
+            |window| window.global::<AppState>().get_scale_position() == 11,
+        );
+        let restored = tray_panel_view();
+        assert_eq!(
+            Some("NoiseCanceling"),
+            restored
+                .mode_index
+                .map(|index| restored.modes[index].key.as_str()),
+            "the tray view shows the restored confirmed mode"
+        );
+        assert_eq!(None, restored.pending_mode);
+        assert_eq!(
+            1,
+            opener.opens(),
+            "the reversible write reused the one session"
+        );
+        assert_eq!(1, opener.handles().len(), "still one control session");
         super::stop();
     }
 
@@ -11469,10 +11803,9 @@ mod tests {
             "the other saved record stays: {}",
             record_summary(&records)
         );
-        // The catalog write is the release client's own `Unpair` (`controller.rs`, `OpenSCQ30Session::unpair` ->
-        // `delete_paired_device`): it removes the paired-device row only. Profiles and quick presets are keyed by model
-        // and are not part of that row, so the forgotten record's saved data stays as well as the other record's, and
-        // this is what the release window does too. The shared Forget dialog's "together with its profiles and presets"
+        // The catalog write goes through the shared `SavedDevicesStore::remove`: it removes the paired-device row
+        // only. Profiles and quick presets are keyed by model and are not part of that row, so the forgotten
+        // record's saved data stays as well as the other record's, and this is what the release window does too. The shared Forget dialog's "together with its profiles and presets"
         // wording therefore overpromises in both windows; the PR records it as an inherited limitation, not a new
         // behavior of this catalog.
         use crate::pilot::migration::fixture::{PRESET, PROFILE};
@@ -11529,10 +11862,11 @@ mod tests {
         // directly to exercise the path a stored record of such a model takes.
         let (directory, window, events, opener, _catalog) = catalog_window(
             None,
-            vec![openscq30_lib::connection::ConnectionDescriptor {
-                name: "Development".to_owned(),
-                mac_address: macaddr::MacAddr6::from([0x02, 0, 0, 0, 0, 7]),
-            }],
+            vec![openscq30_lib::DiscoveredDevice::new(
+                openscq30_lib::RedactedMac::from_octets([0x02, 0, 0, 0, 0, 7]),
+                "Development",
+                [openscq30_lib::SERIAL_PORT_UUID],
+            )],
         );
         let database = directory
             .path()
