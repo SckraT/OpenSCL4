@@ -589,6 +589,18 @@ class ClosedModeSystemSurfacesRobolectricTest {
     }
 
     @Test
+    fun modularSessionDefaultsOnAndRespectsAnExplicitOptOutAfterRestart() {
+        val prefs = Preferences(context)
+        assertTrue(prefs.modularSession)
+        assertTrue(prefs.modularSessionFlow.value)
+
+        prefs.modularSession = false
+        val reopened = Preferences(context)
+        assertFalse(reopened.modularSession)
+        assertFalse(reopened.modularSessionFlow.value)
+    }
+
+    @Test
     fun preferencesAndWhatsNewKeepTheirKeysAndValuesAcrossReloadedStores() {
         val preferences = Preferences(context)
         preferences.autoConnect = true

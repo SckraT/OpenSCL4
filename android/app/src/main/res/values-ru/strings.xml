@@ -115,7 +115,7 @@
     <string name="session_reason_unpaired">Устройство больше не сопряжено</string>
     <string name="session_reason_security_failure">Ошибка безопасности Bluetooth</string>
     <string name="session_reason_connection_failed">Не удалось подключиться к устройству</string>
-    <string name="modular_session_entry_title">Модульная сессия (закрытый режим)</string>
+    <string name="modular_session_entry_title">Модульная сессия</string>
     <string name="modular_session_entry_description">Подключать сохранённые устройства через модульную сессию вместо прежнего пути</string>
     <string name="modular_pilot_status_connecting">Подключение…</string>
     <string name="modular_pilot_status_connected">Подключено</string>
