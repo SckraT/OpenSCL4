@@ -2,7 +2,7 @@ use std::panic::Location;
 
 use rusqlite::Connection;
 
-use crate::devices::DeviceModel;
+use crate::DeviceModel;
 
 use super::{Error, type_conversions::SqliteDeviceModel};
 
