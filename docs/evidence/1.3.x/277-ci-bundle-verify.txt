@@ -1,0 +1,5 @@
+CI job bundle прогона https://github.com/SckraT/OpenSCL4/actions/runs/47933147472
+https://github.com/SckraT/OpenSCL4/actions/runs/47933147472/job/147044539996
+
+Verified OpenSCL4 2.14.0 at cab31d94e910eae93be043ef60ad313bd12f5431
+Build set verified. Stable publication remains manual after Linux session and real-device checks.

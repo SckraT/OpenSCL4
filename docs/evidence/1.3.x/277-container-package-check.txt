@@ -1,0 +1,22 @@
+Контейнер Ubuntu 24.04.5: scripts/test-linux-package.sh на установленном .deb 2.14.0
+и собранном .tar.gz, затем apt-get remove openscl4. Это контейнерная проверка, а не
+сессия GNOME/KDE; трей в скрипте подменён синтетическим наблюдателем StatusNotifier.
+Строки Killed и WARN без шины сессии относятся к штатным сценариям скрипта
+(запуск после падения и запуск без шины), а не к ошибкам.
+
+===== installed package =====
+openscl4 2.14.0
+===== scripts/test-linux-package.sh =====
+test-linux-package.sh exit=0
+Checking the command line of the installed package
+40 public models match README.md
+Checking the command line of the extracted tarball
+40 public models match README.md
+main: line 35:  6281 Killed                  OPENSCL4_CONFIG_DIR="$1" SLINT_RENDERER=software "$OPENSCL4_TEST_BINARY" < /dev/null
+WARN openscq30_desktop::single_instance: no session bus, so a later start can not be asked to show: Failed to connect to address `unix:path=/tmp/tmp.e3U23CyyrT/bus`: No such file or directory (os error 2)
+Error watching for xdg desktop settings: Failed to connect to address `unix:path=/tmp/tmp.e3U23CyyrT/bus`: No such file or directory (os error 2)
+The following packages will be REMOVED:
+  openscl4
+Removing openscl4 (2.14.0) ...
+openscl4 removed; files left:
+ls: cannot access '/usr/bin/openscl4': No such file or directory
