@@ -1,0 +1,10 @@
+artifact: openscl4-2.14.0-windows-x86_64.exe
+window opened: 'My devices — OpenSCL4' visible=True
+after WM_CLOSE: process alive=True window visible=False
+second start: exited=True code=0 window visible=True first process alive=True
+saved 275-portable-tray-restored.png
+log: opened=2 distinctOpened=1 closed=0 lines=4
+  OpenSCL4 2.14.0 (windows, x86_64)
+  2026-12-07T23:47:54.771376Z  INFO openscq30_desktop::pilot::lifecycle: the pilot session opened
+  2026-12-07T23:47:54.771376Z  INFO openscq30_desktop::pilot::lifecycle: the pilot session opened
+  OpenSCL4 2.14.0 (windows, x86_64)

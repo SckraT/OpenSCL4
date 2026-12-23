@@ -1,0 +1,2 @@
+PASS the isolated launch opens the window and exits with code 0
+PASS the owner configuration directory has the same files, sizes and hashes after the run

@@ -1,0 +1,784 @@
+=== cli version: --version ===
+exit code 0
+--- stdout ---
+openscl4 2.14.0
+
+=== cli help: --help ===
+exit code 0
+--- stdout ---
+Application for managing Soundcore's bluetooth headphones, earbuds, and speakers
+
+Usage: openscl4 [OPTIONS] <COMMAND>
+
+Commands:
+  paired-devices  Pair bluetooth devices with openscl4
+  device          Device settings
+  list-models     List all supported device models and their names
+  pilot           Read a supported Soundcore device through the new session
+  completions     Generate shell completions
+  help            Print this message or the help of the given subcommand(s)
+
+Options:
+  -v, --verbose...  Enables logging with warn log level. Using this argument multiple times will
+                    decrease min log level, up to -vvvv.
+  -h, --help        Print help
+  -V, --version     Print version
+
+Started without arguments, this command opens the desktop window; the subcommands below run in the
+terminal.
+
+A device must first be paired with openscl4. This is not the same as bluetooth pairing. This refers
+to informing openscl4 of the mac address and model of the device. See `openscl4 paired-devices`.
+
+Once the device is paired, see `openscl4 device` to interact with device settings.
+
+=== cli device help: device --help ===
+exit code 0
+--- stdout ---
+Device settings
+
+Usage: openscl4 device --mac-address <MAC_ADDRESS> <COMMAND>
+
+Commands:
+  list-settings  List all currently available settings
+  setting        get/set setting values
+  help           Print this message or the help of the given subcommand(s)
+
+Options:
+  -a, --mac-address <MAC_ADDRESS>  Device's mac address
+  -h, --help                       Print help
+
+=== cli unknown subcommand: not-a-command ===
+exit code 2
+--- stderr ---
+error: unrecognized subcommand 'not-a-command'
+
+Usage: openscl4 [OPTIONS] <COMMAND>
+
+For more information, try '--help'.
+
+=== cli invalid value: device --mac-address not-a-mac-address list-settings ===
+exit code 2
+--- stderr ---
+error: invalid value 'not-a-mac-address' for '--mac-address <MAC_ADDRESS>': Unexpected character 'n' at position 1
+
+For more information, try '--help'.
+
+=== cli catalog: list-models --json ===
+exit code 0
+--- stdout ---
+[
+  {
+    "model": "SoundcoreA3004",
+    "name": "Soundcore Q20I"
+  },
+  {
+    "model": "SoundcoreA3005",
+    "name": "Soundcore Q11i"
+  },
+  {
+    "model": "SoundcoreA3027",
+    "name": "Soundcore Life Q35"
+  },
+  {
+    "model": "SoundcoreA3028",
+    "name": "Soundcore Q30 / Life Q30"
+  },
+  {
+    "model": "SoundcoreA3029",
+    "name": "Soundcore Life Tune"
+  },
+  {
+    "model": "SoundcoreA3030",
+    "name": "Soundcore Life Tune Pro"
+  },
+  {
+    "model": "SoundcoreA3031",
+    "name": "Soundcore Vortex"
+  },
+  {
+    "model": "SoundcoreA3033",
+    "name": "Soundcore Life 2 Neo"
+  },
+  {
+    "model": "SoundcoreA3035",
+    "name": "Soundcore Space One"
+  },
+  {
+    "model": "SoundcoreA3040",
+    "name": "Soundcore Space Q45"
+  },
+  {
+    "model": "SoundcoreA3062",
+    "name": "Soundcore Space One Pro"
+  },
+  {
+    "model": "SoundcoreA3116",
+    "name": "Soundcore Motion+"
+  },
+  {
+    "model": "SoundcoreA3330",
+    "name": "Soundcore C30i"
+  },
+  {
+    "model": "SoundcoreA3388",
+    "name": "Soundcore AeroClip"
+  },
+  {
+    "model": "SoundcoreA3876",
+    "name": "Soundcore V20i"
+  },
+  {
+    "model": "SoundcoreA3909",
+    "name": "Soundcore Liberty 2 Pro"
+  },
+  {
+    "model": "SoundcoreA3926",
+    "name": "Soundcore Life Dot 2S"
+  },
+  {
+    "model": "SoundcoreA3930",
+    "name": "Soundcore Liberty 2 Pro+"
+  },
+  {
+    "model": "SoundcoreA3931",
+    "name": "Soundcore Life Dot 2 NC"
+  },
+  {
+    "model": "SoundcoreA3933",
+    "name": "Soundcore Life Note 3"
+  },
+  {
+    "model": "SoundcoreA3935",
+    "name": "Soundcore Life A2 NC"
+  },
+  {
+    "model": "SoundcoreA3936",
+    "name": "Soundcore Space A40"
+  },
+  {
+    "model": "SoundcoreA3939",
+    "name": "Soundcore Life P3"
+  },
+  {
+    "model": "SoundcoreA3944",
+    "name": "Soundcore Life P2 Mini"
+  },
+  {
+    "model": "SoundcoreA3945",
+    "name": "Soundcore Life Note 3S"
+  },
+  {
+    "model": "SoundcoreA3947",
+    "name": "Soundcore Liberty 4 NC"
+  },
+  {
+    "model": "SoundcoreA3948",
+    "name": "Soundcore A20i"
+  },
+  {
+    "model": "SoundcoreA3949",
+    "name": "Soundcore P20i / P25i / R50i"
+  },
+  {
+    "model": "SoundcoreA3951",
+    "name": "Soundcore Liberty Air 2 Pro"
+  },
+  {
+    "model": "SoundcoreA3952",
+    "name": "Soundcore Liberty 3 Pro"
+  },
+  {
+    "model": "SoundcoreA3953",
+    "name": "Soundcore Liberty 4"
+  },
+  {
+    "model": "SoundcoreA3954",
+    "name": "Soundcore Liberty 4 Pro"
+  },
+  {
+    "model": "SoundcoreA3955",
+    "name": "Soundcore P40i"
+  },
+  {
+    "model": "SoundcoreA3957",
+    "name": "Soundcore Liberty 5"
+  },
+  {
+    "model": "SoundcoreA3959",
+    "name": "Soundcore P30i / R50i NC"
+  },
+  {
+    "model": "SoundcoreA3968",
+    "name": "Soundcore Sport X20"
+  },
+  {
+    "model": "SoundcoreD1101",
+    "name": "Soundcore C50i"
+  },
+  {
+    "model": "SoundcoreD1202",
+    "name": "Soundcore P31i"
+  },
+  {
+    "model": "SoundcoreD1202C",
+    "name": "Soundcore R60i NC"
+  },
+  {
+    "model": "SoundcoreD1301",
+    "name": "Soundcore Sleep A30"
+  },
+  {
+    "model": "SoundcoreDevelopment",
+    "name": "Soundcore Development Information"
+  }
+]
+
+=== cli add demo device: paired-devices add --mac-address <test-mac> --model SoundcoreA3954 --demo ===
+exit code 0
+--- stdout ---
+Paired
+
+=== cli list settings: device --mac-address <test-mac> list-settings --json --no-categories ===
+exit code 0
+--- stdout ---
+{
+  "resetButtonsToDefault": {
+    "type": "action"
+  },
+  "ambientSoundMode": {
+    "type": "select",
+    "setting": {
+      "options": [
+        "Normal",
+        "NoiseCanceling",
+        "Transparency"
+      ],
+      "localizedOptions": [
+        "Normal",
+        "NoiseCanceling",
+        "Transparency"
+      ]
+    }
+  },
+  "manualNoiseCanceling": {
+    "type": "i32Range",
+    "setting": {
+      "start": 1,
+      "end": 5,
+      "step": 1
+    }
+  },
+  "normalModeInCycle": {
+    "type": "toggle"
+  },
+  "transparencyModeInCycle": {
+    "type": "toggle"
+  },
+  "noiseCancelingModeInCycle": {
+    "type": "toggle"
+  },
+  "spatialAudio": {
+    "type": "toggle"
+  },
+  "spatialAudioMode": {
+    "type": "select",
+    "setting": {
+      "options": [
+        "Music",
+        "Podcast",
+        "Movie",
+        "Gaming"
+      ],
+      "localizedOptions": [
+        "Music",
+        "Podcast",
+        "Movie",
+        "Gaming"
+      ]
+    }
+  },
+  "spatialAudioMusicMode": {
+    "type": "select",
+    "setting": {
+      "options": [
+        "Fixed",
+        "HeadTracking"
+      ],
+      "localizedOptions": [
+        "Fixed",
+        "HeadTracking"
+      ]
+    }
+  },
+  "customEqualizerProfile": {
+    "type": "modifiableSelect",
+    "setting": {
+      "options": [],
+      "localizedOptions": []
+    }
+  },
+  "volumeAdjustments": {
+    "type": "equalizer",
+    "setting": {
+      "bandHz": [
+        100,
+        200,
+        400,
+        800,
+        1600,
+        3200,
+        6400,
+        12800
+      ],
+      "fractionDigits": 1,
+      "min": -120,
+      "max": 134
+    }
+  },
+  "importCustomEqualizerProfiles": {
+    "type": "importString"
+  },
+  "exportCustomEqualizerProfiles": {
+    "type": "multiSelect",
+    "setting": {
+      "options": [],
+      "localizedOptions": []
+    }
+  },
+  "exportCustomEqualizerProfilesOutput": {
+    "type": "information"
+  },
+  "leftSinglePress": {
+    "type": "optionalSelect",
+    "setting": {
+      "options": [
+        "VolumeUp",
+        "VolumeDown",
+        "PreviousSong",
+        "NextSong",
+        "AmbientSoundMode",
+        "VoiceAssistant",
+        "PlayPause"
+      ],
+      "localizedOptions": [
+        "VolumeUp",
+        "VolumeDown",
+        "PreviousSong",
+        "NextSong",
+        "AmbientSoundMode",
+        "VoiceAssistant",
+        "PlayPause"
+      ]
+    }
+  },
+  "rightSinglePress": {
+    "type": "optionalSelect",
+    "setting": {
+      "options": [
+        "VolumeUp",
+        "VolumeDown",
+        "PreviousSong",
+        "NextSong",
+        "AmbientSoundMode",
+        "VoiceAssistant",
+        "PlayPause"
+      ],
+      "localizedOptions": [
+        "VolumeUp",
+        "VolumeDown",
+        "PreviousSong",
+        "NextSong",
+        "AmbientSoundMode",
+        "VoiceAssistant",
+        "PlayPause"
+      ]
+    }
+  },
+  "leftDoublePress": {
+    "type": "optionalSelect",
+    "setting": {
+      "options": [
+        "VolumeUp",
+        "VolumeDown",
+        "PreviousSong",
+        "NextSong",
+        "AmbientSoundMode",
+        "VoiceAssistant",
+        "PlayPause"
+      ],
+      "localizedOptions": [
+        "VolumeUp",
+        "VolumeDown",
+        "PreviousSong",
+        "NextSong",
+        "AmbientSoundMode",
+        "VoiceAssistant",
+        "PlayPause"
+      ]
+    }
+  },
+  "rightDoublePress": {
+    "type": "optionalSelect",
+    "setting": {
+      "options": [
+        "VolumeUp",
+        "VolumeDown",
+        "PreviousSong",
+        "NextSong",
+        "AmbientSoundMode",
+        "VoiceAssistant",
+        "PlayPause"
+      ],
+      "localizedOptions": [
+        "VolumeUp",
+        "VolumeDown",
+        "PreviousSong",
+        "NextSong",
+        "AmbientSoundMode",
+        "VoiceAssistant",
+        "PlayPause"
+      ]
+    }
+  },
+  "leftTriplePress": {
+    "type": "optionalSelect",
+    "setting": {
+      "options": [
+        "VolumeUp",
+        "VolumeDown",
+        "PreviousSong",
+        "NextSong",
+        "AmbientSoundMode",
+        "VoiceAssistant",
+        "PlayPause"
+      ],
+      "localizedOptions": [
+        "VolumeUp",
+        "VolumeDown",
+        "PreviousSong",
+        "NextSong",
+        "AmbientSoundMode",
+        "VoiceAssistant",
+        "PlayPause"
+      ]
+    }
+  },
+  "rightTriplePress": {
+    "type": "optionalSelect",
+    "setting": {
+      "options": [
+        "VolumeUp",
+        "VolumeDown",
+        "PreviousSong",
+        "NextSong",
+        "AmbientSoundMode",
+        "VoiceAssistant",
+        "PlayPause"
+      ],
+      "localizedOptions": [
+        "VolumeUp",
+        "VolumeDown",
+        "PreviousSong",
+        "NextSong",
+        "AmbientSoundMode",
+        "VoiceAssistant",
+        "PlayPause"
+      ]
+    }
+  },
+  "leftLongPress": {
+    "type": "optionalSelect",
+    "setting": {
+      "options": [
+        "VolumeUp",
+        "VolumeDown",
+        "PreviousSong",
+        "NextSong",
+        "AmbientSoundMode",
+        "VoiceAssistant",
+        "PlayPause"
+      ],
+      "localizedOptions": [
+        "VolumeUp",
+        "VolumeDown",
+        "PreviousSong",
+        "NextSong",
+        "AmbientSoundMode",
+        "VoiceAssistant",
+        "PlayPause"
+      ]
+    }
+  },
+  "rightLongPress": {
+    "type": "optionalSelect",
+    "setting": {
+      "options": [
+        "VolumeUp",
+        "VolumeDown",
+        "PreviousSong",
+        "NextSong",
+        "AmbientSoundMode",
+        "VoiceAssistant",
+        "PlayPause"
+      ],
+      "localizedOptions": [
+        "VolumeUp",
+        "VolumeDown",
+        "PreviousSong",
+        "NextSong",
+        "AmbientSoundMode",
+        "VoiceAssistant",
+        "PlayPause"
+      ]
+    }
+  },
+  "leftSlideUp": {
+    "type": "optionalSelect",
+    "setting": {
+      "options": [
+        "VolumeUp"
+      ],
+      "localizedOptions": [
+        "VolumeUp"
+      ]
+    }
+  },
+  "rightSlideUp": {
+    "type": "optionalSelect",
+    "setting": {
+      "options": [
+        "VolumeUp"
+      ],
+      "localizedOptions": [
+        "VolumeUp"
+      ]
+    }
+  },
+  "leftSlideDown": {
+    "type": "optionalSelect",
+    "setting": {
+      "options": [
+        "VolumeDown"
+      ],
+      "localizedOptions": [
+        "VolumeDown"
+      ]
+    }
+  },
+  "rightSlideDown": {
+    "type": "optionalSelect",
+    "setting": {
+      "options": [
+        "VolumeDown"
+      ],
+      "localizedOptions": [
+        "VolumeDown"
+      ]
+    }
+  },
+  "atmospheric": {
+    "type": "toggle"
+  },
+  "remoteCamera": {
+    "type": "toggle"
+  },
+  "findDevice": {
+    "type": "toggle"
+  },
+  "caseSpatialAudio": {
+    "type": "toggle"
+  },
+  "caseLanguage": {
+    "type": "select",
+    "setting": {
+      "options": [
+        "Japanese",
+        "English",
+        "Chinese"
+      ],
+      "localizedOptions": [
+        "Japanese",
+        "English",
+        "Chinese"
+      ]
+    }
+  },
+  "limitHighVolume": {
+    "type": "toggle"
+  },
+  "limitHighVolumeDbLimit": {
+    "type": "i32Range",
+    "setting": {
+      "start": 75,
+      "end": 100,
+      "step": 5
+    }
+  },
+  "limitHighVolumeRefreshRate": {
+    "type": "select",
+    "setting": {
+      "options": [
+        "RealTime",
+        "10s",
+        "1m"
+      ],
+      "localizedOptions": [
+        "RealTime",
+        "10s",
+        "1m"
+      ]
+    }
+  },
+  "dualConnections": {
+    "type": "toggle"
+  },
+  "wearingDetection": {
+    "type": "toggle"
+  },
+  "lowBatteryPrompt": {
+    "type": "toggle"
+  },
+  "ldac": {
+    "type": "toggle"
+  },
+  "soundLeakCompensation": {
+    "type": "toggle"
+  },
+  "easyChat": {
+    "type": "toggle"
+  },
+  "easyChatWaitTime": {
+    "type": "select",
+    "setting": {
+      "options": [
+        "5s",
+        "10s",
+        "15s"
+      ],
+      "localizedOptions": [
+        "5s",
+        "10s",
+        "15s"
+      ]
+    }
+  },
+  "autoPowerOff": {
+    "type": "select",
+    "setting": {
+      "options": [
+        "disabled",
+        "10m",
+        "20m",
+        "30m",
+        "60m"
+      ],
+      "localizedOptions": [
+        "Disabled",
+        "10 minutes",
+        "20 minutes",
+        "30 minutes",
+        "60 minutes"
+      ]
+    }
+  },
+  "firmwareVersionLeft": {
+    "type": "information"
+  },
+  "firmwareVersionRight": {
+    "type": "information"
+  },
+  "caseFirmwareVersion": {
+    "type": "information"
+  },
+  "batteryLevelLeft": {
+    "type": "information"
+  },
+  "batteryLevelRight": {
+    "type": "information"
+  },
+  "caseBatteryLevel": {
+    "type": "information"
+  },
+  "twsStatus": {
+    "type": "information"
+  },
+  "airPressure": {
+    "type": "information"
+  }
+}
+
+=== cli confirmed write: device --mac-address <test-mac> setting --set wearingDetection=true --get wearingDetection ===
+exit code 0
+--- stdout ---
+wearingDetection: applied (Bool(true))
+Setting ID      	Value
+wearingDetection	true 
+
+=== default window start ===
+  Button name=''
+  Image name=''
+  Text name='No devices'
+  Text name='Add a device'
+  TabItem name='My devices'
+  Image name=''
+  Text name='My devices'
+  TabItem name='Settings'
+  Image name=''
+  Text name='Settings'
+  Text name='My devices'
+  Text name='Your devices.'
+  Text name='All your familiar headphones in one place.'
+  Image name=''
+  Text name='Your sound starts here.'
+  Text name='Add your headphones to adjust sound and controls.'
+  Button name='Add device'
+  Image name=''
+  Text name='Add device'
+  Text name='No devices'
+saved default-window.png
+window prepared at DPI scale 1.25
+=== closed pilot window start ===
+  Button name='Liberty 4 Pro'
+  Image name=''
+  Text name='Liberty 4 Pro'
+  Text name='Connected'
+  TabItem name='Overview'
+  Image name=''
+  Text name='Overview'
+  Text name='SOUND'
+  TabItem name='Equalizer'
+  Image name=''
+  Text name='Equalizer'
+  Text name='DEVICE'
+  TabItem name='Controls'
+  Image name=''
+  Text name='Controls'
+  TabItem name='Connections'
+  Image name=''
+  Text name='Connections'
+  TabItem name='Case'
+  Image name=''
+  Text name='Case'
+  TabItem name='Sound and effects'
+  Image name=''
+  Text name='Sound and effects'
+  TabItem name='About the device'
+  Image name=''
+  Text name='About the device'
+  TabItem name='My devices'
+  Image name=''
+  Text name='My devices'
+  Text name='My devices'
+  Text name='Your devices.'
+  Text name='All your familiar headphones in one place.'
+  Text name='SOUNDCORE · A3954'
+  Image name=''
+  Text name='Liberty 4 Pro'
+  Text name='04.29 / 04.29 / 01.58'
+  Text name='Connected'
+  Button name='Open'
+  Image name=''
+  Text name='Open'
+  Text name='Connected to Liberty 4 Pro'
+saved pilot-window.png
