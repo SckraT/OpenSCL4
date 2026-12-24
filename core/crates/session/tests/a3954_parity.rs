@@ -280,6 +280,58 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn confirms_the_measured_one_channel_a3954_equalizer_read_back() {
+        // The real 04.29 read-back keeps the second channel block absent (`FF`)
+        // while applying the requested curve to the first channel. The write
+        // frame still carries both blocks, but confirmation requires only the
+        // channel the device actually reports.
+        let mut initial = pilot_body();
+        initial[A3954_DUAL_CONNECTIONS] = 0;
+        let mut applied = initial.clone();
+        let write = openscl4_models::ModelDriver::A3954
+            .equalizer_write(REFERENCE_CURVE, &initial)
+            .expect("measured equalizer write");
+        applied[A3954_EQUALIZER_PRESET].copy_from_slice(&write.body()[0..2]);
+        applied[A3954_EQUALIZER_BANDS].copy_from_slice(&write.body()[4..14]);
+        assert!(
+            applied[A3954_EQUALIZER_BANDS_SECOND]
+                .iter()
+                .all(|&byte| byte == 0xff)
+        );
+
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            // ApplyQuickPreset resolves its single equalizer field against a
+            // fresh current state before sending the frame.
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            (request(write.command(), write.body()), None),
+            (request(STATE_COMMAND, &[]), Some(inbound(&applied))),
+        ]));
+        let ready_state = ready(&handle).await;
+        assert_eq!(ready_state.equalizer_right, None);
+
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::ApplyQuickPreset(
+                    openscl4_session::QuickPresetValues {
+                        equalizer: Some(REFERENCE_CURVE),
+                        ..openscl4_session::QuickPresetValues::default()
+                    },
+                ))
+                .expect("queue the measured equalizer preset"),
+        )
+        .await
+        .expect("confirm the measured equalizer read-back") else {
+            panic!("expected the measured first channel to confirm the write");
+        };
+        assert_eq!(state.equalizer_left, Some(REFERENCE_CURVE));
+        assert_eq!(state.equalizer_right, None);
+        assert_eq!(handle.dual_connections_peers(), None);
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn applies_and_restores_the_reference_curve_on_the_virtual_device() {
         let handle = SessionRunner::start(VirtualSoundcoreDevice, target());
         let initial = ready(&handle).await;

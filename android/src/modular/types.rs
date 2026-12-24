@@ -504,6 +504,11 @@ pub enum ModularCommandFailure {
         /// Cause of the interruption.
         failure: ModularSessionFailure,
     },
+    /// A standalone equalizer write did not match the device read-back.
+    ///
+    /// Unlike [`Self::PresetStopped`], this is not a multi-field quick preset
+    /// that stopped after confirming earlier fields.
+    EqualizerMismatch,
     /// The device did not confirm the requested value.
     Unconfirmed,
     /// An earlier acknowledgement for this command is still ambiguous.
@@ -600,6 +605,7 @@ impl From<CommandError> for ModularCommandFailure {
             CommandError::Session(error) => Self::Session {
                 failure: session_failure(error),
             },
+            CommandError::EqualizerMismatch { .. } => Self::EqualizerMismatch,
             CommandError::GamingModeMismatch { .. }
             | CommandError::ButtonActionMismatch { .. }
             | CommandError::ButtonMismatch { .. }

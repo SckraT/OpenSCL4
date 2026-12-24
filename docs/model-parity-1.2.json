@@ -954,7 +954,7 @@
             ],
             "evidence": "legacy",
             "result": "confirmedReadBack",
-            "missing": "A write is confirmed only when both reported channels match the requested curve; a one-channel read-back is a typed rejection (`rejectedSingleChannelConfirmation`) and a disconnected pair is a typed unavailability before the frame. The confirming after-states are derived from the fixed reference states, so no hardware after-write capture exists."
+            "missing": "The measured state reports only the first equalizer channel: a write is confirmed from that channel's read-back, while a disconnected pair is a typed unavailability before the frame. The confirming after-states are derived from the fixed reference states, so no hardware after-write capture exists."
         },
         "d1202_sound_modes": {
             "registration": "lib/src/devices/soundcore/d1202/modules.rs::d1202_sound_modes",
@@ -10326,8 +10326,8 @@
                     "core": "legacyFixture",
                     "outbound": "lib/src/devices/soundcore/d1202/packets/outbound.rs::set_equalizer_configuration",
                     "inbound": "core/crates/session/tests/d1202_family.rs",
-                    "result": "rejectedSingleChannelConfirmation",
-                    "test": "core/crates/session/tests/d1202_family.rs::does_not_confirm_an_equalizer_write_from_one_changed_channel"
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/d1202_family.rs::confirms_an_equalizer_write_from_the_measured_channel"
                 },
                 {
                     "operation": "writeEqualizerDisconnected",
@@ -10601,8 +10601,8 @@
                     "core": "legacyFixture",
                     "outbound": "lib/src/devices/soundcore/d1202/packets/outbound.rs::set_equalizer_configuration",
                     "inbound": "core/crates/session/tests/d1202_family.rs",
-                    "result": "rejectedSingleChannelConfirmation",
-                    "test": "core/crates/session/tests/d1202_family.rs::does_not_confirm_an_equalizer_write_from_one_changed_channel"
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/d1202_family.rs::confirms_an_equalizer_write_from_the_measured_channel"
                 },
                 {
                     "operation": "writeEqualizerDisconnected",

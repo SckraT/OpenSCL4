@@ -457,9 +457,17 @@ impl DeviceState {
         true
     }
 
-    /// Whether every channel reports the curve a write expects.
+    /// Whether every channel the write must confirm reports the requested curve.
+    ///
+    /// `None` in `expected` marks a channel the model does not require (it
+    /// reports only one curve or derives the second one from the first); its
+    /// observed value does not gate confirmation.
     pub fn equalizer_matches(&self, expected: [Option<EqualizerSetting>; 2]) -> bool {
-        self.equalizer_left == expected[0] && self.equalizer_right == expected[1]
+        let required = [self.equalizer_left, self.equalizer_right];
+        expected
+            .into_iter()
+            .zip(required)
+            .all(|(expected, observed)| expected.is_none_or(|expected| observed == Some(expected)))
     }
 
     /// Whether the state reports every equalizer channel a write expects.
@@ -467,13 +475,6 @@ impl DeviceState {
     /// A stereo write cannot be confirmed by a state that omits one of the
     /// channels it changes.
     pub fn reports_equalizer_channels(&self, expected: StereoEqualizer) -> bool {
-        // The D1202 family reports one curve before the write and both after it:
-        // the write re-encodes the absent second block, so only the reported
-        // channel can be required for admission. The fresh read-back still has
-        // to carry both written channels.
-        if matches!(self.model, ModelDriver::D1202 | ModelDriver::D1202C) {
-            return expected.left.is_none_or(|_| self.equalizer_left.is_some());
-        }
         expected.left.is_none_or(|_| self.equalizer_left.is_some())
             && expected
                 .right

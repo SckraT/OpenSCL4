@@ -21,8 +21,8 @@ mod tests {
     use openscl4_session::{
         AmbientSoundModeCycle, CommandError, CommandOutcome, CommandResult, ConnectionState,
         DeviceState, DispatchError, EqualizerSetting, ModelDriver, PendingCommand,
-        PresetFieldMismatch, QuickPresetValues, SessionCommand, SessionHandle, SessionRunner,
-        SoundMode, SoundModeSetting, UnidentifiedReason, UnidentifiedState,
+        QuickPresetValues, SessionCommand, SessionHandle, SessionRunner, SoundMode,
+        SoundModeSetting, UnidentifiedReason, UnidentifiedState,
     };
     use openscl4_transport::{ConnectTarget, RedactedMac};
 
@@ -1028,13 +1028,7 @@ mod tests {
         )
         .await;
         assert!(
-            matches!(
-                result,
-                Err(CommandError::PresetMismatch {
-                    field: PresetFieldMismatch::Equalizer { .. },
-                    ..
-                })
-            ),
+            matches!(result, Err(CommandError::EqualizerMismatch { .. })),
             "{result:?}"
         );
         handle.close().await.expect("close virtual link");

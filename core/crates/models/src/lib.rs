@@ -824,7 +824,7 @@ mod tests {
     }
 
     #[test]
-    fn a3954_equalizer_write_expects_both_channels() {
+    fn a3954_equalizer_write_expects_the_measured_channel() {
         let body = fixture_body(include_bytes!("../../../data/a3954-legacy-state.bin"));
         let state = ModelDriver::A3954
             .decode_state(body)
@@ -837,7 +837,7 @@ mod tests {
             state.equalizer_write_expected(curve),
             Ok(StereoEqualizer {
                 left: Some(curve),
-                right: Some(curve),
+                right: None,
             })
         );
     }

@@ -27,9 +27,8 @@ mod tests {
     use openscl4_protocol::{Direction, FrameDecoder, encode_frame};
     use openscl4_session::{
         CommandError, CommandOutcome, ConnectionState, DeviceState, DispatchError,
-        EqualizerSetting, ModelDriver, PresetFieldMismatch, QuickPresetValues, SessionCommand,
-        SessionRunner, SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioState,
-        SpatialAudioWrite,
+        EqualizerSetting, ModelDriver, QuickPresetValues, SessionCommand, SessionRunner,
+        SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioState, SpatialAudioWrite,
     };
     use openscl4_transport::{ConnectTarget, RedactedMac};
 
@@ -830,7 +829,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_one_channel_a3953_equalizer_confirmation_is_not_applied() {
+    async fn confirms_the_a3953_equalizer_from_the_measured_channel() {
         let pilot = body(A3953_STATE);
         let setting = curve();
         let mut partial = pilot.clone();
@@ -845,7 +844,7 @@ mod tests {
             (state_request(), Some(state_reply(&pilot))),
             (hex(A3953_EQUALIZER), Some(acknowledgement([0x03, 0x87]))),
         ]);
-        exchanges.extend(retrying_state_replies(&partial));
+        exchanges.push_back((state_request(), Some(state_reply(&partial))));
         let handle = SessionRunner::start(liberty_replay(exchanges), target());
         handle.confirmed_view().await.expect("pilot state");
 
@@ -857,25 +856,11 @@ mod tests {
             .expect("accept the equalizer write")
             .wait()
             .await;
-        let Err(CommandError::PresetMismatch { field, .. }) = result else {
-            panic!("a one-channel read-back must not confirm a stereo write: {result:?}");
+        let Ok(CommandOutcome::Applied(state)) = result else {
+            panic!("the measured channel must confirm the A3953 write: {result:?}");
         };
-        let PresetFieldMismatch::StereoEqualizer {
-            requested,
-            observed_left,
-            observed_right,
-        } = field
-        else {
-            panic!("the equalizer field did not confirm: {field:?}");
-        };
-        assert_eq!(requested, setting);
-        // The first channel reported the requested preset; the second never
-        // reported a curve, so the write is unconfirmed.
-        assert_eq!(
-            observed_left.map(|curve| curve.preset_id),
-            Some(setting.preset_id)
-        );
-        assert_eq!(observed_right, None);
+        assert_eq!(state.equalizer_left, Some(setting));
+        assert_eq!(state.equalizer_right, None);
         handle.close().await.expect("release the link");
     }
 

@@ -19,8 +19,8 @@ mod tests {
     use openscl4_protocol::{Direction, FrameDecoder, encode_frame};
     use openscl4_session::{
         CommandError, CommandOutcome, ConnectionState, DeviceState, DispatchError, IoStage, PeerId,
-        PresetFieldMismatch, SessionCommand, SessionError, SessionHandle, SessionRunner, SoundMode,
-        UnidentifiedReason, UnidentifiedState,
+        SessionCommand, SessionError, SessionHandle, SessionRunner, SoundMode, UnidentifiedReason,
+        UnidentifiedState,
     };
     use openscl4_transport::{
         ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink,
@@ -281,13 +281,13 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn does_not_confirm_an_equalizer_write_from_one_changed_channel() {
+    async fn confirms_an_equalizer_write_from_the_measured_channel() {
         let setting = EqualizerSetting {
             preset_id: 1,
             volume_adjustments: LEGACY_CURVE,
         };
-        // The requested curve reached the first channel only; the second one
-        // still carries the absent marker.
+        // The requested curve reached the measured first channel; the absent
+        // second block is not required by the D1202 family read-back.
         let mut first_only = LEGACY_EQ_STATE.to_vec();
         first_only[38..40].copy_from_slice(&1_u16.to_le_bytes());
         first_only[40..50].copy_from_slice(&[160, 130, 140, 140, 160, 160, 160, 140, 120, 0]);
@@ -302,7 +302,7 @@ mod tests {
         );
         let (handle, script) = start(script, Some(D1202_SERVICE_ID)).await;
         ready(&handle).await;
-        let result = wait(
+        let outcome = wait(
             handle
                 .dispatch(SessionCommand::ApplyQuickPreset(
                     openscl4_session::QuickPresetValues {
@@ -312,17 +312,13 @@ mod tests {
                 ))
                 .expect("queue the curve"),
         )
-        .await;
-        assert!(
-            matches!(
-                result,
-                Err(CommandError::PresetMismatch {
-                    field: PresetFieldMismatch::Equalizer { .. },
-                    ..
-                })
-            ),
-            "a single-channel read-back must not confirm the write: {result:?}"
-        );
+        .await
+        .expect("the measured channel confirms the write");
+        let CommandOutcome::Applied(state) = outcome else {
+            panic!("expected the measured channel to confirm the write: {outcome:?}");
+        };
+        assert_eq!(state.equalizer_left, Some(setting));
+        assert_eq!(state.equalizer_right, None);
         assert_eq!(script.outbound_bodies(&EQUALIZER_COMMAND).len(), 1);
         handle.close().await.expect("close the session");
     }

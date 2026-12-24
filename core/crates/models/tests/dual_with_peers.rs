@@ -673,7 +673,7 @@ mod tests {
         assert_eq!(
             ModelDriver::A3062.equalizer_expected_state(REFERENCE_CURVE),
             StereoEqualizer {
-                left: None,
+                left: Some(REFERENCE_CURVE),
                 right: None,
             }
         );

@@ -1183,7 +1183,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn rejects_the_a3952_no_hear_id_write_when_the_read_back_keeps_one_channel() {
+    async fn confirms_the_a3952_no_hear_id_write_from_the_measured_channel() {
         let preset = A3952.equalizer_preset;
         let mut initial = body(A3952);
         initial[54] = u8::MAX;
@@ -1202,23 +1202,22 @@ mod tests {
                 Some(acknowledgement(EQUALIZER_WITHOUT_HEAR_ID_COMMAND)),
             ),
         ]);
-        // The read-back deadline is 1500 ms and each retry waits 100 ms.
-        exchanges.extend(
-            std::iter::repeat_with(|| (state_request(), Some(state_reply(&partial)))).take(15),
-        );
+        exchanges.push_back((state_request(), Some(state_reply(&partial))));
         let handle = SessionRunner::start(Replay(exchanges), target());
         ready(&handle).await;
-        assert!(matches!(
-            handle
-                .dispatch(SessionCommand::ApplyQuickPreset(QuickPresetValues {
-                    equalizer: Some(SMALL_SPEAKERS),
-                    ..Default::default()
-                }))
-                .expect("queue the equalizer write")
-                .wait()
-                .await,
-            Err(CommandError::Unconfirmed(_)) | Err(CommandError::PresetMismatch { .. })
-        ));
+        let Ok(CommandOutcome::Applied(state)) = handle
+            .dispatch(SessionCommand::ApplyQuickPreset(QuickPresetValues {
+                equalizer: Some(SMALL_SPEAKERS),
+                ..Default::default()
+            }))
+            .expect("queue the equalizer write")
+            .wait()
+            .await
+        else {
+            panic!("the measured first channel must confirm the A3952 write");
+        };
+        assert_eq!(state.equalizer_left, Some(SMALL_SPEAKERS));
+        assert_eq!(state.equalizer_right, None);
         handle.close().await.expect("release the link");
     }
 

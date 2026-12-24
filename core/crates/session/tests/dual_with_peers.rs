@@ -17,8 +17,8 @@ mod tests {
     use openscl4_protocol::{Direction, encode_frame};
     use openscl4_session::{
         CommandError, CommandOutcome, CommandResult, ConnectionState, DeviceState, DispatchError,
-        IoStage, ModelDriver, PeerId, PendingCommand, PresetFieldMismatch, QuickPresetValues,
-        SessionCommand, SessionError, SessionHandle, SessionRunner, UnidentifiedReason,
+        IoStage, ModelDriver, PeerId, PendingCommand, QuickPresetValues, SessionCommand,
+        SessionError, SessionHandle, SessionRunner, UnidentifiedReason,
     };
     use openscl4_transport::{
         ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink,
@@ -248,13 +248,7 @@ mod tests {
         )
         .await;
         assert!(
-            matches!(
-                result,
-                Err(CommandError::PresetMismatch {
-                    field: PresetFieldMismatch::Equalizer { .. },
-                    ..
-                })
-            ),
+            matches!(result, Err(CommandError::EqualizerMismatch { .. })),
             "an unchanged second channel must not confirm the write: {result:?}"
         );
         handle.close().await.expect("close scripted link");
