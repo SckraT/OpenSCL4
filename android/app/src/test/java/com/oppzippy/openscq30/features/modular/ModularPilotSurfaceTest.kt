@@ -1,6 +1,9 @@
 package com.oppzippy.openscq30.features.modular
 
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
+import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
+import com.oppzippy.openscq30.features.phonelink.FakePhoneLinkMonitor
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkSignals
 import com.oppzippy.openscq30.features.soundcoredevice.service.LegacySurfaceOwnership
 import com.oppzippy.openscq30.lib.bindings.ModularAvailability
 import com.oppzippy.openscq30.lib.bindings.ModularAvailabilityReason
@@ -864,6 +867,52 @@ class ModularPilotSurfaceTest {
         ownership.releaseAfter { }
         runCurrent()
         assertEquals(listOf(ModularPilotSurface.Suppressed, ModularPilotSurface.Inactive), sink.surfaces)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun aPhoneLinkLossMakesReadySurfacesReadOnlyUntilAFreshReadyRevision() = runTest {
+        val sink = RecordingSurfaceSink()
+        val monitor = FakePhoneLinkMonitor(
+            PhoneLinkSignals(BluetoothAccess.Ready, profileAddresses = setOf("AA:BB:CC:DD:EE:FF")),
+        )
+        val ready = MutableStateFlow(state(sequence = 4L))
+        val coordinator = mockk<AutoConnectCoordinator> {
+            every { pilotState } returns ready
+            every { activeTargetAddress() } returns "AA:BB:CC:DD:EE:FF"
+        }
+        val presenter = ModularPilotSurfacePresenter(
+            coordinator = coordinator,
+            sink = sink,
+            scope = backgroundScope,
+            logger = { _, _ -> },
+            retryDelayMillis = 10L,
+            phoneLinkMonitor = monitor,
+        )
+        presenter.ensureStarted()
+        runCurrent()
+        assertTrue((sink.surfaces.last() as ModularPilotSurface.Ready).writable)
+
+        monitor.signals.value = PhoneLinkSignals(BluetoothAccess.Off)
+        runCurrent()
+        assertFalse((sink.surfaces.last() as ModularPilotSurface.Ready).writable)
+
+        monitor.signals.value = PhoneLinkSignals(
+            BluetoothAccess.Ready,
+            profileAddresses = setOf("AA:BB:CC:DD:EE:FF"),
+        )
+        runCurrent()
+        assertFalse(
+            "the pre-loss Ready revision stays read-only",
+            (sink.surfaces.last() as ModularPilotSurface.Ready).writable,
+        )
+
+        ready.value = state(sequence = 5L)
+        runCurrent()
+        assertTrue(
+            "a fresh Ready revision clears the block",
+            (sink.surfaces.last() as ModularPilotSurface.Ready).writable,
+        )
     }
 
     private suspend fun awaitSink(predicate: () -> Boolean) = withTimeout(5.seconds) {

@@ -111,6 +111,9 @@ fun ModularPilotScreen(
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            if (state.phoneLinkBlocked) {
+                item { PhoneLinkBanner(syncing = state.phoneLinkSyncing) }
+            }
             item { StatusCard(state) }
             item {
                 MigrationCard(
@@ -180,6 +183,31 @@ fun ModularPilotScreen(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun PhoneLinkBanner(syncing: Boolean) {
+    Surface(
+        color = if (syncing) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            MaterialTheme.colorScheme.errorContainer
+        },
+        contentColor = if (syncing) {
+            MaterialTheme.colorScheme.onSecondaryContainer
+        } else {
+            MaterialTheme.colorScheme.onErrorContainer
+        },
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            stringResource(
+                if (syncing) R.string.modular_phone_link_syncing else R.string.modular_phone_link_not_linked,
+            ),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            style = MaterialTheme.typography.bodyMedium,
+        )
     }
 }
 

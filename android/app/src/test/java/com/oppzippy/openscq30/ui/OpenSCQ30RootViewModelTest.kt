@@ -27,6 +27,7 @@ import com.oppzippy.openscq30.features.modular.StoredQuickPresetsState
 import com.oppzippy.openscq30.features.modular.snapshot
 import com.oppzippy.openscq30.features.modular.snapshot as fakeSnapshot
 import com.oppzippy.openscq30.features.modular.toPilotSnapshot
+import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkMonitor
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkSignals
 import com.oppzippy.openscq30.features.preferences.Preferences
@@ -41,6 +42,7 @@ import com.oppzippy.openscq30.lib.bindings.OpenScq30Device
 import com.oppzippy.openscq30.lib.bindings.OpenScq30Session
 import com.oppzippy.openscq30.lib.bindings.SessionFailureReason
 import com.oppzippy.openscq30.lib.wrapper.QuickPreset
+import com.oppzippy.openscq30.lib.wrapper.Value
 import com.oppzippy.openscq30.test.MainDispatcherRule
 import dagger.Lazy as DaggerLazy
 import io.mockk.coEvery
@@ -92,6 +94,7 @@ class OpenSCQ30RootViewModelTest {
     private lateinit var featuredSettingSlotDao: FeaturedSettingSlotDao
     private lateinit var storedPresets: FakeStoredQuickPresetLibrary
     private lateinit var serviceRunning: MutableStateFlow<Boolean>
+    private lateinit var phoneLinkSignals: MutableStateFlow<PhoneLinkSignals>
     private lateinit var intentFactory: IntentFactory
     private val binding = slot<ServiceConnection>()
 
@@ -118,6 +121,7 @@ class OpenSCQ30RootViewModelTest {
         featuredSettingSlotDao = mockk(relaxed = true)
         storedPresets = FakeStoredQuickPresetLibrary()
         serviceRunning = MutableStateFlow(false)
+        phoneLinkSignals = MutableStateFlow(PhoneLinkSignals())
         mockkObject(DeviceService.Companion)
         every { DeviceService.isRunning } returns serviceRunning.asStateFlow()
         viewModel = newViewModel(DaggerLazy { mockk(relaxed = true) })
@@ -135,7 +139,7 @@ class OpenSCQ30RootViewModelTest {
         application = application,
         preferences = preferences,
         phoneLinkMonitor = mockk<PhoneLinkMonitor>(relaxed = true).also {
-            every { it.snapshot } returns MutableStateFlow(PhoneLinkSignals())
+            every { it.snapshot } returns phoneLinkSignals
         },
         modularDeviceService = modularService,
         modularCoordinator = modularCoordinator,
@@ -697,6 +701,99 @@ class OpenSCQ30RootViewModelTest {
 
         verify(exactly = 1) { modularCoordinator.requestSessionOpen(expectedRevision = 3L) }
         verify(exactly = 1) { application.startForegroundService(any()) }
+    }
+
+    @Test
+    fun retryingAReconnectingModularSessionRequestsAReopenBoundToTheDisplayedRevision() {
+        modularSession.value = true
+        val mac = "AA:BB:CC:DD:EE:FF"
+        viewModel.selectDevice(mac)
+        attachService(MutableStateFlow(ConnectionStatus.AwaitingConnection))
+        modularTarget.value = mac
+        modularState.value = stateOf(
+            sequence = 5,
+            revision = 2,
+            connection = ModularPilotConnection.Reconnecting(
+                lastConfirmed = readySnapshot("A3954"),
+                failure = com.oppzippy.openscq30.features.modular.ModularPilotFailure.Transport(
+                    stage = ModularPilotIoStage.RECEIVE,
+                    failure = ModularPilotTransportFailure.DISCONNECTED,
+                ),
+            ),
+            token = 9,
+        )
+
+        viewModel.retryConnection()
+
+        verify(exactly = 1) { modularCoordinator.requestSessionReopen(expectedRevision = 5L) }
+        verify(exactly = 0) { modularCoordinator.requestSessionOpen(any()) }
+        store.clear()
+    }
+
+    @Test
+    fun thePhoneLinkGateBlocksRealDeviceWrites() {
+        modularSession.value = true
+        val mac = "AA:BB:CC:DD:EE:FF"
+        every { modularCoordinator.activeTargetAddress() } returns mac
+        phoneLinkSignals.value = PhoneLinkSignals(BluetoothAccess.Off)
+        viewModel.selectDevice(mac)
+        attachService(MutableStateFlow(ConnectionStatus.AwaitingConnection))
+        modularTarget.value = mac
+        modularState.value = stateOf(
+            sequence = 2,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+        )
+
+        assertTrue(viewModel.phoneLinkBlockedState.value)
+        viewModel.setModularSettingValues(listOf("ambientSoundMode" to Value.StringValue("Normal")))
+        assertTrue(viewModel.modularPendingWrites.value.isEmpty())
+        assertNull(viewModel.modularWriteFeedback.value)
+        store.clear()
+    }
+
+    @Test
+    fun aDemoTargetWithoutARealAddressIsNotGatedByThePhoneLink() {
+        modularSession.value = true
+        val mac = "AA:BB:CC:DD:EE:FF"
+        every { modularCoordinator.activeTargetAddress() } returns null
+        phoneLinkSignals.value = PhoneLinkSignals(BluetoothAccess.Off)
+        viewModel.selectDevice(mac)
+        attachService(MutableStateFlow(ConnectionStatus.AwaitingConnection))
+        modularTarget.value = mac
+        modularState.value = stateOf(
+            sequence = 2,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+        )
+
+        assertTrue(
+            "a demo target has no real phone link to gate on",
+            !viewModel.phoneLinkBlockedState.value,
+        )
+        store.clear()
+    }
+
+    @Test
+    fun aTransientlyEmptyPhoneLinkSnapshotWithALiveSessionDoesNotBlockControl() {
+        modularSession.value = true
+        val mac = "AA:BB:CC:DD:EE:FF"
+        every { modularCoordinator.activeTargetAddress() } returns mac
+        phoneLinkSignals.value = PhoneLinkSignals(BluetoothAccess.Ready)
+        viewModel.selectDevice(mac)
+        attachService(MutableStateFlow(ConnectionStatus.AwaitingConnection))
+        modularTarget.value = mac
+        modularState.value = stateOf(
+            sequence = 2,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+        )
+
+        assertTrue(!viewModel.phoneLinkBlockedState.value)
+        store.clear()
     }
 
     @Test

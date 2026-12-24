@@ -22,8 +22,6 @@ import com.oppzippy.openscq30.features.modular.ModularSessionNotOpenException
 import com.oppzippy.openscq30.features.modular.ModularSessionReplacedException
 import com.oppzippy.openscq30.features.modular.ModularSessionToken
 import com.oppzippy.openscq30.features.modular.ModularSettingsWriter
-import com.oppzippy.openscq30.features.phonelink.PhoneLinkMonitor
-import com.oppzippy.openscq30.features.phonelink.phoneLinkBlocksControl
 import com.oppzippy.openscq30.features.modular.StoredQuickPresetFailure
 import com.oppzippy.openscq30.features.modular.StoredQuickPresetLibrary
 import com.oppzippy.openscq30.features.modular.StoredQuickPresetsState
@@ -33,6 +31,9 @@ import com.oppzippy.openscq30.features.modular.toBinding
 import com.oppzippy.openscq30.features.modular.toPilotLiveEqualizerOutcome
 import com.oppzippy.openscq30.features.modular.toPilotOperationError
 import com.oppzippy.openscq30.features.modular.toPilotWriteOutcome
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkControlGate
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkMonitor
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkSignals
 import com.oppzippy.openscq30.features.preferences.Preferences
 import com.oppzippy.openscq30.features.soundcoredevice.service.ConnectionStatus
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
@@ -236,7 +237,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
     val phoneLinkBlockedState: StateFlow<Boolean> = _phoneLinkBlockedState.asStateFlow()
     private val _phoneLinkSyncingState = MutableStateFlow(false)
     val phoneLinkSyncingState: StateFlow<Boolean> = _phoneLinkSyncingState.asStateFlow()
-    private var phoneLinkStaleReady: PhoneLinkReadyKey? = null
+    private val phoneLinkGate = PhoneLinkControlGate()
 
     private val _modularStoredPresets = MutableStateFlow(ModularStoredPresetsUiState())
     val modularStoredPresets: StateFlow<ModularStoredPresetsUiState> = _modularStoredPresets.asStateFlow()
@@ -374,7 +375,6 @@ class OpenSCQ30RootViewModel @Inject constructor(
 
     companion object {
         const val TAG = "OpenSCQ30RootViewModel"
-        private val PHONE_LINK_NO_READY = PhoneLinkReadyKey(null, Long.MIN_VALUE, Long.MIN_VALUE)
     }
 
     init {
@@ -595,11 +595,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
     }
 
     private fun modularPhoneLinkBlocked(): Boolean {
-        updatePhoneLinkBlocked(
-            phoneLinkMonitor.snapshot.value,
-            modularScreenState.value,
-            deviceServiceConnection.modularTargetAddressFlow.value,
-        )
+        updatePhoneLinkBlocked(phoneLinkMonitor.snapshot.value, modularScreenState.value)
         return _phoneLinkBlockedState.value
     }
 
@@ -609,31 +605,23 @@ class OpenSCQ30RootViewModel @Inject constructor(
      * session generation/revision (a fresh synchronization) clears the block.
      */
     @Synchronized
-    private fun updatePhoneLinkBlocked(
-        signals: com.oppzippy.openscq30.features.phonelink.PhoneLinkSignals,
-        screen: ModularDeviceScreenState?,
-        targetAddress: String?,
-    ) {
-        val address = screen?.address ?: targetAddress
-        val physicallyBlocked = phoneLinkBlocksControl(signals, address)
+    private fun updatePhoneLinkBlocked(signals: PhoneLinkSignals, screen: ModularDeviceScreenState?) {
         val pilot = screen?.pilotState
+        val ready = pilot?.view?.connection is ModularPilotConnection.Ready
         val readyKey = pilot?.takeIf {
             it.view.connection is ModularPilotConnection.Ready
         }?.let {
             PhoneLinkReadyKey(it.sessionToken, it.view.generation, it.view.revision)
         }
-        if (physicallyBlocked) {
-            phoneLinkStaleReady = readyKey ?: phoneLinkStaleReady ?: PHONE_LINK_NO_READY
-        } else {
-            val stale = phoneLinkStaleReady
-            if (stale != null && readyKey != null &&
-                (stale == PHONE_LINK_NO_READY || stale != readyKey)
-            ) {
-                phoneLinkStaleReady = null
-            }
-        }
-        _phoneLinkBlockedState.value = physicallyBlocked || phoneLinkStaleReady != null
-        _phoneLinkSyncingState.value = !physicallyBlocked && phoneLinkStaleReady != null
+        val freshness = phoneLinkGate.update(
+            signals = signals,
+            address = modularCoordinator.activeTargetAddress(),
+            liveSession = ready,
+            identity = readyKey,
+            ready = ready,
+        )
+        _phoneLinkBlockedState.value = freshness.blocked
+        _phoneLinkSyncingState.value = freshness.needsFreshSync
     }
 
     init {
@@ -643,9 +631,9 @@ class OpenSCQ30RootViewModel @Inject constructor(
                 phoneLinkMonitor.snapshot,
                 modularScreenState,
                 deviceServiceConnection.modularTargetAddressFlow,
-            ) { signals, screen, targetAddress -> Triple(signals, screen, targetAddress) }
-                .collect { (signals, screen, targetAddress) ->
-                    updatePhoneLinkBlocked(signals, screen, targetAddress)
+            ) { signals, screen, _ -> signals to screen }
+                .collect { (signals, screen) ->
+                    updatePhoneLinkBlocked(signals, screen)
                 }
         }
         viewModelScope.launch {
@@ -1069,7 +1057,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
             if (modular.pilotState.view.connection is ModularPilotConnection.Reconnecting) {
                 // Retrying while an automatic attempt is still running must replace that attempt
                 // with a fresh synchronization instead of joining the old one.
-                modularCoordinator.requestSessionReopen()
+                modularCoordinator.requestSessionReopen(expectedRevision = modular.pilotState.sequence)
             } else {
                 modularCoordinator.requestSessionOpen(expectedRevision = modular.pilotState.sequence)
             }
@@ -1144,7 +1132,6 @@ class OpenSCQ30RootViewModel @Inject constructor(
         val generation: Long,
         val revision: Long,
     )
-
 }
 
 /**

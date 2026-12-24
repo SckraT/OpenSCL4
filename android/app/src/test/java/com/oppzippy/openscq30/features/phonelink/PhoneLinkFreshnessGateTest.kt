@@ -26,4 +26,55 @@ class PhoneLinkFreshnessGateTest {
         assertEquals(PhoneLinkFreshness(blocked = true, needsFreshSync = true), gate.update(false, 12, true))
         assertEquals(PhoneLinkFreshness(blocked = false, needsFreshSync = false), gate.update(false, 13, true))
     }
+
+    @Test
+    fun theSharedControlGateKeepsControlBlockedUntilAFreshReadyIsPublished() {
+        val liberty = "F4:9D:8A:7C:99:06"
+        val linked = PhoneLinkSignals(BluetoothAccess.Ready, setOf(liberty))
+        val gate = PhoneLinkControlGate()
+
+        assertEquals(
+            PhoneLinkFreshness(blocked = false, needsFreshSync = false),
+            gate.update(linked, liberty, liveSession = true, identity = 4L, ready = true),
+        )
+        assertEquals(
+            PhoneLinkFreshness(blocked = true, needsFreshSync = false),
+            gate.update(
+                PhoneLinkSignals(BluetoothAccess.Off),
+                liberty,
+                liveSession = true,
+                identity = 4L,
+                ready = true,
+            ),
+        )
+        assertEquals(
+            PhoneLinkFreshness(blocked = true, needsFreshSync = true),
+            gate.update(linked, liberty, liveSession = true, identity = 4L, ready = true),
+        )
+        assertEquals(
+            PhoneLinkFreshness(blocked = true, needsFreshSync = true),
+            gate.update(linked, liberty, liveSession = true, identity = 5L, ready = false),
+        )
+        assertEquals(
+            PhoneLinkFreshness(blocked = false, needsFreshSync = false),
+            gate.update(linked, liberty, liveSession = true, identity = 6L, ready = true),
+        )
+    }
+
+    @Test
+    fun aTransientlyEmptySnapshotWithALiveSessionDoesNotBlockControl() {
+        val liberty = "F4:9D:8A:7C:99:06"
+        val gate = PhoneLinkControlGate()
+
+        assertEquals(
+            PhoneLinkFreshness(blocked = false, needsFreshSync = false),
+            gate.update(
+                PhoneLinkSignals(BluetoothAccess.Ready),
+                liberty,
+                liveSession = true,
+                identity = 1L,
+                ready = true,
+            ),
+        )
+    }
 }

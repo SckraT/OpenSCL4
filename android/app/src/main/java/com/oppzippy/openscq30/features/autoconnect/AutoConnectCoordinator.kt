@@ -195,14 +195,16 @@ class AutoConnectCoordinator private constructor(
      * Re-establishes the active modular session after its phone Bluetooth link returned.
      *
      * The sender only asks when the phone link itself was lost; explicit disconnects and the
-     * closed mode still gate the request. The session is released before a fresh one opens so
-     * the surfaces and controls receive a newly confirmed snapshot instead of the pre-loss Ready.
+     * closed mode still gate the request. The request is bound to the surface revision it was
+     * built from, so a request that was already replaced is dropped. The session is released
+     * before a fresh one opens so the surfaces and controls receive a newly confirmed snapshot
+     * instead of the pre-loss Ready.
      */
-    fun requestSessionReopen() {
-        pilot?.requestReopen()
+    fun requestSessionReopen(expectedRevision: Long? = null) {
+        pilot?.requestReopen(expectedRevision)
     }
 
-    /** The real saved address of the active campaign, or null for the virtual demo / no campaign. */
+    /** The real saved RFCOMM address of the active campaign, or null for the virtual demo / no campaign. */
     fun activeTargetAddress(): String? = pilot?.activeTargetAddress()
 
     /**
@@ -365,13 +367,11 @@ class AutoConnectCoordinator private constructor(
             events.trySend(Event.ManualOpen(expectedRevision))
         }
 
-        fun requestReopen() {
-            if (!closedMode() || explicitlyDisconnected) return
-            events.trySend(Event.Reopen)
+        fun requestReopen(expectedRevision: Long? = null) {
+            events.trySend(Event.Reopen(expectedRevision))
         }
 
-        fun activeTargetAddress(): String? =
-            (campaignTarget as? CampaignTarget.SavedDevice)?.macAddress
+        fun activeTargetAddress(): String? = (resolvedTarget as? ModularSessionTarget.Rfcomm)?.macAddress
 
         fun requestSavedOpen(macAddress: String, expectedRevision: Long? = null, fromSystemEvent: Boolean = false) {
             events.trySend(Event.SavedDeviceOpen(macAddress, expectedRevision, fromSystemEvent))
@@ -409,7 +409,12 @@ class AutoConnectCoordinator private constructor(
 
                 is Event.SystemOpen -> onSystemOpen(event.address)
 
-                Event.Reopen -> onReopen()
+                is Event.Reopen -> {
+                    if (event.expectedRevision != null && event.expectedRevision != pilotSequence()) {
+                        return
+                    }
+                    onReopen()
+                }
 
                 is Event.ProfileResolved -> {
                     if (event.lookupId == profileLookupId) {
@@ -466,7 +471,12 @@ class AutoConnectCoordinator private constructor(
          * window or an explicit disconnect starts the same target again.
          */
         private suspend fun onPilotManualOpen() {
-            if (isInProgress()) return
+            if (isInProgress()) {
+                // A duplicate manual open joins the running attempt and republishes its current state.
+                targetKey += 1
+                publishView(_view.value)
+                return
+            }
             val target = campaignTarget
             val resolved = resolvedTarget ?: when (val resolution = resolveCampaignTarget(target)) {
                 is ModularTargetResolution.Failed -> {
@@ -533,9 +543,10 @@ class AutoConnectCoordinator private constructor(
             if (target == campaignTarget && resolvedTarget != null && isInProgress()) {
                 // A duplicate OS event joins the attempt already running. A manual
                 // reopen from a new Activity/ViewModel while the session is active
-                // republishes the current state under a fresh surface sequence,
-                // without reopening the socket or dropping the confirmed snapshot.
-                if (!fromSystemEvent && phase == Phase.Active) {
+                // republishes the current state under a fresh campaign key and surface
+                // sequence, without reopening the socket or dropping the confirmed snapshot.
+                if (!fromSystemEvent) {
+                    targetKey += 1
                     publishView(_view.value)
                 }
                 return
@@ -1051,7 +1062,7 @@ class AutoConnectCoordinator private constructor(
             ) : Event
             data class SystemOpen(val address: String) : Event
             data class ProfileResolved(val lookupId: Long, val address: String?) : Event
-            data object Reopen : Event
+            data class Reopen(val expectedRevision: Long?) : Event
             data object SessionChanged : Event
             data class AttemptFinished(val attempt: Long, val outcome: AttemptOutcome) : Event
             data class RetryDue(val attempt: Long) : Event

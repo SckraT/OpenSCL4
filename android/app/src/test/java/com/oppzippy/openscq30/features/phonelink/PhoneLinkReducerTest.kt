@@ -55,7 +55,11 @@ class PhoneLinkReducerTest {
     @Test
     fun theControlGateBlocksKnownLostLinksWithoutTreatingUnknownAsNotLinked() {
         val ready = PhoneLinkSignals(BluetoothAccess.Ready)
-        assertEquals(true, phoneLinkBlocksControl(ready, liberty))
+        assertEquals(
+            "a transiently empty snapshot does not prove the link is gone",
+            false,
+            phoneLinkBlocksControl(ready, liberty),
+        )
         assertEquals(
             false,
             phoneLinkBlocksControl(ready.copy(profileAddresses = setOf(liberty)), liberty),
@@ -64,15 +68,26 @@ class PhoneLinkReducerTest {
             true,
             phoneLinkBlocksControl(ready.copy(aclAddresses = setOf(q30)), liberty),
         )
+        assertEquals(
+            "a live RFCOMM session corroborates the link",
+            false,
+            phoneLinkBlocksControl(ready.copy(aclAddresses = setOf(q30)), liberty, liveSession = true),
+        )
+        assertEquals(
+            false,
+            phoneLinkBlocksControl(ready, liberty, liveSession = true),
+        )
         for (access in listOf(
             BluetoothAccess.Off,
             BluetoothAccess.PermissionDenied,
             BluetoothAccess.Unsupported,
         )) {
             assertEquals(true, phoneLinkBlocksControl(PhoneLinkSignals(access), liberty))
+            assertEquals(true, phoneLinkBlocksControl(PhoneLinkSignals(access), liberty, liveSession = true))
         }
         assertEquals(false, phoneLinkBlocksControl(PhoneLinkSignals(BluetoothAccess.Unknown), liberty))
         assertEquals(false, phoneLinkBlocksControl(ready, null))
+        assertEquals(false, phoneLinkBlocksControl(ready, null, liveSession = true))
     }
 
     private fun reduce(

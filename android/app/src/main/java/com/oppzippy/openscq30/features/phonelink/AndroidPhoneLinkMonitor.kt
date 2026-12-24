@@ -34,7 +34,7 @@ class AndroidPhoneLinkMonitor @Inject constructor(@ApplicationContext private va
 
     @Volatile
     private var started = false
-    private var startOwners = 0
+    private val owners = PhoneLinkMonitorOwners()
 
     override val snapshot: StateFlow<PhoneLinkSignals> = core.snapshot
 
@@ -58,8 +58,7 @@ class AndroidPhoneLinkMonitor @Inject constructor(@ApplicationContext private va
 
     @Synchronized
     override fun start() {
-        startOwners++
-        if (started) return
+        if (!owners.acquire()) return
         core.start()
         ContextCompat.registerReceiver(
             context,
@@ -78,8 +77,7 @@ class AndroidPhoneLinkMonitor @Inject constructor(@ApplicationContext private va
 
     @Synchronized
     override fun stop() {
-        if (startOwners > 0) startOwners--
-        if (!started || startOwners > 0) return
+        if (!owners.release() || !started) return
         started = false
         try {
             context.unregisterReceiver(receiver)
@@ -148,3 +146,20 @@ class AndroidPhoneLinkMonitor @Inject constructor(@ApplicationContext private va
 }
 
 private data class PhoneLinkScan(val access: BluetoothAccess, val profileAddresses: Set<String>)
+
+/** Reference count of the monitor's owners; the adapter is observed while at least one owner is active. */
+internal class PhoneLinkMonitorOwners {
+    private var count = 0
+
+    /** Registers an owner and returns true when this is the first active owner. */
+    fun acquire(): Boolean {
+        count += 1
+        return count == 1
+    }
+
+    /** Removes an owner and returns true when no owner remains. */
+    fun release(): Boolean {
+        if (count > 0) count -= 1
+        return count == 0
+    }
+}

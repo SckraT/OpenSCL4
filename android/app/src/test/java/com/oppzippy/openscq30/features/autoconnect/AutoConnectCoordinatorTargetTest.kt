@@ -242,7 +242,7 @@ class AutoConnectCoordinatorTargetTest {
         runCurrent()
         assertTrue(writable(fixture.coordinator))
 
-        fixture.coordinator.requestSessionReopen()
+        fixture.coordinator.requestSessionReopen(expectedRevision = fixture.coordinator.pilotState.value.sequence)
         runCurrent()
 
         assertEquals("the previous socket is released before a fresh session opens", 2, fixture.bridges.created.size)
@@ -272,7 +272,7 @@ class AutoConnectCoordinatorTargetTest {
         assertEquals("the automatic recovery attempt started", 2, fixture.bridges.created.size)
         val automaticAttempt = fixture.bridges.last()
 
-        fixture.coordinator.requestSessionReopen()
+        fixture.coordinator.requestSessionReopen(expectedRevision = fixture.coordinator.pilotState.value.sequence)
         runCurrent()
 
         assertTrue("the superseded automatic attempt is released", automaticAttempt.closeCount > 0)
@@ -283,6 +283,62 @@ class AutoConnectCoordinatorTargetTest {
         fixture.bridges.last().emitReady()
         runCurrent()
         assertTrue("the fresh session confirms its own snapshot", writable(fixture.coordinator))
+    }
+
+    @Test
+    fun aStaleReopenRequestIsDroppedBeforeItCanReplaceTheSession() = runTest {
+        val fixture = fixture(listOf(realA3954()))
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+        fixture.bridges.last().emitReady()
+        runCurrent()
+        assertTrue(writable(fixture.coordinator))
+        val staleRevision = fixture.coordinator.pilotState.value.sequence - 1
+
+        fixture.coordinator.requestSessionReopen(expectedRevision = staleRevision)
+        runCurrent()
+
+        assertEquals("a stale reopen opens no second session", 1, fixture.bridges.created.size)
+        assertTrue(writable(fixture.coordinator))
+    }
+
+    @Test
+    fun repeatedOpenOfTheActiveSavedDeviceRepublishesAFreshCampaignKeyAndSequence() = runTest {
+        val fixture = fixture(listOf(realA3954()))
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+        fixture.bridges.last().emitReady()
+        runCurrent()
+        val first = fixture.coordinator.pilotState.value
+
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+
+        val republished = fixture.coordinator.pilotState.value
+        assertEquals("the active target keeps its one socket", 1, fixture.bridges.created.size)
+        assertTrue("the reattach publishes a fresh surface sequence", republished.sequence > first.sequence)
+        assertTrue("the reattach publishes a fresh campaign key", republished.targetKey > first.targetKey)
+        assertTrue(fixture.coordinator.sessionView.value.connection is ModularConnection.Ready)
+        assertTrue(writable(fixture.coordinator))
+    }
+
+    @Test
+    fun activeTargetAddressIsPublishedOnlyForARealRfcommTarget() = runTest {
+        val demo = fixture(listOf(PairedDevice(ADDRESS, "SoundcoreA3954", true)))
+        demo.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+        assertEquals(null, demo.coordinator.activeTargetAddress())
+        demo.bridges.last().emitReady()
+        runCurrent()
+        assertEquals(null, demo.coordinator.activeTargetAddress())
+
+        val real = fixture(listOf(realA3954()))
+        real.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+        assertEquals(ADDRESS.lowercase(), real.coordinator.activeTargetAddress())
+        real.bridges.last().emitReady()
+        runCurrent()
+        assertEquals(ADDRESS.lowercase(), real.coordinator.activeTargetAddress())
     }
 
     @Test

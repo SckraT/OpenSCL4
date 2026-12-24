@@ -2,10 +2,9 @@ package com.oppzippy.openscq30.features.modular
 
 import android.util.Log
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
-import com.oppzippy.openscq30.features.phonelink.PhoneLinkMonitor
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkControlGate
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkFreshness
-import com.oppzippy.openscq30.features.phonelink.PhoneLinkFreshnessGate
-import com.oppzippy.openscq30.features.phonelink.phoneLinkBlocksControl
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkMonitor
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
 import com.oppzippy.openscq30.features.soundcoredevice.service.LegacySurfaceOwnership
 import java.util.concurrent.atomic.AtomicBoolean
@@ -99,7 +98,7 @@ class ModularPilotSurfacePresenter internal constructor(
     private var lastSequence = -1L
     private var lastOwnership: LegacySurfaceOwnership.Snapshot? = null
     private var lastLinkBlocked: Boolean? = null
-    private val phoneLinkFreshness = PhoneLinkFreshnessGate()
+    private val phoneLinkGate = PhoneLinkControlGate()
     private var pending: PendingRevision? = null
     private var retryJob: Job? = null
 
@@ -132,8 +131,7 @@ class ModularPilotSurfacePresenter internal constructor(
                     val observed = if (phoneLinkMonitor == null) {
                         combine(coordinator.pilotState, legacyOwnership) { _, _ -> Unit }
                     } else {
-                        combine(coordinator.pilotState, legacyOwnership, phoneLinkMonitor.snapshot) {
-                            _, _, _ ->
+                        combine(coordinator.pilotState, legacyOwnership, phoneLinkMonitor.snapshot) { _, _, _ ->
                             Unit
                         }
                     }
@@ -232,14 +230,13 @@ class ModularPilotSurfacePresenter internal constructor(
 
     private fun updatePhoneLinkGate(state: ModularPilotState): PhoneLinkFreshness {
         val monitor = phoneLinkMonitor ?: return PhoneLinkFreshness(blocked = false, needsFreshSync = false)
-        val physicallyBlocked = phoneLinkBlocksControl(
-            monitor.snapshot.value,
-            coordinator.activeTargetAddress(),
-        )
-        return phoneLinkFreshness.update(
-            physicallyBlocked = physicallyBlocked,
-            sequence = state.sequence,
-            ready = state.view.connection is ModularPilotConnection.Ready,
+        val ready = state.view.connection is ModularPilotConnection.Ready
+        return phoneLinkGate.update(
+            signals = monitor.snapshot.value,
+            address = coordinator.activeTargetAddress(),
+            liveSession = ready,
+            identity = state.sequence,
+            ready = ready,
         )
     }
 

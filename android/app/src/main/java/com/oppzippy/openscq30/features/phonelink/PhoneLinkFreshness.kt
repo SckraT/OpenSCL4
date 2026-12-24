@@ -5,25 +5,24 @@ internal data class PhoneLinkFreshness(val blocked: Boolean, val needsFreshSync:
 
 /**
  * Keeps a modular session blocked after the phone's Bluetooth link returns until
- * a fresh confirmed snapshot replaces every snapshot seen while the link was gone.
+ * a fresh confirmed state replaces every state seen while the link was gone.
  *
- * The pilot sequence belongs to the coordinator and never restarts, so a Ready
- * snapshot is fresh only when its sequence is newer than the last state observed
- * while the phone link was blocked. A lost state during an in-progress reconnect
- * stays gated; the caller requests one reconnect for that stale interval.
+ * Callers pass an opaque ready identity: a monotonic sequence or the identity of a
+ * confirmed Ready snapshot. A lost state during an in-progress reconnect stays gated;
+ * the caller requests one reconnect for that stale interval.
  */
 internal class PhoneLinkFreshnessGate {
-    private var staleSequence: Long? = null
+    private var staleIdentity: Any? = null
 
     @Synchronized
-    fun update(physicallyBlocked: Boolean, sequence: Long, ready: Boolean): PhoneLinkFreshness {
+    fun update(physicallyBlocked: Boolean, identity: Any?, ready: Boolean): PhoneLinkFreshness {
         if (physicallyBlocked) {
-            staleSequence = sequence
+            staleIdentity = identity ?: staleIdentity ?: NO_READY
             return PhoneLinkFreshness(blocked = true, needsFreshSync = false)
         }
-        val stale = staleSequence ?: return PhoneLinkFreshness(blocked = false, needsFreshSync = false)
-        if (ready && sequence > stale) {
-            staleSequence = null
+        val stale = staleIdentity ?: return PhoneLinkFreshness(blocked = false, needsFreshSync = false)
+        if (ready && identity != null && identity != stale) {
+            staleIdentity = null
             return PhoneLinkFreshness(blocked = false, needsFreshSync = false)
         }
         return PhoneLinkFreshness(blocked = true, needsFreshSync = true)
@@ -31,6 +30,36 @@ internal class PhoneLinkFreshnessGate {
 
     @Synchronized
     fun reset() {
-        staleSequence = null
+        staleIdentity = null
     }
+
+    private companion object {
+        val NO_READY = Any()
+    }
+}
+
+/**
+ * The one phone-link control gate used by the surfaces, the service and every screen.
+ *
+ * The phone's observed link decides [phoneLinkBlocksControl], and a lost link keeps
+ * control blocked until a fresh ready identity is published after the link returns.
+ */
+internal class PhoneLinkControlGate {
+    private val freshness = PhoneLinkFreshnessGate()
+
+    @Synchronized
+    fun update(
+        signals: PhoneLinkSignals,
+        address: String?,
+        liveSession: Boolean,
+        identity: Any?,
+        ready: Boolean,
+    ): PhoneLinkFreshness = freshness.update(
+        physicallyBlocked = phoneLinkBlocksControl(signals, address, liveSession),
+        identity = identity,
+        ready = ready,
+    )
+
+    @Synchronized
+    fun reset() = freshness.reset()
 }

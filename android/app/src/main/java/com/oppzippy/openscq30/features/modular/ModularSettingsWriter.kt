@@ -361,6 +361,7 @@ internal class ModularSettingsWriter(
             is ModularPilotWriteOutcome.AlreadyInState,
             is ModularPilotWriteOutcome.Accepted,
             -> ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.Unconfirmed)
+
             else -> outcome
         }
     }

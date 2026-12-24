@@ -3,6 +3,8 @@ package com.oppzippy.openscq30.features.modular
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkControlGate
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkMonitor
 import com.oppzippy.openscq30.lib.bindings.ModularProfileStoreException
 import com.oppzippy.openscq30.lib.bindings.ModularServiceException
 import com.oppzippy.openscq30.lib.bindings.ModularSoundModeSetting
@@ -12,6 +14,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -23,6 +26,10 @@ data class ModularPilotUiState(
         connection = ModularPilotConnection.Closed,
     ),
     val busy: Boolean = false,
+    /** The phone's Bluetooth link to the controlled device is lost or not yet re-confirmed. */
+    val phoneLinkBlocked: Boolean = false,
+    /** The phone link returned and the session needs a fresh confirmed synchronization. */
+    val phoneLinkSyncing: Boolean = false,
     val cycle: ModularPilotCycle? = null,
     val operationError: ModularPilotOperationError? = null,
     /** The result of the last single-field write: mode, LDAC or quick preset. */
@@ -68,9 +75,9 @@ data class ModularPilotUiState(
             else -> null
         }
 
-    /** A write is admitted only on a fresh confirmed state of this connection. */
+    /** A write is admitted only on a fresh confirmed state of this connection and its phone link. */
     val isWritable: Boolean
-        get() = !busy && view.connection is ModularPilotConnection.Ready
+        get() = !busy && !phoneLinkBlocked && view.connection is ModularPilotConnection.Ready
 
     // The projection already folds capability and confirmed-state admission into availability; the screen
     // only renders that decision instead of re-deriving it.
@@ -109,7 +116,7 @@ data class ModularPilotUiState(
         get() = storedPresets.isNotEmpty() || storedPresetsFailure != null
 
     val canCaptureQuickPreset: Boolean
-        get() = !busy && view.connection is ModularPilotConnection.Ready && snapshot != null
+        get() = !busy && !phoneLinkBlocked && view.connection is ModularPilotConnection.Ready && snapshot != null
 }
 
 /**
@@ -131,11 +138,14 @@ class ModularPilotViewModel @Inject constructor(
     private val service: ModularDeviceService,
     private val coordinator: AutoConnectCoordinator,
     private val storedPresets: StoredQuickPresetLibrary,
+    private val phoneLinkMonitor: PhoneLinkMonitor,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(ModularPilotUiState())
     val uiState: StateFlow<ModularPilotUiState> = _uiState.asStateFlow()
 
     private var lastSequence = -1L
+    private val phoneLinkGate = PhoneLinkControlGate()
+    private var phoneLinkRecoveryRequested = false
 
     /** The model whose migrated presets are loaded, so revisions do not reread the store. */
     private var storedPresetsModel: String? = null
@@ -144,47 +154,73 @@ class ModularPilotViewModel @Inject constructor(
     private var storedPresetsLoadGeneration = 0L
 
     init {
+        phoneLinkMonitor.start()
         viewModelScope.launch {
-            coordinator.pilotState.collect { state ->
-                if (state.sequence > lastSequence) {
-                    lastSequence = state.sequence
-                    var replaced = false
-                    _uiState.update { current ->
-                        val updated = current.copy(
-                            view = state.view,
-                            sessionToken = state.sessionToken,
-                            sequence = state.sequence,
-                        )
-                        replaced = !updated.sameConnectionAs(current)
-                        if (replaced) {
-                            // Another model, device or connection is another library: a card of the
-                            // previous session must not act on the new one, so the list is cleared until
-                            // the read of the new session publishes. The identity and the cleared list are
-                            // published in one update, so no observer sees the new session with the list
-                            // of the previous one.
-                            updated.copy(
-                                operationError = null,
-                                cycle = null,
-                                lastWrite = null,
-                                equalizerCycle = null,
-                                quickPresetResult = null,
-                                storedPresets = emptyList(),
-                                storedPresetRevisions = emptyMap(),
-                                storedPresetsFailure = null,
-                                storedPresetResult = null,
+            combine(coordinator.pilotState, phoneLinkMonitor.snapshot) { state, signals -> state to signals }
+                .collect { (state, signals) ->
+                    val ready = state.view.connection is ModularPilotConnection.Ready
+                    val freshness = phoneLinkGate.update(
+                        signals = signals,
+                        address = coordinator.activeTargetAddress(),
+                        liveSession = ready,
+                        identity = state.sequence,
+                        ready = ready,
+                    )
+                    if (!freshness.blocked || !freshness.needsFreshSync) {
+                        phoneLinkRecoveryRequested = false
+                    }
+                    if (freshness.needsFreshSync && !phoneLinkRecoveryRequested) {
+                        phoneLinkRecoveryRequested = true
+                        coordinator.requestSessionReopen(expectedRevision = state.sequence)
+                    }
+                    if (state.sequence > lastSequence) {
+                        lastSequence = state.sequence
+                        var replaced = false
+                        _uiState.update { current ->
+                            val updated = current.copy(
+                                view = state.view,
+                                sessionToken = state.sessionToken,
+                                sequence = state.sequence,
+                                phoneLinkBlocked = freshness.blocked,
+                                phoneLinkSyncing = freshness.needsFreshSync,
                             )
-                        } else {
-                            updated
+                            replaced = !updated.sameConnectionAs(current)
+                            if (replaced) {
+                                // Another model, device or connection is another library: a card of the
+                                // previous session must not act on the new one, so the list is cleared until
+                                // the read of the new session publishes. The identity and the cleared list are
+                                // published in one update, so no observer sees the new session with the list
+                                // of the previous one.
+                                updated.copy(
+                                    operationError = null,
+                                    cycle = null,
+                                    lastWrite = null,
+                                    equalizerCycle = null,
+                                    quickPresetResult = null,
+                                    storedPresets = emptyList(),
+                                    storedPresetRevisions = emptyMap(),
+                                    storedPresetsFailure = null,
+                                    storedPresetResult = null,
+                                )
+                            } else {
+                                updated
+                            }
+                        }
+                        if (replaced) {
+                            storedPresetsModel = null
+                        }
+                        (state.view.connection as? ModularPilotConnection.Ready)?.snapshot?.let { snapshot ->
+                            loadStoredPresets(snapshot.model)
+                        }
+                    } else {
+                        _uiState.update {
+                            it.copy(
+                                phoneLinkBlocked = freshness.blocked,
+                                phoneLinkSyncing = freshness.needsFreshSync,
+                            )
                         }
                     }
-                    if (replaced) {
-                        storedPresetsModel = null
-                    }
-                    (state.view.connection as? ModularPilotConnection.Ready)?.snapshot?.let { snapshot ->
-                        loadStoredPresets(snapshot.model)
-                    }
                 }
-            }
         }
         // The store is published at application start and again by the explicit
         // Retry; a screen opened before either finishes reloads its list instead
@@ -219,7 +255,7 @@ class ModularPilotViewModel @Inject constructor(
     fun retrySession() {
         val state = _uiState.value
         if (state.view.connection is ModularPilotConnection.Reconnecting) {
-            coordinator.requestSessionReopen()
+            coordinator.requestSessionReopen(expectedRevision = state.sequence)
         } else {
             coordinator.requestSessionOpen(expectedRevision = state.sequence)
         }
@@ -234,7 +270,7 @@ class ModularPilotViewModel @Inject constructor(
                     expectedSession = session,
                 ).toPilotWriteOutcome()
             },
-            store = { state, outcome -> state.copy(lastWrite = outcome) },
+            store = { state, outcome -> state.copy(lastWrite = guardOutcome(outcome)) },
         )
     }
 
@@ -242,7 +278,7 @@ class ModularPilotViewModel @Inject constructor(
     fun changeModeAndRestore() {
         runAction(
             perform = { session -> service.cycleSoundMode(expectedSession = session).toPilotCycle() },
-            store = { state, cycle -> state.copy(cycle = cycle) },
+            store = { state, cycle -> state.copy(cycle = guardCycle(cycle)) },
         )
     }
 
@@ -279,7 +315,7 @@ class ModularPilotViewModel @Inject constructor(
                 ).toPilotWriteOutcome()
                 ModularPilotCycle(changed = changed, restored = restored)
             },
-            store = { state, cycle -> state.copy(equalizerCycle = cycle) },
+            store = { state, cycle -> state.copy(equalizerCycle = guardCycle(cycle)) },
         )
     }
 
@@ -307,7 +343,7 @@ class ModularPilotViewModel @Inject constructor(
             perform = { session ->
                 service.applyQuickPreset(preset.toBinding(), expectedSession = session).toPilotWriteOutcome()
             },
-            store = { state, outcome -> state.copy(quickPresetResult = outcome) },
+            store = { state, outcome -> state.copy(quickPresetResult = guardOutcome(outcome)) },
         )
     }
 
@@ -347,7 +383,7 @@ class ModularPilotViewModel @Inject constructor(
                     storedPresetsModel = null
                     loadStoredPresets(model)
                 }
-                current.copy(storedPresetResult = result)
+                current.copy(storedPresetResult = result.copy(outcome = guardOutcome(result.outcome)))
             },
         )
     }
@@ -398,7 +434,7 @@ class ModularPilotViewModel @Inject constructor(
         }
         runAction(
             perform = { session -> service.setLdac(!ldac.enabled, expectedSession = session).toPilotWriteOutcome() },
-            store = { state, outcome -> state.copy(lastWrite = outcome) },
+            store = { state, outcome -> state.copy(lastWrite = guardOutcome(outcome)) },
         )
     }
 
@@ -442,6 +478,11 @@ class ModularPilotViewModel @Inject constructor(
      */
     fun onScreenLeft() = Unit
 
+    override fun onCleared() {
+        phoneLinkMonitor.stop()
+        super.onCleared()
+    }
+
     /**
      * Runs one setting action and keeps its typed result.
      *
@@ -453,7 +494,7 @@ class ModularPilotViewModel @Inject constructor(
         perform: suspend (ModularSessionToken?) -> T,
         store: (ModularPilotUiState, T) -> ModularPilotUiState,
     ) {
-        if (_uiState.value.busy) {
+        if (_uiState.value.busy || _uiState.value.phoneLinkBlocked) {
             return
         }
         // The token is the one carried by the displayed snapshot; every write of the action is bound to it,
@@ -499,6 +540,24 @@ class ModularPilotViewModel @Inject constructor(
             }
         }
     }
+
+    /** A write that completed across a phone-link loss is never presented as applied. */
+    private fun guardOutcome(outcome: ModularPilotWriteOutcome): ModularPilotWriteOutcome {
+        if (!_uiState.value.phoneLinkBlocked) return outcome
+        return when (outcome) {
+            is ModularPilotWriteOutcome.Applied,
+            is ModularPilotWriteOutcome.AlreadyInState,
+            is ModularPilotWriteOutcome.Accepted,
+            -> ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.Unconfirmed)
+
+            else -> outcome
+        }
+    }
+
+    private fun guardCycle(cycle: ModularPilotCycle): ModularPilotCycle = cycle.copy(
+        changed = guardOutcome(cycle.changed),
+        restored = guardOutcome(cycle.restored),
+    )
 
     private fun ModularPilotUiState.sameConnectionAs(other: ModularPilotUiState): Boolean =
         sessionToken == other.sessionToken && view.generation == other.view.generation &&
