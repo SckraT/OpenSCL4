@@ -54,12 +54,29 @@ internal class PhoneLinkControlGate {
         liveSession: Boolean,
         identity: Any?,
         ready: Boolean,
-    ): PhoneLinkFreshness = freshness.update(
-        physicallyBlocked = phoneLinkBlocksControl(signals, address, liveSession),
-        identity = identity,
-        ready = ready,
-    )
+    ): PhoneLinkFreshness {
+        val physicallyBlocked = phoneLinkBlocksControl(signals, address, liveSession)
+        val freshness = freshness.update(
+            physicallyBlocked = physicallyBlocked,
+            identity = identity,
+            ready = ready,
+        )
+        PhoneLinkGateDiagnostics.observe(
+            PhoneLinkGateObservation(
+                blocked = freshness.blocked,
+                physicalBlocked = physicallyBlocked,
+                needsFreshSync = freshness.needsFreshSync,
+                access = signals.access,
+                profileAddressesEmpty = signals.profileAddresses.isEmpty(),
+                aclAddressesEmpty = signals.aclAddresses.isEmpty(),
+            ),
+        )
+        return freshness
+    }
 
     @Synchronized
-    fun reset() = freshness.reset()
+    fun reset() {
+        freshness.reset()
+        PhoneLinkGateDiagnostics.reset()
+    }
 }
