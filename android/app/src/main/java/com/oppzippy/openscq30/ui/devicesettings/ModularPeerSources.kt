@@ -66,7 +66,7 @@ internal class ModularSourceLabelMemory {
             val uniqueName = availableNames[peer.id]?.takeIf { counts.getValue(it.lowercase()) == 1 }
             peer.id to when {
                 uniqueName != null -> ModularSourceLabel.Name(uniqueName)
-                peer.controlsThisDevice -> ModularSourceLabel.ThisPhone
+                peer.controlsThisDevice == true -> ModularSourceLabel.ThisPhone
                 else -> ModularSourceLabel.Fallback(fallbackOrdinal(peer.id))
             }
         }
@@ -108,10 +108,31 @@ internal fun ModularPeerSources(
         disconnectCurrentCandidate = null
     }
     disconnectCurrentCandidate?.let { candidate ->
+        val controlsThisPhone = candidate.controlsThisDevice == true
         AlertDialog(
             onDismissRequest = { disconnectCurrentCandidate = null },
-            title = { Text(stringResource(R.string.modular_source_disconnect_current_title)) },
-            text = { Text(stringResource(R.string.modular_source_disconnect_current_text)) },
+            title = {
+                Text(
+                    stringResource(
+                        if (controlsThisPhone) {
+                            R.string.modular_source_disconnect_current_title
+                        } else {
+                            R.string.modular_source_disconnect_unresolved_title
+                        },
+                    ),
+                )
+            },
+            text = {
+                Text(
+                    stringResource(
+                        if (controlsThisPhone) {
+                            R.string.modular_source_disconnect_current_text
+                        } else {
+                            R.string.modular_source_disconnect_unresolved_text
+                        },
+                    ),
+                )
+            },
             confirmButton = {
                 TextButton(
                     enabled = enabled,
@@ -195,8 +216,10 @@ internal fun ModularPeerSources(
             key(peer.id) {
                 val sourceLabel = when (val label = labels.getValue(peer.id)) {
                     is ModularSourceLabel.Name -> label.text
+
                     is ModularSourceLabel.Fallback ->
                         stringResource(R.string.modular_source_label, label.ordinal)
+
                     ModularSourceLabel.ThisPhone -> stringResource(R.string.modular_source_this_phone)
                 }
                 val stateLabel = stringResource(
@@ -232,7 +255,7 @@ internal fun ModularPeerSources(
                                     },
                                     modifier = Modifier.testTag("modular_source_state_${peer.id}"),
                                 )
-                                if (peer.controlsThisDevice) {
+                                if (peer.controlsThisDevice == true) {
                                     Text(
                                         stringResource(R.string.modular_source_controls_this_device),
                                         style = MaterialTheme.typography.labelLarge,
@@ -256,7 +279,7 @@ internal fun ModularPeerSources(
                                     outlined = true,
                                 ) {
                                     if (enabled) {
-                                        if (peer.controlsThisDevice) {
+                                        if (peer.controlsThisDevice != false) {
                                             disconnectCurrentCandidate = peer
                                         } else {
                                             onAction(peer, ModularPilotPeerAction.DISCONNECT)
@@ -276,17 +299,9 @@ internal fun ModularPeerSources(
                                 label = stringResource(R.string.modular_source_forget),
                                 tag = "modular_source_forget_${peer.id}",
                                 describedLabel = sourceLabel,
-                                enabled = enabled && !peer.connected,
+                                enabled = enabled,
                                 outlined = false,
-                                onClick = { if (enabled && !peer.connected) forgetCandidate = peer },
-                            )
-                        }
-                        if (peer.connected) {
-                            Text(
-                                stringResource(R.string.modular_source_disconnect_before_forget),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.testTag("modular_source_forget_hint_${peer.id}"),
+                                onClick = { if (enabled) forgetCandidate = peer },
                             )
                         }
                     }

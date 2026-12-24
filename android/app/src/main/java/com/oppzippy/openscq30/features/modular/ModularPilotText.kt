@@ -128,7 +128,7 @@ internal fun ModularPilotCommandFailure.summaryRes(): Int = when (this) {
 
     is ModularPilotCommandFailure.PeerListChanged -> R.string.modular_peer_list_changed
 
-    is ModularPilotCommandFailure.PeerStillConnected -> R.string.modular_peer_still_connected
+    is ModularPilotCommandFailure.PeerListMismatch -> R.string.modular_peer_list_mismatch
 
     is ModularPilotCommandFailure.PeerListUnavailable -> R.string.modular_peer_list_unavailable
 

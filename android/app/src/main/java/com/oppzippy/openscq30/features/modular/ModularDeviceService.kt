@@ -1,7 +1,7 @@
 package com.oppzippy.openscq30.features.modular
 
-import android.content.Context
 import android.bluetooth.BluetoothManager
+import android.content.Context
 import com.oppzippy.openscq30.features.migration.LegacyProfilePaths
 import com.oppzippy.openscq30.features.soundcoredevice.AndroidRfcommConnectorImpl
 import com.oppzippy.openscq30.lib.bindings.AndroidRfcommConnector
@@ -350,6 +350,7 @@ class ModularDeviceService internal constructor(
         expectedSession: ModularSessionToken,
     ): ModularWriteResult = withContext(NonCancellable + dispatcher) {
         val active = requireActiveSession(expectedSession)
+        active.bridge.setLocalSourceName(localSourceName?.invoke())
         active.bridge.writePeer(
             sessionToken = active.sessionToken,
             revision = expectedRevision.toULong(),
@@ -364,16 +365,15 @@ class ModularDeviceService internal constructor(
      * The read is bound to the displayed session token and revision; the previous confirmed list stays
      * visible until a complete fresh page set replaces it.
      */
-    suspend fun refreshPeers(
-        expectedRevision: Long,
-        expectedSession: ModularSessionToken,
-    ): ModularWriteResult = withContext(NonCancellable + dispatcher) {
-        val active = requireActiveSession(expectedSession)
-        active.bridge.refreshPeers(
-            sessionToken = active.sessionToken,
-            revision = expectedRevision.toULong(),
-        )
-    }
+    suspend fun refreshPeers(expectedRevision: Long, expectedSession: ModularSessionToken): ModularWriteResult =
+        withContext(NonCancellable + dispatcher) {
+            val active = requireActiveSession(expectedSession)
+            active.bridge.setLocalSourceName(localSourceName?.invoke())
+            active.bridge.refreshPeers(
+                sessionToken = active.sessionToken,
+                revision = expectedRevision.toULong(),
+            )
+        }
 
     /**
      * Runs one write against the session that is open now.

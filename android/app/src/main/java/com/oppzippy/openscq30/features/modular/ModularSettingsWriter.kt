@@ -222,6 +222,75 @@ internal class ModularSettingsWriter(
         }
     }
 
+    /**
+     * Refreshes the remembered-source list of the displayed snapshot.
+     *
+     * The refresh is bound to the displayed session token and revision and serialized with the
+     * other writes. A refresh is read-only, so no pending marker is shown; its typed outcome is
+     * reported through the same feedback as a setting write so a refusal or failed read is visible
+     * instead of being swallowed. A stale revision or replaced session is a harmless race and is
+     * left to the next confirmed snapshot.
+     */
+    fun submitPeerRefresh(
+        displayed: ModularPilotState,
+        refresh: suspend (revision: Long, sessionToken: ModularSessionToken) -> ModularPilotWriteOutcome,
+    ) {
+        val startEpoch = synchronized(lock) { epoch }
+        scope.launch {
+            val token = displayed.sessionToken ?: return@launch
+            val outcome = try {
+                operations.withLock {
+                    if (isStale(startEpoch)) return@launch
+                    refresh(displayed.view.revision, token)
+                }
+            } catch (_: ModularSessionReplacedException) {
+                ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_SESSION)
+            } catch (_: ModularSessionNotOpenException) {
+                ModularPilotWriteOutcome.Rejected(ModularPilotRejection.CLOSED)
+            } catch (failure: ModularServiceException) {
+                if (!isStale(startEpoch)) {
+                    _feedback.value = ModularSettingWriteFeedback(
+                        settingId = PEER_SETTING_ID,
+                        failure = failure.toPilotOperationError(),
+                    )
+                }
+                return@launch
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (_: Throwable) {
+                if (!isStale(startEpoch)) {
+                    _feedback.value = ModularSettingWriteFeedback(
+                        settingId = PEER_SETTING_ID,
+                        failure = ModularPilotOperationError.RUNTIME_UNAVAILABLE,
+                    )
+                }
+                return@launch
+            }
+            if (isStale(startEpoch)) return@launch
+            when (outcome) {
+                is ModularPilotWriteOutcome.Failed,
+                ModularPilotWriteOutcome.UnsupportedOutcome,
+                -> _feedback.value = ModularSettingWriteFeedback(
+                    settingId = PEER_SETTING_ID,
+                    outcome = outcome,
+                )
+
+                is ModularPilotWriteOutcome.Rejected -> {
+                    if (outcome.reason != ModularPilotRejection.STALE_REVISION &&
+                        outcome.reason != ModularPilotRejection.STALE_SESSION
+                    ) {
+                        _feedback.value = ModularSettingWriteFeedback(
+                            settingId = PEER_SETTING_ID,
+                            outcome = outcome,
+                        )
+                    }
+                }
+
+                else -> Unit
+            }
+        }
+    }
+
     private suspend fun writeValues(
         displayed: ModularPilotState,
         values: List<Pair<String, Value>>,

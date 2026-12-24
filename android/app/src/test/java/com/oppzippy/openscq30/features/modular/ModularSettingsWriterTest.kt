@@ -602,6 +602,38 @@ class ModularSettingsWriterTest {
     }
 
     @Test
+    fun aFailedPeerRefreshShowsItsTypedFailureAndAStaleRaceIsIgnored() = runBlocking {
+        val state = MutableStateFlow(readyState())
+        val displayed = state.value
+        val writer = ModularSettingsWriter(
+            scope = scope,
+            sessionState = state,
+            write = { _, _, _, _ -> error("a source refresh must not call the setting writer") },
+        )
+
+        writer.submitPeerRefresh(displayed) { _, _ ->
+            ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_REVISION)
+        }
+        repeat(3) { kotlinx.coroutines.yield() }
+        assertNull("a raced refresh leaves the next confirmed snapshot to report the state", writer.feedback.value)
+        assertTrue(writer.pendingWrites.value.isEmpty())
+
+        val failed = ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.PeerListUnavailable)
+        var call: Pair<Long, ModularSessionToken?>? = null
+        writer.submitPeerRefresh(displayed) { revision, session ->
+            call = revision to session
+            failed
+        }
+        val feedback = withTimeout(5_000) { writer.feedback.first { it != null } }!!
+
+        assertEquals(displayed.view.revision to displayed.sessionToken, call)
+        assertEquals("dualConnectionsDevices", feedback.settingId)
+        assertEquals(failed, feedback.outcome)
+        assertNull(feedback.failure)
+        assertTrue(writer.pendingWrites.value.isEmpty())
+    }
+
+    @Test
     fun aD1301AlarmActionIsBoundToTheDisplayedSessionAndConfirmedResult() = runBlocking {
         val state = MutableStateFlow(readyState())
         val displayed = state.value

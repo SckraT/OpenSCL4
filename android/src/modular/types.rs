@@ -156,7 +156,11 @@ pub struct ModularPeer {
     /// Whether the device reports this source as currently connected.
     pub connected: bool,
     /// Whether this connected source matches the phone's own Bluetooth adapter name.
-    pub controls_this_device: bool,
+    ///
+    /// `None` means the connected source's control identity could not be
+    /// established (the local adapter name or the record name is unusable), so
+    /// the UI confirms a disconnect instead of assuming the source is another device.
+    pub controls_this_device: Option<bool>,
     /// Sanitized label the UI can show for this source; presentation only.
     ///
     /// Missing when the device reported an empty, malformed or oversized name;
@@ -531,8 +535,8 @@ pub enum ModularCommandFailure {
     },
     /// The remembered-source list changed or the source is no longer listed.
     PeerListChanged,
-    /// The source is still connected; disconnect it before forgetting it.
-    PeerStillConnected,
+    /// The fresh list did not confirm the requested source removal.
+    PeerListMismatch,
     /// The remembered-source list could not be read or is unsupported.
     PeerListUnavailable,
     /// The device did not confirm the requested value.
@@ -631,9 +635,8 @@ impl From<CommandError> for ModularCommandFailure {
             CommandError::Session(error) => Self::Session {
                 failure: session_failure(error),
             },
-            CommandError::PeerListChanged | CommandError::PeerListMismatch { .. } => {
-                Self::PeerListChanged
-            }
+            CommandError::PeerListChanged => Self::PeerListChanged,
+            CommandError::PeerListMismatch { .. } => Self::PeerListMismatch,
             CommandError::PeerListUnavailable => Self::PeerListUnavailable,
             CommandError::GamingModeMismatch { .. }
             | CommandError::ButtonActionMismatch { .. }
@@ -1242,5 +1245,34 @@ const fn read_only_reason(reason: UnidentifiedReason) -> ModularReadOnlyReason {
         UnidentifiedReason::UnknownIdentity => ModularReadOnlyReason::UnknownIdentity,
         UnidentifiedReason::AmbiguousModel => ModularReadOnlyReason::AmbiguousModel,
         UnidentifiedReason::IncompatibleState => ModularReadOnlyReason::IncompatibleState,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn peer_list_failures_stay_distinct_from_generic_unconfirmed() {
+        assert_eq!(
+            ModularCommandFailure::from(CommandError::PeerListChanged),
+            ModularCommandFailure::PeerListChanged
+        );
+        assert_eq!(
+            ModularCommandFailure::from(CommandError::PeerListMismatch {
+                position: 1,
+                expected: 1,
+                observed: 2,
+            }),
+            ModularCommandFailure::PeerListMismatch
+        );
+        assert_eq!(
+            ModularCommandFailure::from(CommandError::PeerListUnavailable),
+            ModularCommandFailure::PeerListUnavailable
+        );
+        assert_eq!(
+            ModularCommandFailure::from(CommandError::QueueTimeout),
+            ModularCommandFailure::Unconfirmed
+        );
     }
 }

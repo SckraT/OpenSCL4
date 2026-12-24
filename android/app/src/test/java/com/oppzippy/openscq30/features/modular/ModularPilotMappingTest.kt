@@ -241,6 +241,19 @@ class ModularPilotMappingTest {
             ready.snapshot.peers,
         )
 
+        val unresolved = ModularSessionView(
+            sessionToken = 1uL,
+            revision = 14uL,
+            generation = 1uL,
+            connection = ModularConnection.Ready(
+                snapshot(peers = listOf(ModularPeer(10uL, true, null, "Phone"))),
+            ),
+        ).toPilotView().connection as ModularPilotConnection.Ready
+        assertEquals(
+            listOf(ModularPilotPeer(id = 10L, connected = true, controlsThisDevice = null, sourceName = "Phone")),
+            unresolved.snapshot.peers,
+        )
+
         val withoutList = ModularSessionView(
             sessionToken = 1uL,
             revision = 12uL,
@@ -263,6 +276,22 @@ class ModularPilotMappingTest {
         assertEquals(ModularPeerAction.FORGET, ModularPilotPeerAction.FORGET.toBinding())
         assertEquals(ModularPeerAction.CONNECT, ModularPilotPeerAction.CONNECT.toBinding())
         assertEquals(ModularPeerAction.DISCONNECT, ModularPilotPeerAction.DISCONNECT.toBinding())
+    }
+
+    @Test
+    fun peerListFailuresKeepTheirOwnTypes() {
+        assertEquals(
+            ModularPilotCommandFailure.PeerListChanged,
+            ModularCommandFailure.PeerListChanged.toPilotCommandFailure(),
+        )
+        assertEquals(
+            ModularPilotCommandFailure.PeerListMismatch,
+            ModularCommandFailure.PeerListMismatch.toPilotCommandFailure(),
+        )
+        assertEquals(
+            ModularPilotCommandFailure.PeerListUnavailable,
+            ModularCommandFailure.PeerListUnavailable.toPilotCommandFailure(),
+        )
     }
 
     @Test

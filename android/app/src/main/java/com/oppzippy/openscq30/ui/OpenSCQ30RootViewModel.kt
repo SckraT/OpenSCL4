@@ -984,17 +984,9 @@ class OpenSCQ30RootViewModel @Inject constructor(
     }
 
     fun refreshModularPeers(displayed: ModularPilotState) {
-        val sessionToken = displayed.sessionToken ?: return
         if (displayed.view.connection !is ModularPilotConnection.Ready) return
-        viewModelScope.launch {
-            try {
-                modularDeviceService.refreshPeers(displayed.view.revision, sessionToken)
-            } catch (failure: CancellationException) {
-                throw failure
-            } catch (_: Throwable) {
-                // A silent on-open refresh may race a newer revision or a closing session;
-                // the next confirmed snapshot or an explicit refresh reports the live state.
-            }
+        modularWriter.submitPeerRefresh(displayed) { revision, sessionToken ->
+            modularDeviceService.refreshPeers(revision, sessionToken).toPilotWriteOutcome()
         }
     }
 

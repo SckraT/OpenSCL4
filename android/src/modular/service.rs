@@ -163,13 +163,14 @@ struct PeerTokens {
 #[derive(Default)]
 struct PeerProjection {
     tokens: PeerTokens,
-    /// The projected remembered-source list of the last Ready revision.
+    /// The confirmed peer list of the last Ready revision.
     ///
     /// The session drops its private peer list on a link loss, but a client
     /// keeps the last confirmed snapshot available read-only during recovery.
-    /// This projection lets that snapshot retain its source list and tokens
-    /// without crossing the boundary with any address or name.
-    last_confirmed: Option<Vec<ModularPeer>>,
+    /// Retaining the sanitized peers lets that snapshot keep its source tokens
+    /// while recomputing the control marker against the current local name
+    /// instead of trusting an older snapshot flag.
+    last_confirmed: Option<Vec<DualConnectionsPeer>>,
     /// The phone's own Bluetooth adapter name, used only to mark its connected
     /// source row. It never leaves this projection or crosses the UniFFI boundary.
     local_source_name: Option<String>,
@@ -188,11 +189,11 @@ impl PeerProjection {
                 self.tokens
                     .entries
                     .retain(|(known, _)| peers.iter().any(|peer| peer.id == *known));
-                let projected = self
-                    .tokens
-                    .project(peers, self.local_source_name.as_deref());
-                self.last_confirmed = Some(projected.clone());
-                Some(projected)
+                self.last_confirmed = Some(peers.to_vec());
+                Some(
+                    self.tokens
+                        .project(peers, self.local_source_name.as_deref()),
+                )
             }
             // While multipoint is confirmed enabled, a state revision can be
             // published before its refreshed peer list completes. Keep the
@@ -219,7 +220,11 @@ impl PeerProjection {
         if ready {
             self.project_ready(peers, multipoint_enabled)
         } else {
-            self.last_confirmed.clone()
+            let confirmed = self.last_confirmed.clone()?;
+            Some(
+                self.tokens
+                    .project(&confirmed, self.local_source_name.as_deref()),
+            )
         }
     }
 
@@ -256,8 +261,7 @@ impl PeerTokens {
                 ModularPeer {
                     id,
                     connected: peer.connected,
-                    controls_this_device: local_source_name
-                        .is_some_and(|name| peer.is_connected_source_named(name)),
+                    controls_this_device: peer.controlling_source(local_source_name),
                     source_name: peer.source_name().map(str::to_owned),
                 }
             })
@@ -862,17 +866,6 @@ impl ModularSessionService {
                 reason: ModularRejection::PeerNotFound,
             });
         };
-        if matches!(action, ModularPeerAction::Forget)
-            && raw.peers.as_deref().is_some_and(|peers| {
-                peers
-                    .iter()
-                    .any(|candidate| candidate.id == peer && candidate.connected)
-            })
-        {
-            return Ok(ModularWriteResult::Failed {
-                failure: ModularCommandFailure::PeerStillConnected,
-            });
-        }
         let command = match action {
             ModularPeerAction::Forget => SessionCommand::ForgetPeer { id: peer },
             ModularPeerAction::Connect => SessionCommand::ConnectPeer { id: peer },
@@ -2772,13 +2765,13 @@ mod tests {
                 ModularPeer {
                     id: ready[1].id,
                     connected: false,
-                    controls_this_device: false,
+                    controls_this_device: Some(false),
                     source_name: None,
                 },
                 ModularPeer {
                     id: ready[0].id,
                     connected: true,
-                    controls_this_device: false,
+                    controls_this_device: None,
                     source_name: None,
                 },
             ],
@@ -2815,8 +2808,8 @@ mod tests {
         let ready = projection
             .project_view(true, true, Some(&peers))
             .expect("the confirmed list");
-        assert!(ready[0].connected && ready[0].controls_this_device);
-        assert!(!ready[1].connected && !ready[1].controls_this_device);
+        assert!(ready[0].connected && ready[0].controls_this_device == Some(true));
+        assert!(!ready[1].connected && ready[1].controls_this_device == Some(false));
         assert_eq!(ready[0].source_name.as_deref(), Some("Phone"));
         assert_eq!(ready[1].source_name.as_deref(), Some("Other"));
         let debug = format!("{ready:?}");
@@ -2834,7 +2827,16 @@ mod tests {
         let reordered = projection
             .project_view(true, true, Some(&reversed))
             .expect("the reordered list");
-        assert!(!reordered[0].controls_this_device);
-        assert!(reordered[1].controls_this_device);
+        assert_eq!(reordered[0].controls_this_device, Some(false));
+        assert_eq!(reordered[1].controls_this_device, Some(true));
+
+        // An unavailable local name cannot identify the controlling source; the
+        // marker becomes unknown instead of assuming every connected source is safe.
+        projection.local_source_name = None;
+        let unknown = projection
+            .project_view(true, true, Some(&peers))
+            .expect("the confirmed list");
+        assert_eq!(unknown[0].controls_this_device, None);
+        assert_eq!(unknown[1].controls_this_device, Some(false));
     }
 }

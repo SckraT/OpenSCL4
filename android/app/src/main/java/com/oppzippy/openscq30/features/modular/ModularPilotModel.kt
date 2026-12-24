@@ -124,7 +124,8 @@ data class ModularPilotToggle(val enabled: Boolean, val availability: ModularPil
 data class ModularPilotPeer(
     val id: Long,
     val connected: Boolean,
-    val controlsThisDevice: Boolean = false,
+    /** True when this source matched this phone, false when confirmed not to, null when unresolved. */
+    val controlsThisDevice: Boolean? = false,
     val sourceName: String? = null,
 )
 
@@ -336,8 +337,8 @@ sealed interface ModularPilotCommandFailure {
     /** The remembered-source list changed or the selected source is no longer listed. */
     data object PeerListChanged : ModularPilotCommandFailure
 
-    /** The source is still connected; disconnect it before forgetting it. */
-    data object PeerStillConnected : ModularPilotCommandFailure
+    /** The fresh source list did not confirm removing the selected source. */
+    data object PeerListMismatch : ModularPilotCommandFailure
 
     /** The remembered-source list could not be read or is unsupported. */
     data object PeerListUnavailable : ModularPilotCommandFailure
@@ -696,7 +697,7 @@ internal fun ModularCommandFailure.toPilotCommandFailure(): ModularPilotCommandF
 
     is ModularCommandFailure.PeerListChanged -> ModularPilotCommandFailure.PeerListChanged
 
-    is ModularCommandFailure.PeerStillConnected -> ModularPilotCommandFailure.PeerStillConnected
+    is ModularCommandFailure.PeerListMismatch -> ModularPilotCommandFailure.PeerListMismatch
 
     is ModularCommandFailure.PeerListUnavailable -> ModularPilotCommandFailure.PeerListUnavailable
 

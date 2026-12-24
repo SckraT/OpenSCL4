@@ -238,6 +238,24 @@ impl DualConnectionsPeer {
                 .zip(normalized_name_fingerprint(local_name))
                 .is_some_and(|(record, local)| record == local)
     }
+
+    /// Whether this connected source is the local adapter, or `None` when the
+    /// identity cannot be established from the record or local name.
+    ///
+    /// A disconnected source is never controlling (`Some(false)`). A connected
+    /// source with a missing or malformed record name, or a missing or unusable
+    /// local name, leaves its control identity unknown instead of assuming it is
+    /// another device.
+    pub fn controlling_source(&self, local_name: Option<&str>) -> Option<bool> {
+        if !self.connected {
+            return Some(false);
+        }
+        let local_name = local_name?;
+        if self.source_name.is_none() || normalized_name_text(local_name).is_none() {
+            return None;
+        }
+        Some(self.is_connected_source_named(local_name))
+    }
 }
 
 impl fmt::Debug for DualConnectionsPeer {
@@ -498,8 +516,9 @@ pub fn decode_dual_connections_page(body: &[u8]) -> Result<DualConnectionsPage, 
     })
 }
 
-/// Trims and sanitizes a display name: rejects malformed/control-filled
-/// values, collapses runs of whitespace and removes zero padding around it.
+/// Trims and sanitizes a display name: rejects malformed names and names
+/// containing control, bidirectional or replacement characters, collapses runs
+/// of whitespace and removes zero padding around it.
 fn normalized_name_text(name: &str) -> Option<String> {
     let trimmed = name.trim_matches(|c: char| c == '\0' || c.is_whitespace());
     if trimmed.is_empty() {
@@ -516,6 +535,7 @@ fn normalized_name_text(name: &str) -> Option<String> {
                             | '\u{200F}'
                             | '\u{202A}'..='\u{202E}'
                             | '\u{2066}'..='\u{2069}'
+                            | '\u{FFFD}'
                     )))
     }) {
         return None;
@@ -798,6 +818,7 @@ mod tests {
         add_peer(0, 3, b"Bad\xFFName\0");
         add_peer(0, 4, "Evil\u{202E}Name\0".as_bytes());
         add_peer(1, 5, &[b'X'; 40]);
+        add_peer(1, 6, "Bad\u{FFFD}Name\0".as_bytes());
         let peers = decode_dual_connections_page(&body)
             .expect("the record layout is still valid")
             .peers();
@@ -809,6 +830,21 @@ mod tests {
         assert_eq!(peers[3].source_name(), None, "bidi controls are rejected");
         assert_eq!(peers[4].source_name(), None, "oversized names fall back");
         assert!(!peers[4].is_connected_source_named("XXXX"));
+        assert_eq!(
+            peers[5].source_name(),
+            None,
+            "replacement characters are rejected like other unsafe controls"
+        );
+        assert_eq!(peers[5].controlling_source(Some("BadName")), None);
+        assert_eq!(
+            peers[0].controlling_source(Some("Office\u{FFFD}PC")),
+            None,
+            "a replacement-filled local name cannot establish control identity"
+        );
+        assert_eq!(peers[0].controlling_source(Some("Office PC")), Some(true));
+        assert_eq!(peers[1].controlling_source(Some("Office PC")), Some(false));
+        assert_eq!(peers[0].controlling_source(None), None);
+        assert_eq!(peers[0].controlling_source(Some(" ")), None);
         let debug = format!("{peers:?}");
         assert!(!debug.contains("Office") && !debug.contains("Evil") && !debug.contains("Bad"));
     }

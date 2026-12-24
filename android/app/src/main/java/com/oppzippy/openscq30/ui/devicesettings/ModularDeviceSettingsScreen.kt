@@ -42,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -222,8 +223,11 @@ fun ModularDeviceSettingsScreen(
     val selectedGroup = entry?.arguments?.getString("id")
         ?.let { id -> SettingGroup.entries.firstOrNull { it.id == id } }
     val readOnly = connection !is ModularPilotConnection.Ready
-    LaunchedEffect(route, pilotState.sessionToken) {
-        if (route == MODULAR_CONNECTIONS && !readOnly) onRefreshPeers(pilotState)
+    val peersAvailable = content.peers != null
+    LaunchedEffect(route, pilotState.sessionToken, readOnly, peersAvailable) {
+        if (route == MODULAR_CONNECTIONS && !readOnly && peersAvailable) {
+            onRefreshPeers(pilotState)
+        }
     }
     val writeIfWritable: (List<Pair<String, Value>>) -> Unit = { values ->
         if (!readOnly && pendingWrites.isEmpty()) setSettingValues(values)
@@ -407,7 +411,14 @@ fun ModularDeviceSettingsScreen(
         },
     ) { padding ->
         Column(Modifier.padding(padding)) {
-            if (showReconnecting) ReconnectingBanner()
+            if (showReconnecting) {
+                val failure = (connection as? ModularPilotConnection.Reconnecting)?.failure
+                if (failure != null) {
+                    ModularReconnectingBanner(failure, onRetry)
+                } else {
+                    ReconnectingBanner()
+                }
+            }
             lost?.let { ModularLostBanner(it.failure, onRetry) }
             readOnlyConnection?.let { ModularReadOnlyBanner(it.reason) }
             snapshot.profileStoreFailure?.let { ModularProfileStoreFailureBanner(it) }
@@ -818,8 +829,51 @@ private fun ModularLostBanner(failure: ModularPilotFailure, onRetry: () -> Unit)
                     )
                 }
             }
-            TextButton(onClick = onRetry) {
-                Text(stringResource(R.string.sound_overview_retry))
+            TextButton(
+                onClick = onRetry,
+                modifier = Modifier.testTag("modular_lost_reconnect"),
+            ) {
+                Text(stringResource(R.string.modular_pilot_reconnect))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModularReconnectingBanner(failure: ModularPilotFailure, onRetry: () -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+    ) {
+        Row(
+            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    stringResource(R.string.sound_overview_reconnecting),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+                Text(
+                    stringResource(R.string.modular_pilot_control_interrupted),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+                Text(
+                    stringResource(failure.summaryRes()),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.testTag("modular_reconnecting_cause"),
+                )
+            }
+            TextButton(
+                onClick = onRetry,
+                modifier = Modifier.testTag("modular_reconnecting_reconnect"),
+            ) {
+                Text(stringResource(R.string.modular_pilot_reconnect))
             }
         }
     }

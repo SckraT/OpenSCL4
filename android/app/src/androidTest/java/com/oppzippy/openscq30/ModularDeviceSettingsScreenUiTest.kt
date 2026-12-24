@@ -303,8 +303,8 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         )
         composeRule.onNodeWithTag("modular_source_controls_22").assertDoesNotExist()
         composeRule.onNodeWithTag("modular_source_current_control_hint").assertExists()
-        composeRule.onNodeWithTag("modular_source_forget_21").assertIsNotEnabled()
-        composeRule.onNodeWithTag("modular_source_forget_22").assertIsNotEnabled()
+        composeRule.onNodeWithTag("modular_source_forget_21").assertIsEnabled()
+        composeRule.onNodeWithTag("modular_source_forget_22").assertIsEnabled()
 
         // Disconnecting an ordinary second source does not interrupt control and needs no warning.
         composeRule.onNodeWithTag("modular_source_disconnect_22").performClick()
@@ -324,6 +324,48 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
             listOf(desktop to ModularPilotPeerAction.DISCONNECT, phone to ModularPilotPeerAction.DISCONNECT),
             actions,
         )
+    }
+
+    @Test
+    fun unresolvedControlIdentityWarnsBeforeDisconnectingASource() {
+        val active = ModularPilotPeer(
+            id = 23L,
+            connected = true,
+            controlsThisDevice = null,
+            sourceName = "Pixel 9",
+        )
+        val state = readyState(a3062Snapshot("Normal", peers = listOf(active)))
+        val actions = mutableListOf<Pair<ModularPilotPeer, ModularPilotPeerAction>>()
+        composeRule.setContent {
+            OpenSCQ30Theme(dynamicColor = false) {
+                ModularDeviceSettingsScreen(
+                    pilotState = state,
+                    pendingWrites = emptyMap(),
+                    writeFeedback = null,
+                    onBack = {},
+                    onRetry = {},
+                    onDisconnect = {},
+                    setSettingValues = {},
+                    onPeerAction = { _, peer, action -> actions += peer to action },
+                )
+            }
+        }
+        composeRule.onNode(hasText(getString(R.string.sound_overview_connections)) and hasClickAction())
+            .performClick()
+        waitFor(hasTestTag("modular_source_23"))
+
+        composeRule.onNodeWithTag("modular_source_disconnect_23").performClick()
+        waitFor(hasText(getString(R.string.modular_source_disconnect_unresolved_title)))
+        composeRule.onNodeWithText(getString(R.string.modular_source_disconnect_unresolved_text)).assertExists()
+        composeRule.onNodeWithText(getString(R.string.cancel)).performClick()
+        composeRule.waitForIdle()
+        assertEquals(emptyList<Pair<ModularPilotPeer, ModularPilotPeerAction>>(), actions)
+
+        composeRule.onNodeWithTag("modular_source_disconnect_23").performClick()
+        waitFor(hasTestTag("modular_source_confirm_disconnect_current_23"))
+        composeRule.onNodeWithTag("modular_source_confirm_disconnect_current_23").performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf(active to ModularPilotPeerAction.DISCONNECT), actions)
     }
 
     @Test
@@ -810,6 +852,9 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
             current = reconnecting
         }
         waitFor(hasText(getString(R.string.sound_overview_reconnecting)))
+        composeRule.onNodeWithTag("modular_reconnecting_cause")
+            .assertTextEquals(getString(R.string.modular_pilot_failure_disconnected))
+        composeRule.onNodeWithTag("modular_reconnecting_reconnect").assertExists()
         composeRule.onNode(hasText(translateSettingId("windNoiseSuppression")) and isToggleable())
             .assertIsNotEnabled().assertIsOn()
 
@@ -826,8 +871,8 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
             sessionToken = current.sessionToken,
         )
         composeRule.runOnIdle { current = failed }
-        waitFor(hasText(getString(R.string.sound_overview_retry)))
-        composeRule.onNodeWithText(getString(R.string.sound_overview_retry)).performClick()
+        waitFor(hasText(getString(R.string.modular_pilot_reconnect)))
+        composeRule.onNodeWithText(getString(R.string.modular_pilot_reconnect)).performClick()
         assertEquals(1, retries)
         composeRule.onNode(hasText(translateSettingId("windNoiseSuppression")) and isToggleable())
             .assertIsNotEnabled().assertIsOn()
