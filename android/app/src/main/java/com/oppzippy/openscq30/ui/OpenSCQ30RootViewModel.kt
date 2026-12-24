@@ -65,7 +65,11 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 
-/** The modular session owned by the bound service, together with the saved target used for navigation only. */
+/**
+ * A modular session shown by the UI, together with its address: the session owned by the bound service
+ * with the saved target used for navigation only, or the live session the application coordinator owns
+ * on a cold start.
+ */
 data class ModularDeviceScreenState(val address: String?, val pilotState: ModularPilotState)
 
 /** Which stored quick-preset action produced [ModularStoredPresetFeedback]. */
@@ -305,6 +309,38 @@ class OpenSCQ30RootViewModel @Inject constructor(
         }
         ModularDeviceScreenState(address, state)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /**
+     * A live modular session the application coordinator still owns while this view model has no bound
+     * target yet, such as on a cold start of the Activity. Derived from the application-scoped coordinator
+     * rather than the service binding; the virtual demo and a closed session are excluded.
+     */
+    val modularLiveSessionState: StateFlow<ModularDeviceScreenState?> = modularCoordinator.pilotState
+        .map { state -> liveModularSession(state, modularCoordinator.activeTargetAddress()) }
+        .stateIn(
+            viewModelScope,
+            SharingStarted.Eagerly,
+            // The coordinator already owns the session when this view model is created on a cold start, so the
+            // first composition of the list must not wait for the first emission.
+            liveModularSession(modularCoordinator.pilotState.value, modularCoordinator.activeTargetAddress()),
+        )
+
+    private fun liveModularSession(state: ModularPilotState, activeTargetAddress: String?): ModularDeviceScreenState? {
+        if (activeTargetAddress.isNullOrBlank() || state.view.connection is ModularPilotConnection.Closed) {
+            return null
+        }
+        return ModularDeviceScreenState(activeTargetAddress, state)
+    }
+
+    /**
+     * The modular session the device list shows: the bound screen state when this view model has one, otherwise
+     * the live session the application coordinator still owns.
+     */
+    val modularListSessionState: StateFlow<ModularDeviceScreenState?> = combine(
+        modularScreenState,
+        modularLiveSessionState,
+    ) { bound, live -> bound ?: live }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, modularScreenState.value ?: modularLiveSessionState.value)
 
     private fun modularSlotModel(): String? =
         modularScreenState.value?.pilotState?.view?.connection?.confirmedSnapshot()?.model

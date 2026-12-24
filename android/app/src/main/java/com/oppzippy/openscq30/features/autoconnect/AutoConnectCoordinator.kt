@@ -147,6 +147,12 @@ class AutoConnectCoordinator private constructor(
     val pilotState: StateFlow<ModularPilotState>
         get() = pilotSession().pilotState
 
+    /**
+     * The MAC address of the real RFCOMM target this coordinator owns, or null when its campaign targets
+     * the virtual demo or no real target was resolved.
+     */
+    fun activeTargetAddress(): String? = pilot?.activeTargetAddress()
+
     /** Connects a device on its ACL broadcast, also when it was started before: the broadcast means it reconnected. */
     suspend fun handleConnectedDevice(macAddress: String) {
         if (!isSystemEventAllowed()) return
@@ -307,6 +313,9 @@ class AutoConnectCoordinator private constructor(
         private var publishSequence = 0L
         private val _pilotState = MutableStateFlow(ModularPilotState(0, _view.value.toPilotView()))
         val pilotState: StateFlow<ModularPilotState> = _pilotState.asStateFlow()
+
+        /** The MAC address of the resolved real RFCOMM target, or null for the demo or an unresolved target. */
+        fun activeTargetAddress(): String? = (resolvedTarget as? ModularSessionTarget.Rfcomm)?.macAddress
 
         /** The session that currently owns the displayed state, if any. */
         private var currentToken: ModularSessionToken? = service.publishedSession.value.token

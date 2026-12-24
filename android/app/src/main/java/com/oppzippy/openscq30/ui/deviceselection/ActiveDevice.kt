@@ -2,12 +2,17 @@ package com.oppzippy.openscq30.ui.deviceselection
 
 import androidx.annotation.StringRes
 import com.oppzippy.openscq30.R
+import com.oppzippy.openscq30.features.modular.ModularPilotConnection
+import com.oppzippy.openscq30.features.modular.ModularPilotState
+import com.oppzippy.openscq30.features.modular.snapshot
+import com.oppzippy.openscq30.features.modular.toDeviceSettingsContent
 import com.oppzippy.openscq30.lib.bindings.ClientBattery
 import com.oppzippy.openscq30.lib.bindings.ClientBatteryLabel
 import com.oppzippy.openscq30.lib.bindings.clientDeviceBatteries
 import com.oppzippy.openscq30.lib.bindings.clientWithMissingEarbud
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
 import com.oppzippy.openscq30.lib.wrapper.Setting
+import com.oppzippy.openscq30.ui.sound.isOnlyOneEarbudConnected
 
 enum class ActiveDeviceState {
     Connecting,
@@ -35,6 +40,59 @@ fun ActiveDevice?.toAppControlSnapshot(): AppControlSnapshot = if (this == null)
 internal fun ActiveDeviceState.toAppControlPhase(): AppControl = when (this) {
     ActiveDeviceState.Connecting -> AppControl.Connecting
     ActiveDeviceState.Connected -> AppControl.Controlling
+}
+
+/** The confirmed settings of a modular session: the same list the device screen reads. */
+internal fun ModularPilotState.modularListSettings(): Map<String, Setting> =
+    snapshot()?.toDeviceSettingsContent()?.settings.orEmpty().toMap()
+
+/**
+ * The device list's active device for a modular session: an open session with confirmed device state is
+ * controlled, an open session that is still connecting, reconnecting or powering off is connecting, and a
+ * settled loss has no place on the list. Batteries come from the session's own confirmed snapshot, the same
+ * way the device screen reads them. The mapping follows the surface projection of [ModularPilotConnection].
+ */
+internal fun modularListActiveDevice(
+    address: String?,
+    state: ModularPilotState,
+    showOneEarbudBadge: Boolean,
+): ActiveDevice? {
+    if (address == null) return null
+    return when (val connection = state.view.connection) {
+        is ModularPilotConnection.Ready -> controlledActiveDevice(address, state, showOneEarbudBadge)
+
+        // A read-only session is open: the device screen shows it, so the list must not offer to connect it.
+        is ModularPilotConnection.ReadOnly -> if (connection.lastConfirmed != null) {
+            controlledActiveDevice(address, state, showOneEarbudBadge)
+        } else {
+            ActiveDevice(address, ActiveDeviceState.Connecting)
+        }
+
+        is ModularPilotConnection.Connecting,
+        is ModularPilotConnection.Reconnecting,
+        is ModularPilotConnection.PoweringOff,
+        -> ActiveDevice(address, ActiveDeviceState.Connecting)
+
+        is ModularPilotConnection.PoweredOff,
+        is ModularPilotConnection.Failed,
+        is ModularPilotConnection.Closed,
+        -> null
+    }
+}
+
+private fun controlledActiveDevice(
+    address: String,
+    state: ModularPilotState,
+    showOneEarbudBadge: Boolean,
+): ActiveDevice {
+    val values = state.modularListSettings()
+    val oneEarbudOnly = isOnlyOneEarbudConnected(values)
+    return ActiveDevice(
+        macAddress = address,
+        state = ActiveDeviceState.Connected,
+        batteries = withMissingEarbud(deviceBatteries(values), oneEarbudOnly),
+        oneEarbudOnly = oneEarbudOnly && showOneEarbudBadge,
+    )
 }
 
 /**
