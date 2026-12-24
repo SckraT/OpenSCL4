@@ -192,6 +192,20 @@ class AutoConnectCoordinator private constructor(
     fun requestSessionOpen(expectedRevision: Long? = null) = pilotSession().requestOpen(expectedRevision)
 
     /**
+     * Re-establishes the active modular session after its phone Bluetooth link returned.
+     *
+     * The sender only asks when the phone link itself was lost; explicit disconnects and the
+     * closed mode still gate the request. The session is released before a fresh one opens so
+     * the surfaces and controls receive a newly confirmed snapshot instead of the pre-loss Ready.
+     */
+    fun requestSessionReopen() {
+        pilot?.requestReopen()
+    }
+
+    /** The real saved address of the active campaign, or null for the virtual demo / no campaign. */
+    fun activeTargetAddress(): String? = pilot?.activeTargetAddress()
+
+    /**
      * Opens the saved device the standard selection chose, through the same serialized owner as the pilot
      * session. The autoconnect toggle does not gate a manual request.
      *
@@ -351,6 +365,14 @@ class AutoConnectCoordinator private constructor(
             events.trySend(Event.ManualOpen(expectedRevision))
         }
 
+        fun requestReopen() {
+            if (!closedMode() || explicitlyDisconnected) return
+            events.trySend(Event.Reopen)
+        }
+
+        fun activeTargetAddress(): String? =
+            (campaignTarget as? CampaignTarget.SavedDevice)?.macAddress
+
         fun requestSavedOpen(macAddress: String, expectedRevision: Long? = null, fromSystemEvent: Boolean = false) {
             events.trySend(Event.SavedDeviceOpen(macAddress, expectedRevision, fromSystemEvent))
         }
@@ -386,6 +408,8 @@ class AutoConnectCoordinator private constructor(
                 }
 
                 is Event.SystemOpen -> onSystemOpen(event.address)
+
+                Event.Reopen -> onReopen()
 
                 is Event.ProfileResolved -> {
                     if (event.lookupId == profileLookupId) {
@@ -469,6 +493,34 @@ class AutoConnectCoordinator private constructor(
         }
 
         /**
+         * Releases the current session or in-progress attempt and opens the same campaign target
+         * again. The closed-mode setting and an explicit disconnect still win; an idle coordinator
+         * has no live session to refresh.
+         */
+        private suspend fun onReopen() {
+            if (!closedMode() || explicitlyDisconnected || phase == Phase.Idle) return
+            val target = campaignTarget
+            val resolved = resolvedTarget ?: when (val resolution = resolveCampaignTarget(target)) {
+                is ModularTargetResolution.Failed -> {
+                    failSelection(target, resolution.failure)
+                    return
+                }
+
+                is ModularTargetResolution.Selected -> resolution.target
+            }
+            if (isInProgress()) {
+                releaseForSwitch()
+            }
+            campaignTarget = target
+            resolvedTarget = resolved
+            beginCampaign(
+                target,
+                resolved,
+                refreshRealTarget = resolved is ModularSessionTarget.Rfcomm,
+            )
+        }
+
+        /**
          * A saved device selected in the standard flow. The resolver is consulted once per request and its
          * target is kept for the whole campaign, so its recovery attempts never pick the backend again: a
          * record that disappears meanwhile cannot turn the selected demo into a real target.
@@ -479,7 +531,13 @@ class AutoConnectCoordinator private constructor(
             if (!canOpenSavedDevice(fromSystemEvent)) return
             val target = CampaignTarget.SavedDevice(macAddress)
             if (target == campaignTarget && resolvedTarget != null && isInProgress()) {
-                // The request coincides with the attempt that is already running for this device.
+                // A duplicate OS event joins the attempt already running. A manual
+                // reopen from a new Activity/ViewModel while the session is active
+                // republishes the current state under a fresh surface sequence,
+                // without reopening the socket or dropping the confirmed snapshot.
+                if (!fromSystemEvent && phase == Phase.Active) {
+                    publishView(_view.value)
+                }
                 return
             }
             when (val resolution = resolveCampaignTarget(target)) {
@@ -993,6 +1051,7 @@ class AutoConnectCoordinator private constructor(
             ) : Event
             data class SystemOpen(val address: String) : Event
             data class ProfileResolved(val lookupId: Long, val address: String?) : Event
+            data object Reopen : Event
             data object SessionChanged : Event
             data class AttemptFinished(val attempt: Long, val outcome: AttemptOutcome) : Event
             data class RetryDue(val attempt: Long) : Event

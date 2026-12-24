@@ -262,6 +262,44 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
     }
 
     @Test
+    fun aReconnectingSessionExplainsTheInterruptedControlAndOffersReconnect() {
+        var current by mutableStateOf(readyState(a3062Snapshot("Normal")))
+        var retries = 0
+        composeRule.setContent {
+            OpenSCQ30Theme(dynamicColor = false) {
+                ModularDeviceSettingsScreen(
+                    pilotState = current,
+                    pendingWrites = emptyMap(),
+                    writeFeedback = null,
+                    onBack = {},
+                    onRetry = { retries++ },
+                    onDisconnect = {},
+                    setSettingValues = {},
+                )
+            }
+        }
+        composeRule.runOnIdle {
+            current = current.copy(
+                sequence = current.sequence + 1,
+                view = current.view.copy(
+                    revision = current.view.revision + 1,
+                    connection = ModularPilotConnection.Reconnecting(
+                        requireReadySnapshot(current),
+                        disconnectedFailure(),
+                    ),
+                ),
+            )
+        }
+        waitFor(hasTestTag("modular_reconnecting_banner"))
+        composeRule.onNodeWithTag("modular_reconnecting_detail").assertTextEquals(
+            getString(R.string.modular_reconnecting_detail),
+        )
+        composeRule.onNodeWithTag("modular_reconnecting_reason").assertExists()
+        composeRule.onNodeWithTag("modular_reconnecting_retry").performClick()
+        assertEquals(1, retries)
+    }
+
+    @Test
     fun a3949ShowsNoForeignModeOrLdacAndKeepsItsCurveReadOnly() {
         show(readyState(a3949Snapshot()))
 

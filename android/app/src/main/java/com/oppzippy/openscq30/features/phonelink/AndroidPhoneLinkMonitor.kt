@@ -34,6 +34,7 @@ class AndroidPhoneLinkMonitor @Inject constructor(@ApplicationContext private va
 
     @Volatile
     private var started = false
+    private var startOwners = 0
 
     override val snapshot: StateFlow<PhoneLinkSignals> = core.snapshot
 
@@ -55,7 +56,9 @@ class AndroidPhoneLinkMonitor @Inject constructor(@ApplicationContext private va
         }
     }
 
+    @Synchronized
     override fun start() {
+        startOwners++
         if (started) return
         core.start()
         ContextCompat.registerReceiver(
@@ -73,8 +76,10 @@ class AndroidPhoneLinkMonitor @Inject constructor(@ApplicationContext private va
         refresh()
     }
 
+    @Synchronized
     override fun stop() {
-        if (!started) return
+        if (startOwners > 0) startOwners--
+        if (!started || startOwners > 0) return
         started = false
         try {
             context.unregisterReceiver(receiver)

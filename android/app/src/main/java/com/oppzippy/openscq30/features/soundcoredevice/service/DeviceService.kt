@@ -25,6 +25,9 @@ import com.oppzippy.openscq30.features.modular.ModularDeviceNotification
 import com.oppzippy.openscq30.features.modular.ModularPilotConnection
 import com.oppzippy.openscq30.features.modular.ModularPilotState
 import com.oppzippy.openscq30.features.modular.ModularPilotSurface
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkFreshness
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkFreshnessGate
+import com.oppzippy.openscq30.features.phonelink.phoneLinkBlocksControl
 import com.oppzippy.openscq30.features.modular.ModularPilotSurfacePresenter
 import com.oppzippy.openscq30.features.modular.ModularPilotSurfaceRevision
 import com.oppzippy.openscq30.features.modular.SavedDevicesCatalog
@@ -152,6 +155,9 @@ class DeviceService : LifecycleService() {
     @Inject
     lateinit var modularPilotSurfacePresenter: ModularPilotSurfacePresenter
 
+    @Inject
+    lateinit var phoneLinkMonitor: com.oppzippy.openscq30.features.phonelink.PhoneLinkMonitor
+
     /** Process-wide gate that awaits this service's legacy release before a presence event opens modular. */
     @Inject
     lateinit var legacyGate: LegacyConnectionGate
@@ -207,6 +213,8 @@ class DeviceService : LifecycleService() {
     )
     val connectionStatusFlow: MutableStateFlow<ConnectionStatus> = connectionController.connectionStatusFlow
     private var lostRetentionJob: Job? = null
+    private val phoneLinkFreshness = PhoneLinkFreshnessGate()
+    private var phoneLinkRecoveryRequested = false
 
     /** The single owner of the legacy/modular handover; injected fields are read lazily. */
     private val connections: DeviceServiceConnections by lazy {
@@ -506,14 +514,43 @@ class DeviceService : LifecycleService() {
         }
 
         lifecycleScope.launch {
-            combine(connectionStatusFlow, modularCoordinator.pilotState) { status, state ->
+            combine(
+                connectionStatusFlow,
+                modularCoordinator.pilotState,
+                phoneLinkMonitor.snapshot,
+            ) { status, state, phoneLink ->
+                val modularActive = connections.modularActive
+                val physicallyBlocked = modularActive &&
+                    phoneLinkBlocksControl(
+                        phoneLink,
+                        connections.modularTargetAddress.value,
+                    )
+                val freshness = if (modularActive) {
+                    phoneLinkFreshness.update(
+                        physicallyBlocked = physicallyBlocked,
+                        sequence = state.sequence,
+                        ready = state.view.connection is ModularPilotConnection.Ready,
+                    )
+                } else {
+                    phoneLinkFreshness.reset()
+                    PhoneLinkFreshness(blocked = false, needsFreshSync = false)
+                }
+                if (!modularActive || !freshness.blocked || physicallyBlocked) {
+                    phoneLinkRecoveryRequested = false
+                }
+                if (modularActive && freshness.needsFreshSync && !phoneLinkRecoveryRequested) {
+                    phoneLinkRecoveryRequested = true
+                    modularCoordinator.requestSessionReopen()
+                }
                 connectionConnected(
-                    modularOwnsConnection = connections.modularActive,
+                    modularOwnsConnection = modularActive,
                     modularReady = state.view.connection is ModularPilotConnection.Ready,
                     legacyConnected = status is ConnectionStatus.Connected,
+                    phoneLinkBlocked = freshness.blocked,
                 )
             }.collect { _isConnected.value = it }
         }
+        phoneLinkMonitor.start()
         _isRunning.value = true
     }
 
@@ -557,6 +594,7 @@ class DeviceService : LifecycleService() {
     override fun onDestroy() {
         super.onDestroy()
         Log.i(TAG, "stopping service")
+        phoneLinkMonitor.stop()
         unregisterReceiver(broadcastReceiver)
         unregisterReceiver(linkReceiver)
         cancelNotification()
@@ -582,6 +620,13 @@ class DeviceService : LifecycleService() {
         _isConnected.value = false
         LdacTileService.requestUpdate(applicationContext)
         _isRunning.value = false
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        Log.i(TAG, "task removed, stopping service")
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+        super.onTaskRemoved(rootIntent)
     }
 
     /** Returns the names of the quick presets that exist for [device], or null if they could not be fetched. */
@@ -643,7 +688,20 @@ class DeviceService : LifecycleService() {
     private fun modularForegroundNotification(): Notification {
         val state = modularCoordinator.pilotState.value
         val revision = ModularPilotSurfaceRevision(state.sequence, state.sessionToken, state.view.revision)
-        return ModularDeviceNotification.build(applicationContext, state.view.toSurface(), revision)
+        val surface = state.view.toSurface().let {
+            if (it is ModularPilotSurface.Ready &&
+                connections.modularActive &&
+                com.oppzippy.openscq30.features.phonelink.phoneLinkBlocksControl(
+                    phoneLinkMonitor.snapshot.value,
+                    connections.modularTargetAddress.value,
+                )
+            ) {
+                it.copy(writable = false)
+            } else {
+                it
+            }
+        }
+        return ModularDeviceNotification.build(applicationContext, surface, revision)
             ?: ModularDeviceNotification.build(
                 applicationContext,
                 ModularPilotSurface.Connecting(null),

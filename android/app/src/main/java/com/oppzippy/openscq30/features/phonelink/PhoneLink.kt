@@ -36,6 +36,32 @@ data class PhoneLinkSnapshot(
     }
 }
 
+/**
+ * Whether the phone's observed Bluetooth link forbids controlling [address].
+ *
+ * The app's own RFCOMM socket is not evidence that Android still has the phone
+ * Bluetooth link, so [controlledAddress] is not used here. A known Bluetooth
+ * off, missing permission or unsupported radio blocks writes, and a ready
+ * adapter whose profile scan and ACL events do not list the device reports it
+ * as `NotLinked`. An unknown adapter state does not falsely claim `NotLinked`.
+ */
+fun phoneLinkBlocksControl(signals: PhoneLinkSignals, address: String?): Boolean {
+    if (address == null) return false
+    return when (signals.access) {
+        BluetoothAccess.Off, BluetoothAccess.PermissionDenied, BluetoothAccess.Unsupported -> true
+        BluetoothAccess.Unknown -> false
+        BluetoothAccess.Ready -> {
+            val snapshot = PhoneLinkReducer.reduce(
+                access = signals.access,
+                profileAddresses = signals.profileAddresses,
+                aclAddresses = signals.aclAddresses,
+                controlledAddress = null,
+            )
+            snapshot.linkOf(address) == PhoneBluetoothLink.NotLinked
+        }
+    }
+}
+
 object PhoneLinkReducer {
     fun reduce(
         access: BluetoothAccess,

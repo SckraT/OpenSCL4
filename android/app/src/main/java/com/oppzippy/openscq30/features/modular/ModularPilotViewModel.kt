@@ -216,7 +216,14 @@ class ModularPilotViewModel @Inject constructor(
      * The request is bound to the displayed revision: a retry that was replaced while it waited cannot start
      * a session of its own.
      */
-    fun retrySession() = coordinator.requestSessionOpen(expectedRevision = _uiState.value.sequence)
+    fun retrySession() {
+        val state = _uiState.value
+        if (state.view.connection is ModularPilotConnection.Reconnecting) {
+            coordinator.requestSessionReopen()
+        } else {
+            coordinator.requestSessionOpen(expectedRevision = state.sequence)
+        }
+    }
 
     /** Changes the mode to one of the options the confirmed projection offered. */
     fun changeMode(option: ModularPilotModeOption) {

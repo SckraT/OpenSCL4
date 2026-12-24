@@ -27,6 +27,8 @@ import com.oppzippy.openscq30.features.modular.StoredQuickPresetsState
 import com.oppzippy.openscq30.features.modular.snapshot
 import com.oppzippy.openscq30.features.modular.snapshot as fakeSnapshot
 import com.oppzippy.openscq30.features.modular.toPilotSnapshot
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkMonitor
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkSignals
 import com.oppzippy.openscq30.features.preferences.Preferences
 import com.oppzippy.openscq30.features.soundcoredevice.service.ConnectionStatus
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceConnectionManager
@@ -132,6 +134,9 @@ class OpenSCQ30RootViewModelTest {
         intentFactory = intentFactory,
         application = application,
         preferences = preferences,
+        phoneLinkMonitor = mockk<PhoneLinkMonitor>(relaxed = true).also {
+            every { it.snapshot } returns MutableStateFlow(PhoneLinkSignals())
+        },
         modularDeviceService = modularService,
         modularCoordinator = modularCoordinator,
         modularPilotSurfacePresenter = modularPilotSurfacePresenter,

@@ -2,6 +2,10 @@ package com.oppzippy.openscq30.features.modular
 
 import android.util.Log
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkMonitor
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkFreshness
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkFreshnessGate
+import com.oppzippy.openscq30.features.phonelink.phoneLinkBlocksControl
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
 import com.oppzippy.openscq30.features.soundcoredevice.service.LegacySurfaceOwnership
 import java.util.concurrent.atomic.AtomicBoolean
@@ -69,12 +73,19 @@ class ModularPilotSurfacePresenter internal constructor(
     },
     private val retryDelayMillis: Long = RETRY_DELAY_MILLIS,
     private val legacyOwnership: StateFlow<LegacySurfaceOwnership.Snapshot> = DeviceService.systemSurfaceOwnership,
+    private val phoneLinkMonitor: PhoneLinkMonitor? = null,
 ) {
     @Inject
     constructor(
         coordinator: AutoConnectCoordinator,
         sink: ModularPilotSurfaceSink,
-    ) : this(coordinator, sink, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+        phoneLinkMonitor: PhoneLinkMonitor,
+    ) : this(
+        coordinator,
+        sink,
+        CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        phoneLinkMonitor = phoneLinkMonitor,
+    )
 
     private val started = AtomicBoolean(false)
 
@@ -87,6 +98,8 @@ class ModularPilotSurfacePresenter internal constructor(
     private val updates = Mutex()
     private var lastSequence = -1L
     private var lastOwnership: LegacySurfaceOwnership.Snapshot? = null
+    private var lastLinkBlocked: Boolean? = null
+    private val phoneLinkFreshness = PhoneLinkFreshnessGate()
     private var pending: PendingRevision? = null
     private var retryJob: Job? = null
 
@@ -116,8 +129,15 @@ class ModularPilotSurfacePresenter internal constructor(
             }
             while (currentCoroutineContext().isActive) {
                 try {
-                    combine(coordinator.pilotState, legacyOwnership) { _, _ -> Unit }
-                        .collect { present(readPilotState, readLegacyOwnership) }
+                    val observed = if (phoneLinkMonitor == null) {
+                        combine(coordinator.pilotState, legacyOwnership) { _, _ -> Unit }
+                    } else {
+                        combine(coordinator.pilotState, legacyOwnership, phoneLinkMonitor.snapshot) {
+                            _, _, _ ->
+                            Unit
+                        }
+                    }
+                    observed.collect { present(readPilotState, readLegacyOwnership) }
                 } catch (cancellation: CancellationException) {
                     throw cancellation
                 } catch (failure: Exception) {
@@ -162,7 +182,7 @@ class ModularPilotSurfacePresenter internal constructor(
         publishLegacy: suspend () -> Unit,
     ): Boolean = updates.withLock {
         val state = readPilotState()
-        val surface = state.view.toSurface()
+        val surface = surfaceFor(state, updatePhoneLinkGate(state).blocked)
         if (legacyOwnership.value.held || surface is ModularPilotSurface.Inactive) {
             publishLegacy()
             return@withLock true
@@ -193,17 +213,47 @@ class ModularPilotSurfacePresenter internal constructor(
         ownership: LegacySurfaceOwnership.Snapshot,
         force: Boolean,
     ): Boolean {
-        if (!force && pending == null && state.sequence == lastSequence && ownership == lastOwnership) {
+        val linkBlocked = updatePhoneLinkGate(state).blocked
+        if (!force && pending == null && state.sequence == lastSequence &&
+            ownership == lastOwnership && linkBlocked == lastLinkBlocked
+        ) {
             return true
         }
         val revision = ModularPilotSurfaceRevision(state.sequence, state.sessionToken, state.view.revision)
-        val surface = if (ownership.held) ModularPilotSurface.Suppressed else state.view.toSurface()
+        val surface = if (ownership.held) ModularPilotSurface.Suppressed else surfaceFor(state, linkBlocked)
         if (!deliverLocked(surface, revision)) {
             return false
         }
         lastSequence = state.sequence
         lastOwnership = ownership
+        lastLinkBlocked = linkBlocked
         return true
+    }
+
+    private fun updatePhoneLinkGate(state: ModularPilotState): PhoneLinkFreshness {
+        val monitor = phoneLinkMonitor ?: return PhoneLinkFreshness(blocked = false, needsFreshSync = false)
+        val physicallyBlocked = phoneLinkBlocksControl(
+            monitor.snapshot.value,
+            coordinator.activeTargetAddress(),
+        )
+        return phoneLinkFreshness.update(
+            physicallyBlocked = physicallyBlocked,
+            sequence = state.sequence,
+            ready = state.view.connection is ModularPilotConnection.Ready,
+        )
+    }
+
+    /**
+     * The surfaces keep the last confirmed Ready snapshot while the phone's
+     * Bluetooth link is gone, but it is no longer writable: widgets, tiles and
+     * notification preset buttons must not offer actions on a dead link.
+     */
+    private fun surfaceFor(state: ModularPilotState, linkBlocked: Boolean): ModularPilotSurface {
+        val surface = state.view.toSurface()
+        if (surface is ModularPilotSurface.Ready && linkBlocked) {
+            return surface.copy(writable = false)
+        }
+        return surface
     }
 
     /**

@@ -22,6 +22,8 @@ import com.oppzippy.openscq30.features.modular.ModularSessionNotOpenException
 import com.oppzippy.openscq30.features.modular.ModularSessionReplacedException
 import com.oppzippy.openscq30.features.modular.ModularSessionToken
 import com.oppzippy.openscq30.features.modular.ModularSettingsWriter
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkMonitor
+import com.oppzippy.openscq30.features.phonelink.phoneLinkBlocksControl
 import com.oppzippy.openscq30.features.modular.StoredQuickPresetFailure
 import com.oppzippy.openscq30.features.modular.StoredQuickPresetLibrary
 import com.oppzippy.openscq30.features.modular.StoredQuickPresetsState
@@ -193,6 +195,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
     private val featuredSettingSlotDao: FeaturedSettingSlotDao,
     private val legacyEqualizerProfileDao: LegacyEqualizerProfileDao,
     private val preferences: Preferences,
+    private val phoneLinkMonitor: PhoneLinkMonitor,
     private val modularDeviceService: ModularDeviceService,
     private val modularCoordinator: AutoConnectCoordinator,
     private val modularPilotSurfacePresenter: ModularPilotSurfacePresenter,
@@ -224,9 +227,16 @@ class OpenSCQ30RootViewModel @Inject constructor(
         writeLiveEqualizer = { value, revision, sessionToken ->
             modularDeviceService.setEqualizerLive(value, revision, sessionToken).toPilotLiveEqualizerOutcome()
         },
+        isPhoneLinkBlocked = { modularPhoneLinkBlocked() },
     )
     val modularPendingWrites: StateFlow<Map<String, PendingSettingWrite>> = modularWriter.pendingWrites
     val modularWriteFeedback = modularWriter.feedback
+    val phoneLinkSignals = phoneLinkMonitor.snapshot
+    private val _phoneLinkBlockedState = MutableStateFlow(false)
+    val phoneLinkBlockedState: StateFlow<Boolean> = _phoneLinkBlockedState.asStateFlow()
+    private val _phoneLinkSyncingState = MutableStateFlow(false)
+    val phoneLinkSyncingState: StateFlow<Boolean> = _phoneLinkSyncingState.asStateFlow()
+    private var phoneLinkStaleReady: PhoneLinkReadyKey? = null
 
     private val _modularStoredPresets = MutableStateFlow(ModularStoredPresetsUiState())
     val modularStoredPresets: StateFlow<ModularStoredPresetsUiState> = _modularStoredPresets.asStateFlow()
@@ -364,6 +374,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
 
     companion object {
         const val TAG = "OpenSCQ30RootViewModel"
+        private val PHONE_LINK_NO_READY = PhoneLinkReadyKey(null, Long.MIN_VALUE, Long.MIN_VALUE)
     }
 
     init {
@@ -572,16 +583,71 @@ class OpenSCQ30RootViewModel @Inject constructor(
 
     fun setModularSettingValues(settingValues: List<Pair<String, Value>>) {
         val screen = modularScreenState.value ?: return
+        if (modularPhoneLinkBlocked()) return
         modularWriter.submit(screen.pilotState, settingValues)
     }
 
     /** Publishes one live equalizer curve for the snapshot the bands were displayed from. */
     fun setModularLiveEqualizer(values: List<Short>) {
         val screen = modularScreenState.value ?: return
+        if (modularPhoneLinkBlocked()) return
         modularWriter.submitLiveEqualizer(screen.pilotState, values)
     }
 
+    private fun modularPhoneLinkBlocked(): Boolean {
+        updatePhoneLinkBlocked(
+            phoneLinkMonitor.snapshot.value,
+            modularScreenState.value,
+            deviceServiceConnection.modularTargetAddressFlow.value,
+        )
+        return _phoneLinkBlockedState.value
+    }
+
+    /**
+     * A lost phone link invalidates the currently displayed Ready session too.
+     * After the link returns, only a Ready snapshot published for a newer
+     * session generation/revision (a fresh synchronization) clears the block.
+     */
+    @Synchronized
+    private fun updatePhoneLinkBlocked(
+        signals: com.oppzippy.openscq30.features.phonelink.PhoneLinkSignals,
+        screen: ModularDeviceScreenState?,
+        targetAddress: String?,
+    ) {
+        val address = screen?.address ?: targetAddress
+        val physicallyBlocked = phoneLinkBlocksControl(signals, address)
+        val pilot = screen?.pilotState
+        val readyKey = pilot?.takeIf {
+            it.view.connection is ModularPilotConnection.Ready
+        }?.let {
+            PhoneLinkReadyKey(it.sessionToken, it.view.generation, it.view.revision)
+        }
+        if (physicallyBlocked) {
+            phoneLinkStaleReady = readyKey ?: phoneLinkStaleReady ?: PHONE_LINK_NO_READY
+        } else {
+            val stale = phoneLinkStaleReady
+            if (stale != null && readyKey != null &&
+                (stale == PHONE_LINK_NO_READY || stale != readyKey)
+            ) {
+                phoneLinkStaleReady = null
+            }
+        }
+        _phoneLinkBlockedState.value = physicallyBlocked || phoneLinkStaleReady != null
+        _phoneLinkSyncingState.value = !physicallyBlocked && phoneLinkStaleReady != null
+    }
+
     init {
+        phoneLinkMonitor.start()
+        viewModelScope.launch {
+            combine(
+                phoneLinkMonitor.snapshot,
+                modularScreenState,
+                deviceServiceConnection.modularTargetAddressFlow,
+            ) { signals, screen, targetAddress -> Triple(signals, screen, targetAddress) }
+                .collect { (signals, screen, targetAddress) ->
+                    updatePhoneLinkBlocked(signals, screen, targetAddress)
+                }
+        }
         viewModelScope.launch {
             modularScreenState.collect { screen ->
                 val connection = screen?.pilotState?.view?.connection
@@ -969,6 +1035,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
     }
 
     fun setModularPeerAction(displayed: ModularPilotState, peer: ModularPilotPeer, action: ModularPilotPeerAction) {
+        if (modularPhoneLinkBlocked()) return
         modularWriter.submitPeerAction(
             displayed,
             peer.id,
@@ -999,7 +1066,13 @@ class OpenSCQ30RootViewModel @Inject constructor(
     fun retryConnection() {
         val modular = modularScreenState.value
         if (modular != null) {
-            modularCoordinator.requestSessionOpen(expectedRevision = modular.pilotState.sequence)
+            if (modular.pilotState.view.connection is ModularPilotConnection.Reconnecting) {
+                // Retrying while an automatic attempt is still running must replace that attempt
+                // with a fresh synchronization instead of joining the old one.
+                modularCoordinator.requestSessionReopen()
+            } else {
+                modularCoordinator.requestSessionOpen(expectedRevision = modular.pilotState.sequence)
+            }
             return
         }
         lastSelectedMacAddress?.let { macAddress ->
@@ -1046,6 +1119,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
     }
 
     override fun onCleared() {
+        phoneLinkMonitor.stop()
         unbindDeviceService()
         deviceSettingsManager.value?.close()
         deviceSettingsManager.value = null
@@ -1064,6 +1138,13 @@ class OpenSCQ30RootViewModel @Inject constructor(
         unbindDeviceService()
         application.stopService(intentFactory(application, DeviceService::class.java))
     }
+
+    private data class PhoneLinkReadyKey(
+        val sessionToken: ModularSessionToken?,
+        val generation: Long,
+        val revision: Long,
+    )
+
 }
 
 /**

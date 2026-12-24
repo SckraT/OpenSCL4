@@ -75,6 +75,8 @@ fun OpenSCQ30Root(
             val status by viewModel.connectionStatusFlow.collectAsState()
             val deviceSettings by viewModel.deviceSettingsManager.collectAsState()
             val modularScreen by viewModel.modularScreenState.collectAsState()
+            val phoneLinkBlocked by viewModel.phoneLinkBlockedState.collectAsState()
+            val phoneLinkSyncing by viewModel.phoneLinkSyncingState.collectAsState()
             val showOneEarbudBadge by uiPreferences.oneEarbudBadgeFlow.collectAsState()
             val systemBatteryMode by uiPreferences.systemBatteryModeFlow.collectAsState()
             var navigation by rememberSaveable(stateSaver = deviceNavigationSaver) {
@@ -133,6 +135,8 @@ fun OpenSCQ30Root(
                                     status = status,
                                     modularScreen = modularScreen,
                                     requestedMacAddress = requestedMacAddress,
+                                    phoneLinkBlocked = phoneLinkBlocked,
+                                    phoneLinkSyncing = phoneLinkSyncing,
                                     onShowDeviceList = { navigation = navigation.showList() },
                                     onDisconnected = { navigation = navigation.clearDevice() },
                                 )
@@ -257,6 +261,8 @@ private fun DeviceScreen(
     status: ConnectionStatus,
     modularScreen: ModularDeviceScreenState?,
     requestedMacAddress: String?,
+    phoneLinkBlocked: Boolean,
+    phoneLinkSyncing: Boolean,
     onShowDeviceList: () -> Unit,
     onDisconnected: () -> Unit,
 ) {
@@ -285,8 +291,12 @@ private fun DeviceScreen(
             modularScreen.pilotState.view.generation,
             modularScreen.address,
         ) {
+            val modularAddress = modularScreen.address ?: requestedMacAddress
             ModularDeviceSettingsScreen(
                 pilotState = modularScreen.pilotState,
+                macAddress = modularScreen.address ?: requestedMacAddress,
+                phoneLinkBlocked = phoneLinkBlocked,
+                phoneLinkSyncing = phoneLinkSyncing,
                 pendingWrites = modularPendingWrites,
                 writeFeedback = modularWriteFeedback,
                 onBack = onShowDeviceList,

@@ -234,6 +234,58 @@ class AutoConnectCoordinatorTargetTest {
     }
 
     @Test
+    fun aPhoneLinkReturnForcesAFreshModularSession() = runTest {
+        val fixture = fixture(listOf(realA3954()))
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+        fixture.bridges.last().emitReady()
+        runCurrent()
+        assertTrue(writable(fixture.coordinator))
+
+        fixture.coordinator.requestSessionReopen()
+        runCurrent()
+
+        assertEquals("the previous socket is released before a fresh session opens", 2, fixture.bridges.created.size)
+        assertEquals(
+            ADDRESS.lowercase(),
+            fixture.bridges.last().openRealTargets.single().macAddress,
+        )
+        assertFalse("the pre-loss Ready snapshot does not return", writable(fixture.coordinator))
+
+        fixture.bridges.last().emitReady()
+        runCurrent()
+        assertTrue("only the freshly confirmed snapshot is writable again", writable(fixture.coordinator))
+    }
+
+    @Test
+    fun anExplicitRetryDuringAutomaticRecoveryReplacesTheAttemptWithAFreshSession() = runTest {
+        val fixture = fixture(listOf(realA3954()))
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+        fixture.bridges.last().emitReady()
+        runCurrent()
+        assertTrue(writable(fixture.coordinator))
+
+        fixture.bridges.emitFailure()
+        runCurrent()
+        assertTrue(fixture.coordinator.sessionView.value.connection is ModularConnection.Reconnecting)
+        assertEquals("the automatic recovery attempt started", 2, fixture.bridges.created.size)
+        val automaticAttempt = fixture.bridges.last()
+
+        fixture.coordinator.requestSessionReopen()
+        runCurrent()
+
+        assertTrue("the superseded automatic attempt is released", automaticAttempt.closeCount > 0)
+        assertEquals("the retry opens one fresh session", 3, fixture.bridges.created.size)
+        assertEquals(ADDRESS.lowercase(), fixture.bridges.last().openRealTargets.single().macAddress)
+        assertFalse("a retry is not writable before the fresh confirmed state", writable(fixture.coordinator))
+
+        fixture.bridges.last().emitReady()
+        runCurrent()
+        assertTrue("the fresh session confirms its own snapshot", writable(fixture.coordinator))
+    }
+
+    @Test
     fun aPresenceEventDoesNotStartASessionWhenAutoConnectIsOff() = runTest {
         val fixture = fixture(listOf(realA3954()), autoConnect = { false })
 

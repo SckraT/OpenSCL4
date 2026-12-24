@@ -150,6 +150,11 @@
     <string name="modular_pilot_write_sleep_audio_partial">Подтверждена только установка флага</string>
     <string name="modular_pilot_write_sleep_audio_mismatch">Устройство сообщает другой выбор звука после засыпания</string>
     <string name="modular_pilot_write_unconfirmed">Не удалось подтвердить запись</string>
+    <string name="modular_reconnecting_detail">Управление наушниками прервано. Они могут оставаться подключёнными к этому телефону.</string>
+    <string name="modular_reconnecting_reason">Причина: %1$s</string>
+    <string name="modular_reconnecting_action">Переподключить</string>
+    <string name="modular_phone_link_not_linked">Наушники не подключены к этому телефону по Bluetooth. Управление недоступно до восстановления связи.</string>
+    <string name="modular_phone_link_syncing">Bluetooth снова доступен. Переподключаемся и обновляем подтверждённое состояние…</string>
     <string name="modular_pilot_write_acknowledgement_ambiguous">Не отправлено: предыдущее подтверждение неоднозначно. Переподключитесь, прежде чем снова записывать.</string>
     <string name="modular_pilot_rejection_not_ready">Сессия ещё не готова</string>
     <string name="modular_pilot_rejection_closed">Сессия закрыта</string>

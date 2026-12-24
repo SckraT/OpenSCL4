@@ -634,6 +634,58 @@ class ModularSettingsWriterTest {
         assertTrue(writer.pendingWrites.value.isEmpty())
     }
 
+    @Test
+    fun aBlockedPhoneLinkSubmitsNoWriteAndShowsNoSuccess() = runBlocking {
+        val state = MutableStateFlow(readyState())
+        var calls = 0
+        val writer = ModularSettingsWriter(
+            scope = scope,
+            sessionState = state,
+            write = { _, _, _, _ ->
+                calls++
+                error("a blocked phone link must not reach the session")
+            },
+            isPhoneLinkBlocked = { true },
+        )
+
+        writer.submit(state.value, listOf("ambientSoundMode" to Value.StringValue("Normal")))
+
+        assertEquals(0, calls)
+        assertTrue(writer.pendingWrites.value.isEmpty())
+        assertNull(writer.feedback.value)
+    }
+
+    @Test
+    fun aWriteReturningAfterThePhoneLinkIsLostIsReportedUnconfirmedNeverApplied() = runBlocking {
+        val state = MutableStateFlow(readyState())
+        val displayed = state.value
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<ModularPilotWriteOutcome>()
+        var blocked = false
+        val writer = ModularSettingsWriter(
+            scope = scope,
+            sessionState = state,
+            write = { _, _, _, _ ->
+                entered.complete(Unit)
+                release.await()
+            },
+            isPhoneLinkBlocked = { blocked },
+        )
+
+        writer.submit(displayed, listOf("ambientSoundMode" to Value.StringValue("Normal")))
+        withTimeout(5_000) { entered.await() }
+        blocked = true
+        val changed = snapshot(ModularSoundMode.NORMAL, 6).toPilotSnapshot()
+        release.complete(ModularPilotWriteOutcome.Applied(changed))
+        val feedback = withTimeout(5_000) { writer.feedback.first { it != null } }!!
+
+        assertEquals(
+            ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.Unconfirmed),
+            feedback.outcome,
+        )
+        assertTrue(writer.pendingWrites.value.isEmpty())
+    }
+
     private data class WriteArgs(
         val settingId: String,
         val value: Value,

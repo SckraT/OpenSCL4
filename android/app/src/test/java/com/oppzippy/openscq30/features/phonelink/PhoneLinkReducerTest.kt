@@ -52,6 +52,29 @@ class PhoneLinkReducerTest {
         }
     }
 
+    @Test
+    fun theControlGateBlocksKnownLostLinksWithoutTreatingUnknownAsNotLinked() {
+        val ready = PhoneLinkSignals(BluetoothAccess.Ready)
+        assertEquals(true, phoneLinkBlocksControl(ready, liberty))
+        assertEquals(
+            false,
+            phoneLinkBlocksControl(ready.copy(profileAddresses = setOf(liberty)), liberty),
+        )
+        assertEquals(
+            true,
+            phoneLinkBlocksControl(ready.copy(aclAddresses = setOf(q30)), liberty),
+        )
+        for (access in listOf(
+            BluetoothAccess.Off,
+            BluetoothAccess.PermissionDenied,
+            BluetoothAccess.Unsupported,
+        )) {
+            assertEquals(true, phoneLinkBlocksControl(PhoneLinkSignals(access), liberty))
+        }
+        assertEquals(false, phoneLinkBlocksControl(PhoneLinkSignals(BluetoothAccess.Unknown), liberty))
+        assertEquals(false, phoneLinkBlocksControl(ready, null))
+    }
+
     private fun reduce(
         access: BluetoothAccess = BluetoothAccess.Ready,
         profile: Set<String>,

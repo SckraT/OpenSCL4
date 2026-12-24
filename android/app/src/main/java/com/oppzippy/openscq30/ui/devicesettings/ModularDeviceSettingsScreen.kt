@@ -42,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -118,7 +119,6 @@ import com.oppzippy.openscq30.ui.sound.isOnlyOneEarbudConnected
 import com.oppzippy.openscq30.ui.sound.isTws
 import com.oppzippy.openscq30.ui.sound.title
 import com.oppzippy.openscq30.ui.utils.NavTransitions
-import kotlinx.coroutines.delay
 
 private const val MODULAR_HOME = "overview"
 private const val MODULAR_SOUND = "sound"
@@ -149,6 +149,9 @@ private const val MODULAR_PROFILES = "profiles"
 @Composable
 fun ModularDeviceSettingsScreen(
     pilotState: ModularPilotState,
+    macAddress: String? = null,
+    phoneLinkBlocked: Boolean = false,
+    phoneLinkSyncing: Boolean = false,
     pendingWrites: Map<String, PendingSettingWrite>,
     writeFeedback: ModularSettingWriteFeedback?,
     onBack: () -> Unit,
@@ -220,24 +223,15 @@ fun ModularDeviceSettingsScreen(
     val rootRoute = route in setOf(MODULAR_HOME, MODULAR_APP_SETTINGS)
     val selectedGroup = entry?.arguments?.getString("id")
         ?.let { id -> SettingGroup.entries.firstOrNull { it.id == id } }
-    val readOnly = connection !is ModularPilotConnection.Ready
+    val readOnly = connection !is ModularPilotConnection.Ready || phoneLinkBlocked
     val writeIfWritable: (List<Pair<String, Value>>) -> Unit = { values ->
         if (!readOnly && pendingWrites.isEmpty()) setSettingValues(values)
     }
-    val recovering = connection is ModularPilotConnection.Reconnecting
     val lost = connection as? ModularPilotConnection.Failed
     val readOnlyConnection = connection as? ModularPilotConnection.ReadOnly
     val fontScale = LocalDensity.current.fontScale
     var showMenu by remember { mutableStateOf(false) }
     var confirmDisconnect by remember { mutableStateOf(false) }
-    var showReconnecting by remember { mutableStateOf(false) }
-    LaunchedEffect(recovering) {
-        showReconnecting = false
-        if (recovering) {
-            delay(1_000)
-            showReconnecting = true
-        }
-    }
 
     fun groupRoute(group: SettingGroup): String = when (group) {
         SettingGroup.SoundModes -> MODULAR_SOUND
@@ -403,7 +397,12 @@ fun ModularDeviceSettingsScreen(
         },
     ) { padding ->
         Column(Modifier.padding(padding)) {
-            if (showReconnecting) ReconnectingBanner()
+            if (phoneLinkBlocked) {
+                if (phoneLinkSyncing) ModularPhoneLinkSyncingBanner() else ModularPhoneLinkBanner()
+            }
+            (connection as? ModularPilotConnection.Reconnecting)?.let {
+                ModularReconnectingBanner(it.failure, onRetry)
+            }
             lost?.let { ModularLostBanner(it.failure, onRetry) }
             readOnlyConnection?.let { ModularReadOnlyBanner(it.reason) }
             snapshot.profileStoreFailure?.let { ModularProfileStoreFailureBanner(it) }
@@ -442,7 +441,7 @@ fun ModularDeviceSettingsScreen(
                             hasEffects = effectSettings.isNotEmpty(),
                             hasPower = powerSettings.isNotEmpty(),
                             hasEqualizerCategory = "equalizer" in byCategory,
-                            macAddress = null,
+                            macAddress = macAddress,
                             quickPresets = storedPresets.map { it.name },
                             activeQuickPreset = lastAppliedStoredPreset,
                             onActivateQuickPreset = applyDisplayedStoredPreset,
@@ -608,6 +607,36 @@ fun ModularDeviceSettingsScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ModularPhoneLinkBanner() {
+    Surface(
+        color = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        modifier = Modifier.fillMaxWidth().testTag("modular_phone_link_blocked"),
+    ) {
+        Text(
+            stringResource(R.string.modular_phone_link_not_linked),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
+}
+
+@Composable
+private fun ModularPhoneLinkSyncingBanner() {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        modifier = Modifier.fillMaxWidth().testTag("modular_phone_link_syncing"),
+    ) {
+        Text(
+            stringResource(R.string.modular_phone_link_syncing),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            style = MaterialTheme.typography.bodyMedium,
+        )
     }
 }
 
@@ -779,6 +808,56 @@ private fun modularStoredPresetResultText(result: ModularPilotStoredPresetResult
         "$base\n" + stringResource(R.string.modular_preset_omitted_fields, result.omittedFields)
     } else {
         base
+    }
+}
+
+@Composable
+private fun ModularReconnectingBanner(failure: ModularPilotFailure, onRetry: () -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("modular_reconnecting_banner")
+            .semantics { liveRegion = LiveRegionMode.Polite },
+    ) {
+        Column(
+            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                Text(
+                    stringResource(R.string.sound_overview_reconnecting),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    onClick = onRetry,
+                    modifier = Modifier.testTag("modular_reconnecting_retry"),
+                ) {
+                    Text(stringResource(R.string.modular_reconnecting_action))
+                }
+            }
+            Text(
+                stringResource(R.string.modular_reconnecting_detail),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.testTag("modular_reconnecting_detail"),
+            )
+            Text(
+                stringResource(
+                    R.string.modular_reconnecting_reason,
+                    stringResource(failure.summaryRes()),
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.testTag("modular_reconnecting_reason"),
+            )
+        }
     }
 }
 
