@@ -1,0 +1,86 @@
+package com.oppzippy.openscq30.ui.devicesettings
+
+import com.oppzippy.openscq30.features.modular.ModularPilotPeer
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Test
+
+class ModularPeerSourceLabelsTest {
+    @Test
+    fun uniqueReportedNamesLabelTheirOwnOpaquePeerAndStayWithItOnReorder() {
+        val memory = ModularSourceLabelMemory()
+        val phone = ModularPilotPeer(id = 11L, connected = true, sourceName = "Pixel 8 Pro")
+        val desktop = ModularPilotPeer(id = 12L, connected = false, sourceName = "  Desktop  ")
+
+        val labels = memory.labels(listOf(phone, desktop))
+
+        assertEquals(ModularSourceLabel.Name("Pixel 8 Pro"), labels[phone.id])
+        assertEquals(ModularSourceLabel.Name("Desktop"), labels[desktop.id])
+        assertEquals(
+            labels,
+            memory.labels(listOf(desktop.copy(connected = true), phone.copy(connected = false))),
+        )
+    }
+
+    @Test
+    fun duplicateNamesUseDistinctStableFallbacksAndTheControllingPhoneIsNamed() {
+        val memory = ModularSourceLabelMemory()
+        val phone = ModularPilotPeer(
+            id = 21L,
+            connected = true,
+            controlsThisDevice = true,
+            sourceName = "Soundcore",
+        )
+        val desktop = ModularPilotPeer(id = 22L, connected = false, sourceName = "soundcore")
+
+        val labels = memory.labels(listOf(phone, desktop))
+
+        assertEquals(ModularSourceLabel.ThisPhone, labels[phone.id])
+        assertEquals(ModularSourceLabel.Fallback(1), labels[desktop.id])
+    }
+
+    @Test
+    fun duplicateFallbacksAreStableOnReorderAndNeverReusedByAnotherOpaqueToken() {
+        val memory = ModularSourceLabelMemory()
+        val first = ModularPilotPeer(id = 31L, connected = true, sourceName = "Same")
+        val second = ModularPilotPeer(id = 32L, connected = false, sourceName = "Same")
+        val third = ModularPilotPeer(id = 33L, connected = false, sourceName = "Same")
+        val before = memory.labels(listOf(first, second, third))
+        assertEquals(
+            listOf(
+                ModularSourceLabel.Fallback(1),
+                ModularSourceLabel.Fallback(2),
+                ModularSourceLabel.Fallback(3),
+            ),
+            listOf(before.getValue(first.id), before.getValue(second.id), before.getValue(third.id)),
+        )
+
+        assertEquals(before, memory.labels(listOf(third, first, second)))
+
+        // A replaced record has a new opaque token and must not inherit the removed row's fallback.
+        val replacement = ModularPilotPeer(id = 44L, connected = false, sourceName = "Same")
+        val after = memory.labels(listOf(third, second, replacement))
+        assertEquals(ModularSourceLabel.Fallback(3), after[third.id])
+        assertEquals(ModularSourceLabel.Fallback(2), after[second.id])
+        assertEquals(ModularSourceLabel.Fallback(4), after[replacement.id])
+        assertNotEquals(before[first.id], after[replacement.id])
+    }
+
+    @Test
+    fun missingBlankMalformedAndOversizedNamesUseLocalizedFallbackOrdinals() {
+        val memory = ModularSourceLabelMemory()
+        val missing = ModularPilotPeer(id = 51L, connected = true)
+        val blank = ModularPilotPeer(id = 52L, connected = false, sourceName = " \t ")
+        val control = ModularPilotPeer(id = 53L, connected = false, sourceName = "Bad\u0007Name")
+        val replacement = ModularPilotPeer(id = 54L, connected = false, sourceName = "Bad\uFFFDName")
+        val bidi = ModularPilotPeer(id = 55L, connected = false, sourceName = "Evil\u202EName")
+        val oversized = ModularPilotPeer(id = 56L, connected = false, sourceName = "Я".repeat(17))
+
+        val labels = memory.labels(listOf(missing, blank, control, replacement, bidi, oversized))
+
+        assertEquals(
+            (1..6).map { ModularSourceLabel.Fallback(it) },
+            labels.values.toList(),
+        )
+    }
+}

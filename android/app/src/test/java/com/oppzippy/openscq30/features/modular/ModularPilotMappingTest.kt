@@ -208,18 +208,36 @@ class ModularPilotMappingTest {
     }
 
     @Test
-    fun sourcesKeepOnlyTheirOpaqueTokenAndConnectedFlag() {
+    fun sourcesKeepTheirOpaqueTokenConnectedFlagAndCurrentMarker() {
         val ready = ModularSessionView(
             sessionToken = 1uL,
             revision = 11uL,
             generation = 1uL,
             connection = ModularConnection.Ready(
-                snapshot(peers = listOf(ModularPeer(7uL, true), ModularPeer(9uL, false))),
+                snapshot(
+                    peers = listOf(
+                        ModularPeer(7uL, true, true, "My Phone"),
+                        ModularPeer(9uL, false, false, null),
+                    ),
+                ),
             ),
         ).toPilotView().connection as ModularPilotConnection.Ready
 
         assertEquals(
-            listOf(ModularPilotPeer(id = 7L, connected = true), ModularPilotPeer(id = 9L, connected = false)),
+            listOf(
+                ModularPilotPeer(
+                    id = 7L,
+                    connected = true,
+                    controlsThisDevice = true,
+                    sourceName = "My Phone",
+                ),
+                ModularPilotPeer(
+                    id = 9L,
+                    connected = false,
+                    controlsThisDevice = false,
+                    sourceName = null,
+                ),
+            ),
             ready.snapshot.peers,
         )
 

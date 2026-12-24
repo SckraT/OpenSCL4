@@ -5,6 +5,8 @@
 //! The mappings are total — a new inner variant fails to compile here instead of
 //! turning into an untyped string.
 
+use std::fmt;
+
 use openscl4_models::{
     EQUALIZER_BANDS, EQUALIZER_MAX_GAIN, EQUALIZER_MIN_GAIN, EqualizerSetting, ModelError,
     PostSleepAudio, SleepAudio, SoundModeSetting,
@@ -144,13 +146,36 @@ pub struct ModularToggleSetting {
 /// peer. It stays the same while the device reorders its list and is never the
 /// peer's address or name; the session resolves the token back to its private
 /// [`openscl4_models::PeerId`] and rejects a token the confirmed list no longer
-/// holds before sending a frame.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
+/// holds before sending a frame. The source name is only a sanitized display
+/// label from the device's peer record; it never identifies the addressed peer
+/// and is redacted from `Debug` and diagnostic forms.
+#[derive(Clone, PartialEq, Eq, uniffi::Record)]
 pub struct ModularPeer {
     /// Opaque service-local identity of the remembered peer.
     pub id: u64,
     /// Whether the device reports this source as currently connected.
     pub connected: bool,
+    /// Whether this connected source matches the phone's own Bluetooth adapter name.
+    pub controls_this_device: bool,
+    /// Sanitized label the UI can show for this source; presentation only.
+    ///
+    /// Missing when the device reported an empty, malformed or oversized name;
+    /// the UI then uses its localized fallback instead of raw bytes.
+    pub source_name: Option<String>,
+}
+
+impl fmt::Debug for ModularPeer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ModularPeer")
+            .field("id", &self.id)
+            .field("connected", &self.connected)
+            .field("controls_this_device", &self.controls_this_device)
+            .field(
+                "source_name",
+                &self.source_name.as_ref().map(|_| "<redacted-source-name>"),
+            )
+            .finish()
+    }
 }
 
 /// One user action on a remembered multipoint source.
@@ -504,6 +529,12 @@ pub enum ModularCommandFailure {
         /// Cause of the interruption.
         failure: ModularSessionFailure,
     },
+    /// The remembered-source list changed or the source is no longer listed.
+    PeerListChanged,
+    /// The source is still connected; disconnect it before forgetting it.
+    PeerStillConnected,
+    /// The remembered-source list could not be read or is unsupported.
+    PeerListUnavailable,
     /// The device did not confirm the requested value.
     Unconfirmed,
     /// An earlier acknowledgement for this command is still ambiguous.
@@ -600,6 +631,10 @@ impl From<CommandError> for ModularCommandFailure {
             CommandError::Session(error) => Self::Session {
                 failure: session_failure(error),
             },
+            CommandError::PeerListChanged | CommandError::PeerListMismatch { .. } => {
+                Self::PeerListChanged
+            }
+            CommandError::PeerListUnavailable => Self::PeerListUnavailable,
             CommandError::GamingModeMismatch { .. }
             | CommandError::ButtonActionMismatch { .. }
             | CommandError::ButtonMismatch { .. }
@@ -620,9 +655,6 @@ impl From<CommandError> for ModularCommandFailure {
             | CommandError::FamilyButtonMismatch { .. }
             | CommandError::DualConnectionsMismatch { .. }
             | CommandError::PowerOffUnconfirmed
-            | CommandError::PeerListUnavailable
-            | CommandError::PeerListMismatch { .. }
-            | CommandError::PeerListChanged
             | CommandError::TooManyConnectedPeers
             | CommandError::FlagMismatch { .. }
             | CommandError::LdacMismatch { .. }

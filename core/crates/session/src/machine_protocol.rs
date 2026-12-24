@@ -46,7 +46,10 @@ impl SessionMachine {
         completion: PeerSyncCompletion,
         deadline: Duration,
     ) -> Effect {
-        if !matches!(completion, PeerSyncCompletion::PeerActionPrep { .. }) {
+        if !matches!(
+            completion,
+            PeerSyncCompletion::PeerActionPrep { .. } | PeerSyncCompletion::Refresh(_)
+        ) {
             self.drop_peer_list();
         }
         if self.peer_read_abandoned || now >= deadline {
@@ -149,7 +152,12 @@ impl SessionMachine {
         // confirmation read starts right after the frame reaches the
         // transport, so one of them pending is a foreign frame that leaves
         // the action and its deadline untouched.
-        let PeerActionKind::Forget { position, expected } = action.kind else {
+        let PeerActionKind::Forget {
+            peer,
+            position,
+            expected,
+        } = action.kind
+        else {
             self.peer_action = Some(action);
             return self.next_effect(now);
         };
@@ -160,6 +168,7 @@ impl SessionMachine {
             state,
             PeerSyncCompletion::Forget {
                 id: action.id,
+                peer,
                 position,
                 expected,
             },
@@ -175,13 +184,18 @@ impl SessionMachine {
         let pages = sync.pages.iter().flatten().cloned().collect::<Vec<_>>();
         let list = DualConnectionsPeers::from_pages(pages);
         let observed = list.len();
-        // A forget is confirmed only by the same remaining peer identities:
-        // a neighbour that reconnected (changing its flag) or moved between
-        // the command and the control read does not make a correct removal
-        // wrong, while a different or still-listed peer never confirms it.
+        // A forget is confirmed when the addressed identity is gone and every
+        // peer that had to remain is still remembered. A neighbour that
+        // reconnected or moved does not make a correct removal wrong, and a
+        // source that appeared while the command was in flight is not a
+        // mismatch; the removed identity still being listed never confirms it.
         let verified = match &sync.completion {
-            PeerSyncCompletion::Forget { expected, .. } => list.has_same_ids(expected),
-            PeerSyncCompletion::Startup | PeerSyncCompletion::Toggle(_) => false,
+            PeerSyncCompletion::Forget { peer, expected, .. } => {
+                list.confirms_removal(*peer, expected)
+            }
+            PeerSyncCompletion::Startup
+            | PeerSyncCompletion::Refresh(_)
+            | PeerSyncCompletion::Toggle(_) => false,
             PeerSyncCompletion::PeerAction { .. } | PeerSyncCompletion::PeerActionPrep { .. } => {
                 false
             }
@@ -190,11 +204,15 @@ impl SessionMachine {
         self.transition(ConnectionState::Ready(sync.state));
         match sync.completion {
             PeerSyncCompletion::Startup => self.next_effect(now),
+            PeerSyncCompletion::Refresh(id) => {
+                Effect::Complete(id, Ok(CommandOutcome::Applied(sync.state)))
+            }
             PeerSyncCompletion::Toggle(id) => {
                 Effect::Complete(id, Ok(CommandOutcome::Applied(sync.state)))
             }
             PeerSyncCompletion::Forget {
                 id,
+                peer: _,
                 position,
                 expected,
             } => {
@@ -320,6 +338,12 @@ impl SessionMachine {
         self.transition(ConnectionState::Ready(state));
         match completion {
             PeerSyncCompletion::Startup => self.next_effect(now),
+            PeerSyncCompletion::Refresh(id) => Effect::Complete(
+                id,
+                Err(CommandError::ReadTimeout(SessionError::Timeout(
+                    IoStage::Receive,
+                ))),
+            ),
             PeerSyncCompletion::Toggle(id) => {
                 // The flag itself is confirmed; the list could not be read.
                 Effect::Complete(id, Ok(CommandOutcome::Applied(state)))
@@ -390,7 +414,11 @@ impl SessionMachine {
                 };
                 self.peer_action = Some(PeerAction {
                     id,
-                    kind: PeerActionKind::Forget { position, expected },
+                    kind: PeerActionKind::Forget {
+                        peer,
+                        position,
+                        expected,
+                    },
                     peer,
                     sent: false,
                     deadline: now + PEER_ACTION_CONFIRM_TIMEOUT,

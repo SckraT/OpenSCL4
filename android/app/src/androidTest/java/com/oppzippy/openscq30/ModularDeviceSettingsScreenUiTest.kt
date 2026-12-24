@@ -262,6 +262,71 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
     }
 
     @Test
+    fun namedSourcesIdentifyThisPhoneAndWarnBeforeTheControllingSourceIsDisconnected() {
+        val phone = ModularPilotPeer(
+            id = 21L,
+            connected = true,
+            controlsThisDevice = true,
+            sourceName = "Pixel 8 Pro",
+        )
+        val desktop = ModularPilotPeer(
+            id = 22L,
+            connected = true,
+            controlsThisDevice = false,
+            sourceName = "Desktop",
+        )
+        var current by mutableStateOf(readyState(a3062Snapshot("Normal", peers = listOf(phone, desktop))))
+        val actions = mutableListOf<Pair<ModularPilotPeer, ModularPilotPeerAction>>()
+        var retries = 0
+        composeRule.setContent {
+            OpenSCQ30Theme(dynamicColor = false) {
+                ModularDeviceSettingsScreen(
+                    pilotState = current,
+                    pendingWrites = emptyMap(),
+                    writeFeedback = null,
+                    onBack = {},
+                    onRetry = { retries++ },
+                    onDisconnect = {},
+                    setSettingValues = {},
+                    onPeerAction = { _, peer, action -> actions += peer to action },
+                )
+            }
+        }
+        composeRule.onNode(hasText(getString(R.string.sound_overview_connections)) and hasClickAction())
+            .performClick()
+        waitFor(hasTestTag("modular_source_21"))
+
+        composeRule.onNodeWithText("Pixel 8 Pro").assertExists()
+        composeRule.onNodeWithText("Desktop").assertExists()
+        composeRule.onNodeWithTag("modular_source_controls_21").assertTextEquals(
+            getString(R.string.modular_source_controls_this_device),
+        )
+        composeRule.onNodeWithTag("modular_source_controls_22").assertDoesNotExist()
+        composeRule.onNodeWithTag("modular_source_current_control_hint").assertExists()
+        composeRule.onNodeWithTag("modular_source_forget_21").assertIsNotEnabled()
+        composeRule.onNodeWithTag("modular_source_forget_22").assertIsNotEnabled()
+
+        // Disconnecting an ordinary second source does not interrupt control and needs no warning.
+        composeRule.onNodeWithTag("modular_source_disconnect_22").performClick()
+        assertEquals(listOf(desktop to ModularPilotPeerAction.DISCONNECT), actions)
+
+        // Cancelling the current source's warning sends nothing; confirming sends exactly its token.
+        composeRule.onNodeWithTag("modular_source_disconnect_21").performClick()
+        waitFor(hasTestTag("modular_source_confirm_disconnect_current_21"))
+        composeRule.onNodeWithText(getString(R.string.cancel)).performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, actions.size)
+        composeRule.onNodeWithTag("modular_source_disconnect_21").performClick()
+        waitFor(hasTestTag("modular_source_confirm_disconnect_current_21"))
+        composeRule.onNodeWithTag("modular_source_confirm_disconnect_current_21").performClick()
+        composeRule.waitForIdle()
+        assertEquals(
+            listOf(desktop to ModularPilotPeerAction.DISCONNECT, phone to ModularPilotPeerAction.DISCONNECT),
+            actions,
+        )
+    }
+
+    @Test
     fun a3949ShowsNoForeignModeOrLdacAndKeepsItsCurveReadOnly() {
         show(readyState(a3949Snapshot()))
 

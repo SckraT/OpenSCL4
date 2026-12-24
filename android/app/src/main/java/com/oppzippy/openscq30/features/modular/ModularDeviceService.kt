@@ -1,6 +1,7 @@
 package com.oppzippy.openscq30.features.modular
 
 import android.content.Context
+import android.bluetooth.BluetoothManager
 import com.oppzippy.openscq30.features.migration.LegacyProfilePaths
 import com.oppzippy.openscq30.features.soundcoredevice.AndroidRfcommConnectorImpl
 import com.oppzippy.openscq30.lib.bindings.AndroidRfcommConnector
@@ -52,6 +53,8 @@ class ModularDeviceService internal constructor(
     private val createConnector: (() -> AndroidRfcommConnector)?,
     /** The migrated versioned profile store local profile actions operate on, when configured. */
     private val profileStorePath: String? = null,
+    /** Reads the local adapter name used only to mark the controlling source row; never logged. */
+    private val localSourceName: (() -> String?)? = null,
 ) {
     internal constructor(
         dispatcher: CoroutineDispatcher,
@@ -89,6 +92,7 @@ class ModularDeviceService internal constructor(
             )
         },
         appProfileStorePath(context),
+        localSourceName = { localBluetoothName(context.applicationContext) },
     )
 
     private val lock = Any()
@@ -355,6 +359,23 @@ class ModularDeviceService internal constructor(
     }
 
     /**
+     * Re-reads the remembered multipoint source list of the displayed snapshot.
+     *
+     * The read is bound to the displayed session token and revision; the previous confirmed list stays
+     * visible until a complete fresh page set replaces it.
+     */
+    suspend fun refreshPeers(
+        expectedRevision: Long,
+        expectedSession: ModularSessionToken,
+    ): ModularWriteResult = withContext(NonCancellable + dispatcher) {
+        val active = requireActiveSession(expectedSession)
+        active.bridge.refreshPeers(
+            sessionToken = active.sessionToken,
+            revision = expectedRevision.toULong(),
+        )
+    }
+
+    /**
      * Runs one write against the session that is open now.
      *
      * The Rust service serializes every write and the lifecycle, so a write submitted during an explicit
@@ -442,6 +463,7 @@ class ModularDeviceService internal constructor(
                 is ModularSessionTarget.Rfcomm -> {
                     val connector = createConnector?.invoke()
                         ?: throw IllegalStateException("this modular device service has no Android RFCOMM connector")
+                    opened.setLocalSourceName(localSourceName?.invoke())
                     opened.openReal(
                         ModularRfcommTarget(
                             macAddress = target.macAddress,
@@ -559,6 +581,14 @@ class ModularDeviceService internal constructor(
 
         fun appProfileStorePath(context: Context): String =
             LegacyProfilePaths.forAppDataDir(File(context.applicationInfo.dataDir)).destination
+
+        fun localBluetoothName(context: Context): String? = try {
+            context.getSystemService(BluetoothManager::class.java)?.adapter?.name?.trim()?.takeIf { it.isNotEmpty() }
+        } catch (_: SecurityException) {
+            null
+        } catch (_: RuntimeException) {
+            null
+        }
 
         fun closedView() = ModularSessionView(
             sessionToken = 0uL,

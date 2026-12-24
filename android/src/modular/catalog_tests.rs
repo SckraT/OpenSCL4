@@ -625,8 +625,12 @@ fn write_peer(
 fn assert_no_peer_identifiers(rendered: &str) {
     let lower = rendered.to_lowercase();
     assert!(
-        !lower.contains("synthetic") && !lower.contains("peer one") && !lower.contains("peer two"),
-        "peer names must not cross the boundary: {rendered}"
+        !lower.contains("synthetic")
+            && !lower.contains("peer one")
+            && !lower.contains("peer two")
+            && !lower.contains("desktop")
+            && !lower.contains("phone model"),
+        "peer display labels must stay redacted from debug, errors and diagnostics: {rendered}"
     );
     assert!(
         !lower
@@ -4815,8 +4819,8 @@ fn a3062_remembered_sources_keep_their_opaque_identity_across_reorder_and_forget
         vec![true, false],
         "the two control tokens separately identify an active and a remembered source"
     );
-    let first = initial[0];
-    let second = initial[1];
+    let first = initial[0].clone();
+    let second = initial[1].clone();
     assert_no_peer_identifiers(&format!("{ready:?}"));
 
     let before_connect = frames.count();
@@ -4832,8 +4836,20 @@ fn a3062_remembered_sources_keep_their_opaque_identity_across_reorder_and_forget
             ModularConnection::Ready { snapshot }
                 if snapshot.peers.as_deref().is_some_and(|peers| {
                     peers.len() == 2
-                        && peers[0] == super::types::ModularPeer { id: second.id, connected: true }
-                        && peers[1] == super::types::ModularPeer { id: first.id, connected: true }
+                        && peers[0]
+                            == super::types::ModularPeer {
+                                id: second.id,
+                                connected: true,
+                                controls_this_device: false,
+                                source_name: Some("Phone model".to_owned()),
+                            }
+                        && peers[1]
+                            == super::types::ModularPeer {
+                                id: first.id,
+                                connected: true,
+                                controls_this_device: false,
+                                source_name: Some("Desktop".to_owned()),
+                            }
                 })
         )
     });
@@ -4861,9 +4877,55 @@ fn a3062_remembered_sources_keep_their_opaque_identity_across_reorder_and_forget
     );
     assert_eq!(frames.count(), before_stale);
 
-    // The first source now sits second. Forgetting it by its unchanged token
-    // removes that source, not the source which now occupies its old position.
-    let forgotten = write_peer(&service, &reordered, first.id, ModularPeerAction::Forget);
+    // The first source now sits second and is still connected. Forgetting that
+    // active source is refused before any frame: removing only its remembered
+    // record would leave the live audio connection behind.
+    let before_active_forget = frames.count();
+    let refused = write_peer(&service, &reordered, first.id, ModularPeerAction::Forget);
+    assert_eq!(
+        refused,
+        ModularWriteResult::Failed {
+            failure: ModularCommandFailure::PeerStillConnected,
+        }
+    );
+    assert_eq!(frames.count(), before_active_forget);
+
+    let disconnected = write_peer(
+        &service,
+        &reordered,
+        first.id,
+        ModularPeerAction::Disconnect,
+    );
+    assert!(
+        matches!(
+            disconnected,
+            ModularWriteResult::Applied { .. } | ModularWriteResult::AlreadyInState { .. }
+        ),
+        "disconnect is confirmed by the fresh source list: {disconnected:?}"
+    );
+    let disconnected_view = wait_settled(&service, |view| {
+        matches!(
+            &view.connection,
+            ModularConnection::Ready { snapshot }
+                if snapshot.peers.as_deref().is_some_and(|peers| {
+                    peers.len() == 2
+                        && peers[0].id == second.id
+                        && peers[0].connected
+                        && peers[1].id == first.id
+                        && !peers[1].connected
+                })
+        )
+    });
+    assert_eq!(frames.with_command(PEER_DISCONNECT_WRITE).len(), 1);
+
+    // The disconnected first source still sits second. Forgetting it by its
+    // unchanged token removes that source, not the one now occupying its old position.
+    let forgotten = write_peer(
+        &service,
+        &disconnected_view,
+        first.id,
+        ModularPeerAction::Forget,
+    );
     assert!(
         matches!(
             forgotten,
@@ -4876,7 +4938,13 @@ fn a3062_remembered_sources_keep_their_opaque_identity_across_reorder_and_forget
             &view.connection,
             ModularConnection::Ready { snapshot }
                 if snapshot.peers.as_deref().is_some_and(|peers| {
-                    peers == [super::types::ModularPeer { id: second.id, connected: true }]
+                    peers
+                        == [super::types::ModularPeer {
+                            id: second.id,
+                            connected: true,
+                            controls_this_device: false,
+                            source_name: Some("Phone model".to_owned()),
+                        }]
                 })
         )
     });
@@ -4899,7 +4967,7 @@ fn a3062_replaced_or_unknown_source_is_refused_without_addressing_another_peer()
         .peers
         .clone()
         .expect("the A3062 publishes its confirmed source list");
-    let selected = peers[1];
+    let selected = peers[1].clone();
 
     let before_unknown = frames.count();
     let unknown = write_peer(&service, &ready, u64::MAX, ModularPeerAction::Forget);
@@ -4919,10 +4987,10 @@ fn a3062_replaced_or_unknown_source_is_refused_without_addressing_another_peer()
         matches!(
             replaced,
             ModularWriteResult::Failed {
-                failure: ModularCommandFailure::Unconfirmed,
+                failure: ModularCommandFailure::PeerListChanged,
             }
         ),
-        "the pre-read no longer holds the selected identity, so the action is unconfirmed: {replaced:?}"
+        "the pre-read no longer holds the selected identity, so the list-change failure is typed: {replaced:?}"
     );
     assert_no_peer_identifiers(&format!("{replaced:?}"));
     assert_eq!(
@@ -5219,8 +5287,8 @@ fn a3062_remembered_source_disconnects_and_reconnects_through_its_token() {
         .peers
         .clone()
         .expect("the A3062 publishes its confirmed source list");
-    let active = peers[0];
-    let remembered = peers[1];
+    let active = peers[0].clone();
+    let remembered = peers[1].clone();
     assert!(active.connected && !remembered.connected);
 
     let disconnected = write_peer(&service, &ready, active.id, ModularPeerAction::Disconnect);
@@ -5241,10 +5309,14 @@ fn a3062_remembered_source_disconnects_and_reconnects_through_its_token() {
                             super::types::ModularPeer {
                                 id: active.id,
                                 connected: false,
+                                controls_this_device: false,
+                                source_name: Some("Desktop".to_owned()),
                             },
                             super::types::ModularPeer {
                                 id: remembered.id,
                                 connected: false,
+                                controls_this_device: false,
+                                source_name: Some("Phone model".to_owned()),
                             },
                         ]
                 })
@@ -5274,10 +5346,14 @@ fn a3062_remembered_source_disconnects_and_reconnects_through_its_token() {
                             super::types::ModularPeer {
                                 id: active.id,
                                 connected: true,
+                                controls_this_device: false,
+                                source_name: Some("Desktop".to_owned()),
                             },
                             super::types::ModularPeer {
                                 id: remembered.id,
                                 connected: false,
+                                controls_this_device: false,
+                                source_name: Some("Phone model".to_owned()),
                             },
                         ]
                 })
@@ -5411,7 +5487,36 @@ fn a3062_remembered_source_tokens_shrink_with_the_list_and_clear_on_close() {
         .expect("the A3062 publishes its confirmed source list");
     assert_eq!(service.tracked_peer_entries(), peers.len());
 
-    let forgotten = write_peer(&service, &ready, peers[0].id, ModularPeerAction::Forget);
+    let refused = write_peer(&service, &ready, peers[0].id, ModularPeerAction::Forget);
+    assert_eq!(
+        refused,
+        ModularWriteResult::Failed {
+            failure: ModularCommandFailure::PeerStillConnected,
+        }
+    );
+    let disconnected = write_peer(&service, &ready, peers[0].id, ModularPeerAction::Disconnect);
+    assert!(
+        matches!(
+            disconnected,
+            ModularWriteResult::Applied { .. } | ModularWriteResult::AlreadyInState { .. }
+        ),
+        "the first source disconnects before it is forgotten: {disconnected:?}"
+    );
+    let disconnected_view = wait_settled(&service, |view| {
+        matches!(
+            &view.connection,
+            ModularConnection::Ready { snapshot }
+                if snapshot.peers.as_deref().is_some_and(|listed| {
+                    listed.len() == 2 && listed.iter().all(|peer| !peer.connected)
+                })
+        )
+    });
+    let forgotten = write_peer(
+        &service,
+        &disconnected_view,
+        peers[0].id,
+        ModularPeerAction::Forget,
+    );
     assert!(
         matches!(
             forgotten,

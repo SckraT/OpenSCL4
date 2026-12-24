@@ -150,6 +150,15 @@
     <string name="modular_pilot_write_sleep_audio_partial">Подтверждена только установка флага</string>
     <string name="modular_pilot_write_sleep_audio_mismatch">Устройство сообщает другой выбор звука после засыпания</string>
     <string name="modular_pilot_write_unconfirmed">Не удалось подтвердить запись</string>
+    <string name="modular_peer_list_changed">Список источников изменился: выбранного источника больше нет в подтверждённом списке. Обновите источники и повторите действие.</string>
+    <string name="modular_peer_list_unavailable">Список источников недоступен. Обновите источники и повторите действие.</string>
+    <string name="modular_peer_still_connected">Этот источник ещё подключён. Сначала отключите его, затем забывайте.</string>
+    <string name="modular_source_disconnect_before_forget">Сначала отключите этот источник — затем его можно забыть.</string>
+    <string name="modular_source_current_control_hint">Управление выполняется с этого телефона. Не отключайте его источник случайно.</string>
+    <string name="modular_source_controls_this_device">Управление сейчас: этот телефон</string>
+    <string name="modular_source_this_phone">Этот телефон</string>
+    <string name="modular_source_disconnect_current_title">Отключить управляющий телефон?</string>
+    <string name="modular_source_disconnect_current_text">Управление идёт через источник этого телефона. Если отключить его, управление OpenSCL4 прервётся до восстановления подключения. Наушники при этом могут остаться подключёнными к телефону.</string>
     <string name="modular_pilot_write_acknowledgement_ambiguous">Не отправлено: предыдущее подтверждение неоднозначно. Переподключитесь, прежде чем снова записывать.</string>
     <string name="modular_pilot_rejection_not_ready">Сессия ещё не готова</string>
     <string name="modular_pilot_rejection_closed">Сессия закрыта</string>
@@ -195,6 +204,7 @@
     <string name="modular_profile_store_invalid_data">Не удаётся прочитать сохранённые профили и быстрые пресеты: хранилище профилей содержит некорректные данные.</string>
     <string name="modular_pilot_error_local_storage_unavailable">Пресет удалён, но его слоты уведомления обновить не удалось.</string>
     <string name="modular_sources_title">Источники</string>
+    <string name="modular_sources_refresh">Обновить</string>
     <string name="modular_sources_description">Сохранены в наушниках. Подключённые источники активны сейчас.</string>
     <string name="modular_sources_empty">Сохранённых источников нет.</string>
     <string name="modular_source_label">Источник %1$d</string>

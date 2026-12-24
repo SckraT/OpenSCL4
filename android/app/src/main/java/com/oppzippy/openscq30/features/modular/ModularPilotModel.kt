@@ -121,7 +121,12 @@ data class ModularPilotEqualizer(
 data class ModularPilotToggle(val enabled: Boolean, val availability: ModularPilotAvailability)
 
 /** One remembered multipoint source, identified only by the bridge's opaque token. */
-data class ModularPilotPeer(val id: Long, val connected: Boolean)
+data class ModularPilotPeer(
+    val id: Long,
+    val connected: Boolean,
+    val controlsThisDevice: Boolean = false,
+    val sourceName: String? = null,
+)
 
 /** The actions a remembered source supports without exposing a position or address. */
 enum class ModularPilotPeerAction {
@@ -328,6 +333,15 @@ sealed interface ModularPilotCommandFailure {
 
     data class ConfirmationInterrupted(val failure: ModularPilotFailure) : ModularPilotCommandFailure
 
+    /** The remembered-source list changed or the selected source is no longer listed. */
+    data object PeerListChanged : ModularPilotCommandFailure
+
+    /** The source is still connected; disconnect it before forgetting it. */
+    data object PeerStillConnected : ModularPilotCommandFailure
+
+    /** The remembered-source list could not be read or is unsupported. */
+    data object PeerListUnavailable : ModularPilotCommandFailure
+
     data object Unconfirmed : ModularPilotCommandFailure
 
     /** The session refused this write before sending it because an earlier acknowledgement is ambiguous. */
@@ -443,6 +457,8 @@ internal fun ModularCatalogEntry.toPilotCatalogEntry(): ModularPilotCatalogEntry
 internal fun ModularPeer.toPilotPeer(): ModularPilotPeer = ModularPilotPeer(
     id = id.toLong(),
     connected = connected,
+    controlsThisDevice = controlsThisDevice,
+    sourceName = sourceName,
 )
 
 internal fun ModularPilotPeerAction.toBinding(): ModularPeerAction = when (this) {
@@ -677,6 +693,12 @@ internal fun ModularCommandFailure.toPilotCommandFailure(): ModularPilotCommandF
 
     is ModularCommandFailure.ConfirmationInterrupted ->
         ModularPilotCommandFailure.ConfirmationInterrupted(failure.toPilotFailure())
+
+    is ModularCommandFailure.PeerListChanged -> ModularPilotCommandFailure.PeerListChanged
+
+    is ModularCommandFailure.PeerStillConnected -> ModularPilotCommandFailure.PeerStillConnected
+
+    is ModularCommandFailure.PeerListUnavailable -> ModularPilotCommandFailure.PeerListUnavailable
 
     is ModularCommandFailure.Unconfirmed -> ModularPilotCommandFailure.Unconfirmed
 

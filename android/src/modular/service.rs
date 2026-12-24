@@ -170,6 +170,9 @@ struct PeerProjection {
     /// This projection lets that snapshot retain its source list and tokens
     /// without crossing the boundary with any address or name.
     last_confirmed: Option<Vec<ModularPeer>>,
+    /// The phone's own Bluetooth adapter name, used only to mark its connected
+    /// source row. It never leaves this projection or crosses the UniFFI boundary.
+    local_source_name: Option<String>,
 }
 
 impl PeerProjection {
@@ -185,7 +188,9 @@ impl PeerProjection {
                 self.tokens
                     .entries
                     .retain(|(known, _)| peers.iter().any(|peer| peer.id == *known));
-                let projected = self.tokens.project(peers);
+                let projected = self
+                    .tokens
+                    .project(peers, self.local_source_name.as_deref());
                 self.last_confirmed = Some(projected.clone());
                 Some(projected)
             }
@@ -231,7 +236,11 @@ static NEXT_PEER_TOKEN: AtomicU64 = AtomicU64::new(1);
 impl PeerTokens {
     /// Projects the session's opaque peer ids onto the client tokens of this
     /// service, allocating one token the first time a remembered peer is seen.
-    fn project(&mut self, peers: &[DualConnectionsPeer]) -> Vec<ModularPeer> {
+    fn project(
+        &mut self,
+        peers: &[DualConnectionsPeer],
+        local_source_name: Option<&str>,
+    ) -> Vec<ModularPeer> {
         peers
             .iter()
             .map(|peer| {
@@ -247,6 +256,9 @@ impl PeerTokens {
                 ModularPeer {
                     id,
                     connected: peer.connected,
+                    controls_this_device: local_source_name
+                        .is_some_and(|name| peer.is_connected_source_named(name)),
+                    source_name: peer.source_name().map(str::to_owned),
                 }
             })
             .collect()
@@ -483,6 +495,14 @@ impl ModularSessionService {
     /// Returns the latest published revision without waiting.
     pub fn current_view(&self) -> ModularSessionView {
         lock(&self.inner.state).view.clone()
+    }
+
+    /// Supplies the local Bluetooth adapter name used to mark the controlling source row.
+    ///
+    /// The name is compared only while projecting the opaque peer list and is
+    /// never published in a snapshot, error or log.
+    pub fn set_local_source_name(&self, name: Option<String>) {
+        lock(&self.inner.peer_projection).local_source_name = name;
     }
 
     /// Whether a session is currently open.
@@ -842,6 +862,17 @@ impl ModularSessionService {
                 reason: ModularRejection::PeerNotFound,
             });
         };
+        if matches!(action, ModularPeerAction::Forget)
+            && raw.peers.as_deref().is_some_and(|peers| {
+                peers
+                    .iter()
+                    .any(|candidate| candidate.id == peer && candidate.connected)
+            })
+        {
+            return Ok(ModularWriteResult::Failed {
+                failure: ModularCommandFailure::PeerStillConnected,
+            });
+        }
         let command = match action {
             ModularPeerAction::Forget => SessionCommand::ForgetPeer { id: peer },
             ModularPeerAction::Connect => SessionCommand::ConnectPeer { id: peer },
@@ -851,6 +882,82 @@ impl ModularSessionService {
             &runtime,
             &handle,
             command,
+            &readout,
+            profile_failure,
+        ))
+    }
+
+    /// Re-reads the remembered multipoint source list of the displayed
+    /// snapshot.
+    ///
+    /// The refresh is bound to the service session token and snapshot
+    /// revision like a catalog write. The previous confirmed list stays
+    /// visible while the read is in flight; a complete fresh list replaces it
+    /// and advances the view revision. The session returns its typed outcome;
+    /// a stale token or revision is refused before any frame.
+    pub fn refresh_peers(
+        &self,
+        session_token: u64,
+        revision: u64,
+    ) -> Result<ModularWriteResult, ModularServiceError> {
+        let runtime = self
+            .inner
+            .existing_runtime()
+            .ok_or(ModularServiceError::NotOpen)?;
+        let _write = lock(&self.inner.writes);
+        let (
+            current_token,
+            handle,
+            presented_revision,
+            based_on_raw_revision,
+            readout,
+            profile_failure,
+        ) = {
+            let state = lock(&self.inner.state);
+            let session = state.session.as_ref().ok_or(ModularServiceError::NotOpen)?;
+            (
+                state.accepted_epoch.unwrap_or(0),
+                session.handle.clone(),
+                state.view.revision,
+                state.raw_revision,
+                state.readout.clone(),
+                state.profile_store_failure,
+            )
+        };
+        if session_token != current_token {
+            return Ok(ModularWriteResult::Rejected {
+                reason: ModularRejection::StaleSession,
+            });
+        }
+        let raw_view = handle.subscribe();
+        let raw = raw_view.borrow().clone();
+        if revision != presented_revision || raw.revision != based_on_raw_revision {
+            return Ok(ModularWriteResult::Rejected {
+                reason: ModularRejection::StaleRevision,
+            });
+        }
+        match &raw.connection {
+            ConnectionState::Ready(_) => {}
+            ConnectionState::Unidentified(_) => {
+                return Ok(ModularWriteResult::Rejected {
+                    reason: ModularRejection::ReadOnly,
+                });
+            }
+            connection if connection.is_terminal() => {
+                return Ok(ModularWriteResult::Rejected {
+                    reason: ModularRejection::Closed,
+                });
+            }
+            _ => {
+                return Ok(ModularWriteResult::Rejected {
+                    reason: ModularRejection::NotReady,
+                });
+            }
+        }
+        Ok(dispatch_write(
+            &runtime,
+            &handle,
+            SessionCommand::RefreshPeers,
             &readout,
             profile_failure,
         ))
@@ -2665,10 +2772,14 @@ mod tests {
                 ModularPeer {
                     id: ready[1].id,
                     connected: false,
+                    controls_this_device: false,
+                    source_name: None,
                 },
                 ModularPeer {
                     id: ready[0].id,
                     connected: true,
+                    controls_this_device: false,
+                    source_name: None,
                 },
             ],
             "a reorder keeps each remembered peer's opaque token"
@@ -2685,5 +2796,45 @@ mod tests {
             projection.tokens.entries.is_empty(),
             "disabling multipoint releases the private identities"
         );
+    }
+
+    #[test]
+    fn the_projection_marks_only_the_connected_source_named_like_the_local_adapter() {
+        let peers = decode_dual_connections_page(&[
+            1, 1, // one page, index one
+            13, 1, 1, 2, 3, 4, 5, 6, b'P', b'h', b'o', b'n', b'e', 13, 0, 1, 2, 3, 4, 5, 7, b'O',
+            b't', b'h', b'e', b'r',
+        ])
+        .expect("a complete named page")
+        .peers();
+        let mut projection = PeerProjection {
+            local_source_name: Some("  PHONE ".to_owned()),
+            ..PeerProjection::default()
+        };
+
+        let ready = projection
+            .project_view(true, true, Some(&peers))
+            .expect("the confirmed list");
+        assert!(ready[0].connected && ready[0].controls_this_device);
+        assert!(!ready[1].connected && !ready[1].controls_this_device);
+        assert_eq!(ready[0].source_name.as_deref(), Some("Phone"));
+        assert_eq!(ready[1].source_name.as_deref(), Some("Other"));
+        let debug = format!("{ready:?}");
+        assert!(
+            !debug.contains("Phone") && !debug.contains("Other"),
+            "display labels stay out of Debug: {debug}"
+        );
+        assert_eq!(
+            projection.project_view(false, false, None),
+            Some(ready),
+            "the lost-link snapshot keeps the current-device marker"
+        );
+
+        let reversed = [peers[1], peers[0]];
+        let reordered = projection
+            .project_view(true, true, Some(&reversed))
+            .expect("the reordered list");
+        assert!(!reordered[0].controls_this_device);
+        assert!(reordered[1].controls_this_device);
     }
 }

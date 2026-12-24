@@ -167,6 +167,7 @@ fun ModularDeviceSettingsScreen(
     onDismissStoredPresetFeedback: () -> Unit = {},
     legacyEqualizerProfiles: List<LegacyEqualizerProfile> = emptyList(),
     onPeerAction: (ModularPilotState, ModularPilotPeer, ModularPilotPeerAction) -> Unit = { _, _, _ -> },
+    onRefreshPeers: (ModularPilotState) -> Unit = {},
     featuredSettingSlots: List<String?> = emptyList(),
     quickPresetSlots: List<String?> = emptyList(),
     onFeaturedSettingSlotChange: (Int, String?) -> Unit = { _, _ -> },
@@ -221,6 +222,9 @@ fun ModularDeviceSettingsScreen(
     val selectedGroup = entry?.arguments?.getString("id")
         ?.let { id -> SettingGroup.entries.firstOrNull { it.id == id } }
     val readOnly = connection !is ModularPilotConnection.Ready
+    LaunchedEffect(route, pilotState.sessionToken) {
+        if (route == MODULAR_CONNECTIONS && !readOnly) onRefreshPeers(pilotState)
+    }
     val writeIfWritable: (List<Pair<String, Value>>) -> Unit = { values ->
         if (!readOnly && pendingWrites.isEmpty()) setSettingValues(values)
     }
@@ -485,6 +489,11 @@ fun ModularDeviceSettingsScreen(
                                 peers = content.peers,
                                 enabled = !readOnly && pendingWrites.isEmpty(),
                                 onAction = { peer, action -> onPeerAction(pilotState, peer, action) },
+                                onRefresh = if (!readOnly && pendingWrites.isEmpty()) {
+                                    { onRefreshPeers(pilotState) }
+                                } else {
+                                    null
+                                },
                             )
                         }
                     }

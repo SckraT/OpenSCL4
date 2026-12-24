@@ -382,6 +382,18 @@ impl SessionMachine {
                     device,
                 );
             }
+            if command.command == SessionCommand::RefreshPeers {
+                if device.dual_connections_enabled() == Some(true) {
+                    return self.begin_peer_sync(
+                        now,
+                        device.model,
+                        device,
+                        PeerSyncCompletion::Refresh(command.id),
+                        now + MULTI_RESPONSE_TIMEOUT,
+                    );
+                }
+                return Effect::Complete(command.id, Err(CommandError::PeerListUnavailable));
+            }
             if let SessionCommand::ConnectPeer { id } = command.command {
                 return self.begin_peer_action(
                     now,
@@ -695,6 +707,9 @@ impl SessionMachine {
                         return Effect::Complete(command.id, Ok(CommandOutcome::Applied(device)));
                     }
                 },
+                SessionCommand::RefreshPeers => {
+                    unreachable!("refresh peers is resolved before a write")
+                }
             };
             self.active = Some(ActiveWrite {
                 id: Some(command.id),
@@ -868,7 +883,11 @@ impl SessionMachine {
             // re-read and the removal is confirmed from it instead.
             self.reply_deadline = None;
             return match action.kind {
-                PeerActionKind::Forget { position, expected } => {
+                PeerActionKind::Forget {
+                    peer,
+                    position,
+                    expected,
+                } => {
                     if let ConnectionState::Ready(state) = self.view.connection {
                         return self.begin_peer_sync(
                             now,
@@ -876,6 +895,7 @@ impl SessionMachine {
                             state,
                             PeerSyncCompletion::Forget {
                                 id: action.id,
+                                peer,
                                 position,
                                 expected,
                             },

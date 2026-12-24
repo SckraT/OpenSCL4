@@ -6,16 +6,20 @@
 //! length byte, the connection flag, six Bluetooth address bytes and a
 //! zero-padded name; the length byte counts the whole record.
 //!
-//! A published entry carries the peer's connection state and its opaque
-//! [`PeerId`]. The id is stable for a remembered peer within the list, so a
-//! command built from one snapshot still addresses the same device after the
-//! list shifts; the six address bytes stay inside the opaque page and list
-//! values because the outbound `0B 83` forget command needs them, and they are
-//! released only as the opaque [`PeerCommandBody`] returned by
-//! [`DualConnectionsPeers::peer_command_body`]. The published interface,
-//! `Debug`, the logs and the diagnostic export keep addresses out: [`PeerId`]
-//! exposes no bytes, the command body prints no field, and the name is dropped
-//! while parsing. The raw bytes are reachable only through the internal,
+//! A published entry carries the peer's connection state, a sanitized display
+//! label from its zero-padded name, and its opaque [`PeerId`]. The id is stable
+//! for a remembered peer within the list, so a command built from one snapshot
+//! still addresses the same device after the list shifts; the six address bytes
+//! stay inside the opaque page and list values because the outbound `0B 83`
+//! forget command needs them, and they are released only as the opaque
+//! [`PeerCommandBody`] returned by [`DualConnectionsPeers::peer_command_body`].
+//! The published identity, `Debug`, the logs and the diagnostic export keep
+//! addresses and raw names out: [`PeerId`] exposes no bytes, the command body
+//! prints no field, and the display label is accessible only through
+//! [`DualConnectionsPeer::source_name`]; it is not part of [`PeerId`], equality
+//! of the opaque identity, or any formatted form. A normalized, non-reversible
+//! fingerprint of the same sanitized label identifies the connected source
+//! running a local adapter. The raw bytes are reachable only through the internal,
 //! doc-hidden `PeerCommandBody::into_frame_body` hook compiled with the
 //! `peer-frame-internals` Cargo feature. That hook is an integration seam, not
 //! a privacy barrier: Cargo unifies features, so a crate that depends on both
@@ -137,8 +141,7 @@ impl fmt::Debug for PeerCommandBody {
 /// One page of the dual-connections peer list.
 ///
 /// The parsed page keeps each peer's address inside this value for a per-peer
-/// command and exposes only connection states. The record name is dropped while
-/// parsing.
+/// command and exposes the sanitized display label and connection state.
 #[derive(Clone, PartialEq, Eq)]
 pub struct DualConnectionsPage {
     total: u8,
@@ -150,20 +153,59 @@ pub struct DualConnectionsPage {
 struct PeerRecord {
     connected: bool,
     address: [u8; PEER_ADDRESS_LEN],
+    source_name: Option<PeerSourceName>,
+}
+
+/// Largest display label the published peer value retains.
+///
+/// The remote record names are a zero-padded 32-byte block. A label that does
+/// not fit, is not valid UTF-8, contains control or formatting characters, or
+/// collapses to nothing is unavailable and falls back in the UI instead of
+/// publishing raw or replacement-filled bytes.
+const PEER_NAME_CAPACITY: usize = 32;
+
+/// A bounded UTF-8 display label from a peer record's name block.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct PeerSourceName {
+    bytes: [u8; PEER_NAME_CAPACITY],
+    len: u8,
+}
+
+impl PeerSourceName {
+    fn parse(raw: &[u8]) -> Option<Self> {
+        let text = std::str::from_utf8(raw).ok()?;
+        let normalized = normalized_name_text(text)?;
+        let bytes = normalized.as_bytes();
+        if bytes.len() > PEER_NAME_CAPACITY {
+            return None;
+        }
+        let mut stored = [0u8; PEER_NAME_CAPACITY];
+        stored[..bytes.len()].copy_from_slice(bytes);
+        Some(Self {
+            bytes: stored,
+            len: bytes.len() as u8,
+        })
+    }
+
+    fn as_str(&self) -> &str {
+        std::str::from_utf8(&self.bytes[..usize::from(self.len)]).unwrap_or_default()
+    }
 }
 
 /// One entry of the published dual-connections peer list.
 ///
-/// The entry carries the peer's opaque [`PeerId`] and its connection state. A
-/// per-peer command addresses the entry by [`Self::id`], which stays valid for
-/// the same remembered device even when the list order changes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The entry carries the peer's opaque [`PeerId`], its connection state and an
+/// optional sanitized display label. A per-peer command addresses the entry by
+/// [`Self::id`], which stays valid for the same remembered device even when the
+/// list order changes; the label is never used as an identifier.
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct DualConnectionsPeer {
     /// The opaque identity of the peer. Stable for the same remembered device
     /// within the list; address-free in every published form.
     pub id: PeerId,
     /// Whether the device reports this peer as connected.
     pub connected: bool,
+    source_name: Option<PeerSourceName>,
 }
 
 impl DualConnectionsPeer {
@@ -171,7 +213,39 @@ impl DualConnectionsPeer {
         Self {
             id: PeerId::new(record.address),
             connected: record.connected,
+            source_name: record.source_name,
         }
+    }
+
+    /// Sanitized display name reported by the peer record, when it is usable.
+    ///
+    /// This is presentation text, not identity: a missing, malformed,
+    /// oversized or control-filled name returns `None` so the UI can use its
+    /// localized fallback. The value is redacted from `Debug` and diagnostics.
+    pub fn source_name(&self) -> Option<&str> {
+        self.source_name.as_ref().map(PeerSourceName::as_str)
+    }
+
+    /// Whether this is the connected source whose device name matches [local_name].
+    ///
+    /// The comparison uses a normalized internal fingerprint; neither the record
+    /// name nor the local name is stored in the published identity.
+    pub fn is_connected_source_named(&self, local_name: &str) -> bool {
+        self.connected
+            && self
+                .source_name
+                .and_then(|name| normalized_name_fingerprint(name.as_str()))
+                .zip(normalized_name_fingerprint(local_name))
+                .is_some_and(|(record, local)| record == local)
+    }
+}
+
+impl fmt::Debug for DualConnectionsPeer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DualConnectionsPeer")
+            .field("id", &self.id)
+            .field("connected", &self.connected)
+            .finish()
     }
 }
 
@@ -302,6 +376,20 @@ impl DualConnectionsPeers {
         true
     }
 
+    /// Whether a fresh list confirms that `removed` is gone while every peer
+    /// that had to remain is still remembered.
+    ///
+    /// A source that connected while the forget command was in flight may add
+    /// a new identity to the list. That does not make the confirmed removal of
+    /// `removed` false: the removed identity must be absent and every expected
+    /// remaining identity present. Connection flags and order are irrelevant.
+    pub fn confirms_removal(&self, removed: PeerId, expected_remaining: &[PeerId]) -> bool {
+        self.slot_of(removed).is_none()
+            && expected_remaining
+                .iter()
+                .all(|expected| self.slot_of(*expected).is_some())
+    }
+
     /// The connection state of the identified peer, if it is still listed.
     ///
     /// A connect or disconnect action confirms itself from this flag on a
@@ -393,8 +481,14 @@ pub fn decode_dual_connections_page(body: &[u8]) -> Result<DualConnectionsPage, 
             .map_err(|_| ModelError::InvalidDualConnectionsPage)?;
         let declared_name_length = length - PEER_RECORD_HEADER;
         let name_length = declared_name_length.min(records.len() - PEER_RECORD_HEADER);
+        let source_name =
+            PeerSourceName::parse(&records[PEER_RECORD_HEADER..PEER_RECORD_HEADER + name_length]);
         records = &records[PEER_RECORD_HEADER + name_length..];
-        peers.push(PeerRecord { connected, address });
+        peers.push(PeerRecord {
+            connected,
+            address,
+            source_name,
+        });
     }
 
     Ok(DualConnectionsPage {
@@ -402,6 +496,47 @@ pub fn decode_dual_connections_page(body: &[u8]) -> Result<DualConnectionsPage, 
         index,
         peers,
     })
+}
+
+/// Trims and sanitizes a display name: rejects malformed/control-filled
+/// values, collapses runs of whitespace and removes zero padding around it.
+fn normalized_name_text(name: &str) -> Option<String> {
+    let trimmed = name.trim_matches(|c: char| c == '\0' || c.is_whitespace());
+    if trimmed.is_empty() {
+        return None;
+    }
+    if trimmed.chars().any(|c| {
+        c == '\0'
+            || (!c.is_whitespace()
+                && (c.is_control()
+                    || matches!(
+                        c,
+                        '\u{061C}'
+                            | '\u{200E}'
+                            | '\u{200F}'
+                            | '\u{202A}'..='\u{202E}'
+                            | '\u{2066}'..='\u{2069}'
+                    )))
+    }) {
+        return None;
+    }
+    let normalized = trimmed.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!normalized.is_empty()).then_some(normalized)
+}
+
+/// A stable, non-reversible fingerprint of one normalized device name.
+///
+/// Both the captured record name and Android's local adapter name go through the
+/// same sanitization and Unicode lowercasing before FNV-1a hashing, so the
+/// marker can compare them without retaining the local adapter name.
+fn normalized_name_fingerprint(name: &str) -> Option<u64> {
+    let normalized = normalized_name_text(name)?.to_lowercase();
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    for byte in normalized.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    Some(hash)
 }
 
 #[cfg(test)]
@@ -629,6 +764,53 @@ mod tests {
         assert!(!debug.contains("Desktop"));
         assert!(!debug.contains("Phone model"));
         assert!(!debug.contains("2, 0, 0, 0, 0, 1"));
+    }
+
+    #[test]
+    fn marks_only_the_connected_source_matching_the_local_adapter_name() {
+        let peers = decode_dual_connections_page(captured_body())
+            .expect("captured page")
+            .peers();
+        assert_eq!(peers[0].source_name(), Some("Desktop"));
+        assert_eq!(peers[1].source_name(), Some("Phone model"));
+        assert!(peers[0].is_connected_source_named("  desktop  "));
+        assert!(!peers[0].is_connected_source_named("Phone model"));
+        assert!(
+            !peers[1].is_connected_source_named("Phone model"),
+            "a remembered but disconnected source does not control this device"
+        );
+        assert!(!peers[0].is_connected_source_named(""));
+        let debug = format!("{peers:?}");
+        assert!(!debug.contains("Desktop") && !debug.contains("Phone model"));
+    }
+
+    #[test]
+    fn sanitizes_display_labels_and_falls_back_for_malformed_names() {
+        let mut body = vec![1, 1];
+        let mut add_peer = |connected: u8, address: u8, name: &[u8]| {
+            body.push((PEER_RECORD_HEADER + name.len()) as u8);
+            body.push(connected);
+            body.extend_from_slice(&[address, 2, 3, 4, 5, 6]);
+            body.extend_from_slice(name);
+        };
+        add_peer(1, 1, b"  Office\tPC  \0\0");
+        add_peer(0, 2, b"\0\0\0");
+        add_peer(0, 3, b"Bad\xFFName\0");
+        add_peer(0, 4, "Evil\u{202E}Name\0".as_bytes());
+        add_peer(1, 5, &[b'X'; 40]);
+        let peers = decode_dual_connections_page(&body)
+            .expect("the record layout is still valid")
+            .peers();
+
+        assert_eq!(peers[0].source_name(), Some("Office PC"));
+        assert!(peers[0].is_connected_source_named(" office pc "));
+        assert_eq!(peers[1].source_name(), None, "zero padding is not a label");
+        assert_eq!(peers[2].source_name(), None, "invalid UTF-8 is not exposed");
+        assert_eq!(peers[3].source_name(), None, "bidi controls are rejected");
+        assert_eq!(peers[4].source_name(), None, "oversized names fall back");
+        assert!(!peers[4].is_connected_source_named("XXXX"));
+        let debug = format!("{peers:?}");
+        assert!(!debug.contains("Office") && !debug.contains("Evil") && !debug.contains("Bad"));
     }
 
     #[test]

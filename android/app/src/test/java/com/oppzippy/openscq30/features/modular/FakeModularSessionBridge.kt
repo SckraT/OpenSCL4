@@ -111,6 +111,7 @@ internal class FakeModularSessionBridge(
     val ldacWrites = mutableListOf<Boolean>()
     val settingWrites = mutableListOf<SettingWriteCall>()
     val peerWrites = mutableListOf<PeerWriteCall>()
+    val peerRefreshes = mutableListOf<Pair<ULong, ULong>>()
 
     /** Live equalizer publications the screen submitted, in order. */
     val liveEqualizerWrites = mutableListOf<SettingWriteCall>()
@@ -427,6 +428,12 @@ internal class FakeModularSessionBridge(
         action: ModularPeerAction,
     ): ModularWriteResult {
         peerWrites += PeerWriteCall(sessionToken, revision, peerId, action)
+        awaitWriteGate()
+        return nextWriteResult ?: ModularWriteResult.Rejected(ModularRejection.STALE_REVISION)
+    }
+
+    override fun refreshPeers(sessionToken: ULong, revision: ULong): ModularWriteResult {
+        peerRefreshes += sessionToken to revision
         awaitWriteGate()
         return nextWriteResult ?: ModularWriteResult.Rejected(ModularRejection.STALE_REVISION)
     }
