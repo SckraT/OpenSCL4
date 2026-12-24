@@ -396,6 +396,40 @@ impl ModelDriver {
         matches!(self, Self::A3116) && volume <= a3116::VOLUME_MAX
     }
 
+    /// Full-scale value of one earbud (or single-device) battery step.
+    ///
+    /// The state stores percentages, so this is the denominator the model's
+    /// raw reading uses. Clients need it to know whether the model already
+    /// reports exact percentages before preferring Android's coarser reading.
+    pub const fn battery_scale(self) -> u8 {
+        match self {
+            Self::A3954 => 100,
+            Self::A3005
+            | Self::A3062
+            | Self::A3388
+            | Self::A3876
+            | Self::A3957
+            | Self::A3959
+            | Self::D1101
+            | Self::D1202
+            | Self::D1202C
+            | Self::D1301 => 10,
+            _ => 5,
+        }
+    }
+
+    /// Full-scale value of one charging-case battery step.
+    ///
+    /// Most models with a case use the same scale as the earbuds; the A3936
+    /// and A3954 report a ten-step case alongside a coarser or exact earbud
+    /// reading.
+    pub const fn case_battery_scale(self) -> u8 {
+        match self {
+            Self::A3936 | Self::A3954 => 10,
+            _ => self.battery_scale(),
+        }
+    }
+
     /// The wire requests for the model's equalizer write.
     ///
     /// Most models send one frame. The A3116 sends the preset and the band

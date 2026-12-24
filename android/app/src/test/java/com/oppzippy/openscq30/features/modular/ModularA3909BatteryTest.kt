@@ -136,7 +136,7 @@ class ModularA3909BatteryTest {
                 "the middle state carries no stale 20% or invented 0% battery value",
                 middleSnapshot.catalog.none {
                     val value = (it.setting as? Setting.InformationSetting)?.value
-                    it.settingId.startsWith("batteryLevel") && (value == "20%" || value == "0%")
+                    it.settingId.startsWith("batteryLevel") && (value == "1/5" || value == "0/5")
                 },
             )
             assertEquals(
@@ -250,6 +250,7 @@ class ModularA3909BatteryTest {
 
     private fun assertBatteryRow(snapshot: ModularSnapshot, id: String, raw: Int, context: String) {
         val expected = expectedText(raw)
+        val fraction = "$raw/5"
         val entry = snapshot.catalog.singleOrNull { it.settingId == id }
         if (expected == null) {
             assertNull("$context/$id: the 0xFF marker omits the row, never 0%", entry)
@@ -259,14 +260,20 @@ class ModularA3909BatteryTest {
         val actual = entry ?: return
         assertEquals("$context/$id: kind", ModularSettingKind.INFORMATION, actual.kind)
         assertEquals("$context/$id: availability", ClientSettingAvailability.Available, actual.availability)
-        assertEquals("$context/$id: value", Setting.InformationSetting(expected, expected), actual.setting)
+        assertEquals("$context/$id: value", Setting.InformationSetting(fraction, expected), actual.setting)
     }
 
     private fun assertInformation(snapshot: ModularSnapshot, id: String, expected: String) {
         val entry = snapshot.catalog.singleOrNull { it.settingId == id }
             ?: error("the A3909 catalog has no $id row")
         assertEquals("$id: kind", ModularSettingKind.INFORMATION, entry.kind)
-        assertEquals("$id: value", Setting.InformationSetting(expected, expected), entry.setting)
+        val raw = if (id.startsWith("batteryLevel")) {
+            val percent = expected.removeSuffix("%").toInt()
+            "${percent * 5 / 100}/5"
+        } else {
+            expected
+        }
+        assertEquals("$id: value", Setting.InformationSetting(raw, expected), entry.setting)
     }
 
     private fun applySurfaces(
@@ -299,14 +306,14 @@ class ModularA3909BatteryTest {
         expectedText(variant.left)?.let {
             assertEquals(
                 "$context: Compose left value",
-                Setting.InformationSetting(it, it),
+                Setting.InformationSetting("${variant.left}/5", it),
                 content.settings.single { row -> row.first == "batteryLevelLeft" }.second,
             )
         }
         expectedText(variant.right)?.let {
             assertEquals(
                 "$context: Compose right value",
-                Setting.InformationSetting(it, it),
+                Setting.InformationSetting("${variant.right}/5", it),
                 content.settings.single { row -> row.first == "batteryLevelRight" }.second,
             )
         }
@@ -342,14 +349,20 @@ class ModularA3909BatteryTest {
         expectedText(variant.left)?.let {
             assertEquals(
                 "$context: widget left value",
-                WidgetSetting.Information("batteryLevelLeft", Setting.InformationSetting(it, it)),
+                WidgetSetting.Information(
+                    "batteryLevelLeft",
+                    Setting.InformationSetting("${variant.left}/5", it),
+                ),
                 widgetRows.first { row -> row is WidgetSetting.Information && row.settingId == "batteryLevelLeft" },
             )
         }
         expectedText(variant.right)?.let {
             assertEquals(
                 "$context: widget right value",
-                WidgetSetting.Information("batteryLevelRight", Setting.InformationSetting(it, it)),
+                WidgetSetting.Information(
+                    "batteryLevelRight",
+                    Setting.InformationSetting("${variant.right}/5", it),
+                ),
                 widgetRows.first { row -> row is WidgetSetting.Information && row.settingId == "batteryLevelRight" },
             )
         }

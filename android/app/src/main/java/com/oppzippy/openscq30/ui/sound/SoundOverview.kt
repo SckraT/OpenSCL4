@@ -113,7 +113,7 @@ fun SoundOverview(
         (values[id] as? Setting.ToggleSetting)?.let { id to it }
     }
     val shape = batteryShape(values)
-    val systemPercent = rememberSystemBatteryPercent(macAddress, systemBatteryMode != SystemBatteryMode.Off)
+    val systemPercent = rememberSystemBatteryPercent(macAddress, systemBatteryMode)
     val systemReading = systemPercent?.takeIf { useSystemBattery(systemBatteryMode, shape, it) }
     val batteries = if (systemReading != null) {
         systemBattery(systemReading, shape.isTws)

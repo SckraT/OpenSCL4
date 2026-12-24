@@ -930,10 +930,16 @@ pub fn setting(state: &DeviceState, readout: &Readout, setting_id: SettingId) ->
         Id::FirmwareVersionLeft => information(state.firmware_left?.to_string()),
         Id::FirmwareVersionRight => information(state.firmware_right?.to_string()),
         Id::CaseFirmwareVersion => information(state.firmware_case?.to_string()),
-        Id::BatteryLevel => information(format!("{}%", state.battery.device?)),
-        Id::BatteryLevelLeft => information(format!("{}%", state.battery.left?)),
-        Id::BatteryLevelRight => information(format!("{}%", state.battery.right?)),
-        Id::CaseBatteryLevel => information(format!("{}%", state.battery.case?)),
+        Id::BatteryLevel => battery_information(state.battery.device?, state.model.battery_scale()),
+        Id::BatteryLevelLeft => {
+            battery_information(state.battery.left?, state.model.battery_scale())
+        }
+        Id::BatteryLevelRight => {
+            battery_information(state.battery.right?, state.model.battery_scale())
+        }
+        Id::CaseBatteryLevel => {
+            battery_information(state.battery.case?, state.model.case_battery_scale())
+        }
         Id::IsCharging => charging_text(state.battery_charging?),
         Id::IsChargingLeft => charging_text(state.battery_charging_left?),
         Id::IsChargingRight => charging_text(state.battery_charging_right?),
@@ -1531,6 +1537,16 @@ impl std::fmt::Display for CommandTranslationError {
 }
 
 impl std::error::Error for CommandTranslationError {}
+
+/// A battery reading with the model's raw fraction preserved for clients.
+///
+/// The state stores percentages; the raw numerator is reconstructed on the
+/// model's declared step scale so `battery_shape` can recognize exact readings
+/// and the UI's progress fraction keeps the same value as the legacy driver.
+fn battery_information(percent: u8, scale: u8) -> Setting {
+    let numerator = u16::from(percent) * u16::from(scale) / 100;
+    information_with_translation(format!("{numerator}/{scale}"), &format!("{percent}%"))
+}
 
 #[cfg(test)]
 mod tests {

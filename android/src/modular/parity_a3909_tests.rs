@@ -175,7 +175,11 @@ fn assert_battery_variant(
                     "{context}/{id}: a reported information row is available"
                 );
                 let (value, translated) = information_setting(entry);
-                assert_eq!(text, value, "{context}/{id}: value");
+                assert_eq!(
+                    format!("{raw}/5"),
+                    value,
+                    "{context}/{id}: raw battery fraction on the model's five-step scale"
+                );
                 assert_eq!(text, translated, "{context}/{id}: translated value");
             }
             (expected, entry) => panic!(
@@ -218,7 +222,7 @@ fn a3909_captured_disconnected_capture_keeps_left_level_absent() {
         "the 0xFF left level marker omits the left battery row"
     );
     let right = catalog_entry(snapshot, "batteryLevelRight").expect("the right level is reported");
-    assert_eq!(("100%", "100%"), information_setting(right));
+    assert_eq!(("5/5", "100%"), information_setting(right));
     assert_eq!(
         vec![A3909_IDENTITY_READ, A3909_STATE_READ],
         recorded_commands(&open.frames),

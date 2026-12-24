@@ -149,7 +149,7 @@ fun OpenSCQ30Root(
                                             val oneEarbudOnly = isOnlyOneEarbudConnected(values)
                                             val systemPercent = rememberSystemBatteryPercent(
                                                 address,
-                                                systemBatteryMode != SystemBatteryMode.Off,
+                                                systemBatteryMode,
                                             )
                                             val systemReading = systemPercent?.takeIf {
                                                 useSystemBattery(systemBatteryMode, activeShape, it)
@@ -182,7 +182,7 @@ fun OpenSCQ30Root(
                                             val shape = batteryShape(values)
                                             val systemPercent = rememberSystemBatteryPercent(
                                                 it,
-                                                systemBatteryMode != SystemBatteryMode.Off,
+                                                systemBatteryMode,
                                             )
                                             val systemReading = systemPercent?.takeIf {
                                                 useSystemBattery(systemBatteryMode, shape, it)

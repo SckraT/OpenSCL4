@@ -250,11 +250,11 @@ class ClosedModeSystemSurfacesRobolectricTest {
             listOf(
                 WidgetSetting.Information(
                     "batteryLevelLeft",
-                    Setting.InformationSetting("20%", "20%"),
+                    Setting.InformationSetting("1/5", "20%"),
                 ),
                 WidgetSetting.Information(
                     "batteryLevelRight",
-                    Setting.InformationSetting("80%", "80%"),
+                    Setting.InformationSetting("4/5", "80%"),
                 ),
                 tws,
             ),
@@ -266,7 +266,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
             listOf(
                 WidgetSetting.Information(
                     "batteryLevelRight",
-                    Setting.InformationSetting("100%", "100%"),
+                    Setting.InformationSetting("5/5", "100%"),
                 ),
                 tws,
             ),
@@ -277,7 +277,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
             capturedRows.none { row ->
                 row is WidgetSetting.Information &&
                     row.settingId.startsWith("batteryLevel") &&
-                    (row.setting as Setting.InformationSetting).value == "0%"
+                    (row.setting as Setting.InformationSetting).value == "0/5"
             },
         )
     }
@@ -1012,7 +1012,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
         val rightIndex = entries.indexOfFirst { it.settingId == "batteryLevelRight" }
         assertTrue("the A3909 fixture carries its right battery row", rightIndex >= 0)
         entries[rightIndex] = entries[rightIndex].copy(
-            setting = Setting.InformationSetting("80%", "80%"),
+            setting = Setting.InformationSetting("4/5", "80%"),
         )
         entries.add(
             rightIndex,
@@ -1020,7 +1020,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
                 settingId = "batteryLevelLeft",
                 category = "deviceInformation",
                 kind = ModularPilotSettingKind.INFORMATION,
-                setting = Setting.InformationSetting("20%", "20%"),
+                setting = Setting.InformationSetting("1/5", "20%"),
                 availability = ModularPilotAvailability.Available,
             ),
         )
