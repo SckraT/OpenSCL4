@@ -437,11 +437,12 @@ impl ModelDriver {
         )
     }
 
-    /// Whether the model writes and confirms two equalizer channels.
+    /// Whether a mismatch of this model's equalizer names both reported channels.
     ///
-    /// A mono model writes one eight-band block. A stereo model writes the same
-    /// curve to both channels, so a read-back must report both to confirm the
-    /// write and a mismatch reports both channels.
+    /// The channels a fresh read-back must confirm are the ones
+    /// [`Self::equalizer_expected_state`] requires; this predicate only selects
+    /// the shape of a reported mismatch, so a model that confirms the measured
+    /// first channel alone still reports both observed channels.
     pub const fn equalizer_is_stereo(self) -> bool {
         matches!(
             self,

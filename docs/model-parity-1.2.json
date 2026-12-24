@@ -463,7 +463,7 @@
             "reference": "core/data/a3947-eq-write.bin",
             "result": "confirmedReadBack",
             "test": "core/crates/session/tests/a3947_a3955.rs::confirms_liberty_sound_mode_gaming_and_equalizer_from_preset_replies",
-            "missing": "The measured state reports only the first equalizer channel; a stereo write is confirmed only when the fresh reply reports the requested curve on both channels. The both-channel reply used by the session test is derived by applying the documented write effect to the captured state, not a separate capture."
+            "missing": "The measured state reports only the first equalizer channel, so a write is confirmed from that channel's read-back and the absent second channel is not required. The reply used by the session test is derived by applying the documented write effect to the captured state, not a separate capture."
         },
         "a3947_gaming_mode": {
             "registration": "lib/src/devices/soundcore/a3947/modules.rs::a3947_gaming_mode",
@@ -720,7 +720,7 @@
             "reference": "core/data/a3955-eq-write.bin",
             "result": "confirmedReadBack",
             "test": "core/crates/session/tests/a3947_a3955.rs::confirms_p40i_sound_mode_and_equalizer_from_preset_replies",
-            "missing": "The measured state reports only the first equalizer channel; a stereo write is confirmed only when the fresh reply reports the requested curve on both channels. The both-channel reply used by the session test is derived by applying the documented write effect to the captured state, not a separate capture."
+            "missing": "The measured state reports only the first equalizer channel, so a write is confirmed from that channel's read-back and the absent second channel is not required. The reply used by the session test is derived by applying the documented write effect to the captured state, not a separate capture."
         },
         "a3955_immersive_experience": {
             "registration": "lib/src/devices/soundcore/a3955/modules.rs::a3955_immersive_experience",
@@ -9868,7 +9868,7 @@
                     "inbound": "core/crates/session/tests/dual_battery_family.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/dual_battery_family.rs::writes_the_family_equalizer_and_confirms_both_channels",
-                    "missing": "The legacy `03 86` variant for a state without HearID support is unreachable for this registration: the A3968 state parser does not read an age range, so every equalizer write selects `03 87`. No hardware `01 01` reply after `03 87` was captured, so the second equalizer channel and the curve the device actually applies after the write are not measured: the confirmation test's after-state is the recorded state with both channel blocks replaced by the requested curve, which proves the codec round-trip, not the device. Confirmation assumes the device reports the requested curve on both channels; if the device reports the DRC-adjusted curve the write also carries, the write will not be confirmed. A hardware `01 01` capture after `03 87` is needed."
+                    "missing": "The legacy `03 86` variant for a state without HearID support is unreachable for this registration: the A3968 state parser does not read an age range, so every equalizer write selects `03 87`. No hardware `01 01` reply after `03 87` was captured, so the second equalizer channel and the curve the device actually applies after the write are not measured: the confirmation test's after-state is the recorded state with both channel blocks replaced by the requested curve, which proves the codec round-trip, not the device. Confirmation requires only the measured first channel: if the device reports the DRC-adjusted curve the write also carries on that channel, the write will not be confirmed. A hardware `01 01` capture after `03 87` is needed."
                 },
                 {
                     "operation": "writeTouchTone",

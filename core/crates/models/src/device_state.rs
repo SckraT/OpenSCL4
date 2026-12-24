@@ -472,8 +472,9 @@ impl DeviceState {
 
     /// Whether the state reports every equalizer channel a write expects.
     ///
-    /// A stereo write cannot be confirmed by a state that omits one of the
-    /// channels it changes.
+    /// `None` in `expected` marks a channel the model does not require, so a
+    /// state that omits the second channel still admits a write whose read-back
+    /// confirms the measured first channel alone.
     pub fn reports_equalizer_channels(&self, expected: StereoEqualizer) -> bool {
         expected.left.is_none_or(|_| self.equalizer_left.is_some())
             && expected
