@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.battery.SystemBatteryMode
+import com.oppzippy.openscq30.features.battery.SystemBatteryViewModel
 import com.oppzippy.openscq30.features.battery.batteryShape
 import com.oppzippy.openscq30.features.battery.rememberSystemBatteryPercent
 import com.oppzippy.openscq30.features.battery.useSystemBattery
@@ -96,6 +97,7 @@ fun SoundOverview(
     onEditLayout: () -> Unit = {},
     setSettings: (List<Pair<String, Value>>) -> Unit,
     preferences: DeviceUiPreferencesViewModel = hiltViewModel(),
+    systemBattery: SystemBatteryViewModel = hiltViewModel(),
 ) {
     val values = remember(settings) { settings.toMap() }
     val availability = LocalSettingAvailability.current
@@ -113,7 +115,7 @@ fun SoundOverview(
         (values[id] as? Setting.ToggleSetting)?.let { id to it }
     }
     val shape = batteryShape(values)
-    val systemPercent = rememberSystemBatteryPercent(macAddress, systemBatteryMode)
+    val systemPercent = rememberSystemBatteryPercent(macAddress, systemBatteryMode, systemBattery)
     val systemReading = systemPercent?.takeIf { useSystemBattery(systemBatteryMode, shape, it) }
     val batteries = if (systemReading != null) {
         systemBattery(systemReading, shape.isTws)

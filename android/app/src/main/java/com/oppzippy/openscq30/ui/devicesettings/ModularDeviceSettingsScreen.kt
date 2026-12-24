@@ -171,6 +171,11 @@ fun ModularDeviceSettingsScreen(
     quickPresetSlots: List<String?> = emptyList(),
     onFeaturedSettingSlotChange: (Int, String?) -> Unit = { _, _ -> },
     onQuickPresetSlotChange: (Int, String?) -> Unit = { _, _ -> },
+    /**
+     * The saved target's address, used only to look Android's own battery percentage up for the overview.
+     * It stays out of the snapshot, the logs and the notifications.
+     */
+    macAddress: String? = null,
 ) {
     val connection = pilotState.view.connection
     val snapshot = connection.confirmedSnapshot()
@@ -442,7 +447,7 @@ fun ModularDeviceSettingsScreen(
                             hasEffects = effectSettings.isNotEmpty(),
                             hasPower = powerSettings.isNotEmpty(),
                             hasEqualizerCategory = "equalizer" in byCategory,
-                            macAddress = null,
+                            macAddress = macAddress,
                             quickPresets = storedPresets.map { it.name },
                             activeQuickPreset = lastAppliedStoredPreset,
                             onActivateQuickPreset = applyDisplayedStoredPreset,

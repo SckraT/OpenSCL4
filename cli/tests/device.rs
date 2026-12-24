@@ -509,15 +509,15 @@ mod tests {
             &[
                 (
                     "batteryLevelLeft",
-                    serde_json::json!({"type": "string", "value": "96%"}),
+                    serde_json::json!({"type": "string", "value": "96/100"}),
                 ),
                 (
                     "batteryLevelRight",
-                    serde_json::json!({"type": "string", "value": "98%"}),
+                    serde_json::json!({"type": "string", "value": "98/100"}),
                 ),
                 (
                     "caseBatteryLevel",
-                    serde_json::json!({"type": "string", "value": "100%"}),
+                    serde_json::json!({"type": "string", "value": "10/10"}),
                 ),
                 (
                     "firmwareVersionLeft",
@@ -2591,7 +2591,7 @@ mod tests {
                 "batteryLevel",
                 "isCharging",
             ],
-            "80%",
+            "4/5",
             "00.26",
             Some("NotCharging"),
         ),
@@ -2610,7 +2610,7 @@ mod tests {
                 "batteryLevel",
                 "isCharging",
             ],
-            "80%",
+            "8/10",
             "01.21",
             Some("NotCharging"),
         ),
@@ -2628,7 +2628,7 @@ mod tests {
                 "batteryLevel",
                 "isCharging",
             ],
-            "80%",
+            "4/5",
             "01.21",
             Some("NotCharging"),
         ),
@@ -2648,7 +2648,7 @@ mod tests {
                 "batteryLevel",
                 "isCharging",
             ],
-            "100%",
+            "5/5",
             "01.20",
             Some("NotCharging"),
         ),
@@ -2667,7 +2667,7 @@ mod tests {
                 "batteryLevel",
                 "isCharging",
             ],
-            "100%",
+            "5/5",
             "02.30",
             Some("NotCharging"),
         ),
@@ -2686,7 +2686,7 @@ mod tests {
                 "batteryLevel",
                 "isCharging",
             ],
-            "100%",
+            "5/5",
             "02.30",
             Some("NotCharging"),
         ),
@@ -2706,7 +2706,7 @@ mod tests {
                 "batteryLevel",
                 "isCharging",
             ],
-            "100%",
+            "5/5",
             "01.20",
             Some("NotCharging"),
         ),
@@ -2727,7 +2727,7 @@ mod tests {
                 "batteryLevel",
                 "isCharging",
             ],
-            "100%",
+            "5/5",
             "38.39",
             Some("NotCharging"),
         ),
@@ -2974,8 +2974,8 @@ mod tests {
                     "isChargingRight",
                 ],
                 rows: &[
-                    ("batteryLevelLeft", "100%"),
-                    ("batteryLevelRight", "80%"),
+                    ("batteryLevelLeft", "5/5"),
+                    ("batteryLevelRight", "4/5"),
                     ("firmwareVersionLeft", "01.10"),
                     ("firmwareVersionRight", "01.20"),
                     ("twsStatus", "Connected"),
@@ -3003,7 +3003,7 @@ mod tests {
                     "isChargingRight",
                 ],
                 rows: &[
-                    ("batteryLevelRight", "100%"),
+                    ("batteryLevelRight", "5/5"),
                     ("firmwareVersionLeft", "01.28"),
                     ("firmwareVersionRight", "01.28"),
                     ("twsStatus", "Disconnected"),
@@ -3035,8 +3035,8 @@ mod tests {
                     "isChargingRight",
                 ],
                 rows: &[
-                    ("batteryLevelLeft", "60%"),
-                    ("batteryLevelRight", "80%"),
+                    ("batteryLevelLeft", "3/5"),
+                    ("batteryLevelRight", "4/5"),
                     ("firmwareVersionLeft", "01.60"),
                     ("firmwareVersionRight", "01.60"),
                     ("twsStatus", "Connected"),
@@ -3069,8 +3069,8 @@ mod tests {
                     "isChargingRight",
                 ],
                 rows: &[
-                    ("batteryLevelLeft", "80%"),
-                    ("batteryLevelRight", "100%"),
+                    ("batteryLevelLeft", "4/5"),
+                    ("batteryLevelRight", "5/5"),
                     ("firmwareVersionLeft", "01.70"),
                     ("firmwareVersionRight", "01.70"),
                     ("twsStatus", "Connected"),
@@ -3323,8 +3323,8 @@ mod tests {
                     "isChargingRight",
                 ],
                 rows: &[
-                    ("batteryLevelLeft", "100%"),
-                    ("batteryLevelRight", "100%"),
+                    ("batteryLevelLeft", "5/5"),
+                    ("batteryLevelRight", "5/5"),
                     ("firmwareVersionLeft", "02.27"),
                     ("firmwareVersionRight", "02.27"),
                 ],
@@ -3356,8 +3356,8 @@ mod tests {
                     "isChargingRight",
                 ],
                 rows: &[
-                    ("batteryLevelLeft", "100%"),
-                    ("batteryLevelRight", "80%"),
+                    ("batteryLevelLeft", "5/5"),
+                    ("batteryLevelRight", "4/5"),
                     ("firmwareVersionLeft", "14.43"),
                     ("firmwareVersionRight", "14.43"),
                     ("twsStatus", "Connected"),
@@ -3522,8 +3522,8 @@ mod tests {
         let mac = add_demo(dir.path(), D1301);
 
         for (id, value) in [
-            ("batteryLevelLeft", "100%"),
-            ("batteryLevelRight", "100%"),
+            ("batteryLevelLeft", "10/10"),
+            ("batteryLevelRight", "10/10"),
             ("firmwareVersionLeft", "01.91"),
             ("firmwareVersionRight", "01.91"),
             ("twsStatus", "Connected"),
@@ -3752,9 +3752,9 @@ mod tests {
         );
 
         for (id, value) in [
-            ("batteryLevelLeft", "90%"),
-            ("batteryLevelRight", "90%"),
-            ("caseBatteryLevel", "80%"),
+            ("batteryLevelLeft", "9/10"),
+            ("batteryLevelRight", "9/10"),
+            ("caseBatteryLevel", "8/10"),
             ("firmwareVersionLeft", "01.49"),
             ("firmwareVersionRight", "01.49"),
             ("twsStatus", "Connected"),
@@ -3893,8 +3893,8 @@ mod tests {
             "the A3948 lists the settings its confirmed state reports"
         );
         for (id, value) in [
-            ("batteryLevelLeft", "100%"),
-            ("batteryLevelRight", "100%"),
+            ("batteryLevelLeft", "5/5"),
+            ("batteryLevelRight", "5/5"),
             ("firmwareVersionLeft", "24.56"),
             ("firmwareVersionRight", "24.56"),
             ("twsStatus", "Connected"),
@@ -3981,9 +3981,9 @@ mod tests {
             "the A3945 lists the settings its confirmed state reports"
         );
         for (id, value) in [
-            ("batteryLevelLeft", "0%"),
-            ("batteryLevelRight", "0%"),
-            ("caseBatteryLevel", "0%"),
+            ("batteryLevelLeft", "0/5"),
+            ("batteryLevelRight", "0/5"),
+            ("caseBatteryLevel", "0/5"),
             ("firmwareVersionLeft", "00.00"),
             ("firmwareVersionRight", "00.00"),
             ("twsStatus", "Connected"),
@@ -4093,8 +4093,8 @@ mod tests {
                 "{model} lists the settings its confirmed state reports"
             );
             for (id, value) in [
-                ("batteryLevelLeft", "0%"),
-                ("batteryLevelRight", "0%"),
+                ("batteryLevelLeft", "0/5"),
+                ("batteryLevelRight", "0/5"),
                 ("firmwareVersionLeft", "00.00"),
                 ("firmwareVersionRight", "00.00"),
                 ("twsStatus", "Connected"),
@@ -4215,7 +4215,7 @@ mod tests {
             "the Space Q45 lists the settings its confirmed state reports"
         );
 
-        for (id, value) in [("batteryLevel", "60%"), ("firmwareVersion", "02.34")] {
+        for (id, value) in [("batteryLevel", "3/5"), ("firmwareVersion", "02.34")] {
             assert_eq!(
                 get_setting_json(dir.path(), &mac, id),
                 serde_json::json!({"type": "string", "value": value}),
@@ -4312,9 +4312,9 @@ mod tests {
             "the C30i lists the settings its confirmed state reports"
         );
         for (id, value) in [
-            ("batteryLevelLeft", "100%"),
-            ("batteryLevelRight", "100%"),
-            ("caseBatteryLevel", "40%"),
+            ("batteryLevelLeft", "5/5"),
+            ("batteryLevelRight", "5/5"),
+            ("caseBatteryLevel", "2/5"),
             ("firmwareVersionLeft", "04.27"),
             ("firmwareVersionRight", "04.27"),
             ("twsStatus", "Connected"),
@@ -4453,8 +4453,8 @@ mod tests {
             "the V20i lists the settings its confirmed state reports"
         );
         for (id, value) in [
-            ("batteryLevelLeft", "60%"),
-            ("batteryLevelRight", "100%"),
+            ("batteryLevelLeft", "6/10"),
+            ("batteryLevelRight", "10/10"),
             ("firmwareVersionLeft", "03.15"),
             ("firmwareVersionRight", "03.15"),
             ("twsStatus", "Connected"),
@@ -4594,8 +4594,8 @@ mod tests {
             "the C50i lists the settings its confirmed state reports"
         );
         for (id, value) in [
-            ("batteryLevelLeft", "100%"),
-            ("batteryLevelRight", "10%"),
+            ("batteryLevelLeft", "10/10"),
+            ("batteryLevelRight", "1/10"),
             ("firmwareVersionLeft", "01.28"),
             ("firmwareVersionRight", "01.28"),
             ("twsStatus", "Connected"),
@@ -4727,8 +4727,8 @@ mod tests {
             "the A3951 lists the settings its confirmed state reports"
         );
         for (id, value) in [
-            ("batteryLevelLeft", "100%"),
-            ("batteryLevelRight", "40%"),
+            ("batteryLevelLeft", "5/5"),
+            ("batteryLevelRight", "2/5"),
             ("firmwareVersionLeft", "01.80"),
             ("firmwareVersionRight", "01.80"),
             ("twsStatus", "Connected"),
@@ -4880,7 +4880,7 @@ mod tests {
             "the A3035 lists the settings its confirmed state reports"
         );
         for (id, value) in [
-            ("batteryLevel", "100%"),
+            ("batteryLevel", "5/5"),
             ("firmwareVersion", "06.87"),
             ("ambientSoundMode", "NoiseCanceling"),
             ("autoPowerOff", "90m"),
@@ -4999,7 +4999,7 @@ mod tests {
             "the A3062 lists the settings its confirmed state reports"
         );
         for (id, value) in [
-            ("batteryLevel", "30%"),
+            ("batteryLevel", "3/10"),
             ("firmwareVersion", "04.39"),
             ("ambientSoundMode", "Normal"),
             ("autoPowerOff", "60m"),
@@ -5126,9 +5126,9 @@ mod tests {
         );
         for (id, value) in [
             ("ambientSoundMode", "NoiseCanceling"),
-            ("batteryLevelLeft", "0%"),
-            ("batteryLevelRight", "0%"),
-            ("caseBatteryLevel", "0%"),
+            ("batteryLevelLeft", "0/5"),
+            ("batteryLevelRight", "0/5"),
+            ("caseBatteryLevel", "0/5"),
             ("firmwareVersionLeft", "00.00"),
             ("firmwareVersionRight", "00.00"),
             ("noiseCancelingMode", "Transport"),
@@ -5308,9 +5308,9 @@ mod tests {
         for (id, value) in [
             ("ambientSoundMode", "Normal"),
             ("autoPowerOff", "30m"),
-            ("batteryLevelLeft", "100%"),
-            ("batteryLevelRight", "100%"),
-            ("caseBatteryLevel", "100%"),
+            ("batteryLevelLeft", "5/5"),
+            ("batteryLevelRight", "5/5"),
+            ("caseBatteryLevel", "5/5"),
             ("firmwareVersionLeft", "03.23"),
             ("firmwareVersionRight", "03.23"),
             ("spatialAudioMode", "Music"),
@@ -5485,9 +5485,9 @@ mod tests {
             ("adaptiveNoiseCanceling", "LowNoise"),
             ("ambientSoundMode", "Normal"),
             ("autoPowerOff", "30m"),
-            ("batteryLevelLeft", "100%"),
-            ("batteryLevelRight", "60%"),
-            ("caseBatteryLevel", "80%"),
+            ("batteryLevelLeft", "5/5"),
+            ("batteryLevelRight", "3/5"),
+            ("caseBatteryLevel", "8/10"),
             ("firmwareVersionLeft", "04.19"),
             ("firmwareVersionRight", "04.19"),
             ("manualNoiseCanceling", "Strong"),
@@ -5661,9 +5661,9 @@ mod tests {
             ("adaptiveNoiseCanceling", "HighNoise"),
             ("ambientSoundMode", "NoiseCanceling"),
             ("autoPowerOff", "30m"),
-            ("batteryLevelLeft", "100%"),
-            ("batteryLevelRight", "100%"),
-            ("caseBatteryLevel", "40%"),
+            ("batteryLevelLeft", "5/5"),
+            ("batteryLevelRight", "5/5"),
+            ("caseBatteryLevel", "2/5"),
             ("firmwareVersionLeft", "01.65"),
             ("firmwareVersionRight", "01.65"),
             ("manualNoiseCanceling", "Strong"),
@@ -5819,8 +5819,8 @@ mod tests {
             ("adaptiveNoiseCanceling", "5/5"),
             ("ambientSoundMode", "NoiseCanceling"),
             ("autoPowerOff", "10m"),
-            ("batteryLevelLeft", "50%"),
-            ("batteryLevelRight", "60%"),
+            ("batteryLevelLeft", "5/10"),
+            ("batteryLevelRight", "6/10"),
             ("firmwareVersionLeft", "01.64"),
             ("firmwareVersionRight", "01.64"),
             ("multiSceneNoiseCanceling", "Outdoor"),
@@ -5990,9 +5990,9 @@ mod tests {
             ("adaptiveNoiseCanceling", "LowNoise"),
             ("ambientSoundMode", "Normal"),
             ("autoPowerOff", "30m"),
-            ("batteryLevelLeft", "80%"),
-            ("batteryLevelRight", "80%"),
-            ("caseBatteryLevel", "80%"),
+            ("batteryLevelLeft", "4/5"),
+            ("batteryLevelRight", "4/5"),
+            ("caseBatteryLevel", "4/5"),
             ("firmwareVersionLeft", "04.96"),
             ("firmwareVersionRight", "04.96"),
             ("manualNoiseCanceling", "Strong"),
@@ -6157,9 +6157,9 @@ mod tests {
             ("adaptiveNoiseCanceling", "0/5"),
             ("ambientSoundMode", "NoiseCanceling"),
             ("autoPowerOff", "20m"),
-            ("batteryLevelLeft", "40%"),
-            ("batteryLevelRight", "80%"),
-            ("caseBatteryLevel", "40%"),
+            ("batteryLevelLeft", "2/5"),
+            ("batteryLevelRight", "4/5"),
+            ("caseBatteryLevel", "2/5"),
             ("firmwareVersionLeft", "05.88"),
             ("firmwareVersionRight", "05.88"),
             ("noiseCancelingMode", "Manual"),
@@ -6349,9 +6349,9 @@ mod tests {
             ("adaptiveNoiseCanceling", "Weak"),
             ("ambientSoundMode", "NoiseCanceling"),
             ("autoPowerOff", "30m"),
-            ("batteryLevelLeft", "100%"),
-            ("batteryLevelRight", "100%"),
-            ("caseBatteryLevel", "60%"),
+            ("batteryLevelLeft", "5/5"),
+            ("batteryLevelRight", "5/5"),
+            ("caseBatteryLevel", "3/5"),
             ("firmwareVersionLeft", "01.61"),
             ("firmwareVersionRight", "01.61"),
             ("multiSceneNoiseCanceling", "Outdoor"),
@@ -6536,9 +6536,9 @@ mod tests {
         for (id, value) in [
             ("ambientSoundMode", "NoiseCanceling"),
             ("autoPowerOff", "30m"),
-            ("batteryLevelLeft", "90%"),
-            ("batteryLevelRight", "90%"),
-            ("caseBatteryLevel", "30%"),
+            ("batteryLevelLeft", "9/10"),
+            ("batteryLevelRight", "9/10"),
+            ("caseBatteryLevel", "3/10"),
             ("firmwareVersionLeft", "03.90"),
             ("firmwareVersionRight", "03.90"),
             ("noiseCancelingMode", "Manual"),
@@ -6874,7 +6874,7 @@ mod tests {
             D1202Expected {
                 model: D1202,
                 firmware: "01.83",
-                batteries: ["100%", "100%", "40%"],
+                batteries: ["10/10", "10/10", "4/10"],
                 auto_power_off: "30m",
                 db_limit: 90,
                 curve: [0, 0, 0, 0, 0, 0, 0, 0],
@@ -6895,7 +6895,7 @@ mod tests {
             D1202Expected {
                 model: D1202C,
                 firmware: "04.89",
-                batteries: ["100%", "100%", "100%"],
+                batteries: ["10/10", "10/10", "10/10"],
                 auto_power_off: "60m",
                 db_limit: 95,
                 curve: [11, 20, 16, 8, 1, 3, 16, 31],

@@ -289,10 +289,24 @@ mod tests {
     #[test]
     fn the_battery_shape_has_no_scale_for_unknown_formats() {
         assert_eq!(None, battery_shape(&SettingMap::new()).scale);
-        for raw in ["unknown", "1/0", "80%"] {
+        for raw in ["unknown", "1/0", "80%", "100%"] {
             let settings = SettingMap::from([(SettingId::BatteryLevelLeft, information(raw, raw))]);
             assert_eq!(None, battery_shape(&settings).scale, "{raw}");
         }
+    }
+
+    #[test]
+    fn a_bare_percentage_is_not_a_scale_while_the_raw_fraction_is() {
+        // The catalog keeps the raw fraction in `value` and the percentage in `translated_value`.
+        // A pair that reports exact percentages must keep its scale, or a coarser outside reading
+        // would replace an exact one by mistake.
+        let percentage =
+            SettingMap::from([(SettingId::BatteryLevelLeft, information("100%", "100%"))]);
+        assert_eq!(None, battery_shape(&percentage).scale);
+
+        let fraction =
+            SettingMap::from([(SettingId::BatteryLevelLeft, information("100/100", "100%"))]);
+        assert_eq!(Some(100), battery_shape(&fraction).scale);
     }
 
     #[test]

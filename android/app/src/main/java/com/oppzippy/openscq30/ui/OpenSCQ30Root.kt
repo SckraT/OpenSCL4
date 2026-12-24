@@ -287,6 +287,7 @@ private fun DeviceScreen(
         ) {
             ModularDeviceSettingsScreen(
                 pilotState = modularScreen.pilotState,
+                macAddress = modularScreen.address,
                 pendingWrites = modularPendingWrites,
                 writeFeedback = modularWriteFeedback,
                 onBack = onShowDeviceList,
