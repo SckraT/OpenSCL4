@@ -7,6 +7,7 @@ package com.oppzippy.openscq30.ui.sound
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -15,6 +16,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
@@ -26,13 +29,20 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -97,29 +107,75 @@ internal fun ModularEqualizerPage(
             val presetAvailability = settingAvailability(availability, PRESET_PROFILE)
             val presetEnabled = !connectionReadOnly && !anyPending && presetAvailability.isAvailable()
             val displayedPreset = pendingPreset ?: preset.value
+            val presetScrollState = rememberScrollState()
+            val presetRequesters = remember(preset.select.options) {
+                preset.select.options.associateWith { BringIntoViewRequester() }
+            }
+            LaunchedEffect(displayedPreset, preset.select.options) {
+                val requester = presetRequesters[displayedPreset] ?: return@LaunchedEffect
+                // Wait for the row to be measured before revealing the confirmed or pending selection.
+                withFrameNanos { }
+                requester.bringIntoView()
+            }
+            val fadeColor = MaterialTheme.colorScheme.surface
             Column(
                 modifier = Modifier.fillMaxWidth().testTag("sound_setting_$PRESET_PROFILE"),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(translateSettingId(PRESET_PROFILE), style = MaterialTheme.typography.titleMedium)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                Box(
+                    modifier = Modifier.fillMaxWidth().drawWithContent {
+                        drawContent()
+                        val fade = 20.dp.toPx()
+                        if (presetScrollState.canScrollBackward) {
+                            drawRect(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(fadeColor, Color.Transparent),
+                                    startX = 0f,
+                                    endX = fade,
+                                ),
+                                topLeft = Offset.Zero,
+                                size = Size(fade, size.height),
+                            )
+                        }
+                        if (presetScrollState.canScrollForward) {
+                            drawRect(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(Color.Transparent, fadeColor),
+                                    startX = size.width - fade,
+                                    endX = size.width,
+                                ),
+                                topLeft = Offset(size.width - fade, 0f),
+                                size = Size(fade, size.height),
+                            )
+                        }
+                    },
                 ) {
-                    preset.select.options.forEachIndexed { index, option ->
-                        val selected = displayedPreset == option
-                        FilterChip(
-                            selected = selected,
-                            onClick = { setSettings(listOf(PRESET_PROFILE to option.toValue())) },
-                            enabled = presetEnabled,
-                            label = { Text(preset.select.localizedLabel(index)) },
-                            leadingIcon = if (selected) {
-                                { Icon(painterResource(R.drawable.check_24px), contentDescription = null) }
-                            } else {
-                                null
-                            },
-                            modifier = Modifier.testTag("modular_eq_preset_$option"),
-                        )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(presetScrollState)
+                            .testTag("modular_eq_presets_row"),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        preset.select.options.forEachIndexed { index, option ->
+                            val selected = displayedPreset == option
+                            FilterChip(
+                                selected = selected,
+                                onClick = { setSettings(listOf(PRESET_PROFILE to option.toValue())) },
+                                enabled = presetEnabled,
+                                label = { Text(preset.select.localizedLabel(index), maxLines = 1) },
+                                leadingIcon = if (selected) {
+                                    { Icon(painterResource(R.drawable.check_24px), contentDescription = null) }
+                                } else {
+                                    null
+                                },
+                                modifier = Modifier
+                                    .testTag("modular_eq_preset_$option")
+                                    .bringIntoViewRequester(presetRequesters.getValue(option)),
+                            )
+                        }
                     }
                 }
                 presetAvailability.blockedReason()?.let { reason ->

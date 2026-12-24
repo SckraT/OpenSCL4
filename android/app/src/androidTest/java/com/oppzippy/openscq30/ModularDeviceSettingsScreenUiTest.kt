@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
@@ -320,7 +321,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
             .performScrollTo().performClick()
         waitFor(hasTestTag("sound_setting_volumeAdjustments"))
         composeRule.onNodeWithText(getString(R.string.sound_profile_band_count, 8)).assertExists()
-        composeRule.onNodeWithTag("modular_eq_preset_Acoustic").assertExists().performClick()
+        composeRule.onNodeWithTag("modular_eq_preset_Acoustic").assertExists().performScrollTo().performClick()
         composeRule.waitUntil(uiTimeoutMillis()) { written.isNotEmpty() }
         assertEquals(
             listOf("presetEqualizerProfile" to Value.StringValue("Acoustic")),
@@ -347,6 +348,89 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
                 revision = current.view.revision + 1,
                 connection = ModularPilotConnection.Ready(a3954EqualizerSnapshot(firstBand = 60)),
             ),
+        )
+    }
+
+    @Test
+    fun factoryEqualizerProfilesStayOnOneHorizontalRowAndRevealTheSelectedChip() {
+        val profiles = List(22) { "Preset$it" }
+        val localizedNames = List(22) { index ->
+            when (index) {
+                0 -> "Soundcore Signature with a deliberately long localized profile name"
+                21 -> "Последний длинный заводской профиль для проверки прокрутки"
+                else -> "Factory equalizer profile ${index + 1} with a long name"
+            }
+        }
+        fun snapshotsWithSelected(selected: String): ModularPilotSnapshot =
+            a3954EqualizerSnapshot(
+                profiles = profiles,
+                localizedNames = localizedNames,
+                presetValue = selected,
+            )
+
+        var current by mutableStateOf(readyState(snapshotsWithSelected(profiles.last())))
+        val written = mutableListOf<List<Pair<String, Value>>>()
+        composeRule.setContent {
+            OpenSCQ30Theme(dynamicColor = false) {
+                ModularDeviceSettingsScreen(
+                    pilotState = current,
+                    pendingWrites = emptyMap(),
+                    writeFeedback = null,
+                    onBack = {},
+                    onRetry = {},
+                    onDisconnect = {},
+                    setSettingValues = { values -> written += values },
+                )
+            }
+        }
+        composeRule.onNode(hasText(getString(R.string.equalizer)) and hasClickAction())
+            .performScrollTo().performClick()
+        waitFor(hasTestTag("modular_eq_presets_row"))
+
+        // Entering with the last profile selected scrolls it into view instead of wrapping the chips.
+        composeRule.waitUntil(uiTimeoutMillis()) {
+            runCatching {
+                composeRule.onNodeWithTag("modular_eq_preset_${profiles.last()}").assertIsDisplayed()
+            }.isSuccess
+        }
+        val row = composeRule.onNodeWithTag("modular_eq_presets_row").fetchSemanticsNode()
+        val chips = profiles.map {
+            composeRule.onNodeWithTag("modular_eq_preset_$it").fetchSemanticsNode()
+        }
+        val top = chips.first().positionInRoot.y
+        val height = chips.first().size.height
+        assertTrue(
+            "all factory profile chips share one row",
+            chips.all { it.positionInRoot.y == top && it.size.height == height },
+        )
+        assertEquals("the row is exactly one chip high", height, row.size.height)
+
+        // Changing the confirmed selection from outside the row reveals the newly selected chip.
+        composeRule.runOnIdle {
+            current = current.copy(
+                view = current.view.copy(
+                    revision = current.view.revision + 1,
+                    connection = ModularPilotConnection.Ready(snapshotsWithSelected(profiles[10])),
+                ),
+            )
+        }
+        composeRule.waitUntil(uiTimeoutMillis()) {
+            runCatching {
+                composeRule.onNodeWithTag("modular_eq_preset_${profiles[10]}").assertIsDisplayed()
+            }.isSuccess
+        }
+        composeRule.onNodeWithTag("modular_eq_preset_${profiles.last()}").performScrollTo().performClick()
+        composeRule.waitUntil(uiTimeoutMillis()) { written.size == 1 }
+        assertEquals(
+            listOf("presetEqualizerProfile" to Value.StringValue(profiles.last())),
+            written.single(),
+        )
+        val scrolledChips = profiles.map {
+            composeRule.onNodeWithTag("modular_eq_preset_$it").fetchSemanticsNode()
+        }
+        assertTrue(
+            "horizontal scrolling keeps every chip on the same single row",
+            scrolledChips.all { it.positionInRoot.y == top && it.size.height == height },
         )
     }
 
@@ -1848,9 +1932,10 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
     private fun a3954EqualizerSnapshot(
         firstBand: Short = 0,
         localizedNames: List<String> = listOf("Soundcore Signature", "Acoustic"),
+        profiles: List<String> = listOf("SoundcoreSignature", "Acoustic"),
+        presetValue: String = profiles.first(),
     ): ModularPilotSnapshot {
         val bands = listOf<UShort>(100u, 200u, 400u, 800u, 1600u, 3200u, 6400u, 12800u)
-        val profiles = listOf("SoundcoreSignature", "Acoustic")
         return snapshot(
             model = "A3954",
             firmware = "04.29",
@@ -1869,11 +1954,14 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
                             max = 134.toShort(),
                         ),
                         select = Select(profiles, localizedNames),
-                        presets = listOf(
-                            List(8) { 0.toShort() },
-                            listOf(40, 10, 20, 20, 40, 40, 40, 20),
-                        ),
-                        value = "SoundcoreSignature",
+                        presets = profiles.indices.map { index ->
+                            if (index == 0) {
+                                List(8) { 0.toShort() }
+                            } else {
+                                listOf(40, 10, 20, 20, 40, 40, 40, 20)
+                            }
+                        },
+                        value = presetValue,
                     ),
                     availability = ModularPilotAvailability.Available,
                 ),
