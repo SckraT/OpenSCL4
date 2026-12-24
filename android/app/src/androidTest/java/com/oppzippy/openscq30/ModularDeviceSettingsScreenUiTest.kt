@@ -11,8 +11,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
@@ -361,12 +361,11 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
                 else -> "Factory equalizer profile ${index + 1} with a long name"
             }
         }
-        fun snapshotsWithSelected(selected: String): ModularPilotSnapshot =
-            a3954EqualizerSnapshot(
-                profiles = profiles,
-                localizedNames = localizedNames,
-                presetValue = selected,
-            )
+        fun snapshotsWithSelected(selected: String): ModularPilotSnapshot = a3954EqualizerSnapshot(
+            profiles = profiles,
+            localizedNames = localizedNames,
+            presetValue = selected,
+        )
 
         var current by mutableStateOf(readyState(snapshotsWithSelected(profiles.last())))
         val written = mutableListOf<List<Pair<String, Value>>>()
