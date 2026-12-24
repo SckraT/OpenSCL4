@@ -3,6 +3,7 @@ package com.oppzippy.openscq30.features.modular
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
+import com.oppzippy.openscq30.features.autoconnect.DisconnectOutcome
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkControlGate
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkMonitor
 import com.oppzippy.openscq30.lib.bindings.ModularProfileStoreException
@@ -438,7 +439,15 @@ class ModularPilotViewModel @Inject constructor(
         )
     }
 
-    /** The explicit disconnect: cancels pending recovery attempts and releases the session. */
+    /**
+     * The explicit disconnect: cancels pending recovery attempts and releases the session.
+     *
+     * The request is bound to the snapshot the screen displayed, so a Disconnect of a replaced session can
+     * never close the one that replaced it. The coordinator may publish a newer revision of that same
+     * session between the last render and this request and refuse it as stale; while the displayed session
+     * still owns the state the request is asked again against the revision the coordinator shows now, so a
+     * tap is never silently dropped. A state that names another session, or none, is never re-issued.
+     */
     fun closeSession() {
         if (_uiState.value.busy) {
             return
@@ -460,10 +469,24 @@ class ModularPilotViewModel @Inject constructor(
             try {
                 // Bound to the displayed snapshot: a Disconnect from a stale screen cannot close the
                 // session that replaced it.
-                coordinator.disconnectSession(
+                var outcome = coordinator.disconnectSession(
                     expectedSession = displayed.sessionToken,
                     expectedRevision = displayed.sequence,
                 )
+                var attempts = 1
+                while (outcome == DisconnectOutcome.STALE_REVISION &&
+                    attempts < MAX_DISCONNECT_ATTEMPTS &&
+                    displayed.sessionToken != null &&
+                    coordinator.pilotState.value.sessionToken == displayed.sessionToken
+                ) {
+                    // The same session moved on while the request waited: the user still names that
+                    // session, so it is asked again against the revision the coordinator shows now.
+                    outcome = coordinator.disconnectSession(
+                        expectedSession = displayed.sessionToken,
+                        expectedRevision = coordinator.pilotState.value.sequence,
+                    )
+                    attempts += 1
+                }
             } finally {
                 _uiState.update { it.copy(busy = false) }
             }
@@ -571,5 +594,10 @@ class ModularPilotViewModel @Inject constructor(
             gains[0] = if (up <= equalizer.maxGainTenths) up else gains[0] - 10
         }
         return ModularPilotEqualizerCurve(presetId = equalizer.presetId, gainsTenths = gains)
+    }
+
+    private companion object {
+        /** Bounded re-issues of an explicit Disconnect whose revision was superseded while it waited. */
+        const val MAX_DISCONNECT_ATTEMPTS = 3
     }
 }
