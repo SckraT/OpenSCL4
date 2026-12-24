@@ -145,7 +145,7 @@ fun OpenSCQ30Root(
                                 val activeDevice = if (modular != null) {
                                     val address = modular.address ?: requestedMacAddress
                                     val connection = modular.pilotState.view.connection
-                                    when {
+                                    val connected = when {
                                         address == null -> null
 
                                         connection is ModularPilotConnection.Ready -> {
@@ -176,6 +176,12 @@ fun OpenSCQ30Root(
 
                                         else -> null
                                     }
+                                    phoneLinkGatedActiveDevice(
+                                        address,
+                                        phoneLinkBlocked,
+                                        phoneLinkSyncing,
+                                        connected,
+                                    )
                                 } else {
                                     when (val current = status) {
                                         is ConnectionStatus.Connected -> (

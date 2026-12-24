@@ -58,8 +58,9 @@ import com.oppzippy.openscq30.features.modular.StoredQuickPresetFailure
 import com.oppzippy.openscq30.features.modular.StoredQuickPresetTarget
 import com.oppzippy.openscq30.features.modular.failureRes
 import com.oppzippy.openscq30.features.modular.formatGainTenths
-import com.oppzippy.openscq30.features.modular.statusRes
 import com.oppzippy.openscq30.features.modular.summaryRes
+import com.oppzippy.openscq30.ui.pilotConnectionStatusRes
+import com.oppzippy.openscq30.ui.pilotSnapshotPresentation
 
 /**
  * Pilot screen of the modular session.
@@ -128,7 +129,7 @@ fun ModularPilotScreen(
                     onChangeAndRestore = viewModel::changeModeAndRestore,
                 )
             }
-            item { SnapshotCard(state.snapshot) }
+            item { SnapshotCard(state.snapshot, state.phoneLinkBlocked) }
             item {
                 EqualizerCard(
                     equalizer = state.snapshot?.equalizer,
@@ -233,7 +234,13 @@ private fun StatusCard(state: ModularPilotUiState) {
                     CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 }
                 Text(
-                    stringResource(connection.statusRes()),
+                    stringResource(
+                        pilotConnectionStatusRes(
+                            connection,
+                            state.phoneLinkBlocked,
+                            state.phoneLinkSyncing,
+                        ),
+                    ),
                     style = MaterialTheme.typography.titleMedium,
                 )
             }
@@ -433,7 +440,7 @@ private fun ModeCard(
 }
 
 @Composable
-private fun SnapshotCard(snapshot: ModularPilotSnapshot?) {
+private fun SnapshotCard(snapshot: ModularPilotSnapshot?, phoneLinkBlocked: Boolean) {
     if (snapshot == null) {
         Text(
             stringResource(R.string.modular_pilot_no_snapshot),
@@ -447,11 +454,29 @@ private fun SnapshotCard(snapshot: ModularPilotSnapshot?) {
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
         modifier = Modifier.fillMaxWidth(),
     ) {
+        val presentation = pilotSnapshotPresentation(phoneLinkBlocked)
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SectionTitle(stringResource(R.string.modular_pilot_confirmed_state))
+            SectionTitle(
+                stringResource(
+                    if (presentation.showStaleStateNotice) {
+                        R.string.modular_pilot_last_confirmed_state
+                    } else {
+                        R.string.modular_pilot_confirmed_state
+                    },
+                ),
+            )
+            if (presentation.showStaleStateNotice) {
+                Text(
+                    stringResource(R.string.modular_phone_link_stale_values),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             LabeledValue(stringResource(R.string.modular_pilot_model), snapshot.model)
-            snapshot.firmware?.let { firmware ->
-                LabeledValue(stringResource(R.string.modular_pilot_firmware), firmware)
+            if (presentation.showFirmware) {
+                snapshot.firmware?.let { firmware ->
+                    LabeledValue(stringResource(R.string.modular_pilot_firmware), firmware)
+                }
             }
             snapshot.mode?.let { mode ->
                 LabeledValue(
@@ -459,8 +484,10 @@ private fun SnapshotCard(snapshot: ModularPilotSnapshot?) {
                     stringResource(mode.summaryRes()),
                 )
             }
-            BatteryRows(snapshot.battery)
-            if (snapshot.charging == true) {
+            if (presentation.showBatteries) {
+                BatteryRows(snapshot.battery)
+            }
+            if (presentation.showCharging && snapshot.charging == true) {
                 LabeledValue(
                     stringResource(R.string.modular_pilot_battery),
                     stringResource(R.string.modular_pilot_charging),

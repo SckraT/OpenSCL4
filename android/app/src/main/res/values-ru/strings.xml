@@ -155,6 +155,8 @@
     <string name="modular_reconnecting_action">Переподключить</string>
     <string name="modular_phone_link_not_linked">Наушники не подключены к этому телефону по Bluetooth. Управление недоступно до восстановления связи.</string>
     <string name="modular_phone_link_syncing">Bluetooth снова доступен. Переподключаемся и обновляем подтверждённое состояние…</string>
+    <string name="modular_phone_link_stale_values">Заряд и прошивка взяты из последнего подтверждённого подключения и не являются актуальными, пока нет связи по Bluetooth.</string>
+    <string name="modular_pilot_last_confirmed_state">Последнее подтверждённое состояние</string>
     <string name="modular_pilot_write_acknowledgement_ambiguous">Не отправлено: предыдущее подтверждение неоднозначно. Переподключитесь, прежде чем снова записывать.</string>
     <string name="modular_pilot_rejection_not_ready">Сессия ещё не готова</string>
     <string name="modular_pilot_rejection_closed">Сессия закрыта</string>

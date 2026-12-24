@@ -209,6 +209,8 @@
     <string name="modular_reconnecting_action">Reconnect</string>
     <string name="modular_phone_link_not_linked">The headphones are not connected to this phone over Bluetooth. Controls are read-only until the connection returns.</string>
     <string name="modular_phone_link_syncing">Bluetooth is back. Reconnecting and refreshing the confirmed state…</string>
+    <string name="modular_phone_link_stale_values">Battery and firmware are from the last confirmed connection and are not current while the Bluetooth link is down.</string>
+    <string name="modular_pilot_last_confirmed_state">Last confirmed state</string>
     <string name="modular_pilot_write_acknowledgement_ambiguous">Not sent: an earlier acknowledgement is ambiguous. Reconnect before writing again.</string>
     <string name="modular_pilot_rejection_not_ready">The session is not ready</string>
     <string name="modular_pilot_rejection_closed">The session is closed</string>

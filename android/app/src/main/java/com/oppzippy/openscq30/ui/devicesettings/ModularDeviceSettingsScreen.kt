@@ -81,6 +81,7 @@ import com.oppzippy.openscq30.features.modular.confirmedSnapshot
 import com.oppzippy.openscq30.features.modular.formatGainTenths
 import com.oppzippy.openscq30.features.modular.summaryRes
 import com.oppzippy.openscq30.features.modular.toDeviceSettingsContent
+import com.oppzippy.openscq30.features.modular.withoutPhoneLinkDependentValues
 import com.oppzippy.openscq30.lib.wrapper.QuickPreset
 import com.oppzippy.openscq30.lib.wrapper.Value
 import com.oppzippy.openscq30.ui.ModularStoredPresetAction
@@ -185,7 +186,10 @@ fun ModularDeviceSettingsScreen(
     // the cards were built from, and the view model never looks a revision up by name again.
     val applyDisplayedStoredPreset: (String) -> Unit =
         storedPresets.displayedStoredPresetAction(onApplyStoredPreset)
-    val content = remember(snapshot) { snapshot.toDeviceSettingsContent() }
+    val rawContent = remember(snapshot) { snapshot.toDeviceSettingsContent() }
+    val content = remember(rawContent, phoneLinkBlocked) {
+        if (phoneLinkBlocked) rawContent.withoutPhoneLinkDependentValues() else rawContent
+    }
     val byCategory = content.byCategory
     val settings = content.settings
     val settingsById = remember(settings) { settings.toMap() }
@@ -442,6 +446,8 @@ fun ModularDeviceSettingsScreen(
                             hasPower = powerSettings.isNotEmpty(),
                             hasEqualizerCategory = "equalizer" in byCategory,
                             macAddress = macAddress,
+                            phoneLinkBlocked = phoneLinkBlocked,
+                            phoneLinkSyncing = phoneLinkSyncing,
                             quickPresets = storedPresets.map { it.name },
                             activeQuickPreset = lastAppliedStoredPreset,
                             onActivateQuickPreset = applyDisplayedStoredPreset,
