@@ -566,10 +566,12 @@ class ModularPilotViewModel @Inject constructor(
 
     /**
      * The live phone-link gate for the displayed state; it sees a loss that the collector has not
-     * published to [ModularPilotUiState.phoneLinkBlocked] yet.
+     * published to [ModularPilotUiState.phoneLinkBlocked] yet. It reads the coordinator's shared state and
+     * sequence like the service, root view model and surface presenter, so every owner derives the same
+     * answer rather than a sequence this screen has not published yet.
      */
     private fun phoneLinkBlockedNow(): Boolean {
-        val state = _uiState.value
+        val state = coordinator.pilotState.value
         val ready = state.view.connection is ModularPilotConnection.Ready
         return phoneLinkGate.update(
             signals = phoneLinkMonitor.snapshot.value,

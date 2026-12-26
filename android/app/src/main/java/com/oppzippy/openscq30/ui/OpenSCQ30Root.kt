@@ -297,7 +297,6 @@ private fun DeviceScreen(
             modularScreen.pilotState.view.generation,
             modularScreen.address,
         ) {
-            val modularAddress = modularScreen.address ?: requestedMacAddress
             ModularDeviceSettingsScreen(
                 pilotState = modularScreen.pilotState,
                 macAddress = modularScreen.address ?: requestedMacAddress,
