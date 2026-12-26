@@ -7,7 +7,6 @@ package com.oppzippy.openscq30.ui.sound
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -33,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -66,6 +66,43 @@ import com.oppzippy.openscq30.lib.wrapper.toValue
 private const val PRESET_PROFILE = "presetEqualizerProfile"
 private const val VOLUME_ADJUSTMENTS = "volumeAdjustments"
 private val PRESET_FADE_WIDTH = 20.dp
+
+/**
+ * One horizontal edge fade over the factory profile row: [startX]..[endX] in pixels, drawn from
+ * [colors] at the outer edge to transparent inward.
+ */
+internal data class PresetEdgeFade(
+    val startX: Float,
+    val endX: Float,
+    val colors: List<Color>,
+)
+
+/**
+ * The edge fades the factory profile row draws while more profiles are hidden beyond an edge.
+ *
+ * Left and right are physical edges: in RTL the layout end is at the physical left, so
+ * [LayoutDirection.Rtl] swaps which scroll direction hides content behind each edge.
+ */
+internal fun presetEdgeFades(
+    width: Float,
+    fadeWidth: Float,
+    fadeColor: Color,
+    canScrollBackward: Boolean,
+    canScrollForward: Boolean,
+    layoutDirection: LayoutDirection,
+): List<PresetEdgeFade> {
+    val rtl = layoutDirection == LayoutDirection.Rtl
+    val leftEdgeFaded = if (rtl) canScrollForward else canScrollBackward
+    val rightEdgeFaded = if (rtl) canScrollBackward else canScrollForward
+    return buildList {
+        if (leftEdgeFaded) {
+            add(PresetEdgeFade(0f, fadeWidth, listOf(fadeColor, Color.Transparent)))
+        }
+        if (rightEdgeFaded) {
+            add(PresetEdgeFade(width - fadeWidth, width, listOf(Color.Transparent, fadeColor)))
+        }
+    }
+}
 
 /**
  * The modular equalizer page: the factory profiles and band curve the shared catalog reported.
@@ -121,19 +158,20 @@ internal fun ModularEqualizerPage(
             val presetRequesters = remember(preset.select.options) {
                 preset.select.options.associateWith { BringIntoViewRequester() }
             }
-            val presetChipSizes = remember(preset.select.options) { mutableMapOf<String, IntSize>() }
-            LaunchedEffect(displayedPreset, preset.select.options) {
+            val presetChipSizes = remember(preset.select.options) { mutableStateMapOf<String, IntSize>() }
+            // Read the selected chip's size so a late measurement or a font/metrics change re-reveals it.
+            val selectedChipSize = presetChipSizes[displayedPreset]
+            LaunchedEffect(displayedPreset, preset.select.options, selectedChipSize) {
                 val requester = presetRequesters[displayedPreset] ?: return@LaunchedEffect
                 // Wait for the row to be measured before revealing the confirmed or pending selection.
                 withFrameNanos { }
-                val chipSize = presetChipSizes[displayedPreset]
-                if (chipSize == null) {
+                if (selectedChipSize == null) {
                     requester.bringIntoView()
                 } else {
                     // Keep the selected chip clear of the edge fades that hint at horizontal scrolling.
                     val fade = with(density) { PRESET_FADE_WIDTH.toPx() }
                     requester.bringIntoView(
-                        Rect(-fade, 0f, chipSize.width + fade, chipSize.height.toFloat()),
+                        Rect(-fade, 0f, selectedChipSize.width + fade, selectedChipSize.height.toFloat()),
                     )
                 }
             }
@@ -146,38 +184,22 @@ internal fun ModularEqualizerPage(
                 BoxWithConstraints(
                     modifier = Modifier.fillMaxWidth().drawWithContent {
                         drawContent()
-                        val fade = PRESET_FADE_WIDTH.toPx()
-                        val rtl = layoutDirection == LayoutDirection.Rtl
-                        val startEdgeFaded = if (rtl) {
-                            presetScrollState.canScrollForward
-                        } else {
-                            presetScrollState.canScrollBackward
-                        }
-                        val endEdgeFaded = if (rtl) {
-                            presetScrollState.canScrollBackward
-                        } else {
-                            presetScrollState.canScrollForward
-                        }
-                        if (startEdgeFaded) {
+                        presetEdgeFades(
+                            width = size.width,
+                            fadeWidth = PRESET_FADE_WIDTH.toPx(),
+                            fadeColor = fadeColor,
+                            canScrollBackward = presetScrollState.canScrollBackward,
+                            canScrollForward = presetScrollState.canScrollForward,
+                            layoutDirection = layoutDirection,
+                        ).forEach { fade ->
                             drawRect(
                                 brush = Brush.horizontalGradient(
-                                    colors = listOf(fadeColor, Color.Transparent),
-                                    startX = 0f,
-                                    endX = fade,
+                                    colors = fade.colors,
+                                    startX = fade.startX,
+                                    endX = fade.endX,
                                 ),
-                                topLeft = Offset.Zero,
-                                size = Size(fade, size.height),
-                            )
-                        }
-                        if (endEdgeFaded) {
-                            drawRect(
-                                brush = Brush.horizontalGradient(
-                                    colors = listOf(Color.Transparent, fadeColor),
-                                    startX = size.width - fade,
-                                    endX = size.width,
-                                ),
-                                topLeft = Offset(size.width - fade, 0f),
-                                size = Size(fade, size.height),
+                                topLeft = Offset(fade.startX, 0f),
+                                size = Size(fade.endX - fade.startX, size.height),
                             )
                         }
                     },
