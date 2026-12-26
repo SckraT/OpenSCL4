@@ -75,6 +75,8 @@ fun OpenSCQ30Root(
             val status by viewModel.connectionStatusFlow.collectAsState()
             val deviceSettings by viewModel.deviceSettingsManager.collectAsState()
             val modularScreen by viewModel.modularScreenState.collectAsState()
+            val phoneLinkBlocked by viewModel.phoneLinkBlockedState.collectAsState()
+            val phoneLinkSyncing by viewModel.phoneLinkSyncingState.collectAsState()
             val showOneEarbudBadge by uiPreferences.oneEarbudBadgeFlow.collectAsState()
             val systemBatteryMode by uiPreferences.systemBatteryModeFlow.collectAsState()
             var navigation by rememberSaveable(stateSaver = deviceNavigationSaver) {
@@ -133,6 +135,8 @@ fun OpenSCQ30Root(
                                     status = status,
                                     modularScreen = modularScreen,
                                     requestedMacAddress = requestedMacAddress,
+                                    phoneLinkBlocked = phoneLinkBlocked,
+                                    phoneLinkSyncing = phoneLinkSyncing,
                                     onShowDeviceList = { navigation = navigation.showList() },
                                     onDisconnected = { navigation = navigation.clearDevice() },
                                 )
@@ -141,7 +145,7 @@ fun OpenSCQ30Root(
                                 val activeDevice = if (modular != null) {
                                     val address = modular.address ?: requestedMacAddress
                                     val connection = modular.pilotState.view.connection
-                                    when {
+                                    val connected = when {
                                         address == null -> null
 
                                         connection is ModularPilotConnection.Ready -> {
@@ -172,6 +176,12 @@ fun OpenSCQ30Root(
 
                                         else -> null
                                     }
+                                    phoneLinkGatedActiveDevice(
+                                        address,
+                                        phoneLinkBlocked,
+                                        phoneLinkSyncing,
+                                        connected,
+                                    )
                                 } else {
                                     when (val current = status) {
                                         is ConnectionStatus.Connected -> (
@@ -257,6 +267,8 @@ private fun DeviceScreen(
     status: ConnectionStatus,
     modularScreen: ModularDeviceScreenState?,
     requestedMacAddress: String?,
+    phoneLinkBlocked: Boolean,
+    phoneLinkSyncing: Boolean,
     onShowDeviceList: () -> Unit,
     onDisconnected: () -> Unit,
 ) {
@@ -287,6 +299,9 @@ private fun DeviceScreen(
         ) {
             ModularDeviceSettingsScreen(
                 pilotState = modularScreen.pilotState,
+                macAddress = modularScreen.address ?: requestedMacAddress,
+                phoneLinkBlocked = phoneLinkBlocked,
+                phoneLinkSyncing = phoneLinkSyncing,
                 pendingWrites = modularPendingWrites,
                 writeFeedback = modularWriteFeedback,
                 onBack = onShowDeviceList,

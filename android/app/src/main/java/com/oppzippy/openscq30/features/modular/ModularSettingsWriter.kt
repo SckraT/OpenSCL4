@@ -46,6 +46,7 @@ internal class ModularSettingsWriter(
         revision: Long,
         sessionToken: ModularSessionToken,
     ) -> ModularPilotLiveEqualizerOutcome = { _, _, _ -> ModularPilotLiveEqualizerOutcome.Queued },
+    private val isPhoneLinkBlocked: () -> Boolean = { false },
 ) {
     private val _pendingWrites = MutableStateFlow<Map<String, PendingSettingWrite>>(emptyMap())
     val pendingWrites: StateFlow<Map<String, PendingSettingWrite>> = _pendingWrites.asStateFlow()
@@ -102,7 +103,7 @@ internal class ModularSettingsWriter(
      * so the screen cannot re-enable the controls while waiting for the fresh revision between two steps.
      */
     fun submit(displayed: ModularPilotState, values: List<Pair<String, Value>>) {
-        if (values.isEmpty()) return
+        if (values.isEmpty() || isPhoneLinkBlocked()) return
         val startEpoch = synchronized(lock) {
             if (batchActive) return
             batchActive = true
@@ -151,6 +152,7 @@ internal class ModularSettingsWriter(
             sessionToken: ModularSessionToken,
         ) -> ModularPilotWriteOutcome,
     ) {
+        if (isPhoneLinkBlocked()) return
         val startEpoch = synchronized(lock) {
             if (batchActive) return
             batchActive = true
@@ -204,9 +206,10 @@ internal class ModularSettingsWriter(
                     return@launch
                 }
                 if (!isStale(startEpoch)) {
+                    val guarded = guardOutcome(outcome)
                     _feedback.value = ModularSettingWriteFeedback(
                         settingId = PEER_SETTING_ID,
-                        outcome = outcome,
+                        outcome = guarded,
                     )
                 }
             } finally {
@@ -229,7 +232,7 @@ internal class ModularSettingsWriter(
     ) {
         var current = displayed
         for ((index, pair) in values.withIndex()) {
-            if (isStale(startEpoch)) return
+            if (isStale(startEpoch) || isPhoneLinkBlocked()) return
             val (settingId, value) = pair
             refusalReason(current.view.connection, current.sessionToken)?.let { reason ->
                 publishFeedback(
@@ -269,7 +272,9 @@ internal class ModularSettingsWriter(
                 return
             }
             if (isStale(startEpoch)) return
-            _feedback.value = ModularSettingWriteFeedback(settingId = settingId, outcome = outcome)
+            val guarded = guardOutcome(outcome)
+            _feedback.value = ModularSettingWriteFeedback(settingId = settingId, outcome = guarded)
+            if (guarded !== outcome) return
             if (index == values.lastIndex) return
 
             val expected = successSnapshot(outcome) ?: return
@@ -288,7 +293,7 @@ internal class ModularSettingsWriter(
      * shown through the same feedback as a catalog write; a result of a replaced session is dropped.
      */
     fun submitLiveEqualizer(displayed: ModularPilotState, values: List<Short>) {
-        if (values.isEmpty()) return
+        if (values.isEmpty() || isPhoneLinkBlocked()) return
         val token = displayed.sessionToken ?: return
         val revision = displayed.view.revision
         val startEpoch = synchronized(lock) {
@@ -298,7 +303,7 @@ internal class ModularSettingsWriter(
         scope.launch {
             val outcome = try {
                 operations.withLock {
-                    if (isStale(startEpoch) || synchronized(lock) { batchActive }) {
+                    if (isStale(startEpoch) || isPhoneLinkBlocked() || synchronized(lock) { batchActive }) {
                         return@withLock null
                     }
                     writeLiveEqualizer(Value.I16VecValue(values), revision, token)
@@ -328,6 +333,7 @@ internal class ModularSettingsWriter(
             }
             if (outcome == null) return@launch
             if (isStale(startEpoch)) return@launch
+            if (isPhoneLinkBlocked()) return@launch
             if (outcome is ModularPilotLiveEqualizerOutcome.Rejected) {
                 _feedback.value = ModularSettingWriteFeedback(
                     settingId = VOLUME_ADJUSTMENTS,
@@ -342,6 +348,14 @@ internal class ModularSettingsWriter(
             _feedback.value = feedback
         }
     }
+
+    /**
+     * A write that completed across the phone's Bluetooth link loss may have
+     * reached a still-open RFCOMM socket, but its result cannot be presented as
+     * applied while Android no longer reports the phone link to the device.
+     */
+    private fun guardOutcome(outcome: ModularPilotWriteOutcome): ModularPilotWriteOutcome =
+        outcome.unconfirmedOnPhoneLinkBlock(isPhoneLinkBlocked())
 
     private suspend fun awaitFreshState(
         token: ModularSessionToken,

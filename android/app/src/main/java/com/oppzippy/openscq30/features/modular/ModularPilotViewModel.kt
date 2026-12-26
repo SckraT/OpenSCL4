@@ -3,6 +3,11 @@ package com.oppzippy.openscq30.features.modular
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
+import com.oppzippy.openscq30.features.autoconnect.DisconnectOutcome
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkConfirmedIdentity
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkControlGate
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkMonitor
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkReopenRequest
 import com.oppzippy.openscq30.lib.bindings.ModularProfileStoreException
 import com.oppzippy.openscq30.lib.bindings.ModularServiceException
 import com.oppzippy.openscq30.lib.bindings.ModularSoundModeSetting
@@ -12,6 +17,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -23,6 +29,10 @@ data class ModularPilotUiState(
         connection = ModularPilotConnection.Closed,
     ),
     val busy: Boolean = false,
+    /** The phone's Bluetooth link to the controlled device is lost or not yet re-confirmed. */
+    val phoneLinkBlocked: Boolean = false,
+    /** The phone link returned and the session needs a fresh confirmed synchronization. */
+    val phoneLinkSyncing: Boolean = false,
     val cycle: ModularPilotCycle? = null,
     val operationError: ModularPilotOperationError? = null,
     /** The result of the last single-field write: mode, LDAC or quick preset. */
@@ -68,9 +78,9 @@ data class ModularPilotUiState(
             else -> null
         }
 
-    /** A write is admitted only on a fresh confirmed state of this connection. */
+    /** A write is admitted only on a fresh confirmed state of this connection and its phone link. */
     val isWritable: Boolean
-        get() = !busy && view.connection is ModularPilotConnection.Ready
+        get() = !busy && !phoneLinkBlocked && view.connection is ModularPilotConnection.Ready
 
     // The projection already folds capability and confirmed-state admission into availability; the screen
     // only renders that decision instead of re-deriving it.
@@ -109,7 +119,7 @@ data class ModularPilotUiState(
         get() = storedPresets.isNotEmpty() || storedPresetsFailure != null
 
     val canCaptureQuickPreset: Boolean
-        get() = !busy && view.connection is ModularPilotConnection.Ready && snapshot != null
+        get() = !busy && !phoneLinkBlocked && view.connection is ModularPilotConnection.Ready && snapshot != null
 }
 
 /**
@@ -131,11 +141,14 @@ class ModularPilotViewModel @Inject constructor(
     private val service: ModularDeviceService,
     private val coordinator: AutoConnectCoordinator,
     private val storedPresets: StoredQuickPresetLibrary,
+    private val phoneLinkMonitor: PhoneLinkMonitor,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(ModularPilotUiState())
     val uiState: StateFlow<ModularPilotUiState> = _uiState.asStateFlow()
 
     private var lastSequence = -1L
+    private val phoneLinkGate = PhoneLinkControlGate()
+    private var phoneLinkReopen: PhoneLinkReopenRequest? = null
 
     /** The model whose migrated presets are loaded, so revisions do not reread the store. */
     private var storedPresetsModel: String? = null
@@ -144,47 +157,77 @@ class ModularPilotViewModel @Inject constructor(
     private var storedPresetsLoadGeneration = 0L
 
     init {
+        phoneLinkMonitor.start()
         viewModelScope.launch {
-            coordinator.pilotState.collect { state ->
-                if (state.sequence > lastSequence) {
-                    lastSequence = state.sequence
-                    var replaced = false
-                    _uiState.update { current ->
-                        val updated = current.copy(
-                            view = state.view,
-                            sessionToken = state.sessionToken,
-                            sequence = state.sequence,
-                        )
-                        replaced = !updated.sameConnectionAs(current)
-                        if (replaced) {
-                            // Another model, device or connection is another library: a card of the
-                            // previous session must not act on the new one, so the list is cleared until
-                            // the read of the new session publishes. The identity and the cleared list are
-                            // published in one update, so no observer sees the new session with the list
-                            // of the previous one.
-                            updated.copy(
-                                operationError = null,
-                                cycle = null,
-                                lastWrite = null,
-                                equalizerCycle = null,
-                                quickPresetResult = null,
-                                storedPresets = emptyList(),
-                                storedPresetRevisions = emptyMap(),
-                                storedPresetsFailure = null,
-                                storedPresetResult = null,
-                            )
-                        } else {
-                            updated
+            combine(coordinator.pilotState, phoneLinkMonitor.snapshot) { state, signals -> state to signals }
+                .collect { (state, signals) ->
+                    val ready = state.view.connection is ModularPilotConnection.Ready
+                    val identity = PhoneLinkConfirmedIdentity(state.sessionToken, state.view.revision)
+                    val freshness = phoneLinkGate.update(
+                        signals = signals,
+                        address = coordinator.activeTargetAddress(),
+                        liveSession = ready,
+                        identity = identity,
+                        ready = ready,
+                    )
+                    if (!freshness.blocked || !freshness.needsFreshSync) {
+                        phoneLinkReopen = null
+                    }
+                    if (freshness.needsFreshSync) {
+                        val last = phoneLinkReopen
+                        if (last == null || (last.identity == identity && last.sequence != state.sequence)) {
+                            phoneLinkReopen = PhoneLinkReopenRequest(identity, state.sequence)
+                            coordinator.requestSessionReopen(expectedRevision = state.sequence)
                         }
                     }
-                    if (replaced) {
-                        storedPresetsModel = null
-                    }
-                    (state.view.connection as? ModularPilotConnection.Ready)?.snapshot?.let { snapshot ->
-                        loadStoredPresets(snapshot.model)
+                    if (state.sequence > lastSequence) {
+                        lastSequence = state.sequence
+                        var replaced = false
+                        _uiState.update { current ->
+                            val updated = current.copy(
+                                view = state.view,
+                                sessionToken = state.sessionToken,
+                                sequence = state.sequence,
+                                phoneLinkBlocked = freshness.blocked,
+                                phoneLinkSyncing = freshness.needsFreshSync,
+                            )
+                            replaced = !updated.sameConnectionAs(current)
+                            if (replaced) {
+                                // Another model, device or connection is another library: a card of the
+                                // previous session must not act on the new one, so the list is cleared until
+                                // the read of the new session publishes. The identity and the cleared list are
+                                // published in one update, so no observer sees the new session with the list
+                                // of the previous one.
+                                updated.copy(
+                                    operationError = null,
+                                    cycle = null,
+                                    lastWrite = null,
+                                    equalizerCycle = null,
+                                    quickPresetResult = null,
+                                    storedPresets = emptyList(),
+                                    storedPresetRevisions = emptyMap(),
+                                    storedPresetsFailure = null,
+                                    storedPresetResult = null,
+                                )
+                            } else {
+                                updated
+                            }
+                        }
+                        if (replaced) {
+                            storedPresetsModel = null
+                        }
+                        (state.view.connection as? ModularPilotConnection.Ready)?.snapshot?.let { snapshot ->
+                            loadStoredPresets(snapshot.model)
+                        }
+                    } else {
+                        _uiState.update {
+                            it.copy(
+                                phoneLinkBlocked = freshness.blocked,
+                                phoneLinkSyncing = freshness.needsFreshSync,
+                            )
+                        }
                     }
                 }
-            }
         }
         // The store is published at application start and again by the explicit
         // Retry; a screen opened before either finishes reloads its list instead
@@ -216,7 +259,14 @@ class ModularPilotViewModel @Inject constructor(
      * The request is bound to the displayed revision: a retry that was replaced while it waited cannot start
      * a session of its own.
      */
-    fun retrySession() = coordinator.requestSessionOpen(expectedRevision = _uiState.value.sequence)
+    fun retrySession() {
+        val state = _uiState.value
+        if (state.view.connection is ModularPilotConnection.Reconnecting) {
+            coordinator.requestSessionReopen(expectedRevision = state.sequence)
+        } else {
+            coordinator.requestSessionOpen(expectedRevision = state.sequence)
+        }
+    }
 
     /** Changes the mode to one of the options the confirmed projection offered. */
     fun changeMode(option: ModularPilotModeOption) {
@@ -227,7 +277,7 @@ class ModularPilotViewModel @Inject constructor(
                     expectedSession = session,
                 ).toPilotWriteOutcome()
             },
-            store = { state, outcome -> state.copy(lastWrite = outcome) },
+            store = { state, outcome -> state.copy(lastWrite = guardOutcome(outcome)) },
         )
     }
 
@@ -235,7 +285,7 @@ class ModularPilotViewModel @Inject constructor(
     fun changeModeAndRestore() {
         runAction(
             perform = { session -> service.cycleSoundMode(expectedSession = session).toPilotCycle() },
-            store = { state, cycle -> state.copy(cycle = cycle) },
+            store = { state, cycle -> state.copy(cycle = guardCycle(cycle)) },
         )
     }
 
@@ -272,7 +322,7 @@ class ModularPilotViewModel @Inject constructor(
                 ).toPilotWriteOutcome()
                 ModularPilotCycle(changed = changed, restored = restored)
             },
-            store = { state, cycle -> state.copy(equalizerCycle = cycle) },
+            store = { state, cycle -> state.copy(equalizerCycle = guardCycle(cycle)) },
         )
     }
 
@@ -300,7 +350,7 @@ class ModularPilotViewModel @Inject constructor(
             perform = { session ->
                 service.applyQuickPreset(preset.toBinding(), expectedSession = session).toPilotWriteOutcome()
             },
-            store = { state, outcome -> state.copy(quickPresetResult = outcome) },
+            store = { state, outcome -> state.copy(quickPresetResult = guardOutcome(outcome)) },
         )
     }
 
@@ -340,7 +390,7 @@ class ModularPilotViewModel @Inject constructor(
                     storedPresetsModel = null
                     loadStoredPresets(model)
                 }
-                current.copy(storedPresetResult = result)
+                current.copy(storedPresetResult = result.copy(outcome = guardOutcome(result.outcome)))
             },
         )
     }
@@ -391,11 +441,19 @@ class ModularPilotViewModel @Inject constructor(
         }
         runAction(
             perform = { session -> service.setLdac(!ldac.enabled, expectedSession = session).toPilotWriteOutcome() },
-            store = { state, outcome -> state.copy(lastWrite = outcome) },
+            store = { state, outcome -> state.copy(lastWrite = guardOutcome(outcome)) },
         )
     }
 
-    /** The explicit disconnect: cancels pending recovery attempts and releases the session. */
+    /**
+     * The explicit disconnect: cancels pending recovery attempts and releases the session.
+     *
+     * The request is bound to the snapshot the screen displayed, so a Disconnect of a replaced session can
+     * never close the one that replaced it. The coordinator may publish a newer revision of that same
+     * session between the last render and this request and refuse it as stale; while the displayed session
+     * still owns the state the request is asked again against the revision the coordinator shows now, so a
+     * tap is never silently dropped. A state that names another session, or none, is never re-issued.
+     */
     fun closeSession() {
         if (_uiState.value.busy) {
             return
@@ -417,10 +475,24 @@ class ModularPilotViewModel @Inject constructor(
             try {
                 // Bound to the displayed snapshot: a Disconnect from a stale screen cannot close the
                 // session that replaced it.
-                coordinator.disconnectSession(
+                var outcome = coordinator.disconnectSession(
                     expectedSession = displayed.sessionToken,
                     expectedRevision = displayed.sequence,
                 )
+                var attempts = 1
+                while (outcome == DisconnectOutcome.STALE_REVISION &&
+                    attempts < MAX_DISCONNECT_ATTEMPTS &&
+                    displayed.sessionToken != null &&
+                    coordinator.pilotState.value.sessionToken == displayed.sessionToken
+                ) {
+                    // The same session moved on while the request waited: the user still names that
+                    // session, so it is asked again against the revision the coordinator shows now.
+                    outcome = coordinator.disconnectSession(
+                        expectedSession = displayed.sessionToken,
+                        expectedRevision = coordinator.pilotState.value.sequence,
+                    )
+                    attempts += 1
+                }
             } finally {
                 _uiState.update { it.copy(busy = false) }
             }
@@ -435,6 +507,11 @@ class ModularPilotViewModel @Inject constructor(
      */
     fun onScreenLeft() = Unit
 
+    override fun onCleared() {
+        phoneLinkMonitor.stop()
+        super.onCleared()
+    }
+
     /**
      * Runs one setting action and keeps its typed result.
      *
@@ -446,7 +523,7 @@ class ModularPilotViewModel @Inject constructor(
         perform: suspend (ModularSessionToken?) -> T,
         store: (ModularPilotUiState, T) -> ModularPilotUiState,
     ) {
-        if (_uiState.value.busy) {
+        if (_uiState.value.busy || phoneLinkBlockedNow()) {
             return
         }
         // The token is the one carried by the displayed snapshot; every write of the action is bound to it,
@@ -493,6 +570,42 @@ class ModularPilotViewModel @Inject constructor(
         }
     }
 
+    /**
+     * The live phone-link gate for the displayed state; it sees a loss that the collector has not
+     * published to [ModularPilotUiState.phoneLinkBlocked] yet. It reads the coordinator's shared state and
+     * confirmed snapshot identity like the service, root view model and surface presenter, so every owner
+     * derives the same answer rather than a sequence this screen has not published yet.
+     */
+    private fun phoneLinkBlockedNow(): Boolean {
+        val state = coordinator.pilotState.value
+        val ready = state.view.connection is ModularPilotConnection.Ready
+        return phoneLinkGate.update(
+            signals = phoneLinkMonitor.snapshot.value,
+            address = coordinator.activeTargetAddress(),
+            liveSession = ready,
+            identity = PhoneLinkConfirmedIdentity(state.sessionToken, state.view.revision),
+            ready = ready,
+        ).blocked
+    }
+
+    /** A write that completed across a phone-link loss is never presented as applied. */
+    private fun guardOutcome(outcome: ModularPilotWriteOutcome): ModularPilotWriteOutcome {
+        if (!phoneLinkBlockedNow()) return outcome
+        return when (outcome) {
+            is ModularPilotWriteOutcome.Applied,
+            is ModularPilotWriteOutcome.AlreadyInState,
+            is ModularPilotWriteOutcome.Accepted,
+            -> ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.Unconfirmed)
+
+            else -> outcome
+        }
+    }
+
+    private fun guardCycle(cycle: ModularPilotCycle): ModularPilotCycle = cycle.copy(
+        changed = guardOutcome(cycle.changed),
+        restored = guardOutcome(cycle.restored),
+    )
+
     private fun ModularPilotUiState.sameConnectionAs(other: ModularPilotUiState): Boolean =
         sessionToken == other.sessionToken && view.generation == other.view.generation &&
             snapshot?.model == other.snapshot?.model
@@ -505,5 +618,10 @@ class ModularPilotViewModel @Inject constructor(
             gains[0] = if (up <= equalizer.maxGainTenths) up else gains[0] - 10
         }
         return ModularPilotEqualizerCurve(presetId = equalizer.presetId, gainsTenths = gains)
+    }
+
+    private companion object {
+        /** Bounded re-issues of an explicit Disconnect whose revision was superseded while it waited. */
+        const val MAX_DISCONNECT_ATTEMPTS = 3
     }
 }

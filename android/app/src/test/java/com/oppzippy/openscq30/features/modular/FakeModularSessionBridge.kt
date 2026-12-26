@@ -145,6 +145,9 @@ internal class FakeModularSessionBridge(
     /** The connectors passed with those real targets. */
     val openRealConnectors = mutableListOf<AndroidRfcommConnector>()
 
+    /** The connector whose session is open, closed by [closeSession] like the production drop guard. */
+    private var activeConnector: AndroidRfcommConnector? = null
+
     /** Overrides the next settings write result; the write still records the request. */
     var nextWriteResult: ModularWriteResult? = null
 
@@ -254,6 +257,7 @@ internal class FakeModularSessionBridge(
         openRealTargets += target
         openRealConnectors += connector
         openFailure?.let { throw it }
+        activeConnector = connector
         current = connectingView(1uL, generation.toULong())
     }
 
@@ -453,6 +457,9 @@ internal class FakeModularSessionBridge(
             closeEntered.release()
             closePermits.acquire()
         }
+        // The real Rust bridge drops its transport on close, which calls the connector's closeSocket.
+        activeConnector?.closeSocket()
+        activeConnector = null
         val failure = closeFailure
         val confirmed = lastConfirmedSnapshot()
         current = if (failure == null) {

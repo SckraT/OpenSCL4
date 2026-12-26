@@ -605,6 +605,24 @@ internal fun ModularModeCycle.toPilotCycle(): ModularPilotCycle = ModularPilotCy
     restored = restored.toPilotWriteOutcome(),
 )
 
+/**
+ * Downgrades a write that may have reached the device across the phone-link loss.
+ *
+ * While the live phone-link gate blocks control, a confirmed or accepted result cannot be presented
+ * as applied; the tile, the writer and the surface action receiver share this one mapping.
+ */
+internal fun ModularPilotWriteOutcome.unconfirmedOnPhoneLinkBlock(blocked: Boolean): ModularPilotWriteOutcome {
+    if (!blocked) return this
+    return when (this) {
+        is ModularPilotWriteOutcome.Applied,
+        is ModularPilotWriteOutcome.AlreadyInState,
+        is ModularPilotWriteOutcome.Accepted,
+        -> ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.Unconfirmed)
+
+        else -> this
+    }
+}
+
 internal fun ModularWriteResult.toPilotWriteOutcome(): ModularPilotWriteOutcome = when (this) {
     is ModularWriteResult.Applied -> ModularPilotWriteOutcome.Applied(snapshot.toPilotSnapshot())
 

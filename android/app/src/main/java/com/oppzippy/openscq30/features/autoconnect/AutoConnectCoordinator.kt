@@ -2,9 +2,12 @@ package com.oppzippy.openscq30.features.autoconnect
 
 import com.oppzippy.openscq30.features.modular.ModularDeviceService
 import com.oppzippy.openscq30.features.modular.ModularPilotState
+import com.oppzippy.openscq30.features.modular.ModularSessionDiagnostics
 import com.oppzippy.openscq30.features.modular.ModularSessionTarget
 import com.oppzippy.openscq30.features.modular.ModularSessionToken
+import com.oppzippy.openscq30.features.modular.SessionStageObservation
 import com.oppzippy.openscq30.features.modular.toPilotView
+import com.oppzippy.openscq30.features.modular.toStageObservation
 import com.oppzippy.openscq30.features.phonelink.canonicalMacAddress
 import com.oppzippy.openscq30.features.soundcoredevice.ModularTargetResolution
 import com.oppzippy.openscq30.features.soundcoredevice.ModularTargetResolver
@@ -192,6 +195,22 @@ class AutoConnectCoordinator private constructor(
     fun requestSessionOpen(expectedRevision: Long? = null) = pilotSession().requestOpen(expectedRevision)
 
     /**
+     * Re-establishes the active modular session after its phone Bluetooth link returned.
+     *
+     * The sender only asks when the phone link itself was lost; explicit disconnects and the
+     * closed mode still gate the request. The request is bound to the surface revision it was
+     * built from, so a request that was already replaced is dropped. The session is released
+     * before a fresh one opens so the surfaces and controls receive a newly confirmed snapshot
+     * instead of the pre-loss Ready.
+     */
+    fun requestSessionReopen(expectedRevision: Long? = null) {
+        pilot?.requestReopen(expectedRevision)
+    }
+
+    /** The real saved RFCOMM address of the active campaign, or null for the virtual demo / no campaign. */
+    fun activeTargetAddress(): String? = pilot?.activeTargetAddress()
+
+    /**
      * Opens the saved device the standard selection chose, through the same serialized owner as the pilot
      * session. The autoconnect toggle does not gate a manual request.
      *
@@ -305,6 +324,7 @@ class AutoConnectCoordinator private constructor(
          * replacements.
          */
         private var publishSequence = 0L
+        private var lastStage: SessionStageObservation? = null
         private val _pilotState = MutableStateFlow(ModularPilotState(0, _view.value.toPilotView()))
         val pilotState: StateFlow<ModularPilotState> = _pilotState.asStateFlow()
 
@@ -351,6 +371,12 @@ class AutoConnectCoordinator private constructor(
             events.trySend(Event.ManualOpen(expectedRevision))
         }
 
+        fun requestReopen(expectedRevision: Long? = null) {
+            events.trySend(Event.Reopen(expectedRevision))
+        }
+
+        fun activeTargetAddress(): String? = (resolvedTarget as? ModularSessionTarget.Rfcomm)?.macAddress
+
         fun requestSavedOpen(macAddress: String, expectedRevision: Long? = null, fromSystemEvent: Boolean = false) {
             events.trySend(Event.SavedDeviceOpen(macAddress, expectedRevision, fromSystemEvent))
         }
@@ -386,6 +412,13 @@ class AutoConnectCoordinator private constructor(
                 }
 
                 is Event.SystemOpen -> onSystemOpen(event.address)
+
+                is Event.Reopen -> {
+                    if (event.expectedRevision != null && event.expectedRevision != pilotSequence()) {
+                        return
+                    }
+                    onReopen()
+                }
 
                 is Event.ProfileResolved -> {
                     if (event.lookupId == profileLookupId) {
@@ -442,7 +475,12 @@ class AutoConnectCoordinator private constructor(
          * window or an explicit disconnect starts the same target again.
          */
         private suspend fun onPilotManualOpen() {
-            if (isInProgress()) return
+            if (isInProgress()) {
+                // A duplicate manual open joins the running attempt and republishes its current state.
+                targetKey += 1
+                publishView(_view.value)
+                return
+            }
             val target = campaignTarget
             val resolved = resolvedTarget ?: when (val resolution = resolveCampaignTarget(target)) {
                 is ModularTargetResolution.Failed -> {
@@ -469,6 +507,34 @@ class AutoConnectCoordinator private constructor(
         }
 
         /**
+         * Releases the current session or in-progress attempt and opens the same campaign target
+         * again. The closed-mode setting and an explicit disconnect still win; an idle coordinator
+         * has no live session to refresh.
+         */
+        private suspend fun onReopen() {
+            if (!closedMode() || explicitlyDisconnected || phase == Phase.Idle) return
+            val target = campaignTarget
+            val resolved = resolvedTarget ?: when (val resolution = resolveCampaignTarget(target)) {
+                is ModularTargetResolution.Failed -> {
+                    failSelection(target, resolution.failure)
+                    return
+                }
+
+                is ModularTargetResolution.Selected -> resolution.target
+            }
+            if (isInProgress()) {
+                releaseForSwitch()
+            }
+            campaignTarget = target
+            resolvedTarget = resolved
+            beginCampaign(
+                target,
+                resolved,
+                refreshRealTarget = resolved is ModularSessionTarget.Rfcomm,
+            )
+        }
+
+        /**
          * A saved device selected in the standard flow. The resolver is consulted once per request and its
          * target is kept for the whole campaign, so its recovery attempts never pick the backend again: a
          * record that disappears meanwhile cannot turn the selected demo into a real target.
@@ -479,7 +545,14 @@ class AutoConnectCoordinator private constructor(
             if (!canOpenSavedDevice(fromSystemEvent)) return
             val target = CampaignTarget.SavedDevice(macAddress)
             if (target == campaignTarget && resolvedTarget != null && isInProgress()) {
-                // The request coincides with the attempt that is already running for this device.
+                // A duplicate OS event joins the attempt already running. A manual
+                // reopen from a new Activity/ViewModel while the session is active
+                // republishes the current state under a fresh campaign key and surface
+                // sequence, without reopening the socket or dropping the confirmed snapshot.
+                if (!fromSystemEvent) {
+                    targetKey += 1
+                    publishView(_view.value)
+                }
                 return
             }
             when (val resolution = resolveCampaignTarget(target)) {
@@ -723,6 +796,7 @@ class AutoConnectCoordinator private constructor(
 
         private fun onAttemptFailed(failure: ModularSessionFailure) {
             lastFailure = failure
+            ModularSessionDiagnostics.attemptFailed(epoch, failure)
             if (isTerminal(failure)) {
                 lose(failure)
                 return
@@ -747,6 +821,7 @@ class AutoConnectCoordinator private constructor(
         private fun onWindowExpired(attempt: Long) {
             if (attempt != epoch) return
             if (phase != Phase.Opening && phase != Phase.Recovering) return
+            ModularSessionDiagnostics.recoveryWindowExpired(attempt)
             lose(lastFailure ?: TIMEOUT_FAILURE)
         }
 
@@ -823,7 +898,8 @@ class AutoConnectCoordinator private constructor(
             attemptJob = scope.launch {
                 previousAttempt?.join()
                 cleanup?.join()
-                events.send(Event.AttemptFinished(attempt, runAttempt(refreshRealTarget)))
+                ModularSessionDiagnostics.attemptStarted(attempt)
+                events.send(Event.AttemptFinished(attempt, runAttempt(attempt, refreshRealTarget)))
             }
         }
 
@@ -844,7 +920,7 @@ class AutoConnectCoordinator private constructor(
          * kept for a failure of the attempt itself, so the original disconnect cause is never replaced by
          * the generic connect cause.
          */
-        private suspend fun runAttempt(refreshRealTarget: Boolean): AttemptOutcome {
+        private suspend fun runAttempt(attempt: Long, refreshRealTarget: Boolean): AttemptOutcome {
             var releaseFailure: ModularSessionFailure? = null
             return try {
                 releaseFailure = releasePreviousSession()
@@ -865,6 +941,7 @@ class AutoConnectCoordinator private constructor(
                     service.publishedSession.first { it.view.connection.isSettled() }
                 }
                 if (settled == null) {
+                    ModularSessionDiagnostics.attemptTimedOut(attempt)
                     AttemptOutcome.Failed(TIMEOUT_FAILURE)
                 } else {
                     AttemptOutcome.Settled
@@ -949,6 +1026,7 @@ class AutoConnectCoordinator private constructor(
 
         /** Publishes one revision with the next surface sequence. */
         private fun publishView(view: ModularSessionView) {
+            logStage(view.connection)
             _view.value = view
             publishSequence += 1
             _pilotState.value = ModularPilotState(
@@ -957,6 +1035,13 @@ class AutoConnectCoordinator private constructor(
                 currentToken,
                 targetKey = targetKey,
             )
+        }
+
+        private fun logStage(connection: ModularConnection) {
+            val observation = connection.toStageObservation()
+            if (observation == lastStage) return
+            lastStage = observation
+            ModularSessionDiagnostics.stage(observation)
         }
 
         private fun nextEpoch(): Long {
@@ -993,6 +1078,7 @@ class AutoConnectCoordinator private constructor(
             ) : Event
             data class SystemOpen(val address: String) : Event
             data class ProfileResolved(val lookupId: Long, val address: String?) : Event
+            data class Reopen(val expectedRevision: Long?) : Event
             data object SessionChanged : Event
             data class AttemptFinished(val attempt: Long, val outcome: AttemptOutcome) : Event
             data class RetryDue(val attempt: Long) : Event

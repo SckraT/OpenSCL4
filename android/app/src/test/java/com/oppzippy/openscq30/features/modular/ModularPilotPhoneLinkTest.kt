@@ -1,0 +1,308 @@
+package com.oppzippy.openscq30.features.modular
+
+import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
+import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
+import com.oppzippy.openscq30.features.phonelink.FakePhoneLinkMonitor
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkMonitorCore
+import com.oppzippy.openscq30.lib.bindings.ModularSoundMode
+import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
+import com.oppzippy.openscq30.test.MainDispatcherRule
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+/**
+ * The pilot screen keeps the last confirmed snapshot while the phone link is gone, but an explicit
+ * ACL disconnect blocks new writes, masks an in-flight success and asks for one fresh session.
+ */
+class ModularPilotPhoneLinkTest {
+    private val testDispatcher = StandardTestDispatcher()
+
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule(testDispatcher)
+
+    private val address = "AA:BB:CC:DD:EE:01"
+    private val other = "AA:BB:CC:DD:EE:02"
+    private val syntheticAddress = "synthetic-phone-target"
+    private val token = ModularSessionToken(1L)
+    private val state = MutableStateFlow(readyState(sequence = 5L, token = token))
+    private val coordinator = mockk<AutoConnectCoordinator>(relaxed = true)
+    private val service = mockk<ModularDeviceService>(relaxed = true)
+
+    @Test
+    fun aModeWriteCrossingAnAclDisconnectIsUnconfirmedAndBlocksFurtherWrites() = runTest(testDispatcher) {
+        every { coordinator.pilotState } returns state
+        every { coordinator.activeTargetAddress() } returns address
+        every { service.activeSessionToken } returns token
+        val core = linkedCore()
+        val monitor = FakePhoneLinkMonitor(core.snapshot.value)
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<ModularWriteResult>()
+        coEvery { service.setSoundMode(any(), any()) } coAnswers {
+            entered.complete(Unit)
+            release.await()
+        }
+        val viewModel = viewModel(monitor)
+        pumpUntil { viewModel.uiState.value.canChangeMode }
+        val option = requireNotNull(viewModel.uiState.value.snapshot?.modeOptions?.firstOrNull())
+
+        viewModel.changeMode(option)
+        pumpUntil { entered.isCompleted }
+        core.onAclDisconnected(address)
+        monitor.signals.value = core.snapshot.value
+        pumpUntil { viewModel.uiState.value.phoneLinkBlocked }
+        assertFalse("the lost phone link makes the pilot read-only", viewModel.uiState.value.isWritable)
+
+        release.complete(ModularWriteResult.Applied(snapshot(ModularSoundMode.NORMAL, 6)))
+        pumpUntil { !viewModel.uiState.value.busy }
+        assertEquals(
+            "a write returning after the loss is never presented as applied",
+            ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.Unconfirmed),
+            viewModel.uiState.value.lastWrite,
+        )
+
+        viewModel.changeMode(option)
+        pumpUntil { true }
+        coVerify(exactly = 1) { service.setSoundMode(any(), any()) }
+    }
+
+    @Test
+    fun aWriteRequestedAfterAnUnpublishedAclDisconnectSendsNoNewWrite() = runTest(testDispatcher) {
+        every { coordinator.pilotState } returns state
+        every { coordinator.activeTargetAddress() } returns syntheticAddress
+        every { service.activeSessionToken } returns token
+        val core = syntheticLinkedCore()
+        val monitor = FakePhoneLinkMonitor(core.snapshot.value)
+        var writes = 0
+        coEvery { service.setSoundMode(any(), any()) } coAnswers {
+            writes += 1
+            ModularWriteResult.Applied(snapshot(ModularSoundMode.NORMAL, 6))
+        }
+        val viewModel = viewModel(monitor)
+        pumpUntil { viewModel.uiState.value.canChangeMode }
+        val option = requireNotNull(viewModel.uiState.value.snapshot?.modeOptions?.firstOrNull())
+
+        // The monitor publishes the physical fact; the ViewModel collector has not published the flag.
+        core.onAclDisconnected(syntheticAddress)
+        monitor.signals.value = core.snapshot.value
+        assertFalse(
+            "the published ViewModel state still carries the old phone-link flag",
+            viewModel.uiState.value.phoneLinkBlocked,
+        )
+        viewModel.changeMode(option)
+        pumpUntil { viewModel.uiState.value.phoneLinkBlocked }
+        assertEquals("the live gate refuses the new write before any frame", 0, writes)
+        coVerify(exactly = 0) { service.setSoundMode(any(), any()) }
+    }
+
+    @Test
+    fun aHeldWriteReturningAppliedAfterAnUnpublishedAclDisconnectIsUnconfirmed() = runTest(testDispatcher) {
+        every { coordinator.pilotState } returns state
+        every { coordinator.activeTargetAddress() } returns syntheticAddress
+        every { service.activeSessionToken } returns token
+        val core = syntheticLinkedCore()
+        val monitor = FakePhoneLinkMonitor(core.snapshot.value)
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<ModularWriteResult>()
+        coEvery { service.setSoundMode(any(), any()) } coAnswers {
+            entered.complete(Unit)
+            val result = release.await()
+            // The monitor publishes the physical fact before this result is stored, while the
+            // ViewModel collector has not published the phone-link flag yet.
+            core.onAclDisconnected(syntheticAddress)
+            monitor.signals.value = core.snapshot.value
+            result
+        }
+        val viewModel = viewModel(monitor)
+        pumpUntil { viewModel.uiState.value.canChangeMode }
+        val option = requireNotNull(viewModel.uiState.value.snapshot?.modeOptions?.firstOrNull())
+
+        viewModel.changeMode(option)
+        pumpUntil { entered.isCompleted }
+        assertFalse(viewModel.uiState.value.phoneLinkBlocked)
+        release.complete(ModularWriteResult.Applied(snapshot(ModularSoundMode.NORMAL, 6)))
+        pumpUntil { !viewModel.uiState.value.busy }
+        assertEquals(
+            "a held write returning Applied after the monitor saw the break is not presented as applied",
+            ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.Unconfirmed),
+            viewModel.uiState.value.lastWrite,
+        )
+    }
+
+    @Test
+    fun repeatedBreakEventsRequestOneReopenAndAFreshReadyClearsTheBlock() = runTest(testDispatcher) {
+        every { coordinator.pilotState } returns state
+        every { coordinator.activeTargetAddress() } returns address
+        val core = linkedCore()
+        val monitor = FakePhoneLinkMonitor(core.snapshot.value)
+        val viewModel = viewModel(monitor)
+        pumpUntil { viewModel.uiState.value.sequence == 5L && !viewModel.uiState.value.phoneLinkBlocked }
+
+        core.onAclDisconnected(address)
+        monitor.signals.value = core.snapshot.value
+        pumpUntil { viewModel.uiState.value.phoneLinkBlocked }
+
+        // Repeated break events and separate devices stay on the same blocked state.
+        core.onAclConnected(other)
+        core.onAclDisconnected(other)
+        core.onAclDisconnected(address)
+        monitor.signals.value = core.snapshot.value
+        pumpUntil { viewModel.uiState.value.phoneLinkBlocked }
+        verify(exactly = 0) { coordinator.requestSessionReopen(any()) }
+
+        // The link returns: the old Ready needs one fresh session.
+        core.onAclConnected(address)
+        monitor.signals.value = core.snapshot.value
+        pumpUntil { viewModel.uiState.value.phoneLinkSyncing }
+        verify(exactly = 1) { coordinator.requestSessionReopen(any()) }
+
+        // Further observations of the returned link do not start another reconnect.
+        core.onProfileDevices(profile = 1, addresses = setOf(address))
+        monitor.signals.value = core.snapshot.value
+        pumpUntil { viewModel.uiState.value.phoneLinkSyncing }
+        testDispatcher.scheduler.advanceUntilIdle()
+        verify(exactly = 1) { coordinator.requestSessionReopen(any()) }
+
+        // Only a freshly confirmed Ready revision clears the gate.
+        state.value = readyState(sequence = 6L, token = ModularSessionToken(2L))
+        pumpUntil { !viewModel.uiState.value.phoneLinkBlocked && !viewModel.uiState.value.phoneLinkSyncing }
+        verify(exactly = 1) { coordinator.requestSessionReopen(any()) }
+        assertTrue(viewModel.uiState.value.isWritable)
+    }
+
+    @Test
+    fun anUnknownScanAfterADisconnectKeepsTheGateBlockedWithoutReopening() = runTest(testDispatcher) {
+        every { coordinator.pilotState } returns state
+        every { coordinator.activeTargetAddress() } returns address
+        val core = linkedCore()
+        val monitor = FakePhoneLinkMonitor(core.snapshot.value)
+        val viewModel = viewModel(monitor)
+        pumpUntil { viewModel.uiState.value.sequence == 5L && !viewModel.uiState.value.phoneLinkBlocked }
+
+        core.onAclDisconnected(address)
+        monitor.signals.value = core.snapshot.value
+        pumpUntil { viewModel.uiState.value.phoneLinkBlocked }
+
+        // The adapter cannot report its profiles right now: the confirmed disconnect stays blocked,
+        // and no reopen is requested while the link cannot be observed.
+        core.applyScan(BluetoothAccess.Unknown, emptySet())
+        monitor.signals.value = core.snapshot.value
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(
+            "the confirmed disconnect survives the unobservable scan",
+            viewModel.uiState.value.phoneLinkBlocked,
+        )
+        assertFalse(
+            "no fresh sync is requested without a positive observation",
+            viewModel.uiState.value.phoneLinkSyncing,
+        )
+        verify(exactly = 0) { coordinator.requestSessionReopen(any()) }
+
+        // A later positive scan of the link requests exactly one fresh synchronization.
+        core.applyScan(BluetoothAccess.Ready, setOf(address))
+        monitor.signals.value = core.snapshot.value
+        pumpUntil { viewModel.uiState.value.phoneLinkSyncing }
+        verify(exactly = 1) { coordinator.requestSessionReopen(any()) }
+    }
+
+    @Test
+    fun aFreshCoordinatorStateClearsTheLiveGateBeforeItsCollectorPublishesIt() = runTest(testDispatcher) {
+        every { coordinator.pilotState } returns state
+        every { coordinator.activeTargetAddress() } returns address
+        every { service.activeSessionToken } returns token
+        val core = linkedCore()
+        val monitor = FakePhoneLinkMonitor(core.snapshot.value)
+        var writes = 0
+        coEvery { service.setSoundMode(any(), any()) } coAnswers {
+            writes += 1
+            ModularWriteResult.Applied(snapshot(ModularSoundMode.NORMAL, 6))
+        }
+        val viewModel = viewModel(monitor)
+        pumpUntil { viewModel.uiState.value.sequence == 5L && !viewModel.uiState.value.phoneLinkBlocked }
+        val option = requireNotNull(viewModel.uiState.value.snapshot?.modeOptions?.firstOrNull())
+
+        core.onAclDisconnected(address)
+        monitor.signals.value = core.snapshot.value
+        pumpUntil { viewModel.uiState.value.phoneLinkBlocked }
+        core.onAclConnected(address)
+        monitor.signals.value = core.snapshot.value
+        pumpUntil { viewModel.uiState.value.phoneLinkSyncing }
+
+        // The coordinator publishes a fresh Ready, but the screen's collector has not published it yet.
+        state.value = readyState(sequence = 6L, token = ModularSessionToken(2L))
+        assertEquals(5L, viewModel.uiState.value.sequence)
+        assertTrue(viewModel.uiState.value.phoneLinkBlocked)
+
+        viewModel.changeMode(option)
+        pumpUntil { writes == 1 }
+        assertEquals("the live gate agrees with the fresh confirmed identity", 1, writes)
+    }
+
+    @Test
+    fun aRepublishedConfirmedSnapshotUnderANewSequenceRequestsTheReopenAgain() = runTest(testDispatcher) {
+        every { coordinator.pilotState } returns state
+        every { coordinator.activeTargetAddress() } returns address
+        val core = linkedCore()
+        val monitor = FakePhoneLinkMonitor(core.snapshot.value)
+        val viewModel = viewModel(monitor)
+        pumpUntil { viewModel.uiState.value.sequence == 5L && !viewModel.uiState.value.phoneLinkBlocked }
+
+        core.onAclDisconnected(address)
+        monitor.signals.value = core.snapshot.value
+        pumpUntil { viewModel.uiState.value.phoneLinkBlocked }
+
+        core.onAclConnected(address)
+        monitor.signals.value = core.snapshot.value
+        pumpUntil { viewModel.uiState.value.phoneLinkSyncing }
+        verify(exactly = 1) { coordinator.requestSessionReopen(expectedRevision = 5L) }
+
+        // A duplicate manual open republishes the same confirmed snapshot under a new sequence.
+        state.value = readyState(sequence = 6L, token = token)
+        pumpUntil { viewModel.uiState.value.sequence == 6L }
+        assertTrue("the republished snapshot stays blocked", viewModel.uiState.value.phoneLinkBlocked)
+        assertTrue("the republished snapshot still needs a fresh sync", viewModel.uiState.value.phoneLinkSyncing)
+        verify(exactly = 1) { coordinator.requestSessionReopen(expectedRevision = 6L) }
+
+        // A fresh confirmed snapshot of another session clears the block without another request.
+        state.value = readyState(sequence = 7L, token = ModularSessionToken(2L))
+        pumpUntil { !viewModel.uiState.value.phoneLinkBlocked && !viewModel.uiState.value.phoneLinkSyncing }
+        verify(exactly = 2) { coordinator.requestSessionReopen(any()) }
+        assertTrue(viewModel.uiState.value.isWritable)
+    }
+
+    private fun viewModel(monitor: FakePhoneLinkMonitor): ModularPilotViewModel =
+        ModularPilotViewModel(service, coordinator, FakeStoredQuickPresetLibrary(), monitor)
+
+    private fun readyState(sequence: Long, token: ModularSessionToken) = ModularPilotState(
+        sequence = sequence,
+        view = readyView(revision = 1uL, generation = token.generation.toULong()).toPilotView(),
+        sessionToken = token,
+    )
+
+    private fun linkedCore(): PhoneLinkMonitorCore = PhoneLinkMonitorCore().also { core ->
+        core.applyScan(BluetoothAccess.Ready, setOf(address))
+        core.onAclConnected(address)
+    }
+
+    private fun syntheticLinkedCore(): PhoneLinkMonitorCore = PhoneLinkMonitorCore().also { core ->
+        core.applyScan(BluetoothAccess.Ready, setOf(syntheticAddress))
+        core.onAclConnected(syntheticAddress)
+    }
+
+    /** Runs the queued view-model work to idle and asserts the expected state is reached. */
+    private fun pumpUntil(predicate: () -> Boolean) {
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue("the expected view-model state was not reached", predicate())
+    }
+}

@@ -27,6 +27,11 @@ import com.oppzippy.openscq30.features.modular.StoredQuickPresetsState
 import com.oppzippy.openscq30.features.modular.snapshot
 import com.oppzippy.openscq30.features.modular.snapshot as fakeSnapshot
 import com.oppzippy.openscq30.features.modular.toPilotSnapshot
+import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkConfirmedIdentity
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkControlGate
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkMonitor
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkSignals
 import com.oppzippy.openscq30.features.preferences.Preferences
 import com.oppzippy.openscq30.features.soundcoredevice.service.ConnectionStatus
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceConnectionManager
@@ -35,10 +40,12 @@ import com.oppzippy.openscq30.features.statusnotification.storage.FeaturedSettin
 import com.oppzippy.openscq30.features.statusnotification.storage.FeaturedSettingSlotDao
 import com.oppzippy.openscq30.features.statusnotification.storage.QuickPresetSlot
 import com.oppzippy.openscq30.features.statusnotification.storage.QuickPresetSlotDao
+import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
 import com.oppzippy.openscq30.lib.bindings.OpenScq30Device
 import com.oppzippy.openscq30.lib.bindings.OpenScq30Session
 import com.oppzippy.openscq30.lib.bindings.SessionFailureReason
 import com.oppzippy.openscq30.lib.wrapper.QuickPreset
+import com.oppzippy.openscq30.lib.wrapper.Value
 import com.oppzippy.openscq30.test.MainDispatcherRule
 import dagger.Lazy as DaggerLazy
 import io.mockk.coEvery
@@ -90,6 +97,7 @@ class OpenSCQ30RootViewModelTest {
     private lateinit var featuredSettingSlotDao: FeaturedSettingSlotDao
     private lateinit var storedPresets: FakeStoredQuickPresetLibrary
     private lateinit var serviceRunning: MutableStateFlow<Boolean>
+    private lateinit var phoneLinkSignals: MutableStateFlow<PhoneLinkSignals>
     private lateinit var intentFactory: IntentFactory
     private val binding = slot<ServiceConnection>()
 
@@ -116,6 +124,7 @@ class OpenSCQ30RootViewModelTest {
         featuredSettingSlotDao = mockk(relaxed = true)
         storedPresets = FakeStoredQuickPresetLibrary()
         serviceRunning = MutableStateFlow(false)
+        phoneLinkSignals = MutableStateFlow(PhoneLinkSignals())
         mockkObject(DeviceService.Companion)
         every { DeviceService.isRunning } returns serviceRunning.asStateFlow()
         viewModel = newViewModel(DaggerLazy { mockk(relaxed = true) })
@@ -132,6 +141,9 @@ class OpenSCQ30RootViewModelTest {
         intentFactory = intentFactory,
         application = application,
         preferences = preferences,
+        phoneLinkMonitor = mockk<PhoneLinkMonitor>(relaxed = true).also {
+            every { it.snapshot } returns phoneLinkSignals
+        },
         modularDeviceService = modularService,
         modularCoordinator = modularCoordinator,
         modularPilotSurfacePresenter = modularPilotSurfacePresenter,
@@ -695,6 +707,172 @@ class OpenSCQ30RootViewModelTest {
     }
 
     @Test
+    fun retryingAReconnectingModularSessionRequestsAReopenBoundToTheDisplayedRevision() {
+        modularSession.value = true
+        val mac = "AA:BB:CC:DD:EE:FF"
+        viewModel.selectDevice(mac)
+        attachService(MutableStateFlow(ConnectionStatus.AwaitingConnection))
+        modularTarget.value = mac
+        modularState.value = stateOf(
+            sequence = 5,
+            revision = 2,
+            connection = ModularPilotConnection.Reconnecting(
+                lastConfirmed = readySnapshot("A3954"),
+                failure = com.oppzippy.openscq30.features.modular.ModularPilotFailure.Transport(
+                    stage = ModularPilotIoStage.RECEIVE,
+                    failure = ModularPilotTransportFailure.DISCONNECTED,
+                ),
+            ),
+            token = 9,
+        )
+
+        viewModel.retryConnection()
+
+        verify(exactly = 1) { modularCoordinator.requestSessionReopen(expectedRevision = 5L) }
+        verify(exactly = 0) { modularCoordinator.requestSessionOpen(any()) }
+        store.clear()
+    }
+
+    @Test
+    fun thePhoneLinkGateBlocksRealDeviceWrites() {
+        modularSession.value = true
+        val mac = "AA:BB:CC:DD:EE:FF"
+        every { modularCoordinator.activeTargetAddress() } returns mac
+        phoneLinkSignals.value = PhoneLinkSignals(BluetoothAccess.Off)
+        viewModel.selectDevice(mac)
+        attachService(MutableStateFlow(ConnectionStatus.AwaitingConnection))
+        modularTarget.value = mac
+        modularState.value = stateOf(
+            sequence = 2,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+        )
+
+        assertTrue(viewModel.phoneLinkBlockedState.value)
+        viewModel.setModularSettingValues(listOf("ambientSoundMode" to Value.StringValue("Normal")))
+        assertTrue(viewModel.modularPendingWrites.value.isEmpty())
+        assertNull(viewModel.modularWriteFeedback.value)
+        store.clear()
+    }
+
+    @Test
+    fun theRootGateAgreesWithTheOtherOwnersOnTheSameSharedState() {
+        modularSession.value = true
+        val mac = "AA:BB:CC:DD:EE:FF"
+        every { modularCoordinator.activeTargetAddress() } returns mac
+        phoneLinkSignals.value = PhoneLinkSignals(
+            access = BluetoothAccess.Ready,
+            profileAddresses = setOf(mac),
+            aclAddresses = setOf(mac),
+        )
+        viewModel.selectDevice(mac)
+        attachService(MutableStateFlow(ConnectionStatus.AwaitingConnection))
+        modularTarget.value = mac
+        modularState.value = stateOf(
+            sequence = 2,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+        )
+        val otherOwner = PhoneLinkControlGate()
+        fun otherOwnerBlocked(): Boolean = otherOwner.update(
+            signals = phoneLinkSignals.value,
+            address = mac,
+            liveSession = true,
+            identity = PhoneLinkConfirmedIdentity(
+                modularState.value.sessionToken,
+                modularState.value.view.revision,
+            ),
+            ready = true,
+        ).blocked
+
+        assertTrue(!viewModel.phoneLinkBlockedState.value)
+        assertTrue(!otherOwnerBlocked())
+
+        phoneLinkSignals.value = PhoneLinkSignals(
+            access = BluetoothAccess.Ready,
+            profileAddresses = setOf(mac),
+            aclAddresses = setOf(mac),
+            disconnectedAddresses = setOf(mac),
+        )
+        assertTrue(viewModel.phoneLinkBlockedState.value)
+        assertTrue(otherOwnerBlocked())
+
+        // The link returns, but the pre-loss Ready revision is not a fresh synchronization.
+        phoneLinkSignals.value = PhoneLinkSignals(
+            access = BluetoothAccess.Ready,
+            profileAddresses = setOf(mac),
+            aclAddresses = setOf(mac),
+        )
+        assertTrue("the root stays blocked on the pre-loss Ready", viewModel.phoneLinkBlockedState.value)
+        assertTrue(otherOwnerBlocked())
+
+        // Republishing the same confirmed snapshot under a new sequence keeps both gates blocked.
+        modularState.value = stateOf(
+            sequence = 3,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+        )
+        assertTrue("a republished Ready stays blocked on the root gate", viewModel.phoneLinkBlockedState.value)
+        assertTrue("a republished Ready stays blocked on the other owner gate", otherOwnerBlocked())
+
+        modularState.value = stateOf(
+            sequence = 4,
+            revision = 2,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+        )
+        assertTrue("a fresh confirmed identity clears the root gate", !viewModel.phoneLinkBlockedState.value)
+        assertTrue("a fresh confirmed identity clears every owner gate", !otherOwnerBlocked())
+        store.clear()
+    }
+
+    @Test
+    fun aDemoTargetWithoutARealAddressIsNotGatedByThePhoneLink() {
+        modularSession.value = true
+        val mac = "AA:BB:CC:DD:EE:FF"
+        every { modularCoordinator.activeTargetAddress() } returns null
+        phoneLinkSignals.value = PhoneLinkSignals(BluetoothAccess.Off)
+        viewModel.selectDevice(mac)
+        attachService(MutableStateFlow(ConnectionStatus.AwaitingConnection))
+        modularTarget.value = mac
+        modularState.value = stateOf(
+            sequence = 2,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+        )
+
+        assertTrue(
+            "a demo target has no real phone link to gate on",
+            !viewModel.phoneLinkBlockedState.value,
+        )
+        store.clear()
+    }
+
+    @Test
+    fun aTransientlyEmptyPhoneLinkSnapshotWithALiveSessionDoesNotBlockControl() {
+        modularSession.value = true
+        val mac = "AA:BB:CC:DD:EE:FF"
+        every { modularCoordinator.activeTargetAddress() } returns mac
+        phoneLinkSignals.value = PhoneLinkSignals(BluetoothAccess.Ready)
+        viewModel.selectDevice(mac)
+        attachService(MutableStateFlow(ConnectionStatus.AwaitingConnection))
+        modularTarget.value = mac
+        modularState.value = stateOf(
+            sequence = 2,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+        )
+
+        assertTrue(!viewModel.phoneLinkBlockedState.value)
+        store.clear()
+    }
+
+    @Test
     fun selectingTheActiveClosedModeDeviceAdoptsItsSessionWithoutStartingAnotherOpen() {
         modularSession.value = true
         val mac = "AA:BB:CC:DD:EE:FF"
@@ -815,6 +993,11 @@ class OpenSCQ30RootViewModelTest {
     }
 
     private fun readySnapshot(model: String) = fakeSnapshot(model = model).toPilotSnapshot()
+
+    private companion object {
+        /** The synthetic target address selected by [showModularReady]. */
+        const val DISPLAYED_TARGET = "AA:BB:CC:DD:EE:FF"
+    }
 
     private fun showModularReady(model: String = "A3954", token: Long = 9, generation: Long = 1) {
         modularSession.value = true
@@ -1773,8 +1956,15 @@ class OpenSCQ30RootViewModelTest {
         assertEquals(ModularStoredPresetAction.APPLY, (after.feedback as ModularStoredPresetFeedback.Result).action)
     }
 
+    /**
+     * A lost app session (Failed(Transport DISCONNECTED)) retires the attempt: the late result of an
+     * apply started before the session ended neither restores the mark nor publishes feedback.
+     *
+     * A lost phone link while the session still shows Ready is a different fact and is covered by the
+     * phone-link gate tests below.
+     */
     @Test
-    fun aLateSuccessAfterLinkLossCannotRestoreTheAppliedMark() = runBlocking {
+    fun aLateSuccessAfterSessionLossCannotRestoreTheAppliedMark() = runBlocking {
         showModularWithPresets("A", 1L)
         val delayed = CompletableDeferred<ModularPilotStoredPresetResult>()
         storedPresets.applyHandler = { _, _, _ -> delayed.await() }
@@ -1785,6 +1975,82 @@ class OpenSCQ30RootViewModelTest {
         assertNull(viewModel.modularStoredPresets.value.lastApplied)
         assertNull(viewModel.modularStoredPresets.value.lastAppliedRevision)
         assertNull(viewModel.modularStoredPresets.value.feedback)
+    }
+
+    @Test
+    fun aBlockedPhoneLinkRefusesStoredPresetApplyBeforeSending() = runBlocking {
+        showModularWithPresets("A", 1L)
+        blockPhoneLinkForDisplayedTarget()
+        assertTrue(viewModel.phoneLinkBlockedState.value)
+
+        clickDisplayed("A")
+
+        assertTrue("the blocked gate sends no apply to the session", storedPresets.applied.isEmpty())
+        assertNull(viewModel.modularStoredPresets.value.lastApplied)
+        assertNull(viewModel.modularStoredPresets.value.lastAppliedRevision)
+        assertNull(viewModel.modularStoredPresets.value.feedback)
+    }
+
+    @Test
+    fun aBlockedPhoneLinkRefusesStoredPresetSaveToggleAndDeleteBeforeSending() = runBlocking {
+        showModularWithPresets("A", 1L)
+        blockPhoneLinkForDisplayedTarget()
+
+        viewModel.saveModularStoredPreset("A")
+        viewModel.toggleModularStoredPresetField("A", "ambientSoundMode", true)
+        viewModel.deleteModularStoredPreset("A")
+
+        assertTrue("save never reaches the library", storedPresets.saved.isEmpty())
+        assertTrue("toggle never reaches the library", storedPresets.toggled.isEmpty())
+        assertTrue("delete never reaches the library", storedPresets.deleted.isEmpty())
+        assertNull(viewModel.modularStoredPresets.value.feedback)
+        verify(exactly = 0) { modularPilotSurfacePresenter.refresh() }
+    }
+
+    @Test
+    fun anApplyReturningAfterAPhoneLinkLossIsPresentedAsUnconfirmed() = runBlocking {
+        showModularWithPresets("A", 1L)
+        every { modularCoordinator.activeTargetAddress() } returns DISPLAYED_TARGET
+        val delayed = CompletableDeferred<ModularPilotStoredPresetResult>()
+        storedPresets.applyHandler = { _, _, _ -> delayed.await() }
+        clickDisplayed("A")
+        blockPhoneLinkForDisplayedTarget()
+        assertTrue(viewModel.phoneLinkBlockedState.value)
+
+        delayed.complete(confirmedApply(1L))
+
+        val after = viewModel.modularStoredPresets.value
+        assertNull(after.lastApplied)
+        assertNull(after.lastAppliedRevision)
+        val feedback = after.feedback as? ModularStoredPresetFeedback.Result
+        assertNotNull("the late result is still reported, but not as success", feedback)
+        assertEquals(
+            ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.Unconfirmed),
+            feedback?.result?.outcome,
+        )
+        assertEquals(0L, feedback?.result?.presetRevision)
+    }
+
+    @Test
+    fun aStoreWriteReturningAfterAPhoneLinkLossIsPresentedAsUnconfirmed() = runBlocking {
+        showModularWithPresets("A", 1L)
+        every { modularCoordinator.activeTargetAddress() } returns DISPLAYED_TARGET
+        val delayed = CompletableDeferred<ModularWriteResult>()
+        storedPresets.writeHandler = { delayed.await() }
+        viewModel.saveModularStoredPreset("A")
+        blockPhoneLinkForDisplayedTarget()
+        assertTrue(viewModel.phoneLinkBlockedState.value)
+
+        delayed.complete(ModularWriteResult.Applied(fakeSnapshot()))
+
+        val after = viewModel.modularStoredPresets.value
+        val feedback = after.feedback as? ModularStoredPresetFeedback.Result
+        assertNotNull("the late result is still reported, but not as success", feedback)
+        assertEquals(
+            ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.Unconfirmed),
+            feedback?.result?.outcome,
+        )
+        verify(exactly = 0) { modularPilotSurfacePresenter.refresh() }
     }
 
     @Test
@@ -1808,6 +2074,17 @@ class OpenSCQ30RootViewModelTest {
         assertEquals(2L, recovered.lastAppliedRevision)
         delayed.complete(confirmedApply(1L))
         assertEquals(recovered, viewModel.modularStoredPresets.value)
+    }
+
+    /** Models a confirmed physical phone-link loss while the modular session still shows Ready. */
+    private fun blockPhoneLinkForDisplayedTarget() {
+        every { modularCoordinator.activeTargetAddress() } returns DISPLAYED_TARGET
+        phoneLinkSignals.value = PhoneLinkSignals(
+            access = BluetoothAccess.Ready,
+            profileAddresses = setOf(DISPLAYED_TARGET),
+            aclAddresses = setOf(DISPLAYED_TARGET),
+            disconnectedAddresses = setOf(DISPLAYED_TARGET),
+        )
     }
 
     private fun loseLinkWithLastConfirmedSnapshot() {

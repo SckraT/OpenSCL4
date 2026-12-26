@@ -1,6 +1,10 @@
 package com.oppzippy.openscq30.features.modular
 
+import androidx.lifecycle.ViewModelStore
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
+import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
+import com.oppzippy.openscq30.features.phonelink.FakePhoneLinkMonitor
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkSignals
 import com.oppzippy.openscq30.test.MainDispatcherRule
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
@@ -34,9 +38,12 @@ class ModularPilotViewModelTest {
         isAutoConnectEnabled = { true },
         scope = scope,
     )
+    private val viewModelStore = ViewModelStore()
+    private var nextViewModelKey = 0
 
     @After
     fun closeService() {
+        viewModelStore.clear()
         runBlocking {
             coordinator.disconnectSession()
             service.closeSession()
@@ -44,16 +51,21 @@ class ModularPilotViewModelTest {
         scope.cancel()
     }
 
+    private fun newViewModel(monitor: FakePhoneLinkMonitor = FakePhoneLinkMonitor()): ModularPilotViewModel =
+        ModularPilotViewModel(service, coordinator, FakeStoredQuickPresetLibrary(), monitor).also {
+            viewModelStore.put("pilot${nextViewModelKey++}", it)
+        }
+
     @Test
     fun leavingTheScreenKeepsTheServiceSessionAlive() = runBlocking {
-        val firstViewModel = ModularPilotViewModel(service, coordinator, FakeStoredQuickPresetLibrary())
+        val firstViewModel = newViewModel()
         val ready = awaitState(firstViewModel) {
             it.view.connection is ModularPilotConnection.Ready
         }
         firstViewModel.onScreenLeft()
         assertTrue("leaving the screen must not release the session", service.isOpen)
 
-        val secondViewModel = ModularPilotViewModel(service, coordinator, FakeStoredQuickPresetLibrary())
+        val secondViewModel = newViewModel()
         val reentered = awaitState(secondViewModel) {
             it.view.connection is ModularPilotConnection.Ready
         }
@@ -63,7 +75,7 @@ class ModularPilotViewModelTest {
 
     @Test
     fun changeModeAndRestoreKeepsBothTypedResults() = runBlocking {
-        val viewModel = ModularPilotViewModel(service, coordinator, FakeStoredQuickPresetLibrary())
+        val viewModel = newViewModel()
         awaitState(viewModel) { it.canChangeMode }
 
         viewModel.changeModeAndRestore()
@@ -79,7 +91,7 @@ class ModularPilotViewModelTest {
 
     @Test
     fun closingTheServiceClosesTheScreenAndOpeningItStartsAgain() = runBlocking {
-        val viewModel = ModularPilotViewModel(service, coordinator, FakeStoredQuickPresetLibrary())
+        val viewModel = newViewModel()
         awaitState(viewModel) { it.canChangeMode }
 
         viewModel.closeSession()
@@ -95,6 +107,38 @@ class ModularPilotViewModelTest {
         val reopened = awaitState(viewModel) { it.canChangeMode }
         assertTrue(reopened.view.connection is ModularPilotConnection.Ready)
         assertTrue(service.isOpen)
+    }
+
+    @Test
+    fun aBlockedPhoneLinkMakesThePilotStateReadOnly() {
+        val ready = ModularPilotUiState(
+            view = ModularPilotView(
+                revision = 1,
+                generation = 1,
+                connection = ModularPilotConnection.Ready(snapshot().toPilotSnapshot()),
+            ),
+            sessionToken = ModularSessionToken(1L),
+        )
+        assertTrue(ready.isWritable)
+        assertTrue(ready.canChangeMode)
+
+        val blocked = ready.copy(phoneLinkBlocked = true)
+
+        assertFalse(blocked.isWritable)
+        assertFalse(blocked.canChangeMode)
+        assertFalse(blocked.canCaptureQuickPreset)
+    }
+
+    @Test
+    fun aDemoSessionIsNotBlockedByAPhoneLinkSnapshotWithoutItsSyntheticAddress() = runBlocking {
+        val monitor = FakePhoneLinkMonitor(PhoneLinkSignals(BluetoothAccess.Off))
+        val viewModel = newViewModel(monitor)
+
+        val state = awaitState(viewModel) { it.canChangeMode }
+
+        assertFalse(state.phoneLinkBlocked)
+        assertTrue(state.canChangeMode)
+        assertEquals(1, monitor.startCount)
     }
 
     private suspend fun awaitState(

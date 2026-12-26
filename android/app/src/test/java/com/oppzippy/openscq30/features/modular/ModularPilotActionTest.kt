@@ -2,6 +2,7 @@ package com.oppzippy.openscq30.features.modular
 
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -62,6 +63,30 @@ class ModularPilotActionTest {
             handler.handle(request(ModularPilotAction.RETRY, sequence = 9L)),
         )
         assertEquals(1, retries)
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun aSlowPhoneLinkGateCheckEndsAtTheBroadcastBudget() = runTest {
+        var writes = 0
+        val handler = ModularPilotActionHandler(
+            currentSequence = { 5L },
+            processId = "process",
+            disconnect = {},
+            retry = {},
+            setSetting = { writes += 1 },
+            writesBlocked = {
+                delay(10_000)
+                true
+            },
+            timeoutMillis = 20L,
+        )
+
+        assertEquals(
+            ModularPilotActionHandler.Result.TimedOut,
+            handler.handle(request(ModularPilotAction.SET_SETTING, sequence = 5L)),
+        )
+        assertEquals("a timed-out gate check never runs the action", 0, writes)
     }
 
     @Test
@@ -182,6 +207,43 @@ class ModularPilotActionTest {
         assertEquals(ModularPilotActionHandler.Result.Accepted, handler.handle(request))
         assertEquals(request, received)
         assertEquals(42L, received?.sessionGeneration)
+    }
+
+    @Test
+    fun writesAreIgnoredWhileThePhoneLinkBlocksControlButDisconnectAndRetryStayAvailable() = runBlocking {
+        var writes = 0
+        var disconnects = 0
+        var retries = 0
+        val handler = ModularPilotActionHandler(
+            currentSequence = { 9L },
+            processId = "process",
+            disconnect = { disconnects += 1 },
+            retry = { retries += 1 },
+            quickPreset = { writes += 1 },
+            setSetting = { writes += 1 },
+            writesBlocked = { true },
+            timeoutMillis = 1_000L,
+        )
+
+        assertEquals(
+            ModularPilotActionHandler.Result.Ignored(ModularPilotActionHandler.Reason.PHONE_LINK),
+            handler.handle(request(ModularPilotAction.SET_SETTING, sequence = 9L)),
+        )
+        assertEquals(
+            ModularPilotActionHandler.Result.Ignored(ModularPilotActionHandler.Reason.PHONE_LINK),
+            handler.handle(request(ModularPilotAction.QUICK_PRESET, sequence = 9L)),
+        )
+        assertEquals(
+            ModularPilotActionHandler.Result.Accepted,
+            handler.handle(request(ModularPilotAction.DISCONNECT, sequence = 9L)),
+        )
+        assertEquals(
+            ModularPilotActionHandler.Result.Accepted,
+            handler.handle(request(ModularPilotAction.RETRY, sequence = 9L)),
+        )
+        assertEquals("a blocked phone link sends no write or preset action", 0, writes)
+        assertEquals(1, disconnects)
+        assertEquals(1, retries)
     }
 
     @Test
