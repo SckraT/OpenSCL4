@@ -97,10 +97,7 @@ internal class ModularSourceLabelMemory {
  * A changed confirmed list invalidates the selection, so a delayed confirmation can never send an action
  * for a token chosen from a stale list.
  */
-internal data class ModularSourceSelection(
-    val peerId: Long,
-    val peers: List<ModularPilotPeer>,
-) {
+internal data class ModularSourceSelection(val peerId: Long, val peers: List<ModularPilotPeer>) {
     fun currentPeer(peers: List<ModularPilotPeer>): ModularPilotPeer? =
         if (peers == this.peers) peers.firstOrNull { it.id == peerId } else null
 }
