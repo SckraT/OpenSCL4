@@ -511,8 +511,9 @@ impl DualConnectionsPeers {
     /// The remaining peers keep their order and identifiers. The session does
     /// not compare this value with a fresh list to confirm a forget: a
     /// neighbour can reconnect or move between the command and the control
-    /// read, so the confirmation compares identity sets through
-    /// [`Self::remaining_ids`] and [`Self::has_same_ids`] instead.
+    /// read, so it captures the expected remaining identities with
+    /// [`Self::remaining_ids`] before sending the forget and confirms the
+    /// fresh list with [`Self::confirms_removal`] instead.
     pub fn without(&self, slot: usize) -> Option<Self> {
         if slot >= self.peers.len() {
             return None;
