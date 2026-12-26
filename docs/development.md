@@ -552,6 +552,10 @@ sources, and the pages and dialogs the release window has. `desktop/ui/GUIDE.md`
 
 ### Isolate the previous protocol
 
+Run `bash scripts/check-modular-clients.sh` from the repository root on Linux. The `test-modular-clients` job uses the same command. It exports **HEAD** into a temporary directory without `lib/src/devices/`. Commit changes before testing them. The original checkout stays intact. The script needs Git, Bash, tar, Python 3 and the headless Rust build prerequisites in [test.yml](../.github/workflows/test.yml).
+
+The check inspects each dependency graph separately and forces the old feature in a negative probe. It runs the boundary scanner, strict Android parity, surface checks and the script suite including provenance. It then tests the library and standalone CLI, including virtual settings JSON, and compares `list-models --json` with the README. No Bluetooth device or emulator is required.
+
 `openscq30-lib` leaves `legacy-protocol` off by default. The shared catalog, settings, preset rules, discovery, translations, 1.x migration and storage are available in either build. Only the Desktop and Android manifests request the previous device registry, connection backends and session API. A CLI launched from the Desktop binary shares that build. The standalone `openscl4-cli` does not request the feature.
 
 Cargo unifies features across selected packages. Check the library and CLI separately from the other clients, even with `--no-default-features`:
@@ -565,6 +569,8 @@ cargo test --locked -p openscq30-lib --features legacy-protocol
 ```
 
 Only the second tree should show `legacy-protocol`. The last command includes the live comparison against the historical Android demo catalog. Keep it until the corresponding snapshots are the independent reference. Remove the Desktop opt-in in #527 and the Android opt-in in #528. After retiring the drivers in #529, remove the temporary feature and its build instructions in #530.
+
+When #527 and #528 retire each adapter, add that client to the isolated graph and test commands with its platform prerequisites. In #530 retire the feature probe together with the flag. Keep the driver exclusion, boundary checks and separate client tests.
 
 ### Release clients
 
