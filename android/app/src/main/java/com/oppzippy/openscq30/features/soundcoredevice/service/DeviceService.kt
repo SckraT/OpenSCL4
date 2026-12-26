@@ -31,7 +31,7 @@ import com.oppzippy.openscq30.features.modular.SavedDevicesCatalog
 import com.oppzippy.openscq30.features.modular.toSurface
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkControlGate
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkFreshness
-import com.oppzippy.openscq30.features.phonelink.phoneLinkBlocksControl
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkSignals
 import com.oppzippy.openscq30.features.preferences.Preferences
 import com.oppzippy.openscq30.features.quicksettings.LdacTileService
 import com.oppzippy.openscq30.features.soundcoredevice.connectionBackends
@@ -521,18 +521,7 @@ class DeviceService : LifecycleService() {
             ) { status, state, phoneLink ->
                 val modularActive = connections.modularActive
                 val ready = state.view.connection is ModularPilotConnection.Ready
-                val freshness = if (modularActive) {
-                    phoneLinkGate.update(
-                        signals = phoneLink,
-                        address = modularCoordinator.activeTargetAddress(),
-                        liveSession = ready,
-                        identity = state.sequence,
-                        ready = ready,
-                    )
-                } else {
-                    phoneLinkGate.reset()
-                    PhoneLinkFreshness(blocked = false, needsFreshSync = false)
-                }
+                val freshness = phoneLinkFreshness(state, phoneLink)
                 val physicallyBlocked = freshness.blocked && !freshness.needsFreshSync
                 if (!modularActive || !freshness.blocked || physicallyBlocked) {
                     phoneLinkRecoveryRequested = false
@@ -681,6 +670,46 @@ class DeviceService : LifecycleService() {
     private fun usesModularSurfaces(): Boolean = preferences.modularSession || connections.modularActive
 
     /**
+     * The owner's phone-link gate result for [state] and the observed [phoneLink].
+     *
+     * This is the one [PhoneLinkControlGate] of this owner: the connected state, the recovery request
+     * and the foreground notification all read this same answer, including the returned-link window
+     * (`blocked` + `needsFreshSync`) where every surface must stay read-only.
+     */
+    private fun phoneLinkFreshness(state: ModularPilotState, phoneLink: PhoneLinkSignals): PhoneLinkFreshness {
+        if (!connections.modularActive) {
+            phoneLinkGate.reset()
+            return PhoneLinkFreshness(blocked = false, needsFreshSync = false)
+        }
+        val ready = state.view.connection is ModularPilotConnection.Ready
+        return phoneLinkGate.update(
+            signals = phoneLink,
+            address = modularCoordinator.activeTargetAddress(),
+            liveSession = ready,
+            identity = state.sequence,
+            ready = ready,
+        )
+    }
+
+    /**
+     * The surface the closed-mode foreground notification is built from.
+     *
+     * It asks [phoneLinkFreshness] rather than the raw monitor snapshot, so the notification is read-only
+     * in the same returned-link window (`blocked` + `needsFreshSync`) as the presenter, the root view
+     * model and the pilot screen until a fresh confirmed state replaces the one seen before the loss.
+     */
+    internal fun modularForegroundSurface(state: ModularPilotState): ModularPilotSurface =
+        state.view.toSurface().let {
+            if (it is ModularPilotSurface.Ready &&
+                phoneLinkFreshness(state, phoneLinkMonitor.snapshot.value).blocked
+            ) {
+                it.copy(writable = false)
+            } else {
+                it
+            }
+        }
+
+    /**
      * The foreground notification of the closed-mode service, built from the one shared surface state.
      *
      * The modular surface sink posts the same builder's output (with the configured slots) on every
@@ -690,21 +719,7 @@ class DeviceService : LifecycleService() {
     private fun modularForegroundNotification(): Notification {
         val state = modularCoordinator.pilotState.value
         val revision = ModularPilotSurfaceRevision(state.sequence, state.sessionToken, state.view.revision)
-        val ready = state.view.connection is ModularPilotConnection.Ready
-        val surface = state.view.toSurface().let {
-            if (it is ModularPilotSurface.Ready &&
-                connections.modularActive &&
-                phoneLinkBlocksControl(
-                    phoneLinkMonitor.snapshot.value,
-                    modularCoordinator.activeTargetAddress(),
-                    liveSession = ready,
-                )
-            ) {
-                it.copy(writable = false)
-            } else {
-                it
-            }
-        }
+        val surface = modularForegroundSurface(state)
         return ModularDeviceNotification.build(applicationContext, surface, revision)
             ?: ModularDeviceNotification.build(
                 applicationContext,
