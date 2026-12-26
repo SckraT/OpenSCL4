@@ -227,10 +227,7 @@ class ModularOverviewSystemBatteryRobolectricTest {
         verify { provider.percent(ADDRESS) }
     }
 
-    private fun showDeviceScreen(
-        modularScreen: ModularDeviceScreenState,
-        requestedMacAddress: String?,
-    ) {
+    private fun showDeviceScreen(modularScreen: ModularDeviceScreenState, requestedMacAddress: String?) {
         composeRule.setContent {
             OpenSCQ30Theme(dynamicColor = false) {
                 DeviceScreen(
