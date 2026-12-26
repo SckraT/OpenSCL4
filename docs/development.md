@@ -1,6 +1,6 @@
 # Developing OpenSCL4
 
-Start with the [README](../README.md) for product scope and platform status. Build setup is in [Windows](build-windows.md), [Android](build-android.md), [Linux](build-linux.md) and [the common release guide](build-release.md). Current development uses Android Compose and `desktop/` Slint; `gui/` is the [legacy libcosmic client](../gui/README.md).
+Start with the [README](../README.md) for product scope and platform status. Build setup is in [Windows](build-windows.md), [Android](build-android.md), [Linux](build-linux.md) and [the common release guide](build-release.md). Current development uses Android Compose and `desktop/` Slint. See [upstream history](history/upstream.md) for the retired libcosmic client.
 
 ## Boundaries and device state
 

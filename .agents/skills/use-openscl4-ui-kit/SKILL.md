@@ -56,7 +56,7 @@ read the whole component you are changing.
 - Check the window at its minimum size (800×600), its default size (1280×820), both themes and the 100/110/125 %
   content scales, with long translated text (Russian is maintained here). A raised content scale drops grid columns
   instead of squeezing labels.
-- Do not assume one window width or one language, and do not copy the legacy libcosmic `gui/` client or the previous
+- Do not assume one window width or one language, and do not copy the previous
   comparison stand `desktop/ui/pilot.slint` into the window.
 
 ## 5. Verify and record

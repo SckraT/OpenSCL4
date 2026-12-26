@@ -1,6 +1,6 @@
 # OpenSCL4 on Linux
 
-The current desktop client is `desktop/` (Slint). Linux is supported on x86_64 Ubuntu/Kubuntu 24.04 and 26.04. The older libcosmic GUI and its `cosmic-icons` instructions are [legacy](../gui/README.md), not OpenSCL4 runtime requirements.
+The current desktop client is `desktop/` (Slint). Linux is supported on x86_64 Ubuntu/Kubuntu 24.04 and 26.04.
 
 ## Target systems
 

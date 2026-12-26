@@ -57,7 +57,7 @@ A finding must name something the tools cannot decide. Run the gate first; "form
 
 **Identity and release.** The application id is `io.github.sckrat.openscl4`; OpenSCL4 stays a separate installation from OpenSCQ30 (ADR-0003). Do not rename inherited module identities without a stated reason. One product version and one tag per stable release; a platform hotfix bumps the common patch version and rebuilds every platform (ADR-0002). Keys, passwords and signing archives stay out of commits and review output (`docs/build-release.md`).
 
-**Documentation.** `README.md` is generated from `README.md.in`: change the template first (`docs/development.md`). `gui/` is the legacy client, not a release target; work there only when the issue is about it.
+**Documentation.** `README.md` is generated from `README.md.in`: change the template first (`docs/development.md`).
 
 **Vendored skills.** On addition or update, verify the applicable upstream license at the copied revision. Record the source and revision, full license text and required copyright notices in the license registry. [Third-party licenses](../../.agents/THIRD_PARTY_LICENSES.txt)
 

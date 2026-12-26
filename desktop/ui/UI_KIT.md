@@ -8,8 +8,7 @@ target design. If a page is not in [Screens](#7-screens), it is not in the windo
 - `desktop/ui/SOURCE.md` — what was adapted from the SoundcoreNext donor, what was not, and under which licence.
 - `.agents/skills/use-openscl4-ui-kit/SKILL.md` — the agent workflow for a UI change.
 
-The window is one application for Windows and Linux. The legacy libcosmic client in `gui/` is not part of this
-kit. Behaviour is not defined here: setting availability, grouping, battery interpretation, sound-mode scales,
+The window is one application for Windows and Linux. Behaviour is not defined here: setting availability, grouping, battery interpretation, sound-mode scales,
 equalizer validation, presets and quick-toggle rules live in `lib/src/client/` and are consumed by both clients
 (ADR-0001). The window renders that state; it does not recompute it.
 
@@ -518,8 +517,7 @@ in both entries; the app-language and sound-mode values they save are the same s
   the device's multipoint setting and the device's remembered sources, which is a different surface.
 - The Android Compose client: it shares domain state and the shared client rules through `lib`, not this Slint
   source.
-- The previous comparison stand (`ui/pilot.slint`) and the legacy libcosmic client (`gui/`): neither is a release
-  screen or a component source for this window, and neither is maintained under this contract.
+- The previous comparison stand (`ui/pilot.slint`) is outside this contract.
 - A preview or screenshot harness like the donor's: the window's committed evidence is produced by the UI
   Automation scenario and the headless tests described in `desktop/ui/GUIDE.md`.
 

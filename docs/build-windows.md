@@ -1,6 +1,6 @@
 # OpenSCL4 on Windows
 
-The current desktop client is `desktop/` (Slint), packaged as `openscl4.exe`. The libcosmic application in `gui/` is [legacy](../gui/README.md).
+The current desktop client is `desktop/` (Slint), packaged as `openscl4.exe`.
 
 ## Prerequisites
 
