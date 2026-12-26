@@ -1,7 +1,5 @@
-//! The closed desktop pilot: `--desktop-pilot` opens the existing OpenSCL4 window (`desktop/ui/app.slint`,
-//! pages/navigation/theme/components) and drives it from one modular session (`SessionRunner` -> `SessionHandle`)
-//! instead of the legacy controller. The release window and the legacy release path are untouched, and the default
-//! launch is not switched by this mode (#278).
+//! The standard desktop uses the existing OpenSCL4 window (`desktop/ui/app.slint`) and one modular
+//! session (`SessionRunner` -> `SessionHandle`). The standalone `--desktop-pilot` flag remains an alias.
 //!
 //! [`app_wiring`] owns the window backend: it forwards confirmed session snapshots to the existing `AppState`, maps
 //! the window's `Actions` to typed session commands, shows typed failures in the existing banner and hides the pages
@@ -226,7 +224,7 @@ fn with_pilot(f: impl FnOnce(&mut Pilot)) {
     });
 }
 
-/// Opens the closed pilot window and runs it until it is closed.
+/// Opens the modular window until the user quits the application.
 ///
 /// The selector always offers the virtual Liberty 4 Pro, which needs no Bluetooth, and every saved record of the
 /// release client whose model the modular core implements; a record without a driver is listed with its reason. The
