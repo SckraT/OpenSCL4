@@ -151,7 +151,6 @@
     <string name="modular_pilot_write_sleep_audio_mismatch">Устройство сообщает другой выбор звука после засыпания</string>
     <string name="modular_pilot_write_unconfirmed">Не удалось подтвердить запись</string>
     <string name="modular_reconnecting_detail">Управление наушниками прервано. Они могут оставаться подключёнными к этому телефону.</string>
-    <string name="modular_reconnecting_reason">Причина: %1$s</string>
     <string name="modular_reconnecting_cause_prefix">Причина:</string>
     <string name="modular_reconnecting_action">Переподключить</string>
     <string name="modular_phone_link_not_linked">Наушники не подключены к этому телефону по Bluetooth. Управление недоступно до восстановления связи.</string>
