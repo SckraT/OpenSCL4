@@ -13,7 +13,7 @@ use crate::{
 /// them too. A response that only carries the parsed prefix is not a variant the
 /// device was measured to send.
 pub const STATE_LENGTH: usize = 155;
-const BATTERY_SCALE: u8 = 5;
+pub const BATTERY_SCALE: u8 = 5;
 pub const SERIAL: std::ops::Range<usize> = 16..32;
 const FIRMWARE_LEFT: std::ops::Range<usize> = 6..11;
 const FIRMWARE_RIGHT: std::ops::Range<usize> = 11..16;

@@ -941,7 +941,11 @@ harness проверяют пропуск без объявления, появ�
   `android/app/src/test/resources/android-parity-snapshots.json` пересобирает
   интегратор после сведения (`A6_WRITE_SURFACE_FIXTURE=1`); ветки могут
   перегенерировать его локально только для своих прогонов и не правят его
-  вручную. Исключения и счётчики авансом не меняются.
+  вручную. Поле `sourceRevision` в нём фиксирует ревизию legacy-поведения
+  (`ROOT_SHA`, равный `sourceRevision` матрицы `docs/model-parity-android.json`),
+  а не ревизию генерации, и сверяется с матрицей тестом; сам снимок —
+  характеризующий, независимый эталон — `docs/model-parity-android-legacy-demo.json`.
+  Исключения и счётчики авансом не меняются.
 - **Передача изменений строк и доказательств**: каждая модельная ветка
   прикладывает к PR/тикету JSON вида
   `{"ticket":"#466","contractSha":"<40 hex>","models":[{"code":"A3028","rows":[{"operation":"…","callSite":"…","status":"verified","evidence":["test:…::…"]}],"capabilityGaps":[{"capability":"autoPowerOff","status":"resolved","evidence":["test:…::…"]}]}],"fixtures":["<id>"]}`.

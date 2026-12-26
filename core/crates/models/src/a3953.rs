@@ -50,7 +50,7 @@ pub const VISIBLE_EQUALIZER_BANDS: usize = 8;
 
 const SOUND_MODE: usize = A3953_SOUND_MODE_FIELDS.start;
 const CASE_BATTERY: usize = 136;
-const BATTERY_SCALE: u8 = 5;
+pub const BATTERY_SCALE: u8 = 5;
 /// Body offset of the one-byte hear-id initialization status.
 const HEAR_ID_INITIALIZED: usize = 54;
 /// Body offsets of the two hear-id adjustment channels.

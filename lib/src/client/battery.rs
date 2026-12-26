@@ -29,27 +29,41 @@ pub struct DeviceBattery {
     pub progress: Option<f32>,
 }
 
+/// The battery levels of the connected device, in the same order as on the device overview.
+const BATTERY_SETTINGS: [(SettingId, BatteryLabel); 4] = [
+    (SettingId::BatteryLevelLeft, BatteryLabel::Left),
+    (SettingId::BatteryLevelRight, BatteryLabel::Right),
+    (SettingId::CaseBatteryLevel, BatteryLabel::Case),
+    (SettingId::BatteryLevel, BatteryLabel::Battery),
+];
+
+/// Whether the setting is one of the battery levels the device overview shows.
+///
+/// The catalog keeps the raw fraction in `Setting::Information.value` so [`battery_shape`]
+/// can read the model's resolution, and the percentage in `translated_value`. Surfaces that
+/// still report the percentage, such as the CLI, use this to tell battery readings apart.
+pub fn is_battery_setting(setting_id: SettingId) -> bool {
+    BATTERY_SETTINGS
+        .iter()
+        .any(|(battery_id, _)| *battery_id == setting_id)
+}
+
 /// Battery levels of the connected device, in the same order as on the device overview.
 pub fn device_batteries(settings: &SettingMap) -> Vec<DeviceBattery> {
-    [
-        (SettingId::BatteryLevelLeft, BatteryLabel::Left),
-        (SettingId::BatteryLevelRight, BatteryLabel::Right),
-        (SettingId::CaseBatteryLevel, BatteryLabel::Case),
-        (SettingId::BatteryLevel, BatteryLabel::Battery),
-    ]
-    .into_iter()
-    .filter_map(|(id, label)| match settings.get(&id) {
-        Some(Setting::Information {
-            value,
-            translated_value,
-        }) => Some(DeviceBattery {
-            label,
-            value: translated_value.clone(),
-            progress: battery_progress(value),
-        }),
-        _ => None,
-    })
-    .collect()
+    BATTERY_SETTINGS
+        .into_iter()
+        .filter_map(|(id, label)| match settings.get(&id) {
+            Some(Setting::Information {
+                value,
+                translated_value,
+            }) => Some(DeviceBattery {
+                label,
+                value: translated_value.clone(),
+                progress: battery_progress(value),
+            }),
+            _ => None,
+        })
+        .collect()
 }
 
 /// With only one earbud connected, the device reports no level for the other one; show it as a dash in its place so
@@ -289,10 +303,24 @@ mod tests {
     #[test]
     fn the_battery_shape_has_no_scale_for_unknown_formats() {
         assert_eq!(None, battery_shape(&SettingMap::new()).scale);
-        for raw in ["unknown", "1/0", "80%"] {
+        for raw in ["unknown", "1/0", "80%", "100%"] {
             let settings = SettingMap::from([(SettingId::BatteryLevelLeft, information(raw, raw))]);
             assert_eq!(None, battery_shape(&settings).scale, "{raw}");
         }
+    }
+
+    #[test]
+    fn a_bare_percentage_is_not_a_scale_while_the_raw_fraction_is() {
+        // The catalog keeps the raw fraction in `value` and the percentage in `translated_value`.
+        // A pair that reports exact percentages must keep its scale, or a coarser outside reading
+        // would replace an exact one by mistake.
+        let percentage =
+            SettingMap::from([(SettingId::BatteryLevelLeft, information("100%", "100%"))]);
+        assert_eq!(None, battery_shape(&percentage).scale);
+
+        let fraction =
+            SettingMap::from([(SettingId::BatteryLevelLeft, information("100/100", "100%"))]);
+        assert_eq!(Some(100), battery_shape(&fraction).scale);
     }
 
     #[test]
@@ -305,6 +333,25 @@ mod tests {
         )]);
         assert!(battery_shape(&settings).is_tws);
         assert!(!battery_shape(&SettingMap::new()).is_tws);
+    }
+
+    #[test]
+    fn only_the_four_battery_levels_are_battery_settings() {
+        for id in [
+            SettingId::BatteryLevel,
+            SettingId::BatteryLevelLeft,
+            SettingId::BatteryLevelRight,
+            SettingId::CaseBatteryLevel,
+        ] {
+            assert!(is_battery_setting(id), "{id:?}");
+        }
+        for id in [
+            SettingId::TwsStatus,
+            SettingId::IsCharging,
+            SettingId::FirmwareVersion,
+        ] {
+            assert!(!is_battery_setting(id), "{id:?}");
+        }
     }
 
     #[test]

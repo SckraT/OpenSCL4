@@ -98,7 +98,7 @@ pub const DUAL_CONNECTIONS: usize = 131;
 /// Body offsets of the high-volume limit fields.
 pub const LIMIT_HIGH_VOLUME: Range<usize> = 134..137;
 /// Ten-step battery scale with a one-step offset.
-const BATTERY_SCALE: (u8, u8) = (10, 1);
+pub const BATTERY_SCALE: (u8, u8) = (10, 1);
 /// Length of the measured equalizer write body.
 pub const EQUALIZER_WRITE_LENGTH: usize = 114;
 

@@ -16,9 +16,9 @@ use crate::{
 /// Serial offset shared by the four measured state layouts.
 pub const SERIAL: Range<usize> = 14..30;
 /// Ten-step battery scale with a one-step offset.
-const BATTERY_SCALE_TEN: (u8, u8) = (10, 1);
+pub const BATTERY_SCALE_TEN: (u8, u8) = (10, 1);
 /// The five-step scale of the A3330.
-const BATTERY_SCALE_FIVE: (u8, u8) = (5, 0);
+pub const BATTERY_SCALE_FIVE: (u8, u8) = (5, 0);
 
 /// Action ids of the legacy `COMMON_ACTIONS_WITHOUT_SOUND_MODES` table.
 const COMMON_ACTIONS_WITHOUT_SOUND_MODES: &[u8] = &[0, 1, 2, 3, 5, 6];

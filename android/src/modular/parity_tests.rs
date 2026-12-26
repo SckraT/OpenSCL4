@@ -90,6 +90,17 @@ const SHARED_CATALOG_ADDITIONS: &[(&str, &[&str])] = &[
     ),
 ];
 
+/// Revision of the legacy Android behavior that `android-parity-snapshots.json`
+/// was captured against (the `ROOT_SHA` of `docs/model-parity-android.md` and
+/// the parity matrix's `sourceRevision`), not the revision that regenerates
+/// the file.
+///
+/// The fixture is a characterization golden produced by the same code under
+/// test, so it is not an independent oracle. The independent legacy reference
+/// is `docs/model-parity-android-legacy-demo.json`, which these parity tests
+/// compare against the live catalogs.
+const SURFACE_FIXTURE_SOURCE_REVISION: &str = "6ffbed9c3f25a13d8ee49e5377dcf43092dd2192";
+
 /// The A3954 sound-mode write command id, spelled as a literal protocol fact
 /// rather than taken from the production command constant.
 const SOUND_MODE_WRITE: [u8; 2] = [0x06, 0x81];
@@ -915,11 +926,27 @@ fn all_forty_models_match_the_reference_snapshot_availability_and_publish_the_su
         let _ = open.service.close_session();
     }
 
+    // The fixture records the legacy behavior revision of the documented
+    // parity matrix, not the revision that happens to run this generator.
+    let matrix: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../docs/model-parity-android.json"
+        ))
+        .expect("the parity matrix is readable"),
+    )
+    .expect("the parity matrix is valid JSON");
+    assert_eq!(
+        matrix["sourceRevision"].as_str(),
+        Some(SURFACE_FIXTURE_SOURCE_REVISION),
+        "the surface fixture records the legacy behavior revision of the parity matrix"
+    );
+
     // The JVM/Robolectric per-model notification and widget tests read exactly
     // these 40 real confirmed catalogs. Keeping the fixture in sync here means
     // they cannot silently fall back to one synthetic model.
     let fixture_value = serde_json::json!({
-        "sourceRevision": "6ffbed9c3f25a13d8ee49e5377dcf43092dd2192",
+        "sourceRevision": SURFACE_FIXTURE_SOURCE_REVISION,
         "models": surface_models,
     });
     let expected = serde_json::to_string_pretty(&fixture_value).expect("fixture JSON") + "\n";

@@ -69,7 +69,7 @@ const FIRMWARE_LEFT: std::ops::Range<usize> = 6..11;
 const FIRMWARE_RIGHT: std::ops::Range<usize> = 11..16;
 const BATTERY_LEFT: usize = 2;
 const BATTERY_RIGHT: usize = 3;
-const BATTERY_SCALE: u8 = 10;
+pub const BATTERY_SCALE: u8 = 10;
 /// Length of the DRC equalizer write body.
 const EQUALIZER_WRITE_LENGTH: usize = 2 + EQUALIZER_BANDS * 2;
 
