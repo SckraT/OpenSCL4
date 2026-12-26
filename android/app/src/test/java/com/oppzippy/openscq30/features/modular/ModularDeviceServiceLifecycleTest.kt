@@ -10,7 +10,6 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
@@ -431,16 +430,18 @@ class ModularDeviceServiceLifecycleTest {
         bridge.armOpenGate()
         val native = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
         val caller = HoldDispatcher()
+        val lifecycleWait = 1.seconds
         val service = ModularDeviceService(
             caller,
             { bridge },
             createConnector = null,
             profileStorePath = null,
-            lifecycleWait = 1.seconds,
+            lifecycleWait = lifecycleWait,
             lifecycleDispatcher = native,
         )
         val callerScope = CoroutineScope(SupervisorJob() + caller)
         try {
+            val armedAt = System.currentTimeMillis()
             val opening = callerScope.async { runCatching { service.openSession() } }
             caller.runAll()
             assertTrue(bridge.awaitOpenEntered(2_000))
@@ -448,8 +449,13 @@ class ModularDeviceServiceLifecycleTest {
             assertTrue(bridge.awaitSubscribed(2_000))
             assertTrue(service.isOpen)
             assertTrue(service.publishedSession.value.token != null)
+            // The open completed and published its session, but its resumption is held, so the caller
+            // still waits for the result it will never observe.
             awaitQueued(caller, 1, 2_000)
-            awaitDeadline(caller, opening, 2_000)
+            // The deadline fires while the caller waits. It cancels a timeout coroutine whose continuation
+            // is already queued, so it queues no dispatch of its own: the held resumption observes the
+            // cancellation when the test runs it.
+            awaitDeadlinePassed(armedAt, lifecycleWait.inWholeMilliseconds, marginMillis = 500L)
             caller.runAll()
 
             val failure = withTimeout(5.seconds) { opening.await() }.exceptionOrNull()
@@ -546,10 +552,16 @@ class ModularDeviceServiceLifecycleTest {
         }
     }
 
-    private fun awaitDeadline(caller: HoldDispatcher, opening: Deferred<*>, timeoutMillis: Long) {
-        val deadline = System.currentTimeMillis() + timeoutMillis
-        while (!opening.isCompleted && caller.pending() < 2) {
-            assertTrue("timed out waiting for the deadline", System.currentTimeMillis() < deadline)
+    /**
+     * Waits until a deadline armed no earlier than [armedAt] with [waitMillis] has certainly fired.
+     *
+     * A deadline that cancels a coroutine whose continuation is already queued adds no dispatch of its own,
+     * so the test cannot observe the firing itself. It waits past the deadline instead and proves that the
+     * deadline fired through the typed timeout the caller reports once its held resumption runs.
+     */
+    private fun awaitDeadlinePassed(armedAt: Long, waitMillis: Long, marginMillis: Long) {
+        val firedAt = armedAt + waitMillis + marginMillis
+        while (System.currentTimeMillis() < firedAt) {
             Thread.sleep(10)
         }
     }
@@ -568,8 +580,10 @@ class ModularDeviceServiceLifecycleTest {
 /**
  * A dispatcher that queues continuations until the test runs them.
  *
- * Holding the completed open's resumption lets the deadline fire first, so the test reaches the exact
- * race where a session was published just before the caller gave up.
+ * Holding the completed open's resumption lets the deadline fire first, so the test reaches the exact race
+ * where a session was published just before the caller gave up. The deadline cancels a timeout coroutine
+ * whose continuation is already queued, so it queues no dispatch of its own: the held resumption observes
+ * the cancellation when the test runs it.
  */
 private class HoldDispatcher : CoroutineDispatcher() {
     private val queued = ArrayDeque<Runnable>()
