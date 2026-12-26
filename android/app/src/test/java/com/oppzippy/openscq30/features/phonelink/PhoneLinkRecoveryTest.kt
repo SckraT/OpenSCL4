@@ -1,5 +1,6 @@
 package com.oppzippy.openscq30.features.phonelink
 
+import com.oppzippy.openscq30.features.modular.ModularSessionToken
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -20,7 +21,7 @@ class PhoneLinkRecoveryTest {
 
         assertEquals(
             PhoneLinkFreshness(blocked = false, needsFreshSync = false),
-            gate.update(core.snapshot.value, target, liveSession = true, identity = 4L, ready = true),
+            gate.update(core.snapshot.value, target, liveSession = true, identity = ready(4), ready = true),
         )
 
         // The RFCOMM socket has not reported EOF yet and the old Ready revision is still published.
@@ -29,7 +30,7 @@ class PhoneLinkRecoveryTest {
         assertEquals(
             "an explicit ACL disconnect must block control at once",
             PhoneLinkFreshness(blocked = true, needsFreshSync = false),
-            gate.update(core.snapshot.value, target, liveSession = true, identity = 4L, ready = true),
+            gate.update(core.snapshot.value, target, liveSession = true, identity = ready(4), ready = true),
         )
     }
 
@@ -41,14 +42,14 @@ class PhoneLinkRecoveryTest {
         core.onAclConnected(other)
         val gate = PhoneLinkControlGate()
         assertFalse(
-            gate.update(core.snapshot.value, target, liveSession = true, identity = 4L, ready = true).blocked,
+            gate.update(core.snapshot.value, target, liveSession = true, identity = ready(4), ready = true).blocked,
         )
 
         core.onAclDisconnected(target)
 
         assertTrue(
             "another observed device must not turn the disconnected target into Unknown",
-            gate.update(core.snapshot.value, target, liveSession = true, identity = 4L, ready = true).blocked,
+            gate.update(core.snapshot.value, target, liveSession = true, identity = ready(4), ready = true).blocked,
         )
     }
 
@@ -59,14 +60,14 @@ class PhoneLinkRecoveryTest {
         core.onAclConnected(target)
         val gate = PhoneLinkControlGate()
         assertFalse(
-            gate.update(core.snapshot.value, target, liveSession = true, identity = 4L, ready = true).blocked,
+            gate.update(core.snapshot.value, target, liveSession = true, identity = ready(4), ready = true).blocked,
         )
 
         core.onAclDisconnected(target)
 
         assertTrue(
             "an empty observation after an explicit disconnect is a confirmed loss, not an unknown",
-            gate.update(core.snapshot.value, target, liveSession = true, identity = 4L, ready = true).blocked,
+            gate.update(core.snapshot.value, target, liveSession = true, identity = ready(4), ready = true).blocked,
         )
     }
 
@@ -79,7 +80,7 @@ class PhoneLinkRecoveryTest {
         assertEquals(
             "an empty snapshot without an explicit disconnect is not evidence of a physical loss",
             PhoneLinkFreshness(blocked = false, needsFreshSync = false),
-            gate.update(core.snapshot.value, target, liveSession = true, identity = 1L, ready = true),
+            gate.update(core.snapshot.value, target, liveSession = true, identity = ready(1), ready = true),
         )
     }
 
@@ -89,32 +90,32 @@ class PhoneLinkRecoveryTest {
         val gate = PhoneLinkControlGate()
         assertEquals(
             PhoneLinkFreshness(blocked = false, needsFreshSync = false),
-            gate.update(core.snapshot.value, target, liveSession = true, identity = 4L, ready = true),
+            gate.update(core.snapshot.value, target, liveSession = true, identity = ready(4), ready = true),
         )
 
         core.onAdapterOff()
         assertEquals(
             PhoneLinkFreshness(blocked = true, needsFreshSync = false),
-            gate.update(core.snapshot.value, target, liveSession = true, identity = 4L, ready = true),
+            gate.update(core.snapshot.value, target, liveSession = true, identity = ready(4), ready = true),
         )
 
         core.onAdapterOn()
         assertEquals(
             "the adapter returned but the link cannot be observed yet: keep the block without a reopen",
             PhoneLinkFreshness(blocked = true, needsFreshSync = false),
-            gate.update(core.snapshot.value, target, liveSession = true, identity = 4L, ready = true),
+            gate.update(core.snapshot.value, target, liveSession = true, identity = ready(4), ready = true),
         )
 
         core.applyScan(BluetoothAccess.Ready, setOf(target))
         core.onAclConnected(target)
         assertEquals(
             PhoneLinkFreshness(blocked = true, needsFreshSync = true),
-            gate.update(core.snapshot.value, target, liveSession = true, identity = 4L, ready = true),
+            gate.update(core.snapshot.value, target, liveSession = true, identity = ready(4), ready = true),
         )
         assertEquals(
             "only a freshly confirmed Ready revision restores control",
             PhoneLinkFreshness(blocked = false, needsFreshSync = false),
-            gate.update(core.snapshot.value, target, liveSession = true, identity = 5L, ready = true),
+            gate.update(core.snapshot.value, target, liveSession = true, identity = ready(5), ready = true),
         )
     }
 
@@ -124,24 +125,24 @@ class PhoneLinkRecoveryTest {
         val gate = PhoneLinkControlGate()
         assertEquals(
             PhoneLinkFreshness(blocked = false, needsFreshSync = false),
-            gate.update(core.snapshot.value, target, liveSession = true, identity = 4L, ready = true),
+            gate.update(core.snapshot.value, target, liveSession = true, identity = ready(4), ready = true),
         )
 
         core.applyScan(BluetoothAccess.PermissionDenied, emptySet())
         assertEquals(
             PhoneLinkFreshness(blocked = true, needsFreshSync = false),
-            gate.update(core.snapshot.value, target, liveSession = true, identity = 4L, ready = true),
+            gate.update(core.snapshot.value, target, liveSession = true, identity = ready(4), ready = true),
         )
 
         core.applyScan(BluetoothAccess.Ready, setOf(target))
         assertEquals(
             "the former Ready is stale after the permission returns",
             PhoneLinkFreshness(blocked = true, needsFreshSync = true),
-            gate.update(core.snapshot.value, target, liveSession = true, identity = 4L, ready = true),
+            gate.update(core.snapshot.value, target, liveSession = true, identity = ready(4), ready = true),
         )
         assertEquals(
             PhoneLinkFreshness(blocked = false, needsFreshSync = false),
-            gate.update(core.snapshot.value, target, liveSession = true, identity = 5L, ready = true),
+            gate.update(core.snapshot.value, target, liveSession = true, identity = ready(5), ready = true),
         )
     }
 
@@ -151,12 +152,12 @@ class PhoneLinkRecoveryTest {
         val gate = PhoneLinkControlGate()
         assertEquals(
             PhoneLinkFreshness(blocked = false, needsFreshSync = false),
-            gate.update(core.snapshot.value, target, liveSession = true, identity = 4L, ready = true),
+            gate.update(core.snapshot.value, target, liveSession = true, identity = ready(4), ready = true),
         )
         core.onAclDisconnected(target)
         assertEquals(
             PhoneLinkFreshness(blocked = true, needsFreshSync = false),
-            gate.update(core.snapshot.value, target, liveSession = true, identity = 4L, ready = true),
+            gate.update(core.snapshot.value, target, liveSession = true, identity = ready(4), ready = true),
         )
 
         // The phone link returns and a fresh scan observes it, but only the former Ready is published.
@@ -164,7 +165,7 @@ class PhoneLinkRecoveryTest {
         assertEquals(
             "the former Ready revision needs a fresh synchronization",
             PhoneLinkFreshness(blocked = true, needsFreshSync = true),
-            gate.update(core.snapshot.value, target, liveSession = true, identity = 4L, ready = true),
+            gate.update(core.snapshot.value, target, liveSession = true, identity = ready(4), ready = true),
         )
     }
 
@@ -175,17 +176,17 @@ class PhoneLinkRecoveryTest {
         core.onAclDisconnected(target)
         assertEquals(
             PhoneLinkFreshness(blocked = true, needsFreshSync = false),
-            gate.update(core.snapshot.value, target, liveSession = true, identity = 4L, ready = true),
+            gate.update(core.snapshot.value, target, liveSession = true, identity = ready(4), ready = true),
         )
         core.applyScan(BluetoothAccess.Ready, setOf(target))
         assertEquals(
             PhoneLinkFreshness(blocked = true, needsFreshSync = true),
-            gate.update(core.snapshot.value, target, liveSession = true, identity = 4L, ready = true),
+            gate.update(core.snapshot.value, target, liveSession = true, identity = ready(4), ready = true),
         )
 
         assertEquals(
             PhoneLinkFreshness(blocked = false, needsFreshSync = false),
-            gate.update(core.snapshot.value, target, liveSession = true, identity = 5L, ready = true),
+            gate.update(core.snapshot.value, target, liveSession = true, identity = ready(5), ready = true),
         )
     }
 
@@ -198,7 +199,7 @@ class PhoneLinkRecoveryTest {
         val gate = PhoneLinkControlGate()
         assertEquals(
             PhoneLinkFreshness(blocked = false, needsFreshSync = false),
-            gate.update(core.snapshot.value, target, liveSession = true, identity = 4L, ready = true),
+            gate.update(core.snapshot.value, target, liveSession = true, identity = ready(4), ready = true),
         )
 
         // The selected device is target; a late event of the previous device arrives afterwards.
@@ -206,18 +207,18 @@ class PhoneLinkRecoveryTest {
 
         assertEquals(
             PhoneLinkFreshness(blocked = false, needsFreshSync = false),
-            gate.update(core.snapshot.value, target, liveSession = true, identity = 4L, ready = true),
+            gate.update(core.snapshot.value, target, liveSession = true, identity = ready(4), ready = true),
         )
         assertTrue(
             "the late event still blocks the device it belongs to",
-            gate.update(core.snapshot.value, other, liveSession = false, identity = 4L, ready = true).blocked,
+            gate.update(core.snapshot.value, other, liveSession = false, identity = ready(4), ready = true).blocked,
         )
 
         // A late reconnect of the previous device does not change the selected device's fresh observation.
         core.onAclConnected(other)
         assertEquals(
             PhoneLinkFreshness(blocked = false, needsFreshSync = false),
-            gate.update(core.snapshot.value, target, liveSession = true, identity = 4L, ready = true),
+            gate.update(core.snapshot.value, target, liveSession = true, identity = ready(4), ready = true),
         )
     }
 
@@ -227,12 +228,12 @@ class PhoneLinkRecoveryTest {
         val gate = PhoneLinkControlGate()
         assertEquals(
             PhoneLinkFreshness(blocked = false, needsFreshSync = false),
-            gate.update(core.snapshot.value, target, liveSession = true, identity = 4L, ready = true),
+            gate.update(core.snapshot.value, target, liveSession = true, identity = ready(4), ready = true),
         )
         core.onAclDisconnected(target)
         assertEquals(
             PhoneLinkFreshness(blocked = true, needsFreshSync = false),
-            gate.update(core.snapshot.value, target, liveSession = true, identity = 4L, ready = true),
+            gate.update(core.snapshot.value, target, liveSession = true, identity = ready(4), ready = true),
         )
 
         // The user selects another device while the first one is still gone; the new target is linked.
@@ -242,11 +243,11 @@ class PhoneLinkRecoveryTest {
         assertEquals(
             "the previous device's loss does not force a recovery of the new target",
             PhoneLinkFreshness(blocked = false, needsFreshSync = false),
-            gate.update(next.snapshot.value, other, liveSession = false, identity = 5L, ready = false),
+            gate.update(next.snapshot.value, other, liveSession = false, identity = ready(5), ready = false),
         )
         assertEquals(
             PhoneLinkFreshness(blocked = false, needsFreshSync = false),
-            gate.update(next.snapshot.value, other, liveSession = true, identity = 6L, ready = true),
+            gate.update(next.snapshot.value, other, liveSession = true, identity = ready(6), ready = true),
         )
     }
 
@@ -256,13 +257,13 @@ class PhoneLinkRecoveryTest {
         val gate = PhoneLinkControlGate()
         assertEquals(
             PhoneLinkFreshness(blocked = false, needsFreshSync = false),
-            gate.update(core.snapshot.value, target, liveSession = true, identity = 4L, ready = true),
+            gate.update(core.snapshot.value, target, liveSession = true, identity = ready(4), ready = true),
         )
 
         core.onAclDisconnected(target)
-        val first = gate.update(core.snapshot.value, target, liveSession = true, identity = 4L, ready = true)
+        val first = gate.update(core.snapshot.value, target, liveSession = true, identity = ready(4), ready = true)
         repeat(4) { core.onAclDisconnected(target) }
-        val repeated = gate.update(core.snapshot.value, target, liveSession = true, identity = 4L, ready = true)
+        val repeated = gate.update(core.snapshot.value, target, liveSession = true, identity = ready(4), ready = true)
 
         assertEquals(PhoneLinkFreshness(blocked = true, needsFreshSync = false), first)
         assertEquals("repeated break events keep the same blocked state", first, repeated)
@@ -270,15 +271,17 @@ class PhoneLinkRecoveryTest {
         core.onAclConnected(target)
         assertEquals(
             PhoneLinkFreshness(blocked = true, needsFreshSync = true),
-            gate.update(core.snapshot.value, target, liveSession = true, identity = 4L, ready = true),
+            gate.update(core.snapshot.value, target, liveSession = true, identity = ready(4), ready = true),
         )
         core.onProfileDevices(profile = 1, addresses = setOf(target))
         assertEquals(
             "later observations of the returned link keep the same one fresh-sync need",
             PhoneLinkFreshness(blocked = true, needsFreshSync = true),
-            gate.update(core.snapshot.value, target, liveSession = true, identity = 4L, ready = true),
+            gate.update(core.snapshot.value, target, liveSession = true, identity = ready(4), ready = true),
         )
     }
+
+    private fun ready(revision: Long) = PhoneLinkConfirmedIdentity(ModularSessionToken(1L), revision)
 
     private fun linkedCore(): PhoneLinkMonitorCore = PhoneLinkMonitorCore().also { core ->
         core.applyScan(BluetoothAccess.Ready, setOf(target))
