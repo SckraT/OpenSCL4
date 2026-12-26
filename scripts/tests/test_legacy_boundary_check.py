@@ -1467,21 +1467,10 @@ class RepositoryAndCI(unittest.TestCase):
             any("crate::app" in entry["target"] for entry in self.module.REVIEW_ONLY_DEPENDENCIES)
         )
 
-    def test_allowlist_is_explicit_narrow_and_explained(self):
+    def test_repository_has_no_remaining_legacy_exceptions(self):
         data = json.loads(ALLOWLIST.read_text(encoding="utf-8"))
         self.assertEqual(1, data["schema"])
-        exceptions = data["exceptions"]
-        self.assertTrue(exceptions)
-        seen = set()
-        for entry in exceptions:
-            key = (entry["path"], entry["rule"], entry["target"])
-            self.assertNotIn(key, seen)
-            seen.add(key)
-            self.assertTrue(entry["path"].startswith(self.module.PROTECTED_AREAS))
-            self.assertFalse(entry["path"].endswith("/"))
-            self.assertGreater(entry["max"], 0)
-            self.assertTrue(entry["reason"].strip())
-            self.assertTrue(entry["category"].strip())
+        self.assertEqual([], data["exceptions"])
 
     def test_cli_check_is_reproducible_from_the_repository_root(self):
         completed = subprocess.run(
