@@ -277,7 +277,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
             capturedRows.none { row ->
                 row is WidgetSetting.Information &&
                     row.settingId.startsWith("batteryLevel") &&
-                    (row.setting as Setting.InformationSetting).value == "0/5"
+                    (row.setting as Setting.InformationSetting).translatedValue == "0%"
             },
         )
     }
