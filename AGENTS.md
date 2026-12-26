@@ -29,7 +29,7 @@ Preserve working release paths during migration. Switching defaults and removing
 - Treat confirmed device state, an outstanding request and its terminal result as separate facts. `Accepted` reports receipt of an action. `Applied` requires confirmed state. Check [write and interruption cases](docs/agents/testing-standards.md#session-writes) for commands, retries and concurrent clients.
 - Use `uniffi-boundary` for exported Rust types, Kotlin bindings and callbacks. Keep the existing Android UI and service ownership. Test actual generated calls when claiming end-to-end coverage.
 - For parity, transport fixtures, diagnostics or hardware, follow [testing standards](docs/agents/testing-standards.md). Keep addresses, serials, secrets, private paths and unrelated windows out of public evidence.
-- For Slint changes use `slint` and [use-openscl4-ui-kit](.agents/skills/use-openscl4-ui-kit/SKILL.md). Read [UI kit](desktop/ui/UI_KIT.md), [guide](desktop/ui/GUIDE.md) and [donor record](desktop/ui/SOURCE.md) before changing the window. `gui/` is the historical libcosmic client.
+- For Slint changes use `slint` and [use-openscl4-ui-kit](.agents/skills/use-openscl4-ui-kit/SKILL.md). Read [UI kit](desktop/ui/UI_KIT.md), [guide](desktop/ui/GUIDE.md) and [donor record](desktop/ui/SOURCE.md) before changing the window.
 - For packaging and release gates read [build and release](docs/build-release.md). For names, attribution and inherited assets read [upstream history](docs/history/upstream.md).
 
 ## Tracking and handoff

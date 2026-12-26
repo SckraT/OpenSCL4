@@ -188,6 +188,6 @@ Set `$exe` and `$evidence` to the actual paths before running. Record the source
 
 ## Traps
 
-- `cargo test --workspace` and `just test` also build the legacy `gui/` client. The CLI uses the modular session. Use the explicit release-client packages and test targets for the virtual pilots above.
+- For a headless CLI check, select `-p openscq30-cli`. Both `cargo test --workspace` and `just test` also build the Slint desktop client.
 - A green narrow loop does not cover `android/app/`: Kotlin-only changes need the Gradle unit tests, and instrumentation only covers them on a device or emulator.
 - The pinned toolchain (`.build-tool-versions`, `rust-toolchain.toml`) is part of the gate: reproduce CI with it rather than the newest system defaults.
