@@ -65,10 +65,14 @@ internal suspend fun phoneLinkGateReadingWithinBudget(
  */
 internal fun phoneLinkRefusalTextRes(reading: PhoneLinkGateReading?): Int? = when {
     reading == null -> R.string.modular_pilot_operation_error
+
     !reading.freshness.blocked -> null
+
     reading.freshness.needsFreshSync -> R.string.modular_phone_link_syncing
+
     reading.access == BluetoothAccess.Ready || reading.access == BluetoothAccess.Off ->
         R.string.modular_phone_link_not_linked
+
     else -> R.string.modular_pilot_operation_error
 }
 
