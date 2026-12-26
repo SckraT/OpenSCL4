@@ -187,4 +187,81 @@ class ModularPeerSourceLabelsTest {
             labels.values.toList(),
         )
     }
+
+    @Test
+    fun anEmptyNameYieldsNoLabel() {
+        val peer = ModularPilotPeer(id = 101L, connected = false, sourceName = "")
+
+        val labels = ModularSourceLabelMemory().labels(listOf(peer))
+
+        assertEquals(ModularSourceLabel.Fallback(1), labels[peer.id])
+    }
+
+    @Test
+    fun aControlCharacterYieldsNoLabel() {
+        val control = ModularPilotPeer(id = 102L, connected = false, sourceName = "Bad\u0007Name")
+        val delete = ModularPilotPeer(id = 103L, connected = false, sourceName = "Bad\u007FName")
+        val highControl = ModularPilotPeer(id = 104L, connected = false, sourceName = "Bad\u0085Name")
+
+        val labels = ModularSourceLabelMemory().labels(listOf(control, delete, highControl))
+
+        assertEquals(
+            (1..3).map { ModularSourceLabel.Fallback(it) },
+            labels.values.toList(),
+        )
+    }
+
+    @Test
+    fun everyBidirectionalAndReplacementCharacterYieldsNoLabel() {
+        val characters = listOf(
+            '\u061C',
+            '\u200E',
+            '\u200F',
+            '\u202A',
+            '\u202B',
+            '\u202C',
+            '\u202D',
+            '\u202E',
+            '\u2066',
+            '\u2067',
+            '\u2068',
+            '\u2069',
+            '\uFFFD',
+        )
+
+        characters.forEach { character ->
+            val peer = ModularPilotPeer(id = 105L, connected = false, sourceName = "Evil${character}Name")
+            val label = ModularSourceLabelMemory().labels(listOf(peer))[peer.id]
+            assertEquals(
+                "U+${character.code.toString(16).uppercase()} must reject the name",
+                ModularSourceLabel.Fallback(1),
+                label,
+            )
+        }
+    }
+
+    @Test
+    fun aNameLongerThan32Utf8BytesYieldsNoLabel() {
+        val ascii = ModularPilotPeer(id = 106L, connected = false, sourceName = "a".repeat(33))
+        val multibyte = ModularPilotPeer(id = 107L, connected = false, sourceName = "Я".repeat(17))
+
+        val labels = ModularSourceLabelMemory().labels(listOf(ascii, multibyte))
+
+        assertEquals(ModularSourceLabel.Fallback(1), labels[ascii.id])
+        assertEquals(ModularSourceLabel.Fallback(2), labels[multibyte.id])
+        val boundary = ModularPilotPeer(id = 108L, connected = false, sourceName = "Я".repeat(16))
+        assertEquals(
+            ModularSourceLabel.Name("Я".repeat(16)),
+            ModularSourceLabelMemory().labels(listOf(boundary))[boundary.id],
+        )
+    }
+
+    @Test
+    fun anOrdinaryNameIsReturnedUnchanged() {
+        val peer = ModularPilotPeer(id = 109L, connected = false, sourceName = "Desk Phone")
+
+        val labels = ModularSourceLabelMemory().labels(listOf(peer))
+
+        assertEquals(ModularSourceLabel.Name("Desk Phone"), labels[peer.id])
+    }
 }
