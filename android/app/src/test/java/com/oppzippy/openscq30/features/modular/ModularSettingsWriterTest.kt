@@ -763,6 +763,57 @@ class ModularSettingsWriterTest {
         val feedback = withTimeout(5_000) { writer.feedback.first { it != null } }!!
         assertEquals("ambientSoundMode", feedback.settingId)
     }
+
+    @Test
+    fun anAutomaticRefreshIsSkippedWhileAManualRefreshOwnsTheSession() = runBlocking {
+        val state = MutableStateFlow(readyState())
+        val displayed = state.value
+        val confirmed = requireNotNull(displayed.snapshot())
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<ModularPilotWriteOutcome>()
+        var automaticReads = 0
+        val writer = ModularSettingsWriter(
+            scope = scope,
+            sessionState = state,
+            write = { _, _, _, _ -> error("a source refresh must not call the setting writer") },
+        )
+
+        writer.submitPeerRefresh(displayed) { _, _ ->
+            entered.complete(Unit)
+            release.await()
+        }
+        withTimeout(5_000) { entered.await() }
+
+        val keepPolling = writer.refreshPeersForLoop(displayed) { _, _ ->
+            automaticReads += 1
+            ModularPilotWriteOutcome.Applied(confirmed)
+        }
+
+        assertTrue("a skipped tick keeps the loop polling", keepPolling)
+        assertEquals("the automatic read must not wait behind the manual refresh", 0, automaticReads)
+
+        release.complete(ModularPilotWriteOutcome.Applied(confirmed))
+        repeat(3) { kotlinx.coroutines.yield() }
+    }
+
+    @Test
+    fun anAutomaticRefreshThatThrowsStopsPollingWithoutFeedback() = runBlocking {
+        val state = MutableStateFlow(readyState())
+        val displayed = state.value
+        val writer = ModularSettingsWriter(
+            scope = scope,
+            sessionState = state,
+            write = { _, _, _, _ -> error("a source refresh must not call the setting writer") },
+        )
+
+        val keepPolling = writer.refreshPeersForLoop(displayed) { _, _ ->
+            throw IllegalStateException("the source list read failed")
+        }
+
+        assertFalse("a read that failed must not be retried on its own", keepPolling)
+        assertNull(writer.feedback.value)
+    }
+
     private data class WriteArgs(
         val settingId: String,
         val value: Value,

@@ -122,8 +122,10 @@ import com.oppzippy.openscq30.ui.sound.isTws
 import com.oppzippy.openscq30.ui.sound.title
 import com.oppzippy.openscq30.ui.utils.NavTransitions
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 
 private const val MODULAR_HOME = "overview"
 private const val MODULAR_SOUND = "sound"
@@ -186,13 +188,15 @@ internal fun modularPeerRefreshLoop(
     if (!onSourcesRoute || readOnly || !peersAvailable || sessionToken == null) return null
     return ModularPeerRefreshLoop(MODULAR_PEER_REFRESH_INTERVAL_MS, sessionToken)
 }
+
 /**
  * Runs the automatic peer-list refresh loop of the Sources screen.
  *
  * Every tick awaits its read, so two reads never overlap. A tick is skipped while a write owns the
  * session, and an unsuccessful read stops the polling until the user asks for a refresh: a device
  * that answers the state read but not the source list must not occupy the session on every
- * interval. [refresh] returns whether the loop may keep polling.
+ * interval. A read that expires in the session queue behind another command is such an
+ * unsuccessful read. [refresh] returns whether the loop may keep polling.
  */
 internal suspend fun modularPeerRefreshLoopBody(
     intervalMillis: Long,
@@ -207,6 +211,18 @@ internal suspend fun modularPeerRefreshLoopBody(
         }
         waitInterval(intervalMillis)
     }
+}
+
+/**
+ * Waits for a manual refresh pressed after [since].
+ *
+ * [since] is the counter value the parked read started from, so a refresh the user pressed while
+ * that read was still in flight is not lost: the loop resumes at once instead of waiting for
+ * another press.
+ */
+internal suspend fun awaitManualRefresh(manualRefreshes: StateFlow<Long>, since: Long) {
+    if (manualRefreshes.value > since) return
+    manualRefreshes.first { it > since }
 }
 
 /**
@@ -310,7 +326,8 @@ fun ModularDeviceSettingsScreen(
     val latestPilotState by rememberUpdatedState(pilotState)
     val latestPendingWrites by rememberUpdatedState(pendingWrites)
     val currentAutomaticRefresh by rememberUpdatedState(onAutomaticRefreshPeers)
-    val automaticRefreshResumes = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
+    val manualRefreshes = remember { MutableStateFlow(0L) }
+    var automaticReadStartedAt by remember { mutableStateOf(0L) }
     LaunchedEffect(peerRefreshLoop) {
         val interval = peerRefreshLoop?.intervalMillis ?: return@LaunchedEffect
         modularPeerRefreshLoopBody(
@@ -318,9 +335,12 @@ fun ModularDeviceSettingsScreen(
             isBusy = { latestPendingWrites.isNotEmpty() },
             // Each tick submits the latest displayed state: a refresh publishes a new revision, so
             // the next read must bind to that revision instead of the one captured at screen entry.
-            refresh = { currentAutomaticRefresh(latestPilotState) },
+            refresh = {
+                automaticReadStartedAt = manualRefreshes.value
+                currentAutomaticRefresh(latestPilotState)
+            },
             waitInterval = { delay(it) },
-            awaitResume = { automaticRefreshResumes.first() },
+            awaitResume = { awaitManualRefresh(manualRefreshes, automaticReadStartedAt) },
         )
     }
     val writeIfWritable: (List<Pair<String, Value>>) -> Unit = { values ->
@@ -598,7 +618,7 @@ fun ModularDeviceSettingsScreen(
                                 onRefresh = if (!readOnly && pendingWrites.isEmpty()) {
                                     {
                                         onRefreshPeers(pilotState)
-                                        automaticRefreshResumes.tryEmit(Unit)
+                                        manualRefreshes.update { it + 1 }
                                     }
                                 } else {
                                     null

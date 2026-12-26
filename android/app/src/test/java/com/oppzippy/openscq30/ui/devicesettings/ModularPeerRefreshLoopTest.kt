@@ -12,10 +12,14 @@ import com.oppzippy.openscq30.features.modular.ModularSessionToken
 import com.oppzippy.openscq30.features.modular.snapshot
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -192,6 +196,7 @@ class ModularPeerRefreshLoopTest {
             MODULAR_PEER_REFRESH_INTERVAL_MS <= 10_000L,
         )
     }
+
     @Test
     fun anUnsuccessfulReadStopsTheLoopUntilTheUserAsksForARefresh() = runTest {
         val resumes = Channel<Unit>(Channel.UNLIMITED)
@@ -280,6 +285,35 @@ class ModularPeerRefreshLoopTest {
             listOf(0L, MODULAR_PEER_REFRESH_INTERVAL_MS, MODULAR_PEER_REFRESH_INTERVAL_MS * 2),
             tickTimes,
         )
+        job.cancel()
+    }
+
+    @Test
+    fun aRefreshPressedWhileTheReadWasInFlightResumesTheParkedLoopAtOnce() = runTest {
+        val manualRefreshes = MutableStateFlow(0L)
+        val readStartedAt = manualRefreshes.value
+
+        // The user presses refresh while the automatic read is still in flight.
+        manualRefreshes.update { it + 1 }
+        val job = launch { awaitManualRefresh(manualRefreshes, readStartedAt) }
+        advanceUntilIdle()
+
+        assertTrue("a press during the read resumes the parked loop at once", job.isCompleted)
+        job.cancel()
+    }
+
+    @Test
+    fun theLoopStaysParkedUntilTheUserAsksForARefresh() = runTest {
+        val manualRefreshes = MutableStateFlow(0L)
+        val readStartedAt = manualRefreshes.value
+
+        val job = launch { awaitManualRefresh(manualRefreshes, readStartedAt) }
+        advanceUntilIdle()
+        assertFalse("no press, no resume", job.isCompleted)
+
+        manualRefreshes.update { it + 1 }
+        advanceUntilIdle()
+        assertTrue("the press resumes the loop", job.isCompleted)
         job.cancel()
     }
 }

@@ -993,8 +993,8 @@ class OpenSCQ30RootViewModel @Inject constructor(
     /**
      * Re-reads the remembered-source list for the automatic loop of the Sources screen.
      *
-     * The read stays silent and never queues behind a write; the result tells the loop whether it may
-     * keep polling.
+     * The read stays silent and is skipped while this writer is busy; the result tells the loop
+     * whether it may keep polling.
      */
     suspend fun refreshModularPeersAutomatically(displayed: ModularPilotState): Boolean {
         if (displayed.view.connection !is ModularPilotConnection.Ready) return true

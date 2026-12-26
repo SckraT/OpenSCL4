@@ -290,13 +290,15 @@ internal class ModularSettingsWriter(
             }
         }
     }
+
     /**
      * Re-reads the remembered-source list for the automatic loop of the Sources screen.
      *
      * Unlike [submitPeerRefresh] this read is silent: it never publishes feedback, so a device that
      * answers the state read but not the source list cannot keep an error card on the screen. It
-     * never queues either: a session that is busy with a setting batch, a source action or another
-     * refresh is left alone instead of waiting behind it and expiring in the session queue. The
+     * never waits behind this writer's own operations: a setting batch, a source action or another
+     * refresh leaves the session alone for this tick. The service and the session still serialize
+     * every command, so a read that expires in the session queue is an unsuccessful read. The
      * returned flag tells the loop whether it may keep polling: an unsuccessful read stops it until
      * the user asks for a refresh, so a device that cannot answer does not occupy the session on
      * every interval.
@@ -340,6 +342,7 @@ internal class ModularSettingsWriter(
             operations.unlock()
         }
     }
+
     private suspend fun writeValues(
         displayed: ModularPilotState,
         values: List<Pair<String, Value>>,
