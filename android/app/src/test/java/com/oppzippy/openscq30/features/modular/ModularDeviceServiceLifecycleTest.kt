@@ -4,6 +4,7 @@ import com.oppzippy.openscq30.lib.bindings.ModularConnection
 import com.oppzippy.openscq30.lib.bindings.ModularSoundMode
 import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -277,6 +278,69 @@ class ModularDeviceServiceLifecycleTest {
         } finally {
             cycleScope.cancel()
             closeScope.cancel()
+            service.closeSession()
+        }
+    }
+
+    @Test
+    fun anOpenWaitingBehindAStuckCloseFailsAtTheLifecycleDeadlineAndOpensLater() = runBlocking<Unit> {
+        val first = FakeModularSessionBridge()
+        val second = FakeModularSessionBridge()
+        val created = AtomicInteger(0)
+        val service = ModularDeviceService(
+            Dispatchers.IO,
+            { if (created.getAndIncrement() == 0) first else second },
+            createConnector = null,
+            profileStorePath = null,
+            lifecycleWait = 200.milliseconds,
+        )
+        val closeScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            service.openSession()
+            first.emitReady()
+            awaitReady(service)
+            first.armCloseGate()
+            val closing = closeScope.launch { service.closeSession() }
+            assertTrue(first.awaitCloseEntered())
+
+            val failure = runCatching { service.openSession() }.exceptionOrNull()
+            assertTrue(
+                "an open waiting behind a stuck close ends in the typed lifecycle timeout",
+                failure is ModularSessionLifecycleTimeoutException,
+            )
+            assertEquals("no second session opens while the close holds the lifecycle right", 1, created.get())
+
+            first.releaseClose()
+            withTimeout(30.seconds) { closing.join() }
+            assertFalse(service.isOpen)
+            service.openSession()
+            assertEquals(2, created.get())
+            second.emitReady(revision = 5uL)
+            awaitView(service) { view -> view.revision == 5uL && view.connection is ModularConnection.Ready }
+        } finally {
+            first.releaseClose()
+            closeScope.cancel()
+            service.closeSession()
+        }
+    }
+
+    @Test
+    fun closingDuringAConnectingSessionReleasesTheSubscriptionAndBridge() = runBlocking {
+        val bridge = FakeModularSessionBridge()
+        val service = ModularDeviceService(Dispatchers.IO) { bridge }
+        try {
+            service.openSession()
+            assertEquals(1, bridge.activeRegistrations)
+            assertTrue(service.sessionView.value.connection is ModularConnection.Connecting)
+
+            service.closeSession()
+
+            assertFalse(service.isOpen)
+            assertEquals(0, bridge.activeRegistrations)
+            assertEquals(1, bridge.closeCount)
+            assertTrue(bridge.destroyed)
+            assertTrue(service.sessionView.value.connection is ModularConnection.Closed)
+        } finally {
             service.closeSession()
         }
     }
