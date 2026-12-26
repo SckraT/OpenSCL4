@@ -10,6 +10,16 @@ internal data class PhoneLinkFreshness(val blocked: Boolean, val needsFreshSync:
  * Callers pass an opaque ready identity: a monotonic sequence or the identity of a
  * confirmed Ready snapshot. A lost state during an in-progress reconnect stays gated;
  * the caller requests one reconnect for that stale interval.
+ *
+ * Every owner currently passes the surface sequence as [update]'s identity. That leaves a known,
+ * narrow window: if a manual reopen of the already active target publishes the same confirmed
+ * Ready under a new sequence between an owner's `requestSessionReopen(expectedRevision = N)` and
+ * its handling by the coordinator, the queued reopen is dropped as stale (expected revision N no
+ * longer matches the pilot's N + 1) while this gate sees identity N + 1 different from the stale N
+ * and clears the block without a fresh synchronization. The window needs the coordinator's queue to
+ * be busy while `phase == Active`, has no automated reproduction and has not been observed in
+ * production; closing it means identifying a confirmed snapshot by the pair
+ * `(session token, view revision)` instead of the surface sequence.
  */
 internal class PhoneLinkFreshnessGate {
     private var staleIdentity: Any? = null
