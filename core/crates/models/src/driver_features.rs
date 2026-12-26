@@ -441,13 +441,18 @@ impl ModelDriver {
     ///
     /// Evidence per category:
     /// - Required: A3876 and A3945 report two different channels in their
-    ///   reference fixtures, A3931/A3933 report both blocks, A3936's recorded
-    ///   state reports both, A3031 requires both reported channels to admit and
-    ///   confirm a write, and A3926/A3930/A3951 decode two separate blocks (their
-    ///   fixtures are derived from the legacy layout).
-    /// - Optional: the A3954 04.29 read-back and the measured A3953, A3957,
-    ///   A3947, A3955, A3952, A3968, D1202 and D1202C states report the first
-    ///   channel with the second block absent (`FF`).
+    ///   reference fixtures, A3931/A3933 report both blocks, A3031 requires both
+    ///   reported channels to admit and confirm a write, and A3926/A3930/A3951
+    ///   decode two separate blocks (their fixtures are derived from the legacy
+    ///   layout).
+    /// - Optional: the A3954 04.29 pre-write capture (and its reconstructed
+    ///   after-write reply) and the measured A3953, A3957, A3947, A3955, A3952,
+    ///   A3968, D1202 and D1202C states report the first channel with the
+    ///   second block absent (`FF`). The recorded A3936 pre-write state reports
+    ///   both channel blocks, but channel independence was not measured and no
+    ///   post-write capture exists, so its second channel is optional like the
+    ///   other observed layouts: absence (`FF`) is accepted and a present
+    ///   contradictory block rejects the read-back.
     /// - Derived: A3388 and D1101 repeat one measured curve; A3909 derives both
     ///   channels from the preset id.
     /// - NotReported: A3944, A3948, A3959 and A3330 decode one curve, as do the
@@ -460,12 +465,12 @@ impl ModelDriver {
             | Self::A3931
             | Self::A3933
             | Self::A3935
-            | Self::A3936
             | Self::A3939
             | Self::A3945
             | Self::A3951
             | Self::A3031 => EqualizerRightChannel::Required,
-            Self::A3947
+            Self::A3936
+            | Self::A3947
             | Self::A3952
             | Self::A3953
             | Self::A3954
@@ -499,8 +504,12 @@ impl ModelDriver {
     ///
     /// The channels a fresh read-back must confirm are the ones
     /// [`Self::equalizer_expected_state`] requires; this predicate only selects
-    /// the shape of a reported mismatch, so a model that confirms the measured
-    /// first channel alone still reports both observed channels.
+    /// the shape of a reported mismatch (the typed `EqualizerMismatch` always
+    /// names both observed channels independently). It is a legacy list and
+    /// does not follow [`Self::equalizer_right_channel`]: deriving it from the
+    /// category would change the preset-mismatch shape of models such as A3031,
+    /// A3936, A3952, A3968, D1202 and the Required families. The invariant test
+    /// pins the current list.
     pub const fn equalizer_is_stereo(self) -> bool {
         matches!(
             self,
@@ -568,10 +577,13 @@ impl ModelDriver {
     /// client's confirmed-curve view; [`Self::equalizer_right_channel`] names
     /// the evidence behind each model's category. The measured A3954 (04.29),
     /// A3953, A3957, A3947, A3955, A3952, A3968, D1202 and D1202C states report
-    /// the first channel with the second block absent (`FF`); A3944, A3948 and
-    /// A3959 decode one curve; A3388, D1101 and A3909 derive the second value
-    /// locally. Models whose second channel is independently decoded and
-    /// required still expect both, so their writes are not weakened.
+    /// the first channel with the second block absent (`FF`); the recorded
+    /// A3936 pre-write state reports both blocks but channel independence and
+    /// the post-write reply were not measured, so A3936 is optional too;
+    /// A3944, A3948 and A3959 decode one curve; A3388, D1101 and A3909 derive
+    /// the second value locally. Models whose second channel is independently
+    /// decoded and required still expect both, so their writes are not
+    /// weakened.
     pub fn equalizer_expected_state(self, setting: EqualizerSetting) -> StereoEqualizer {
         if !self.capabilities().equalizer_write {
             return StereoEqualizer {

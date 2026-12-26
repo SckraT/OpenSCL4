@@ -346,11 +346,13 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn confirms_the_measured_one_channel_a3954_equalizer_read_back() {
-        // The real 04.29 read-back keeps the second channel block absent (`FF`)
-        // while applying the requested curve to the first channel. The write
-        // frame still carries both blocks, but confirmation requires only the
-        // channel the device actually reports. The expected reply and outbound
-        // body are independent literals, not production codec output.
+        // The reply is a reconstruction of the measured pre-write 04.29 pilot
+        // state with the documented preset and first-curve offsets patched and
+        // the second channel block left absent (`FF`), as in the capture; no
+        // post-write capture exists. The write frame still carries both blocks,
+        // but confirmation requires only the measured first channel. The
+        // expected reply and outbound body are independent literals, not
+        // production codec output.
         let mut initial = pilot_body();
         initial[A3954_DUAL_CONNECTIONS] = 0;
         let applied = applied_pilot_equalizer_state(&initial);

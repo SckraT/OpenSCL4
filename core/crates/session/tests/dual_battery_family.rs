@@ -68,6 +68,9 @@ mod tests {
     // `SetButtonConfigurationEnabled` and `SetButtonConfiguration` builders.
     const BUTTON_ENABLED_COMMAND: [u8; 2] = [0x04, 0x83];
     const EQUALIZER_COMMAND: [u8; 2] = [0x03, 0x87];
+    /// Number of state requests the machine retries while a mismatched
+    /// read-back stays before the confirmation deadline (1500 ms at 100 ms).
+    const RETRIES_UNTIL_DEADLINE: usize = 15;
     // Left double press: connected enabled half cleared, disconnected half kept.
     const A3936_DISABLE_LEFT_DOUBLE: [u8; 3] = [0x00, 0x00, 0x10];
     // Left single press: action 6 with the disconnected action 1 preserved, then the
@@ -1006,9 +1009,10 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_family_equalizer_write_needs_both_channels_in_the_read_back() {
-        // Only the first channel block reports the requested curve; the second
-        // channel keeps its previous value, so the write is not applied.
+    async fn a_family_equalizer_write_rejects_a_present_contradictory_second_channel() {
+        // Only the first channel block reports the requested curve; the
+        // recorded A3936 second channel stays present and keeps its previous
+        // value, so the contradictory present block does not confirm the write.
         let model = MODELS[0];
         let mut left_only = body(model.frame).to_vec();
         left_only[model.equalizer - 2..model.equalizer]
@@ -1032,6 +1036,186 @@ mod tests {
             "{result:?}"
         );
         handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_the_a3936_equalizer_from_the_measured_first_channel() {
+        // The recorded A3936 state reports both channel blocks; no measured
+        // state with an absent second block or post-write capture exists. This
+        // reconstructs the documented layout with the second block at the
+        // absent marker (`FF`): the write must be admitted and confirmed from
+        // the first channel alone. The replay lists exactly one `03 87`
+        // exchange, and its close asserts every exchange ran.
+        let model = MODELS[0];
+        let initial = body_with_absent_second_channel(model);
+        let applied = body_with_measured_first_channel(model);
+        let initial_reply = inbound(&initial);
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (request(STATE_COMMAND, &[]), Some(initial_reply.clone())),
+            (request(STATE_COMMAND, &[]), Some(initial_reply)),
+            (
+                request(EQUALIZER_COMMAND, &A3936_EQUALIZER_WRITE),
+                Some(inbound_command(EQUALIZER_COMMAND, &[])),
+            ),
+            (request(STATE_COMMAND, &[]), Some(inbound(&applied))),
+        ]));
+        let handle = SessionRunner::start(replay, target());
+        let ready_state = ready(&handle).await;
+        assert_eq!(ready_state.equalizer_right, None);
+        assert!(ready_state.equalizer_write_available());
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::ApplyQuickPreset(QuickPresetValues {
+                    equalizer: Some(SMALL_SPEAKERS),
+                    ..Default::default()
+                }))
+                .expect("queue the equalizer write"),
+        )
+        .await
+        .expect("confirm the a3936 write from the first channel") else {
+            panic!("expected a confirmed write");
+        };
+        assert_eq!(state.equalizer_left, Some(SMALL_SPEAKERS));
+        assert_eq!(state.equalizer_right, None);
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn rejects_a_contradictory_second_channel_in_the_a3936_read_back() {
+        // The recorded A3936 state reports both channel blocks; the reply
+        // reconstructs the requested first channel and keeps a present second
+        // block with a different curve. No post-write capture exists.
+        let model = MODELS[0];
+        let initial = body(model.frame).to_vec();
+        let contradictory = body_with_contradictory_second_channel(model);
+        let replay = Replay(equalizer_mismatch_exchanges(
+            &A3936_EQUALIZER_WRITE,
+            &initial,
+            &contradictory,
+        ));
+        let handle = SessionRunner::start(replay, target());
+        let ready_state = ready(&handle).await;
+        assert!(ready_state.equalizer_write_available());
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::ApplyQuickPreset(QuickPresetValues {
+                    equalizer: Some(SMALL_SPEAKERS),
+                    ..Default::default()
+                }))
+                .expect("queue the equalizer write"),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(CommandError::EqualizerMismatch {
+                requested: SMALL_SPEAKERS,
+                observed_left: Some(SMALL_SPEAKERS),
+                observed_right: Some(EqualizerSetting {
+                    preset_id: SMALL_SPEAKERS.preset_id,
+                    volume_adjustments: [0; 10],
+                }),
+            })
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn rejects_a_stale_first_channel_in_the_a3936_read_back() {
+        // A stale first channel is never confirmed, even when the second block
+        // is at the absent marker (`FF`).
+        let model = MODELS[0];
+        let initial = body(model.frame).to_vec();
+        let stale = body_with_stale_first_channel(model);
+        let replay = Replay(equalizer_mismatch_exchanges(
+            &A3936_EQUALIZER_WRITE,
+            &initial,
+            &stale,
+        ));
+        let handle = SessionRunner::start(replay, target());
+        ready(&handle).await;
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::ApplyQuickPreset(QuickPresetValues {
+                    equalizer: Some(SMALL_SPEAKERS),
+                    ..Default::default()
+                }))
+                .expect("queue the equalizer write"),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(CommandError::EqualizerMismatch {
+                requested: SMALL_SPEAKERS,
+                observed_left: Some(EqualizerSetting {
+                    preset_id: SMALL_SPEAKERS.preset_id,
+                    volume_adjustments: [-60; 10],
+                }),
+                observed_right: None,
+            })
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn rejects_contradictory_and_stale_equalizer_read_backs_for_the_a3952_a3968_family() {
+        // The measured A3952 and A3968 states leave the second equalizer block
+        // absent (`FF`). Each reply below reconstructs the recorded body with
+        // the documented offsets patched; no post-write capture exists. The
+        // replay holds one `03 87` exchange: a missing or repeated frame fails.
+        for (model, golden) in MODELS
+            .into_iter()
+            .zip([
+                A3936_EQUALIZER_WRITE,
+                A3952_EQUALIZER_WRITE,
+                A3968_EQUALIZER_WRITE,
+            ])
+            .skip(1)
+        {
+            let initial = body(model.frame).to_vec();
+            for (read_back, observed_left, observed_right) in [
+                (
+                    body_with_contradictory_second_channel(model),
+                    SMALL_SPEAKERS,
+                    Some(EqualizerSetting {
+                        preset_id: SMALL_SPEAKERS.preset_id,
+                        volume_adjustments: [0; 10],
+                    }),
+                ),
+                (
+                    body_with_stale_first_channel(model),
+                    EqualizerSetting {
+                        preset_id: SMALL_SPEAKERS.preset_id,
+                        volume_adjustments: [-60; 10],
+                    },
+                    None,
+                ),
+            ] {
+                let replay = Replay(equalizer_mismatch_exchanges(&golden, &initial, &read_back));
+                let handle = SessionRunner::start(replay, target());
+                ready(&handle).await;
+                let result = wait(
+                    handle
+                        .dispatch(SessionCommand::ApplyQuickPreset(QuickPresetValues {
+                            equalizer: Some(SMALL_SPEAKERS),
+                            ..Default::default()
+                        }))
+                        .expect("queue the equalizer write"),
+                )
+                .await;
+                assert_eq!(
+                    result,
+                    Err(CommandError::EqualizerMismatch {
+                        requested: SMALL_SPEAKERS,
+                        observed_left: Some(observed_left),
+                        observed_right,
+                    }),
+                    "{:?}",
+                    model.driver
+                );
+                handle.close().await.expect("close virtual link");
+            }
+        }
     }
 
     #[tokio::test(start_paused = true)]
@@ -1311,6 +1495,88 @@ mod tests {
             .copy_from_slice(&SMALL_SPEAKERS_BANDS);
         changed[model.hear_id] = 0;
         changed
+    }
+
+    /// The recorded state with its second equalizer block set to the absent
+    /// marker (`FF`). This reconstructs the documented layout; no measured
+    /// A3936 state with an absent second block exists and no post-write capture
+    /// exists for this family.
+    fn body_with_absent_second_channel(model: Model) -> Vec<u8> {
+        let mut changed = body(model.frame).to_vec();
+        changed[model.equalizer + SMALL_SPEAKERS_BANDS.len()
+            ..model.equalizer + 2 * SMALL_SPEAKERS_BANDS.len()]
+            .fill(0xff);
+        changed
+    }
+
+    /// The reconstructed read-back with the requested curve on the first
+    /// channel and the second block absent (`FF`). Derived from the recorded
+    /// body at documented offsets; not a post-write capture.
+    fn body_with_measured_first_channel(model: Model) -> Vec<u8> {
+        let mut changed = body(model.frame).to_vec();
+        changed[model.equalizer - 2..model.equalizer]
+            .copy_from_slice(&SMALL_SPEAKERS.preset_id.to_le_bytes());
+        changed[model.equalizer..model.equalizer + SMALL_SPEAKERS_BANDS.len()]
+            .copy_from_slice(&SMALL_SPEAKERS_BANDS);
+        changed[model.equalizer + SMALL_SPEAKERS_BANDS.len()
+            ..model.equalizer + 2 * SMALL_SPEAKERS_BANDS.len()]
+            .fill(0xff);
+        changed[model.hear_id] = 0;
+        changed
+    }
+
+    /// The reconstructed read-back with the requested curve on the first
+    /// channel and a present second block carrying a different curve.
+    fn body_with_contradictory_second_channel(model: Model) -> Vec<u8> {
+        let mut changed = body(model.frame).to_vec();
+        changed[model.equalizer - 2..model.equalizer]
+            .copy_from_slice(&SMALL_SPEAKERS.preset_id.to_le_bytes());
+        changed[model.equalizer..model.equalizer + SMALL_SPEAKERS_BANDS.len()]
+            .copy_from_slice(&SMALL_SPEAKERS_BANDS);
+        changed[model.equalizer + SMALL_SPEAKERS_BANDS.len()
+            ..model.equalizer + 2 * SMALL_SPEAKERS_BANDS.len()]
+            .copy_from_slice(&[0x78; 10]);
+        changed[model.hear_id] = 0;
+        changed
+    }
+
+    /// The reconstructed read-back with a stale first channel and the second
+    /// block absent (`FF`).
+    fn body_with_stale_first_channel(model: Model) -> Vec<u8> {
+        let mut changed = body(model.frame).to_vec();
+        changed[model.equalizer - 2..model.equalizer]
+            .copy_from_slice(&SMALL_SPEAKERS.preset_id.to_le_bytes());
+        changed[model.equalizer..model.equalizer + SMALL_SPEAKERS_BANDS.len()]
+            .copy_from_slice(&[0x3c; 10]);
+        changed[model.equalizer + SMALL_SPEAKERS_BANDS.len()
+            ..model.equalizer + 2 * SMALL_SPEAKERS_BANDS.len()]
+            .fill(0xff);
+        changed[model.hear_id] = 0;
+        changed
+    }
+
+    /// A replay whose single `03 87` exchange is followed by read-backs that
+    /// never satisfy the channel contract until the confirmation deadline.
+    fn equalizer_mismatch_exchanges(
+        golden: &[u8],
+        initial: &[u8],
+        read_back: &[u8],
+    ) -> VecDeque<(Bytes, Option<Bytes>)> {
+        let initial_reply = inbound(initial);
+        let mut exchanges = VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (request(STATE_COMMAND, &[]), Some(initial_reply.clone())),
+            (request(STATE_COMMAND, &[]), Some(initial_reply)),
+            (
+                request(EQUALIZER_COMMAND, golden),
+                Some(inbound_command(EQUALIZER_COMMAND, &[])),
+            ),
+        ]);
+        exchanges.extend(
+            std::iter::repeat_with(|| (request(STATE_COMMAND, &[]), Some(inbound(read_back))))
+                .take(RETRIES_UNTIL_DEADLINE),
+        );
+        exchanges
     }
 
     async fn ready(handle: &SessionHandle) -> DeviceState {

@@ -139,11 +139,15 @@ so the shared auto power off command body is used unchanged. The legacy driver
 marks the equalizer unavailable until both earbuds are connected; the core
 decodes no curve while the TWS flag at body offset 1 is unset and rejects the
 write before transmission. Case settings do not depend on the TWS flag and stay
-writable with one earbud connected. The measured 04.29 read-back and both
-checked-in A3954 states report the first channel while the second block is
-`FF` (absent marker), so a fresh reply confirms the write from the first channel
-alone. A second channel that is really present must carry the requested curve:
-a present contradictory channel is a typed mismatch, never `Applied`. The
+writable with one earbud connected. Both checked-in A3954 states (the measured
+04.29 pilot capture and the legacy reference) report the first channel while the
+second block is `FF` (absent marker). No post-write capture exists: the session's
+after-write reply is a reconstruction of the measured pre-write 04.29 state with
+the documented preset and first-curve offsets patched and the second block left
+`FF`, not a measured read-back. That reconstruction confirms the write from the
+first channel alone. A second channel that is really present must carry the
+requested curve: a present contradictory channel is a typed mismatch, never
+`Applied`. The
 legacy state example reports only the first channel, so a fixture that sets
 both channels exercises the `requested/requested` case. The spatial-audio
 disable has its own encoder: it does not use that writer, because the legacy
@@ -788,9 +792,13 @@ The equalizer writes are derived from the legacy builders, not from a capture:
   frames keep it without a separate mode.
 
 The session replay compares each outgoing write with the published body and
-confirms the result from a fresh `01 01` reply. The equalizer confirmation
-requires the same curve on both state channels: a reply that changed only the
-first channel does not produce `Applied`.
+confirms the result from a fresh `01 01` reply. For the A3926, A3930 and A3951
+the equalizer confirmation requires the same curve on both state channels: a
+reply that changed only the first channel does not produce `Applied`. The A3909
+state carries no band block: its decoder derives both channels from the preset
+id, and the session confirms a factory preset by that id in a fresh `01 01`
+reply (`confirms_the_a3909_preset_equalizer_write`); a custom `FE FE` curve is
+acknowledged only.
 
 **The A3926, A3930 and A3951 equalizer read-back is synthesized, not measured.**
 No physical `01 01` reply after `03 87` exists for these models. The session test
@@ -1793,10 +1801,12 @@ The `03 87` equalizer write carries the preset id, the favourite music genre, th
 for both channels, the gender and age-range bytes the legacy state keeps, the state's hear-id block
 with hear-id disabled, and the DRC-adjusted curve the legacy encoder appends. The body is 92 bytes.
 The session builds it from the fresh state and writes both channels with the requested curve. The
-recorded A3936 state reports both channel blocks separately, so its read-back must report the
-requested curve on both. The recorded A3952 and A3968 states leave the second block absent (`FF`),
-so their read-back confirms from the measured first channel alone; a second block that is present
-must still carry the requested curve. The legacy builder selects
+recorded A3936 pre-write state reports both channel blocks separately, while the recorded A3952 and
+A3968 states leave the second block absent (`FF`). All three models use the optional second-channel
+contract: the write is admitted and confirmed from the measured first channel; an absent second
+block (`FF`) does not block confirmation, and a second block that is present must carry the
+requested curve (a present contradictory channel is a typed mismatch, never `Applied`). A3936's
+channel independence was not measured and no post-write capture exists. The legacy builder selects
 the 90-byte `03 86` variant instead when the state's age-range byte (body 54) is the absent marker
 `FF` and the registration does not force hear-id support: A3952 uses that non-force registration,
 so a fresh `FF` at body 54 selects the `03 86` body and confirms it from a fresh `01 01`
@@ -1815,8 +1825,9 @@ No hardware `01 01` reply after `03 87` was captured for these models. The confi
 after-state is the recorded state with both channel blocks replaced by the requested curve and
 hear-id disabled, so it exercises the codec and the confirmation rule rather than the device. The
 second equalizer channel and the curve the device actually applies after the write are therefore
-not measured. Confirmation uses the channel contract above: A3936 requires both blocks, while
-A3952 and A3968 require the measured first channel and reject a contradictory present second block.
+not measured. Confirmation uses the channel contract above: A3936 is optional like A3952 and
+A3968 — the write confirms from the measured first channel, an absent second block (`FF`) does not
+block it, and a present contradictory second block is a typed `EqualizerMismatch` (never `Applied`).
 The body also carries the DRC-adjusted curve, so a device that reports that curve in `01 01` would
 leave the write unconfirmed. A hardware `01 01` capture after `03 87`, covering both channel
 blocks, is needed. **No physical capture of this read-back exists.**

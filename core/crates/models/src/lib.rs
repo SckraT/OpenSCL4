@@ -909,7 +909,35 @@ mod tests {
             preset_id: 0xfefe,
             volume_adjustments: [0; 10],
         };
+        // `equalizer_is_stereo` is the legacy list that selects the preset
+        // mismatch shape; it is not derived from the right-channel category,
+        // because such a derivation would change behavior for A3031, A3936,
+        // A3952, A3968, D1202 and other Required families. Pin it per model and
+        // require every stereo model to report a second channel.
         for model in DRIVERS {
+            let expected_stereo = matches!(
+                model,
+                ModelDriver::A3031
+                    | ModelDriver::A3947
+                    | ModelDriver::A3953
+                    | ModelDriver::A3954
+                    | ModelDriver::A3955
+                    | ModelDriver::A3957
+            );
+            assert_eq!(
+                model.equalizer_is_stereo(),
+                expected_stereo,
+                "equalizer_is_stereo must keep its legacy set for {model:?}"
+            );
+            if model.equalizer_is_stereo() {
+                assert!(
+                    matches!(
+                        model.equalizer_right_channel(),
+                        EqualizerRightChannel::Required | EqualizerRightChannel::Optional
+                    ),
+                    "a stereo-reporting model decodes a second channel: {model:?}"
+                );
+            }
             let expected_state = model.equalizer_expected_state(curve);
             let expected = model.equalizer_expected_channels(curve);
             if !model.capabilities().equalizer_write {

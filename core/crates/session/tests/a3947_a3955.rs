@@ -565,6 +565,100 @@ mod tests {
         handle.close().await.expect("close virtual link");
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn rejects_contradictory_and_stale_equalizer_read_backs_for_the_liberty_and_p40i_family()
+    {
+        // Every read-back below is a reconstruction of the captured state with
+        // documented offsets patched; no post-write capture exists. The replay
+        // lists one `03 87` exchange, so a missing or repeated frame fails.
+        let cases = [
+            (
+                A3947_STATE,
+                A3947_EQ_WRITE,
+                A3947_CURVE,
+                A3947_EQUALIZER_PRESET.start,
+                A3947_EQUALIZER_BANDS.start,
+            ),
+            (
+                A3955_STATE,
+                A3955_EQ_WRITE,
+                A3955_CURVE,
+                A3955_EQUALIZER_PRESET.start,
+                A3955_EQUALIZER_BANDS.start,
+            ),
+        ];
+        for (fixture, write, curve, preset, bands) in cases {
+            let initial = fixture_body(fixture);
+            let contradictory = with_contradictory_second_channel(&initial, write, preset, bands);
+            let stale = with_stale_first_channel(&initial, write, preset, bands);
+            for (read_back, observed_left, observed_right) in [
+                (
+                    contradictory,
+                    curve,
+                    Some(EqualizerSetting {
+                        preset_id: curve.preset_id,
+                        volume_adjustments: [0; 10],
+                    }),
+                ),
+                (
+                    stale,
+                    EqualizerSetting {
+                        preset_id: curve.preset_id,
+                        volume_adjustments: [-60; 10],
+                    },
+                    None,
+                ),
+            ] {
+                let mut exchanges = VecDeque::from([
+                    (request(IDENTITY_COMMAND, &[]), None),
+                    (
+                        request(STATE_COMMAND, &[]),
+                        Some(inbound(STATE_COMMAND, &initial)),
+                    ),
+                    (
+                        request(STATE_COMMAND, &[]),
+                        Some(inbound(STATE_COMMAND, &initial)),
+                    ),
+                    (
+                        request(EQUALIZER_COMMAND, write),
+                        Some(ack(EQUALIZER_COMMAND)),
+                    ),
+                ]);
+                exchanges.extend(
+                    std::iter::repeat_with(|| {
+                        (
+                            request(STATE_COMMAND, &[]),
+                            Some(inbound(STATE_COMMAND, &read_back)),
+                        )
+                    })
+                    .take(15),
+                );
+                let handle = SessionRunner::start(Replay(exchanges), target());
+                ready(&handle).await;
+                let result = wait(
+                    handle
+                        .dispatch(SessionCommand::ApplyQuickPreset(
+                            openscl4_session::QuickPresetValues {
+                                equalizer: Some(curve),
+                                ..openscl4_session::QuickPresetValues::default()
+                            },
+                        ))
+                        .expect("queue the equalizer curve"),
+                )
+                .await;
+                assert_eq!(
+                    result,
+                    Err(CommandError::EqualizerMismatch {
+                        requested: curve,
+                        observed_left: Some(observed_left),
+                        observed_right,
+                    })
+                );
+                handle.close().await.expect("close virtual link");
+            }
+        }
+    }
+
     /// The TWS gate is checked again on the fresh state before the write frame:
     /// the state accepted the command while both earbuds were connected, and the
     /// earbuds disconnected before the write was encoded.
@@ -2396,6 +2490,40 @@ mod tests {
         body[preset..preset + 2].copy_from_slice(&write[0..2]);
         let bands = A3955_EQUALIZER_BANDS.start;
         body[bands..bands + 10].copy_from_slice(&write[4..14]);
+        body
+    }
+
+    /// Reconstructed equalizer reply with the requested curve on the first
+    /// channel and a present second block carrying a different curve.
+    ///
+    /// The measured A3947 and A3955 states leave the second block absent (`FF`);
+    /// this edits the documented offsets of those captured bodies, not a
+    /// post-write capture.
+    fn with_contradictory_second_channel(
+        initial: &[u8],
+        write: &[u8],
+        preset: usize,
+        bands: usize,
+    ) -> Vec<u8> {
+        let mut body = initial.to_vec();
+        body[preset..preset + 2].copy_from_slice(&write[0..2]);
+        body[bands..bands + 10].copy_from_slice(&write[4..14]);
+        body[bands + 10..bands + 20].copy_from_slice(&[0x78; 10]);
+        body
+    }
+
+    /// Reconstructed equalizer reply with a stale first channel and the second
+    /// block at the absent marker (`FF`).
+    fn with_stale_first_channel(
+        initial: &[u8],
+        write: &[u8],
+        preset: usize,
+        bands: usize,
+    ) -> Vec<u8> {
+        let mut body = initial.to_vec();
+        body[preset..preset + 2].copy_from_slice(&write[0..2]);
+        body[bands..bands + 10].copy_from_slice(&[0x3c; 10]);
+        body[bands + 10..bands + 20].fill(0xff);
         body
     }
 

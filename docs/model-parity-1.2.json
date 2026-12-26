@@ -7101,7 +7101,7 @@
                     "inbound": "core/crates/session/tests/dual_battery_family.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/dual_battery_family.rs::writes_the_family_equalizer_and_confirms_both_channels",
-                    "missing": "The legacy `03 86` variant for a state without HearID support is unreachable for this registration: A3936 forces hear-id support, so every equalizer write selects `03 87`. No hardware `01 01` reply after `03 87` was captured, so the second equalizer channel and the curve the device actually applies after the write are not measured: the confirmation test's after-state is the recorded state with both channel blocks replaced by the requested curve, which proves the codec round-trip, not the device. Confirmation assumes the device reports the requested curve on both channels; if the device reports the DRC-adjusted curve the write also carries, the write will not be confirmed. A hardware `01 01` capture after `03 87` is needed."
+                    "missing": "The legacy `03 86` variant for a state without HearID support is unreachable for this registration: A3936 forces hear-id support, so every equalizer write selects `03 87`. No hardware `01 01` reply after `03 87` was captured, so the second equalizer channel and the curve the device actually applies after the write are not measured: the confirmation test's after-state is the recorded state with both channel blocks replaced by the requested curve, which proves the codec round-trip, not the device. A3936's second channel is optional: the recorded pre-write state reports both blocks, but channel independence and the post-write reply of the second channel are unmeasured. Confirmation uses the measured first channel; an absent second block (`FF`) does not block it, while a present contradictory second channel or a stale first channel is a typed `EqualizerMismatch` (`core/crates/session/tests/dual_battery_family.rs::confirms_the_a3936_equalizer_from_the_measured_first_channel`, `core/crates/session/tests/dual_battery_family.rs::rejects_a_contradictory_second_channel_in_the_a3936_read_back`, `core/crates/session/tests/dual_battery_family.rs::rejects_a_stale_first_channel_in_the_a3936_read_back`). If the device reports the DRC-adjusted curve on the first channel, the write will not be confirmed. A hardware `01 01` capture after `03 87` is needed."
                 },
                 {
                     "operation": "writeLdac",
@@ -7663,7 +7663,8 @@
                     "outbound": "core/data/a3947-eq-write.bin",
                     "inbound": "core/data/a3947-pilot-state.bin",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3947_a3955.rs::confirms_liberty_sound_mode_gaming_and_equalizer_from_preset_replies"
+                    "test": "core/crates/session/tests/a3947_a3955.rs::confirms_liberty_sound_mode_gaming_and_equalizer_from_preset_replies",
+                    "missing": "The measured A3947 state reports only the first equalizer channel; the second block starts with the absent marker (`FF`). No hardware `01 01` reply after `03 87` was captured, so the post-write reply of the second channel and the applied DRC curve are unmeasured; the confirmation reply reconstructs the recorded state at documented offsets. Confirmation uses the measured first channel; an absent second block (`FF`) is accepted, while a present contradictory second channel or a stale first channel is a typed `EqualizerMismatch` (`core/crates/session/tests/a3947_a3955.rs::rejects_contradictory_and_stale_equalizer_read_backs_for_the_liberty_and_p40i_family`)."
                 },
                 {
                     "operation": "writeTouchTone",
@@ -8385,7 +8386,7 @@
                     "inbound": "core/crates/session/tests/dual_battery_family.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/dual_battery_family.rs::writes_the_family_equalizer_and_confirms_both_channels",
-                    "missing": "The `03 87` body carries both channel curves, the state HearID fields and the legacy DRC block. The `03 86` variant for a state whose age-range byte is absent is ported separately as `writeEqualizerWithoutHearId`. The after-state of the confirmation test is the recorded body with both channel blocks replaced by the requested curve, so it proves the codec round-trip; no hardware `01 01` reply after `03 87` was captured and the applied DRC curve is unmeasured."
+                    "missing": "The `03 87` body carries both channel curves, the state HearID fields and the legacy DRC block. The `03 86` variant for a state whose age-range byte is absent is ported separately as `writeEqualizerWithoutHearId`. The after-state of the confirmation test is the recorded body with both channel blocks replaced by the requested curve, so it proves the codec round-trip; no hardware `01 01` reply after `03 87` was captured and the applied DRC curve is unmeasured. The second equalizer channel is optional: the measured state leaves it absent (`FF`), confirmation uses the measured first channel, a present contradictory second channel or a stale first channel is a typed `EqualizerMismatch` (`core/crates/session/tests/dual_battery_family.rs::rejects_contradictory_and_stale_equalizer_read_backs_for_the_a3952_a3968_family`), and the post-write reply of the second channel is unmeasured."
                 },
                 {
                     "operation": "writeLdac",
@@ -8608,7 +8609,8 @@
                     "outbound": "lib/src/devices/soundcore/a3953/packets/set_equalizer_configuration.rs",
                     "inbound": "core/crates/session/tests/a3953_a3957.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3953_a3957.rs::confirms_the_a3953_custom_equalizer_curve"
+                    "test": "core/crates/session/tests/a3953_a3957.rs::confirms_the_a3953_custom_equalizer_curve",
+                    "missing": "The measured A3953 state leaves the second equalizer block absent (`FF`); no hardware `01 01` reply after `03 87` was captured, so the post-write reply of the second channel is unmeasured. Confirmation uses the measured first channel; an absent second block is accepted and a present contradictory second channel or a stale first channel is a typed `EqualizerMismatch` (`core/crates/session/tests/a3953_a3957.rs::rejects_contradictory_and_stale_equalizer_read_backs_for_the_liberty_4_and_liberty_5_family`)."
                 }
             ]
         },
@@ -9160,7 +9162,8 @@
                     "outbound": "core/data/a3955-eq-write.bin",
                     "inbound": "core/data/a3955-pilot-state.bin",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3947_a3955.rs::confirms_p40i_sound_mode_and_equalizer_from_preset_replies"
+                    "test": "core/crates/session/tests/a3947_a3955.rs::confirms_p40i_sound_mode_and_equalizer_from_preset_replies",
+                    "missing": "The measured A3955 state reports only the first equalizer channel; the second block starts with the absent marker (`FF`). No hardware `01 01` reply after `03 87` was captured, so the post-write reply of the second channel and the applied DRC curve are unmeasured; the confirmation reply reconstructs the recorded state at documented offsets. Confirmation uses the measured first channel; an absent second block (`FF`) is accepted, while a present contradictory second channel or a stale first channel is a typed `EqualizerMismatch` (`core/crates/session/tests/a3947_a3955.rs::rejects_contradictory_and_stale_equalizer_read_backs_for_the_liberty_and_p40i_family`)."
                 },
                 {
                     "operation": "writeImmersiveExperience",
@@ -9446,7 +9449,8 @@
                     "outbound": "lib/src/devices/soundcore/a3957/packets/outbound.rs",
                     "inbound": "core/crates/session/tests/a3953_a3957.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3953_a3957.rs::confirms_the_a3957_custom_equalizer_curve"
+                    "test": "core/crates/session/tests/a3953_a3957.rs::confirms_the_a3957_custom_equalizer_curve",
+                    "missing": "The measured A3957 state leaves the second equalizer block absent (`FF`); no hardware `01 01` reply after `03 87` was captured, so the post-write reply of the second channel is unmeasured. Confirmation uses the measured first channel; an absent second block is accepted and a present contradictory second channel or a stale first channel is a typed `EqualizerMismatch` (`core/crates/session/tests/a3953_a3957.rs::rejects_contradictory_and_stale_equalizer_read_backs_for_the_liberty_4_and_liberty_5_family`)."
                 }
             ]
         },
@@ -9868,7 +9872,7 @@
                     "inbound": "core/crates/session/tests/dual_battery_family.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/dual_battery_family.rs::writes_the_family_equalizer_and_confirms_both_channels",
-                    "missing": "The legacy `03 86` variant for a state without HearID support is unreachable for this registration: the A3968 state parser does not read an age range, so every equalizer write selects `03 87`. No hardware `01 01` reply after `03 87` was captured, so the second equalizer channel and the curve the device actually applies after the write are not measured: the confirmation test's after-state is the recorded state with both channel blocks replaced by the requested curve, which proves the codec round-trip, not the device. Confirmation requires only the measured first channel: if the device reports the DRC-adjusted curve the write also carries on that channel, the write will not be confirmed. A hardware `01 01` capture after `03 87` is needed."
+                    "missing": "The legacy `03 86` variant for a state without HearID support is unreachable for this registration: the A3968 state parser does not read an age range, so every equalizer write selects `03 87`. No hardware `01 01` reply after `03 87` was captured, so the second equalizer channel and the curve the device actually applies after the write are not measured: the confirmation test's after-state is the recorded state with both channel blocks replaced by the requested curve, which proves the codec round-trip, not the device. The second equalizer channel is optional: the measured state leaves it absent (`FF`), confirmation uses the measured first channel, a present contradictory second channel or a stale first channel is a typed `EqualizerMismatch` (`core/crates/session/tests/dual_battery_family.rs::rejects_contradictory_and_stale_equalizer_read_backs_for_the_a3952_a3968_family`), and the post-write reply of the second channel is unmeasured. If the device reports the DRC-adjusted curve on the first channel, the write will not be confirmed. A hardware `01 01` capture after `03 87` is needed."
                 },
                 {
                     "operation": "writeTouchTone",
@@ -10319,7 +10323,8 @@
                     "outbound": "lib/src/devices/soundcore/d1202/packets/outbound.rs::set_equalizer_configuration",
                     "inbound": "core/crates/session/tests/d1202_family.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/d1202_family.rs::confirms_the_equalizer_write_when_both_channels_match"
+                    "test": "core/crates/session/tests/d1202_family.rs::confirms_the_equalizer_write_when_both_channels_match",
+                    "missing": "The measured D1202/D1202C states report only the first equalizer channel; the second block starts with the absent marker (`FF`). No hardware post-write `01 01` capture exists, so the post-write reply of the second channel is unmeasured; the test replies are fixed bodies reconstructed at the documented offsets. Confirmation uses the measured first channel; an absent second block is accepted, while a present contradictory second channel or a stale first channel is a typed `EqualizerMismatch` (`core/crates/session/tests/d1202_family.rs::rejects_a_contradictory_second_channel_in_the_d1202_read_back`)."
                 },
                 {
                     "operation": "writeEqualizerSingleChannel",
@@ -10327,7 +10332,8 @@
                     "outbound": "lib/src/devices/soundcore/d1202/packets/outbound.rs::set_equalizer_configuration",
                     "inbound": "core/crates/session/tests/d1202_family.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/d1202_family.rs::confirms_an_equalizer_write_from_the_measured_channel"
+                    "test": "core/crates/session/tests/d1202_family.rs::confirms_an_equalizer_write_from_the_measured_channel",
+                    "missing": "The measured state leaves the second equalizer block absent (`FF`), confirmation uses the measured first channel, and the post-write reply of the second channel is unmeasured with no post-write capture. A present contradictory second channel is a typed `EqualizerMismatch` (`core/crates/session/tests/d1202_family.rs::rejects_a_contradictory_second_channel_in_the_d1202_read_back`)."
                 },
                 {
                     "operation": "writeEqualizerDisconnected",
@@ -10594,7 +10600,8 @@
                     "outbound": "lib/src/devices/soundcore/d1202/packets/outbound.rs::set_equalizer_configuration",
                     "inbound": "core/crates/session/tests/d1202_family.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/d1202_family.rs::confirms_the_equalizer_write_when_both_channels_match"
+                    "test": "core/crates/session/tests/d1202_family.rs::confirms_the_equalizer_write_when_both_channels_match",
+                    "missing": "The measured D1202/D1202C states report only the first equalizer channel; the second block starts with the absent marker (`FF`). No hardware post-write `01 01` capture exists, so the post-write reply of the second channel is unmeasured; the test replies are fixed bodies reconstructed at the documented offsets. Confirmation uses the measured first channel; an absent second block is accepted, while a present contradictory second channel or a stale first channel is a typed `EqualizerMismatch` (`core/crates/session/tests/d1202_family.rs::rejects_a_contradictory_second_channel_in_the_d1202_read_back`)."
                 },
                 {
                     "operation": "writeEqualizerSingleChannel",
@@ -10602,7 +10609,8 @@
                     "outbound": "lib/src/devices/soundcore/d1202/packets/outbound.rs::set_equalizer_configuration",
                     "inbound": "core/crates/session/tests/d1202_family.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/d1202_family.rs::confirms_an_equalizer_write_from_the_measured_channel"
+                    "test": "core/crates/session/tests/d1202_family.rs::confirms_an_equalizer_write_from_the_measured_channel",
+                    "missing": "The measured state leaves the second equalizer block absent (`FF`), confirmation uses the measured first channel, and the post-write reply of the second channel is unmeasured with no post-write capture. A present contradictory second channel is a typed `EqualizerMismatch` (`core/crates/session/tests/d1202_family.rs::rejects_a_contradictory_second_channel_in_the_d1202_read_back`)."
                 },
                 {
                     "operation": "writeEqualizerDisconnected",

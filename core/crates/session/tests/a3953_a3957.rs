@@ -133,6 +133,23 @@ mod tests {
         }
     }
 
+    /// The measured state with the documented equalizer offsets patched for a
+    /// reconstructed read-back. No post-write capture exists for these models.
+    fn equalizer_read_back(
+        fixture: &[u8],
+        preset: usize,
+        bands: usize,
+        first: &[u8],
+        second: &[u8],
+    ) -> Vec<u8> {
+        let mut body = body(fixture);
+        body[preset..preset + 2].copy_from_slice(&curve().preset_id.to_le_bytes());
+        body[bands..bands + 10].copy_from_slice(first);
+        body[bands + 10..bands + 20].copy_from_slice(second);
+        body[bands + 21] = 0;
+        body
+    }
+
     #[tokio::test(start_paused = true)]
     async fn reads_the_measured_a3953_state() {
         let handle = SessionRunner::start(
@@ -1979,6 +1996,84 @@ mod tests {
             Err(DispatchError::EqualizerUnavailable)
         ));
         handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn rejects_contradictory_and_stale_equalizer_read_backs_for_the_liberty_4_and_liberty_5_family()
+     {
+        // The read-backs below reconstruct the captured body at documented
+        // offsets; no post-write capture exists. The replay lists one `03 87`
+        // exchange, so a missing or repeated frame fails the test.
+        let cases = [
+            (
+                A3953_IDENTITY,
+                A3953_STATE,
+                A3953_EQUALIZER,
+                32usize,
+                34usize,
+            ),
+            (
+                A3957_IDENTITY,
+                A3957_STATE,
+                A3957_EQUALIZER,
+                38usize,
+                40usize,
+            ),
+        ];
+        for (identity, fixture, write_hex, preset, bands) in cases {
+            let pilot = body(fixture);
+            let write = hex(write_hex);
+            let requested = curve();
+            let contradictory =
+                equalizer_read_back(fixture, preset, bands, &write[13..23], &[0x78; 10]);
+            let stale = equalizer_read_back(fixture, preset, bands, &[0x3c; 10], &[0xff; 10]);
+            for (read_back, observed_left, observed_right) in [
+                (
+                    contradictory,
+                    requested,
+                    Some(EqualizerSetting {
+                        preset_id: requested.preset_id,
+                        volume_adjustments: [0; 10],
+                    }),
+                ),
+                (
+                    stale,
+                    EqualizerSetting {
+                        preset_id: requested.preset_id,
+                        volume_adjustments: [-60, -60, -60, -60, -60, -60, -60, -60, 0, 0],
+                    },
+                    None,
+                ),
+            ] {
+                let mut exchanges = VecDeque::from([
+                    (identity_request(), Some(hex(identity))),
+                    (state_request(), Some(Bytes::from_static(fixture))),
+                    (state_request(), Some(state_reply(&pilot))),
+                    (write.clone(), Some(acknowledgement([0x03, 0x87]))),
+                ]);
+                exchanges.extend(retrying_state_replies(&read_back));
+                let handle = SessionRunner::start(liberty_replay(exchanges), target());
+                handle.confirmed_view().await.expect("pilot state");
+                let result = handle
+                    .dispatch(SessionCommand::ApplyQuickPreset(QuickPresetValues {
+                        equalizer: Some(requested),
+                        ..Default::default()
+                    }))
+                    .expect("accept the equalizer write")
+                    .wait()
+                    .await;
+                assert_eq!(
+                    result,
+                    Err(CommandError::EqualizerMismatch {
+                        requested,
+                        observed_left: Some(observed_left),
+                        observed_right,
+                    }),
+                    "{identity}"
+                );
+                handle.close().await.expect("release the link");
+            }
+        }
     }
 
     #[tokio::test(start_paused = true)]
