@@ -30,6 +30,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -759,6 +760,94 @@ class AutoConnectCoordinatorTargetTest {
         runCurrent()
         assertTrue(writable(fixture.coordinator))
         assertTrue(fixture.service.isOpen)
+    }
+
+    @Test
+    fun theCoordinatorExposesTheRealRfcommTargetAddressAndClearsItOnDisconnect() = runTest {
+        val fixture = fixture(listOf(realA3954()))
+        assertNull(fixture.coordinator.activeTargetAddress())
+
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+        assertEquals(ADDRESS.lowercase(), fixture.coordinator.activeTargetAddress())
+
+        fixture.bridges.last().emitReady()
+        runCurrent()
+        assertEquals(ADDRESS.lowercase(), fixture.coordinator.activeTargetAddress())
+
+        val disconnect = backgroundScope.launch { fixture.coordinator.disconnectSession() }
+        runCurrent()
+        assertTrue(disconnect.isCompleted)
+        assertNull(fixture.coordinator.activeTargetAddress())
+    }
+
+    @Test
+    fun theDemoTargetExposesNoRealListAddress() = runTest {
+        val fixture = fixture(listOf(PairedDevice(ADDRESS, "SoundcoreA3954", true)))
+
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+
+        assertEquals(1, fixture.bridges.last().openDemoCount)
+        assertNull(fixture.coordinator.activeTargetAddress())
+    }
+
+    @Test
+    fun failSelectionClearsTheActiveTargetAddressAndReleasesThePreviousSession() = runTest {
+        val fixture = fixture(listOf(realA3954()))
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+        fixture.bridges.last().emitReady()
+        runCurrent()
+        assertEquals(ADDRESS.lowercase(), fixture.coordinator.activeTargetAddress())
+        val first = fixture.bridges.last()
+
+        // The address has no saved record: the resolver fails before any socket opens.
+        fixture.coordinator.requestSavedDeviceOpen(OTHER_ADDRESS)
+        runCurrent()
+
+        assertNull("a failed selection leaves no active target address", fixture.coordinator.activeTargetAddress())
+        assertEquals("the failed selection opens no socket", 1, fixture.bridges.created.size)
+        assertEquals(1, first.closeCount)
+        assertFalse(fixture.service.isOpen)
+        val failed = fixture.coordinator.sessionView.value.connection as ModularConnection.Failed
+        assertEquals(
+            ModularSessionFailure.Transport(ModularIoStage.CONNECT, ModularTransportFailure.DEVICE_NOT_FOUND),
+            failed.failure,
+        )
+        assertFalse(writable(fixture.coordinator))
+    }
+
+    @Test
+    fun aFailedSelectionWithoutAPreviousSessionNeverExposesATargetAddress() = runTest {
+        val fixture = fixture(listOf(realA3954()))
+
+        fixture.coordinator.requestSavedDeviceOpen(OTHER_ADDRESS)
+        runCurrent()
+
+        assertNull(fixture.coordinator.activeTargetAddress())
+        assertTrue(fixture.bridges.created.isEmpty())
+        assertTrue(fixture.coordinator.sessionView.value.connection is ModularConnection.Failed)
+    }
+
+    @Test
+    fun aRepeatedManualOpenOfTheActiveRfcommTargetDoesNotOpenAnotherSocket() = runTest {
+        val fixture = fixture(listOf(realA3954()))
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+        fixture.bridges.last().emitReady()
+        runCurrent()
+        val first = fixture.bridges.last()
+
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+
+        assertEquals("the live target keeps its single RFCOMM socket", 1, fixture.bridges.created.size)
+        assertEquals(1, fixture.bridges.created.single().openRealCount)
+        assertEquals(0, first.closeCount)
+        assertEquals(ADDRESS.lowercase(), fixture.coordinator.activeTargetAddress())
+        assertTrue(writable(fixture.coordinator))
     }
 
     private fun realA3954(address: String = ADDRESS) = PairedDevice(address, "SoundcoreA3954", false)
