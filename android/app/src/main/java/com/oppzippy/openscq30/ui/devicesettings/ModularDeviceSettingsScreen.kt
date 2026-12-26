@@ -126,6 +126,7 @@ import com.oppzippy.openscq30.ui.sound.isOnlyOneEarbudConnected
 import com.oppzippy.openscq30.ui.sound.isTws
 import com.oppzippy.openscq30.ui.sound.title
 import com.oppzippy.openscq30.ui.utils.NavTransitions
+import kotlinx.coroutines.delay
 
 private const val MODULAR_HOME = "overview"
 private const val MODULAR_SOUND = "sound"
