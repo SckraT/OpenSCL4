@@ -90,13 +90,21 @@ class AutoConnectCoordinatorOrderingTest {
         coordinator.requestSessionOpen()
         runCurrent()
         assertEquals(1, dispatcher.pending())
+        // Let the attempt's Open start before the recovery window ends, so the expired attempt owns a real
+        // session whose release the retry must wait for.
+        dispatcher.runAll()
+        runCurrent()
         advanceTimeBy(30_001)
         runCurrent()
         assertTrue(coordinator.sessionView.value.connection is ModularConnection.Failed)
 
         coordinator.requestSessionOpen()
         runCurrent()
-        assertEquals("only the expired Open is queued on the service", 1, dispatcher.pending())
+        assertEquals(
+            "the retry must not open a second session before the expired one is released",
+            1,
+            bridges.created.size,
+        )
         settle(dispatcher)
 
         assertEquals(2, bridges.created.size)
