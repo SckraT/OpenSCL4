@@ -29,27 +29,41 @@ pub struct DeviceBattery {
     pub progress: Option<f32>,
 }
 
+/// The battery levels of the connected device, in the same order as on the device overview.
+const BATTERY_SETTINGS: [(SettingId, BatteryLabel); 4] = [
+    (SettingId::BatteryLevelLeft, BatteryLabel::Left),
+    (SettingId::BatteryLevelRight, BatteryLabel::Right),
+    (SettingId::CaseBatteryLevel, BatteryLabel::Case),
+    (SettingId::BatteryLevel, BatteryLabel::Battery),
+];
+
+/// Whether the setting is one of the battery levels the device overview shows.
+///
+/// The catalog keeps the raw fraction in `Setting::Information.value` so [`battery_shape`]
+/// can read the model's resolution, and the percentage in `translated_value`. Surfaces that
+/// still report the percentage, such as the CLI, use this to tell battery readings apart.
+pub fn is_battery_setting(setting_id: SettingId) -> bool {
+    BATTERY_SETTINGS
+        .iter()
+        .any(|(battery_id, _)| *battery_id == setting_id)
+}
+
 /// Battery levels of the connected device, in the same order as on the device overview.
 pub fn device_batteries(settings: &SettingMap) -> Vec<DeviceBattery> {
-    [
-        (SettingId::BatteryLevelLeft, BatteryLabel::Left),
-        (SettingId::BatteryLevelRight, BatteryLabel::Right),
-        (SettingId::CaseBatteryLevel, BatteryLabel::Case),
-        (SettingId::BatteryLevel, BatteryLabel::Battery),
-    ]
-    .into_iter()
-    .filter_map(|(id, label)| match settings.get(&id) {
-        Some(Setting::Information {
-            value,
-            translated_value,
-        }) => Some(DeviceBattery {
-            label,
-            value: translated_value.clone(),
-            progress: battery_progress(value),
-        }),
-        _ => None,
-    })
-    .collect()
+    BATTERY_SETTINGS
+        .into_iter()
+        .filter_map(|(id, label)| match settings.get(&id) {
+            Some(Setting::Information {
+                value,
+                translated_value,
+            }) => Some(DeviceBattery {
+                label,
+                value: translated_value.clone(),
+                progress: battery_progress(value),
+            }),
+            _ => None,
+        })
+        .collect()
 }
 
 /// With only one earbud connected, the device reports no level for the other one; show it as a dash in its place so
@@ -319,6 +333,25 @@ mod tests {
         )]);
         assert!(battery_shape(&settings).is_tws);
         assert!(!battery_shape(&SettingMap::new()).is_tws);
+    }
+
+    #[test]
+    fn only_the_four_battery_levels_are_battery_settings() {
+        for id in [
+            SettingId::BatteryLevel,
+            SettingId::BatteryLevelLeft,
+            SettingId::BatteryLevelRight,
+            SettingId::CaseBatteryLevel,
+        ] {
+            assert!(is_battery_setting(id), "{id:?}");
+        }
+        for id in [
+            SettingId::TwsStatus,
+            SettingId::IsCharging,
+            SettingId::FirmwareVersion,
+        ] {
+            assert!(!is_battery_setting(id), "{id:?}");
+        }
     }
 
     #[test]

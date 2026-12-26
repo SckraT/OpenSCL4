@@ -3,6 +3,7 @@ use clap::ArgMatches;
 use indexmap::IndexMap;
 use macaddr::MacAddr6;
 use openscl4_session::{DeviceState, ModelDriver, SessionHandle};
+use openscq30_lib::client::battery;
 use openscq30_lib::client::catalog::{self, Readout};
 use openscq30_lib::settings::{self, CategoryId, Setting, SettingId};
 use openscq30_lib::storage::SavedDevicesStore;
@@ -330,7 +331,7 @@ async fn handle_setting(
             .iter()
             .map(|(setting_id, setting)| SettingIdValue {
                 setting_id: *setting_id,
-                value: setting.clone().into(),
+                value: reported_value(*setting_id, setting.clone()),
             })
             .collect::<Vec<_>>();
         println!("{}", serde_json::to_string_pretty(&table_items)?);
@@ -440,12 +441,28 @@ impl SettingIdValueTableItem {
             Setting::TimeOfDay {
                 minutes_after_midnight,
             } => DisplayableValue::MinutesAfterMidnight(minutes_after_midnight),
-            _ => DisplayableValue::Passthrough(setting.into()),
+            setting => DisplayableValue::Passthrough(reported_value(setting_id, setting)),
         };
         Self {
             setting_id,
             value: displayable_value,
         }
+    }
+}
+
+/// The value the CLI reports for a setting read through the catalog.
+///
+/// Battery settings keep the model's raw fraction in `Setting::Information.value` so the shared
+/// `battery_shape` reads the device's resolution; the CLI keeps printing the percentage the
+/// catalog already computes in `translated_value`.
+fn reported_value(setting_id: SettingId, setting: Setting) -> settings::Value {
+    match setting {
+        Setting::Information {
+            translated_value, ..
+        } if battery::is_battery_setting(setting_id) => {
+            settings::Value::String(translated_value.into())
+        }
+        setting => setting.into(),
     }
 }
 
