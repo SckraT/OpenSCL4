@@ -19,6 +19,7 @@ import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
 import com.oppzippy.openscq30.lib.wrapper.Value
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -29,6 +30,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -163,10 +165,12 @@ class ModularDeviceService internal constructor(
      */
     suspend fun openSession(target: ModularSessionTarget = ModularSessionTarget.DemoA3954) {
         // The native open runs on its own job, so a call that never returns cannot keep the caller
-        // waiting forever. When the caller gives up at the deadline, the abandoned open either skips
-        // the open before it starts or releases the late session as soon as the native call returns;
-        // the lifecycle mutex still prevents a second session from overlapping.
+        // waiting forever. When the caller gives up, the abandoned open skips the open before it starts,
+        // destroys a bridge whose native call returned after the deadline without publishing it, or
+        // releases the session it already published bound to this open's generation; the lifecycle
+        // mutex still prevents a second session from overlapping.
         val abandoned = AtomicBoolean(false)
+        val openedGeneration = AtomicLong(-1L)
         val operation = lifecycleScope.async {
             runCatching {
                 lifecycle.withLock {
@@ -176,7 +180,7 @@ class ModularDeviceService internal constructor(
                     if (abandoned.get()) {
                         return@withLock
                     }
-                    openLocked(target)
+                    openLocked(target, openedGeneration, abandoned)
                     if (abandoned.get()) {
                         releaseActiveLocked()
                     }
@@ -187,10 +191,12 @@ class ModularDeviceService internal constructor(
             withTimeoutOrNull(lifecycleWait) { operation.await() }
         } catch (cancellation: CancellationException) {
             abandoned.set(true)
+            releaseAbandonedOpen(openedGeneration.get())
             throw cancellation
         }
         if (completed == null) {
             abandoned.set(true)
+            releaseAbandonedOpen(openedGeneration.get())
             throw ModularSessionLifecycleTimeoutException()
         }
         completed.getOrThrow()
@@ -496,13 +502,51 @@ class ModularDeviceService internal constructor(
         finishCloseLocked(closing)
     }
 
-    private fun openLocked(target: ModularSessionTarget) {
+    /**
+     * Releases the session an abandoned open published just before its caller gave up.
+     *
+     * The check runs under the state lock and the release is bound to [generation], so it can never
+     * close a session that a later open created after this one was already released.
+     */
+    private fun releaseAbandonedOpen(generation: Long) {
+        val published = synchronized(lock) {
+            val active = session?.takeIf { it.generation == generation }
+            if (active != null) {
+                active.closing = true
+                true
+            } else {
+                false
+            }
+        }
+        if (!published) {
+            return
+        }
+        lifecycleScope.launch {
+            runCatching {
+                lifecycle.withLock {
+                    val closing = synchronized(lock) {
+                        session?.takeIf { it.generation == generation }?.also { it.closing = true }
+                    }
+                    if (closing != null) {
+                        finishCloseLocked(closing)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun openLocked(
+        target: ModularSessionTarget,
+        openedGeneration: AtomicLong,
+        abandoned: AtomicBoolean,
+    ) {
         val opened = createSession()
         val generation = synchronized(lock) {
             val generation = nextGeneration
             nextGeneration += 1
             generation
         }
+        openedGeneration.set(generation)
         try {
             when (target) {
                 ModularSessionTarget.DemoA3954 -> opened.openDemo()
@@ -522,13 +566,22 @@ class ModularDeviceService internal constructor(
             }
             val initial = opened.currentView()
             val registrationId = synchronized(lock) {
-                val active = ActiveSession(generation, opened, initial.revision, initial.sessionToken)
-                session = active
-                val registrationId = nextRegistrationId
-                nextRegistrationId += 1
-                active.registrationId = registrationId
-                publishLocked(initial, ModularSessionToken(generation))
-                registrationId
+                if (abandoned.get()) {
+                    // An open abandoned while the native call ran never becomes visible.
+                    null
+                } else {
+                    val active = ActiveSession(generation, opened, initial.revision, initial.sessionToken)
+                    session = active
+                    val registrationId = nextRegistrationId
+                    nextRegistrationId += 1
+                    active.registrationId = registrationId
+                    publishLocked(initial, ModularSessionToken(generation))
+                    registrationId
+                }
+            }
+            if (registrationId == null) {
+                runCatching { opened.destroy() }
+                return
             }
             // The bridge delivers the cached revision before subscribe returns; it is ignored as a
             // duplicate, and every later revision is accepted only for this generation and registration.
