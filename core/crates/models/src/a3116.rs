@@ -34,7 +34,7 @@ pub const EQUALIZER_BAND_COUNT: usize = 9;
 /// Highest volume value accepted by the legacy A3116 volume setting.
 pub const VOLUME_MAX: u8 = 16;
 /// The underlying battery scale, as registered by the legacy driver.
-const BATTERY_SCALE: u8 = 5;
+pub const BATTERY_SCALE: u8 = 5;
 /// Wire range of one A3116 equalizer band: integer decibels from -6 to 6.
 const EQUALIZER_MIN_DECIBELS: i16 = -6;
 const EQUALIZER_MAX_DECIBELS: i16 = 6;

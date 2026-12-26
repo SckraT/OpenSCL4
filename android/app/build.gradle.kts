@@ -181,6 +181,8 @@ dependencies {
     // UI Tests
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
     // Optional - Integration with activities
     implementation(libs.androidx.activity.compose)
     // Optional - Integration with ViewModels
@@ -273,6 +275,7 @@ val robolectricTest = tasks.register<Test>("testX86_64DebugUnitTestRobolectric")
         includeTestsMatching("*ModularA3951SubmodesRobolectricTest")
         includeTestsMatching("*DeviceServiceTaskRemovalTest")
         includeTestsMatching("*DeviceServiceForegroundNotificationTest")
+        includeTestsMatching("*ModularOverviewSystemBatteryRobolectricTest")
     }
 }
 
@@ -292,6 +295,7 @@ afterEvaluate {
             excludeTestsMatching("*ModularA3951SubmodesRobolectricTest")
             excludeTestsMatching("*DeviceServiceTaskRemovalTest")
             excludeTestsMatching("*DeviceServiceForegroundNotificationTest")
+            excludeTestsMatching("*ModularOverviewSystemBatteryRobolectricTest")
         }
     }
 }

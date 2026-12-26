@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -60,6 +61,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.oppzippy.openscq30.R
+import com.oppzippy.openscq30.features.battery.SystemBatteryViewModel
 import com.oppzippy.openscq30.features.battery.batteryShape
 import com.oppzippy.openscq30.features.battery.systemBatteryApplies
 import com.oppzippy.openscq30.features.battery.systemBatteryTwsApplies
@@ -83,6 +85,7 @@ import com.oppzippy.openscq30.features.modular.formatGainTenths
 import com.oppzippy.openscq30.features.modular.summaryRes
 import com.oppzippy.openscq30.features.modular.toDeviceSettingsContent
 import com.oppzippy.openscq30.features.modular.withoutPhoneLinkDependentValues
+import com.oppzippy.openscq30.features.preferences.DeviceUiPreferencesViewModel
 import com.oppzippy.openscq30.lib.wrapper.QuickPreset
 import com.oppzippy.openscq30.lib.wrapper.Value
 import com.oppzippy.openscq30.ui.ModularStoredPresetAction
@@ -151,7 +154,6 @@ private const val MODULAR_PROFILES = "profiles"
 @Composable
 fun ModularDeviceSettingsScreen(
     pilotState: ModularPilotState,
-    macAddress: String? = null,
     phoneLinkBlocked: Boolean = false,
     phoneLinkSyncing: Boolean = false,
     pendingWrites: Map<String, PendingSettingWrite>,
@@ -177,6 +179,14 @@ fun ModularDeviceSettingsScreen(
     quickPresetSlots: List<String?> = emptyList(),
     onFeaturedSettingSlotChange: (Int, String?) -> Unit = { _, _ -> },
     onQuickPresetSlotChange: (Int, String?) -> Unit = { _, _ -> },
+    /**
+     * The saved target's address, or the navigation's requested address when the session has no saved
+     * target, used only to look Android's own battery percentage up for the overview. It stays out of
+     * the snapshot, the logs and the notifications.
+     */
+    macAddress: String? = null,
+    preferences: DeviceUiPreferencesViewModel = hiltViewModel(),
+    systemBattery: SystemBatteryViewModel = hiltViewModel(),
 ) {
     val connection = pilotState.view.connection
     val snapshot = connection.confirmedSnapshot()
@@ -458,6 +468,9 @@ fun ModularDeviceSettingsScreen(
                             macAddress = macAddress,
                             phoneLinkBlocked = phoneLinkBlocked,
                             phoneLinkSyncing = phoneLinkSyncing,
+                            macAddress = macAddress,
+                            preferences = preferences,
+                            systemBattery = systemBattery,
                             quickPresets = storedPresets.map { it.name },
                             activeQuickPreset = lastAppliedStoredPreset,
                             onActivateQuickPreset = applyDisplayedStoredPreset,

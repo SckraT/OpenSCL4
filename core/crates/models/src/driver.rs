@@ -1,21 +1,22 @@
 //! The driver variants selected from a checked identity response.
 
 use crate::{
-    A3954_AIR_PRESSURE, A3954_AMBIENT_SOUND_MODE_CYCLE, A3954_CASE_BATTERY, A3954_CASE_FEATURES,
-    A3954_CASE_FIRMWARE, A3954_CASE_LANGUAGE, A3954_DUAL_CONNECTIONS, A3954_EASY_CHAT_ENABLED,
-    A3954_EASY_CHAT_WAIT_TIME, A3954_LDAC, A3954_LOW_BATTERY_PROMPT, A3954_SOUND_LEAK_COMPENSATION,
-    A3954_SOUND_MODE, A3954_STATE_LENGTH, A3954_TWS_CONNECTED, A3954_WEARING_DETECTION,
-    A3954SoundModeControls, AirPressure, AmbientNoiseCancelingMode, AmbientSoundModeCycle,
-    BatteryLevels, Capabilities, CaseFeatures, CaseLanguage, ChecksumKind, D1202_EQUALIZER_COMMAND,
-    DeviceState, DualConnectionsPage, EQUALIZER_COMMAND, EQUALIZER_WITH_DRC_COMMAND, EasyChat,
-    EqualizerSetting, EqualizerWrite, ExtendedSoundModeSetting, FirmwareVersion, ModelError,
-    NoiseCancelingMode, SettingsSnapshot, SoundMode, SoundModeControls, a3004, a3005, a3027, a3028,
-    a3031, a3033, a3035, a3040, a3062, a3116, a3909, a3926, a3930, a3931, a3933, a3936, a3944,
-    a3945, a3947, a3948, a3949, a3951, a3952, a3953, a3954_auto_power_off, a3954_buttons,
-    a3954_equalizer_channels, a3954_equalizer_write_body, a3954_limit_high_volume,
-    a3954_spatial_audio, a3954_state_serial_is_recognized, a3955, a3957, a3959, a3968,
-    battery_charging, battery_percent, d1202, d1301, decode_dual_connections_page, dual,
-    dual_with_peers, equalizer_with_drc, host_device, optional_bool, registry,
+    A3954_AIR_PRESSURE, A3954_AMBIENT_SOUND_MODE_CYCLE, A3954_BATTERY_SCALE, A3954_CASE_BATTERY,
+    A3954_CASE_BATTERY_SCALE, A3954_CASE_FEATURES, A3954_CASE_FIRMWARE, A3954_CASE_LANGUAGE,
+    A3954_DUAL_CONNECTIONS, A3954_EASY_CHAT_ENABLED, A3954_EASY_CHAT_WAIT_TIME, A3954_LDAC,
+    A3954_LOW_BATTERY_PROMPT, A3954_SOUND_LEAK_COMPENSATION, A3954_SOUND_MODE, A3954_STATE_LENGTH,
+    A3954_TWS_CONNECTED, A3954_WEARING_DETECTION, A3954SoundModeControls, AirPressure,
+    AmbientNoiseCancelingMode, AmbientSoundModeCycle, BatteryLevels, Capabilities, CaseFeatures,
+    CaseLanguage, ChecksumKind, D1202_EQUALIZER_COMMAND, DeviceState, DualConnectionsPage,
+    EQUALIZER_COMMAND, EQUALIZER_WITH_DRC_COMMAND, EasyChat, EqualizerSetting, EqualizerWrite,
+    ExtendedSoundModeSetting, FirmwareVersion, ModelError, NoiseCancelingMode, SettingsSnapshot,
+    SoundMode, SoundModeControls, a3004, a3005, a3027, a3028, a3031, a3033, a3035, a3040, a3062,
+    a3116, a3909, a3926, a3930, a3931, a3933, a3936, a3944, a3945, a3947, a3948, a3949, a3951,
+    a3952, a3953, a3954_auto_power_off, a3954_buttons, a3954_equalizer_channels,
+    a3954_equalizer_write_body, a3954_limit_high_volume, a3954_spatial_audio,
+    a3954_state_serial_is_recognized, a3955, a3957, a3959, a3968, battery_charging,
+    battery_percent, d1202, d1301, decode_dual_connections_page, dual, dual_with_peers,
+    equalizer_with_drc, host_device, optional_bool, registry,
 };
 
 /// A driver selected from a checked identity response.
@@ -1099,9 +1100,9 @@ impl ModelDriver {
         }
         let battery = BatteryLevels {
             device: None,
-            left: battery_percent(body[2], 100, 0)?,
-            right: battery_percent(body[3], 100, 0)?,
-            case: battery_percent(body[A3954_CASE_BATTERY], 10, 1)?,
+            left: battery_percent(body[2], A3954_BATTERY_SCALE, 0)?,
+            right: battery_percent(body[3], A3954_BATTERY_SCALE, 0)?,
+            case: battery_percent(body[A3954_CASE_BATTERY], A3954_CASE_BATTERY_SCALE, 1)?,
         };
         let tws_connected = optional_bool(body[A3954_TWS_CONNECTED]);
         let sound_mode = SoundMode::decode(body[A3954_SOUND_MODE])?;

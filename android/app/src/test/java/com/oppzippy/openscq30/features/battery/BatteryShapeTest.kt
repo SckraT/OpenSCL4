@@ -1,6 +1,9 @@
 package com.oppzippy.openscq30.features.battery
 
+import com.oppzippy.openscq30.lib.wrapper.Setting
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -23,5 +26,35 @@ class BatteryShapeTest {
         assertTrue(systemBatteryTwsApplies(coarsePair))
         assertFalse(systemBatteryTwsApplies(exactPair))
         assertFalse(systemBatteryTwsApplies(single))
+    }
+
+    @Test
+    fun the_shape_reads_the_scale_from_the_raw_fraction_and_not_from_a_percentage() {
+        // The modular catalog publishes the raw fraction as the value and the percentage as the shown
+        // one, exactly as the legacy drivers do.
+        val pair = listOf(
+            "twsStatus" to Setting.InformationSetting("Connected", "Connected"),
+        )
+        val percentage = batteryShape(
+            mapOf(
+                "batteryLevelLeft" to Setting.InformationSetting("100%", "100%"),
+            ) + pair,
+        )
+        assertTrue(percentage.isTws)
+        assertNull("a bare percentage carries no scale", percentage.scale)
+
+        val fraction = batteryShape(
+            mapOf(
+                "batteryLevelLeft" to Setting.InformationSetting("100/100", "100%"),
+            ) + pair,
+        )
+        assertTrue(fraction.isTws)
+        assertEquals(100, fraction.scale)
+        assertFalse(
+            "an exact pair must not offer the system percentage",
+            systemBatteryApplies(fraction),
+        )
+        assertFalse(systemBatteryTwsApplies(fraction))
+        assertFalse(useSystemBattery(SystemBatteryMode.Always, fraction, 100))
     }
 }

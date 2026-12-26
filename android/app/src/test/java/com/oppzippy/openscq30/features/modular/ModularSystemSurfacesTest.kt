@@ -96,7 +96,7 @@ class ModularSystemSurfacesTest {
             "batteryLevel",
             "information",
             ModularPilotSettingKind.INFORMATION,
-            Setting.InformationSetting("96%", "96%"),
+            Setting.InformationSetting("96/100", "96%"),
             ModularPilotAvailability.Available,
         ),
     )
@@ -142,7 +142,7 @@ class ModularSystemSurfacesTest {
             "batteryLevel",
             "information",
             ModularSettingKind.INFORMATION,
-            Setting.InformationSetting("96%", "96%"),
+            Setting.InformationSetting("96/100", "96%"),
             ClientSettingAvailability.Available,
         ),
     )
@@ -211,7 +211,7 @@ class ModularSystemSurfacesTest {
             ),
             rows[2],
         )
-        assertEquals(WidgetSetting.Information("batteryLevel", Setting.InformationSetting("96%", "96%")), rows[3])
+        assertEquals(WidgetSetting.Information("batteryLevel", Setting.InformationSetting("96/100", "96%")), rows[3])
     }
 
     @Test
@@ -690,7 +690,7 @@ class ModularSystemSurfacesTest {
     fun aNewConfirmedRevisionUpdatesTheConfiguredBatteryRow() {
         val updated = catalog().map { entry ->
             if (entry.settingId == "batteryLevel") {
-                entry.copy(setting = Setting.InformationSetting("91%", "91%"))
+                entry.copy(setting = Setting.InformationSetting("91/100", "91%"))
             } else {
                 entry
             }
@@ -701,7 +701,7 @@ class ModularSystemSurfacesTest {
         )
 
         assertEquals(
-            listOf(WidgetSetting.Information("batteryLevel", Setting.InformationSetting("91%", "91%"))),
+            listOf(WidgetSetting.Information("batteryLevel", Setting.InformationSetting("91/100", "91%"))),
             rows,
         )
     }
@@ -800,7 +800,7 @@ class ModularSystemSurfacesTest {
             },
         )
         assertTrue(rows[0] is WidgetSetting.ReadOnly)
-        assertEquals(WidgetSetting.Information("batteryLevel", Setting.InformationSetting("96%", "96%")), rows[2])
+        assertEquals(WidgetSetting.Information("batteryLevel", Setting.InformationSetting("96/100", "96%")), rows[2])
 
         val state = reconnecting.toWidgetState(
             ModularPilotSurfaceRevision(4L, ModularSessionToken(1L), 9L),

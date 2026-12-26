@@ -56,7 +56,7 @@ pub const BUTTON_COMMAND: [u8; 2] = [0x04, 0x81];
 /// Reset-all-buttons action command.
 pub const RESET_BUTTONS_COMMAND: [u8; 2] = [0x04, 0x82];
 
-const BATTERY_SCALE: u8 = 5;
+pub const BATTERY_SCALE: u8 = 5;
 const BUTTON_ENTRY_LENGTH: usize = 2;
 /// Action byte value of a disabled button in the TWS low-bits encoding.
 pub const DISABLED_ACTION: u8 = 0x0F;

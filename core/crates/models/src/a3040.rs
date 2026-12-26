@@ -48,7 +48,7 @@ const HEAR_ID_GENRE: std::ops::Range<usize> = 133..135;
 const HEAR_ID_VOLUME_BANDS: usize = 10;
 const HEAR_ID_CHANNELS: usize = 2;
 
-const BATTERY_SCALE: u8 = 5;
+pub const BATTERY_SCALE: u8 = 5;
 /// Number of equalizer bands carried by the model's curve.
 pub const EQUALIZER_BAND_COUNT: usize = 10;
 /// Length of the measured equalizer write body.

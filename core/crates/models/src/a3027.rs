@@ -25,7 +25,7 @@ const SOUND_MODE: usize = a3028::A3028_SOUND_MODE_FIELDS.start;
 const SOUND_MODE_CONTROLS: std::ops::Range<usize> = 36..39;
 const FIRMWARE: std::ops::Range<usize> = 39..44;
 pub const SERIAL: std::ops::Range<usize> = 44..60;
-const BATTERY_SCALE: u8 = 5;
+pub const BATTERY_SCALE: u8 = 5;
 
 /// Reads the model-specific serial from the measured state layout.
 pub fn state_serial(body: &[u8]) -> Result<RedactedSerial<'_>, ModelError> {

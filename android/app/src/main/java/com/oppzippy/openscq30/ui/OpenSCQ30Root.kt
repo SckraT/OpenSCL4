@@ -31,6 +31,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.battery.SystemBatteryMode
+import com.oppzippy.openscq30.features.battery.SystemBatteryViewModel
 import com.oppzippy.openscq30.features.battery.batteryShape
 import com.oppzippy.openscq30.features.battery.rememberSystemBatteryPercent
 import com.oppzippy.openscq30.features.battery.systemBatteryApplies
@@ -70,6 +71,7 @@ import kotlinx.coroutines.flow.flowOf
 fun OpenSCQ30Root(
     viewModel: OpenSCQ30RootViewModel = hiltViewModel(),
     uiPreferences: DeviceUiPreferencesViewModel = hiltViewModel(),
+    systemBattery: SystemBatteryViewModel = hiltViewModel(),
 ) {
     viewModel.toastHandler.Show()
     OpenSCQ30Theme(darkTheme = prefersDarkTheme(), dynamicColor = prefersDynamicColor()) {
@@ -140,6 +142,8 @@ fun OpenSCQ30Root(
                                     requestedMacAddress = requestedMacAddress,
                                     phoneLinkBlocked = phoneLinkBlocked,
                                     phoneLinkSyncing = phoneLinkSyncing,
+                                    preferences = uiPreferences,
+                                    systemBattery = systemBattery,
                                     onShowDeviceList = { navigation = navigation.showList() },
                                     onDisconnected = { navigation = navigation.clearDevice() },
                                 )
@@ -156,6 +160,7 @@ fun OpenSCQ30Root(
                                             requestedMacAddress = requestedMacAddress,
                                             showOneEarbudBadge = showOneEarbudBadge,
                                             systemBatteryMode = systemBatteryMode,
+                                            systemBattery = systemBattery,
                                         ),
                                     )
                                 } else {
@@ -168,7 +173,8 @@ fun OpenSCQ30Root(
                                             val shape = batteryShape(values)
                                             val systemPercent = rememberSystemBatteryPercent(
                                                 it,
-                                                systemBatteryMode != SystemBatteryMode.Off,
+                                                systemBatteryMode,
+                                                systemBattery,
                                             )
                                             val systemReading = systemPercent?.takeIf {
                                                 useSystemBattery(systemBatteryMode, shape, it)
@@ -238,13 +244,15 @@ private val deviceNavigationSaver = listSaver<DeviceNavigationState, Any?>(
 )
 
 @Composable
-private fun DeviceScreen(
+internal fun DeviceScreen(
     viewModel: OpenSCQ30RootViewModel,
     status: ConnectionStatus,
     modularScreen: ModularDeviceScreenState?,
     requestedMacAddress: String?,
     phoneLinkBlocked: Boolean,
     phoneLinkSyncing: Boolean,
+    preferences: DeviceUiPreferencesViewModel,
+    systemBattery: SystemBatteryViewModel,
     onShowDeviceList: () -> Unit,
     onDisconnected: () -> Unit,
 ) {
@@ -276,6 +284,9 @@ private fun DeviceScreen(
                 macAddress = modularScreen.address ?: requestedMacAddress,
                 phoneLinkBlocked = phoneLinkBlocked,
                 phoneLinkSyncing = phoneLinkSyncing,
+                macAddress = modularScreen.address ?: requestedMacAddress,
+                preferences = preferences,
+                systemBattery = systemBattery,
                 pendingWrites = modularPendingWrites,
                 writeFeedback = modularWriteFeedback,
                 onBack = onShowDeviceList,
@@ -367,6 +378,7 @@ private fun activeDeviceForModular(
     requestedMacAddress: String?,
     showOneEarbudBadge: Boolean,
     systemBatteryMode: SystemBatteryMode,
+    systemBattery: SystemBatteryViewModel,
 ): ActiveDevice? {
     val address = session.address ?: requestedMacAddress
     val activeDevice = modularListActiveDevice(address, session.pilotState, showOneEarbudBadge) ?: return null
@@ -375,7 +387,8 @@ private fun activeDeviceForModular(
     val shape = remember(settings) { batteryShape(settings) }
     val systemPercent = rememberSystemBatteryPercent(
         activeDevice.macAddress,
-        systemBatteryMode != SystemBatteryMode.Off,
+        systemBatteryMode,
+        systemBattery,
     )
     val systemReading = systemPercent?.takeIf { useSystemBattery(systemBatteryMode, shape, it) }
     return if (systemReading != null) {

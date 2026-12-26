@@ -27,7 +27,7 @@ const BATTERY_LEFT: usize = 2;
 /// Body offset of the right battery level shared by the family's state layout.
 const BATTERY_RIGHT: usize = 3;
 /// Full-scale value of one battery step shared by the family's state layout.
-const BATTERY_SCALE: u8 = 5;
+pub const BATTERY_SCALE: u8 = 5;
 /// Body offset of the left charging flag shared by the family's state layout.
 const BATTERY_CHARGING_LEFT: usize = 4;
 /// Body offset of the right charging flag shared by the family's state layout.

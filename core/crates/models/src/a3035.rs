@@ -48,7 +48,7 @@ pub const A3035_VOICE_PROMPT: usize = 90;
 /// Body offset of the power-on battery notice flag.
 pub const A3035_BATTERY_ALERT: usize = 91;
 
-const BATTERY_SCALE: u8 = 5;
+pub const BATTERY_SCALE: u8 = 5;
 /// Number of equalizer bands carried by the family's curve.
 pub const EQUALIZER_BAND_COUNT: usize = 10;
 /// Length of the measured equalizer write body.

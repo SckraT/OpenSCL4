@@ -423,7 +423,7 @@
           "setting": {
             "translatedValue": "80%",
             "type": "information",
-            "value": "80%"
+            "value": "4/5"
           },
           "settingId": "batteryLevel"
         },
@@ -877,7 +877,7 @@
           "setting": {
             "translatedValue": "80%",
             "type": "information",
-            "value": "80%"
+            "value": "8/10"
           },
           "settingId": "batteryLevel"
         },
@@ -1349,7 +1349,7 @@
           "setting": {
             "translatedValue": "100%",
             "type": "information",
-            "value": "100%"
+            "value": "5/5"
           },
           "settingId": "batteryLevel"
         },
@@ -1811,7 +1811,7 @@
           "setting": {
             "translatedValue": "100%",
             "type": "information",
-            "value": "100%"
+            "value": "5/5"
           },
           "settingId": "batteryLevel"
         },
@@ -2273,7 +2273,7 @@
           "setting": {
             "translatedValue": "100%",
             "type": "information",
-            "value": "100%"
+            "value": "5/5"
           },
           "settingId": "batteryLevel"
         },
@@ -2745,7 +2745,7 @@
           "setting": {
             "translatedValue": "100%",
             "type": "information",
-            "value": "100%"
+            "value": "5/5"
           },
           "settingId": "batteryLevel"
         },
@@ -3254,7 +3254,7 @@
           "setting": {
             "translatedValue": "100%",
             "type": "information",
-            "value": "100%"
+            "value": "5/5"
           },
           "settingId": "batteryLevelLeft"
         },
@@ -3265,7 +3265,7 @@
           "setting": {
             "translatedValue": "80%",
             "type": "information",
-            "value": "80%"
+            "value": "4/5"
           },
           "settingId": "batteryLevelRight"
         },
@@ -3726,7 +3726,7 @@
           "setting": {
             "translatedValue": "80%",
             "type": "information",
-            "value": "80%"
+            "value": "4/5"
           },
           "settingId": "batteryLevel"
         },
@@ -4419,7 +4419,7 @@
           "setting": {
             "translatedValue": "100%",
             "type": "information",
-            "value": "100%"
+            "value": "5/5"
           },
           "settingId": "batteryLevel"
         }
@@ -5088,7 +5088,7 @@
           "setting": {
             "translatedValue": "60%",
             "type": "information",
-            "value": "60%"
+            "value": "3/5"
           },
           "settingId": "batteryLevel"
         }
@@ -5780,7 +5780,7 @@
           "setting": {
             "translatedValue": "30%",
             "type": "information",
-            "value": "30%"
+            "value": "3/10"
           },
           "settingId": "batteryLevel"
         },
@@ -6073,7 +6073,7 @@
           "setting": {
             "translatedValue": "100%",
             "type": "information",
-            "value": "100%"
+            "value": "5/5"
           },
           "settingId": "batteryLevel"
         },
@@ -6547,7 +6547,7 @@
           "setting": {
             "translatedValue": "100%",
             "type": "information",
-            "value": "100%"
+            "value": "5/5"
           },
           "settingId": "batteryLevelLeft"
         },
@@ -6558,7 +6558,7 @@
           "setting": {
             "translatedValue": "100%",
             "type": "information",
-            "value": "100%"
+            "value": "5/5"
           },
           "settingId": "batteryLevelRight"
         },
@@ -6569,7 +6569,7 @@
           "setting": {
             "translatedValue": "40%",
             "type": "information",
-            "value": "40%"
+            "value": "2/5"
           },
           "settingId": "caseBatteryLevel"
         },
@@ -7170,7 +7170,7 @@
           "setting": {
             "translatedValue": "90%",
             "type": "information",
-            "value": "90%"
+            "value": "9/10"
           },
           "settingId": "batteryLevelLeft"
         },
@@ -7181,7 +7181,7 @@
           "setting": {
             "translatedValue": "90%",
             "type": "information",
-            "value": "90%"
+            "value": "9/10"
           },
           "settingId": "batteryLevelRight"
         },
@@ -7192,7 +7192,7 @@
           "setting": {
             "translatedValue": "80%",
             "type": "information",
-            "value": "80%"
+            "value": "8/10"
           },
           "settingId": "caseBatteryLevel"
         },
@@ -8018,7 +8018,7 @@
           "setting": {
             "translatedValue": "60%",
             "type": "information",
-            "value": "60%"
+            "value": "6/10"
           },
           "settingId": "batteryLevelLeft"
         },
@@ -8029,7 +8029,7 @@
           "setting": {
             "translatedValue": "100%",
             "type": "information",
-            "value": "100%"
+            "value": "10/10"
           },
           "settingId": "batteryLevelRight"
         },
@@ -8573,7 +8573,7 @@
           "setting": {
             "translatedValue": "100%",
             "type": "information",
-            "value": "100%"
+            "value": "5/5"
           },
           "settingId": "batteryLevelRight"
         },
@@ -9213,7 +9213,7 @@
           "setting": {
             "translatedValue": "60%",
             "type": "information",
-            "value": "60%"
+            "value": "3/5"
           },
           "settingId": "batteryLevelLeft"
         },
@@ -9224,7 +9224,7 @@
           "setting": {
             "translatedValue": "80%",
             "type": "information",
-            "value": "80%"
+            "value": "4/5"
           },
           "settingId": "batteryLevelRight"
         },
@@ -9883,7 +9883,7 @@
           "setting": {
             "translatedValue": "80%",
             "type": "information",
-            "value": "80%"
+            "value": "4/5"
           },
           "settingId": "batteryLevelLeft"
         },
@@ -9894,7 +9894,7 @@
           "setting": {
             "translatedValue": "100%",
             "type": "information",
-            "value": "100%"
+            "value": "5/5"
           },
           "settingId": "batteryLevelRight"
         },
@@ -10465,7 +10465,7 @@
           "setting": {
             "translatedValue": "0%",
             "type": "information",
-            "value": "0%"
+            "value": "0/5"
           },
           "settingId": "batteryLevelLeft"
         },
@@ -10476,7 +10476,7 @@
           "setting": {
             "translatedValue": "0%",
             "type": "information",
-            "value": "0%"
+            "value": "0/5"
           },
           "settingId": "batteryLevelRight"
         },
@@ -11251,7 +11251,7 @@
           "setting": {
             "translatedValue": "0%",
             "type": "information",
-            "value": "0%"
+            "value": "0/5"
           },
           "settingId": "batteryLevelLeft"
         },
@@ -11262,7 +11262,7 @@
           "setting": {
             "translatedValue": "0%",
             "type": "information",
-            "value": "0%"
+            "value": "0/5"
           },
           "settingId": "batteryLevelRight"
         },
@@ -11273,7 +11273,7 @@
           "setting": {
             "translatedValue": "0%",
             "type": "information",
-            "value": "0%"
+            "value": "0/5"
           },
           "settingId": "caseBatteryLevel"
         },
@@ -11844,7 +11844,7 @@
           "setting": {
             "translatedValue": "0%",
             "type": "information",
-            "value": "0%"
+            "value": "0/5"
           },
           "settingId": "batteryLevelLeft"
         },
@@ -11855,7 +11855,7 @@
           "setting": {
             "translatedValue": "0%",
             "type": "information",
-            "value": "0%"
+            "value": "0/5"
           },
           "settingId": "batteryLevelRight"
         },
@@ -12718,7 +12718,7 @@
           "setting": {
             "translatedValue": "100%",
             "type": "information",
-            "value": "100%"
+            "value": "5/5"
           },
           "settingId": "batteryLevelLeft"
         },
@@ -12729,7 +12729,7 @@
           "setting": {
             "translatedValue": "60%",
             "type": "information",
-            "value": "60%"
+            "value": "3/5"
           },
           "settingId": "batteryLevelRight"
         },
@@ -12740,7 +12740,7 @@
           "setting": {
             "translatedValue": "80%",
             "type": "information",
-            "value": "80%"
+            "value": "8/10"
           },
           "settingId": "caseBatteryLevel"
         },
@@ -13515,7 +13515,7 @@
           "setting": {
             "translatedValue": "0%",
             "type": "information",
-            "value": "0%"
+            "value": "0/5"
           },
           "settingId": "batteryLevelLeft"
         },
@@ -13526,7 +13526,7 @@
           "setting": {
             "translatedValue": "0%",
             "type": "information",
-            "value": "0%"
+            "value": "0/5"
           },
           "settingId": "batteryLevelRight"
         },
@@ -13537,7 +13537,7 @@
           "setting": {
             "translatedValue": "0%",
             "type": "information",
-            "value": "0%"
+            "value": "0/5"
           },
           "settingId": "caseBatteryLevel"
         },
@@ -14177,7 +14177,7 @@
           "setting": {
             "translatedValue": "100%",
             "type": "information",
-            "value": "100%"
+            "value": "5/5"
           },
           "settingId": "batteryLevelLeft"
         },
@@ -14188,7 +14188,7 @@
           "setting": {
             "translatedValue": "100%",
             "type": "information",
-            "value": "100%"
+            "value": "5/5"
           },
           "settingId": "batteryLevelRight"
         },
@@ -14846,7 +14846,7 @@
           "setting": {
             "translatedValue": "0%",
             "type": "information",
-            "value": "0%"
+            "value": "0/5"
           },
           "settingId": "batteryLevelLeft"
         },
@@ -14857,7 +14857,7 @@
           "setting": {
             "translatedValue": "0%",
             "type": "information",
-            "value": "0%"
+            "value": "0/5"
           },
           "settingId": "batteryLevelRight"
         },
@@ -14868,7 +14868,7 @@
           "setting": {
             "translatedValue": "0%",
             "type": "information",
-            "value": "0%"
+            "value": "0/5"
           },
           "settingId": "caseBatteryLevel"
         },
@@ -15877,7 +15877,7 @@
           "setting": {
             "translatedValue": "40%",
             "type": "information",
-            "value": "40%"
+            "value": "2/5"
           },
           "settingId": "batteryLevelLeft"
         },
@@ -15888,7 +15888,7 @@
           "setting": {
             "translatedValue": "80%",
             "type": "information",
-            "value": "80%"
+            "value": "4/5"
           },
           "settingId": "batteryLevelRight"
         },
@@ -15899,7 +15899,7 @@
           "setting": {
             "translatedValue": "40%",
             "type": "information",
-            "value": "40%"
+            "value": "2/5"
           },
           "settingId": "caseBatteryLevel"
         },
@@ -16548,7 +16548,7 @@
           "setting": {
             "translatedValue": "100%",
             "type": "information",
-            "value": "100%"
+            "value": "5/5"
           },
           "settingId": "batteryLevelLeft"
         },
@@ -16559,7 +16559,7 @@
           "setting": {
             "translatedValue": "100%",
             "type": "information",
-            "value": "100%"
+            "value": "5/5"
           },
           "settingId": "batteryLevelRight"
         },
@@ -17204,7 +17204,7 @@
           "setting": {
             "translatedValue": "100%",
             "type": "information",
-            "value": "100%"
+            "value": "5/5"
           },
           "settingId": "batteryLevelLeft"
         },
@@ -17215,7 +17215,7 @@
           "setting": {
             "translatedValue": "80%",
             "type": "information",
-            "value": "80%"
+            "value": "4/5"
           },
           "settingId": "batteryLevelRight"
         },
@@ -17977,7 +17977,7 @@
           "setting": {
             "translatedValue": "100%",
             "type": "information",
-            "value": "100%"
+            "value": "5/5"
           },
           "settingId": "batteryLevelLeft"
         },
@@ -17988,7 +17988,7 @@
           "setting": {
             "translatedValue": "40%",
             "type": "information",
-            "value": "40%"
+            "value": "2/5"
           },
           "settingId": "batteryLevelRight"
         },
@@ -18840,7 +18840,7 @@
           "setting": {
             "translatedValue": "80%",
             "type": "information",
-            "value": "80%"
+            "value": "4/5"
           },
           "settingId": "batteryLevelLeft"
         },
@@ -18851,7 +18851,7 @@
           "setting": {
             "translatedValue": "80%",
             "type": "information",
-            "value": "80%"
+            "value": "4/5"
           },
           "settingId": "batteryLevelRight"
         },
@@ -18862,7 +18862,7 @@
           "setting": {
             "translatedValue": "80%",
             "type": "information",
-            "value": "80%"
+            "value": "4/5"
           },
           "settingId": "caseBatteryLevel"
         },
@@ -19726,7 +19726,7 @@
           "setting": {
             "translatedValue": "100%",
             "type": "information",
-            "value": "100%"
+            "value": "5/5"
           },
           "settingId": "batteryLevelLeft"
         },
@@ -19737,7 +19737,7 @@
           "setting": {
             "translatedValue": "100%",
             "type": "information",
-            "value": "100%"
+            "value": "5/5"
           },
           "settingId": "batteryLevelRight"
         },
@@ -19748,7 +19748,7 @@
           "setting": {
             "translatedValue": "100%",
             "type": "information",
-            "value": "100%"
+            "value": "5/5"
           },
           "settingId": "caseBatteryLevel"
         },
@@ -20921,7 +20921,7 @@
           "setting": {
             "translatedValue": "96%",
             "type": "information",
-            "value": "96%"
+            "value": "96/100"
           },
           "settingId": "batteryLevelLeft"
         },
@@ -20932,7 +20932,7 @@
           "setting": {
             "translatedValue": "98%",
             "type": "information",
-            "value": "98%"
+            "value": "98/100"
           },
           "settingId": "batteryLevelRight"
         },
@@ -20943,7 +20943,7 @@
           "setting": {
             "translatedValue": "100%",
             "type": "information",
-            "value": "100%"
+            "value": "10/10"
           },
           "settingId": "caseBatteryLevel"
         },
@@ -21962,7 +21962,7 @@
           "setting": {
             "translatedValue": "100%",
             "type": "information",
-            "value": "100%"
+            "value": "5/5"
           },
           "settingId": "batteryLevelLeft"
         },
@@ -21973,7 +21973,7 @@
           "setting": {
             "translatedValue": "100%",
             "type": "information",
-            "value": "100%"
+            "value": "5/5"
           },
           "settingId": "batteryLevelRight"
         },
@@ -21984,7 +21984,7 @@
           "setting": {
             "translatedValue": "60%",
             "type": "information",
-            "value": "60%"
+            "value": "3/5"
           },
           "settingId": "caseBatteryLevel"
         },
@@ -22996,7 +22996,7 @@
           "setting": {
             "translatedValue": "90%",
             "type": "information",
-            "value": "90%"
+            "value": "9/10"
           },
           "settingId": "batteryLevelLeft"
         },
@@ -23007,7 +23007,7 @@
           "setting": {
             "translatedValue": "90%",
             "type": "information",
-            "value": "90%"
+            "value": "9/10"
           },
           "settingId": "batteryLevelRight"
         },
@@ -23018,7 +23018,7 @@
           "setting": {
             "translatedValue": "30%",
             "type": "information",
-            "value": "30%"
+            "value": "3/10"
           },
           "settingId": "caseBatteryLevel"
         },
@@ -23963,7 +23963,7 @@
           "setting": {
             "translatedValue": "50%",
             "type": "information",
-            "value": "50%"
+            "value": "5/10"
           },
           "settingId": "batteryLevelLeft"
         },
@@ -23974,7 +23974,7 @@
           "setting": {
             "translatedValue": "60%",
             "type": "information",
-            "value": "60%"
+            "value": "6/10"
           },
           "settingId": "batteryLevelRight"
         },
@@ -24810,7 +24810,7 @@
           "setting": {
             "translatedValue": "100%",
             "type": "information",
-            "value": "100%"
+            "value": "5/5"
           },
           "settingId": "batteryLevelLeft"
         },
@@ -24821,7 +24821,7 @@
           "setting": {
             "translatedValue": "100%",
             "type": "information",
-            "value": "100%"
+            "value": "5/5"
           },
           "settingId": "batteryLevelRight"
         },
@@ -24832,7 +24832,7 @@
           "setting": {
             "translatedValue": "40%",
             "type": "information",
-            "value": "40%"
+            "value": "2/5"
           },
           "settingId": "caseBatteryLevel"
         },
@@ -25364,7 +25364,7 @@
           "setting": {
             "translatedValue": "100%",
             "type": "information",
-            "value": "100%"
+            "value": "10/10"
           },
           "settingId": "batteryLevelLeft"
         },
@@ -25375,7 +25375,7 @@
           "setting": {
             "translatedValue": "10%",
             "type": "information",
-            "value": "10%"
+            "value": "1/10"
           },
           "settingId": "batteryLevelRight"
         },
@@ -26344,7 +26344,7 @@
           "setting": {
             "translatedValue": "100%",
             "type": "information",
-            "value": "100%"
+            "value": "10/10"
           },
           "settingId": "batteryLevelLeft"
         },
@@ -26355,7 +26355,7 @@
           "setting": {
             "translatedValue": "100%",
             "type": "information",
-            "value": "100%"
+            "value": "10/10"
           },
           "settingId": "batteryLevelRight"
         },
@@ -26366,7 +26366,7 @@
           "setting": {
             "translatedValue": "40%",
             "type": "information",
-            "value": "40%"
+            "value": "4/10"
           },
           "settingId": "caseBatteryLevel"
         },
@@ -27357,7 +27357,7 @@
           "setting": {
             "translatedValue": "100%",
             "type": "information",
-            "value": "100%"
+            "value": "10/10"
           },
           "settingId": "batteryLevelLeft"
         },
@@ -27368,7 +27368,7 @@
           "setting": {
             "translatedValue": "100%",
             "type": "information",
-            "value": "100%"
+            "value": "10/10"
           },
           "settingId": "batteryLevelRight"
         },
@@ -27379,7 +27379,7 @@
           "setting": {
             "translatedValue": "100%",
             "type": "information",
-            "value": "100%"
+            "value": "10/10"
           },
           "settingId": "caseBatteryLevel"
         },
@@ -27983,7 +27983,7 @@
           "setting": {
             "translatedValue": "100%",
             "type": "information",
-            "value": "100%"
+            "value": "10/10"
           },
           "settingId": "batteryLevelLeft"
         },
@@ -27994,7 +27994,7 @@
           "setting": {
             "translatedValue": "100%",
             "type": "information",
-            "value": "100%"
+            "value": "10/10"
           },
           "settingId": "batteryLevelRight"
         },

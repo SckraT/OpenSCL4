@@ -33,7 +33,7 @@ use crate::{
 pub const STATE_LENGTH: usize = 55;
 /// Prefix consumed by the legacy state parser.
 pub const PARSED_LENGTH: usize = 48;
-const BATTERY_SCALE: u8 = 10;
+pub const BATTERY_SCALE: u8 = 10;
 const BATTERY_OFFSET: u8 = 1;
 const FIRMWARE: Range<usize> = 2..7;
 pub const SERIAL: Range<usize> = 7..23;

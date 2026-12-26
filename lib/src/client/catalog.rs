@@ -930,10 +930,16 @@ pub fn setting(state: &DeviceState, readout: &Readout, setting_id: SettingId) ->
         Id::FirmwareVersionLeft => information(state.firmware_left?.to_string()),
         Id::FirmwareVersionRight => information(state.firmware_right?.to_string()),
         Id::CaseFirmwareVersion => information(state.firmware_case?.to_string()),
-        Id::BatteryLevel => information(format!("{}%", state.battery.device?)),
-        Id::BatteryLevelLeft => information(format!("{}%", state.battery.left?)),
-        Id::BatteryLevelRight => information(format!("{}%", state.battery.right?)),
-        Id::CaseBatteryLevel => information(format!("{}%", state.battery.case?)),
+        Id::BatteryLevel => battery_information(state.battery.device?, state.model.battery_scale()),
+        Id::BatteryLevelLeft => {
+            battery_information(state.battery.left?, state.model.battery_scale())
+        }
+        Id::BatteryLevelRight => {
+            battery_information(state.battery.right?, state.model.battery_scale())
+        }
+        Id::CaseBatteryLevel => {
+            battery_information(state.battery.case?, state.model.case_battery_scale())
+        }
         Id::IsCharging => charging_text(state.battery_charging?),
         Id::IsChargingLeft => charging_text(state.battery_charging_left?),
         Id::IsChargingRight => charging_text(state.battery_charging_right?),
@@ -1532,6 +1538,19 @@ impl std::fmt::Display for CommandTranslationError {
 
 impl std::error::Error for CommandTranslationError {}
 
+/// A battery reading with the model's raw fraction preserved for clients.
+///
+/// The state stores percentages; the raw numerator is reconstructed on the
+/// model's declared step scale so `battery_shape` can recognize exact readings
+/// and the UI's progress fraction keeps the same value as the legacy driver.
+/// The decoder truncates `step * 100 / scale`, so the nearest step is
+/// recovered instead of truncating `percent * scale / 100` again; for scales
+/// that divide 100 exactly (5, 10 and 100) the result is unchanged.
+fn battery_information(percent: u8, scale: u8) -> Setting {
+    let numerator = (u16::from(percent) * u16::from(scale) + 50) / 100;
+    information_with_translation(format!("{numerator}/{scale}"), &format!("{percent}%"))
+}
+
 #[cfg(test)]
 mod tests {
     use openscl4_models::{
@@ -1839,5 +1858,42 @@ mod tests {
             CommandTranslationError,
             ambient_sound_mode_command(&state, "AirplaneMode", &strengths).unwrap_err()
         );
+    }
+
+    /// The raw fraction is reconstructed on the model's scale, including a
+    /// scale that does not divide 100, so a future battery scale cannot silently
+    /// truncate every reading to zero steps.
+    #[test]
+    fn battery_fraction_reconstructs_the_models_step_for_any_scale() {
+        for (percent, scale, expected) in [
+            (0, 5, "0/5"),
+            (20, 5, "1/5"),
+            (100, 5, "5/5"),
+            (10, 10, "1/10"),
+            (80, 10, "8/10"),
+            (100, 10, "10/10"),
+            (0, 100, "0/100"),
+            (83, 100, "83/100"),
+            (100, 100, "100/100"),
+            // Scales that do not divide 100: the nearest step is recovered
+            // rather than truncating `percent * scale / 100`.
+            (33, 3, "1/3"),
+            (66, 3, "2/3"),
+            (100, 3, "3/3"),
+            (14, 7, "1/7"),
+            (28, 7, "2/7"),
+            (57, 7, "4/7"),
+            (85, 7, "6/7"),
+            (100, 7, "7/7"),
+        ] {
+            assert_eq!(
+                battery_information(percent, scale),
+                Setting::Information {
+                    value: expected.to_owned(),
+                    translated_value: format!("{percent}%"),
+                },
+                "percent {percent} on scale {scale}"
+            );
+        }
     }
 }
