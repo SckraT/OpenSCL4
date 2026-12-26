@@ -71,11 +71,7 @@ private val PRESET_FADE_WIDTH = 20.dp
  * One horizontal edge fade over the factory profile row: [startX]..[endX] in pixels, drawn from
  * [colors] at the outer edge to transparent inward.
  */
-internal data class PresetEdgeFade(
-    val startX: Float,
-    val endX: Float,
-    val colors: List<Color>,
-)
+internal data class PresetEdgeFade(val startX: Float, val endX: Float, val colors: List<Color>)
 
 /**
  * The edge fades the factory profile row draws while more profiles are hidden beyond an edge.
