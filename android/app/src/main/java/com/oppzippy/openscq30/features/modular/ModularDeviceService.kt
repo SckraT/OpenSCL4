@@ -29,7 +29,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Owns the modular session object and its single UniFFI subscription.
@@ -52,6 +55,8 @@ class ModularDeviceService internal constructor(
     private val createConnector: (() -> AndroidRfcommConnector)?,
     /** The migrated versioned profile store local profile actions operate on, when configured. */
     private val profileStorePath: String? = null,
+    /** Bound for waiting behind another lifecycle operation; tests set a short value. */
+    private val lifecycleWait: Duration = LIFECYCLE_WAIT,
 ) {
     internal constructor(
         dispatcher: CoroutineDispatcher,
@@ -146,12 +151,23 @@ class ModularDeviceService internal constructor(
      * never observe two sessions. Repeated calls while the session is open are a no-op.
      */
     suspend fun openSession(target: ModularSessionTarget = ModularSessionTarget.DemoA3954) {
+        // Once the caller reached the service, the open is committed: the coordinator's cleanup waits
+        // for it and releases the session before another opens. Waiting behind another lifecycle
+        // operation is bounded, so a stuck release cannot hold every later open forever.
         withContext(NonCancellable + dispatcher) {
-            lifecycle.withLock {
-                if (synchronized(lock) { session != null }) {
-                    return@withLock
+            val opened = withTimeoutOrNull(lifecycleWait) {
+                lifecycle.withLock {
+                    if (synchronized(lock) { session != null }) {
+                        return@withLock true
+                    }
+                    withContext(NonCancellable) {
+                        openLocked(target)
+                    }
+                    true
                 }
-                openLocked(target)
+            }
+            if (opened == null) {
+                throw ModularSessionLifecycleTimeoutException()
             }
         }
     }
@@ -405,26 +421,36 @@ class ModularDeviceService internal constructor(
      */
     internal suspend fun closeSession(expectedSession: ModularSessionToken?) =
         withContext(NonCancellable + dispatcher) {
-            lifecycle.withLock {
-                val closing = synchronized(lock) {
-                    session
-                        ?.takeIf { expectedSession == null || it.generation == expectedSession.generation }
-                        ?.also { it.closing = true }
-                } ?: return@withLock
-                // The bridge close comes before the cycle right on purpose: it ends the queue and rejects the
-                // restore write of a cycle that is still running. Waiting for the cycle right first would let
-                // that write reach the device after the explicit close.
-                val failure = try {
-                    closing.bridge.closeSession()
-                    null
-                } catch (error: Throwable) {
-                    error
+            val closed = withTimeoutOrNull(lifecycleWait) {
+                lifecycle.withLock {
+                    val closing = synchronized(lock) {
+                        session
+                            ?.takeIf { expectedSession == null || it.generation == expectedSession.generation }
+                            ?.also { it.closing = true }
+                    }
+                    if (closing != null) {
+                        // The bridge close comes before the cycle right on purpose: it ends the queue and
+                        // rejects the restore write of a cycle that is still running. Waiting for the cycle
+                        // right first would let that write reach the device after the explicit close.
+                        withContext(NonCancellable) {
+                            val failure = try {
+                                closing.bridge.closeSession()
+                                null
+                            } catch (error: Throwable) {
+                                error
+                            }
+                            // The cancelled cycle returns its typed result and releases the right before the
+                            // final state is published and the registration is released.
+                            cycle.withLock {
+                                finishClose(closing, failure)
+                            }
+                        }
+                    }
                 }
-                // The cancelled cycle returns its typed result and releases the right before the final state
-                // is published and the registration is released.
-                cycle.withLock {
-                    finishClose(closing, failure)
-                }
+                true
+            }
+            if (closed == null) {
+                throw ModularSessionLifecycleTimeoutException()
             }
         }
 
@@ -551,6 +577,16 @@ class ModularDeviceService internal constructor(
     }
 
     private companion object {
+        /**
+         * How long a lifecycle operation waits for another one that still owns the lifecycle right.
+         *
+         * Matches the core connect budget (5 s) and covers a normal close (2 s core close plus the 1 s
+         * mirror drain) without spending the recovery window. A timeout is a typed connect failure; the
+         * operation that still owns the right keeps running and the next attempt stays serialized behind
+         * it, so no second session can overlap.
+         */
+        val LIFECYCLE_WAIT: Duration = 5.seconds
+
         fun sessionWithProfileStore(profileStorePath: String?): ModularSessionBridge {
             val service = ModularSessionService()
             if (profileStorePath != null) service.setProfileStore(profileStorePath)
@@ -571,6 +607,11 @@ class ModularDeviceService internal constructor(
 
 /** The service has no open session; the caller must open one before writing. */
 class ModularSessionNotOpenException : IllegalStateException("the modular session is not open")
+
+/** A lifecycle operation did not obtain the lifecycle right within the bounded wait. */
+class ModularSessionLifecycleTimeoutException : IllegalStateException(
+    "the modular session lifecycle did not become available",
+)
 
 /** One published session view with the identity of the session that produced it. */
 data class ModularPublishedSession(val view: ModularSessionView, val token: ModularSessionToken?)
