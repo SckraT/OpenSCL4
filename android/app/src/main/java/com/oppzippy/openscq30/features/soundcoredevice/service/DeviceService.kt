@@ -701,14 +701,14 @@ class DeviceService : LifecycleService() {
      * so they are dropped from the built notification there; the default empty content carries no slots.
      */
     internal fun modularForegroundSurface(state: ModularPilotState): ModularPilotSurface = state.view.toSurface().let {
-            if (it is ModularPilotSurface.Ready &&
-                phoneLinkFreshness(state, phoneLinkMonitor.snapshot.value).blocked
-            ) {
-                it.copy(writable = false)
-            } else {
-                it
-            }
+        if (it is ModularPilotSurface.Ready &&
+            phoneLinkFreshness(state, phoneLinkMonitor.snapshot.value).blocked
+        ) {
+            it.copy(writable = false)
+        } else {
+            it
         }
+    }
 
     /**
      * The foreground notification of the closed-mode service, built from the one shared surface state.
