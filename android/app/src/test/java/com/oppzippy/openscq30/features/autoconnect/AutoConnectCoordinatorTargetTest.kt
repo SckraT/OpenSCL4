@@ -30,6 +30,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -575,6 +576,36 @@ class AutoConnectCoordinatorTargetTest {
         val target = fixture.bridges.last().openRealTargets.single()
         assertEquals(D1202C_UUID, target.serviceUuid)
         assertTrue("both recorded family UUIDs mark the target ambiguous", target.ambiguousModel)
+    }
+
+    @Test
+    fun theCoordinatorExposesTheRealRfcommTargetAddressAndClearsItOnDisconnect() = runTest {
+        val fixture = fixture(listOf(realA3954()))
+        assertNull(fixture.coordinator.activeTargetAddress())
+
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+        assertEquals(ADDRESS.lowercase(), fixture.coordinator.activeTargetAddress())
+
+        fixture.bridges.last().emitReady()
+        runCurrent()
+        assertEquals(ADDRESS.lowercase(), fixture.coordinator.activeTargetAddress())
+
+        val disconnect = backgroundScope.launch { fixture.coordinator.disconnectSession() }
+        runCurrent()
+        assertTrue(disconnect.isCompleted)
+        assertNull(fixture.coordinator.activeTargetAddress())
+    }
+
+    @Test
+    fun theDemoTargetExposesNoRealListAddress() = runTest {
+        val fixture = fixture(listOf(PairedDevice(ADDRESS, "SoundcoreA3954", true)))
+
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+
+        assertEquals(1, fixture.bridges.last().openDemoCount)
+        assertNull(fixture.coordinator.activeTargetAddress())
     }
 
     private fun realA3954(address: String = ADDRESS) = PairedDevice(address, "SoundcoreA3954", false)

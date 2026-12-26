@@ -15,6 +15,7 @@ import com.oppzippy.openscq30.features.modular.ModularPilotConnection
 import com.oppzippy.openscq30.features.modular.ModularPilotIoStage
 import com.oppzippy.openscq30.features.modular.ModularPilotOperationError
 import com.oppzippy.openscq30.features.modular.ModularPilotPresetStopReason
+import com.oppzippy.openscq30.features.modular.ModularPilotReadOnlyReason
 import com.oppzippy.openscq30.features.modular.ModularPilotRejection
 import com.oppzippy.openscq30.features.modular.ModularPilotState
 import com.oppzippy.openscq30.features.modular.ModularPilotStoredPresetResult
@@ -27,6 +28,8 @@ import com.oppzippy.openscq30.features.modular.StoredQuickPresetsState
 import com.oppzippy.openscq30.features.modular.snapshot
 import com.oppzippy.openscq30.features.modular.snapshot as fakeSnapshot
 import com.oppzippy.openscq30.features.modular.toPilotSnapshot
+import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkSignals
 import com.oppzippy.openscq30.features.preferences.Preferences
 import com.oppzippy.openscq30.features.soundcoredevice.service.ConnectionStatus
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceConnectionManager
@@ -38,8 +41,16 @@ import com.oppzippy.openscq30.features.statusnotification.storage.QuickPresetSlo
 import com.oppzippy.openscq30.lib.bindings.OpenScq30Device
 import com.oppzippy.openscq30.lib.bindings.OpenScq30Session
 import com.oppzippy.openscq30.lib.bindings.SessionFailureReason
+import com.oppzippy.openscq30.lib.wrapper.PairedDevice
 import com.oppzippy.openscq30.lib.wrapper.QuickPreset
 import com.oppzippy.openscq30.test.MainDispatcherRule
+import com.oppzippy.openscq30.ui.deviceselection.ActiveDeviceState
+import com.oppzippy.openscq30.ui.deviceselection.AppControl
+import com.oppzippy.openscq30.ui.deviceselection.ControlBadge
+import com.oppzippy.openscq30.ui.deviceselection.DeviceListPresenter
+import com.oppzippy.openscq30.ui.deviceselection.TapAction
+import com.oppzippy.openscq30.ui.deviceselection.modularListActiveDevice
+import com.oppzippy.openscq30.ui.deviceselection.toAppControlSnapshot
 import dagger.Lazy as DaggerLazy
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -736,6 +747,134 @@ class OpenSCQ30RootViewModelTest {
         verify(exactly = 1) { application.sendBroadcast(disconnectIntent) }
         verify(exactly = 1) { application.stopService(any()) }
         assertNull(viewModel.modularScreenState.value)
+    }
+
+    @Test
+    fun anUnboundLiveModularSessionProjectsOntoTheDeviceListAsControlled() {
+        val mac = "AA:BB:CC:DD:EE:FF"
+        every { modularCoordinator.activeTargetAddress() } returns mac
+        modularState.value = stateOf(
+            sequence = 2,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+        )
+
+        assertNull("the bound screen state is empty on a cold start", viewModel.modularScreenState.value)
+        val session = requireNotNull(viewModel.modularLiveSessionState.value)
+        assertEquals(mac, session.address)
+        val listSession = requireNotNull(viewModel.modularListSessionState.value)
+        assertEquals("the list shows the live session while nothing is bound", mac, listSession.address)
+        assertSame(session.pilotState, listSession.pilotState)
+        val activeDevice = requireNotNull(
+            modularListActiveDevice(session.address, session.pilotState, showOneEarbudBadge = true),
+        )
+        assertEquals(ActiveDeviceState.Connected, activeDevice.state)
+
+        val list = DeviceListPresenter.present(
+            devices = listOf(PairedDevice(mac, "SoundcoreA3954", false)),
+            phoneLink = PhoneLinkSignals(access = BluetoothAccess.Ready),
+            appControl = activeDevice.toAppControlSnapshot(),
+            lastDeviceMacAddress = mac,
+        )
+        assertEquals(AppControl.Controlling, list.featured?.control)
+        assertEquals(ControlBadge.Active, list.featured?.controlBadge)
+        assertEquals(TapAction.Open, list.featured?.tapAction)
+    }
+
+    @Test
+    fun aBoundScreenStateWinsOverTheLiveSessionOnTheDeviceList() {
+        val boundMac = "AA:BB:CC:DD:EE:FF"
+        val liveMac = "11:22:33:44:55:66"
+        viewModel.selectDevice(boundMac)
+        attachService(MutableStateFlow(ConnectionStatus.AwaitingConnection))
+        modularTarget.value = boundMac
+        every { modularCoordinator.activeTargetAddress() } returns liveMac
+        modularState.value = stateOf(
+            sequence = 4,
+            revision = 3,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+        )
+
+        assertEquals(boundMac, viewModel.modularScreenState.value?.address)
+        assertEquals(liveMac, viewModel.modularLiveSessionState.value?.address)
+        assertEquals(boundMac, viewModel.modularListSessionState.value?.address)
+    }
+
+    @Test
+    fun aLiveReadOnlyOrPoweringOffSessionProjectsOntoTheDeviceListWithoutOfferingConnect() {
+        val mac = "AA:BB:CC:DD:EE:FF"
+        every { modularCoordinator.activeTargetAddress() } returns mac
+
+        modularState.value = stateOf(
+            sequence = 2,
+            revision = 1,
+            connection = ModularPilotConnection.ReadOnly(
+                reason = ModularPilotReadOnlyReason.UNKNOWN_IDENTITY,
+                model = "A3954",
+                lastConfirmed = readySnapshot("A3954"),
+            ),
+            token = 9,
+        )
+        val readOnly = requireNotNull(viewModel.modularListSessionState.value)
+        assertEquals(mac, readOnly.address)
+        assertEquals(
+            ActiveDeviceState.Connected,
+            requireNotNull(modularListActiveDevice(mac, readOnly.pilotState, showOneEarbudBadge = true)).state,
+        )
+
+        modularState.value = stateOf(sequence = 3, connection = ModularPilotConnection.PoweringOff)
+        val poweringOff = requireNotNull(viewModel.modularListSessionState.value)
+        assertEquals(mac, poweringOff.address)
+        assertEquals(
+            ActiveDeviceState.Connecting,
+            requireNotNull(modularListActiveDevice(mac, poweringOff.pilotState, showOneEarbudBadge = true)).state,
+        )
+    }
+
+    @Test
+    fun aViewModelCreatedOnAColdStartAlreadySeesTheLiveCoordinatorSession() {
+        val mac = "AA:BB:CC:DD:EE:FF"
+        every { modularCoordinator.activeTargetAddress() } returns mac
+        modularState.value = stateOf(
+            sequence = 2,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+        )
+
+        val coldStartViewModel = newViewModel(DaggerLazy { mockk(relaxed = true) })
+        val coldStartStore = ViewModelStore().apply { put("cold-start-root", coldStartViewModel) }
+        try {
+            assertEquals(mac, coldStartViewModel.modularListSessionState.value?.address)
+        } finally {
+            coldStartStore.clear()
+        }
+    }
+
+    @Test
+    fun aDemoOrClosedModularSessionIsNotProjectedOntoTheDeviceList() {
+        val mac = "AA:BB:CC:DD:EE:FF"
+        modularState.value = stateOf(
+            sequence = 2,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+        )
+        assertNull("a demo target has no real RFCOMM address", viewModel.modularLiveSessionState.value)
+
+        every { modularCoordinator.activeTargetAddress() } returns mac
+        modularState.value = stateOf(
+            sequence = 3,
+            revision = 2,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+        )
+        assertEquals(mac, viewModel.modularLiveSessionState.value?.address)
+
+        modularState.value = stateOf(sequence = 4, connection = ModularPilotConnection.Closed)
+        assertNull("a closed session has no live list entry", viewModel.modularLiveSessionState.value)
     }
 
     private fun stateOf(
