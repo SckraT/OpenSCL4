@@ -29,8 +29,10 @@ import com.oppzippy.openscq30.features.modular.ModularPilotSurfacePresenter
 import com.oppzippy.openscq30.features.modular.ModularPilotSurfaceRevision
 import com.oppzippy.openscq30.features.modular.SavedDevicesCatalog
 import com.oppzippy.openscq30.features.modular.toSurface
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkConfirmedIdentity
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkControlGate
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkFreshness
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkReopenRequest
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkSignals
 import com.oppzippy.openscq30.features.preferences.Preferences
 import com.oppzippy.openscq30.features.quicksettings.LdacTileService
@@ -214,7 +216,7 @@ class DeviceService : LifecycleService() {
     val connectionStatusFlow: MutableStateFlow<ConnectionStatus> = connectionController.connectionStatusFlow
     private var lostRetentionJob: Job? = null
     private val phoneLinkGate = PhoneLinkControlGate()
-    private var phoneLinkRecoveryRequested = false
+    private var phoneLinkReopen: PhoneLinkReopenRequest? = null
 
     /** The single owner of the legacy/modular handover; injected fields are read lazily. */
     private val connections: DeviceServiceConnections by lazy {
@@ -521,14 +523,18 @@ class DeviceService : LifecycleService() {
             ) { status, state, phoneLink ->
                 val modularActive = connections.modularActive
                 val ready = state.view.connection is ModularPilotConnection.Ready
+                val identity = PhoneLinkConfirmedIdentity(state.sessionToken, state.view.revision)
                 val freshness = phoneLinkFreshness(state, phoneLink)
                 val physicallyBlocked = freshness.blocked && !freshness.needsFreshSync
                 if (!modularActive || !freshness.blocked || physicallyBlocked) {
-                    phoneLinkRecoveryRequested = false
+                    phoneLinkReopen = null
                 }
-                if (modularActive && freshness.needsFreshSync && !phoneLinkRecoveryRequested) {
-                    phoneLinkRecoveryRequested = true
-                    modularCoordinator.requestSessionReopen(expectedRevision = state.sequence)
+                if (modularActive && freshness.needsFreshSync) {
+                    val last = phoneLinkReopen
+                    if (last == null || (last.identity == identity && last.sequence != state.sequence)) {
+                        phoneLinkReopen = PhoneLinkReopenRequest(identity, state.sequence)
+                        modularCoordinator.requestSessionReopen(expectedRevision = state.sequence)
+                    }
                 }
                 connectionConnected(
                     modularOwnsConnection = modularActive,
@@ -686,7 +692,7 @@ class DeviceService : LifecycleService() {
             signals = phoneLink,
             address = modularCoordinator.activeTargetAddress(),
             liveSession = ready,
-            identity = state.sequence,
+            identity = PhoneLinkConfirmedIdentity(state.sessionToken, state.view.revision),
             ready = ready,
         )
     }

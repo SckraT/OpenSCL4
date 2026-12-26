@@ -4,8 +4,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.features.autoconnect.DisconnectOutcome
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkConfirmedIdentity
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkControlGate
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkMonitor
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkReopenRequest
 import com.oppzippy.openscq30.lib.bindings.ModularProfileStoreException
 import com.oppzippy.openscq30.lib.bindings.ModularServiceException
 import com.oppzippy.openscq30.lib.bindings.ModularSoundModeSetting
@@ -146,7 +148,7 @@ class ModularPilotViewModel @Inject constructor(
 
     private var lastSequence = -1L
     private val phoneLinkGate = PhoneLinkControlGate()
-    private var phoneLinkRecoveryRequested = false
+    private var phoneLinkReopen: PhoneLinkReopenRequest? = null
 
     /** The model whose migrated presets are loaded, so revisions do not reread the store. */
     private var storedPresetsModel: String? = null
@@ -160,19 +162,23 @@ class ModularPilotViewModel @Inject constructor(
             combine(coordinator.pilotState, phoneLinkMonitor.snapshot) { state, signals -> state to signals }
                 .collect { (state, signals) ->
                     val ready = state.view.connection is ModularPilotConnection.Ready
+                    val identity = PhoneLinkConfirmedIdentity(state.sessionToken, state.view.revision)
                     val freshness = phoneLinkGate.update(
                         signals = signals,
                         address = coordinator.activeTargetAddress(),
                         liveSession = ready,
-                        identity = state.sequence,
+                        identity = identity,
                         ready = ready,
                     )
                     if (!freshness.blocked || !freshness.needsFreshSync) {
-                        phoneLinkRecoveryRequested = false
+                        phoneLinkReopen = null
                     }
-                    if (freshness.needsFreshSync && !phoneLinkRecoveryRequested) {
-                        phoneLinkRecoveryRequested = true
-                        coordinator.requestSessionReopen(expectedRevision = state.sequence)
+                    if (freshness.needsFreshSync) {
+                        val last = phoneLinkReopen
+                        if (last == null || (last.identity == identity && last.sequence != state.sequence)) {
+                            phoneLinkReopen = PhoneLinkReopenRequest(identity, state.sequence)
+                            coordinator.requestSessionReopen(expectedRevision = state.sequence)
+                        }
                     }
                     if (state.sequence > lastSequence) {
                         lastSequence = state.sequence
@@ -567,8 +573,8 @@ class ModularPilotViewModel @Inject constructor(
     /**
      * The live phone-link gate for the displayed state; it sees a loss that the collector has not
      * published to [ModularPilotUiState.phoneLinkBlocked] yet. It reads the coordinator's shared state and
-     * sequence like the service, root view model and surface presenter, so every owner derives the same
-     * answer rather than a sequence this screen has not published yet.
+     * confirmed snapshot identity like the service, root view model and surface presenter, so every owner
+     * derives the same answer rather than a sequence this screen has not published yet.
      */
     private fun phoneLinkBlockedNow(): Boolean {
         val state = coordinator.pilotState.value
@@ -577,7 +583,7 @@ class ModularPilotViewModel @Inject constructor(
             signals = phoneLinkMonitor.snapshot.value,
             address = coordinator.activeTargetAddress(),
             liveSession = ready,
-            identity = state.sequence,
+            identity = PhoneLinkConfirmedIdentity(state.sessionToken, state.view.revision),
             ready = ready,
         ).blocked
     }

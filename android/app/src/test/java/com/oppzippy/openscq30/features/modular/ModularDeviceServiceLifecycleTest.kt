@@ -5,9 +5,12 @@ import com.oppzippy.openscq30.lib.bindings.ModularSoundMode
 import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
@@ -24,6 +27,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -346,7 +350,7 @@ class ModularDeviceServiceLifecycleTest {
     }
 
     @Test
-    fun anOwnBlockedOpenFailsAtTheLifecycleDeadlineAndReleasesTheLateSession() = runTest {
+    fun anOwnBlockedOpenFailsAtTheLifecycleDeadlineAndNeverPublishesASession() = runTest {
         val bridge = FakeModularSessionBridge()
         bridge.armOpenGate()
         val native = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
@@ -371,13 +375,96 @@ class ModularDeviceServiceLifecycleTest {
             )
 
             bridge.releaseOpen()
-            assertTrue("the abandoned open must release its late session", bridge.awaitDestroyed(2_000))
+            assertTrue("the abandoned open must destroy its bridge", bridge.awaitDestroyed(2_000))
             runCurrent()
             assertFalse(service.isOpen)
+            assertNull(service.publishedSession.value.token)
+            assertTrue(service.sessionView.value.connection is ModularConnection.Closed)
             assertEquals(0, bridge.activeRegistrations)
-            assertEquals(1, bridge.closeCount)
+            assertEquals(0, bridge.subscribeCount)
+            assertEquals(0, bridge.closeCount)
         } finally {
             bridge.releaseOpen()
+            native.close()
+        }
+    }
+
+    @Test
+    fun anOpenAbandonedByCancellationNeverPublishesASession() = runBlocking {
+        val bridge = FakeModularSessionBridge()
+        bridge.armOpenGate()
+        val native = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+        val service = ModularDeviceService(
+            Dispatchers.IO,
+            { bridge },
+            createConnector = null,
+            profileStorePath = null,
+            lifecycleWait = 5.seconds,
+            lifecycleDispatcher = native,
+        )
+        val caller = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val opening = caller.async { service.openSession() }
+            assertTrue(bridge.awaitOpenEntered(2_000))
+            opening.cancel()
+            withTimeout(5.seconds) { opening.join() }
+
+            bridge.releaseOpen()
+            assertTrue("the abandoned open must destroy its bridge", bridge.awaitDestroyed(2_000))
+            assertFalse(service.isOpen)
+            assertNull(service.publishedSession.value.token)
+            assertTrue(service.sessionView.value.connection is ModularConnection.Closed)
+            assertEquals(0, bridge.subscribeCount)
+            assertEquals(0, bridge.activeRegistrations)
+            assertEquals(0, bridge.closeCount)
+            assertTrue(bridge.destroyed)
+        } finally {
+            bridge.releaseOpen()
+            caller.cancel()
+            native.close()
+        }
+    }
+
+    @Test
+    fun anOpenThatPublishedRightBeforeTheDeadlineIsReleased() = runBlocking {
+        val bridge = FakeModularSessionBridge()
+        bridge.armOpenGate()
+        val native = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+        val caller = HoldDispatcher()
+        val service = ModularDeviceService(
+            caller,
+            { bridge },
+            createConnector = null,
+            profileStorePath = null,
+            lifecycleWait = 1.seconds,
+            lifecycleDispatcher = native,
+        )
+        val callerScope = CoroutineScope(SupervisorJob() + caller)
+        try {
+            val opening = callerScope.async { runCatching { service.openSession() } }
+            caller.runAll()
+            assertTrue(bridge.awaitOpenEntered(2_000))
+            bridge.releaseOpen()
+            assertTrue(bridge.awaitSubscribed(2_000))
+            assertTrue(service.isOpen)
+            assertTrue(service.publishedSession.value.token != null)
+            awaitQueued(caller, 1, 2_000)
+            awaitDeadline(caller, opening, 2_000)
+            caller.runAll()
+
+            val failure = withTimeout(5.seconds) { opening.await() }.exceptionOrNull()
+            assertTrue(failure is ModularSessionLifecycleTimeoutException)
+            assertTrue("the deadline must release the published session", bridge.awaitDestroyed(2_000))
+            assertFalse(service.isOpen)
+            assertNull(service.publishedSession.value.token)
+            assertEquals(1, bridge.subscribeCount)
+            assertEquals(1, bridge.registrationUnsubscribes)
+            assertEquals(1, bridge.registrationDestroys)
+            assertEquals(1, bridge.closeCount)
+            assertEquals(0, bridge.activeRegistrations)
+        } finally {
+            bridge.releaseOpen()
+            callerScope.cancel()
             native.close()
         }
     }
@@ -448,6 +535,25 @@ class ModularDeviceServiceLifecycleTest {
         }
     }
 
+    private fun awaitQueued(dispatcher: HoldDispatcher, count: Int, timeoutMillis: Long) {
+        val deadline = System.currentTimeMillis() + timeoutMillis
+        while (dispatcher.pending() < count) {
+            assertTrue(
+                "timed out waiting for $count queued dispatches",
+                System.currentTimeMillis() < deadline,
+            )
+            Thread.sleep(10)
+        }
+    }
+
+    private fun awaitDeadline(caller: HoldDispatcher, opening: Deferred<*>, timeoutMillis: Long) {
+        val deadline = System.currentTimeMillis() + timeoutMillis
+        while (!opening.isCompleted && caller.pending() < 2) {
+            assertTrue("timed out waiting for the deadline", System.currentTimeMillis() < deadline)
+            Thread.sleep(10)
+        }
+    }
+
     private suspend fun awaitReady(service: ModularDeviceService) =
         awaitView(service) { view -> view.connection is ModularConnection.Ready }
 
@@ -456,5 +562,30 @@ class ModularDeviceServiceLifecycleTest {
         predicate: (com.oppzippy.openscq30.lib.bindings.ModularSessionView) -> Boolean,
     ) = withTimeout(30.seconds) {
         service.sessionView.first(predicate)
+    }
+}
+
+/**
+ * A dispatcher that queues continuations until the test runs them.
+ *
+ * Holding the completed open's resumption lets the deadline fire first, so the test reaches the exact
+ * race where a session was published just before the caller gave up.
+ */
+private class HoldDispatcher : CoroutineDispatcher() {
+    private val queued = ArrayDeque<Runnable>()
+
+    override fun dispatch(context: CoroutineContext, block: Runnable) {
+        synchronized(queued) {
+            queued.addLast(block)
+        }
+    }
+
+    fun pending(): Int = synchronized(queued) { queued.size }
+
+    fun runAll() {
+        while (true) {
+            val next = synchronized(queued) { queued.removeFirstOrNull() } ?: return
+            next.run()
+        }
     }
 }

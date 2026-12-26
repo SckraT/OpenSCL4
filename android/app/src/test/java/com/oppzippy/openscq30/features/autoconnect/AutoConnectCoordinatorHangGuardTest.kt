@@ -119,14 +119,14 @@ class AutoConnectCoordinatorHangGuardTest {
             assertTrue(coordinator.sessionView.value.connection is ModularConnection.Failed)
             assertEquals(1, bridge.openCount)
 
-            // The native call finally returns: the abandoned open releases the late session and registration.
+            // The native call finally returns: the abandoned open destroys its bridge without publishing.
             bridge.releaseOpen()
-            assertTrue("the late native open must release its session", bridge.awaitDestroyed(2_000))
+            assertTrue("the abandoned open must destroy its bridge", bridge.awaitDestroyed(2_000))
             runCurrent()
             assertFalse(service.isOpen)
             assertEquals(0, bridge.activeRegistrations)
-            assertEquals(1, bridge.subscribeCount)
-            assertEquals(1, bridge.closeCount)
+            assertEquals(0, bridge.subscribeCount)
+            assertEquals(0, bridge.closeCount)
             assertTrue(coordinator.sessionView.value.connection is ModularConnection.Failed)
         } finally {
             bridge.releaseOpen()
@@ -397,13 +397,14 @@ class AutoConnectCoordinatorHangGuardTest {
             assertEquals(DisconnectOutcome.DISCONNECTED, close.await())
 
             bridge.releaseOpen()
-            assertTrue("the late native open still releases its session", bridge.awaitDestroyed(2_000))
+            assertTrue("the abandoned open must destroy its bridge", bridge.awaitDestroyed(2_000))
             runCurrent()
 
             assertFalse(service.isOpen)
             assertTrue(bridge.destroyed)
             assertEquals(0, bridge.activeRegistrations)
-            assertEquals(1, bridge.closeCount)
+            assertEquals(0, bridge.subscribeCount)
+            assertEquals(0, bridge.closeCount)
             assertTrue(coordinator.sessionView.value.connection is ModularConnection.Closed)
         } finally {
             bridge.releaseOpen()
