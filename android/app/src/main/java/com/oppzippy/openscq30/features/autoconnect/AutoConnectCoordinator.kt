@@ -1,9 +1,9 @@
 package com.oppzippy.openscq30.features.autoconnect
 
 import com.oppzippy.openscq30.features.modular.ModularDeviceService
-import com.oppzippy.openscq30.features.modular.ModularSessionLifecycleTimeoutException
 import com.oppzippy.openscq30.features.modular.ModularPilotState
 import com.oppzippy.openscq30.features.modular.ModularSessionDiagnostics
+import com.oppzippy.openscq30.features.modular.ModularSessionLifecycleTimeoutException
 import com.oppzippy.openscq30.features.modular.ModularSessionTarget
 import com.oppzippy.openscq30.features.modular.ModularSessionToken
 import com.oppzippy.openscq30.features.modular.SessionStageObservation
@@ -518,6 +518,7 @@ class AutoConnectCoordinator private constructor(
                 }
 
                 is ModularTargetResolution.Failed -> failSelection(target, immediate.failure)
+
                 is ModularTargetResolution.Selected -> {
                     clearProfileBinding()
                     if (!startResolvedCampaign(target, immediate.target)) return
@@ -564,6 +565,7 @@ class AutoConnectCoordinator private constructor(
                 )
 
                 is ModularTargetResolution.Failed -> failSelection(target, immediate.failure)
+
                 is ModularTargetResolution.Selected -> {
                     if (isInProgress()) {
                         releaseForSwitch()

@@ -21,6 +21,8 @@ import com.oppzippy.openscq30.lib.wrapper.Value
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -37,8 +39,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.seconds
 
 /**
  * Owns the modular session object and its single UniFFI subscription.
@@ -561,11 +561,7 @@ class ModularDeviceService internal constructor(
         }
     }
 
-    private fun openLocked(
-        target: ModularSessionTarget,
-        openedGeneration: AtomicLong,
-        abandoned: AtomicBoolean,
-    ) {
+    private fun openLocked(target: ModularSessionTarget, openedGeneration: AtomicLong, abandoned: AtomicBoolean) {
         val opened = createSession()
         val generation = synchronized(lock) {
             val generation = nextGeneration
@@ -740,9 +736,10 @@ class ModularDeviceService internal constructor(
 class ModularSessionNotOpenException : IllegalStateException("the modular session is not open")
 
 /** A lifecycle operation did not obtain the lifecycle right within the bounded wait. */
-class ModularSessionLifecycleTimeoutException : IllegalStateException(
-    "the modular session lifecycle did not become available",
-)
+class ModularSessionLifecycleTimeoutException :
+    IllegalStateException(
+        "the modular session lifecycle did not become available",
+    )
 
 /** One published session view with the identity of the session that produced it. */
 data class ModularPublishedSession(val view: ModularSessionView, val token: ModularSessionToken?)
