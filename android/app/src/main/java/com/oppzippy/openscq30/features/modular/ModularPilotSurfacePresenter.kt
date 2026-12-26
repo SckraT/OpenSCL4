@@ -3,6 +3,7 @@ package com.oppzippy.openscq30.features.modular
 import android.util.Log
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkConfirmedIdentity
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkControlGate
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkFreshness
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkGateReading
@@ -267,7 +268,7 @@ class ModularPilotSurfacePresenter internal constructor(
                 signals = signals,
                 address = coordinator.activeTargetAddress(),
                 liveSession = ready,
-                identity = state.sequence,
+                identity = PhoneLinkConfirmedIdentity(state.sessionToken, state.view.revision),
                 ready = ready,
             ),
             access = signals.access,

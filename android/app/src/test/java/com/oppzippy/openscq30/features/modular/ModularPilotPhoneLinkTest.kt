@@ -240,13 +240,45 @@ class ModularPilotPhoneLinkTest {
         pumpUntil { viewModel.uiState.value.phoneLinkSyncing }
 
         // The coordinator publishes a fresh Ready, but the screen's collector has not published it yet.
-        state.value = readyState(sequence = 6L, token = token)
+        state.value = readyState(sequence = 6L, token = ModularSessionToken(2L))
         assertEquals(5L, viewModel.uiState.value.sequence)
         assertTrue(viewModel.uiState.value.phoneLinkBlocked)
 
         viewModel.changeMode(option)
         pumpUntil { writes == 1 }
-        assertEquals("the live gate agrees with the fresh coordinator sequence", 1, writes)
+        assertEquals("the live gate agrees with the fresh confirmed identity", 1, writes)
+    }
+
+    @Test
+    fun aRepublishedConfirmedSnapshotUnderANewSequenceRequestsTheReopenAgain() = runTest(testDispatcher) {
+        every { coordinator.pilotState } returns state
+        every { coordinator.activeTargetAddress() } returns address
+        val core = linkedCore()
+        val monitor = FakePhoneLinkMonitor(core.snapshot.value)
+        val viewModel = viewModel(monitor)
+        pumpUntil { viewModel.uiState.value.sequence == 5L && !viewModel.uiState.value.phoneLinkBlocked }
+
+        core.onAclDisconnected(address)
+        monitor.signals.value = core.snapshot.value
+        pumpUntil { viewModel.uiState.value.phoneLinkBlocked }
+
+        core.onAclConnected(address)
+        monitor.signals.value = core.snapshot.value
+        pumpUntil { viewModel.uiState.value.phoneLinkSyncing }
+        verify(exactly = 1) { coordinator.requestSessionReopen(expectedRevision = 5L) }
+
+        // A duplicate manual open republishes the same confirmed snapshot under a new sequence.
+        state.value = readyState(sequence = 6L, token = token)
+        pumpUntil { viewModel.uiState.value.sequence == 6L }
+        assertTrue("the republished snapshot stays blocked", viewModel.uiState.value.phoneLinkBlocked)
+        assertTrue("the republished snapshot still needs a fresh sync", viewModel.uiState.value.phoneLinkSyncing)
+        verify(exactly = 1) { coordinator.requestSessionReopen(expectedRevision = 6L) }
+
+        // A fresh confirmed snapshot of another session clears the block without another request.
+        state.value = readyState(sequence = 7L, token = ModularSessionToken(2L))
+        pumpUntil { !viewModel.uiState.value.phoneLinkBlocked && !viewModel.uiState.value.phoneLinkSyncing }
+        verify(exactly = 2) { coordinator.requestSessionReopen(any()) }
+        assertTrue(viewModel.uiState.value.isWritable)
     }
 
     private fun viewModel(monitor: FakePhoneLinkMonitor): ModularPilotViewModel =

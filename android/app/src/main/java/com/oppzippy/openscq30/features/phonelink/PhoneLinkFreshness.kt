@@ -1,7 +1,27 @@
 package com.oppzippy.openscq30.features.phonelink
 
+import com.oppzippy.openscq30.features.modular.ModularSessionToken
+
 /** The phone-link gate result for one published modular state. */
 internal data class PhoneLinkFreshness(val blocked: Boolean, val needsFreshSync: Boolean)
+
+/**
+ * The identity of one confirmed snapshot: the session that produced it and the revision it carries.
+ *
+ * Republishing the same view under a new surface sequence keeps this identity, while a fresh
+ * synchronization changes it.
+ */
+internal data class PhoneLinkConfirmedIdentity(val sessionToken: ModularSessionToken?, val revision: Long)
+
+/**
+ * The confirmed identity and surface sequence of the last phone-link reopen request.
+ *
+ * While the gate still needs a fresh synchronization, a republished confirmed snapshot keeps the
+ * identity and advances the sequence, so the owner requests the reopen again for the new sequence; a
+ * changed identity means the coordinator already publishes a fresh state and the request is not
+ * repeated.
+ */
+internal data class PhoneLinkReopenRequest(val identity: PhoneLinkConfirmedIdentity, val sequence: Long)
 
 /**
  * One live phone-link gate reading together with the Bluetooth access it observed.
@@ -16,19 +36,14 @@ internal data class PhoneLinkGateReading(val freshness: PhoneLinkFreshness, val 
  * Keeps a modular session blocked after the phone's Bluetooth link returns until
  * a fresh confirmed state replaces every state seen while the link was gone.
  *
- * Callers pass an opaque ready identity: a monotonic sequence or the identity of a
- * confirmed Ready snapshot. A lost state during an in-progress reconnect stays gated;
- * the caller requests one reconnect for that stale interval.
+ * Callers pass an opaque ready identity: the [PhoneLinkConfirmedIdentity] of a confirmed Ready
+ * snapshot. A lost state during an in-progress reconnect stays gated; the caller requests one
+ * reconnect for that stale interval.
  *
- * Every owner currently passes the surface sequence as [update]'s identity. That leaves a known,
- * narrow window: if a manual reopen of the already active target publishes the same confirmed
- * Ready under a new sequence between an owner's `requestSessionReopen(expectedRevision = N)` and
- * its handling by the coordinator, the queued reopen is dropped as stale (expected revision N no
- * longer matches the pilot's N + 1) while this gate sees identity N + 1 different from the stale N
- * and clears the block without a fresh synchronization. The window needs the coordinator's queue to
- * be busy while `phase == Active`, has no automated reproduction and has not been observed in
- * production; closing it means identifying a confirmed snapshot by the pair
- * `(session token, view revision)` instead of the surface sequence.
+ * Republishing the same confirmed Ready under a new surface sequence keeps that identity, so the
+ * gate keeps the block until a snapshot of another session or another confirmed revision arrives.
+ * An owner whose queued reopen was dropped as stale therefore asks for it again with the
+ * republished sequence instead of clearing the block without a fresh synchronization.
  */
 internal class PhoneLinkFreshnessGate {
     private var staleIdentity: Any? = null
@@ -86,8 +101,8 @@ internal class PhoneLinkFreshnessGate {
 /**
  * One phone-link control gate per owner (`DeviceService`, `OpenSCQ30RootViewModel`,
  * `ModularPilotViewModel` and `ModularPilotSurfacePresenter`) for synchronised access to the one
- * shared fact: every owner feeds it the same monitor snapshot, the same coordinator pilot sequence as
- * identity and the same Ready state, so a given snapshot yields the same answer everywhere.
+ * shared fact: every owner feeds it the same monitor snapshot, the same confirmed snapshot identity
+ * and the same Ready state, so a given snapshot yields the same answer everywhere.
  *
  * The phone's observed link decides [phoneLinkBlocksControl], and a lost link keeps
  * control blocked until a fresh ready identity is published after the link returns. An unobservable

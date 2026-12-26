@@ -28,6 +28,7 @@ import com.oppzippy.openscq30.features.modular.snapshot
 import com.oppzippy.openscq30.features.modular.snapshot as fakeSnapshot
 import com.oppzippy.openscq30.features.modular.toPilotSnapshot
 import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkConfirmedIdentity
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkControlGate
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkMonitor
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkSignals
@@ -779,7 +780,10 @@ class OpenSCQ30RootViewModelTest {
             signals = phoneLinkSignals.value,
             address = mac,
             liveSession = true,
-            identity = modularState.value.sequence,
+            identity = PhoneLinkConfirmedIdentity(
+                modularState.value.sessionToken,
+                modularState.value.view.revision,
+            ),
             ready = true,
         ).blocked
 
@@ -804,14 +808,24 @@ class OpenSCQ30RootViewModelTest {
         assertTrue("the root stays blocked on the pre-loss Ready", viewModel.phoneLinkBlockedState.value)
         assertTrue(otherOwnerBlocked())
 
+        // Republishing the same confirmed snapshot under a new sequence keeps both gates blocked.
         modularState.value = stateOf(
             sequence = 3,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+        )
+        assertTrue("a republished Ready stays blocked on the root gate", viewModel.phoneLinkBlockedState.value)
+        assertTrue("a republished Ready stays blocked on the other owner gate", otherOwnerBlocked())
+
+        modularState.value = stateOf(
+            sequence = 4,
             revision = 2,
             connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
             token = 9,
         )
-        assertTrue("a fresh Ready sequence clears the root gate", !viewModel.phoneLinkBlockedState.value)
-        assertTrue("a fresh Ready sequence clears every owner gate", !otherOwnerBlocked())
+        assertTrue("a fresh confirmed identity clears the root gate", !viewModel.phoneLinkBlockedState.value)
+        assertTrue("a fresh confirmed identity clears every owner gate", !otherOwnerBlocked())
         store.clear()
     }
 
