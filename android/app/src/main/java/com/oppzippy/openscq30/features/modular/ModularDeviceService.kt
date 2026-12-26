@@ -620,7 +620,8 @@ class ModularDeviceService internal constructor(
 
     private companion object {
         /**
-         * How long a lifecycle operation waits for another one that still owns the lifecycle right.
+         * How long a lifecycle operation waits for another one that still owns the lifecycle right, and
+         * how long its own native open or close call may run.
          *
          * Matches the core connect budget (5 s) and covers a normal close (2 s core close plus the 1 s
          * mirror drain) without spending the recovery window. A timeout is a typed connect failure; the
