@@ -158,18 +158,20 @@ internal fun ModularEqualizerPage(
             // Read the selected chip's size so a late measurement or a font/metrics change re-reveals it.
             val selectedChipSize = presetChipSizes[displayedPreset]
             LaunchedEffect(displayedPreset, preset.select.options, selectedChipSize) {
+                // An unmeasured pass must not reveal anything: the chip has no size yet, so a reveal
+                // would expand to the chip alone without the fade margin. Publishing the measured
+                // size through onSizeChanged restarts this effect and reveals with the margin below.
+                if (selectedChipSize == null) {
+                    return@LaunchedEffect
+                }
                 val requester = presetRequesters[displayedPreset] ?: return@LaunchedEffect
                 // Wait for the row to be measured before revealing the confirmed or pending selection.
                 withFrameNanos { }
-                if (selectedChipSize == null) {
-                    requester.bringIntoView()
-                } else {
-                    // Keep the selected chip clear of the edge fades that hint at horizontal scrolling.
-                    val fade = with(density) { PRESET_FADE_WIDTH.toPx() }
-                    requester.bringIntoView(
-                        Rect(-fade, 0f, selectedChipSize.width + fade, selectedChipSize.height.toFloat()),
-                    )
-                }
+                // Keep the selected chip clear of the edge fades that hint at horizontal scrolling.
+                val fade = with(density) { PRESET_FADE_WIDTH.toPx() }
+                requester.bringIntoView(
+                    Rect(-fade, 0f, selectedChipSize.width + fade, selectedChipSize.height.toFloat()),
+                )
             }
             val fadeColor = MaterialTheme.colorScheme.surface
             Column(
