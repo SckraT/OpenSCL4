@@ -206,6 +206,7 @@
     <string name="modular_pilot_write_unconfirmed">The write could not be confirmed</string>
     <string name="modular_reconnecting_detail">Control over the headphones is interrupted. They may still be connected to this phone.</string>
     <string name="modular_reconnecting_reason">Cause: %1$s</string>
+    <string name="modular_reconnecting_cause_prefix">Cause:</string>
     <string name="modular_reconnecting_action">Reconnect</string>
     <string name="modular_phone_link_not_linked">The headphones are not connected to this phone over Bluetooth. Controls are read-only until the connection returns.</string>
     <string name="modular_phone_link_syncing">Bluetooth is back. Reconnecting and refreshing the confirmed state…</string>

@@ -4,6 +4,7 @@ package com.oppzippy.openscq30.ui.devicesettings
 
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -841,11 +842,13 @@ private fun ModularReconnectingBanner(failure: ModularPilotFailure, onRetry: () 
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(
-                    onClick = onRetry,
-                    modifier = Modifier.testTag("modular_reconnecting_retry"),
-                ) {
-                    Text(stringResource(R.string.modular_reconnecting_action))
+                Box(Modifier.testTag("modular_reconnecting_reconnect")) {
+                    TextButton(
+                        onClick = onRetry,
+                        modifier = Modifier.testTag("modular_reconnecting_retry"),
+                    ) {
+                        Text(stringResource(R.string.modular_reconnecting_action))
+                    }
                 }
             }
             Text(
@@ -854,15 +857,24 @@ private fun ModularReconnectingBanner(failure: ModularPilotFailure, onRetry: () 
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                 modifier = Modifier.testTag("modular_reconnecting_detail"),
             )
-            Text(
-                stringResource(
-                    R.string.modular_reconnecting_reason,
-                    stringResource(failure.summaryRes()),
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
+            Row(
                 modifier = Modifier.testTag("modular_reconnecting_reason"),
-            )
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    stringResource(R.string.modular_reconnecting_cause_prefix),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+                Text(
+                    stringResource(failure.summaryRes()),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("modular_reconnecting_cause"),
+                )
+            }
         }
     }
 }
