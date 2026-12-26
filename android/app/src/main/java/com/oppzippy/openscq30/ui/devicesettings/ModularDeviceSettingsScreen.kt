@@ -167,10 +167,7 @@ internal const val MODULAR_PEER_REFRESH_INTERVAL_MS: Long = 6_000L
  * itself and refresh again without waiting for [intervalMillis]. Only a new session token restarts the
  * loop.
  */
-internal data class ModularPeerRefreshLoop(
-    val intervalMillis: Long,
-    val sessionToken: ModularSessionToken,
-)
+internal data class ModularPeerRefreshLoop(val intervalMillis: Long, val sessionToken: ModularSessionToken)
 
 /**
  * Resolves the automatic peer-list refresh loop for the displayed state, or null when it must not run.
