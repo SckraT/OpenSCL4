@@ -106,12 +106,13 @@ internal data class ModularSourceSelection(val peerId: Long, val peers: List<Mod
  * Defensive re-check of the display name published by the bridge.
  *
  * The Rust rule in `normalized_name_text` and `contains_private_identifier` in
- * `core/crates/models/src/dual_connections.rs` already trims the label, collapses whitespace,
- * rejects private identifiers and enforces the 32-byte UTF-8 limit before the value crosses the
- * UniFFI boundary. Kotlin does not repeat the private-identifier heuristic or whitespace
- * collapsing; it only re-checks the part that must never reach the UI even from a malformed DTO:
- * empty names, control characters, bidirectional and replacement characters, and the 32-byte
- * UTF-8 limit. A failed check yields no name so the row uses its localized fallback.
+ * `core/crates/models/src/dual_connections.rs` already trims the label, collapses whitespace and
+ * rejects private identifiers, and `PeerSourceName::parse` enforces the `PEER_NAME_CAPACITY` limit
+ * of 32 UTF-8 bytes before the value crosses the UniFFI boundary. Kotlin does not repeat the
+ * private-identifier heuristic or whitespace collapsing; it only re-checks the part that must never
+ * reach the UI even from a malformed DTO: empty names, control characters, bidirectional and
+ * replacement characters, and the 32-byte UTF-8 limit. A failed check yields no name so the row uses
+ * its localized fallback.
  */
 private fun usableSourceName(raw: String?): String? {
     val name = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null

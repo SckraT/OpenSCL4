@@ -314,6 +314,7 @@ internal fun DeviceScreen(
                     viewModel.setModularPeerAction(displayed, peer, action)
                 },
                 onRefreshPeers = { displayed -> viewModel.refreshModularPeers(displayed) },
+                onAutomaticRefreshPeers = { displayed -> viewModel.refreshModularPeersAutomatically(displayed) },
                 featuredSettingSlots = modularFeaturedSettingSlots,
                 quickPresetSlots = modularQuickPresetSlots,
                 onFeaturedSettingSlotChange = viewModel::setModularFeaturedSettingSlot,

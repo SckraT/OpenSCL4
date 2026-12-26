@@ -10,6 +10,11 @@ import com.oppzippy.openscq30.features.modular.ModularPilotState
 import com.oppzippy.openscq30.features.modular.ModularPilotView
 import com.oppzippy.openscq30.features.modular.ModularSessionToken
 import com.oppzippy.openscq30.features.modular.snapshot
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
@@ -17,12 +22,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Launch rule of the automatic peer-list refresh loop of the Sources screen.
+ * Launch rule and body of the automatic peer-list refresh loop of the Sources screen.
  *
  * The loop runs only on the Sources route, while the connection is writable, a confirmed source list
  * exists and a session owns the displayed state. Its key carries the session token and the fixed read
  * interval, never the confirmed revision, so a refresh that publishes a new revision cannot retrigger
- * itself without waiting the interval.
+ * itself without waiting the interval. The body awaits every read, skips a tick while a write owns
+ * the session and stops after an unsuccessful read until the user asks for a refresh.
  */
 class ModularPeerRefreshLoopTest {
     private val token = ModularSessionToken(7L)
@@ -81,7 +87,7 @@ class ModularPeerRefreshLoopTest {
             ),
         )
         assertNull(
-            "a read-only connection, including a blocked gate, never refreshes",
+            "a connection that is not writable never refreshes",
             modularPeerRefreshLoop(
                 onSourcesRoute = true,
                 readOnly = true,
@@ -185,5 +191,95 @@ class ModularPeerRefreshLoopTest {
             "the interval stays short enough for a new source to appear without a manual refresh",
             MODULAR_PEER_REFRESH_INTERVAL_MS <= 10_000L,
         )
+    }
+    @Test
+    fun anUnsuccessfulReadStopsTheLoopUntilTheUserAsksForARefresh() = runTest {
+        val resumes = Channel<Unit>(Channel.UNLIMITED)
+        var refreshes = 0
+        var waits = 0
+        val job = launch {
+            modularPeerRefreshLoopBody(
+                intervalMillis = MODULAR_PEER_REFRESH_INTERVAL_MS,
+                isBusy = { false },
+                refresh = {
+                    refreshes += 1
+                    false
+                },
+                waitInterval = {
+                    waits += 1
+                    delay(it)
+                },
+                awaitResume = { resumes.receive() },
+            )
+        }
+        advanceTimeBy(MODULAR_PEER_REFRESH_INTERVAL_MS * 3)
+
+        assertEquals("a read that did not answer is never retried on its own", 1, refreshes)
+        assertEquals("the loop waits for the user's refresh instead of an interval", 0, waits)
+
+        resumes.trySend(Unit)
+        advanceTimeBy(MODULAR_PEER_REFRESH_INTERVAL_MS * 3)
+
+        assertEquals("the user's refresh resumes the loop after one interval", 2, refreshes)
+        assertEquals(1, waits)
+        job.cancel()
+    }
+
+    @Test
+    fun aPendingWriteOwnsTheSessionSoNoReadIsSubmitted() = runTest {
+        val resumes = Channel<Unit>(Channel.UNLIMITED)
+        var busy = true
+        var refreshes = 0
+        val job = launch {
+            modularPeerRefreshLoopBody(
+                intervalMillis = MODULAR_PEER_REFRESH_INTERVAL_MS,
+                isBusy = { busy },
+                refresh = {
+                    refreshes += 1
+                    refreshes < 2
+                },
+                waitInterval = { delay(it) },
+                awaitResume = { resumes.receive() },
+            )
+        }
+        advanceTimeBy(MODULAR_PEER_REFRESH_INTERVAL_MS * 3)
+
+        assertEquals("a tick that finds a pending write submits no read", 0, refreshes)
+
+        busy = false
+        advanceTimeBy(MODULAR_PEER_REFRESH_INTERVAL_MS * 3)
+
+        assertEquals("the loop reads again once the session is free", 2, refreshes)
+        job.cancel()
+    }
+
+    @Test
+    fun aSuccessfulReadKeepsPollingOncePerInterval() = runTest {
+        val scheduler = testScheduler
+        val resumes = Channel<Unit>(Channel.UNLIMITED)
+        val tickTimes = mutableListOf<Long>()
+        var refreshes = 0
+        val job = launch {
+            modularPeerRefreshLoopBody(
+                intervalMillis = MODULAR_PEER_REFRESH_INTERVAL_MS,
+                isBusy = { false },
+                refresh = {
+                    refreshes += 1
+                    tickTimes += scheduler.currentTime
+                    refreshes < 3
+                },
+                waitInterval = { delay(it) },
+                awaitResume = { resumes.receive() },
+            )
+        }
+        advanceTimeBy(MODULAR_PEER_REFRESH_INTERVAL_MS * 5)
+
+        assertEquals(3, refreshes)
+        assertEquals(
+            "the first read is immediate and every later read waits one interval",
+            listOf(0L, MODULAR_PEER_REFRESH_INTERVAL_MS, MODULAR_PEER_REFRESH_INTERVAL_MS * 2),
+            tickTimes,
+        )
+        job.cancel()
     }
 }
