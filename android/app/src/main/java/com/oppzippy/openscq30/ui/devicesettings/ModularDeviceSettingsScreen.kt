@@ -37,6 +37,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,6 +76,7 @@ import com.oppzippy.openscq30.features.modular.ModularPilotReadOnlyReason
 import com.oppzippy.openscq30.features.modular.ModularPilotState
 import com.oppzippy.openscq30.features.modular.ModularPilotStoredPresetResult
 import com.oppzippy.openscq30.features.modular.ModularPilotWriteOutcome
+import com.oppzippy.openscq30.features.modular.ModularSessionToken
 import com.oppzippy.openscq30.features.modular.ModularSettingWriteFeedback
 import com.oppzippy.openscq30.features.modular.StoredQuickPresetFailure
 import com.oppzippy.openscq30.features.modular.confirmedSnapshot
@@ -138,6 +140,51 @@ private const val MODULAR_GROUP = "group/{id}"
 private const val MODULAR_PRESETS = "presets"
 private const val MODULAR_PRESET_EDITOR = "preset/{name}"
 private const val MODULAR_PROFILES = "profiles"
+
+/**
+ * Interval between automatic re-reads of the remembered multipoint sources while the Sources screen
+ * stays visible.
+ *
+ * The session publishes no event for a source joining or leaving the multipoint session: while the
+ * connection is ready it ignores unsolicited frames, and the peer list (`0B 01`) is read only on
+ * connection startup, after a confirmed multipoint toggle, around peer actions and on an explicit
+ * refresh. A source that connects while this screen stays open is therefore only observable by asking
+ * the session to re-read the list again. The interval is longer than the session's five-second
+ * multi-response deadline, so an unanswered read finishes before the next one is submitted and the
+ * loop cannot accumulate a queue of reads.
+ */
+internal const val MODULAR_PEER_REFRESH_INTERVAL_MS: Long = 6_000L
+
+/**
+ * Identity and cadence of the automatic peer-list refresh loop of the Sources screen.
+ *
+ * The displayed revision is deliberately not part of this key. Every confirmed read, including one
+ * that returns the same list, publishes a new revision, so a revision-keyed effect would restart
+ * itself and refresh again without waiting for [intervalMillis]. Only a new session token restarts the
+ * loop.
+ */
+internal data class ModularPeerRefreshLoop(
+    val intervalMillis: Long,
+    val sessionToken: ModularSessionToken,
+)
+
+/**
+ * Resolves the automatic peer-list refresh loop for the displayed state, or null when it must not run.
+ *
+ * The loop runs only while the Sources route is open, the connection is not read-only (including any
+ * gate that blocks control), the confirmed snapshot publishes a source list, and a session owns the
+ * displayed state. The caller keeps the loop inside its own effect, so leaving the screen or losing
+ * any of these conditions cancels it.
+ */
+internal fun modularPeerRefreshLoop(
+    onSourcesRoute: Boolean,
+    readOnly: Boolean,
+    peersAvailable: Boolean,
+    sessionToken: ModularSessionToken?,
+): ModularPeerRefreshLoop? {
+    if (!onSourcesRoute || readOnly || !peersAvailable || sessionToken == null) return null
+    return ModularPeerRefreshLoop(MODULAR_PEER_REFRESH_INTERVAL_MS, sessionToken)
+}
 
 /**
  * The standard device screen in the closed mode, driven by the service's shared modular state.
@@ -226,9 +273,21 @@ fun ModularDeviceSettingsScreen(
         ?.let { id -> SettingGroup.entries.firstOrNull { it.id == id } }
     val readOnly = connection !is ModularPilotConnection.Ready
     val peersAvailable = content.peers != null
-    LaunchedEffect(route, pilotState.sessionToken, readOnly, peersAvailable) {
-        if (route == MODULAR_CONNECTIONS && !readOnly && peersAvailable) {
-            onRefreshPeers(pilotState)
+    val peerRefreshLoop = modularPeerRefreshLoop(
+        onSourcesRoute = route == MODULAR_CONNECTIONS,
+        readOnly = readOnly,
+        peersAvailable = peersAvailable,
+        sessionToken = pilotState.sessionToken,
+    )
+    val latestPilotState by rememberUpdatedState(pilotState)
+    val currentOnRefreshPeers by rememberUpdatedState(onRefreshPeers)
+    LaunchedEffect(peerRefreshLoop) {
+        val interval = peerRefreshLoop?.intervalMillis ?: return@LaunchedEffect
+        while (true) {
+            // Each tick submits the latest displayed state: a refresh publishes a new revision, so
+            // the next read must bind to that revision instead of the one captured at screen entry.
+            currentOnRefreshPeers(latestPilotState)
+            delay(interval)
         }
     }
     val writeIfWritable: (List<Pair<String, Value>>) -> Unit = { values ->
