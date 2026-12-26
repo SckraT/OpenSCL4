@@ -204,6 +204,18 @@
     <string name="modular_pilot_write_sleep_audio_partial">Only the enable flag was confirmed</string>
     <string name="modular_pilot_write_sleep_audio_mismatch">The device reports a different sleep-audio choice</string>
     <string name="modular_pilot_write_unconfirmed">The write could not be confirmed</string>
+    <string name="modular_peer_list_changed">The source list changed: the selected source is no longer in the confirmed list. Refresh the sources and try again.</string>
+    <string name="modular_peer_list_mismatch">The source list did not confirm removing the selected source. Refresh the sources and try again.</string>
+    <string name="modular_peer_list_unavailable">The source list is unavailable. Refresh the sources and try again.</string>
+    <string name="modular_source_current_control_hint">Controls are performed from this phone. Do not disconnect its source by mistake.</string>
+    <string name="modular_source_controls_this_device">Controls now: this phone</string>
+    <string name="modular_source_this_phone">This phone</string>
+    <string name="modular_source_disconnect_current_title">Disconnect the controlling phone?</string>
+    <string name="modular_source_disconnect_current_text">Controls go through this phone\'s source. Disconnecting it will interrupt OpenSCL4 control until the connection is restored. The headphones may remain connected to this phone.</string>
+    <string name="modular_source_disconnect_unresolved_title">Disconnect this source?</string>
+    <string name="modular_source_disconnect_unresolved_text">This phone\'s control could not be matched to a source. Disconnecting this source may interrupt OpenSCL4 control. Continue?</string>
+    <string name="modular_pilot_reconnect">Reconnect</string>
+    <string name="modular_pilot_control_interrupted">OpenSCL4 control was interrupted. The headphones may remain connected.</string>
     <string name="modular_pilot_write_acknowledgement_ambiguous">Not sent: an earlier acknowledgement is ambiguous. Reconnect before writing again.</string>
     <string name="modular_pilot_rejection_not_ready">The session is not ready</string>
     <string name="modular_pilot_rejection_closed">The session is closed</string>
@@ -322,6 +334,7 @@
     <string name="modular_profile_store_invalid_data">Saved profiles and quick presets cannot be read: the profile store contains invalid data.</string>
     <string name="modular_pilot_error_local_storage_unavailable">The preset was removed, but its notification slots could not be updated.</string>
     <string name="modular_sources_title">Sources</string>
+    <string name="modular_sources_refresh">Refresh</string>
     <string name="modular_sources_description">Remembered by the headphones. Connected sources are active now.</string>
     <string name="modular_sources_empty">No sources are remembered.</string>
     <string name="modular_source_label">Source %1$d</string>

@@ -280,11 +280,9 @@ private fun DeviceScreen(
             requestedMacAddress.equals(modularScreen.address, ignoreCase = true)
         )
     if (modularIsRequested) {
-        key(
-            modularScreen.pilotState.sessionToken,
-            modularScreen.pilotState.view.generation,
-            modularScreen.address,
-        ) {
+        // Same-target reconnects replace the session token and generation but keep the displayed page;
+        // only switching to another device resets the screen state.
+        key(modularScreen.address) {
             ModularDeviceSettingsScreen(
                 pilotState = modularScreen.pilotState,
                 pendingWrites = modularPendingWrites,
@@ -313,6 +311,8 @@ private fun DeviceScreen(
                 onPeerAction = { displayed, peer, action ->
                     viewModel.setModularPeerAction(displayed, peer, action)
                 },
+                onRefreshPeers = { displayed -> viewModel.refreshModularPeers(displayed) },
+                onAutomaticRefreshPeers = { displayed -> viewModel.refreshModularPeersAutomatically(displayed) },
                 featuredSettingSlots = modularFeaturedSettingSlots,
                 quickPresetSlots = modularQuickPresetSlots,
                 onFeaturedSettingSlotChange = viewModel::setModularFeaturedSettingSlot,

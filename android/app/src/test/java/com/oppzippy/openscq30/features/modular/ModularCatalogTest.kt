@@ -211,7 +211,12 @@ class ModularCatalogTest {
         assertEquals(listOf(true, true, false, false), peers.map { it.connected })
         assertEquals("each remembered source has its own opaque token", peers.size, peers.map { it.id }.distinct().size)
         val rendered = readySnapshot.toString()
-        assertFalse("a source name never crosses the binding", rendered.contains("Synthetic"))
+        val labels = peers.mapNotNull { it.sourceName }
+        assertTrue("sanitized display labels cross the binding for the source list", labels.isNotEmpty())
+        assertFalse(
+            "a display label never carries a Bluetooth address",
+            labels.any { Regex("([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}").containsMatchIn(it) },
+        )
         assertFalse(
             "a source address never crosses the binding",
             Regex("([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}").containsMatchIn(rendered),

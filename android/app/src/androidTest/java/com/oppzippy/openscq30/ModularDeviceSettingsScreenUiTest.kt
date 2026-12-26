@@ -262,6 +262,279 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
     }
 
     @Test
+    fun namedSourcesIdentifyThisPhoneAndWarnBeforeTheControllingSourceIsDisconnected() {
+        val phone = ModularPilotPeer(
+            id = 21L,
+            connected = true,
+            controlsThisDevice = true,
+            sourceName = "Pixel 8 Pro",
+        )
+        val desktop = ModularPilotPeer(
+            id = 22L,
+            connected = true,
+            controlsThisDevice = false,
+            sourceName = "Desktop",
+        )
+        var current by mutableStateOf(readyState(a3062Snapshot("Normal", peers = listOf(phone, desktop))))
+        val actions = mutableListOf<Pair<ModularPilotPeer, ModularPilotPeerAction>>()
+        var retries = 0
+        composeRule.setContent {
+            OpenSCQ30Theme(dynamicColor = false) {
+                ModularDeviceSettingsScreen(
+                    pilotState = current,
+                    pendingWrites = emptyMap(),
+                    writeFeedback = null,
+                    onBack = {},
+                    onRetry = { retries++ },
+                    onDisconnect = {},
+                    setSettingValues = {},
+                    onPeerAction = { _, peer, action -> actions += peer to action },
+                )
+            }
+        }
+        composeRule.onNode(hasText(getString(R.string.sound_overview_connections)) and hasClickAction())
+            .performClick()
+        waitFor(hasTestTag("modular_source_21"))
+
+        composeRule.onNodeWithText("Pixel 8 Pro").assertExists()
+        composeRule.onNodeWithText("Desktop").assertExists()
+        composeRule.onNodeWithTag("modular_source_controls_21").assertTextEquals(
+            getString(R.string.modular_source_controls_this_device),
+        )
+        composeRule.onNodeWithTag("modular_source_controls_22").assertDoesNotExist()
+        composeRule.onNodeWithTag("modular_source_current_control_hint").assertExists()
+        composeRule.onNodeWithTag("modular_source_forget_21").assertIsEnabled()
+        composeRule.onNodeWithTag("modular_source_forget_22").assertIsEnabled()
+
+        // Disconnecting an ordinary second source does not interrupt control and needs no warning.
+        composeRule.onNodeWithTag("modular_source_disconnect_22").performClick()
+        assertEquals(listOf(desktop to ModularPilotPeerAction.DISCONNECT), actions)
+
+        // Cancelling the current source's warning sends nothing; confirming sends exactly its token.
+        composeRule.onNodeWithTag("modular_source_disconnect_21").performClick()
+        waitFor(hasTestTag("modular_source_confirm_disconnect_current_21"))
+        composeRule.onNodeWithText(getString(R.string.cancel)).performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, actions.size)
+        composeRule.onNodeWithTag("modular_source_disconnect_21").performClick()
+        waitFor(hasTestTag("modular_source_confirm_disconnect_current_21"))
+        composeRule.onNodeWithTag("modular_source_confirm_disconnect_current_21").performClick()
+        composeRule.waitForIdle()
+        assertEquals(
+            listOf(desktop to ModularPilotPeerAction.DISCONNECT, phone to ModularPilotPeerAction.DISCONNECT),
+            actions,
+        )
+    }
+
+    @Test
+    fun unresolvedControlIdentityWarnsBeforeDisconnectingASource() {
+        val active = ModularPilotPeer(
+            id = 23L,
+            connected = true,
+            controlsThisDevice = null,
+            sourceName = "Pixel 9",
+        )
+        val state = readyState(a3062Snapshot("Normal", peers = listOf(active)))
+        val actions = mutableListOf<Pair<ModularPilotPeer, ModularPilotPeerAction>>()
+        composeRule.setContent {
+            OpenSCQ30Theme(dynamicColor = false) {
+                ModularDeviceSettingsScreen(
+                    pilotState = state,
+                    pendingWrites = emptyMap(),
+                    writeFeedback = null,
+                    onBack = {},
+                    onRetry = {},
+                    onDisconnect = {},
+                    setSettingValues = {},
+                    onPeerAction = { _, peer, action -> actions += peer to action },
+                )
+            }
+        }
+        composeRule.onNode(hasText(getString(R.string.sound_overview_connections)) and hasClickAction())
+            .performClick()
+        waitFor(hasTestTag("modular_source_23"))
+
+        composeRule.onNodeWithTag("modular_source_disconnect_23").performClick()
+        waitFor(hasText(getString(R.string.modular_source_disconnect_unresolved_title)))
+        composeRule.onNodeWithText(getString(R.string.modular_source_disconnect_unresolved_text)).assertExists()
+        composeRule.onNodeWithText(getString(R.string.cancel)).performClick()
+        composeRule.waitForIdle()
+        assertEquals(emptyList<Pair<ModularPilotPeer, ModularPilotPeerAction>>(), actions)
+
+        composeRule.onNodeWithTag("modular_source_disconnect_23").performClick()
+        waitFor(hasTestTag("modular_source_confirm_disconnect_current_23"))
+        composeRule.onNodeWithTag("modular_source_confirm_disconnect_current_23").performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf(active to ModularPilotPeerAction.DISCONNECT), actions)
+    }
+
+    @Test
+    fun duplicateActiveSourcesNeverBothShowThisPhone() {
+        val first = ModularPilotPeer(
+            id = 41L,
+            connected = true,
+            controlsThisDevice = true,
+            sourceName = "SamePhone",
+        )
+        val second = ModularPilotPeer(
+            id = 42L,
+            connected = true,
+            controlsThisDevice = true,
+            sourceName = "SamePhone",
+        )
+        val state = readyState(a3062Snapshot("Normal", peers = listOf(first, second)))
+        val actions = mutableListOf<Pair<ModularPilotPeer, ModularPilotPeerAction>>()
+        composeRule.setContent {
+            OpenSCQ30Theme(dynamicColor = false) {
+                ModularDeviceSettingsScreen(
+                    pilotState = state,
+                    pendingWrites = emptyMap(),
+                    writeFeedback = null,
+                    onBack = {},
+                    onRetry = {},
+                    onDisconnect = {},
+                    setSettingValues = {},
+                    onPeerAction = { _, peer, action -> actions += peer to action },
+                )
+            }
+        }
+        composeRule.onNode(hasText(getString(R.string.sound_overview_connections)) and hasClickAction())
+            .performClick()
+        waitFor(hasTestTag("modular_source_41"))
+
+        assertTrue(
+            "duplicate active claims never both render as the controlling phone",
+            composeRule.onAllNodesWithText(getString(R.string.modular_source_this_phone))
+                .fetchSemanticsNodes().isEmpty(),
+        )
+        composeRule.onNodeWithText(getString(R.string.modular_source_label, 1)).assertExists()
+        composeRule.onNodeWithText(getString(R.string.modular_source_label, 2)).assertExists()
+        composeRule.onNodeWithTag("modular_source_controls_41").assertDoesNotExist()
+        composeRule.onNodeWithTag("modular_source_controls_42").assertDoesNotExist()
+
+        // The ambiguous rows warn before Disconnect instead of trusting either claim.
+        composeRule.onNodeWithTag("modular_source_disconnect_41").performClick()
+        waitFor(hasText(getString(R.string.modular_source_disconnect_unresolved_title)))
+        composeRule.onNodeWithText(getString(R.string.cancel)).performClick()
+        composeRule.waitForIdle()
+        assertEquals(emptyList<Pair<ModularPilotPeer, ModularPilotPeerAction>>(), actions)
+    }
+
+    @Test
+    fun fallbackOrdinalsStayWithTheirTokensAcrossLeavingAndReturning() {
+        val first = ModularPilotPeer(id = 61L, connected = true, sourceName = "Same")
+        val second = ModularPilotPeer(id = 62L, connected = false, sourceName = "Same")
+        var current by mutableStateOf(readyState(a3062Snapshot("Normal", peers = listOf(first, second))))
+        composeRule.setContent {
+            OpenSCQ30Theme(dynamicColor = false) {
+                ModularDeviceSettingsScreen(
+                    pilotState = current,
+                    pendingWrites = emptyMap(),
+                    writeFeedback = null,
+                    onBack = {},
+                    onRetry = {},
+                    onDisconnect = {},
+                    setSettingValues = {},
+                )
+            }
+        }
+        fun assertFallbackButton(id: Long, ordinal: Int) {
+            val expected = "${getString(R.string.modular_source_forget)}, " +
+                getString(R.string.modular_source_label, ordinal)
+            composeRule.onNode(
+                hasTestTag("modular_source_forget_$id") and hasContentDescription(expected),
+            ).assertExists()
+        }
+
+        composeRule.onNode(hasText(getString(R.string.sound_overview_connections)) and hasClickAction())
+            .performClick()
+        waitFor(hasTestTag("modular_source_61"))
+        assertFallbackButton(61L, 1)
+        assertFallbackButton(62L, 2)
+
+        composeRule.onNodeWithContentDescription(getString(R.string.back)).performClick()
+        waitFor(hasText(getString(R.string.sound_overview_connections)) and hasClickAction())
+        composeRule.waitForIdle()
+        // Reorder the confirmed list while the Connections destination is out of composition.
+        composeRule.runOnIdle {
+            current = current.copy(
+                sequence = current.sequence + 1,
+                view = current.view.copy(
+                    revision = current.view.revision + 1,
+                    connection = ModularPilotConnection.Ready(
+                        a3062Snapshot("Normal", peers = listOf(second, first)),
+                    ),
+                ),
+            )
+        }
+        composeRule.onNode(hasText(getString(R.string.sound_overview_connections)) and hasClickAction())
+            .performClick()
+        waitFor(hasTestTag("modular_source_61"))
+        assertFallbackButton(61L, 1)
+        assertFallbackButton(62L, 2)
+    }
+
+    @Test
+    fun changingTheSourceListInvalidatesAnOpenDisconnectWarning() {
+        val active = ModularPilotPeer(
+            id = 31L,
+            connected = true,
+            controlsThisDevice = null,
+            sourceName = "Pixel 9",
+        )
+        val added = ModularPilotPeer(
+            id = 32L,
+            connected = true,
+            controlsThisDevice = false,
+            sourceName = "Desktop",
+        )
+        var current by mutableStateOf(readyState(a3062Snapshot("Normal", peers = listOf(active))))
+        val actions = mutableListOf<Pair<ModularPilotPeer, ModularPilotPeerAction>>()
+        composeRule.setContent {
+            OpenSCQ30Theme(dynamicColor = false) {
+                ModularDeviceSettingsScreen(
+                    pilotState = current,
+                    pendingWrites = emptyMap(),
+                    writeFeedback = null,
+                    onBack = {},
+                    onRetry = {},
+                    onDisconnect = {},
+                    setSettingValues = {},
+                    onPeerAction = { _, peer, action -> actions += peer to action },
+                )
+            }
+        }
+        composeRule.onNode(hasText(getString(R.string.sound_overview_connections)) and hasClickAction())
+            .performClick()
+        waitFor(hasTestTag("modular_source_31"))
+        composeRule.onNodeWithTag("modular_source_disconnect_31").performClick()
+        waitFor(hasTestTag("modular_source_confirm_disconnect_current_31"))
+
+        // The confirmed list changes while the warning is open: the old action is invalidated.
+        composeRule.runOnIdle {
+            current = current.copy(
+                sequence = current.sequence + 1,
+                view = current.view.copy(
+                    revision = current.view.revision + 1,
+                    connection = ModularPilotConnection.Ready(
+                        a3062Snapshot("Normal", peers = listOf(active, added)),
+                    ),
+                ),
+            )
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("modular_source_confirm_disconnect_current_31").assertDoesNotExist()
+        assertEquals(emptyList<Pair<ModularPilotPeer, ModularPilotPeerAction>>(), actions)
+
+        // A fresh choice from the current list works again.
+        composeRule.onNodeWithTag("modular_source_disconnect_31").performClick()
+        waitFor(hasTestTag("modular_source_confirm_disconnect_current_31"))
+        composeRule.onNodeWithTag("modular_source_confirm_disconnect_current_31").performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf(active to ModularPilotPeerAction.DISCONNECT), actions)
+    }
+
+    @Test
     fun a3949ShowsNoForeignModeOrLdacAndKeepsItsCurveReadOnly() {
         show(readyState(a3949Snapshot()))
 
@@ -745,6 +1018,9 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
             current = reconnecting
         }
         waitFor(hasText(getString(R.string.sound_overview_reconnecting)))
+        composeRule.onNodeWithTag("modular_reconnecting_cause")
+            .assertTextEquals(getString(R.string.modular_pilot_failure_disconnected))
+        composeRule.onNodeWithTag("modular_reconnecting_reconnect").assertExists()
         composeRule.onNode(hasText(translateSettingId("windNoiseSuppression")) and isToggleable())
             .assertIsNotEnabled().assertIsOn()
 
@@ -761,8 +1037,8 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
             sessionToken = current.sessionToken,
         )
         composeRule.runOnIdle { current = failed }
-        waitFor(hasText(getString(R.string.sound_overview_retry)))
-        composeRule.onNodeWithText(getString(R.string.sound_overview_retry)).performClick()
+        waitFor(hasText(getString(R.string.modular_pilot_reconnect)))
+        composeRule.onNodeWithText(getString(R.string.modular_pilot_reconnect)).performClick()
         assertEquals(1, retries)
         composeRule.onNode(hasText(translateSettingId("windNoiseSuppression")) and isToggleable())
             .assertIsNotEnabled().assertIsOn()

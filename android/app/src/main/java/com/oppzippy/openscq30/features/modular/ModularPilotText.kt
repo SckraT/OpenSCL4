@@ -126,6 +126,12 @@ internal fun ModularPilotCommandFailure.summaryRes(): Int = when (this) {
 
     is ModularPilotCommandFailure.ConfirmationInterrupted -> R.string.modular_pilot_write_unconfirmed
 
+    is ModularPilotCommandFailure.PeerListChanged -> R.string.modular_peer_list_changed
+
+    is ModularPilotCommandFailure.PeerListMismatch -> R.string.modular_peer_list_mismatch
+
+    is ModularPilotCommandFailure.PeerListUnavailable -> R.string.modular_peer_list_unavailable
+
     is ModularPilotCommandFailure.Unconfirmed -> R.string.modular_pilot_write_unconfirmed
 
     is ModularPilotCommandFailure.AcknowledgementAmbiguous ->

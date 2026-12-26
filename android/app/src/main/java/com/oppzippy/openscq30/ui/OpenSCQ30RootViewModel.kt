@@ -983,6 +983,26 @@ class OpenSCQ30RootViewModel @Inject constructor(
         }
     }
 
+    fun refreshModularPeers(displayed: ModularPilotState) {
+        if (displayed.view.connection !is ModularPilotConnection.Ready) return
+        modularWriter.submitPeerRefresh(displayed) { revision, sessionToken ->
+            modularDeviceService.refreshPeers(revision, sessionToken).toPilotWriteOutcome()
+        }
+    }
+
+    /**
+     * Re-reads the remembered-source list for the automatic loop of the Sources screen.
+     *
+     * The read stays silent and is skipped while this writer is busy; the result tells the loop
+     * whether it may keep polling.
+     */
+    suspend fun refreshModularPeersAutomatically(displayed: ModularPilotState): Boolean {
+        if (displayed.view.connection !is ModularPilotConnection.Ready) return true
+        return modularWriter.refreshPeersForLoop(displayed) { revision, sessionToken ->
+            modularDeviceService.refreshPeers(revision, sessionToken).toPilotWriteOutcome()
+        }
+    }
+
     fun onDeviceUnpaired(macAddress: String) {
         val activeAddress = connectionStatusFlow.value.macAddress
         val activeModularAddress = modularScreenState.value?.address

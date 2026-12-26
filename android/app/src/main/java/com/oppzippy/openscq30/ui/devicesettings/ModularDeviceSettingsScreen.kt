@@ -37,11 +37,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -74,6 +76,7 @@ import com.oppzippy.openscq30.features.modular.ModularPilotReadOnlyReason
 import com.oppzippy.openscq30.features.modular.ModularPilotState
 import com.oppzippy.openscq30.features.modular.ModularPilotStoredPresetResult
 import com.oppzippy.openscq30.features.modular.ModularPilotWriteOutcome
+import com.oppzippy.openscq30.features.modular.ModularSessionToken
 import com.oppzippy.openscq30.features.modular.ModularSettingWriteFeedback
 import com.oppzippy.openscq30.features.modular.StoredQuickPresetFailure
 import com.oppzippy.openscq30.features.modular.confirmedSnapshot
@@ -119,6 +122,10 @@ import com.oppzippy.openscq30.ui.sound.isTws
 import com.oppzippy.openscq30.ui.sound.title
 import com.oppzippy.openscq30.ui.utils.NavTransitions
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 
 private const val MODULAR_HOME = "overview"
 private const val MODULAR_SOUND = "sound"
@@ -137,6 +144,83 @@ private const val MODULAR_GROUP = "group/{id}"
 private const val MODULAR_PRESETS = "presets"
 private const val MODULAR_PRESET_EDITOR = "preset/{name}"
 private const val MODULAR_PROFILES = "profiles"
+
+/**
+ * Interval between automatic re-reads of the remembered multipoint sources while the Sources screen
+ * stays visible.
+ *
+ * The session publishes no event for a source joining or leaving the multipoint session: while the
+ * connection is ready it ignores unsolicited frames, and the peer list (`0B 01`) is read only on
+ * connection startup, after a confirmed multipoint toggle, around peer actions and on an explicit
+ * refresh. A source that connects while this screen stays open is therefore only observable by asking
+ * the session to re-read the list again. The loop awaits every read, so reads never overlap; the
+ * interval only spaces them, and it stays longer than the session's five-second multi-response
+ * deadline so one unanswered read cannot fill the whole session on every tick.
+ */
+internal const val MODULAR_PEER_REFRESH_INTERVAL_MS: Long = 6_000L
+
+/**
+ * Identity and cadence of the automatic peer-list refresh loop of the Sources screen.
+ *
+ * The displayed revision is deliberately not part of this key. Every confirmed read, including one
+ * that returns the same list, publishes a new revision, so a revision-keyed effect would restart
+ * itself and refresh again without waiting for [intervalMillis]. Only a new session token restarts the
+ * loop.
+ */
+internal data class ModularPeerRefreshLoop(val intervalMillis: Long, val sessionToken: ModularSessionToken)
+
+/**
+ * Resolves the automatic peer-list refresh loop for the displayed state, or null when it must not run.
+ *
+ * The loop runs only while the Sources route is open, the displayed connection is writable, the
+ * confirmed snapshot publishes a source list, and a session owns the displayed state. The caller keeps
+ * the loop inside its own effect, so leaving the screen or losing any of these conditions cancels it.
+ */
+internal fun modularPeerRefreshLoop(
+    onSourcesRoute: Boolean,
+    readOnly: Boolean,
+    peersAvailable: Boolean,
+    sessionToken: ModularSessionToken?,
+): ModularPeerRefreshLoop? {
+    if (!onSourcesRoute || readOnly || !peersAvailable || sessionToken == null) return null
+    return ModularPeerRefreshLoop(MODULAR_PEER_REFRESH_INTERVAL_MS, sessionToken)
+}
+
+/**
+ * Runs the automatic peer-list refresh loop of the Sources screen.
+ *
+ * Every tick awaits its read, so two reads never overlap. A tick is skipped while a write owns the
+ * session, and an unsuccessful read stops the polling until the user asks for a refresh: a device
+ * that answers the state read but not the source list must not occupy the session on every
+ * interval. A read that expires in the session queue behind another command is such an
+ * unsuccessful read. [refresh] returns whether the loop may keep polling.
+ */
+internal suspend fun modularPeerRefreshLoopBody(
+    intervalMillis: Long,
+    isBusy: () -> Boolean,
+    refresh: suspend () -> Boolean,
+    waitInterval: suspend (Long) -> Unit,
+    awaitResume: suspend () -> Unit,
+) {
+    while (true) {
+        if (!isBusy() && !refresh()) {
+            awaitResume()
+        }
+        waitInterval(intervalMillis)
+    }
+}
+
+/**
+ * Waits for a manual refresh pressed after [since].
+ *
+ * [since] is the counter value the parked read started from, so a refresh the user pressed while
+ * that read was still in flight is not lost: the loop resumes at once instead of waiting for
+ * another press.
+ */
+internal suspend fun awaitManualRefresh(manualRefreshes: StateFlow<Long>, since: Long) {
+    if (manualRefreshes.value > since) return
+    manualRefreshes.first { it > since }
+}
 
 /**
  * The standard device screen in the closed mode, driven by the service's shared modular state.
@@ -167,6 +251,12 @@ fun ModularDeviceSettingsScreen(
     onDismissStoredPresetFeedback: () -> Unit = {},
     legacyEqualizerProfiles: List<LegacyEqualizerProfile> = emptyList(),
     onPeerAction: (ModularPilotState, ModularPilotPeer, ModularPilotPeerAction) -> Unit = { _, _, _ -> },
+    onRefreshPeers: (ModularPilotState) -> Unit = {},
+    /**
+     * Re-reads the source list for the automatic loop of the Sources screen and reports whether the
+     * loop may keep polling. The manual [onRefreshPeers] stays the only path that shows a typed result.
+     */
+    onAutomaticRefreshPeers: suspend (ModularPilotState) -> Boolean = { true },
     featuredSettingSlots: List<String?> = emptyList(),
     quickPresetSlots: List<String?> = emptyList(),
     onFeaturedSettingSlotChange: (Int, String?) -> Unit = { _, _ -> },
@@ -183,6 +273,8 @@ fun ModularDeviceSettingsScreen(
     val applyDisplayedStoredPreset: (String) -> Unit =
         storedPresets.displayedStoredPresetAction(onApplyStoredPreset)
     val content = remember(snapshot) { snapshot.toDeviceSettingsContent() }
+    // Label memory lives at screen level so fallback ordinals survive leaving and re-entering a page.
+    val sourceLabelMemory = remember { ModularSourceLabelMemory() }
     val byCategory = content.byCategory
     val settings = content.settings
     val settingsById = remember(settings) { settings.toMap() }
@@ -221,6 +313,33 @@ fun ModularDeviceSettingsScreen(
     val selectedGroup = entry?.arguments?.getString("id")
         ?.let { id -> SettingGroup.entries.firstOrNull { it.id == id } }
     val readOnly = connection !is ModularPilotConnection.Ready
+    val peersAvailable = content.peers != null
+    val peerRefreshLoop = modularPeerRefreshLoop(
+        onSourcesRoute = route == MODULAR_CONNECTIONS,
+        readOnly = readOnly,
+        peersAvailable = peersAvailable,
+        sessionToken = pilotState.sessionToken,
+    )
+    val latestPilotState by rememberUpdatedState(pilotState)
+    val latestPendingWrites by rememberUpdatedState(pendingWrites)
+    val currentAutomaticRefresh by rememberUpdatedState(onAutomaticRefreshPeers)
+    val manualRefreshes = remember { MutableStateFlow(0L) }
+    var automaticReadStartedAt by remember { mutableStateOf(0L) }
+    LaunchedEffect(peerRefreshLoop) {
+        val interval = peerRefreshLoop?.intervalMillis ?: return@LaunchedEffect
+        modularPeerRefreshLoopBody(
+            intervalMillis = interval,
+            isBusy = { latestPendingWrites.isNotEmpty() },
+            // Each tick submits the latest displayed state: a refresh publishes a new revision, so
+            // the next read must bind to that revision instead of the one captured at screen entry.
+            refresh = {
+                automaticReadStartedAt = manualRefreshes.value
+                currentAutomaticRefresh(latestPilotState)
+            },
+            waitInterval = { delay(it) },
+            awaitResume = { awaitManualRefresh(manualRefreshes, automaticReadStartedAt) },
+        )
+    }
     val writeIfWritable: (List<Pair<String, Value>>) -> Unit = { values ->
         if (!readOnly && pendingWrites.isEmpty()) setSettingValues(values)
     }
@@ -403,7 +522,14 @@ fun ModularDeviceSettingsScreen(
         },
     ) { padding ->
         Column(Modifier.padding(padding)) {
-            if (showReconnecting) ReconnectingBanner()
+            if (showReconnecting) {
+                val failure = (connection as? ModularPilotConnection.Reconnecting)?.failure
+                if (failure != null) {
+                    ModularReconnectingBanner(failure, onRetry)
+                } else {
+                    ReconnectingBanner()
+                }
+            }
             lost?.let { ModularLostBanner(it.failure, onRetry) }
             readOnlyConnection?.let { ModularReadOnlyBanner(it.reason) }
             snapshot.profileStoreFailure?.let { ModularProfileStoreFailureBanner(it) }
@@ -483,8 +609,17 @@ fun ModularDeviceSettingsScreen(
                         SoundConnectionsPage(connectionSettings, writeIfWritable) {
                             ModularPeerSources(
                                 peers = content.peers,
+                                labelMemory = sourceLabelMemory,
                                 enabled = !readOnly && pendingWrites.isEmpty(),
                                 onAction = { peer, action -> onPeerAction(pilotState, peer, action) },
+                                onRefresh = if (!readOnly && pendingWrites.isEmpty()) {
+                                    {
+                                        onRefreshPeers(pilotState)
+                                        manualRefreshes.update { it + 1 }
+                                    }
+                                } else {
+                                    null
+                                },
                             )
                         }
                     }
@@ -809,8 +944,51 @@ private fun ModularLostBanner(failure: ModularPilotFailure, onRetry: () -> Unit)
                     )
                 }
             }
-            TextButton(onClick = onRetry) {
-                Text(stringResource(R.string.sound_overview_retry))
+            TextButton(
+                onClick = onRetry,
+                modifier = Modifier.testTag("modular_lost_reconnect"),
+            ) {
+                Text(stringResource(R.string.modular_pilot_reconnect))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModularReconnectingBanner(failure: ModularPilotFailure, onRetry: () -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+    ) {
+        Row(
+            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    stringResource(R.string.sound_overview_reconnecting),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+                Text(
+                    stringResource(R.string.modular_pilot_control_interrupted),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+                Text(
+                    stringResource(failure.summaryRes()),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.testTag("modular_reconnecting_cause"),
+                )
+            }
+            TextButton(
+                onClick = onRetry,
+                modifier = Modifier.testTag("modular_reconnecting_reconnect"),
+            ) {
+                Text(stringResource(R.string.modular_pilot_reconnect))
             }
         }
     }

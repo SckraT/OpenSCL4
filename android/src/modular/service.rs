@@ -46,7 +46,9 @@ use tokio::{
 };
 use tracing::warn;
 
-use openscl4_models::{DeviceState, DualConnectionsPeer, PeerId};
+use openscl4_models::{
+    DeviceState, DualConnectionsPeer, PeerId, SourceControlIdentity, source_control_identities,
+};
 
 #[cfg(test)]
 use super::types::view_from_session;
@@ -163,13 +165,17 @@ struct PeerTokens {
 #[derive(Default)]
 struct PeerProjection {
     tokens: PeerTokens,
-    /// The projected remembered-source list of the last Ready revision.
+    /// The confirmed peer list of the last Ready revision.
     ///
     /// The session drops its private peer list on a link loss, but a client
     /// keeps the last confirmed snapshot available read-only during recovery.
-    /// This projection lets that snapshot retain its source list and tokens
-    /// without crossing the boundary with any address or name.
-    last_confirmed: Option<Vec<ModularPeer>>,
+    /// Retaining the sanitized peers lets that snapshot keep its source tokens
+    /// while recomputing the control marker against the current local name
+    /// instead of trusting an older snapshot flag.
+    last_confirmed: Option<Vec<DualConnectionsPeer>>,
+    /// The phone's own Bluetooth adapter name, used only to mark its connected
+    /// source row. It never leaves this projection or crosses the UniFFI boundary.
+    local_source_name: Option<String>,
 }
 
 impl PeerProjection {
@@ -185,9 +191,11 @@ impl PeerProjection {
                 self.tokens
                     .entries
                     .retain(|(known, _)| peers.iter().any(|peer| peer.id == *known));
-                let projected = self.tokens.project(peers);
-                self.last_confirmed = Some(projected.clone());
-                Some(projected)
+                self.last_confirmed = Some(peers.to_vec());
+                Some(
+                    self.tokens
+                        .project(peers, self.local_source_name.as_deref()),
+                )
             }
             // While multipoint is confirmed enabled, a state revision can be
             // published before its refreshed peer list completes. Keep the
@@ -214,7 +222,11 @@ impl PeerProjection {
         if ready {
             self.project_ready(peers, multipoint_enabled)
         } else {
-            self.last_confirmed.clone()
+            let confirmed = self.last_confirmed.clone()?;
+            Some(
+                self.tokens
+                    .project(&confirmed, self.local_source_name.as_deref()),
+            )
         }
     }
 
@@ -231,10 +243,24 @@ static NEXT_PEER_TOKEN: AtomicU64 = AtomicU64::new(1);
 impl PeerTokens {
     /// Projects the session's opaque peer ids onto the client tokens of this
     /// service, allocating one token the first time a remembered peer is seen.
-    fn project(&mut self, peers: &[DualConnectionsPeer]) -> Vec<ModularPeer> {
+    fn project(
+        &mut self,
+        peers: &[DualConnectionsPeer],
+        local_source_name: Option<&str>,
+    ) -> Vec<ModularPeer> {
+        let identities = source_control_identities(peers, local_source_name);
+        assert!(
+            identities
+                .iter()
+                .filter(|identity| matches!(identity, SourceControlIdentity::ThisDevice))
+                .count()
+                <= 1,
+            "the bridge must publish at most one controlling source for a confirmed list"
+        );
         peers
             .iter()
-            .map(|peer| {
+            .zip(identities)
+            .map(|(peer, identity)| {
                 let id = if let Some((_, token)) =
                     self.entries.iter().find(|(known, _)| *known == peer.id)
                 {
@@ -247,6 +273,12 @@ impl PeerTokens {
                 ModularPeer {
                     id,
                     connected: peer.connected,
+                    controls_this_device: match identity {
+                        SourceControlIdentity::ThisDevice => Some(true),
+                        SourceControlIdentity::OtherDevice => Some(false),
+                        SourceControlIdentity::Unknown => None,
+                    },
+                    source_name: peer.source_name().map(str::to_owned),
                 }
             })
             .collect()
@@ -483,6 +515,17 @@ impl ModularSessionService {
     /// Returns the latest published revision without waiting.
     pub fn current_view(&self) -> ModularSessionView {
         lock(&self.inner.state).view.clone()
+    }
+
+    /// Supplies the local Bluetooth adapter name used to mark the controlling source row.
+    ///
+    /// The projection compares it against the whole confirmed list and marks a
+    /// source as this phone only when it is the unique connected match; a
+    /// mismatch is unknown because the phone may have been renamed after
+    /// pairing. The name is compared only while projecting the opaque peer list
+    /// and is never published in a snapshot, error or log.
+    pub fn set_local_source_name(&self, name: Option<String>) {
+        lock(&self.inner.peer_projection).local_source_name = name;
     }
 
     /// Whether a session is currently open.
@@ -851,6 +894,82 @@ impl ModularSessionService {
             &runtime,
             &handle,
             command,
+            &readout,
+            profile_failure,
+        ))
+    }
+
+    /// Re-reads the remembered multipoint source list of the displayed
+    /// snapshot.
+    ///
+    /// The refresh is bound to the service session token and snapshot
+    /// revision like a catalog write. The previous confirmed list stays
+    /// visible while the read is in flight; a complete fresh list replaces it
+    /// and advances the view revision. The session returns its typed outcome;
+    /// a stale token or revision is refused before any frame.
+    pub fn refresh_peers(
+        &self,
+        session_token: u64,
+        revision: u64,
+    ) -> Result<ModularWriteResult, ModularServiceError> {
+        let runtime = self
+            .inner
+            .existing_runtime()
+            .ok_or(ModularServiceError::NotOpen)?;
+        let _write = lock(&self.inner.writes);
+        let (
+            current_token,
+            handle,
+            presented_revision,
+            based_on_raw_revision,
+            readout,
+            profile_failure,
+        ) = {
+            let state = lock(&self.inner.state);
+            let session = state.session.as_ref().ok_or(ModularServiceError::NotOpen)?;
+            (
+                state.accepted_epoch.unwrap_or(0),
+                session.handle.clone(),
+                state.view.revision,
+                state.raw_revision,
+                state.readout.clone(),
+                state.profile_store_failure,
+            )
+        };
+        if session_token != current_token {
+            return Ok(ModularWriteResult::Rejected {
+                reason: ModularRejection::StaleSession,
+            });
+        }
+        let raw_view = handle.subscribe();
+        let raw = raw_view.borrow().clone();
+        if revision != presented_revision || raw.revision != based_on_raw_revision {
+            return Ok(ModularWriteResult::Rejected {
+                reason: ModularRejection::StaleRevision,
+            });
+        }
+        match &raw.connection {
+            ConnectionState::Ready(_) => {}
+            ConnectionState::Unidentified(_) => {
+                return Ok(ModularWriteResult::Rejected {
+                    reason: ModularRejection::ReadOnly,
+                });
+            }
+            connection if connection.is_terminal() => {
+                return Ok(ModularWriteResult::Rejected {
+                    reason: ModularRejection::Closed,
+                });
+            }
+            _ => {
+                return Ok(ModularWriteResult::Rejected {
+                    reason: ModularRejection::NotReady,
+                });
+            }
+        }
+        Ok(dispatch_write(
+            &runtime,
+            &handle,
+            SessionCommand::RefreshPeers,
             &readout,
             profile_failure,
         ))
@@ -2665,10 +2784,14 @@ mod tests {
                 ModularPeer {
                     id: ready[1].id,
                     connected: false,
+                    controls_this_device: Some(false),
+                    source_name: None,
                 },
                 ModularPeer {
                     id: ready[0].id,
                     connected: true,
+                    controls_this_device: None,
+                    source_name: None,
                 },
             ],
             "a reorder keeps each remembered peer's opaque token"
@@ -2685,5 +2808,176 @@ mod tests {
             projection.tokens.entries.is_empty(),
             "disabling multipoint releases the private identities"
         );
+    }
+
+    fn named_peer_records(records: &[(bool, &str)]) -> Vec<openscl4_models::DualConnectionsPeer> {
+        let mut body = vec![1, 1];
+        for (index, (connected, name)) in records.iter().enumerate() {
+            body.push((8 + name.len()) as u8);
+            body.push(u8::from(*connected));
+            body.extend_from_slice(&[1, 2, 3, 4, 5, (index + 6) as u8]);
+            body.extend_from_slice(name.as_bytes());
+        }
+        decode_dual_connections_page(&body)
+            .expect("a complete named page")
+            .peers()
+    }
+
+    #[test]
+    fn a_renamed_phone_does_not_make_the_only_connected_source_foreign() {
+        let peers = named_peer_records(&[(true, "Phone")]);
+        let mut projection = PeerProjection {
+            local_source_name: Some("Renamed phone".to_owned()),
+            ..PeerProjection::default()
+        };
+        let ready = projection
+            .project_view(true, true, Some(&peers))
+            .expect("the confirmed list");
+        assert_eq!(
+            ready[0].controls_this_device, None,
+            "the phone may have been renamed after pairing; a name mismatch is not proof of another source"
+        );
+    }
+
+    #[test]
+    fn two_connected_sources_matching_the_local_name_are_both_unknown() {
+        let peers = named_peer_records(&[(true, "Phone"), (true, "phone")]);
+        let mut projection = PeerProjection {
+            local_source_name: Some("Phone".to_owned()),
+            ..PeerProjection::default()
+        };
+        let ready = projection
+            .project_view(true, true, Some(&peers))
+            .expect("the confirmed list");
+        assert_eq!(ready[0].controls_this_device, None);
+        assert_eq!(ready[1].controls_this_device, None);
+        assert_eq!(ready[0].source_name.as_deref(), Some("Phone"));
+        assert_eq!(ready[1].source_name.as_deref(), Some("phone"));
+    }
+
+    #[test]
+    fn a_unique_local_match_confirms_other_connected_sources_as_foreign() {
+        let peers = named_peer_records(&[(true, "Phone"), (true, "Tablet"), (false, "Phone")]);
+        let mut projection = PeerProjection {
+            local_source_name: Some("  PHONE ".to_owned()),
+            ..PeerProjection::default()
+        };
+        let ready = projection
+            .project_view(true, true, Some(&peers))
+            .expect("the confirmed list");
+        assert_eq!(ready[0].controls_this_device, Some(true));
+        assert_eq!(
+            ready[1].controls_this_device,
+            Some(false),
+            "once the unique local source is known, the other connected source is confirmed foreign"
+        );
+        assert_eq!(ready[2].controls_this_device, Some(false));
+    }
+
+    #[test]
+    fn the_projection_drops_display_labels_carrying_private_identifiers() {
+        let peers = named_peer_records(&[
+            (true, "Phone AA:BB:CC:DD:EE:FF"),
+            (true, "Phone AA-BB-CC-DD-EE-FF"),
+            (false, "AABBCCDDEEFF"),
+            (false, "3944TEST00000000"),
+            (false, "Pixel 8 Pro"),
+        ]);
+        let mut projection = PeerProjection::default();
+        let ready = projection
+            .project_view(true, true, Some(&peers))
+            .expect("the confirmed list");
+        assert_eq!(ready[0].source_name, None);
+        assert_eq!(ready[1].source_name, None);
+        assert_eq!(ready[2].source_name, None);
+        assert_eq!(ready[3].source_name, None);
+        assert_eq!(ready[4].source_name.as_deref(), Some("Pixel 8 Pro"));
+        let debug = format!("{ready:?}");
+        for needle in ["AA:BB", "AA-BB", "AABBCCDDEEFF", "3944TEST", "Pixel"] {
+            assert!(!debug.contains(needle), "label leaked in Debug: {debug}");
+        }
+    }
+
+    #[test]
+    fn the_projection_marks_only_the_connected_source_named_like_the_local_adapter() {
+        let peers = decode_dual_connections_page(&[
+            1, 1, // one page, index one
+            13, 1, 1, 2, 3, 4, 5, 6, b'P', b'h', b'o', b'n', b'e', 13, 0, 1, 2, 3, 4, 5, 7, b'O',
+            b't', b'h', b'e', b'r',
+        ])
+        .expect("a complete named page")
+        .peers();
+        let mut projection = PeerProjection {
+            local_source_name: Some("  PHONE ".to_owned()),
+            ..PeerProjection::default()
+        };
+
+        let ready = projection
+            .project_view(true, true, Some(&peers))
+            .expect("the confirmed list");
+        assert!(ready[0].connected && ready[0].controls_this_device == Some(true));
+        assert!(!ready[1].connected && ready[1].controls_this_device == Some(false));
+        assert_eq!(ready[0].source_name.as_deref(), Some("Phone"));
+        assert_eq!(ready[1].source_name.as_deref(), Some("Other"));
+        let debug = format!("{ready:?}");
+        assert!(
+            !debug.contains("Phone") && !debug.contains("Other"),
+            "display labels stay out of Debug: {debug}"
+        );
+        assert_eq!(
+            projection.project_view(false, false, None),
+            Some(ready),
+            "the lost-link snapshot keeps the current-device marker"
+        );
+
+        let reversed = [peers[1], peers[0]];
+        let reordered = projection
+            .project_view(true, true, Some(&reversed))
+            .expect("the reordered list");
+        assert_eq!(reordered[0].controls_this_device, Some(false));
+        assert_eq!(reordered[1].controls_this_device, Some(true));
+
+        // An unavailable local name cannot identify the controlling source; the
+        // marker becomes unknown instead of assuming every connected source is safe.
+        projection.local_source_name = None;
+        let unknown = projection
+            .project_view(true, true, Some(&peers))
+            .expect("the confirmed list");
+        assert_eq!(unknown[0].controls_this_device, None);
+        assert_eq!(unknown[1].controls_this_device, Some(false));
+    }
+
+    #[test]
+    fn the_bridge_projection_confirms_at_most_one_controlling_source() {
+        type Case<'a> = (&'a [(bool, &'a str)], Option<&'a str>, usize);
+        let cases: &[Case<'_>] = &[
+            (
+                &[(true, "Phone"), (true, "Tablet"), (false, "Phone")],
+                Some(" phone "),
+                1,
+            ),
+            (&[(true, "Phone"), (true, "phone")], Some("Phone"), 0),
+            (&[(true, "Phone")], Some("Renamed phone"), 0),
+            (&[(true, "Phone")], None, 0),
+            (&[(true, "Phone"), (false, "Tablet")], Some("Phone"), 1),
+        ];
+        for (records, local_name, expected_claims) in cases {
+            let peers = named_peer_records(records);
+            let mut projection = PeerProjection {
+                local_source_name: local_name.map(str::to_owned),
+                ..PeerProjection::default()
+            };
+            let ready = projection
+                .project_view(true, true, Some(&peers))
+                .expect("the confirmed list");
+            let claims = ready
+                .iter()
+                .filter(|peer| peer.controls_this_device == Some(true))
+                .count();
+            assert_eq!(
+                claims, *expected_claims,
+                "at most one projected source may claim control for {records:?}"
+            );
+        }
     }
 }

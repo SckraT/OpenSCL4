@@ -602,6 +602,38 @@ class ModularSettingsWriterTest {
     }
 
     @Test
+    fun aFailedPeerRefreshShowsItsTypedFailureAndAStaleRaceIsIgnored() = runBlocking {
+        val state = MutableStateFlow(readyState())
+        val displayed = state.value
+        val writer = ModularSettingsWriter(
+            scope = scope,
+            sessionState = state,
+            write = { _, _, _, _ -> error("a source refresh must not call the setting writer") },
+        )
+
+        writer.submitPeerRefresh(displayed) { _, _ ->
+            ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_REVISION)
+        }
+        repeat(3) { kotlinx.coroutines.yield() }
+        assertNull("a raced refresh leaves the next confirmed snapshot to report the state", writer.feedback.value)
+        assertTrue(writer.pendingWrites.value.isEmpty())
+
+        val failed = ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.PeerListUnavailable)
+        var call: Pair<Long, ModularSessionToken?>? = null
+        writer.submitPeerRefresh(displayed) { revision, session ->
+            call = revision to session
+            failed
+        }
+        val feedback = withTimeout(5_000) { writer.feedback.first { it != null } }!!
+
+        assertEquals(displayed.view.revision to displayed.sessionToken, call)
+        assertEquals("dualConnectionsDevices", feedback.settingId)
+        assertEquals(failed, feedback.outcome)
+        assertNull(feedback.failure)
+        assertTrue(writer.pendingWrites.value.isEmpty())
+    }
+
+    @Test
     fun aD1301AlarmActionIsBoundToTheDisplayedSessionAndConfirmedResult() = runBlocking {
         val state = MutableStateFlow(readyState())
         val displayed = state.value
@@ -632,6 +664,154 @@ class ModularSettingsWriterTest {
         assertEquals(ModularPilotWriteOutcome.Applied(confirmed), feedback.outcome)
         assertNull(feedback.failure)
         assertTrue(writer.pendingWrites.value.isEmpty())
+    }
+
+    @Test
+    fun anAutomaticRefreshKeepsPollingAndStaysSilent() = runBlocking {
+        val state = MutableStateFlow(readyState())
+        val displayed = state.value
+        val confirmed = requireNotNull(displayed.snapshot())
+        var call: Pair<Long, ModularSessionToken?>? = null
+        val writer = ModularSettingsWriter(
+            scope = scope,
+            sessionState = state,
+            write = { _, _, _, _ -> error("a source refresh must not call the setting writer") },
+        )
+
+        val keepPolling = writer.refreshPeersForLoop(displayed) { revision, session ->
+            call = revision to session
+            ModularPilotWriteOutcome.Applied(confirmed)
+        }
+
+        assertTrue(keepPolling)
+        assertEquals(displayed.view.revision to displayed.sessionToken, call)
+        assertNull("an automatic read never shows a result on the card", writer.feedback.value)
+        assertTrue(writer.pendingWrites.value.isEmpty())
+    }
+
+    @Test
+    fun anUnsuccessfulAutomaticRefreshStopsPollingWithoutFeedback() = runBlocking {
+        val state = MutableStateFlow(readyState())
+        val displayed = state.value
+        val failed = ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.PeerListUnavailable)
+        val writer = ModularSettingsWriter(
+            scope = scope,
+            sessionState = state,
+            write = { _, _, _, _ -> error("a source refresh must not call the setting writer") },
+        )
+
+        val keepPolling = writer.refreshPeersForLoop(displayed) { _, _ -> failed }
+
+        assertFalse("a read that did not answer must not be retried on its own", keepPolling)
+        assertNull("an automatic read never shows a result on the card", writer.feedback.value)
+        assertTrue(writer.pendingWrites.value.isEmpty())
+    }
+
+    @Test
+    fun aRacedAutomaticRefreshKeepsPolling() = runBlocking {
+        val state = MutableStateFlow(readyState())
+        val displayed = state.value
+        val writer = ModularSettingsWriter(
+            scope = scope,
+            sessionState = state,
+            write = { _, _, _, _ -> error("a source refresh must not call the setting writer") },
+        )
+
+        assertTrue(
+            writer.refreshPeersForLoop(displayed) { _, _ ->
+                ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_REVISION)
+            },
+        )
+        assertTrue(
+            writer.refreshPeersForLoop(displayed) { _, _ ->
+                ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_SESSION)
+            },
+        )
+        assertNull(writer.feedback.value)
+    }
+
+    @Test
+    fun anAutomaticRefreshIsSkippedWhileAWriteOwnsTheSession() = runBlocking {
+        val state = MutableStateFlow(readyState())
+        val displayed = state.value
+        val confirmed = requireNotNull(displayed.snapshot())
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<ModularPilotWriteOutcome>()
+        var refreshes = 0
+        val writer = ModularSettingsWriter(
+            scope = scope,
+            sessionState = state,
+            write = { _, _, _, _ ->
+                entered.complete(Unit)
+                release.await()
+            },
+        )
+
+        writer.submit(displayed, listOf("ambientSoundMode" to Value.StringValue("Normal")))
+        withTimeout(5_000) { entered.await() }
+
+        val keepPolling = writer.refreshPeersForLoop(displayed) { _, _ ->
+            refreshes += 1
+            ModularPilotWriteOutcome.Applied(confirmed)
+        }
+
+        assertTrue("a skipped tick keeps the loop polling", keepPolling)
+        assertEquals("the automatic read must not wait behind the write", 0, refreshes)
+        assertNull(writer.feedback.value)
+
+        release.complete(ModularPilotWriteOutcome.Applied(confirmed))
+        val feedback = withTimeout(5_000) { writer.feedback.first { it != null } }!!
+        assertEquals("ambientSoundMode", feedback.settingId)
+    }
+
+    @Test
+    fun anAutomaticRefreshIsSkippedWhileAManualRefreshOwnsTheSession() = runBlocking {
+        val state = MutableStateFlow(readyState())
+        val displayed = state.value
+        val confirmed = requireNotNull(displayed.snapshot())
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<ModularPilotWriteOutcome>()
+        var automaticReads = 0
+        val writer = ModularSettingsWriter(
+            scope = scope,
+            sessionState = state,
+            write = { _, _, _, _ -> error("a source refresh must not call the setting writer") },
+        )
+
+        writer.submitPeerRefresh(displayed) { _, _ ->
+            entered.complete(Unit)
+            release.await()
+        }
+        withTimeout(5_000) { entered.await() }
+
+        val keepPolling = writer.refreshPeersForLoop(displayed) { _, _ ->
+            automaticReads += 1
+            ModularPilotWriteOutcome.Applied(confirmed)
+        }
+
+        assertTrue("a skipped tick keeps the loop polling", keepPolling)
+        assertEquals("the automatic read must not wait behind the manual refresh", 0, automaticReads)
+
+        release.complete(ModularPilotWriteOutcome.Applied(confirmed))
+        repeat(3) { kotlinx.coroutines.yield() }
+    }
+
+    @Test
+    fun anAutomaticRefreshThatThrowsStopsPollingWithoutFeedback() = runBlocking {
+        val state = MutableStateFlow(readyState())
+        val displayed = state.value
+        val writer = ModularSettingsWriter(
+            scope = scope,
+            sessionState = state,
+            write = { _, _, _, _ -> error("a source refresh must not call the setting writer") },
+        )
+
+        val keepPolling = writer.refreshPeersForLoop(displayed) { _, _ ->
+            throw IllegalStateException("the source list read failed")
+        }
+
+        assertFalse("a read that failed must not be retried on its own", keepPolling)
+        assertNull(writer.feedback.value)
     }
 
     private data class WriteArgs(
