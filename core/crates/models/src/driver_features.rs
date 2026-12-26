@@ -457,6 +457,13 @@ impl ModelDriver {
     ///   channels from the preset id.
     /// - NotReported: A3944, A3948, A3959 and A3330 decode one curve, as do the
     ///   mono families; D1301 has no equalizer write.
+    ///
+    /// A3947 and A3955 are a deliberate extension of the #506 exception list,
+    /// kept by owner decision: their measured states report the second block
+    /// with the absent marker (`FF`), so a fresh read-back cannot confirm the
+    /// right channel for them. The regression test
+    /// `a3947_and_a3955_keep_the_optional_right_channel_contract` pins the
+    /// optional set.
     pub const fn equalizer_right_channel(self) -> EqualizerRightChannel {
         match self {
             Self::A3876
