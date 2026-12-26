@@ -2867,60 +2867,11 @@ mod tests {
         super::stop();
     }
 
-    /// The release window's own page lists for the measured Liberty 4 Pro, from its legacy session.
-    ///
-    /// The release backend publishes `view::pages` into the same sidebar models, so comparing the pilot's published
-    /// lists with this result compares the two windows' navigation, not two copies of an expectation (#358).
-    fn release_navigation() -> (Vec<Page>, Vec<Page>) {
-        use openscq30_lib::{DeviceModel, OpenSCQ30Session, storage::PairedDevice};
-
-        let model = DeviceModel::SoundcoreA3954;
-        let mac_address = model.demo_mac_address();
-        let paired = PairedDevice {
-            mac_address,
-            model,
-            is_demo: true,
-        };
-        let directory = tempfile::tempdir().expect("temporary configuration directory");
-        let by_category = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("the release runtime starts")
-            .block_on(async {
-                let session = OpenSCQ30Session::new(directory.path().join("release-demo.sqlite"))
-                    .await
-                    .expect("the release session opens its database");
-                session
-                    .pair(paired)
-                    .await
-                    .expect("the demo record is saved");
-                session
-                    .connect(mac_address)
-                    .await
-                    .expect("the demo device connects")
-                    .settings_by_category()
-            });
-        let snapshot = crate::controller::DeviceSnapshot {
-            mac_address,
-            model,
-            is_demo: true,
-            categories: by_category
-                .iter()
-                .map(|(category, settings)| (*category, settings.keys().copied().collect()))
-                .collect(),
-            settings: by_category.into_values().flatten().collect(),
-            presets: Vec::new(),
-            last_applied_preset: None,
-        };
-        crate::view::pages(&snapshot, false)
-    }
-
-    /// #358: the pilot and the release window present the same navigation for the same Liberty 4 Pro. The SOUND
-    /// section holds Sound mode, Equalizer, Sound and effects and Quick presets, and the DEVICE section holds the
-    /// rest, so one page is reachable in the same place through either entry. The release layout itself is pinned
-    /// here as the acceptance criterion's own list, not read back from the pilot.
+    /// SOUND and DEVICE for the A3954 demo, recorded from the release window
+    /// via release_navigation() at f058b716efb30bb132d1306fc4c917aa90b4d1bd (#358).
+    /// Keep these ordered lists independent of the modular page builder.
     #[test]
-    fn the_pilot_and_the_release_window_publish_the_same_liberty_4_pro_navigation() {
+    fn the_pilot_matches_the_recorded_liberty_4_pro_navigation() {
         let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test(&window, opener);
@@ -2929,16 +2880,7 @@ mod tests {
         let state = window.global::<AppState>();
         let pilot_sound: Vec<Page> = state.get_sound_pages().iter().collect();
         let pilot_device: Vec<Page> = state.get_device_pages().iter().collect();
-        let (release_sound, release_device) = release_navigation();
 
-        assert_eq!(
-            release_sound, pilot_sound,
-            "the pilot's SOUND section is the release window's"
-        );
-        assert_eq!(
-            release_device, pilot_device,
-            "the pilot's DEVICE section is the release window's"
-        );
         assert_eq!(
             vec![
                 Page::SoundModes,

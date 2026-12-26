@@ -1,22 +1,17 @@
-//! Explicit comparison boundary: this test only reconnects through the former `OpenSCQ30Session`
-//! protocol path to check that the modular pilot does not replay a disconnected write. It is a
-//! test-side reference to the former implementation and is not part of the CLI product path.
+//! A3954, firmware 04.29. The masked initial state and the four bytes of
+//! the Normal write come from core/data/README.md (Windows run #154).
+//! The same virtual radio retains the applied state across distinct links.
 
-use std::{
-    collections::HashSet,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed},
-    },
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicUsize, Ordering::Relaxed},
 };
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use macaddr::MacAddr6;
-use openscl4_models::SOUND_MODE_COMMAND;
 use openscl4_protocol::FrameDecoder;
 use openscl4_session::{
-    CommandError, ConnectionState, IoStage, ModelDriver, SessionCommand, SessionError,
+    CommandError, ConnectionState, IoStage, ReconnectPolicy, SessionCommand, SessionError,
     SessionRunner, SoundModeSetting,
 };
 use openscl4_transport::{
@@ -25,46 +20,51 @@ use openscl4_transport::{
 use openscl4_transport_mock::{
     MockDisconnect, SharedVirtualSoundcoreDevice, VirtualSoundcoreDevice,
 };
-use openscq30_lib::{
-    ConnectionBackends, DeviceModel, OpenSCQ30Session,
-    connection::{
-        self, ConnectionDescriptor, ConnectionStatus, RfcommBackend, RfcommConnection,
-        RfcommServiceSelectionStrategy,
-    },
-    settings::{Setting, SettingId},
-    storage::PairedDevice,
-};
-use tokio::sync::{Mutex as AsyncMutex, mpsc, watch};
 
-#[tokio::test]
-async fn reconnects_explicitly_through_legacy_after_a_disconnected_write() {
+#[tokio::test(start_paused = true)]
+async fn losing_the_link_before_send_leaves_the_original_mode_and_no_write_to_replay() {
+    check_disconnect(Fault::BeforeSend, ReconnectPolicy::External).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn explicit_reconnect_reads_the_applied_mode_without_replaying_the_disconnected_write() {
+    check_disconnect(Fault::AfterSend, ReconnectPolicy::External).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn internal_reconnect_never_replays_the_interrupted_or_queued_write() {
+    check_disconnect(Fault::AfterSend, ReconnectPolicy::Internal).await;
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Fault {
+    BeforeSend,
+    AfterSend,
+}
+
+async fn check_disconnect(fault: Fault, policy: ReconnectPolicy) {
     let device = TestDevice(Arc::new(Device {
         radio: VirtualSoundcoreDevice::with_shared_state(),
+        fault,
         open_links: AtomicUsize::new(0),
-        writes: AtomicUsize::new(0),
-        legacy_reads: AtomicUsize::new(0),
-        pilot_closed: AtomicBool::new(false),
+        opens: AtomicUsize::new(0),
+        closes: AtomicUsize::new(0),
+        writes: Mutex::new(Vec::new()),
+        reconnect_reads: AtomicUsize::new(0),
     }));
-    let mac = [0; 6];
-    let pilot = SessionRunner::start(
-        device.clone(),
-        ConnectTarget {
-            mac: RedactedMac::from_octets(mac),
-            service: None,
-        },
-    );
-    let initial = pilot
-        .confirmed_view()
-        .await
-        .expect("read the initial state");
-    let ConnectionState::Ready(initial) = initial.connection else {
+    let target = || ConnectTarget {
+        mac: RedactedMac::from_octets([0; 6]),
+        service: None,
+    };
+    let pilot = SessionRunner::start_with_policy(device.clone(), target(), policy);
+    let initial = pilot.confirmed_view().await.expect("read initial state");
+    let ConnectionState::Ready(state) = initial.connection else {
         panic!("expected a confirmed pilot state");
     };
     assert_eq!(
-        initial.sound_mode_setting(),
+        state.sound_mode_setting(),
         Some(SoundModeSetting::NOISE_CANCELING)
     );
-
     let changed = pilot
         .dispatch(SessionCommand::SetSoundMode(SoundModeSetting::NORMAL))
         .expect("queue the change");
@@ -75,49 +75,50 @@ async fn reconnects_explicitly_through_legacy_after_a_disconnected_write() {
         .expect("queue a subsequent command");
     assert_eq!(changed.wait().await, Err(CommandError::Disconnected));
     assert_eq!(queued.wait().await, Err(CommandError::Disconnected));
+
+    let reconnected = match policy {
+        ReconnectPolicy::External => {
+            let stage = match fault {
+                Fault::BeforeSend => IoStage::Send,
+                Fault::AfterSend => IoStage::Receive,
+            };
+            assert_eq!(
+                pilot.close().await,
+                Err(SessionError::Transport {
+                    stage,
+                    error: TransportError::Disconnected,
+                }),
+            );
+            assert_eq!(device.0.open_links.load(Relaxed), 0);
+            assert_eq!(device.0.closes.load(Relaxed), 1);
+            SessionRunner::start(device.clone(), target())
+        }
+        ReconnectPolicy::Internal => pilot,
+    };
+    let recovered = reconnected.confirmed_view().await.expect("fresh state");
+    if policy == ReconnectPolicy::Internal {
+        assert!(recovered.generation > initial.generation);
+    }
+    let ConnectionState::Ready(state) = recovered.connection else {
+        panic!("expected a confirmed state after reconnect");
+    };
     assert_eq!(
-        pilot.close().await,
-        Err(SessionError::Transport {
-            stage: IoStage::Receive,
-            error: TransportError::Disconnected,
+        state.sound_mode_setting(),
+        Some(match fault {
+            Fault::BeforeSend => SoundModeSetting::NOISE_CANCELING,
+            Fault::AfterSend => SoundModeSetting::NORMAL,
         }),
     );
-    assert!(device.0.pilot_closed.load(Relaxed));
-    assert_eq!(
-        device.0.open_links.load(Relaxed),
-        0,
-        "both pilot halves exited"
-    );
-    assert_eq!(device.0.writes.load(Relaxed), 1);
-    assert_eq!(device.0.legacy_reads.load(Relaxed), 0);
-
-    let mac_address = MacAddr6::from(mac);
-    let legacy = OpenSCQ30Session::new_with_in_memory_db()
-        .await
-        .expect("open isolated legacy settings");
-    legacy
-        .pair(PairedDevice {
-            mac_address,
-            model: DeviceModel::SoundcoreA3954,
-            is_demo: false,
-        })
-        .await
-        .expect("register the virtual device");
-    let headphones = legacy
-        .connect_with_backends(&device, mac_address)
-        .await
-        .expect("explicitly connect through the former A3954 driver");
-    let Some(Setting::Select { value, .. }) = headphones.setting(&SettingId::AmbientSoundMode)
-    else {
-        panic!("the legacy driver should expose the freshly read mode");
-    };
-    assert_eq!(value, "Normal");
-    assert_eq!(device.0.legacy_reads.load(Relaxed), 1);
-    assert_eq!(
-        device.0.writes.load(Relaxed),
-        1,
-        "the disconnected write is never replayed"
-    );
+    reconnected.close().await.expect("close recovered link");
+    assert_eq!(device.0.reconnect_reads.load(Relaxed), 1);
+    assert_eq!(device.0.opens.load(Relaxed), 2);
+    assert_eq!(device.0.closes.load(Relaxed), 2);
+    assert_eq!(device.0.open_links.load(Relaxed), 0);
+    let writes = device.0.writes.lock().expect("recorded writes");
+    match fault {
+        Fault::BeforeSend => assert!(writes.is_empty()),
+        Fault::AfterSend => assert_eq!(&*writes, &[(0, Bytes::from_static(&[2, 6, 0, 1]))]),
+    }
 }
 
 #[derive(Clone)]
@@ -125,13 +126,15 @@ struct TestDevice(Arc<Device>);
 
 struct Device {
     radio: SharedVirtualSoundcoreDevice,
+    fault: Fault,
     open_links: AtomicUsize,
-    writes: AtomicUsize,
-    legacy_reads: AtomicUsize,
-    pilot_closed: AtomicBool,
+    opens: AtomicUsize,
+    closes: AtomicUsize,
+    writes: Mutex<Vec<(usize, Bytes)>>,
+    reconnect_reads: AtomicUsize,
 }
 
-// A mock socket remains open until the last owner of its halves exits.
+// Keep the mock socket open until both halves are dropped.
 struct OpenLink(Arc<Device>);
 
 impl Drop for OpenLink {
@@ -140,27 +143,17 @@ impl Drop for OpenLink {
     }
 }
 
-impl TestDevice {
-    fn open_link(&self) -> (Box<dyn TransportLink>, MockDisconnect, Arc<OpenLink>) {
-        assert_eq!(
-            self.0.open_links.fetch_add(1, Relaxed),
-            0,
-            "RFCOMM sockets overlapped"
-        );
-        let (link, disconnect) = self.0.radio.connect_with_fault_injection();
-        (link, disconnect, Arc::new(OpenLink(Arc::clone(&self.0))))
-    }
-}
-
 struct PilotLink {
     link: Box<dyn TransportLink>,
     disconnect: MockDisconnect,
+    index: usize,
     lifetime: Arc<OpenLink>,
 }
 
 struct PilotTx {
     inner: Box<dyn LinkTx>,
     disconnect: MockDisconnect,
+    index: usize,
     lifetime: Arc<OpenLink>,
 }
 
@@ -175,11 +168,17 @@ impl TransportProvider for TestDevice {
         &self,
         _target: &ConnectTarget,
     ) -> Result<Box<dyn TransportLink>, TransportError> {
-        let (link, disconnect, lifetime) = self.open_link();
+        assert_eq!(
+            self.0.open_links.fetch_add(1, Relaxed),
+            0,
+            "RFCOMM sockets overlapped"
+        );
+        let (link, disconnect) = self.0.radio.connect_with_fault_injection();
         Ok(Box::new(PilotLink {
             link,
             disconnect,
-            lifetime,
+            index: self.0.opens.fetch_add(1, Relaxed),
+            lifetime: Arc::new(OpenLink(Arc::clone(&self.0))),
         }))
     }
 }
@@ -191,6 +190,7 @@ impl TransportLink for PilotLink {
             Box::new(PilotTx {
                 inner: tx,
                 disconnect: self.disconnect,
+                index: self.index,
                 lifetime: Arc::clone(&self.lifetime),
             }),
             Box::new(PilotRx {
@@ -204,21 +204,37 @@ impl TransportLink for PilotLink {
 #[async_trait]
 impl LinkTx for PilotTx {
     async fn send(&mut self, data: Bytes) -> Result<(), TransportError> {
-        let is_write = request_command(&data) == SOUND_MODE_COMMAND;
-        if is_write {
-            self.lifetime.0.writes.fetch_add(1, Relaxed);
+        let mut decoder = FrameDecoder::default();
+        decoder.push(&data);
+        let frame = decoder
+            .next_frame()
+            .expect("valid outbound frame")
+            .expect("complete outbound frame");
+        let device = &self.lifetime.0;
+        let mode_write = frame.command == [0x06, 0x81];
+        if mode_write && self.index == 0 && device.fault == Fault::BeforeSend {
+            self.disconnect.disconnect();
         }
         self.inner.send(data).await?;
-        if is_write {
-            // The mock has applied the write and omitted the ACK at this point.
-            self.disconnect.disconnect();
+        if mode_write {
+            device
+                .writes
+                .lock()
+                .expect("record write")
+                .push((self.index, frame.body));
+            if self.index == 0 {
+                // The shared radio applied the write but did not acknowledge it.
+                self.disconnect.disconnect();
+            }
+        } else if self.index > 0 && frame.command == [0x01, 0x01] {
+            device.reconnect_reads.fetch_add(1, Relaxed);
         }
         Ok(())
     }
 
     async fn close(&mut self) {
         self.inner.close().await;
-        self.lifetime.0.pilot_closed.store(true, Relaxed);
+        self.lifetime.0.closes.fetch_add(1, Relaxed);
     }
 }
 
@@ -227,92 +243,4 @@ impl LinkRx for PilotRx {
     async fn recv(&mut self) -> Result<Bytes, TransportError> {
         self.inner.recv().await
     }
-}
-
-impl ConnectionBackends for TestDevice {
-    type Rfcomm = Self;
-
-    async fn rfcomm(&self) -> connection::Result<Self::Rfcomm> {
-        Ok(self.clone())
-    }
-}
-
-#[async_trait]
-impl RfcommBackend for TestDevice {
-    async fn devices(&self) -> connection::Result<HashSet<ConnectionDescriptor>> {
-        Ok(HashSet::new())
-    }
-
-    async fn connect(
-        &self,
-        _mac_address: MacAddr6,
-        _service: RfcommServiceSelectionStrategy,
-    ) -> connection::Result<Arc<dyn RfcommConnection + Send + Sync>> {
-        let (link, _disconnect, lifetime) = self.open_link();
-        let (responses, reader) = mpsc::channel(16);
-        let (status, _) = watch::channel(ConnectionStatus::Connected);
-        Ok(Arc::new(LegacyLink {
-            link: AsyncMutex::new(link.split()),
-            responses,
-            reader: Mutex::new(Some(reader)),
-            status,
-            lifetime,
-        }))
-    }
-}
-
-struct LegacyLink {
-    link: AsyncMutex<(Box<dyn LinkTx>, Box<dyn LinkRx>)>,
-    responses: mpsc::Sender<Vec<u8>>,
-    reader: Mutex<Option<mpsc::Receiver<Vec<u8>>>>,
-    status: watch::Sender<ConnectionStatus>,
-    lifetime: Arc<OpenLink>,
-}
-
-#[async_trait]
-impl RfcommConnection for LegacyLink {
-    async fn write(&self, data: &[u8]) -> connection::Result<()> {
-        let command = request_command(data);
-        if command == SOUND_MODE_COMMAND {
-            self.lifetime.0.writes.fetch_add(1, Relaxed);
-        }
-        let (tx, rx) = &mut *self.link.lock().await;
-        tx.send(Bytes::copy_from_slice(data))
-            .await
-            .expect("legacy mock send");
-        if command == SOUND_MODE_COMMAND {
-            return Ok(());
-        }
-        if command == ModelDriver::A3954.state_command() {
-            self.lifetime.0.legacy_reads.fetch_add(1, Relaxed);
-        }
-        let response = rx.recv().await.expect("legacy mock response");
-        self.responses
-            .send(response.to_vec())
-            .await
-            .expect("forward the legacy response");
-        Ok(())
-    }
-
-    fn read_channel(&self) -> mpsc::Receiver<Vec<u8>> {
-        self.reader
-            .lock()
-            .expect("legacy read lock")
-            .take()
-            .expect("one legacy reader")
-    }
-
-    fn connection_status(&self) -> watch::Receiver<ConnectionStatus> {
-        self.status.subscribe()
-    }
-}
-
-fn request_command(data: &[u8]) -> [u8; 2] {
-    let mut decoder = FrameDecoder::default();
-    decoder.push(data);
-    decoder
-        .next_frame()
-        .expect("valid outbound frame")
-        .expect("complete outbound frame")
-        .command
 }
