@@ -9,6 +9,12 @@ Run the applicable checks from the repository root. The development guide descri
 
 ## 1. Narrow loop while editing
 
+### Client isolation
+
+For changes to shared client dependencies, legacy boundaries or their evidence, run `bash scripts/check-modular-clients.sh` from the repository root on Linux. The script checks **committed HEAD** in a temporary copy without `lib/src/devices/`. Use the [test-modular-clients job](../../../.github/workflows/test.yml) for Linux coverage from Windows. Check the submitted SHA and the regular platform jobs too.
+
+The standalone CLI and library must pass separately. A workspace build merges Cargo features and can hide a regression. The forced legacy dependency must be detected. Follow the [transition steps](../../../docs/development.md#isolate-the-previous-protocol) when retiring the Desktop and Android adapters and the temporary feature.
+
 ### Session and parity checks
 
 Use [testing standards](../../../docs/agents/testing-standards.md) to choose the evidence layer. When changing a write, cover fresh pre-read, no-frame refusal, own response, stale response, missing confirmation and the affected disconnect/retry paths. For ACK-only actions, suppress the second ACK and delay only the first one. Run the relevant model, session and bridge suites, including existing regressions for shared behavior.
