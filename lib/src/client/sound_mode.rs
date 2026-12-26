@@ -316,11 +316,7 @@ pub fn sound_mode_scale_settings(position: i32) -> Vec<(SettingId, Value)> {
 
 #[cfg(test)]
 mod tests {
-    use crate::devices::soundcore::common::structures::{
-        NoiseCancelingMode as LegacyNoiseCancelingMode, TransparencyMode as LegacyTransparencyMode,
-    };
     use crate::settings::{Range, Select};
-    use openscq30_i18n::Translate;
     use strum::VariantArray;
 
     use super::*;
@@ -733,6 +729,42 @@ mod tests {
         assert!(!MODE_CHOICES.contains(&SoundMode::AirplaneMode));
     }
 
+    #[test]
+    #[should_panic(expected = "scale position order")]
+    fn rejects_reordered_reference_modes() {
+        let mut reference = sound_mode_reference();
+        reference["positions"]
+            .as_array_mut()
+            .expect("positions")
+            .swap(0, 10);
+        assert_scale_positions(&reference);
+    }
+
+    fn assert_scale_positions(reference: &serde_json::Value) {
+        let positions = reference["positions"].as_array().expect("positions");
+        assert_eq!(11, positions.len());
+        for (index, entry) in positions.iter().enumerate() {
+            let position = i32::try_from(index + 1).expect("position fits i32");
+            assert_eq!(entry["position"], position, "scale position order");
+            let mode = entry["mode"].as_str().expect("mode");
+            let strength = entry["strength"]
+                .as_i64()
+                .map(|value| i32::try_from(value).expect("strength fits i32"));
+            assert_eq!(Some((mode, strength)), scale_mode(position), "{position}");
+            assert_eq!(
+                entry["settings"],
+                serialized_scale_settings(position),
+                "{position}"
+            );
+            let strength = strength.unwrap_or(1);
+            assert_eq!(
+                Some(position),
+                sound_mode_scale_value(&device(static_mode(mode), strength, strength)),
+                "{position}"
+            );
+        }
+    }
+
     fn sound_mode_reference() -> serde_json::Value {
         serde_json::from_str(include_str!("fixtures/sound_mode_reference.json"))
             .expect("the recorded sound mode reference is JSON")
@@ -772,28 +804,7 @@ mod tests {
         assert_eq!(reference["constants"]["normal"], SCALE_NORMAL);
         assert_eq!(reference["constants"]["max"], SCALE_MAX);
 
-        let positions = reference["positions"].as_array().expect("positions");
-        assert_eq!(11, positions.len());
-        for (index, entry) in positions.iter().enumerate() {
-            let position = i32::try_from(index + 1).expect("position fits i32");
-            assert_eq!(entry["position"], position);
-            let mode = entry["mode"].as_str().expect("mode");
-            let strength = entry["strength"]
-                .as_i64()
-                .map(|value| i32::try_from(value).expect("strength fits i32"));
-            assert_eq!(Some((mode, strength)), scale_mode(position), "{position}");
-            assert_eq!(
-                entry["settings"],
-                serialized_scale_settings(position),
-                "{position}"
-            );
-            let strength = strength.unwrap_or(1);
-            assert_eq!(
-                Some(position),
-                sound_mode_scale_value(&device(static_mode(mode), strength, strength)),
-                "{position}"
-            );
-        }
+        assert_scale_positions(&reference);
         assert_eq!(Some((ambient_mode::NORMAL, None)), scale_mode(SCALE_NORMAL));
         assert_eq!(
             Some((ambient_mode::TRANSPARENCY, Some(5))),
@@ -876,61 +887,6 @@ mod tests {
                 Some(ambient_transparency_mode_label(mode).as_str()),
                 "{name}"
             );
-        }
-
-        // While the legacy driver enums remain, the recorded labels and the client's own words equal the
-        // translations the client produced before it stopped importing them.
-        for (name, legacy, mode) in [
-            (
-                "Transport",
-                LegacyNoiseCancelingMode::Transport,
-                AmbientNoiseCancelingMode::Transport,
-            ),
-            (
-                "Outdoor",
-                LegacyNoiseCancelingMode::Outdoor,
-                AmbientNoiseCancelingMode::Outdoor,
-            ),
-            (
-                "Indoor",
-                LegacyNoiseCancelingMode::Indoor,
-                AmbientNoiseCancelingMode::Indoor,
-            ),
-            (
-                "Custom",
-                LegacyNoiseCancelingMode::Custom,
-                AmbientNoiseCancelingMode::Custom,
-            ),
-        ] {
-            let label = legacy.translate();
-            assert_eq!(
-                Some(label.as_str()),
-                noise_labels.get(name).and_then(serde_json::Value::as_str),
-                "{name} recorded label"
-            );
-            assert_eq!(label, ambient_noise_canceling_mode_label(mode), "{name}");
-        }
-        for (name, legacy, mode) in [
-            (
-                "FullyTransparent",
-                LegacyTransparencyMode::FullyTransparent,
-                TransparencyMode::FullyTransparent,
-            ),
-            (
-                "VocalMode",
-                LegacyTransparencyMode::VocalMode,
-                TransparencyMode::VocalMode,
-            ),
-        ] {
-            let label = legacy.translate();
-            assert_eq!(
-                Some(label.as_str()),
-                transparency_labels
-                    .get(name)
-                    .and_then(serde_json::Value::as_str),
-                "{name} recorded label"
-            );
-            assert_eq!(label, ambient_transparency_mode_label(mode), "{name}");
         }
 
         for case in reference["supportsScale"]

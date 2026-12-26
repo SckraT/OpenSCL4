@@ -1,4 +1,12 @@
 {
+  "provenance": {
+    "kind": "recorded client reference, no hardware capture",
+    "recordedAt": "https://github.com/SckraT/OpenSCL4/blob/2d7edf87e78fcc9ecc72c25c36b57dc85737e2dc/lib/src/client/fixtures/sound_mode_reference.json",
+    "verifiedAt": "f058b716efb30bb132d1306fc4c917aa90b4d1bd",
+    "scale": "https://github.com/SckraT/OpenSCL4/blob/f058b716efb30bb132d1306fc4c917aa90b4d1bd/lib/src/client/sound_mode.rs#L270-L315",
+    "comparison": "https://github.com/SckraT/OpenSCL4/blob/f058b716efb30bb132d1306fc4c917aa90b4d1bd/lib/src/client/sound_mode.rs#L769-L935",
+    "subModes": "https://github.com/SckraT/OpenSCL4/blob/f058b716efb30bb132d1306fc4c917aa90b4d1bd/lib/src/devices/soundcore/common/structures/sound_modes.rs#L68-L82"
+  },
   "ambientLabels": {
     "AirplaneMode": "Airplane Mode",
     "NoiseCanceling": "Noise Canceling",
