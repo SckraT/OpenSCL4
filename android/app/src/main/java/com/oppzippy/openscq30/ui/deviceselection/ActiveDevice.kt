@@ -5,6 +5,7 @@ import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.modular.ModularPilotConnection
 import com.oppzippy.openscq30.features.modular.ModularPilotState
 import com.oppzippy.openscq30.features.modular.snapshot
+import com.oppzippy.openscq30.features.modular.summaryRes
 import com.oppzippy.openscq30.features.modular.toDeviceSettingsContent
 import com.oppzippy.openscq30.lib.bindings.ClientBattery
 import com.oppzippy.openscq30.lib.bindings.ClientBatteryLabel
@@ -17,6 +18,7 @@ import com.oppzippy.openscq30.ui.sound.isOnlyOneEarbudConnected
 enum class ActiveDeviceState {
     Connecting,
     Connected,
+    Failed,
 }
 
 data class DeviceBattery(@StringRes val label: Int, val value: String, val progress: Float?)
@@ -28,18 +30,24 @@ data class ActiveDevice(
     val batteries: List<DeviceBattery> = emptyList(),
     /** Only one earbud is connected, and the user wants to be told. */
     val oneEarbudOnly: Boolean = false,
+    /** The typed cause a failed session reports to the list; null while the session is healthy. */
+    @StringRes val failureSummaryRes: Int? = null,
 )
 
 /** The app-control axis for the device list, derived from the active device screen state. */
 fun ActiveDevice?.toAppControlSnapshot(): AppControlSnapshot = if (this == null) {
     AppControlSnapshot()
 } else {
-    AppControlSnapshot(macAddress = macAddress, phase = state.toAppControlPhase())
+    AppControlSnapshot(
+        macAddress = macAddress,
+        phase = state.toAppControlPhase(),
+        failureSummaryRes = failureSummaryRes,
+    )
 }
 
 internal fun ActiveDeviceState.toAppControlPhase(): AppControl = when (this) {
     ActiveDeviceState.Connecting -> AppControl.Connecting
-    ActiveDeviceState.Connected -> AppControl.Controlling
+    ActiveDeviceState.Connected, ActiveDeviceState.Failed -> AppControl.Controlling
 }
 
 /** The confirmed settings of a modular session: the same list the device screen reads. */
@@ -73,8 +81,13 @@ internal fun modularListActiveDevice(
         is ModularPilotConnection.PoweringOff,
         -> ActiveDevice(address, ActiveDeviceState.Connecting)
 
+        is ModularPilotConnection.Failed -> ActiveDevice(
+            address,
+            ActiveDeviceState.Failed,
+            failureSummaryRes = connection.failure.summaryRes(),
+        )
+
         is ModularPilotConnection.PoweredOff,
-        is ModularPilotConnection.Failed,
         is ModularPilotConnection.Closed,
         -> null
     }

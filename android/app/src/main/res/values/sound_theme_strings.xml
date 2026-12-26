@@ -45,6 +45,7 @@
     <string name="sound_device_not_connected_hint">Connect to see battery levels and change settings.</string>
     <string name="sound_device_connecting">Connecting…</string>
     <string name="sound_device_connect">Connect</string>
+    <string name="sound_device_retry">Retry</string>
     <string name="sound_no_devices_title">Add your headphones</string>
     <string name="sound_overview_preset_minimal">Minimal</string>
     <string name="sound_overview_preset_standard">Standard</string>

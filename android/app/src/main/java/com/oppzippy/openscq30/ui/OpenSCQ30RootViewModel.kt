@@ -514,6 +514,15 @@ class OpenSCQ30RootViewModel @Inject constructor(
                 // A Closed revision is not by itself a service stop: switching the preference off while a
                 // session is active releases the modular session on the same running service, which then
                 // connects legacy (#424). A real stop is observed through DeviceService.isRunning below.
+                // A settled coordinator failure or close must not leave the synthetic pending Connecting
+                // of an unbound closed-mode selection on the card forever.
+                val connection = state.view.connection
+                if (modularSelectionState.value != null &&
+                    (connection is ModularPilotConnection.Failed || connection is ModularPilotConnection.Closed)
+                ) {
+                    pendingMacAddress = null
+                    updateVisibleConnectionStatus()
+                }
             }
         }
     }

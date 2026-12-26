@@ -247,7 +247,7 @@ private fun DeviceBadge(state: ActiveDeviceState?, text: String) {
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
             )
 
-            null -> EmptyDot()
+            ActiveDeviceState.Failed, null -> EmptyDot()
         }
         Text(text, style = MaterialTheme.typography.labelMedium)
     }

@@ -13,6 +13,7 @@ import com.oppzippy.openscq30.features.modular.ModularPilotSnapshot
 import com.oppzippy.openscq30.features.modular.ModularPilotState
 import com.oppzippy.openscq30.features.modular.ModularPilotTransportFailure
 import com.oppzippy.openscq30.features.modular.ModularPilotView
+import com.oppzippy.openscq30.features.modular.summaryRes
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
 import com.oppzippy.openscq30.lib.wrapper.Setting
 import org.junit.Assert.assertEquals
@@ -139,7 +140,12 @@ class ActiveDeviceTest {
                 showOneEarbudBadge = true,
             ),
         )
-        assertNull(
+        assertEquals(
+            ActiveDevice(
+                liberty.macAddress,
+                ActiveDeviceState.Failed,
+                failureSummaryRes = failure.summaryRes(),
+            ),
             modularListActiveDevice(
                 liberty.macAddress,
                 modularState(ModularPilotConnection.Failed(failure, lastConfirmed = snapshot())),

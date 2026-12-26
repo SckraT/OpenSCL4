@@ -1,5 +1,6 @@
 package com.oppzippy.openscq30.ui.deviceselection
 
+import androidx.annotation.StringRes
 import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
 import com.oppzippy.openscq30.features.phonelink.PhoneBluetoothLink
 import com.oppzippy.openscq30.features.phonelink.canonicalMacAddress
@@ -10,7 +11,11 @@ import com.oppzippy.openscq30.lib.wrapper.PairedDevice
 enum class AppControl { Controlling, Connecting, NotControlling }
 
 /** The app-control axis, derived from the connection status. */
-data class AppControlSnapshot(val macAddress: String? = null, val phase: AppControl = AppControl.NotControlling)
+data class AppControlSnapshot(
+    val macAddress: String? = null,
+    val phase: AppControl = AppControl.NotControlling,
+    @StringRes val failureSummaryRes: Int? = null,
+)
 
 /** The single mapping from the service's connection state to the app-control axis. */
 fun ConnectionStatus.toAppControlSnapshot(): AppControlSnapshot = when (this) {
@@ -46,7 +51,7 @@ enum class LinkBadge { Linked, NotLinked, Unknown, Unconfirmed }
 enum class ControlBadge { Active, Connecting, Unavailable }
 
 /** The action a tap on a device should take. */
-enum class TapAction { Open, Connect, None, ResolveBluetoothAccess }
+enum class TapAction { Open, Connect, None, ResolveBluetoothAccess, Retry }
 
 data class DeviceRowState(
     val device: PairedDevice,
@@ -56,6 +61,8 @@ data class DeviceRowState(
     val linkBadge: LinkBadge,
     val controlBadge: ControlBadge,
     val tapAction: TapAction,
+    /** Why the app-control session failed, when it did; the card shows it and offers Retry. */
+    @StringRes val failureSummaryRes: Int? = null,
 )
 
 data class DeviceListState(
