@@ -318,32 +318,32 @@ class DeviceServiceTaskRemovalTest {
 
     private fun newRootViewModel(application: Application, intentFactory: IntentFactory): OpenSCQ30RootViewModel =
         OpenSCQ30RootViewModel(
-        session = DaggerLazy { mockk<OpenScq30Session>(relaxed = true) },
-        application = application,
-        intentFactory = intentFactory,
-        quickPresetSlotDao = mockk<QuickPresetSlotDao>(relaxed = true),
-        featuredSettingSlotDao = mockk<FeaturedSettingSlotDao>(relaxed = true),
-        legacyEqualizerProfileDao = mockk<LegacyEqualizerProfileDao>(relaxed = true).also {
-            every { it.all() } returns emptyFlow()
-        },
-        preferences = mockk<Preferences>(relaxed = true).also {
-            every { it.modularSession } returns true
-        },
-        phoneLinkMonitor = phoneLinkMonitor,
-        modularDeviceService = modularService,
-        modularCoordinator = coordinator,
-        modularPilotSurfacePresenter = mockk<ModularPilotSurfacePresenter>(relaxed = true),
-        storedPresets = FakeStoredQuickPresetLibrary(),
-        version2BreakingChangesMessage = mockk<Version2BreakingChangesMessage>(relaxed = true),
-    )
+            session = DaggerLazy { mockk<OpenScq30Session>(relaxed = true) },
+            application = application,
+            intentFactory = intentFactory,
+            quickPresetSlotDao = mockk<QuickPresetSlotDao>(relaxed = true),
+            featuredSettingSlotDao = mockk<FeaturedSettingSlotDao>(relaxed = true),
+            legacyEqualizerProfileDao = mockk<LegacyEqualizerProfileDao>(relaxed = true).also {
+                every { it.all() } returns emptyFlow()
+            },
+            preferences = mockk<Preferences>(relaxed = true).also {
+                every { it.modularSession } returns true
+            },
+            phoneLinkMonitor = phoneLinkMonitor,
+            modularDeviceService = modularService,
+            modularCoordinator = coordinator,
+            modularPilotSurfacePresenter = mockk<ModularPilotSurfacePresenter>(relaxed = true),
+            storedPresets = FakeStoredQuickPresetLibrary(),
+            version2BreakingChangesMessage = mockk<Version2BreakingChangesMessage>(relaxed = true),
+        )
 
     private fun linkedSignals(disconnected: Set<String> = emptySet(), extraAcl: Set<String> = emptySet()) =
         PhoneLinkSignals(
-        access = BluetoothAccess.Ready,
-        profileAddresses = setOf(address),
-        aclAddresses = setOf(address) + extraAcl,
-        disconnectedAddresses = disconnected,
-    )
+            access = BluetoothAccess.Ready,
+            profileAddresses = setOf(address),
+            aclAddresses = setOf(address) + extraAcl,
+            disconnectedAddresses = disconnected,
+        )
 
     private fun skipHiltInjection(service: DeviceService) {
         var type: Class<*>? = service.javaClass
