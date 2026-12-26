@@ -1,15 +1,20 @@
 package com.oppzippy.openscq30.features.soundcoredevice.service
 
 import android.app.Application
+import android.app.Notification
 import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.os.Looper
+import androidx.core.app.NotificationCompat
 import androidx.test.core.app.ApplicationProvider
+import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
+import com.oppzippy.openscq30.features.modular.ModularDeviceNotification
 import com.oppzippy.openscq30.features.modular.ModularPilotState
 import com.oppzippy.openscq30.features.modular.ModularPilotSurface
 import com.oppzippy.openscq30.features.modular.ModularPilotSurfacePresenter
+import com.oppzippy.openscq30.features.modular.ModularPilotSurfaceRevision
 import com.oppzippy.openscq30.features.modular.ModularSessionToken
 import com.oppzippy.openscq30.features.modular.SavedDevicesCatalog
 import com.oppzippy.openscq30.features.modular.readyView
@@ -26,6 +31,7 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -43,6 +49,8 @@ import org.robolectric.annotation.Config
  * In the returned-link window (blocked + needsFreshSync) the coordinator can still publish the
  * pre-loss Ready revision; the notification surface must be read-only there like the presenter, the
  * root view model and the pilot screen, even though the raw monitor no longer reports a physical loss.
+ * The shared notification builder offers its configured quick-preset slots only on a writable Ready
+ * surface, so the read-only surface drops them from the built notification.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = Application::class)
@@ -126,6 +134,36 @@ class DeviceServiceForegroundNotificationTest {
             "the foreground notification surface must not stay writable while a fresh sync is pending",
             (whileWaiting as ModularPilotSurface.Ready).writable,
         )
+
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val revision = ModularPilotSurfaceRevision(
+            state.value.sequence,
+            state.value.sessionToken,
+            state.value.view.revision,
+        )
+        val content = ModularDeviceNotification.Content(
+            quickPresets = listOf(
+                VersionedQuickPresetNotificationSlot(slotIndex = 0, name = "Quick preset slot", revision = 1L),
+            ),
+        )
+        val disconnectAction = context.getString(R.string.modular_pilot_notification_disconnect)
+        assertEquals(
+            "a writable surface keeps the configured quick-preset slot in the notification",
+            listOf(disconnectAction, "Quick preset slot"),
+            notificationActionTitles(ModularDeviceNotification.build(context, linked, revision, content)),
+        )
+        assertEquals(
+            "the read-only surface drops the configured quick-preset slot from the notification",
+            listOf(disconnectAction),
+            notificationActionTitles(ModularDeviceNotification.build(context, whileWaiting, revision, content)),
+        )
+    }
+
+    private fun notificationActionTitles(notification: Notification?): List<String> {
+        val built = notification ?: error("a Ready surface must produce a notification")
+        return List(NotificationCompat.getActionCount(built)) { index ->
+            NotificationCompat.getAction(built, index)?.title?.toString().orEmpty()
+        }
     }
 
     private fun linkedSignals(disconnected: Set<String> = emptySet()) = PhoneLinkSignals(

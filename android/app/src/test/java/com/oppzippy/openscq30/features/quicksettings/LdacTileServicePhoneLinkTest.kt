@@ -133,9 +133,9 @@ class LdacTileServicePhoneLinkTest {
         shadowOf(Looper.getMainLooper()).idle()
 
         assertEquals(
-            "a stale tile click is refused with a toast instead of being consumed silently",
+            "a stale tile click is refused with the lost phone-link reason instead of being consumed silently",
             ApplicationProvider.getApplicationContext<Application>().getString(
-                R.string.modular_pilot_tile_rejected,
+                R.string.modular_phone_link_not_linked,
             ),
             awaitToast(),
         )
