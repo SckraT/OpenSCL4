@@ -2,8 +2,10 @@ package com.oppzippy.openscq30.features.modular
 
 import android.util.Log
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
+import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkControlGate
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkFreshness
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkGateReading
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkMonitor
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
 import com.oppzippy.openscq30.features.soundcoredevice.service.LegacySurfaceOwnership
@@ -238,15 +240,37 @@ class ModularPilotSurfacePresenter internal constructor(
         updatePhoneLinkGate(readPilotState()).blocked
     }
 
-    private fun updatePhoneLinkGate(state: ModularPilotState): PhoneLinkFreshness {
-        val monitor = phoneLinkMonitor ?: return PhoneLinkFreshness(blocked = false, needsFreshSync = false)
+    /**
+     * The shared surface gate reading for the displayed state, with the Bluetooth access it observed.
+     *
+     * A caller that must word a refusal asks the same gate as [isControlBlocked], so a lost link, a
+     * returned link waiting for a fresh confirmed state and an unobservable radio stay distinct
+     * without opening a second gate or a second read.
+     */
+    internal suspend fun controlGateReading(): PhoneLinkGateReading = updates.withLock {
+        updatePhoneLinkGateReading(readPilotState())
+    }
+
+    private fun updatePhoneLinkGate(state: ModularPilotState): PhoneLinkFreshness =
+        updatePhoneLinkGateReading(state).freshness
+
+    private fun updatePhoneLinkGateReading(state: ModularPilotState): PhoneLinkGateReading {
+        val monitor = phoneLinkMonitor
+            ?: return PhoneLinkGateReading(
+                freshness = PhoneLinkFreshness(blocked = false, needsFreshSync = false),
+                access = BluetoothAccess.Unknown,
+            )
+        val signals = monitor.snapshot.value
         val ready = state.view.connection is ModularPilotConnection.Ready
-        return phoneLinkGate.update(
-            signals = monitor.snapshot.value,
-            address = coordinator.activeTargetAddress(),
-            liveSession = ready,
-            identity = state.sequence,
-            ready = ready,
+        return PhoneLinkGateReading(
+            freshness = phoneLinkGate.update(
+                signals = signals,
+                address = coordinator.activeTargetAddress(),
+                liveSession = ready,
+                identity = state.sequence,
+                ready = ready,
+            ),
+            access = signals.access,
         )
     }
 

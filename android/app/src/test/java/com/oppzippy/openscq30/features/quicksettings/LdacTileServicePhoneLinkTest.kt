@@ -7,6 +7,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.features.modular.ModularDeviceService
+import com.oppzippy.openscq30.features.modular.ModularPilotActionHandler
 import com.oppzippy.openscq30.features.modular.ModularPilotState
 import com.oppzippy.openscq30.features.modular.ModularPilotSurface
 import com.oppzippy.openscq30.features.modular.ModularPilotSurfacePresenter
@@ -26,6 +27,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +35,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -53,7 +56,8 @@ import org.robolectric.shadows.ShadowToast
  *
  * A physical disconnect that the monitor already published, but the presenter has not yet republished
  * to the tile, must still refuse a click; a result of a write that crossed the loss is not presented as
- * applied.
+ * applied. A returned link that still waits for a fresh confirmed state is reported as syncing, and a
+ * gate read beyond the action budget keeps the neutral refusal wording instead of claiming a lost link.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = Application::class)
@@ -67,6 +71,7 @@ class LdacTileServicePhoneLinkTest {
     private lateinit var monitor: FakePhoneLinkMonitor
     private lateinit var presenter: ModularPilotSurfacePresenter
     private lateinit var service: LdacTileService
+    private var suspendPresent: (suspend () -> Unit)? = null
 
     @Before
     fun setUp() {
@@ -90,6 +95,7 @@ class LdacTileServicePhoneLinkTest {
                 surface: ModularPilotSurface,
                 revision: ModularPilotSurfaceRevision,
             ): Boolean {
+                suspendPresent?.invoke()
                 ModularPilotTile.update(surface, revision.sessionToken)
                 return true
             }
@@ -166,6 +172,74 @@ class LdacTileServicePhoneLinkTest {
             awaitToast(),
         )
         coVerify(exactly = 1) { modularService.writeSetting(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun aClickAfterTheLinkReturnedWaitsForAFreshSyncAndReportsSyncing() {
+        core.onAclDisconnected(address)
+        monitor.signals.value = core.snapshot.value
+        assertTrue(
+            "the gate records the lost link before it returns",
+            runBlocking { presenter.isControlBlocked() },
+        )
+        core.onAclConnected(address)
+        monitor.signals.value = core.snapshot.value
+        assertEquals(
+            "the tile still shows the previously published writable surface",
+            true,
+            ModularPilotTile.state.value?.writable,
+        )
+
+        service.onClick()
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(
+            "a returned link waiting for a fresh confirmed state is reported as syncing, not as still lost",
+            ApplicationProvider.getApplicationContext<Application>().getString(
+                R.string.modular_phone_link_syncing,
+            ),
+            awaitToast(),
+        )
+        coVerify(exactly = 0) { modularService.writeSetting(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun aGateReadBeyondTheActionBudgetIsRefusedWithTheNeutralWording() {
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        suspendPresent = {
+            entered.complete(Unit)
+            release.await()
+        }
+        val nextState = ModularPilotState(
+            sequence = 6L,
+            view = readyView(revision = 2uL, generation = token.generation.toULong()).toPilotView(),
+            sessionToken = token,
+        )
+        scope.launch { presenter.present(nextState) }
+        assertTrue("the publication holds the presenter lock while the sink waits", entered.isCompleted)
+        assertEquals(
+            "the tile still shows the previously published writable surface",
+            true,
+            ModularPilotTile.state.value?.writable,
+        )
+
+        service.onClick()
+        shadowOf(Looper.getMainLooper()).idleFor(
+            ModularPilotActionHandler.ACTION_BUDGET_MILLIS + 1L,
+            TimeUnit.MILLISECONDS,
+        )
+
+        assertEquals(
+            "a gate read that exceeds the action budget is refused without claiming the link is lost",
+            ApplicationProvider.getApplicationContext<Application>().getString(
+                R.string.modular_pilot_operation_error,
+            ),
+            awaitToast(),
+        )
+        coVerify(exactly = 0) { modularService.writeSetting(any(), any(), any(), any()) }
+        suspendPresent = null
+        release.complete(Unit)
     }
 
     @Test

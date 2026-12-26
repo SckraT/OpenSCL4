@@ -4,6 +4,18 @@ package com.oppzippy.openscq30.features.phonelink
 internal data class PhoneLinkFreshness(val blocked: Boolean, val needsFreshSync: Boolean)
 
 /**
+ * One live phone-link gate reading together with the Bluetooth access it observed.
+ *
+ * The access keeps a refusal explainable: [BluetoothAccess.Ready] and [BluetoothAccess.Off] establish
+ * whether the phone can have a link, while an access that cannot observe it (permission denied,
+ * unsupported or an unknown radio) must not be reported as a confirmed loss.
+ */
+internal data class PhoneLinkGateReading(
+    val freshness: PhoneLinkFreshness,
+    val access: BluetoothAccess,
+)
+
+/**
  * Keeps a modular session blocked after the phone's Bluetooth link returns until
  * a fresh confirmed state replaces every state seen while the link was gone.
  *
