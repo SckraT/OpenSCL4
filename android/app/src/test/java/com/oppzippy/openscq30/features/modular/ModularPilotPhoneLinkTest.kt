@@ -203,7 +203,10 @@ class ModularPilotPhoneLinkTest {
             "the confirmed disconnect survives the unobservable scan",
             viewModel.uiState.value.phoneLinkBlocked,
         )
-        assertFalse("no fresh sync is requested without a positive observation", viewModel.uiState.value.phoneLinkSyncing)
+        assertFalse(
+            "no fresh sync is requested without a positive observation",
+            viewModel.uiState.value.phoneLinkSyncing,
+        )
         verify(exactly = 0) { coordinator.requestSessionReopen(any()) }
 
         // A later positive scan of the link requests exactly one fresh synchronization.

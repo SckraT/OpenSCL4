@@ -316,10 +316,8 @@ class DeviceServiceTaskRemovalTest {
         }
     }
 
-    private fun newRootViewModel(
-        application: Application,
-        intentFactory: IntentFactory,
-    ): OpenSCQ30RootViewModel = OpenSCQ30RootViewModel(
+    private fun newRootViewModel(application: Application, intentFactory: IntentFactory): OpenSCQ30RootViewModel =
+        OpenSCQ30RootViewModel(
         session = DaggerLazy { mockk<OpenScq30Session>(relaxed = true) },
         application = application,
         intentFactory = intentFactory,
@@ -339,10 +337,8 @@ class DeviceServiceTaskRemovalTest {
         version2BreakingChangesMessage = mockk<Version2BreakingChangesMessage>(relaxed = true),
     )
 
-    private fun linkedSignals(
-        disconnected: Set<String> = emptySet(),
-        extraAcl: Set<String> = emptySet(),
-    ) = PhoneLinkSignals(
+    private fun linkedSignals(disconnected: Set<String> = emptySet(), extraAcl: Set<String> = emptySet()) =
+        PhoneLinkSignals(
         access = BluetoothAccess.Ready,
         profileAddresses = setOf(address),
         aclAddresses = setOf(address) + extraAcl,

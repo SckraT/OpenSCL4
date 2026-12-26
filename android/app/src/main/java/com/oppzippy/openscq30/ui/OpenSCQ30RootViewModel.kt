@@ -1139,7 +1139,6 @@ class OpenSCQ30RootViewModel @Inject constructor(
         unbindDeviceService()
         application.stopService(intentFactory(application, DeviceService::class.java))
     }
-
 }
 
 /**
