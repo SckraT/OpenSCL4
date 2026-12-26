@@ -52,20 +52,24 @@ data class PhoneLinkSnapshot(
  *
  * A known Bluetooth off, missing permission or unsupported radio blocks writes, and so does an
  * explicit physical disconnect of [address]: that confirmed event is never neutralised by a last
- * published Ready revision ([liveSession]) or by an empty observation set. An unknown adapter state
- * or a transiently empty profile/ACL observation without an explicit disconnect does not claim
- * `NotLinked`. A live app session ([liveSession]) corroborates the link only for a non-empty
- * observation that omits the device; a non-empty ready observation without the device blocks.
+ * published Ready revision ([liveSession]), by an empty observation set or by a scan that could not
+ * observe the link ([BluetoothAccess.Unknown]). An unknown adapter state or a transiently empty
+ * profile/ACL observation without an explicit disconnect does not claim `NotLinked`. A live app
+ * session ([liveSession]) corroborates the link only for a non-empty observation that omits the
+ * device; a non-empty ready observation without the device blocks.
  */
 fun phoneLinkBlocksControl(signals: PhoneLinkSignals, address: String?, liveSession: Boolean = false): Boolean {
     if (address == null) return false
+    val target = canonicalMacAddress(address)
     return when (signals.access) {
         BluetoothAccess.Off, BluetoothAccess.PermissionDenied, BluetoothAccess.Unsupported -> true
 
-        BluetoothAccess.Unknown -> false
+        BluetoothAccess.Unknown ->
+            // No observation is not evidence that the link is gone, but a confirmed disconnect of
+            // this address stays a blocking fact while the link cannot be observed.
+            signals.disconnectedAddresses.any { canonicalMacAddress(it) == target }
 
         BluetoothAccess.Ready -> {
-            val target = canonicalMacAddress(address)
             if (signals.disconnectedAddresses.any { canonicalMacAddress(it) == target }) {
                 // A confirmed physical disconnect is a separate fact from the app session's last Ready;
                 // it blocks even when no profile or ACL observation is present.

@@ -354,17 +354,8 @@ internal class ModularSettingsWriter(
      * reached a still-open RFCOMM socket, but its result cannot be presented as
      * applied while Android no longer reports the phone link to the device.
      */
-    private fun guardOutcome(outcome: ModularPilotWriteOutcome): ModularPilotWriteOutcome {
-        if (!isPhoneLinkBlocked()) return outcome
-        return when (outcome) {
-            is ModularPilotWriteOutcome.Applied,
-            is ModularPilotWriteOutcome.AlreadyInState,
-            is ModularPilotWriteOutcome.Accepted,
-            -> ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.Unconfirmed)
-
-            else -> outcome
-        }
-    }
+    private fun guardOutcome(outcome: ModularPilotWriteOutcome): ModularPilotWriteOutcome =
+        outcome.unconfirmedOnPhoneLinkBlock(isPhoneLinkBlocked())
 
     private suspend fun awaitFreshState(
         token: ModularSessionToken,

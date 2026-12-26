@@ -100,8 +100,8 @@ class PhoneLinkRecoveryTest {
 
         core.onAdapterOn()
         assertEquals(
-            "the old Ready stays stale after the adapter returns",
-            PhoneLinkFreshness(blocked = true, needsFreshSync = true),
+            "the adapter returned but the link cannot be observed yet: keep the block without a reopen",
+            PhoneLinkFreshness(blocked = true, needsFreshSync = false),
             gate.update(core.snapshot.value, target, liveSession = true, identity = 4L, ready = true),
         )
 

@@ -1714,6 +1714,30 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         }
     }
 
+    @Test
+    fun aBlockedPhoneLinkRendersTheBlockedBannerAndStaleValuesNotice() {
+        composeRule.setContent {
+            OpenSCQ30Theme(dynamicColor = false) {
+                ModularDeviceSettingsScreen(
+                    pilotState = readyState(a3954Snapshot()),
+                    phoneLinkBlocked = true,
+                    phoneLinkSyncing = false,
+                    pendingWrites = emptyMap(),
+                    writeFeedback = null,
+                    onBack = {},
+                    onRetry = {},
+                    onDisconnect = {},
+                    setSettingValues = {},
+                )
+            }
+        }
+
+        waitFor(hasTestTag("modular_phone_link_blocked"))
+        composeRule.onNodeWithTag("modular_phone_link_blocked").assertExists()
+        composeRule.onNodeWithText(getString(R.string.modular_phone_link_not_linked)).assertExists()
+        composeRule.onNodeWithText(getString(R.string.modular_phone_link_stale_values)).assertExists()
+    }
+
     private fun show(state: ModularPilotState, feedback: ModularSettingWriteFeedback? = null) {
         composeRule.setContent {
             OpenSCQ30Theme(dynamicColor = false) {

@@ -181,6 +181,38 @@ class ModularPilotPhoneLinkTest {
         assertTrue(viewModel.uiState.value.isWritable)
     }
 
+    @Test
+    fun anUnknownScanAfterADisconnectKeepsTheGateBlockedWithoutReopening() = runTest(testDispatcher) {
+        every { coordinator.pilotState } returns state
+        every { coordinator.activeTargetAddress() } returns address
+        val core = linkedCore()
+        val monitor = FakePhoneLinkMonitor(core.snapshot.value)
+        val viewModel = viewModel(monitor)
+        pumpUntil { viewModel.uiState.value.sequence == 5L && !viewModel.uiState.value.phoneLinkBlocked }
+
+        core.onAclDisconnected(address)
+        monitor.signals.value = core.snapshot.value
+        pumpUntil { viewModel.uiState.value.phoneLinkBlocked }
+
+        // The adapter cannot report its profiles right now: the confirmed disconnect stays blocked,
+        // and no reopen is requested while the link cannot be observed.
+        core.applyScan(BluetoothAccess.Unknown, emptySet())
+        monitor.signals.value = core.snapshot.value
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(
+            "the confirmed disconnect survives the unobservable scan",
+            viewModel.uiState.value.phoneLinkBlocked,
+        )
+        assertFalse("no fresh sync is requested without a positive observation", viewModel.uiState.value.phoneLinkSyncing)
+        verify(exactly = 0) { coordinator.requestSessionReopen(any()) }
+
+        // A later positive scan of the link requests exactly one fresh synchronization.
+        core.applyScan(BluetoothAccess.Ready, setOf(address))
+        monitor.signals.value = core.snapshot.value
+        pumpUntil { viewModel.uiState.value.phoneLinkSyncing }
+        verify(exactly = 1) { coordinator.requestSessionReopen(any()) }
+    }
+
     private fun viewModel(monitor: FakePhoneLinkMonitor): ModularPilotViewModel =
         ModularPilotViewModel(service, coordinator, FakeStoredQuickPresetLibrary(), monitor)
 

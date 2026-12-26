@@ -13,6 +13,7 @@ import com.oppzippy.openscq30.lib.bindings.ModularCatalogEntry
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
 import com.oppzippy.openscq30.lib.bindings.ModularSessionView
 import com.oppzippy.openscq30.lib.bindings.ModularSettingKind
+import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
 import com.oppzippy.openscq30.lib.wrapper.Select
 import com.oppzippy.openscq30.lib.wrapper.Setting
@@ -23,6 +24,7 @@ import com.oppzippy.openscq30.widget.WidgetSetting
 import com.oppzippy.openscq30.widget.modularWidgetRows
 import com.oppzippy.openscq30.widget.toWidgetState
 import com.oppzippy.openscq30.widget.widgetConfigurationSource
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -396,6 +398,62 @@ class ModularSystemSurfacesTest {
         assertEquals("a confirmed disconnect stops the service once", 1, stops)
         assertFalse(service.isOpen)
         assertTrue(coordinator.pilotState.value.view.connection is ModularPilotConnection.Closed)
+    }
+
+    @Test
+    fun aSettingWriteCompletedAfterThePhoneLinkLossIsDowngradedToUnconfirmed() = runTest {
+        val service = mockk<ModularDeviceService>(relaxed = true)
+        var blocked = false
+        val request = ModularPilotActionRequest(
+            action = ModularPilotAction.SET_SETTING,
+            sequence = 5L,
+            processId = "process",
+            sessionGeneration = 3L,
+            viewRevision = 2L,
+            settingId = "ldac",
+            value = com.oppzippy.openscq30.lib.wrapper.Value.BoolValue(true),
+        )
+
+        // The gate is still open when the write starts and closes before the write returns.
+        coEvery { service.writeSetting(any(), any(), any(), any()) } answers {
+            blocked = true
+            ModularWriteResult.Applied(snapshot())
+        }
+        assertEquals(
+            ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.Unconfirmed),
+            applySurfaceSetting(request, service) { blocked },
+        )
+    }
+
+    @Test
+    fun aPresetAppliedAfterThePhoneLinkLossIsDowngradedToUnconfirmed() = runTest {
+        val service = mockk<ModularDeviceService>(relaxed = true)
+        var blocked = false
+        val library = FakeStoredQuickPresetLibrary().apply {
+            applyHandler = { _, _, revision ->
+                blocked = true
+                ModularPilotStoredPresetResult(
+                    outcome = ModularPilotWriteOutcome.AlreadyInState(snapshot().toPilotSnapshot()),
+                    omittedFields = 0,
+                    presetRevision = revision,
+                )
+            }
+        }
+        val request = ModularPilotActionRequest(
+            action = ModularPilotAction.QUICK_PRESET,
+            sequence = 5L,
+            processId = "process",
+            sessionGeneration = 3L,
+            viewRevision = 2L,
+            presetModel = "A3954",
+            presetName = "travel",
+            presetRevision = 7L,
+        )
+
+        val result = requireNotNull(applySurfaceQuickPreset(request, library, service) { blocked })
+
+        assertEquals(ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.Unconfirmed), result.outcome)
+        assertEquals("a downgraded result names no record version", 0L, result.presetRevision)
     }
 
     @Test

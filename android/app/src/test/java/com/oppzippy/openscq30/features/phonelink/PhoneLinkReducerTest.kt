@@ -116,6 +116,26 @@ class PhoneLinkReducerTest {
         assertEquals(PhoneBluetoothLink.NotLinked, controlled.linkOf(controlledTarget))
     }
 
+    @Test
+    fun anUnknownObservationStillBlocksControlForAConfirmedDisconnectedTarget() {
+        val target = "synthetic-controlled-target"
+        val unknownLost = PhoneLinkSignals(
+            access = BluetoothAccess.Unknown,
+            disconnectedAddresses = setOf(target),
+        )
+
+        assertEquals(
+            "the confirmed disconnect fact outlives an unobservable scan",
+            true,
+            phoneLinkBlocksControl(unknownLost, target, liveSession = true),
+        )
+        assertEquals(
+            "an unknown scan without a confirmed disconnect still does not block control",
+            false,
+            phoneLinkBlocksControl(PhoneLinkSignals(BluetoothAccess.Unknown), target, liveSession = true),
+        )
+    }
+
     private fun reduce(
         access: BluetoothAccess = BluetoothAccess.Ready,
         profile: Set<String>,

@@ -31,6 +31,7 @@ import com.oppzippy.openscq30.features.modular.toBinding
 import com.oppzippy.openscq30.features.modular.toPilotLiveEqualizerOutcome
 import com.oppzippy.openscq30.features.modular.toPilotOperationError
 import com.oppzippy.openscq30.features.modular.toPilotWriteOutcome
+import com.oppzippy.openscq30.features.modular.unconfirmedOnPhoneLinkBlock
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkControlGate
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkMonitor
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkSignals
@@ -595,29 +596,28 @@ class OpenSCQ30RootViewModel @Inject constructor(
     }
 
     private fun modularPhoneLinkBlocked(): Boolean {
-        updatePhoneLinkBlocked(phoneLinkMonitor.snapshot.value, modularScreenState.value)
+        updatePhoneLinkBlocked(phoneLinkMonitor.snapshot.value)
         return _phoneLinkBlockedState.value
     }
 
     /**
      * A lost phone link invalidates the currently displayed Ready session too.
      * After the link returns, only a Ready snapshot published for a newer
-     * session generation/revision (a fresh synchronization) clears the block.
+     * session sequence (a fresh synchronization) clears the block.
+     *
+     * The gate reads the same shared pilot state and uses the same published sequence as the
+     * service, pilot view model and surface presenter, so every owner derives its block from one
+     * fact rather than from an owner-specific marker.
      */
     @Synchronized
-    private fun updatePhoneLinkBlocked(signals: PhoneLinkSignals, screen: ModularDeviceScreenState?) {
-        val pilot = screen?.pilotState
-        val ready = pilot?.view?.connection is ModularPilotConnection.Ready
-        val readyKey = pilot?.takeIf {
-            it.view.connection is ModularPilotConnection.Ready
-        }?.let {
-            PhoneLinkReadyKey(it.sessionToken, it.view.generation, it.view.revision)
-        }
+    private fun updatePhoneLinkBlocked(signals: PhoneLinkSignals) {
+        val pilot = modularCoordinator.pilotState.value
+        val ready = pilot.view.connection is ModularPilotConnection.Ready
         val freshness = phoneLinkGate.update(
             signals = signals,
             address = modularCoordinator.activeTargetAddress(),
             liveSession = ready,
-            identity = readyKey,
+            identity = pilot.sequence,
             ready = ready,
         )
         _phoneLinkBlockedState.value = freshness.blocked
@@ -631,9 +631,9 @@ class OpenSCQ30RootViewModel @Inject constructor(
                 phoneLinkMonitor.snapshot,
                 modularScreenState,
                 deviceServiceConnection.modularTargetAddressFlow,
-            ) { signals, screen, _ -> signals to screen }
-                .collect { (signals, screen) ->
-                    updatePhoneLinkBlocked(signals, screen)
+            ) { signals, _, _ -> signals }
+                .collect { signals ->
+                    updatePhoneLinkBlocked(signals)
                 }
         }
         viewModelScope.launch {
@@ -737,6 +737,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
      */
     fun applyModularStoredPreset(target: ModularStoredPresetActionTarget) {
         val (screen, model) = readyModularScreen() ?: return
+        if (modularPhoneLinkBlocked()) return
         val token = screen.pilotState.sessionToken ?: return
         val generation = screen.pilotState.view.generation
         if (target.model != model || target.sessionToken != token || target.generation != generation) return
@@ -749,7 +750,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val feedback = try {
-                    val result = storedPresets.apply(
+                    val applied = storedPresets.apply(
                         modularDeviceService,
                         model,
                         name,
@@ -757,6 +758,12 @@ class OpenSCQ30RootViewModel @Inject constructor(
                         token,
                         screen.pilotState.view.revision,
                     )
+                    val guarded = applied.outcome.unconfirmedOnPhoneLinkBlock(modularPhoneLinkBlocked())
+                    val result = if (guarded === applied.outcome) {
+                        applied
+                    } else {
+                        applied.copy(outcome = guarded, presetRevision = 0L)
+                    }
                     _modularStoredPresets.update { state ->
                         val confirmed = result.outcome is ModularPilotWriteOutcome.Applied ||
                             result.outcome is ModularPilotWriteOutcome.AlreadyInState
@@ -931,14 +938,20 @@ class OpenSCQ30RootViewModel @Inject constructor(
         write: suspend (ModularDeviceScreenState, String, ModularSessionToken) -> ModularWriteResult,
     ) {
         val (screen, model) = readyModularScreen() ?: return
+        if (modularPhoneLinkBlocked()) return
         val token = screen.pilotState.sessionToken ?: return
         val generation = screen.pilotState.view.generation
         val attempt = ++presetFeedbackAttempt
         viewModelScope.launch {
             val feedback = try {
                 val result = write(screen, model, token)
+                // A store write that completed across the phone-link loss may have reached the
+                // still-open session, but its result cannot be presented as applied while the
+                // live gate blocks control. The downgraded outcome also skips slot cleanup,
+                // surface refresh and list reload, so no success side effect is published.
+                val outcome = result.toPilotWriteOutcome().unconfirmedOnPhoneLinkBlock(modularPhoneLinkBlocked())
                 var cleanupFailed = false
-                if (result is ModularWriteResult.Applied) {
+                if (outcome is ModularPilotWriteOutcome.Applied) {
                     if (delete) {
                         try {
                             clearQuickPresetSlots(quickPresetSlotDao, model, name)
@@ -968,7 +981,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
                     ModularStoredPresetFeedback.Result(
                         name,
                         action,
-                        ModularPilotStoredPresetResult(result.toPilotWriteOutcome(), 0, 0L),
+                        ModularPilotStoredPresetResult(outcome, 0, 0L),
                     )
                 }
             } catch (cancellation: CancellationException) {
@@ -1127,11 +1140,6 @@ class OpenSCQ30RootViewModel @Inject constructor(
         application.stopService(intentFactory(application, DeviceService::class.java))
     }
 
-    private data class PhoneLinkReadyKey(
-        val sessionToken: ModularSessionToken?,
-        val generation: Long,
-        val revision: Long,
-    )
 }
 
 /**
