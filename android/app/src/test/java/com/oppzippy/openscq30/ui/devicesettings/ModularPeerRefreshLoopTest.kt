@@ -10,6 +10,7 @@ import com.oppzippy.openscq30.features.modular.ModularPilotState
 import com.oppzippy.openscq30.features.modular.ModularPilotView
 import com.oppzippy.openscq30.features.modular.ModularSessionToken
 import com.oppzippy.openscq30.features.modular.snapshot
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,6 +35,7 @@ import org.junit.Test
  * itself without waiting the interval. The body awaits every read, skips a tick while a write owns
  * the session and stops after an unsuccessful read until the user asks for a refresh.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class ModularPeerRefreshLoopTest {
     private val token = ModularSessionToken(7L)
     private val peer = ModularPilotPeer(id = 11L, connected = true)
