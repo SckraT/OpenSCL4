@@ -2,6 +2,7 @@ package com.oppzippy.openscq30.features.modular
 
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -62,6 +63,30 @@ class ModularPilotActionTest {
             handler.handle(request(ModularPilotAction.RETRY, sequence = 9L)),
         )
         assertEquals(1, retries)
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun aSlowPhoneLinkGateCheckEndsAtTheBroadcastBudget() = runTest {
+        var writes = 0
+        val handler = ModularPilotActionHandler(
+            currentSequence = { 5L },
+            processId = "process",
+            disconnect = {},
+            retry = {},
+            setSetting = { writes += 1 },
+            writesBlocked = {
+                delay(10_000)
+                true
+            },
+            timeoutMillis = 20L,
+        )
+
+        assertEquals(
+            ModularPilotActionHandler.Result.TimedOut,
+            handler.handle(request(ModularPilotAction.SET_SETTING, sequence = 5L)),
+        )
+        assertEquals("a timed-out gate check never runs the action", 0, writes)
     }
 
     @Test

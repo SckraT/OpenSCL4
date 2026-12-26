@@ -10,6 +10,7 @@ import android.widget.Toast
 import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.modular.ModularDeviceService
 import com.oppzippy.openscq30.features.modular.ModularLdacTileState
+import com.oppzippy.openscq30.features.modular.ModularPilotSurfacePresenter
 import com.oppzippy.openscq30.features.modular.ModularPilotTile
 import com.oppzippy.openscq30.features.modular.summaryRes
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
@@ -50,6 +51,10 @@ class LdacTileService : TileService() {
 
     @Inject
     lateinit var modularService: ModularDeviceService
+
+    /** The shared surface gate: a click asks the same live phone-link gate as the screen and surfaces. */
+    @Inject
+    lateinit var presenter: ModularPilotSurfacePresenter
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var listening: Job? = null
@@ -94,6 +99,11 @@ class LdacTileService : TileService() {
             }
             val revision = modular.viewRevision
             scope.launch {
+                // The published tile state can lag the monitor: ask the same live phone-link gate as the
+                // screen and the system surfaces before writing, and again before calling the result applied.
+                if (presenter.isControlBlocked()) {
+                    return@launch
+                }
                 val outcome = try {
                     // The write is bound to the displayed snapshot's revision as well as its session, like the
                     // standard screen: a tile value of an older revision is refused before any frame.
@@ -106,10 +116,10 @@ class LdacTileService : TileService() {
                 } catch (_: Exception) {
                     null
                 }
-                if (outcome !is ModularWriteResult.Applied &&
-                    outcome !is ModularWriteResult.AlreadyInState &&
-                    outcome !is ModularWriteResult.Accepted
-                ) {
+                val accepted = outcome is ModularWriteResult.Applied ||
+                    outcome is ModularWriteResult.AlreadyInState ||
+                    outcome is ModularWriteResult.Accepted
+                if (!accepted || presenter.isControlBlocked()) {
                     Toast.makeText(applicationContext, R.string.modular_pilot_tile_rejected, Toast.LENGTH_SHORT).show()
                 }
             }

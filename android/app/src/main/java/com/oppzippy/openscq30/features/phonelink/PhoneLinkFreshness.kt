@@ -29,6 +29,11 @@ internal class PhoneLinkFreshnessGate {
         }
         val stale = staleIdentity ?: return PhoneLinkFreshness(blocked = false, needsFreshSync = false)
         if (scope != staleScope) {
+            if (scope == null) {
+                // No controlled target is not gated, but the stale marker of the previous target is kept:
+                // selecting that address again must still wait for a fresh identity.
+                return PhoneLinkFreshness(blocked = false, needsFreshSync = false)
+            }
             // A loss of another device's link does not require a fresh synchronization of this target.
             staleIdentity = null
             staleScope = null
@@ -54,7 +59,9 @@ internal class PhoneLinkFreshnessGate {
 }
 
 /**
- * The one phone-link control gate used by the surfaces, the service and every screen.
+ * One phone-link control gate; each owner (`DeviceService`, `OpenSCQ30RootViewModel`,
+ * `ModularPilotViewModel` and `ModularPilotSurfacePresenter`) holds its own instance over the
+ * shared monitor snapshot.
  *
  * The phone's observed link decides [phoneLinkBlocksControl], and a lost link keeps
  * control blocked until a fresh ready identity is published after the link returns.

@@ -968,6 +968,96 @@ class ModularPilotSurfaceTest {
         )
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun anUnpublishedAclDisconnectBlocksTheSurfaceGateAndStillAllowsDisconnectAndRetry() = runTest {
+        val address = "synthetic-surface-target"
+        val sink = RecordingSurfaceSink()
+        val core = PhoneLinkMonitorCore().apply {
+            applyScan(BluetoothAccess.Ready, setOf(address))
+            onAclConnected(address)
+        }
+        val monitor = FakePhoneLinkMonitor(core.snapshot.value)
+        val ready = MutableStateFlow(state(sequence = 4L))
+        val coordinator = mockk<AutoConnectCoordinator> {
+            every { pilotState } returns ready
+            every { activeTargetAddress() } returns address
+        }
+        val presenter = ModularPilotSurfacePresenter(
+            coordinator = coordinator,
+            sink = sink,
+            scope = backgroundScope,
+            logger = { _, _ -> },
+            retryDelayMillis = 10L,
+            phoneLinkMonitor = monitor,
+        )
+        presenter.ensureStarted()
+        runCurrent()
+        assertFalse(presenter.isControlBlocked())
+        assertTrue((sink.surfaces.last() as ModularPilotSurface.Ready).writable)
+
+        // The monitor publishes the physical disconnect; the presenter has not republished the surface.
+        core.onAclDisconnected(address)
+        monitor.signals.value = core.snapshot.value
+        assertTrue("the live gate sees the loss before the surface is republished", presenter.isControlBlocked())
+        assertTrue(
+            "the previously published surface is still writable",
+            (sink.surfaces.last() as ModularPilotSurface.Ready).writable,
+        )
+
+        var writes = 0
+        var disconnects = 0
+        var retries = 0
+        val handler = ModularPilotActionHandler(
+            currentSequence = { ready.value.sequence },
+            currentViewRevision = { ready.value.view.revision },
+            currentSessionGeneration = { ready.value.sessionToken?.generation },
+            processId = ModularPilotProcess.id,
+            disconnect = { disconnects += 1 },
+            retry = { retries += 1 },
+            quickPreset = { writes += 1 },
+            setSetting = { writes += 1 },
+            writesBlocked = { presenter.isControlBlocked() },
+            timeoutMillis = 1_000L,
+        )
+        fun request(action: ModularPilotAction) = ModularPilotActionRequest(
+            action = action,
+            sequence = ready.value.sequence,
+            processId = ModularPilotProcess.id,
+        )
+        assertEquals(
+            ModularPilotActionHandler.Result.Ignored(ModularPilotActionHandler.Reason.PHONE_LINK),
+            handler.handle(request(ModularPilotAction.SET_SETTING)),
+        )
+        assertEquals(
+            ModularPilotActionHandler.Result.Ignored(ModularPilotActionHandler.Reason.PHONE_LINK),
+            handler.handle(request(ModularPilotAction.QUICK_PRESET)),
+        )
+        assertEquals("a blocked phone link sends no write or preset action", 0, writes)
+        assertEquals(
+            ModularPilotActionHandler.Result.Accepted,
+            handler.handle(request(ModularPilotAction.DISCONNECT)),
+        )
+        assertEquals(
+            ModularPilotActionHandler.Result.Accepted,
+            handler.handle(request(ModularPilotAction.RETRY)),
+        )
+        assertEquals(1, disconnects)
+        assertEquals(1, retries)
+
+        // The link returns and a fresh Ready revision clears the gate and admits a write again.
+        core.onAclConnected(address)
+        monitor.signals.value = core.snapshot.value
+        ready.value = state(sequence = 5L)
+        runCurrent()
+        assertFalse(presenter.isControlBlocked())
+        assertEquals(
+            ModularPilotActionHandler.Result.Accepted,
+            handler.handle(request(ModularPilotAction.SET_SETTING)),
+        )
+        assertEquals(1, writes)
+    }
+
     private suspend fun awaitSink(predicate: () -> Boolean) = withTimeout(5.seconds) {
         while (!predicate()) {
             delay(5)

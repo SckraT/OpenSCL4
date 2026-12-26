@@ -103,15 +103,17 @@ class PhoneLinkReducerTest {
         assertEquals(PhoneBluetoothLink.NotLinked, snapshot.linkOf(liberty))
         assertEquals(PhoneBluetoothLink.Linked, snapshot.linkOf(q30))
 
-        // The device-list invariant still renders an active-control address as Unconfirmed, never NotLinked.
+        // An explicit physical disconnect is NotLinked everywhere, including for an address the app
+        // still controls; only an unobserved controlled address stays Unknown (see above).
+        val controlledTarget = "synthetic-controlled-target"
         val controlled = PhoneLinkReducer.reduce(
             access = BluetoothAccess.Ready,
-            profileAddresses = setOf(liberty),
+            profileAddresses = setOf(controlledTarget),
             aclAddresses = emptySet(),
-            controlledAddress = liberty,
-            disconnectedAddresses = setOf(liberty),
+            controlledAddress = controlledTarget,
+            disconnectedAddresses = setOf(controlledTarget),
         )
-        assertEquals(PhoneBluetoothLink.Unknown, controlled.linkOf(liberty))
+        assertEquals(PhoneBluetoothLink.NotLinked, controlled.linkOf(controlledTarget))
     }
 
     private fun reduce(

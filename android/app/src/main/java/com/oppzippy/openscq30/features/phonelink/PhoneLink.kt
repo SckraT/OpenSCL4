@@ -14,7 +14,9 @@ enum class BluetoothAccess { Ready, Off, PermissionDenied, Unsupported, Unknown 
  * An empty observation set means no link was observed, which is not the same fact as a confirmed
  * disconnect. [disconnectedAddresses] holds addresses Android explicitly reported as physically
  * disconnected (ACTION_ACL_DISCONNECTED) until a later positive observation or a reset; an old Ready
- * revision of the app session never clears it.
+ * revision of the app session never clears it. That confirmed fact has one answer everywhere: the
+ * reducer removes the address from both observed links and the controlled session address, so it is
+ * [PhoneBluetoothLink.NotLinked], and [phoneLinkBlocksControl] blocks control for it.
  */
 data class PhoneLinkSignals(
     val access: BluetoothAccess = BluetoothAccess.Unknown,
@@ -26,7 +28,8 @@ data class PhoneLinkSignals(
 /**
  * The effective phone link. [linkedAddresses] contains only addresses observed by a profile scan or ACL event.
  * [controlledAddress] is an address with an active app session: it corroborates a link but does not claim one was
- * observed, so it is reported as [PhoneBluetoothLink.Unknown] rather than [PhoneBluetoothLink.Linked].
+ * observed, so it is reported as [PhoneBluetoothLink.Unknown] rather than [PhoneBluetoothLink.Linked]. A confirmed
+ * physical disconnect removes the address from both sets, so [linkOf] reports [PhoneBluetoothLink.NotLinked].
  */
 data class PhoneLinkSnapshot(
     val access: BluetoothAccess,
@@ -64,7 +67,8 @@ fun phoneLinkBlocksControl(signals: PhoneLinkSignals, address: String?, liveSess
         BluetoothAccess.Ready -> {
             val target = canonicalMacAddress(address)
             if (signals.disconnectedAddresses.any { canonicalMacAddress(it) == target }) {
-                // A confirmed physical disconnect is a separate fact from the app session's last Ready.
+                // A confirmed physical disconnect is a separate fact from the app session's last Ready;
+                // it blocks even when no profile or ACL observation is present.
                 return true
             }
             if (signals.profileAddresses.isEmpty() && signals.aclAddresses.isEmpty()) {
@@ -101,7 +105,10 @@ object PhoneLinkReducer {
             aclAddresses.mapTo(this) { canonicalMacAddress(it) }
             removeAll(disconnected)
         }
-        return PhoneLinkSnapshot(access, linkedAddresses, controlled)
+        // A confirmed physical disconnect is positive evidence of NotLinked, including for an address
+        // the app still controls; only an unobserved controlled address stays Unknown.
+        val activeControl = controlled?.takeUnless { it in disconnected }
+        return PhoneLinkSnapshot(access, linkedAddresses, activeControl)
     }
 }
 

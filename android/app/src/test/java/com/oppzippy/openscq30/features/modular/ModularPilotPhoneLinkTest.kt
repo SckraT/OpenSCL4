@@ -12,13 +12,10 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
-import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -37,13 +34,14 @@ class ModularPilotPhoneLinkTest {
 
     private val address = "AA:BB:CC:DD:EE:01"
     private val other = "AA:BB:CC:DD:EE:02"
+    private val syntheticAddress = "synthetic-phone-target"
     private val token = ModularSessionToken(1L)
     private val state = MutableStateFlow(readyState(sequence = 5L, token = token))
     private val coordinator = mockk<AutoConnectCoordinator>(relaxed = true)
     private val service = mockk<ModularDeviceService>(relaxed = true)
 
     @Test
-    fun aModeWriteCrossingAnAclDisconnectIsUnconfirmedAndBlocksFurtherWrites() = runBlocking {
+    fun aModeWriteCrossingAnAclDisconnectIsUnconfirmedAndBlocksFurtherWrites() = runTest(testDispatcher) {
         every { coordinator.pilotState } returns state
         every { coordinator.activeTargetAddress() } returns address
         every { service.activeSessionToken } returns token
@@ -80,7 +78,70 @@ class ModularPilotPhoneLinkTest {
     }
 
     @Test
-    fun repeatedBreakEventsRequestOneReopenAndAFreshReadyClearsTheBlock() = runBlocking {
+    fun aWriteRequestedAfterAnUnpublishedAclDisconnectSendsNoNewWrite() = runTest(testDispatcher) {
+        every { coordinator.pilotState } returns state
+        every { coordinator.activeTargetAddress() } returns syntheticAddress
+        every { service.activeSessionToken } returns token
+        val core = syntheticLinkedCore()
+        val monitor = FakePhoneLinkMonitor(core.snapshot.value)
+        var writes = 0
+        coEvery { service.setSoundMode(any(), any()) } coAnswers {
+            writes += 1
+            ModularWriteResult.Applied(snapshot(ModularSoundMode.NORMAL, 6))
+        }
+        val viewModel = viewModel(monitor)
+        pumpUntil { viewModel.uiState.value.canChangeMode }
+        val option = requireNotNull(viewModel.uiState.value.snapshot?.modeOptions?.firstOrNull())
+
+        // The monitor publishes the physical fact; the ViewModel collector has not published the flag.
+        core.onAclDisconnected(syntheticAddress)
+        monitor.signals.value = core.snapshot.value
+        assertFalse(
+            "the published ViewModel state still carries the old phone-link flag",
+            viewModel.uiState.value.phoneLinkBlocked,
+        )
+        viewModel.changeMode(option)
+        pumpUntil { viewModel.uiState.value.phoneLinkBlocked }
+        assertEquals("the live gate refuses the new write before any frame", 0, writes)
+        coVerify(exactly = 0) { service.setSoundMode(any(), any()) }
+    }
+
+    @Test
+    fun aHeldWriteReturningAppliedAfterAnUnpublishedAclDisconnectIsUnconfirmed() = runTest(testDispatcher) {
+        every { coordinator.pilotState } returns state
+        every { coordinator.activeTargetAddress() } returns syntheticAddress
+        every { service.activeSessionToken } returns token
+        val core = syntheticLinkedCore()
+        val monitor = FakePhoneLinkMonitor(core.snapshot.value)
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<ModularWriteResult>()
+        coEvery { service.setSoundMode(any(), any()) } coAnswers {
+            entered.complete(Unit)
+            val result = release.await()
+            // The monitor publishes the physical fact before this result is stored, while the
+            // ViewModel collector has not published the phone-link flag yet.
+            core.onAclDisconnected(syntheticAddress)
+            monitor.signals.value = core.snapshot.value
+            result
+        }
+        val viewModel = viewModel(monitor)
+        pumpUntil { viewModel.uiState.value.canChangeMode }
+        val option = requireNotNull(viewModel.uiState.value.snapshot?.modeOptions?.firstOrNull())
+
+        viewModel.changeMode(option)
+        pumpUntil { entered.isCompleted }
+        assertFalse(viewModel.uiState.value.phoneLinkBlocked)
+        release.complete(ModularWriteResult.Applied(snapshot(ModularSoundMode.NORMAL, 6)))
+        pumpUntil { !viewModel.uiState.value.busy }
+        assertEquals(
+            "a held write returning Applied after the monitor saw the break is not presented as applied",
+            ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.Unconfirmed),
+            viewModel.uiState.value.lastWrite,
+        )
+    }
+
+    @Test
+    fun repeatedBreakEventsRequestOneReopenAndAFreshReadyClearsTheBlock() = runTest(testDispatcher) {
         every { coordinator.pilotState } returns state
         every { coordinator.activeTargetAddress() } returns address
         val core = linkedCore()
@@ -134,14 +195,14 @@ class ModularPilotPhoneLinkTest {
         core.onAclConnected(address)
     }
 
-    /** Runs the queued view-model work until [predicate] holds. */
-    private suspend fun pumpUntil(predicate: () -> Boolean) = withTimeout(10.seconds) {
-        while (true) {
-            testDispatcher.scheduler.advanceUntilIdle()
-            if (predicate()) {
-                return@withTimeout
-            }
-            delay(5)
-        }
+    private fun syntheticLinkedCore(): PhoneLinkMonitorCore = PhoneLinkMonitorCore().also { core ->
+        core.applyScan(BluetoothAccess.Ready, setOf(syntheticAddress))
+        core.onAclConnected(syntheticAddress)
+    }
+
+    /** Runs the queued view-model work to idle and asserts the expected state is reached. */
+    private fun pumpUntil(predicate: () -> Boolean) {
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue("the expected view-model state was not reached", predicate())
     }
 }
