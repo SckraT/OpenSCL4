@@ -75,10 +75,14 @@ fun SoundPresetsPage(
     val settingsById = remember(settings) { settings.toMap() }
     var showCreate by rememberSaveable { mutableStateOf(false) }
     var deleteName by rememberSaveable { mutableStateOf<String?>(null) }
+    // Saving, editing or deleting a preset writes to the device session, so the phone-link gate
+    // (published through LocalSettingsReadOnly) disables every preset control that starts a write.
+    val readOnly = LocalSettingsReadOnly.current
 
     if (showCreate) {
         SoundCreatePresetDialog(
             existingNames = quickPresets.map { it.name },
+            enabled = !readOnly,
             onDismiss = { showCreate = false },
             onCreate = { name ->
                 showCreate = false
@@ -93,10 +97,13 @@ fun SoundPresetsPage(
             title = { Text(stringResource(R.string.sound_preset_delete_title)) },
             text = { Text(stringResource(R.string.sound_preset_delete_message, name)) },
             confirmButton = {
-                TextButton(onClick = {
-                    deleteName = null
-                    onDelete(name)
-                }) { Text(stringResource(R.string.delete)) }
+                TextButton(
+                    enabled = !readOnly,
+                    onClick = {
+                        deleteName = null
+                        onDelete(name)
+                    },
+                ) { Text(stringResource(R.string.delete)) }
             },
             dismissButton = {
                 TextButton(onClick = { deleteName = null }) { Text(stringResource(R.string.cancel)) }
@@ -142,7 +149,7 @@ fun SoundPresetsPage(
                             style = MaterialTheme.typography.titleLarge,
                         )
                         Text(stringResource(R.string.sound_preset_empty_message))
-                        Button(onClick = { showCreate = true }) {
+                        Button(onClick = { showCreate = true }, enabled = !readOnly) {
                             Text(stringResource(R.string.sound_preset_create))
                         }
                     }
@@ -164,7 +171,11 @@ fun SoundPresetsPage(
                 )
             }
             item {
-                OutlinedButton(onClick = { showCreate = true }, modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = { showCreate = true },
+                    enabled = !readOnly,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     Icon(painterResource(R.drawable.add_24px), contentDescription = null)
                     Text(stringResource(R.string.sound_preset_create), modifier = Modifier.padding(start = 8.dp))
                 }
@@ -186,6 +197,7 @@ private fun SoundPresetCard(
     val applied = status == SoundPresetStatus.Applied
     var showMenu by remember { mutableStateOf(false) }
     val menuDescription = stringResource(R.string.sound_preset_more, preset.name)
+    val readOnly = LocalSettingsReadOnly.current
     Card(
         modifier = Modifier.fillMaxWidth().testTag("sound_preset_${preset.name}"),
         shape = RoundedCornerShape(24.dp),
@@ -207,7 +219,7 @@ private fun SoundPresetCard(
                     fontWeight = FontWeight.SemiBold,
                 )
                 Box {
-                    IconButton(onClick = { showMenu = true }) {
+                    IconButton(onClick = { showMenu = true }, enabled = !readOnly) {
                         Text(
                             "⋮",
                             style = MaterialTheme.typography.headlineSmall,
@@ -217,6 +229,7 @@ private fun SoundPresetCard(
                     DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.delete)) },
+                            enabled = !readOnly,
                             onClick = {
                                 showMenu = false
                                 onDelete()
@@ -278,18 +291,23 @@ private fun SoundPresetCard(
             ) {
                 Button(
                     onClick = onActivate,
-                    enabled = enabledFields.isNotEmpty() && !applied && !LocalSettingsReadOnly.current,
+                    enabled = enabledFields.isNotEmpty() && !applied && !readOnly,
                 ) {
                     Text(stringResource(if (applied) R.string.sound_preset_applied else R.string.sound_preset_apply))
                 }
-                TextButton(onClick = onEdit) { Text(stringResource(R.string.sound_preset_edit)) }
+                TextButton(onClick = onEdit, enabled = !readOnly) { Text(stringResource(R.string.sound_preset_edit)) }
             }
         }
     }
 }
 
 @Composable
-private fun SoundCreatePresetDialog(existingNames: List<String>, onDismiss: () -> Unit, onCreate: (String) -> Unit) {
+private fun SoundCreatePresetDialog(
+    existingNames: List<String>,
+    enabled: Boolean = true,
+    onDismiss: () -> Unit,
+    onCreate: (String) -> Unit,
+) {
     var name by rememberSaveable { mutableStateOf("") }
     var replaceName by rememberSaveable { mutableStateOf<String?>(null) }
     val trimmedName = name.trim()
@@ -299,7 +317,7 @@ private fun SoundCreatePresetDialog(existingNames: List<String>, onDismiss: () -
             title = { Text(stringResource(R.string.sound_preset_replace_title)) },
             text = { Text(stringResource(R.string.sound_preset_replace_message, replaceName.orEmpty())) },
             confirmButton = {
-                TextButton(onClick = { replaceName?.let(onCreate) }) {
+                TextButton(enabled = enabled, onClick = { replaceName?.let(onCreate) }) {
                     Text(stringResource(R.string.sound_preset_replace))
                 }
             },
@@ -324,7 +342,7 @@ private fun SoundCreatePresetDialog(existingNames: List<String>, onDismiss: () -
             },
             confirmButton = {
                 TextButton(
-                    enabled = trimmedName.isNotEmpty(),
+                    enabled = trimmedName.isNotEmpty() && enabled,
                     onClick = {
                         if (trimmedName in existingNames) replaceName = trimmedName else onCreate(trimmedName)
                     },
@@ -346,16 +364,20 @@ fun SoundPresetEditorPage(
 ) {
     val fields = remember(quickPreset) { soundPresetFields(quickPreset) }
     var showLoadConfirmation by rememberSaveable(quickPreset.name) { mutableStateOf(false) }
+    val readOnly = LocalSettingsReadOnly.current
     if (showLoadConfirmation) {
         AlertDialog(
             onDismissRequest = { showLoadConfirmation = false },
             title = { Text(stringResource(R.string.sound_preset_load_title)) },
             text = { Text(stringResource(R.string.sound_preset_load_message)) },
             confirmButton = {
-                TextButton(onClick = {
-                    showLoadConfirmation = false
-                    onLoadCurrentSettings()
-                }) { Text(stringResource(R.string.sound_preset_load)) }
+                TextButton(
+                    enabled = !readOnly,
+                    onClick = {
+                        showLoadConfirmation = false
+                        onLoadCurrentSettings()
+                    },
+                ) { Text(stringResource(R.string.sound_preset_load)) }
             },
             dismissButton = {
                 TextButton(onClick = { showLoadConfirmation = false }) { Text(stringResource(R.string.cancel)) }
@@ -375,7 +397,11 @@ fun SoundPresetEditorPage(
                     stringResource(R.string.sound_preset_editor_intro),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                OutlinedButton(onClick = { showLoadConfirmation = true }, modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = { showLoadConfirmation = true },
+                    enabled = !readOnly,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     Text(stringResource(R.string.sound_preset_load_title))
                 }
             }
@@ -387,6 +413,7 @@ fun SoundPresetEditorPage(
             Card(
                 modifier = Modifier.fillMaxWidth().toggleable(
                     value = field.isEnabled,
+                    enabled = !readOnly,
                     role = Role.Switch,
                     onValueChange = { enabled -> onToggleSetting(quickPreset.name, field.settingId, enabled) },
                 ),

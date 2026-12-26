@@ -1,6 +1,7 @@
 package com.oppzippy.openscq30.features.modular
 
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
+import com.oppzippy.openscq30.features.phonelink.FakePhoneLinkMonitor
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
 import com.oppzippy.openscq30.lib.bindings.ModularRejection
 import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
@@ -191,7 +192,7 @@ class ModularPilotSettingsTest {
     }
 
     private fun viewModel(): ModularPilotViewModel =
-        ModularPilotViewModel(service, coordinator, FakeStoredQuickPresetLibrary())
+        ModularPilotViewModel(service, coordinator, FakeStoredQuickPresetLibrary(), FakePhoneLinkMonitor())
 
     private suspend fun awaitReady(viewModel: ModularPilotViewModel) {
         withTimeout(30.seconds) {

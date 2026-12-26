@@ -10,6 +10,8 @@ import android.widget.Toast
 import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.modular.ModularDeviceService
 import com.oppzippy.openscq30.features.modular.ModularLdacTileState
+import com.oppzippy.openscq30.features.modular.ModularPilotActionHandler
+import com.oppzippy.openscq30.features.modular.ModularPilotSurfacePresenter
 import com.oppzippy.openscq30.features.modular.ModularPilotTile
 import com.oppzippy.openscq30.features.modular.summaryRes
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
@@ -28,6 +30,17 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * Reads the live phone-link gate within the same action budget the broadcast actions use.
+ *
+ * A gate read that does not finish in time cannot admit a write, so it counts as blocked.
+ */
+internal suspend fun phoneLinkGateBlockedWithinBudget(
+    budgetMillis: Long = ModularPilotActionHandler.ACTION_BUDGET_MILLIS,
+    read: suspend () -> Boolean,
+): Boolean = withTimeoutOrNull(budgetMillis) { read() } ?: true
 
 /**
  * A Quick Settings tile that turns LDAC on and off on the connected device without opening the app. It is unavailable
@@ -50,6 +63,10 @@ class LdacTileService : TileService() {
 
     @Inject
     lateinit var modularService: ModularDeviceService
+
+    /** The shared surface gate: a click asks the same live phone-link gate as the screen and surfaces. */
+    @Inject
+    lateinit var presenter: ModularPilotSurfacePresenter
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var listening: Job? = null
@@ -94,6 +111,14 @@ class LdacTileService : TileService() {
             }
             val revision = modular.viewRevision
             scope.launch {
+                // The published tile state can lag the monitor: ask the same live phone-link gate as the
+                // screen and the system surfaces before writing, and again before calling the result applied.
+                if (phoneLinkGateBlockedWithinBudget { presenter.isControlBlocked() }) {
+                    // A click refused before any frame stays silent: the published tile is already
+                    // read-only (writable=false), so nothing was sent; only a write that may have
+                    // reached the device and is then not confirmed tells the user with a toast below.
+                    return@launch
+                }
                 val outcome = try {
                     // The write is bound to the displayed snapshot's revision as well as its session, like the
                     // standard screen: a tile value of an older revision is refused before any frame.
@@ -106,10 +131,10 @@ class LdacTileService : TileService() {
                 } catch (_: Exception) {
                     null
                 }
-                if (outcome !is ModularWriteResult.Applied &&
-                    outcome !is ModularWriteResult.AlreadyInState &&
-                    outcome !is ModularWriteResult.Accepted
-                ) {
+                val accepted = outcome is ModularWriteResult.Applied ||
+                    outcome is ModularWriteResult.AlreadyInState ||
+                    outcome is ModularWriteResult.Accepted
+                if (!accepted || phoneLinkGateBlockedWithinBudget { presenter.isControlBlocked() }) {
                     Toast.makeText(applicationContext, R.string.modular_pilot_tile_rejected, Toast.LENGTH_SHORT).show()
                 }
             }

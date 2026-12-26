@@ -293,4 +293,5 @@ internal fun connectionConnected(
     modularOwnsConnection: Boolean,
     modularReady: Boolean,
     legacyConnected: Boolean,
-): Boolean = if (modularOwnsConnection) modularReady else legacyConnected
+    phoneLinkBlocked: Boolean = false,
+): Boolean = !phoneLinkBlocked && if (modularOwnsConnection) modularReady else legacyConnected

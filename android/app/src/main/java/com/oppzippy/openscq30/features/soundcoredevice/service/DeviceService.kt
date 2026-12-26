@@ -29,6 +29,9 @@ import com.oppzippy.openscq30.features.modular.ModularPilotSurfacePresenter
 import com.oppzippy.openscq30.features.modular.ModularPilotSurfaceRevision
 import com.oppzippy.openscq30.features.modular.SavedDevicesCatalog
 import com.oppzippy.openscq30.features.modular.toSurface
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkControlGate
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkFreshness
+import com.oppzippy.openscq30.features.phonelink.phoneLinkBlocksControl
 import com.oppzippy.openscq30.features.preferences.Preferences
 import com.oppzippy.openscq30.features.quicksettings.LdacTileService
 import com.oppzippy.openscq30.features.soundcoredevice.connectionBackends
@@ -152,6 +155,9 @@ class DeviceService : LifecycleService() {
     @Inject
     lateinit var modularPilotSurfacePresenter: ModularPilotSurfacePresenter
 
+    @Inject
+    lateinit var phoneLinkMonitor: com.oppzippy.openscq30.features.phonelink.PhoneLinkMonitor
+
     /** Process-wide gate that awaits this service's legacy release before a presence event opens modular. */
     @Inject
     lateinit var legacyGate: LegacyConnectionGate
@@ -207,6 +213,8 @@ class DeviceService : LifecycleService() {
     )
     val connectionStatusFlow: MutableStateFlow<ConnectionStatus> = connectionController.connectionStatusFlow
     private var lostRetentionJob: Job? = null
+    private val phoneLinkGate = PhoneLinkControlGate()
+    private var phoneLinkRecoveryRequested = false
 
     /** The single owner of the legacy/modular handover; injected fields are read lazily. */
     private val connections: DeviceServiceConnections by lazy {
@@ -506,14 +514,42 @@ class DeviceService : LifecycleService() {
         }
 
         lifecycleScope.launch {
-            combine(connectionStatusFlow, modularCoordinator.pilotState) { status, state ->
+            combine(
+                connectionStatusFlow,
+                modularCoordinator.pilotState,
+                phoneLinkMonitor.snapshot,
+            ) { status, state, phoneLink ->
+                val modularActive = connections.modularActive
+                val ready = state.view.connection is ModularPilotConnection.Ready
+                val freshness = if (modularActive) {
+                    phoneLinkGate.update(
+                        signals = phoneLink,
+                        address = modularCoordinator.activeTargetAddress(),
+                        liveSession = ready,
+                        identity = state.sequence,
+                        ready = ready,
+                    )
+                } else {
+                    phoneLinkGate.reset()
+                    PhoneLinkFreshness(blocked = false, needsFreshSync = false)
+                }
+                val physicallyBlocked = freshness.blocked && !freshness.needsFreshSync
+                if (!modularActive || !freshness.blocked || physicallyBlocked) {
+                    phoneLinkRecoveryRequested = false
+                }
+                if (modularActive && freshness.needsFreshSync && !phoneLinkRecoveryRequested) {
+                    phoneLinkRecoveryRequested = true
+                    modularCoordinator.requestSessionReopen(expectedRevision = state.sequence)
+                }
                 connectionConnected(
-                    modularOwnsConnection = connections.modularActive,
-                    modularReady = state.view.connection is ModularPilotConnection.Ready,
+                    modularOwnsConnection = modularActive,
+                    modularReady = ready,
                     legacyConnected = status is ConnectionStatus.Connected,
+                    phoneLinkBlocked = freshness.blocked,
                 )
             }.collect { _isConnected.value = it }
         }
+        phoneLinkMonitor.start()
         _isRunning.value = true
     }
 
@@ -537,7 +573,7 @@ class DeviceService : LifecycleService() {
             sendNotification()
         }
 
-        return START_REDELIVER_INTENT
+        return START_NOT_STICKY
     }
 
     /** Releases the legacy shared surfaces before the modular session takes them over. */
@@ -557,6 +593,7 @@ class DeviceService : LifecycleService() {
     override fun onDestroy() {
         super.onDestroy()
         Log.i(TAG, "stopping service")
+        phoneLinkMonitor.stop()
         unregisterReceiver(broadcastReceiver)
         unregisterReceiver(linkReceiver)
         cancelNotification()
@@ -582,6 +619,16 @@ class DeviceService : LifecycleService() {
         _isConnected.value = false
         LdacTileService.requestUpdate(applicationContext)
         _isRunning.value = false
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        Log.i(TAG, "task removed, stopping service")
+        _isRunning.value = false
+        // The task teardown releases the RFCOMM socket and the session before the service stops.
+        connectionsScope.launch { connections.stop() }
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+        super.onTaskRemoved(rootIntent)
     }
 
     /** Returns the names of the quick presets that exist for [device], or null if they could not be fetched. */
@@ -643,7 +690,22 @@ class DeviceService : LifecycleService() {
     private fun modularForegroundNotification(): Notification {
         val state = modularCoordinator.pilotState.value
         val revision = ModularPilotSurfaceRevision(state.sequence, state.sessionToken, state.view.revision)
-        return ModularDeviceNotification.build(applicationContext, state.view.toSurface(), revision)
+        val ready = state.view.connection is ModularPilotConnection.Ready
+        val surface = state.view.toSurface().let {
+            if (it is ModularPilotSurface.Ready &&
+                connections.modularActive &&
+                phoneLinkBlocksControl(
+                    phoneLinkMonitor.snapshot.value,
+                    modularCoordinator.activeTargetAddress(),
+                    liveSession = ready,
+                )
+            ) {
+                it.copy(writable = false)
+            } else {
+                it
+            }
+        }
+        return ModularDeviceNotification.build(applicationContext, surface, revision)
             ?: ModularDeviceNotification.build(
                 applicationContext,
                 ModularPilotSurface.Connecting(null),

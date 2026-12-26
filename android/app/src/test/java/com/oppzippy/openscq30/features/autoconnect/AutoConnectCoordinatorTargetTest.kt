@@ -234,6 +234,114 @@ class AutoConnectCoordinatorTargetTest {
     }
 
     @Test
+    fun aPhoneLinkReturnForcesAFreshModularSession() = runTest {
+        val fixture = fixture(listOf(realA3954()))
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+        fixture.bridges.last().emitReady()
+        runCurrent()
+        assertTrue(writable(fixture.coordinator))
+
+        fixture.coordinator.requestSessionReopen(expectedRevision = fixture.coordinator.pilotState.value.sequence)
+        runCurrent()
+
+        assertEquals("the previous socket is released before a fresh session opens", 2, fixture.bridges.created.size)
+        assertEquals(
+            ADDRESS.lowercase(),
+            fixture.bridges.last().openRealTargets.single().macAddress,
+        )
+        assertFalse("the pre-loss Ready snapshot does not return", writable(fixture.coordinator))
+
+        fixture.bridges.last().emitReady()
+        runCurrent()
+        assertTrue("only the freshly confirmed snapshot is writable again", writable(fixture.coordinator))
+    }
+
+    @Test
+    fun anExplicitRetryDuringAutomaticRecoveryReplacesTheAttemptWithAFreshSession() = runTest {
+        val fixture = fixture(listOf(realA3954()))
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+        fixture.bridges.last().emitReady()
+        runCurrent()
+        assertTrue(writable(fixture.coordinator))
+
+        fixture.bridges.emitFailure()
+        runCurrent()
+        assertTrue(fixture.coordinator.sessionView.value.connection is ModularConnection.Reconnecting)
+        assertEquals("the automatic recovery attempt started", 2, fixture.bridges.created.size)
+        val automaticAttempt = fixture.bridges.last()
+
+        fixture.coordinator.requestSessionReopen(expectedRevision = fixture.coordinator.pilotState.value.sequence)
+        runCurrent()
+
+        assertTrue("the superseded automatic attempt is released", automaticAttempt.closeCount > 0)
+        assertEquals("the retry opens one fresh session", 3, fixture.bridges.created.size)
+        assertEquals(ADDRESS.lowercase(), fixture.bridges.last().openRealTargets.single().macAddress)
+        assertFalse("a retry is not writable before the fresh confirmed state", writable(fixture.coordinator))
+
+        fixture.bridges.last().emitReady()
+        runCurrent()
+        assertTrue("the fresh session confirms its own snapshot", writable(fixture.coordinator))
+    }
+
+    @Test
+    fun aStaleReopenRequestIsDroppedBeforeItCanReplaceTheSession() = runTest {
+        val fixture = fixture(listOf(realA3954()))
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+        fixture.bridges.last().emitReady()
+        runCurrent()
+        assertTrue(writable(fixture.coordinator))
+        val staleRevision = fixture.coordinator.pilotState.value.sequence - 1
+
+        fixture.coordinator.requestSessionReopen(expectedRevision = staleRevision)
+        runCurrent()
+
+        assertEquals("a stale reopen opens no second session", 1, fixture.bridges.created.size)
+        assertTrue(writable(fixture.coordinator))
+    }
+
+    @Test
+    fun repeatedOpenOfTheActiveSavedDeviceRepublishesAFreshCampaignKeyAndSequence() = runTest {
+        val fixture = fixture(listOf(realA3954()))
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+        fixture.bridges.last().emitReady()
+        runCurrent()
+        val first = fixture.coordinator.pilotState.value
+
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+
+        val republished = fixture.coordinator.pilotState.value
+        assertEquals("the active target keeps its one socket", 1, fixture.bridges.created.size)
+        assertTrue("the reattach publishes a fresh surface sequence", republished.sequence > first.sequence)
+        assertTrue("the reattach publishes a fresh campaign key", republished.targetKey > first.targetKey)
+        assertTrue(fixture.coordinator.sessionView.value.connection is ModularConnection.Ready)
+        assertTrue(writable(fixture.coordinator))
+    }
+
+    @Test
+    fun activeTargetAddressIsPublishedOnlyForARealRfcommTarget() = runTest {
+        val demo = fixture(listOf(PairedDevice(ADDRESS, "SoundcoreA3954", true)))
+        demo.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+        assertEquals(null, demo.coordinator.activeTargetAddress())
+        demo.bridges.last().emitReady()
+        runCurrent()
+        assertEquals(null, demo.coordinator.activeTargetAddress())
+
+        val real = fixture(listOf(realA3954()))
+        real.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+        assertEquals(ADDRESS.lowercase(), real.coordinator.activeTargetAddress())
+        real.bridges.last().emitReady()
+        runCurrent()
+        assertEquals(ADDRESS.lowercase(), real.coordinator.activeTargetAddress())
+    }
+
+    @Test
     fun aPresenceEventDoesNotStartASessionWhenAutoConnectIsOff() = runTest {
         val fixture = fixture(listOf(realA3954()), autoConnect = { false })
 
@@ -575,6 +683,82 @@ class AutoConnectCoordinatorTargetTest {
         val target = fixture.bridges.last().openRealTargets.single()
         assertEquals(D1202C_UUID, target.serviceUuid)
         assertTrue("both recorded family UUIDs mark the target ambiguous", target.ambiguousModel)
+    }
+
+    @Test
+    fun switchingToAnotherDeviceDuringAPhoneLinkRecoveryReleasesTheRecoveringAttempt() = runTest {
+        val devices = listOf(realA3954(), realA3954(OTHER_ADDRESS))
+        val fixture = fixture(devices)
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+        fixture.bridges.last().emitReady()
+        runCurrent()
+        assertTrue(writable(fixture.coordinator))
+
+        // The phone link returned and the coordinator is reopening the same target.
+        fixture.coordinator.requestSessionReopen(expectedRevision = fixture.coordinator.pilotState.value.sequence)
+        runCurrent()
+        assertEquals("the phone link return opened one fresh attempt", 2, fixture.bridges.created.size)
+        val recovering = fixture.bridges.last()
+
+        // The user selects another device before the recovering attempt confirms anything.
+        fixture.coordinator.requestSavedDeviceOpen(OTHER_ADDRESS)
+        runCurrent()
+
+        assertEquals(
+            "the recovering attempt is released before the other device opens",
+            3,
+            fixture.bridges.created.size,
+        )
+        assertEquals(OTHER_ADDRESS.lowercase(), fixture.bridges.last().openRealTargets.single().macAddress)
+        assertEquals(1, recovering.closeCount)
+        assertEquals(0, recovering.activeRegistrations)
+        assertTrue(recovering.destroyed)
+        assertTrue(fixture.coordinator.sessionView.value.connection is ModularConnection.Connecting)
+        assertFalse("the other device is not writable before its own confirmation", writable(fixture.coordinator))
+
+        // A late confirmation of the replaced attempt never reaches the new device.
+        recovering.emitReady()
+        runCurrent()
+        assertFalse(writable(fixture.coordinator))
+        assertTrue(fixture.coordinator.sessionView.value.connection is ModularConnection.Connecting)
+
+        fixture.bridges.last().emitReady()
+        runCurrent()
+        assertTrue(writable(fixture.coordinator))
+        assertEquals(OTHER_ADDRESS.lowercase(), fixture.coordinator.activeTargetAddress())
+    }
+
+    @Test
+    fun closingTheSessionReleasesTheSocketAndReopeningUsesExactlyOneFreshSession() = runTest {
+        val fixture = fixture(listOf(realA3954()))
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+        val first = fixture.bridges.last()
+        first.emitReady()
+        runCurrent()
+        assertTrue(writable(fixture.coordinator))
+
+        val closed = backgroundScope.launch { fixture.coordinator.disconnectSession() }
+        runCurrent()
+        assertTrue(closed.isCompleted)
+        assertEquals("closing releases the socket", 1, first.closeCount)
+        assertEquals("closing releases the one subscription", 0, first.activeRegistrations)
+        assertEquals(1, first.registrationUnsubscribes)
+        assertTrue(first.destroyed)
+        assertFalse(fixture.service.isOpen)
+
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+        assertEquals("reopening creates exactly one fresh session", 2, fixture.bridges.created.size)
+        val reopened = fixture.bridges.last()
+        assertEquals(1, reopened.openRealCount)
+        assertEquals(ADDRESS.lowercase(), reopened.openRealTargets.single().macAddress)
+        assertFalse("the reopened session is not writable before its fresh Ready", writable(fixture.coordinator))
+        reopened.emitReady()
+        runCurrent()
+        assertTrue(writable(fixture.coordinator))
+        assertTrue(fixture.service.isOpen)
     }
 
     private fun realA3954(address: String = ADDRESS) = PairedDevice(address, "SoundcoreA3954", false)

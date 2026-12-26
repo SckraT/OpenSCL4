@@ -557,6 +557,14 @@ class DeviceServiceConnectionsTest {
         assertTrue(connectionConnected(modularOwnsConnection = true, modularReady = true, legacyConnected = false))
         assertFalse(connectionConnected(modularOwnsConnection = false, modularReady = true, legacyConnected = false))
         assertTrue(connectionConnected(modularOwnsConnection = false, modularReady = false, legacyConnected = true))
+        assertFalse(
+            connectionConnected(
+                modularOwnsConnection = true,
+                modularReady = true,
+                legacyConnected = false,
+                phoneLinkBlocked = true,
+            ),
+        )
 
         fixture.connections.disconnect()
         runCurrent()

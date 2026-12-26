@@ -1,6 +1,7 @@
 package com.oppzippy.openscq30.features.modular
 
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
+import com.oppzippy.openscq30.features.phonelink.FakePhoneLinkMonitor
 import com.oppzippy.openscq30.test.MainDispatcherRule
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
@@ -343,7 +344,7 @@ private class StoredPresetRig(models: List<String>) {
     )
 
     fun viewModel(storedPresets: StoredQuickPresetLibrary): ModularPilotViewModel =
-        ModularPilotViewModel(service, coordinator, storedPresets)
+        ModularPilotViewModel(service, coordinator, storedPresets, FakePhoneLinkMonitor())
 
     suspend fun awaitReady(viewModel: ModularPilotViewModel) {
         awaitNewSubscription(expectedBridges = 1).emitReady()
