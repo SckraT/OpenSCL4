@@ -324,6 +324,47 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn confirms_the_d1202c_equalizer_write_from_the_measured_channel() {
+        let setting = EqualizerSetting {
+            preset_id: 1,
+            volume_adjustments: LEGACY_CURVE,
+        };
+        // The measured R60i NC state reports only the first equalizer channel;
+        // the second block is the absent marker. The confirming reply is
+        // reconstructed from that capture at the documented offsets; no
+        // post-write capture exists.
+        let measured = frame_body(D1202C_STATE).to_vec();
+        let mut first_only = measured.clone();
+        first_only[38..40].copy_from_slice(&1_u16.to_le_bytes());
+        first_only[40..50].copy_from_slice(&[160, 130, 140, 140, 160, 160, 160, 140, 120, 0]);
+        let script = Script::new(None, vec![measured.clone(), measured, first_only], true);
+        let (handle, script) = start(script, Some(D1202C_SERVICE_ID)).await;
+        let ready_state = ready(&handle).await;
+        assert_eq!(ready_state.model, ModelDriver::D1202C);
+        assert_eq!(ready_state.equalizer_right, None);
+        assert_ne!(ready_state.equalizer_left, Some(setting));
+        let outcome = wait(
+            handle
+                .dispatch(SessionCommand::ApplyQuickPreset(
+                    openscl4_session::QuickPresetValues {
+                        equalizer: Some(setting),
+                        ..Default::default()
+                    },
+                ))
+                .expect("queue the curve"),
+        )
+        .await
+        .expect("the measured channel confirms the write");
+        let CommandOutcome::Applied(state) = outcome else {
+            panic!("expected the measured channel to confirm the write: {outcome:?}");
+        };
+        assert_eq!(state.equalizer_left, Some(setting));
+        assert_eq!(state.equalizer_right, None);
+        assert_eq!(script.outbound_bodies(&EQUALIZER_COMMAND).len(), 1);
+        handle.close().await.expect("close the session");
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn rejects_a_contradictory_second_channel_in_the_d1202_read_back() {
         let setting = EqualizerSetting {
             preset_id: 1,

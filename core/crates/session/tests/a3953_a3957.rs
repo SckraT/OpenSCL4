@@ -1977,6 +1977,43 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn confirms_the_a3957_equalizer_from_the_measured_channel() {
+        let pilot = body(A3957_STATE);
+        let setting = curve();
+        let mut partial = pilot.clone();
+        partial[38..40].copy_from_slice(&setting.preset_id.to_le_bytes());
+        // Only the first channel reports the requested curve; the second keeps
+        // the capture's absent marker (`FF`). The after-state is derived from the
+        // captured state at documented offsets; no post-write capture exists.
+        partial[40..50].copy_from_slice(&hex(A3957_EQUALIZER)[13..23]);
+        partial[61] = 0;
+        let mut exchanges = VecDeque::from([
+            (identity_request(), Some(hex(A3957_IDENTITY))),
+            (state_request(), Some(Bytes::from_static(A3957_STATE))),
+            (state_request(), Some(state_reply(&pilot))),
+            (hex(A3957_EQUALIZER), Some(acknowledgement([0x03, 0x87]))),
+        ]);
+        exchanges.push_back((state_request(), Some(state_reply(&partial))));
+        let handle = SessionRunner::start(liberty_replay(exchanges), target());
+        handle.confirmed_view().await.expect("pilot state");
+
+        let result = handle
+            .dispatch(SessionCommand::ApplyQuickPreset(QuickPresetValues {
+                equalizer: Some(setting),
+                ..Default::default()
+            }))
+            .expect("accept the equalizer write")
+            .wait()
+            .await;
+        let Ok(CommandOutcome::Applied(state)) = result else {
+            panic!("the measured channel must confirm the A3957 write: {result:?}");
+        };
+        assert_eq!(state.equalizer_left, Some(setting));
+        assert_eq!(state.equalizer_right, None);
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn refuses_the_a3957_equalizer_when_the_earbuds_are_not_paired() {
         let mut disconnected = body(A3957_STATE);
         disconnected[1] = 0;

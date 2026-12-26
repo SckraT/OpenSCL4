@@ -1158,6 +1158,48 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn confirms_the_a3968_equalizer_from_the_measured_first_channel() {
+        // The measured A3968 state reports the first equalizer channel and
+        // leaves the second block at the absent marker (`FF`). The after-state
+        // below is reconstructed from the recorded body at documented offsets;
+        // no post-write capture exists. The replay lists exactly one `03 87`
+        // exchange, and its close asserts every exchange ran.
+        let model = MODELS[2];
+        let initial = body(model.frame).to_vec();
+        let applied = body_with_measured_first_channel(model);
+        let initial_reply = inbound(&initial);
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (request(STATE_COMMAND, &[]), Some(initial_reply.clone())),
+            (request(STATE_COMMAND, &[]), Some(initial_reply)),
+            (
+                request(EQUALIZER_COMMAND, &A3968_EQUALIZER_WRITE),
+                Some(inbound_command(EQUALIZER_COMMAND, &[])),
+            ),
+            (request(STATE_COMMAND, &[]), Some(inbound(&applied))),
+        ]));
+        let handle = SessionRunner::start(replay, target());
+        let ready_state = ready(&handle).await;
+        assert_eq!(ready_state.equalizer_right, None);
+        assert!(ready_state.equalizer_write_available());
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::ApplyQuickPreset(QuickPresetValues {
+                    equalizer: Some(SMALL_SPEAKERS),
+                    ..Default::default()
+                }))
+                .expect("queue the equalizer write"),
+        )
+        .await
+        .expect("confirm the a3968 write from the first channel") else {
+            panic!("expected a confirmed write");
+        };
+        assert_eq!(state.equalizer_left, Some(SMALL_SPEAKERS));
+        assert_eq!(state.equalizer_right, None);
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn rejects_contradictory_and_stale_equalizer_read_backs_for_the_a3952_a3968_family() {
         // The measured A3952 and A3968 states leave the second equalizer block
         // absent (`FF`). Each reply below reconstructs the recorded body with
