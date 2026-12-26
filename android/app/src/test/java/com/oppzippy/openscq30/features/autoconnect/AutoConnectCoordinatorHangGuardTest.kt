@@ -368,7 +368,7 @@ class AutoConnectCoordinatorHangGuardTest {
     }
 
     @Test
-    fun cancellingWhileTheNativeOpenIsInFlightReleasesTheLateSessionWhenItReturns() = runTest {
+    fun anExplicitDisconnectDuringAStuckNativeOpenReleasesTheLateOpenWithoutASession() = runTest {
         val bridge = FakeModularSessionBridge()
         bridge.armOpenGate()
         val native = Executors.newSingleThreadExecutor().asCoroutineDispatcher()

@@ -166,6 +166,11 @@ class ModularDeviceService internal constructor(
      * is the explicit virtual A3954 demo, [ModularSessionTarget.Rfcomm] is a real Android RFCOMM target.
      * The call waits for a close that is still releasing the previous session, so a re-entered screen can
      * never observe two sessions. Repeated calls while the session is open are a no-op.
+     *
+     * A caller that gave up at the deadline releases the session it published, and a second open that
+     * arrives before that release finishes finds the closing session still published and adopts it. A
+     * write into a session that is closing is refused with a typed result, so the adopted session never
+     * carries a command decided for the abandoned open.
      */
     suspend fun openSession(target: ModularSessionTarget = ModularSessionTarget.DemoA3954) {
         // The native open runs on its own job, so a call that never returns cannot keep the caller
