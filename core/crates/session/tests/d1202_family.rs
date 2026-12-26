@@ -324,6 +324,60 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn rejects_a_contradictory_second_channel_in_the_d1202_read_back() {
+        let setting = EqualizerSetting {
+            preset_id: 1,
+            volume_adjustments: LEGACY_CURVE,
+        };
+        // The measured first channel carries the requested curve, while the
+        // second block is present (not the absent marker) and reports a
+        // different curve. That contradicts the request and cannot confirm it.
+        let mut contradictory = LEGACY_EQ_STATE.to_vec();
+        contradictory[38..40].copy_from_slice(&LEGACY_EQ_WRITE[0..2]);
+        contradictory[40..50].copy_from_slice(&LEGACY_EQ_WRITE[4..14]);
+        contradictory[50..60].copy_from_slice(&[120; 10]);
+        let script = Script::new(
+            None,
+            vec![
+                LEGACY_EQ_STATE.to_vec(),
+                LEGACY_EQ_STATE.to_vec(),
+                contradictory,
+            ],
+            true,
+        );
+        let (handle, script) = start(script, Some(D1202_SERVICE_ID)).await;
+        ready(&handle).await;
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::ApplyQuickPreset(
+                    openscl4_session::QuickPresetValues {
+                        equalizer: Some(setting),
+                        ..Default::default()
+                    },
+                ))
+                .expect("queue the curve"),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(CommandError::EqualizerMismatch {
+                requested: setting,
+                observed_left: Some(setting),
+                observed_right: Some(EqualizerSetting {
+                    preset_id: 1,
+                    volume_adjustments: [0; 10],
+                }),
+            })
+        );
+        assert_eq!(
+            script.outbound_bodies(&EQUALIZER_COMMAND).len(),
+            1,
+            "the write was sent once and not confirmed"
+        );
+        handle.close().await.expect("close the session");
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn refuses_an_equalizer_write_while_the_earbuds_are_disconnected() {
         let setting = EqualizerSetting {
             preset_id: 1,

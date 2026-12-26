@@ -118,6 +118,41 @@ mod tests {
     /// The decoded gains of [`REFRESHED_RIGHT_CURVE`].
     const REFRESHED_RIGHT_GAINS: [i16; 10] = [-60, 0, -60, 0, -60, 0, -60, 0, -60, 0];
 
+    /// Wire bytes of `REFERENCE_CURVE` on one channel, taken from the legacy
+    /// `set_eq_packet` golden body (`REFERENCE_EQUALIZER_WRITE[4..14]`).
+    const REFERENCE_CURVE_BANDS: [u8; 10] =
+        [0xb4, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x3c, 0x78, 0x78];
+    /// The curve the measured A3954 pilot capture reports on its first channel.
+    const PILOT_CURVE: EqualizerSetting = EqualizerSetting {
+        preset_id: 0xfefe,
+        volume_adjustments: [18, 8, 0, 0, 0, 0, 0, 0, 0, 0],
+    };
+    /// The flat curve of a present second channel that contradicts the request.
+    const CONTRADICTORY_SECOND_CURVE: EqualizerSetting = EqualizerSetting {
+        preset_id: 0xfefe,
+        volume_adjustments: [0; 10],
+    };
+    /// Wire bytes of `CONTRADICTORY_SECOND_CURVE`.
+    const CONTRADICTORY_SECOND_BANDS: [u8; 10] = [0x78; 10];
+    /// Independent `03 87` body for `REFERENCE_CURVE` over the measured pilot
+    /// state, assembled from the documented write layout and the pilot bytes:
+    /// the preset, the state's genre, the requested curve on both channels, the
+    /// state's hear-id fields with hear-id disabled, and the interleaved active
+    /// curve.
+    const PILOT_EQUALIZER_WRITE: [u8; 114] = [
+        0xfe, 0xfe, 0x00, 0x00, 0xb4, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x3c, 0x78, 0x78, 0xb4,
+        0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x3c, 0x78, 0x78, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xb4, 0x00, 0x78,
+        0x00, 0x78, 0x00, 0x78, 0x00, 0x78, 0x00, 0x78, 0x00, 0x78, 0x00, 0x3c, 0x00, 0x78, 0x00,
+        0x78, 0x00, 0xb4, 0x00, 0x78, 0x00, 0x78, 0x00, 0x78, 0x00, 0x78, 0x00, 0x78, 0x00, 0x78,
+        0x00, 0x3c, 0x00, 0x78, 0x00, 0x78, 0x00, 0x00, 0x00,
+    ];
+    /// Number of state replies a mismatching read-back polls before the
+    /// confirmation deadline (1500 ms at 100 ms intervals).
+    const RETRIES_UNTIL_DEADLINE: usize = 15;
+
     /// Independent re-derivation of the legacy `set_equalizer_configuration`
     /// call in `handle_spatial_audio` for the hear-id-enabled replay state: the
     /// state's preset and genre, both of its different channel curves, the
@@ -279,36 +314,57 @@ mod tests {
         handle.close().await.expect("close virtual link");
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn confirms_the_measured_one_channel_a3954_equalizer_read_back() {
-        // The real 04.29 read-back keeps the second channel block absent (`FF`)
-        // while applying the requested curve to the first channel. The write
-        // frame still carries both blocks, but confirmation requires only the
-        // channel the device actually reports.
-        let mut initial = pilot_body();
-        initial[A3954_DUAL_CONNECTIONS] = 0;
-        let mut applied = initial.clone();
-        let write = openscl4_models::ModelDriver::A3954
-            .equalizer_write(REFERENCE_CURVE, &initial)
-            .expect("measured equalizer write");
-        applied[A3954_EQUALIZER_PRESET].copy_from_slice(&write.body()[0..2]);
-        applied[A3954_EQUALIZER_BANDS].copy_from_slice(&write.body()[4..14]);
+    /// The measured pilot state with the requested curve applied to the first
+    /// channel and the second block left absent (`FF`).
+    fn applied_pilot_equalizer_state(initial: &[u8]) -> Vec<u8> {
+        let mut applied = initial.to_vec();
+        applied[A3954_EQUALIZER_PRESET].copy_from_slice(&PILOT_EQUALIZER_WRITE[0..2]);
+        applied[A3954_EQUALIZER_BANDS].copy_from_slice(&REFERENCE_CURVE_BANDS);
         assert!(
             applied[A3954_EQUALIZER_BANDS_SECOND]
                 .iter()
                 .all(|&byte| byte == 0xff)
         );
+        applied
+    }
 
+    fn equalizer_exchanges(initial: &[u8], read_back: &[u8]) -> VecDeque<(Bytes, Option<Bytes>)> {
+        let mut exchanges = VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(initial))),
+            // ApplyQuickPreset resolves its single equalizer field against a
+            // fresh current state before sending the frame.
+            (request(STATE_COMMAND, &[]), Some(inbound(initial))),
+            (request(EQUALIZER_COMMAND, &PILOT_EQUALIZER_WRITE), None),
+        ]);
+        exchanges.extend(
+            std::iter::repeat_with(|| (request(STATE_COMMAND, &[]), Some(inbound(read_back))))
+                .take(RETRIES_UNTIL_DEADLINE),
+        );
+        exchanges
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_the_measured_one_channel_a3954_equalizer_read_back() {
+        // The real 04.29 read-back keeps the second channel block absent (`FF`)
+        // while applying the requested curve to the first channel. The write
+        // frame still carries both blocks, but confirmation requires only the
+        // channel the device actually reports. The expected reply and outbound
+        // body are independent literals, not production codec output.
+        let mut initial = pilot_body();
+        initial[A3954_DUAL_CONNECTIONS] = 0;
+        let applied = applied_pilot_equalizer_state(&initial);
         let handle = start_replay(VecDeque::from([
             (request(IDENTITY_COMMAND, &[]), Some(identity())),
             (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
             // ApplyQuickPreset resolves its single equalizer field against a
             // fresh current state before sending the frame.
             (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
-            (request(write.command(), write.body()), None),
+            (request(EQUALIZER_COMMAND, &PILOT_EQUALIZER_WRITE), None),
             (request(STATE_COMMAND, &[]), Some(inbound(&applied))),
         ]));
         let ready_state = ready(&handle).await;
+        assert_eq!(ready_state.equalizer_left, Some(PILOT_CURVE));
         assert_eq!(ready_state.equalizer_right, None);
 
         let CommandOutcome::Applied(state) = wait(
@@ -329,6 +385,85 @@ mod tests {
         assert_eq!(state.equalizer_right, None);
         assert_eq!(handle.dual_connections_peers(), None);
         handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn rejects_a_contradictory_second_channel_in_the_a3954_read_back() {
+        // The request reached the measured first channel, but a present second
+        // channel reports a different curve. The absent marker is not the same
+        // as a contradictory channel, so the write must not be confirmed.
+        let mut initial = pilot_body();
+        initial[A3954_DUAL_CONNECTIONS] = 0;
+        let mut contradictory = applied_pilot_equalizer_state(&initial);
+        contradictory[A3954_EQUALIZER_BANDS_SECOND].copy_from_slice(&CONTRADICTORY_SECOND_BANDS);
+        let handle = start_replay(equalizer_exchanges(&initial, &contradictory));
+        ready(&handle).await;
+
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::ApplyQuickPreset(
+                    openscl4_session::QuickPresetValues {
+                        equalizer: Some(REFERENCE_CURVE),
+                        ..openscl4_session::QuickPresetValues::default()
+                    },
+                ))
+                .expect("queue the measured equalizer preset"),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(CommandError::EqualizerMismatch {
+                requested: REFERENCE_CURVE,
+                observed_left: Some(REFERENCE_CURVE),
+                observed_right: Some(CONTRADICTORY_SECOND_CURVE),
+            })
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn rejects_a_stale_first_channel_in_the_a3954_read_back() {
+        // A stale first channel is not confirmed, whether the second block is
+        // absent or carries the requested curve.
+        let mut initial = pilot_body();
+        initial[A3954_DUAL_CONNECTIONS] = 0;
+        let mut stale_absent = initial.clone();
+        stale_absent[A3954_EQUALIZER_PRESET].copy_from_slice(&PILOT_EQUALIZER_WRITE[0..2]);
+        assert!(
+            stale_absent[A3954_EQUALIZER_BANDS_SECOND]
+                .iter()
+                .all(|&byte| byte == 0xff)
+        );
+        let mut stale_with_second = stale_absent.clone();
+        stale_with_second[A3954_EQUALIZER_BANDS_SECOND].copy_from_slice(&REFERENCE_CURVE_BANDS);
+
+        for (read_back, observed_right) in [
+            (&stale_absent, None),
+            (&stale_with_second, Some(REFERENCE_CURVE)),
+        ] {
+            let handle = start_replay(equalizer_exchanges(&initial, read_back));
+            ready(&handle).await;
+            let result = wait(
+                handle
+                    .dispatch(SessionCommand::ApplyQuickPreset(
+                        openscl4_session::QuickPresetValues {
+                            equalizer: Some(REFERENCE_CURVE),
+                            ..openscl4_session::QuickPresetValues::default()
+                        },
+                    ))
+                    .expect("queue the measured equalizer preset"),
+            )
+            .await;
+            assert_eq!(
+                result,
+                Err(CommandError::EqualizerMismatch {
+                    requested: REFERENCE_CURVE,
+                    observed_left: Some(PILOT_CURVE),
+                    observed_right,
+                })
+            );
+            handle.close().await.expect("close virtual link");
+        }
     }
 
     #[tokio::test(start_paused = true)]

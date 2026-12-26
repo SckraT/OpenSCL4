@@ -272,6 +272,20 @@ class ModularPilotMappingTest {
     }
 
     @Test
+    fun anEqualizerReadBackMismatchIsNotAStoppedPreset() {
+        val failure = ModularCommandFailure.EqualizerMismatch.toPilotCommandFailure()
+        assertEquals(ModularPilotCommandFailure.EqualizerMismatch, failure)
+        assertEquals(
+            R.string.modular_equalizer_read_back_mismatch,
+            failure.summaryRes(),
+        )
+        assertNotEquals(
+            R.string.modular_pilot_write_unconfirmed,
+            failure.summaryRes(),
+        )
+    }
+
+    @Test
     fun aStoppedPresetAndAProfileStoreFailureKeepTheirTypedCause() {
         val confirmed = snapshot().copy(profileStoreFailure = ModularProfileStoreFailure.UNREADABLE)
         val view = confirmed.toPilotSnapshot()
