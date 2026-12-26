@@ -390,8 +390,8 @@ UIA EN/RU страницы About — `docs/evidence/parity-wave1-app-check-{en,r
 Wave 2 закрыл **72 клетки** продуктовой работой: `presetEqualizerProfile` 36 моделей на
 `desktop-pilot` и `cli` (по 36 клеток). Таблицы фабричных пресетов перенесены в модульное ядро
 (`core/crates/models/src/presets.rs`) дословно из легаси-регистраций; тест
-`the_core_factory_tables_are_the_legacy_registrations` сравнивает их с легаси-таблицами
-запись-в-запись. Клиентское правило `lib/src/client/equalizer.rs::factory_presets` читает
+`the_core_factory_tables_are_the_legacy_registrations` сравнивает их с сохранёнными
+в #486 эталонами регистраций запись-в-запись. Клиентское правило `lib/src/client/equalizer.rs::factory_presets` читает
 таблицы ядра для всех моделей (включая имена A3909 из общей легаси-таблицы имён), поэтому
 каталог CLI и страница пилота не могут разойтись. Протокол и запись не менялись: это тот же
 `ApplyQuickPreset`. Доказательства — `test:` ядра, CLI (точный список, запись и подтверждение

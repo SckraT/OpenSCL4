@@ -7,22 +7,5 @@
     "Removing a legacy reference never fails this check, even while the ceiling is still higher, so cleanup pull requests do not need to coordinate with neighbours just to stay green. CI reports unused entries for manual pruning but does not edit them.",
     "Adding a new legacy dependency or raising a ceiling is never automatic: it requires an explicit reviewed edit with a reason and remains tracked against the migration cleanup."
   ],
-  "exceptions": [
-    {
-      "path": "lib/src/client/equalizer.rs",
-      "rule": "legacy-driver",
-      "target": "crate::devices",
-      "max": 29,
-      "category": "shared-rule-provenance-test",
-      "reason": "Only the test module reads the former factory preset registrations: the_core_factory_tables_are_the_legacy_registrations compares the core tables entry for entry while the old drivers still exist. The production rule no longer reads the legacy modules, and the entry goes away together with those registrations."
-    },
-    {
-      "path": "lib/src/client/sound_mode.rs",
-      "rule": "legacy-driver",
-      "target": "crate::devices",
-      "max": 8,
-      "category": "shared-rule-provenance-test",
-      "reason": "Only the test module reads the former mode structures: the_sound_mode_scale_matches_the_recorded_reference compares the recorded labels and the client's own words against the translations of the legacy NoiseCancelingMode and TransparencyMode while the old drivers still exist. The scale itself and its ordering are compared with the recorded reference fixture and the client's own ambient_mode constants, not with the legacy enums. The production rule no longer reads them, and the entry goes away together with those registrations."
-    }
-  ]
+  "exceptions": []
 }
