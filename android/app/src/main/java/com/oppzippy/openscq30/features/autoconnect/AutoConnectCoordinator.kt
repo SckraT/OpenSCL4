@@ -26,7 +26,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -42,8 +41,10 @@ import kotlinx.coroutines.withTimeoutOrNull
  * The typed result of an explicit session disconnect request.
  *
  * A request names the surface revision it was built from and, when the surface had one, the session token
- * that owned that revision. Only [DISCONNECTED] means the coordinator actually released the shown
- * session; a stale request leaves the current session and its service untouched.
+ * that owned that revision. [DISCONNECTED] means the coordinator stopped the shown session and released
+ * what it could within the lifecycle budget: a native close that does not return in time stays in flight
+ * and releases its own socket when it returns. A stale request leaves the current session and its service
+ * untouched.
  */
 enum class DisconnectOutcome {
     DISCONNECTED,
@@ -1072,10 +1073,7 @@ class AutoConnectCoordinator private constructor(
             )
         }
 
-        private fun onDisconnect(
-            done: CompletableDeferred<DisconnectOutcome>,
-            expectedSession: ModularSessionToken?,
-        ) {
+        private fun onDisconnect(done: CompletableDeferred<DisconnectOutcome>, expectedSession: ModularSessionToken?) {
             // The new epoch rejects every outcome of an attempt that is still finishing.
             val attempt = nextEpoch()
             phase = Phase.Idle

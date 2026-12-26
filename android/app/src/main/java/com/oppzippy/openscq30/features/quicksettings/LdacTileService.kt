@@ -14,6 +14,8 @@ import com.oppzippy.openscq30.features.modular.ModularPilotActionHandler
 import com.oppzippy.openscq30.features.modular.ModularPilotSurfacePresenter
 import com.oppzippy.openscq30.features.modular.ModularPilotTile
 import com.oppzippy.openscq30.features.modular.summaryRes
+import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkGateReading
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
 import com.oppzippy.openscq30.features.soundcoredevice.service.LdacTileState
 import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
@@ -41,6 +43,34 @@ internal suspend fun phoneLinkGateBlockedWithinBudget(
     budgetMillis: Long = ModularPilotActionHandler.ACTION_BUDGET_MILLIS,
     read: suspend () -> Boolean,
 ): Boolean = withTimeoutOrNull(budgetMillis) { read() } ?: true
+
+/**
+ * Reads the live phone-link gate within the same action budget, returning null when the read does
+ * not finish in time. The caller still admits no write, but can tell a timed-out read apart from a
+ * gate that observed a reason to refuse.
+ */
+internal suspend fun phoneLinkGateReadingWithinBudget(
+    budgetMillis: Long = ModularPilotActionHandler.ACTION_BUDGET_MILLIS,
+    read: suspend () -> PhoneLinkGateReading,
+): PhoneLinkGateReading? = withTimeoutOrNull(budgetMillis) { read() }
+
+/**
+ * The toast wording for a tile click refused before any frame was sent, or null when the gate admits
+ * the click.
+ *
+ * A returned link that still waits for a fresh confirmed state is reported as syncing; a confirmed
+ * loss (the gate observed the link not linked, or Bluetooth is off) is reported as not linked. A gate
+ * read that exceeded the action budget and an access that cannot observe the link (permission denied,
+ * unsupported or an unknown radio) do not establish a cause, so they keep the neutral refusal wording.
+ */
+internal fun phoneLinkRefusalTextRes(reading: PhoneLinkGateReading?): Int? = when {
+    reading == null -> R.string.modular_pilot_operation_error
+    !reading.freshness.blocked -> null
+    reading.freshness.needsFreshSync -> R.string.modular_phone_link_syncing
+    reading.access == BluetoothAccess.Ready || reading.access == BluetoothAccess.Off ->
+        R.string.modular_phone_link_not_linked
+    else -> R.string.modular_pilot_operation_error
+}
 
 /**
  * A Quick Settings tile that turns LDAC on and off on the connected device without opening the app. It is unavailable
@@ -113,12 +143,14 @@ class LdacTileService : TileService() {
             scope.launch {
                 // The published tile state can lag the monitor: ask the same live phone-link gate as the
                 // screen and the system surfaces before writing, and again before calling the result applied.
-                if (phoneLinkGateBlockedWithinBudget { presenter.isControlBlocked() }) {
+                val gate = phoneLinkGateReadingWithinBudget { presenter.controlGateReading() }
+                val refusal = phoneLinkRefusalTextRes(gate)
+                if (refusal != null) {
                     // The published tile can still show writable=true while the monitor already published
                     // the link loss, so this click sends nothing: refuse it and still tell the user instead
-                    // of silently consuming the click. No frame was sent, so the reason is the lost phone link,
-                    // not a device rejection.
-                    Toast.makeText(applicationContext, R.string.modular_phone_link_not_linked, Toast.LENGTH_SHORT).show()
+                    // of silently consuming the click. No frame was sent, so the wording names only the
+                    // cause the gate observed, never a device rejection.
+                    Toast.makeText(applicationContext, refusal, Toast.LENGTH_SHORT).show()
                     return@launch
                 }
                 val outcome = try {

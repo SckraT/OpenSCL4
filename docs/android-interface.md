@@ -199,7 +199,8 @@ The coordinator tests use virtual time and a manual dispatcher. Duplicate opens
 share one attempt, a typed loss recovers while autoconnect is off, and the
 30-second window ends with the typed cause and Retry. The queue reads the active
 registration's latest snapshot before publishing `Ready`. After a timeout, Retry
-waits for the expired open to finish and releases any socket it opened. Explicit
+waits for the expired open only within a bounded join; an open that has not returned by
+then is abandoned and releases the socket it opened when it finally returns. Explicit
 disconnect clears the connection, and queued revisions cannot restart it. An
 attempt can continue after the bridge releases a socket and reports its typed
 failure.
