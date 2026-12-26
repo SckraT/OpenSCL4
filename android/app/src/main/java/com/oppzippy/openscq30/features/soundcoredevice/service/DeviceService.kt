@@ -694,9 +694,11 @@ class DeviceService : LifecycleService() {
     /**
      * The surface the closed-mode foreground notification is built from.
      *
-     * It asks [phoneLinkFreshness] rather than the raw monitor snapshot, so the notification is read-only
-     * in the same returned-link window (`blocked` + `needsFreshSync`) as the presenter, the root view
-     * model and the pilot screen until a fresh confirmed state replaces the one seen before the loss.
+     * It asks [phoneLinkFreshness] rather than the raw monitor snapshot, so the surface handed to the
+     * notification builder is read-only in the same returned-link window (`blocked` + `needsFreshSync`) as
+     * the presenter, the root view model and the pilot screen until a fresh confirmed state replaces the one
+     * seen before the loss. The shared builder offers quick-preset slots only on a writable Ready surface,
+     * so they are dropped from the built notification there; the default empty content carries no slots.
      */
     internal fun modularForegroundSurface(state: ModularPilotState): ModularPilotSurface =
         state.view.toSurface().let {
