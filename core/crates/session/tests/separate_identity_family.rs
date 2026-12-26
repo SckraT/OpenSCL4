@@ -31,9 +31,9 @@ mod tests {
     use openscl4_protocol::{Direction, FrameDecoder, encode_frame};
     use openscl4_session::{
         CommandError, CommandOutcome, CommandResult, ConnectionState, DeviceState, DispatchError,
-        IoStage, ModelDriver, PendingCommand, PresetFieldMismatch, QuickPresetValues,
-        ReconnectPolicy, SessionCommand, SessionError, SessionHandle, SessionRunner, SoundMode,
-        UnidentifiedReason, UnidentifiedState,
+        IoStage, ModelDriver, PendingCommand, QuickPresetValues, ReconnectPolicy, SessionCommand,
+        SessionError, SessionHandle, SessionRunner, SoundMode, UnidentifiedReason,
+        UnidentifiedState,
     };
     use openscl4_transport::{
         ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink,
@@ -704,11 +704,8 @@ mod tests {
         assert!(
             matches!(
                 result,
-                Err(CommandError::PresetMismatch {
-                    field: PresetFieldMismatch::Equalizer {
-                        requested: SIGNATURE_CURVE,
-                        ..
-                    },
+                Err(CommandError::EqualizerMismatch {
+                    requested: SIGNATURE_CURVE,
                     ..
                 })
             ),
@@ -1556,12 +1553,10 @@ mod tests {
         .await;
         assert_eq!(
             result,
-            Err(CommandError::PresetMismatch {
-                field: openscl4_session::PresetFieldMismatch::Equalizer {
-                    requested: SIGNATURE_CURVE,
-                    observed: initial.equalizer,
-                },
-                confirmed: Box::new(initial),
+            Err(CommandError::EqualizerMismatch {
+                requested: SIGNATURE_CURVE,
+                observed_left: initial.equalizer_left,
+                observed_right: initial.equalizer_right,
             })
         );
         assert_eq!(

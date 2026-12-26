@@ -1322,12 +1322,13 @@ fn unconfirmed_preset_field(
 }
 
 /// Whether the confirmed snapshot reports the requested curve, in every channel the model confirms.
+///
+/// The expected channels come from the model, the same expectation the session confirms a write against, so a model
+/// whose read-back reports the measured first channel alone confirms without a second channel. A model that writes
+/// no curve expects no channel at all, and such an expectation must not report the curve as confirmed.
 fn curve_confirmed(curve: EqualizerSetting, confirmed: &DeviceState) -> bool {
-    if confirmed.model.equalizer_is_stereo() {
-        confirmed.equalizer_left == Some(curve) && confirmed.equalizer_right == Some(curve)
-    } else {
-        confirmed.equalizer.or(confirmed.equalizer_left) == Some(curve)
-    }
+    let expected = confirmed.model.equalizer_expected_channels(curve);
+    expected.iter().any(Option::is_some) && confirmed.equalizer_matches(expected)
 }
 
 /// The field a partial preset application stopped at, named as the banner names a setting.

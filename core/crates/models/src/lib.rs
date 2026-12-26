@@ -278,7 +278,8 @@ pub use dual_with_peers::{
 };
 pub use equalizer_button_values::{
     Button, ButtonConfiguration, ButtonExpectation, ButtonStatus, ButtonWrite, EQUALIZER_BANDS,
-    EQUALIZER_MAX_GAIN, EQUALIZER_MIN_GAIN, EqualizerSetting, Gesture, StereoEqualizer,
+    EQUALIZER_MAX_GAIN, EQUALIZER_MIN_GAIN, EqualizerRightChannel, EqualizerSetting, Gesture,
+    StereoEqualizer,
 };
 pub use family_button_values::{
     AmbientSoundModeCycleState, AmbientSoundModeCycleWrite, ButtonWriteFrame, DualButton,
@@ -824,7 +825,7 @@ mod tests {
     }
 
     #[test]
-    fn a3954_equalizer_write_expects_both_channels() {
+    fn a3954_equalizer_write_expects_the_measured_channel() {
         let body = fixture_body(include_bytes!("../../../data/a3954-legacy-state.bin"));
         let state = ModelDriver::A3954
             .decode_state(body)
@@ -837,9 +838,184 @@ mod tests {
             state.equalizer_write_expected(curve),
             Ok(StereoEqualizer {
                 left: Some(curve),
-                right: Some(curve),
+                right: None,
             })
         );
+    }
+
+    #[test]
+    fn a3954_read_back_must_not_contradict_its_optional_second_channel() {
+        let curve = EqualizerSetting {
+            preset_id: 0xfefe,
+            volume_adjustments: [60, 0, 0, 0, 0, 0, 0, -60, 0, 0],
+        };
+        let band_bytes = [0xb4, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x3c, 0x78, 0x78];
+        let mut body = fixture_body(include_bytes!("../../../data/a3954-pilot-state.bin")).to_vec();
+        body[44..46].copy_from_slice(&curve.preset_id.to_le_bytes());
+        body[46..56].copy_from_slice(&band_bytes);
+        let expected = ModelDriver::A3954.equalizer_expected_channels(curve);
+        let measured = ModelDriver::A3954
+            .decode_state(&body)
+            .expect("measured first channel");
+        assert_eq!(measured.equalizer_left, Some(curve));
+        assert_eq!(measured.equalizer_right, None);
+        assert!(measured.equalizer_matches(expected));
+
+        // A second channel that is really present must agree with the request.
+        let mut contradictory = body.clone();
+        contradictory[56..66].copy_from_slice(&[0x78; 10]);
+        let contradictory = ModelDriver::A3954
+            .decode_state(&contradictory)
+            .expect("state with a present second channel");
+        assert_eq!(contradictory.equalizer_left, Some(curve));
+        assert_eq!(
+            contradictory.equalizer_right,
+            Some(EqualizerSetting {
+                preset_id: 0xfefe,
+                volume_adjustments: [0; 10],
+            })
+        );
+        assert!(
+            !contradictory.equalizer_matches(expected),
+            "a contradictory second channel must not confirm the write"
+        );
+
+        // A stale first channel is never confirmed, with or without a second one.
+        let mut stale = body.clone();
+        stale[46..56].copy_from_slice(&[0x3c; 10]);
+        let stale = ModelDriver::A3954
+            .decode_state(&stale)
+            .expect("state with a stale first channel");
+        assert!(!stale.equalizer_matches(expected));
+
+        let mut stale_with_second = body.clone();
+        stale_with_second[46..56].copy_from_slice(&[0x3c; 10]);
+        stale_with_second[56..66].copy_from_slice(&band_bytes);
+        let stale_with_second = ModelDriver::A3954
+            .decode_state(&stale_with_second)
+            .expect("state with a stale first and present second channel");
+        assert_eq!(stale_with_second.equalizer_right, Some(curve));
+        assert!(!stale_with_second.equalizer_matches(expected));
+    }
+
+    #[test]
+    fn every_writable_model_uses_one_equalizer_channel_contract() {
+        use crate::{EqualizerRightChannel, registry::DRIVERS};
+        let curve = EqualizerSetting {
+            preset_id: 0xfefe,
+            volume_adjustments: [60, 0, 0, 0, 0, 0, 0, -60, 0, 0],
+        };
+        let stale = EqualizerSetting {
+            preset_id: 0xfefe,
+            volume_adjustments: [0; 10],
+        };
+        // `equalizer_is_stereo` is the legacy list that selects the preset
+        // mismatch shape; it is not derived from the right-channel category,
+        // because such a derivation would change behavior for A3031, A3936,
+        // A3952, A3968, D1202 and other Required families. Pin it per model and
+        // require every stereo model to report a second channel.
+        for model in DRIVERS {
+            let expected_stereo = matches!(
+                model,
+                ModelDriver::A3031
+                    | ModelDriver::A3947
+                    | ModelDriver::A3953
+                    | ModelDriver::A3954
+                    | ModelDriver::A3955
+                    | ModelDriver::A3957
+            );
+            assert_eq!(
+                model.equalizer_is_stereo(),
+                expected_stereo,
+                "equalizer_is_stereo must keep its legacy set for {model:?}"
+            );
+            if model.equalizer_is_stereo() {
+                assert!(
+                    matches!(
+                        model.equalizer_right_channel(),
+                        EqualizerRightChannel::Required | EqualizerRightChannel::Optional
+                    ),
+                    "a stereo-reporting model decodes a second channel: {model:?}"
+                );
+            }
+            let expected_state = model.equalizer_expected_state(curve);
+            let expected = model.equalizer_expected_channels(curve);
+            if !model.capabilities().equalizer_write {
+                assert_eq!(
+                    model.equalizer_right_channel(),
+                    EqualizerRightChannel::NotReported,
+                    "{model:?}"
+                );
+                assert_eq!(expected, [None, None], "{model:?}");
+                assert!(!DeviceState::empty(model).equalizer_matches(expected));
+                continue;
+            }
+            assert_eq!(expected_state.left, Some(curve), "{model:?}");
+            assert_eq!(expected[0], Some(curve), "{model:?}");
+
+            // Matching channels confirm; a stale first channel or a present
+            // contradictory second channel never does.
+            let mut both_requested = DeviceState::empty(model);
+            both_requested.equalizer_left = Some(curve);
+            both_requested.equalizer_right = Some(curve);
+            assert!(
+                both_requested.equalizer_matches(expected),
+                "requested channels confirm {model:?}"
+            );
+            let mut stale_left = DeviceState::empty(model);
+            stale_left.equalizer_left = Some(stale);
+            assert!(
+                !stale_left.equalizer_matches(expected),
+                "stale left never confirms {model:?}"
+            );
+            let mut stale_with_requested_right = DeviceState::empty(model);
+            stale_with_requested_right.equalizer_left = Some(stale);
+            stale_with_requested_right.equalizer_right = Some(curve);
+            assert!(
+                !stale_with_requested_right.equalizer_matches(expected),
+                "stale left with requested right never confirms {model:?}"
+            );
+            let mut requested_left_contradictory_right = DeviceState::empty(model);
+            requested_left_contradictory_right.equalizer_left = Some(curve);
+            requested_left_contradictory_right.equalizer_right = Some(stale);
+            assert!(
+                !requested_left_contradictory_right.equalizer_matches(expected),
+                "a present contradictory right never confirms {model:?}"
+            );
+
+            match model.equalizer_right_channel() {
+                EqualizerRightChannel::Required => {
+                    assert_eq!(expected_state.right, Some(curve), "{model:?}");
+                    assert_eq!(expected[1], Some(curve), "{model:?}");
+                    let mut absent_right = DeviceState::empty(model);
+                    absent_right.equalizer_left = Some(curve);
+                    assert!(
+                        !absent_right.equalizer_matches(expected),
+                        "a missing required right channel never confirms {model:?}"
+                    );
+                    assert!(
+                        !absent_right.reports_equalizer_channels(expected_state),
+                        "a missing required right channel is not admitted for {model:?}"
+                    );
+                }
+                EqualizerRightChannel::Optional
+                | EqualizerRightChannel::Derived
+                | EqualizerRightChannel::NotReported => {
+                    assert_eq!(expected_state.right, None, "{model:?}");
+                    assert_eq!(expected[1], None, "{model:?}");
+                    let mut absent_right = DeviceState::empty(model);
+                    absent_right.equalizer_left = Some(curve);
+                    assert!(
+                        absent_right.equalizer_matches(expected),
+                        "an absent optional right channel confirms {model:?}"
+                    );
+                    assert!(
+                        absent_right.reports_equalizer_channels(expected_state),
+                        "an absent optional right channel is admitted for {model:?}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

@@ -322,13 +322,38 @@ impl ButtonExpectation {
 
 /// The equalizer channels a write is confirmed against.
 ///
-/// A driver that reports its channels separately requires every channel to match
-/// the requested curve; a driver with one reported curve leaves the second
-/// channel `None` and confirms through [`DeviceState::equalizer`].
+/// `left` is the requested first channel. `right` is `Some` only for a model
+/// whose second channel is independently reported and required; a model whose
+/// second block may be absent, is derived by the decoder, or is never reported
+/// leaves it `None` and confirms through the measured first channel alone. A
+/// second channel that the decoder does report must still match the request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StereoEqualizer {
     /// The curve the first equalizer channel must report, when it is confirmed.
     pub left: Option<EqualizerSetting>,
-    /// The curve the second equalizer channel must report, when it is confirmed.
+    /// The curve the second equalizer channel must report, when it is required.
     pub right: Option<EqualizerSetting>,
+}
+
+/// How a model's equalizer read-back reports its second channel.
+///
+/// The first channel is always required for a writable curve. This category
+/// decides whether a fresh read-back must carry the second channel and whether
+/// a channel the decoder derives can serve as independent evidence.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EqualizerRightChannel {
+    /// The model decodes a second, independently reported channel; a fresh
+    /// read-back must carry the requested curve on both channels.
+    Required,
+    /// The state layout has a second channel block that may carry the absent
+    /// marker (`FF`). Its absence does not block confirmation, but a channel
+    /// that is present must carry the requested curve.
+    Optional,
+    /// The decoder builds the second channel from the first curve or from the
+    /// preset id; it is not independent read-back evidence and does not gate
+    /// confirmation.
+    Derived,
+    /// The model's state layout reports one channel and never fills the
+    /// second one.
+    NotReported,
 }

@@ -445,7 +445,7 @@ mod tests {
     }
 
     #[test]
-    fn equalizer_confirmation_requires_every_written_channel() {
+    fn equalizer_confirmation_requires_the_measured_channel() {
         let setting = EqualizerSetting {
             preset_id: 1,
             volume_adjustments: LEGACY_CURVE,
@@ -461,8 +461,9 @@ mod tests {
                 .equalizer_matches(expected_channels(setting))
         );
 
-        // Only the first channel changed: the second channel still carries the
-        // absent marker, so a single-channel match is not a confirmation.
+        // Only the first channel changed. The measured family states report
+        // that channel and leave the second block absent, so the fresh reply
+        // confirms the write for the channel the device actually reports.
         let mut first_only = LEGACY_EQ_STATE.to_vec();
         first_only[38..40].copy_from_slice(&1_u16.to_le_bytes());
         first_only[40..50].copy_from_slice(&[160, 130, 140, 140, 160, 160, 160, 140, 120, 0]);
@@ -470,7 +471,7 @@ mod tests {
             .decode_confirmed_state(&first_only)
             .expect("partial state");
         assert_eq!(first_only.equalizer, Some(setting));
-        assert!(!first_only.equalizer_matches(expected_channels(setting)));
+        assert!(first_only.equalizer_matches(expected_channels(setting)));
 
         // The second channel changed while the first one did not.
         let mut second_only = LEGACY_EQ_STATE.to_vec();
@@ -479,6 +480,25 @@ mod tests {
             .decode_confirmed_state(&second_only)
             .expect("partial state");
         assert!(!second_only.equalizer_matches(expected_channels(setting)));
+
+        // A second channel that is really present must agree with the request,
+        // even though the measured states report it absent.
+        let mut contradictory = LEGACY_EQ_STATE.to_vec();
+        contradictory[38..40].copy_from_slice(&1_u16.to_le_bytes());
+        contradictory[40..50].copy_from_slice(&[160, 130, 140, 140, 160, 160, 160, 140, 120, 0]);
+        contradictory[50..60].copy_from_slice(&[120; 10]);
+        let contradictory = ModelDriver::D1202
+            .decode_confirmed_state(&contradictory)
+            .expect("state with a present second channel");
+        assert_eq!(contradictory.equalizer_left, Some(setting));
+        assert_eq!(
+            contradictory.equalizer_right,
+            Some(EqualizerSetting {
+                preset_id: 1,
+                volume_adjustments: [0; 10],
+            })
+        );
+        assert!(!contradictory.equalizer_matches(expected_channels(setting)));
 
         // The measured capture reports one channel; it is not a confirmation.
         assert!(

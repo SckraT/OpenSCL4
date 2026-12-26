@@ -8,11 +8,11 @@ use crate::{
     AmbientNoiseCancelingMode, Button, COMMON_BUTTON_ACTIONS,
     COMMON_BUTTON_ACTIONS_WITHOUT_SOUND_MODES, D1202_EQUALIZER_COMMAND,
     D1202_SINGLE_BUTTON_ACTIONS, DualButton, EQUALIZER_BANDS, EQUALIZER_COMMAND,
-    EQUALIZER_WITH_DRC_COMMAND, EqualizerSetting, FamilyButton, GAMING_MODE_COMMAND, Gesture,
-    ModelError, STATE_COMMAND, SoundMode, SpatialAudioMode, SpatialAudioMusicMode, StereoEqualizer,
-    TransparencyMode, WireRequests, a3028, a3035, a3040, a3116, a3909, a3930, a3931, a3933, a3936,
-    a3949, a3951, a3952, a3953, a3959, a3968, d1202, d1301, dual, dual_with_peers,
-    equalizer_with_drc, separate_identity,
+    EQUALIZER_WITH_DRC_COMMAND, EqualizerRightChannel, EqualizerSetting, FamilyButton,
+    GAMING_MODE_COMMAND, Gesture, ModelError, STATE_COMMAND, SoundMode, SpatialAudioMode,
+    SpatialAudioMusicMode, StereoEqualizer, TransparencyMode, WireRequests, a3028, a3035, a3040,
+    a3116, a3909, a3930, a3931, a3933, a3936, a3949, a3951, a3952, a3953, a3959, a3968, d1202,
+    d1301, dual, dual_with_peers, equalizer_with_drc, separate_identity,
 };
 
 impl ModelDriver {
@@ -414,34 +414,109 @@ impl ModelDriver {
         }
     }
 
-    /// Whether the state reports one curve per earbud for the equalizer.
+    /// Whether the state reports a second independent channel a write requires.
+    ///
+    /// This is the availability half of [`Self::equalizer_right_channel`]:
+    /// only a model whose second channel is independently reported and required
+    /// needs it present in the confirmed state before a write. A model whose
+    /// second block may be absent (`FF`) or is derived from the measured curve
+    /// is admitted from that measured first channel.
     pub const fn equalizer_reports_both_channels(self) -> bool {
         matches!(
-            self,
-            Self::A3876
-                | Self::A3926
-                | Self::A3930
-                | Self::A3931
-                | Self::A3933
-                | Self::A3935
-                | Self::A3936
-                | Self::A3939
-                | Self::A3945
-                | Self::A3951
-                | Self::A3031
-                | Self::A3952
-                | Self::A3953
-                | Self::A3954
-                | Self::A3957
-                | Self::A3968
+            self.equalizer_right_channel(),
+            EqualizerRightChannel::Required
         )
     }
 
-    /// Whether the model writes and confirms two equalizer channels.
+    /// How this model's equalizer read-back reports the second channel.
     ///
-    /// A mono model writes one eight-band block. A stereo model writes the same
-    /// curve to both channels, so a read-back must report both to confirm the
-    /// write and a mismatch reports both channels.
+    /// `Required` models need both independently reported channels in a fresh
+    /// read-back. `Optional` models have a second block that may carry the
+    /// absent marker (`FF`): absence is accepted, while a contradictory channel
+    /// that is present rejects the read-back. `Derived` models compute the
+    /// second channel locally (the A3388 and D1101 state parsers repeat the one
+    /// measured curve; the A3909 parser derives both curves from the preset id),
+    /// so the second value is not independent evidence. `NotReported` models
+    /// decode one channel block only.
+    ///
+    /// Evidence per category:
+    /// - Required: A3876 and A3945 report two different channels in their
+    ///   reference fixtures, A3931/A3933 report both blocks, A3031 requires both
+    ///   reported channels to admit and confirm a write, and A3926/A3930/A3951
+    ///   decode two separate blocks (their fixtures are derived from the legacy
+    ///   layout).
+    /// - Optional: the A3954 04.29 pre-write capture (and its reconstructed
+    ///   after-write reply) and the measured A3953, A3957, A3947, A3955, A3952,
+    ///   A3968, D1202 and D1202C states report the first channel with the
+    ///   second block absent (`FF`). The recorded A3936 pre-write state reports
+    ///   both channel blocks, but channel independence was not measured and no
+    ///   post-write capture exists, so its second channel is optional like the
+    ///   other observed layouts: absence (`FF`) is accepted and a present
+    ///   contradictory block rejects the read-back.
+    /// - Derived: A3388 and D1101 repeat one measured curve; A3909 derives both
+    ///   channels from the preset id.
+    /// - NotReported: A3944, A3948, A3959 and A3330 decode one curve, as do the
+    ///   mono families; D1301 has no equalizer write.
+    ///
+    /// A3947 and A3955 are a deliberate extension of the #506 exception list,
+    /// kept by owner decision: their measured states report the second block
+    /// with the absent marker (`FF`), so a fresh read-back cannot confirm the
+    /// right channel for them. The regression test
+    /// `a3947_and_a3955_keep_the_optional_right_channel_contract` pins the
+    /// optional set.
+    pub const fn equalizer_right_channel(self) -> EqualizerRightChannel {
+        match self {
+            Self::A3876
+            | Self::A3926
+            | Self::A3930
+            | Self::A3931
+            | Self::A3933
+            | Self::A3935
+            | Self::A3939
+            | Self::A3945
+            | Self::A3951
+            | Self::A3031 => EqualizerRightChannel::Required,
+            Self::A3936
+            | Self::A3947
+            | Self::A3952
+            | Self::A3953
+            | Self::A3954
+            | Self::A3955
+            | Self::A3957
+            | Self::A3968
+            | Self::D1202
+            | Self::D1202C => EqualizerRightChannel::Optional,
+            Self::A3388 | Self::A3909 | Self::D1101 => EqualizerRightChannel::Derived,
+            Self::A3004
+            | Self::A3005
+            | Self::A3027
+            | Self::A3028
+            | Self::A3029
+            | Self::A3030
+            | Self::A3033
+            | Self::A3035
+            | Self::A3040
+            | Self::A3062
+            | Self::A3116
+            | Self::A3330
+            | Self::A3944
+            | Self::A3948
+            | Self::A3949
+            | Self::A3959
+            | Self::D1301 => EqualizerRightChannel::NotReported,
+        }
+    }
+
+    /// Whether a mismatch of this model's equalizer names both reported channels.
+    ///
+    /// The channels a fresh read-back must confirm are the ones
+    /// [`Self::equalizer_expected_state`] requires; this predicate only selects
+    /// the shape of a reported mismatch (the typed `EqualizerMismatch` always
+    /// names both observed channels independently). It is a legacy list and
+    /// does not follow [`Self::equalizer_right_channel`]: deriving it from the
+    /// category would change the preset-mismatch shape of models such as A3031,
+    /// A3936, A3952, A3968, D1202 and the Required families. The invariant test
+    /// pins the current list.
     pub const fn equalizer_is_stereo(self) -> bool {
         matches!(
             self,
@@ -487,92 +562,50 @@ impl ModelDriver {
 
     /// The curve a fresh state must report on each equalizer channel.
     ///
-    /// A model whose write carries two channels expects the same requested
-    /// curve on both; a single-channel model leaves the second channel absent.
+    /// This is the array form of [`Self::equalizer_expected_state`]; both
+    /// confirmation and the admission checks use the same required channels.
     pub fn equalizer_expected_channels(
         self,
         setting: EqualizerSetting,
     ) -> [Option<EqualizerSetting>; 2] {
-        if !self.capabilities().equalizer_write {
-            return [None; 2];
-        }
-        // The A3388 and D1101 legacy state models repeat the one measured curve
-        // for the second channel, so a read-back reports it there; the repeated
-        // value is not a second measurement but it is the value the state shows.
-        if self == Self::A3909
-            || self.equalizer_reports_both_channels()
-            || matches!(
-                self,
-                Self::A3388 | Self::A3947 | Self::A3954 | Self::A3955 | Self::D1101
-            )
-            || matches!(self, Self::D1202 | Self::D1202C)
-        {
-            [Some(setting), Some(setting)]
-        } else {
-            [Some(setting), None]
-        }
+        let expected = self.equalizer_expected_state(setting);
+        [expected.left, expected.right]
     }
 
-    /// The equalizer channels a fresh read-back must report after writing
-    /// `setting`.
+    /// The equalizer channels a fresh read-back must confirm after writing
+    /// `setting`. `None` in the right slot means the model does not require
+    /// that channel to be present: it may be absent by contract (an `FF`
+    /// marker), derived by the decoder, or never reported. A second channel
+    /// that the decoder does report must still match the request, which
+    /// [`DeviceState::equalizer_matches`] enforces.
     ///
-    /// The A3945 registration writes the curve into two channels and reports
-    /// both separately. The A3944, A3948 and A3959 layouts report one curve that
-    /// the driver writes once. Every other driver confirms through the single
-    /// decoded curve.
+    /// This is the single channel contract used by admission
+    /// ([`DeviceState::reports_equalizer_channels`]), confirmation and the
+    /// client's confirmed-curve view; [`Self::equalizer_right_channel`] names
+    /// the evidence behind each model's category. The measured A3954 (04.29),
+    /// A3953, A3957, A3947, A3955, A3952, A3968, D1202 and D1202C states report
+    /// the first channel with the second block absent (`FF`); the recorded
+    /// A3936 pre-write state reports both blocks but channel independence and
+    /// the post-write reply were not measured, so A3936 is optional too;
+    /// A3944, A3948 and A3959 decode one curve; A3388, D1101 and A3909 derive
+    /// the second value locally. Models whose second channel is independently
+    /// decoded and required still expect both, so their writes are not
+    /// weakened.
     pub fn equalizer_expected_state(self, setting: EqualizerSetting) -> StereoEqualizer {
-        match self {
-            // The family writes the requested curve into both channel blocks.
-            Self::D1202 | Self::D1202C => StereoEqualizer {
-                left: Some(setting),
-                right: Some(setting),
-            },
-            Self::A3931 | Self::A3933 | Self::A3935 | Self::A3939 | Self::A3945 => {
-                StereoEqualizer {
-                    left: Some(setting),
-                    right: Some(setting),
-                }
-            }
-            Self::A3944 | Self::A3948 | Self::A3959 => StereoEqualizer {
-                left: Some(setting),
-                right: None,
-            },
-            Self::A3031 => StereoEqualizer {
-                left: Some(setting),
-                right: Some(setting),
-            },
-            // The Liberty state may report one channel as the absent marker
-            // before the first write, so only the first channel is required for
-            // admission; the fresh read-back confirms both written channels.
-            // The measured capture may report the second channel as the
-            // absent marker before the first write, so only the first channel
-            // is required for admission; the fresh read-back confirms both
-            // written channels.
-            Self::A3953 | Self::A3954 | Self::A3957 => StereoEqualizer {
-                left: Some(setting),
-                right: None,
-            },
-            Self::A3027 | Self::A3030 => StereoEqualizer {
-                left: Some(setting),
-                right: None,
-            },
-            // The A3949 reports one measured curve that the driver writes once.
-            Self::A3949 => StereoEqualizer {
-                left: Some(setting),
-                right: None,
-            },
-            // The paired layouts confirm the measured channel only; a layout
-            // that measures the second channel separately confirms both.
-            Self::A3330 | Self::A3388 | Self::A3876 | Self::D1101 => StereoEqualizer {
-                left: Some(setting),
-                right: dual_with_peers::layout(self)
-                    .is_some_and(|layout| layout.equalizer_right_bands.is_some())
-                    .then_some(setting),
-            },
-            _ => StereoEqualizer {
+        if !self.capabilities().equalizer_write {
+            return StereoEqualizer {
                 left: None,
                 right: None,
-            },
+            };
+        }
+        let right = matches!(
+            self.equalizer_right_channel(),
+            EqualizerRightChannel::Required
+        )
+        .then_some(setting);
+        StereoEqualizer {
+            left: Some(setting),
+            right,
         }
     }
 

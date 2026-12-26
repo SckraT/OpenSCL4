@@ -843,11 +843,12 @@ mod tests {
                 model.code()
             );
         }
-        // A driver outside the family confirms through its single decoded curve.
+        // A driver outside the family confirms through its single decoded curve:
+        // only the first channel is required, the second is not reported.
         assert_eq!(
             ModelDriver::A3062.equalizer_expected_state(setting),
             StereoEqualizer {
-                left: None,
+                left: Some(setting),
                 right: None,
             }
         );

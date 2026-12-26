@@ -215,9 +215,15 @@ mod tests {
             .expect("A3909 preset write");
         assert_eq!(write.command(), A3909_EQUALIZER_COMMAND);
         assert_eq!(write.body(), A3909_ACOUSTIC_WRITE);
+        // The A3909 decoder derives both channels from the preset id, so the
+        // second one is not independent read-back evidence and is not required.
         assert_eq!(
             ModelDriver::A3909.equalizer_expected_channels(A3909_ACOUSTIC),
-            [Some(A3909_ACOUSTIC), Some(A3909_ACOUSTIC)]
+            [Some(A3909_ACOUSTIC), None]
+        );
+        assert_eq!(
+            ModelDriver::A3909.equalizer_right_channel(),
+            openscl4_models::EqualizerRightChannel::Derived
         );
         assert!(ModelDriver::A3909.equalizer_is_writable(A3909_ACOUSTIC));
 
@@ -231,6 +237,14 @@ mod tests {
         assert_eq!(state.equalizer_left, Some(A3909_ACOUSTIC));
         assert_eq!(state.equalizer_right, Some(A3909_ACOUSTIC));
         assert!(state.equalizer_matches([Some(A3909_ACOUSTIC), Some(A3909_ACOUSTIC)]));
+        assert!(state.equalizer_matches([Some(A3909_ACOUSTIC), None]));
+        assert!(!state.equalizer_matches([
+            Some(A3909_ACOUSTIC),
+            Some(EqualizerSetting {
+                preset_id: 0,
+                volume_adjustments: [0; 10],
+            }),
+        ]));
 
         // The zero curve is preset 0 (`SoundcoreSignature`) in the same table.
         let signature = EqualizerSetting {

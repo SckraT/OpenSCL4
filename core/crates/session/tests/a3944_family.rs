@@ -22,8 +22,8 @@ mod tests {
     use openscl4_session::{
         A3959MultiScene, A3959NoiseCancelingMode, CommandError, CommandOutcome, CommandResult,
         ConnectionState, DeviceState, DispatchError, FamilyButton, IoStage, ModelDriver,
-        PendingCommand, PresetFieldMismatch, QuickPresetValues, SessionCommand, SessionError,
-        SessionHandle, SessionRunner, SoundMode,
+        PendingCommand, QuickPresetValues, SessionCommand, SessionError, SessionHandle,
+        SessionRunner, SoundMode,
     };
     use openscl4_transport::{
         ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink,
@@ -915,13 +915,7 @@ mod tests {
         )
         .await;
         assert!(
-            matches!(
-                result,
-                Err(CommandError::PresetMismatch {
-                    field: PresetFieldMismatch::Equalizer { .. },
-                    ..
-                })
-            ),
+            matches!(result, Err(CommandError::EqualizerMismatch { .. })),
             "an unchanged second channel must not confirm the write: {result:?}"
         );
         handle.close().await.expect("close scripted link");
