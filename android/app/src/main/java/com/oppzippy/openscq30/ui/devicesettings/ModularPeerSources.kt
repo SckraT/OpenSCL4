@@ -67,9 +67,13 @@ internal class ModularSourceLabelMemory {
 
     fun presentation(peers: List<ModularPilotPeer>): ModularSourcePresentation {
         // The control marker is decided once per confirmed list by the shared Rust rule (ADR-0006).
-        // The DTO already publishes at most one true claim; Kotlin only displays it and must not
-        // recompute or silently clear a violation of that bridge invariant.
-        val controls = peers.associate { peer -> peer.id to peer.controlsThisDevice }
+        // The DTO publishes at most one true claim. Kotlin does not recompute the bridge's identity
+        // rule; it only defends against a violation of that invariant by presenting the list as
+        // unresolved, so a malformed DTO can never render two controlling phones or skip a warning.
+        val ambiguousControls = peers.count { peer -> peer.controlsThisDevice == true } > 1
+        val controls: Map<Long, Boolean?> = peers.associate { peer ->
+            peer.id to if (ambiguousControls) null else peer.controlsThisDevice
+        }
         val availableNames = peers.associate { peer -> peer.id to usableSourceName(peer.sourceName) }
         val counts = availableNames.values.filterNotNull().groupingBy { it.lowercase() }.eachCount()
         val labels = peers.associate { peer ->

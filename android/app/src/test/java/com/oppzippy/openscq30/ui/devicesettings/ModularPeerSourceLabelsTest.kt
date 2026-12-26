@@ -43,6 +43,45 @@ class ModularPeerSourceLabelsTest {
     }
 
     @Test
+    fun duplicateControllingClaimsArePresentedAsUnresolved() {
+        val memory = ModularSourceLabelMemory()
+        val first = ModularPilotPeer(
+            id = 83L,
+            connected = true,
+            controlsThisDevice = true,
+            sourceName = "Same",
+        )
+        val second = ModularPilotPeer(
+            id = 84L,
+            connected = true,
+            controlsThisDevice = true,
+            sourceName = "Same",
+        )
+        val foreign = ModularPilotPeer(
+            id = 85L,
+            connected = true,
+            controlsThisDevice = false,
+            sourceName = "Desktop",
+        )
+
+        val presentation = memory.presentation(listOf(first, second, foreign))
+
+        assertEquals(
+            "a bridge invariant violation never renders a controlling phone",
+            mapOf(first.id to null, second.id to null, foreign.id to null),
+            presentation.controlsThisDevice,
+        )
+        assertEquals(ModularSourceLabel.Fallback(1), presentation.labels[first.id])
+        assertEquals(ModularSourceLabel.Fallback(2), presentation.labels[second.id])
+        assertEquals(ModularSourceLabel.Name("Desktop"), presentation.labels[foreign.id])
+        assertEquals(
+            "the unresolved presentation keeps the duplicate fallbacks stable on reorder",
+            presentation,
+            memory.presentation(listOf(second, foreign, first)),
+        )
+    }
+
+    @Test
     fun aChangedPeerListInvalidatesAPendingSelection() {
         val peer = ModularPilotPeer(id = 91L, connected = true, controlsThisDevice = null, sourceName = "Pixel")
         val list = listOf(peer)
