@@ -5,6 +5,9 @@ import com.oppzippy.openscq30.features.modular.FakeModularSessionBridge
 import com.oppzippy.openscq30.features.modular.FakeModularSessions
 import com.oppzippy.openscq30.features.modular.ModularDeviceService
 import com.oppzippy.openscq30.features.modular.ModularPilotUiState
+import com.oppzippy.openscq30.features.modular.ModularPublishedSession
+import com.oppzippy.openscq30.features.modular.ModularSessionToken
+import com.oppzippy.openscq30.features.modular.closedView
 import com.oppzippy.openscq30.features.modular.connectingView
 import com.oppzippy.openscq30.features.modular.failedView
 import com.oppzippy.openscq30.features.modular.readyView
@@ -22,11 +25,17 @@ import com.oppzippy.openscq30.lib.bindings.ModularRfcommTarget
 import com.oppzippy.openscq30.lib.bindings.ModularSessionFailure
 import com.oppzippy.openscq30.lib.bindings.ModularTransportFailure
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
 import java.util.UUID
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.Executors
 import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -35,6 +44,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -74,7 +84,13 @@ class AutoConnectCoordinatorHangGuardTest {
     fun aTransportOpenThatNeverReturnsCannotHideTheWindowTimeout() = runTest {
         val bridge = FakeModularSessionBridge()
         bridge.armOpenGate()
-        val service = ModularDeviceService(Dispatchers.IO) { bridge }
+        val native = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+        val service = ModularDeviceService(
+            dispatcher = StandardTestDispatcher(testScheduler),
+            createSession = { bridge },
+            createConnector = null,
+            lifecycleDispatcher = native,
+        )
         val coordinator = AutoConnectCoordinator(
             isAutoConnectEnabled = { true },
             session = service,
@@ -88,24 +104,25 @@ class AutoConnectCoordinatorHangGuardTest {
             assertTrue("the attempt reached the transport open", bridge.awaitOpenEntered())
 
             advanceTimeBy(WINDOW)
-        runCurrent()
-        val failed = coordinator.sessionView.value.connection as ModularConnection.Failed
-        assertEquals(TIMEOUT, failed.failure)
-        assertEquals(1, bridge.openCount)
+            runCurrent()
+            val failed = coordinator.sessionView.value.connection as ModularConnection.Failed
+            assertEquals(TIMEOUT, failed.failure)
+            assertEquals(1, bridge.openCount)
 
-        // A repeated request is bounded too and cannot start a second overlapping open.
-        coordinator.requestSessionOpen(expectedRevision = coordinator.pilotState.value.sequence)
-        runCurrent()
-        assertEquals("the stuck open is not repeated in parallel", 1, bridge.openCount)
-        assertTrue(coordinator.sessionView.value.connection is ModularConnection.Connecting)
-        advanceTimeBy(WINDOW)
-        runCurrent()
-        assertTrue(coordinator.sessionView.value.connection is ModularConnection.Failed)
-        assertEquals(1, bridge.openCount)
+            // A repeated request is bounded too and cannot start a second overlapping open.
+            coordinator.requestSessionOpen(expectedRevision = coordinator.pilotState.value.sequence)
+            runCurrent()
+            assertEquals("the stuck open is not repeated in parallel", 1, bridge.openCount)
+            assertTrue(coordinator.sessionView.value.connection is ModularConnection.Connecting)
+            advanceTimeBy(WINDOW)
+            runCurrent()
+            assertTrue(coordinator.sessionView.value.connection is ModularConnection.Failed)
+            assertEquals(1, bridge.openCount)
 
-            // The native call finally returns: the queued cleanup releases the late session and registration.
+            // The native call finally returns: the abandoned open releases the late session and registration.
             bridge.releaseOpen()
-            awaitUntil { bridge.destroyed }
+            assertTrue("the late native open must release its session", bridge.awaitDestroyed(2_000))
+            runCurrent()
             assertFalse(service.isOpen)
             assertEquals(0, bridge.activeRegistrations)
             assertEquals(1, bridge.subscribeCount)
@@ -113,6 +130,7 @@ class AutoConnectCoordinatorHangGuardTest {
             assertTrue(coordinator.sessionView.value.connection is ModularConnection.Failed)
         } finally {
             bridge.releaseOpen()
+            native.close()
         }
     }
 
@@ -353,7 +371,13 @@ class AutoConnectCoordinatorHangGuardTest {
     fun cancellingWhileTheNativeOpenIsInFlightReleasesTheLateSessionWhenItReturns() = runTest {
         val bridge = FakeModularSessionBridge()
         bridge.armOpenGate()
-        val service = ModularDeviceService(Dispatchers.IO) { bridge }
+        val native = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+        val service = ModularDeviceService(
+            dispatcher = StandardTestDispatcher(testScheduler),
+            createSession = { bridge },
+            createConnector = null,
+            lifecycleDispatcher = native,
+        )
         val coordinator = AutoConnectCoordinator(
             isAutoConnectEnabled = { true },
             session = service,
@@ -366,13 +390,15 @@ class AutoConnectCoordinatorHangGuardTest {
             runCurrent()
             assertTrue(bridge.awaitOpenEntered())
 
-            val close = backgroundScope.launch { coordinator.disconnectSession() }
+            val close = backgroundScope.async { coordinator.disconnectSession() }
             runCurrent()
             assertTrue(coordinator.sessionView.value.connection is ModularConnection.Closed)
-            assertFalse("the close waits for the committed open before it returns", close.isCompleted)
+            assertTrue("an explicit disconnect does not hang behind the stuck native open", close.isCompleted)
+            assertEquals(DisconnectOutcome.DISCONNECTED, close.await())
 
             bridge.releaseOpen()
-            awaitUntil { close.isCompleted }
+            assertTrue("the late native open still releases its session", bridge.awaitDestroyed(2_000))
+            runCurrent()
 
             assertFalse(service.isOpen)
             assertTrue(bridge.destroyed)
@@ -381,6 +407,7 @@ class AutoConnectCoordinatorHangGuardTest {
             assertTrue(coordinator.sessionView.value.connection is ModularConnection.Closed)
         } finally {
             bridge.releaseOpen()
+            native.close()
         }
     }
 
@@ -566,8 +593,14 @@ class AutoConnectCoordinatorHangGuardTest {
 
     @Test
     fun aStuckCloseDuringTargetSwitchCannotWedgeTheWindowOfTheNewAttempt() = runTest {
+        val native = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
         val bridges = FakeModularSessions()
-        val service = ModularDeviceService(Dispatchers.IO, bridges, { FakeConnector() })
+        val service = ModularDeviceService(
+            dispatcher = StandardTestDispatcher(testScheduler),
+            createSession = bridges,
+            createConnector = { FakeConnector() },
+            lifecycleDispatcher = native,
+        )
         val coordinator = AutoConnectCoordinator(
             isAutoConnectEnabled = { true },
             session = service,
@@ -580,13 +613,20 @@ class AutoConnectCoordinatorHangGuardTest {
             closedMode = { true },
         )
 
-        coordinator.requestSavedDeviceOpen(ADDRESS)
-        awaitUntil { bridges.created.size == 1 && bridges.last().activeRegistrations == 1 }
-        val first = bridges.last()
-        first.armCloseGate()
+        var first: FakeModularSessionBridge? = null
         try {
+            coordinator.requestSavedDeviceOpen(ADDRESS)
+            runCurrent()
+            assertTrue("the first session must open", bridges.awaitCreated(1, 2_000))
+            val created = bridges.last()
+            first = created
+            assertTrue("the first session must subscribe", created.awaitSubscribed(2_000))
+            runCurrent()
+            created.armCloseGate()
+
             coordinator.requestSavedDeviceOpen(OTHER_ADDRESS)
-            awaitUntil { first.closeCount == 1 }
+            runCurrent()
+            assertTrue("the old target release must reach the bridge close", created.awaitCloseEntered(2_000))
 
             // The old release is stuck in the bridge close. The new attempt still owns its recovery window.
             advanceTimeBy(WINDOW)
@@ -596,13 +636,15 @@ class AutoConnectCoordinatorHangGuardTest {
             assertEquals(TIMEOUT, requireNotNull(failed).failure)
             assertEquals("no second session opens while the old socket is not released", 1, bridges.created.size)
 
-            first.releaseClose()
-            awaitUntil { first.destroyed }
+            created.releaseClose()
+            assertTrue("the old bridge must be destroyed after release", created.awaitDestroyed(2_000))
+            runCurrent()
             assertFalse(service.isOpen)
-            assertEquals(0, first.activeRegistrations)
+            assertEquals(0, created.activeRegistrations)
             assertTrue(coordinator.sessionView.value.connection is ModularConnection.Failed)
         } finally {
-            first.releaseClose()
+            first?.releaseClose()
+            native.close()
         }
     }
 
@@ -628,6 +670,110 @@ class AutoConnectCoordinatorHangGuardTest {
         assertTrue(first.destroyed)
         assertEquals(1, bridges.last().activeRegistrations)
         assertEquals(1, bridges.created.count { it.activeRegistrations > 0 })
+    }
+
+    @Test
+    fun aStuckTargetResolverDoesNotBlockTheQueueOrTheAttemptWindow() = runTest {
+        val bridges = FakeModularSessions()
+        val service = service(bridges)
+        val neverReturning = CompletableDeferred<List<PairedDevice>>()
+        val coordinator = AutoConnectCoordinator(
+            isAutoConnectEnabled = { true },
+            session = service,
+            scope = backgroundScope,
+            recoveryWindow = WINDOW,
+            targetResolver = ModularTargetResolver({ neverReturning.await() }, FixedDiscovery()),
+            closedMode = { true },
+        )
+
+        coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+        assertTrue(
+            "the attempt is published before the resolver returns",
+            coordinator.sessionView.value.connection is ModularConnection.Connecting,
+        )
+
+        // The queue is still responsive while the resolver does not return: a stale revision is
+        // refused immediately instead of waiting behind the resolver.
+        assertEquals(
+            DisconnectOutcome.STALE_REVISION,
+            coordinator.disconnectSession(expectedRevision = 0L),
+        )
+        assertTrue(coordinator.sessionView.value.connection is ModularConnection.Connecting)
+
+        advanceTimeBy(WINDOW)
+        runCurrent()
+        val failed = coordinator.sessionView.value.connection as? ModularConnection.Failed
+        assertNotNull("the attempt window must bound a stuck resolver", failed)
+        assertEquals(TIMEOUT, failed?.failure)
+        assertEquals("no socket opens while the target is not resolved", 0, bridges.created.size)
+
+        val close = backgroundScope.async { coordinator.disconnectSession() }
+        runCurrent()
+        assertTrue("an explicit disconnect must not hang behind a stuck resolver", close.isCompleted)
+        assertEquals(DisconnectOutcome.DISCONNECTED, close.await())
+        assertTrue(coordinator.sessionView.value.connection is ModularConnection.Closed)
+    }
+
+    @Test
+    fun twoConsecutiveDisconnectsKeepTheGuardAndIgnoreALateReady() = runTest {
+        val published = MutableStateFlow(
+            ModularPublishedSession(readyView(1uL), ModularSessionToken(1)),
+        )
+        val serviceView = MutableStateFlow(closedView(0uL))
+        val firstClose = CompletableDeferred<Unit>()
+        val secondClose = CompletableDeferred<Unit>()
+        var closeCalls = 0
+        val service = mockk<ModularDeviceService>()
+        every { service.sessionView } returns serviceView
+        every { service.publishedSession } returns published
+        every { service.isOpen } returns true
+        coEvery { service.closeSession(any()) } coAnswers {
+            if (++closeCalls == 1) firstClose.await() else secondClose.await()
+        }
+        val coordinator = AutoConnectCoordinator(
+            isAutoConnectEnabled = { true },
+            session = service,
+            scope = backgroundScope,
+            recoveryWindow = WINDOW,
+            closedMode = { true },
+        )
+        runCurrent()
+        assertTrue(coordinator.sessionView.value.connection is ModularConnection.Ready)
+
+        val first = backgroundScope.async { coordinator.disconnectSession() }
+        runCurrent()
+        assertEquals(1, closeCalls)
+        assertTrue(coordinator.sessionView.value.connection is ModularConnection.Closed)
+
+        val second = backgroundScope.async { coordinator.disconnectSession() }
+        runCurrent()
+        assertTrue("the first disconnect is still releasing", first.isActive)
+        assertTrue("the second disconnect waits for the first release", second.isActive)
+        assertEquals("the second release has not started while the first is stuck", 1, closeCalls)
+
+        firstClose.complete(Unit)
+        runCurrent()
+        assertEquals(DisconnectOutcome.DISCONNECTED, first.await())
+        assertEquals("the second release reached the bridge", 2, closeCalls)
+        assertTrue("the second disconnect is still releasing", second.isActive)
+
+        // A late Ready revision of the session must not be adopted while the newer explicit
+        // disconnect is still in progress.
+        published.value = ModularPublishedSession(
+            readyView(5uL, generation = 2uL),
+            ModularSessionToken(2),
+        )
+        runCurrent()
+        assertTrue(
+            "a late Ready must not be adopted during the newer explicit disconnect",
+            coordinator.sessionView.value.connection is ModularConnection.Closed,
+        )
+
+        secondClose.complete(Unit)
+        runCurrent()
+        assertEquals(DisconnectOutcome.DISCONNECTED, second.await())
+        assertTrue(coordinator.sessionView.value.connection is ModularConnection.Ready)
     }
 
     private fun TestScope.service(bridges: FakeModularSessions) =
@@ -656,16 +802,6 @@ class AutoConnectCoordinatorHangGuardTest {
             closedMode = { true },
         )
         return TargetFixture(bridges, service, coordinator)
-    }
-
-    private fun TestScope.awaitUntil(predicate: () -> Boolean) {
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
-        while (!predicate() && System.nanoTime() < deadline) {
-            runCurrent()
-            Thread.yield()
-        }
-        runCurrent()
-        assertTrue("the expected state was not reached", predicate())
     }
 
     private fun ready(coordinator: AutoConnectCoordinator, service: ModularDeviceService): Boolean =

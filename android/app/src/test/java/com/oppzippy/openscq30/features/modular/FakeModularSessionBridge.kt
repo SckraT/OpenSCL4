@@ -31,6 +31,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.locks.ReentrantLock
 
 /** One catalog write submitted to the fake bridge. */
 internal data class SettingWriteCall(
@@ -169,6 +170,7 @@ internal class FakeModularSessionBridge(
     private var openEntered = Semaphore(0)
     private var openPermits = Semaphore(0)
     private val destroyedLatch = CountDownLatch(1)
+    private val subscribedLatch = CountDownLatch(1)
 
     /** Makes the next open call fail with [failure]; the service still reports no session. */
     fun failOpenWith(failure: Exception) {
@@ -218,6 +220,10 @@ internal class FakeModularSessionBridge(
     /** Waits until the bridge was destroyed. */
     fun awaitDestroyed(timeoutMillis: Long = 10_000): Boolean =
         destroyedLatch.await(timeoutMillis, TimeUnit.MILLISECONDS)
+
+    /** Waits until the bridge registered its listener. */
+    fun awaitSubscribed(timeoutMillis: Long = 10_000): Boolean =
+        subscribedLatch.await(timeoutMillis, TimeUnit.MILLISECONDS)
 
     /** Gates the close on a permit released by [releaseClose]. */
     fun armCloseGate() {
@@ -304,6 +310,7 @@ internal class FakeModularSessionBridge(
         this.listener = listener
         // The production bridge delivers the cached revision before returning.
         listener.onView(current)
+        subscribedLatch.countDown()
         return FakeRegistration(this)
     }
 
@@ -672,6 +679,8 @@ internal class FakeModularSessions(
     val events = mutableListOf<String>()
     private var nextOpenFailure: Exception? = null
     private var nextModelIndex = 0
+    private val createdLock = ReentrantLock()
+    private val createdCondition = createdLock.newCondition()
 
     override fun invoke(): ModularSessionBridge = FakeModularSessionBridge(
         model = models.getOrNull(nextModelIndex) ?: "A3954",
@@ -679,11 +688,33 @@ internal class FakeModularSessions(
     ).also { bridge ->
         nextModelIndex += 1
         bridge.events = events
-        created += bridge
+        createdLock.lock()
+        try {
+            created += bridge
+            createdCondition.signalAll()
+        } finally {
+            createdLock.unlock()
+        }
         nextOpenFailure?.let { failure ->
             bridge.failOpenWith(failure)
             nextOpenFailure = null
         }
+    }
+
+    /** Waits until [count] bridges were created, without polling or yielding the test thread. */
+    fun awaitCreated(count: Int, timeoutMillis: Long = 10_000): Boolean {
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
+        createdLock.lock()
+        try {
+            while (created.size < count) {
+                val remaining = deadline - System.nanoTime()
+                if (remaining <= 0L) return created.size >= count
+                createdCondition.awaitNanos(remaining)
+            }
+        } finally {
+            createdLock.unlock()
+        }
+        return true
     }
 
     fun last(): FakeModularSessionBridge = created.last()
