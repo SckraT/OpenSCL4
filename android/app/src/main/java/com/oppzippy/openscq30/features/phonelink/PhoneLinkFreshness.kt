@@ -10,10 +10,7 @@ internal data class PhoneLinkFreshness(val blocked: Boolean, val needsFreshSync:
  * whether the phone can have a link, while an access that cannot observe it (permission denied,
  * unsupported or an unknown radio) must not be reported as a confirmed loss.
  */
-internal data class PhoneLinkGateReading(
-    val freshness: PhoneLinkFreshness,
-    val access: BluetoothAccess,
-)
+internal data class PhoneLinkGateReading(val freshness: PhoneLinkFreshness, val access: BluetoothAccess)
 
 /**
  * Keeps a modular session blocked after the phone's Bluetooth link returns until
