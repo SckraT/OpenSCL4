@@ -21,7 +21,7 @@ pub const STATE_LENGTH: usize = 150;
 
 const BATTERY_LEFT: usize = 2;
 const BATTERY_RIGHT: usize = 3;
-const BATTERY_SCALE: u8 = 10;
+pub(crate) const BATTERY_SCALE: u8 = 10;
 const BATTERY_OFFSET: u8 = 1;
 const FIRMWARE_LEFT: Range<usize> = 4..9;
 const FIRMWARE_RIGHT: Range<usize> = 9..14;

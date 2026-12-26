@@ -71,7 +71,7 @@ const BUTTON_ORDER: [(Button, Gesture); crate::BUTTON_COUNT] = [
 ];
 /// Action byte of a button the legacy layout encodes as disabled.
 const DISABLED_ACTION: u8 = 0x0F;
-const BATTERY_SCALE: u8 = 5;
+pub const BATTERY_SCALE: u8 = 5;
 
 /// Reads the two five-byte firmware versions at the head of an identity body.
 ///

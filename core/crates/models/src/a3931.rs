@@ -50,7 +50,7 @@ const SOUND_MODE_CONTROLS: Range<usize> = 37..40;
 pub const EQUALIZER_BAND_COUNT: usize = 8;
 /// Number of entries in the family's auto power off duration table.
 pub const AUTO_POWER_OFF_DURATION_COUNT: u8 = 4;
-const BATTERY_SCALE: u8 = 5;
+pub const BATTERY_SCALE: u8 = 5;
 
 pub fn has_confirmed_layout(body: &[u8]) -> bool {
     body.len() == STATE_LENGTH

@@ -4,14 +4,34 @@ import android.app.Application
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.test.core.app.ApplicationProvider
+import com.oppzippy.openscq30.features.equalizer.storage.LegacyEqualizerProfile
+import com.oppzippy.openscq30.features.modular.ModularPilotAvailability
+import com.oppzippy.openscq30.features.modular.ModularPilotBattery
+import com.oppzippy.openscq30.features.modular.ModularPilotCatalogEntry
+import com.oppzippy.openscq30.features.modular.ModularPilotConnection
+import com.oppzippy.openscq30.features.modular.ModularPilotSettingKind
+import com.oppzippy.openscq30.features.modular.ModularPilotSnapshot
+import com.oppzippy.openscq30.features.modular.ModularPilotState
+import com.oppzippy.openscq30.features.modular.ModularPilotView
+import com.oppzippy.openscq30.features.modular.ModularSessionToken
+import com.oppzippy.openscq30.features.modular.ModularSettingWriteFeedback
 import com.oppzippy.openscq30.features.preferences.DeviceUiPreferencesViewModel
 import com.oppzippy.openscq30.features.preferences.Preferences
+import com.oppzippy.openscq30.features.soundcoredevice.service.ConnectionStatus
 import com.oppzippy.openscq30.lib.wrapper.Setting
+import com.oppzippy.openscq30.ui.DeviceScreen
+import com.oppzippy.openscq30.ui.DeviceSettingsManager
+import com.oppzippy.openscq30.ui.ModularDeviceScreenState
+import com.oppzippy.openscq30.ui.ModularStoredPresetsUiState
+import com.oppzippy.openscq30.ui.OpenSCQ30RootViewModel
+import com.oppzippy.openscq30.ui.PendingSettingWrite
+import com.oppzippy.openscq30.ui.devicesettings.ModularDeviceSettingsScreen
 import com.oppzippy.openscq30.ui.sound.SoundOverview
 import com.oppzippy.openscq30.ui.theme.OpenSCQ30Theme
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -24,6 +44,9 @@ import org.robolectric.annotation.Config
  *
  * The address comes from the screen state, and the provider stands in for the hidden Android API. Every mode
  * change happens inside the one composition: nothing here reconnects, recreates the screen or waits a minute.
+ * Besides the overview itself, the modular device screen and the root's device screen must pass their address
+ * down to it: those checks render the production screen and the root's device screen rather than calling
+ * [SoundOverview] with the address directly.
  *
  * A battery tile keeps its reading in one content description and clears the text below it, so the checks read
  * that description. The development model has no illustration, which keeps the hero card off the Hilt-injected
@@ -147,6 +170,137 @@ class ModularOverviewSystemBatteryRobolectricTest {
 
     private fun singleBatterySettings(): List<Pair<String, Setting>> = listOf(
         "batteryLevel" to Setting.InformationSetting("4/5", "80%"),
+    )
+
+    @Test
+    fun theModularDeviceScreenPassesItsAddressToTheOverview() {
+        every { provider.percent(ADDRESS) } returns 55
+        preferences.systemBatteryMode = SystemBatteryMode.Always
+        composeRule.setContent {
+            OpenSCQ30Theme(dynamicColor = false) {
+                ModularDeviceSettingsScreen(
+                    pilotState = readyPilotState(),
+                    pendingWrites = emptyMap(),
+                    writeFeedback = null,
+                    onBack = {},
+                    onRetry = {},
+                    onDisconnect = {},
+                    setSettingValues = {},
+                    macAddress = ADDRESS,
+                    preferences = preferencesViewModel,
+                    systemBattery = SystemBatteryViewModel(provider),
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        assertShows("55%")
+        assertHides("80%")
+        verify { provider.percent(ADDRESS) }
+    }
+
+    @Test
+    fun theDeviceScreenPassesTheSavedTargetAddressToTheOverview() {
+        every { provider.percent(ADDRESS) } returns 55
+        preferences.systemBatteryMode = SystemBatteryMode.Always
+        showDeviceScreen(
+            modularScreen = ModularDeviceScreenState(ADDRESS, readyPilotState()),
+            requestedMacAddress = null,
+        )
+
+        assertShows("55%")
+        assertHides("80%")
+        verify { provider.percent(ADDRESS) }
+    }
+
+    @Test
+    fun theDeviceScreenFallbackAddressReachesTheOverviewWhenTheSessionHasNoSavedTarget() {
+        every { provider.percent(ADDRESS) } returns 55
+        preferences.systemBatteryMode = SystemBatteryMode.Always
+        showDeviceScreen(
+            modularScreen = ModularDeviceScreenState(null, readyPilotState()),
+            requestedMacAddress = ADDRESS,
+        )
+
+        assertShows("55%")
+        assertHides("80%")
+        verify { provider.percent(ADDRESS) }
+    }
+
+    private fun showDeviceScreen(
+        modularScreen: ModularDeviceScreenState,
+        requestedMacAddress: String?,
+    ) {
+        composeRule.setContent {
+            OpenSCQ30Theme(dynamicColor = false) {
+                DeviceScreen(
+                    viewModel = deviceScreenViewModel(),
+                    status = ConnectionStatus.Disconnected,
+                    modularScreen = modularScreen,
+                    requestedMacAddress = requestedMacAddress,
+                    preferences = preferencesViewModel,
+                    systemBattery = SystemBatteryViewModel(provider),
+                    onShowDeviceList = {},
+                    onDisconnected = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+    }
+
+    private fun deviceScreenViewModel(): OpenSCQ30RootViewModel {
+        val viewModel = mockk<OpenSCQ30RootViewModel>(relaxed = true)
+        every { viewModel.deviceSettingsManager } returns MutableStateFlow<DeviceSettingsManager?>(null)
+        every { viewModel.modularPendingWrites } returns MutableStateFlow<Map<String, PendingSettingWrite>>(emptyMap())
+        every { viewModel.modularWriteFeedback } returns MutableStateFlow<ModularSettingWriteFeedback?>(null)
+        every { viewModel.modularStoredPresets } returns MutableStateFlow(ModularStoredPresetsUiState())
+        every { viewModel.modularLegacyEqualizerProfiles } returns
+            MutableStateFlow<List<LegacyEqualizerProfile>>(emptyList())
+        every { viewModel.modularFeaturedSettingSlots } returns MutableStateFlow<List<String?>>(listOf(null, null))
+        every { viewModel.modularQuickPresetSlots } returns MutableStateFlow<List<String?>>(listOf(null, null))
+        return viewModel
+    }
+
+    private fun readyPilotState(): ModularPilotState = ModularPilotState(
+        sequence = 10,
+        view = ModularPilotView(
+            revision = 3,
+            generation = 1,
+            connection = ModularPilotConnection.Ready(modularSnapshot()),
+        ),
+        sessionToken = ModularSessionToken(3),
+    )
+
+    private fun modularSnapshot(): ModularPilotSnapshot = ModularPilotSnapshot(
+        model = MODEL_WITHOUT_ILLUSTRATION,
+        firmware = null,
+        battery = ModularPilotBattery(device = null, left = 80, right = 60, case = null),
+        charging = null,
+        mode = null,
+        modePosition = null,
+        catalog = listOf(
+            ModularPilotCatalogEntry(
+                settingId = "twsStatus",
+                category = "deviceInformation",
+                kind = ModularPilotSettingKind.INFORMATION,
+                setting = Setting.InformationSetting("Connected", "Connected"),
+                availability = ModularPilotAvailability.Available,
+            ),
+            ModularPilotCatalogEntry(
+                settingId = "batteryLevelLeft",
+                category = "deviceInformation",
+                kind = ModularPilotSettingKind.INFORMATION,
+                setting = Setting.InformationSetting("4/5", "80%"),
+                availability = ModularPilotAvailability.Available,
+            ),
+            ModularPilotCatalogEntry(
+                settingId = "batteryLevelRight",
+                category = "deviceInformation",
+                kind = ModularPilotSettingKind.INFORMATION,
+                setting = Setting.InformationSetting("3/5", "60%"),
+                availability = ModularPilotAvailability.Available,
+            ),
+        ),
     )
 
     private companion object {

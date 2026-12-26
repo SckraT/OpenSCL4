@@ -58,7 +58,7 @@ pub const AMBIENT_TRANSPARENCY_MODES: &[TransparencyMode] = &[
 
 const SOUND_MODE: usize = SOUND_MODE_FIELDS.start;
 const SOUND_MODE_CONTROLS: Range<usize> = 117..120;
-const BATTERY_SCALE: u8 = 5;
+pub const BATTERY_SCALE: u8 = 5;
 /// Number of equalizer bands carried by the family's curves.
 pub const EQUALIZER_BAND_COUNT: usize = 10;
 

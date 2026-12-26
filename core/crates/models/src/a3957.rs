@@ -44,7 +44,7 @@ pub const A3957_EQUALIZER_RIGHT_BANDS: std::ops::Range<usize> = 50..60;
 pub const VISIBLE_EQUALIZER_BANDS: usize = 8;
 
 const SOUND_MODE: usize = A3957_SOUND_MODE_FIELDS.start;
-const BATTERY_SCALE: u8 = 10;
+pub const BATTERY_SCALE: u8 = 10;
 /// The measured battery scale counts from one, so raw level zero is one tenth.
 const BATTERY_OFFSET: u8 = 1;
 const CASE_BATTERY: usize = 37;

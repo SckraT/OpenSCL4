@@ -1543,8 +1543,11 @@ impl std::error::Error for CommandTranslationError {}
 /// The state stores percentages; the raw numerator is reconstructed on the
 /// model's declared step scale so `battery_shape` can recognize exact readings
 /// and the UI's progress fraction keeps the same value as the legacy driver.
+/// The decoder truncates `step * 100 / scale`, so the nearest step is
+/// recovered instead of truncating `percent * scale / 100` again; for scales
+/// that divide 100 exactly (5, 10 and 100) the result is unchanged.
 fn battery_information(percent: u8, scale: u8) -> Setting {
-    let numerator = u16::from(percent) * u16::from(scale) / 100;
+    let numerator = (u16::from(percent) * u16::from(scale) + 50) / 100;
     information_with_translation(format!("{numerator}/{scale}"), &format!("{percent}%"))
 }
 
@@ -1855,5 +1858,42 @@ mod tests {
             CommandTranslationError,
             ambient_sound_mode_command(&state, "AirplaneMode", &strengths).unwrap_err()
         );
+    }
+
+    /// The raw fraction is reconstructed on the model's scale, including a
+    /// scale that does not divide 100, so a future battery scale cannot silently
+    /// truncate every reading to zero steps.
+    #[test]
+    fn battery_fraction_reconstructs_the_models_step_for_any_scale() {
+        for (percent, scale, expected) in [
+            (0, 5, "0/5"),
+            (20, 5, "1/5"),
+            (100, 5, "5/5"),
+            (10, 10, "1/10"),
+            (80, 10, "8/10"),
+            (100, 10, "10/10"),
+            (0, 100, "0/100"),
+            (83, 100, "83/100"),
+            (100, 100, "100/100"),
+            // Scales that do not divide 100: the nearest step is recovered
+            // rather than truncating `percent * scale / 100`.
+            (33, 3, "1/3"),
+            (66, 3, "2/3"),
+            (100, 3, "3/3"),
+            (14, 7, "1/7"),
+            (28, 7, "2/7"),
+            (57, 7, "4/7"),
+            (85, 7, "6/7"),
+            (100, 7, "7/7"),
+        ] {
+            assert_eq!(
+                battery_information(percent, scale),
+                Setting::Information {
+                    value: expected.to_owned(),
+                    translated_value: format!("{percent}%"),
+                },
+                "percent {percent} on scale {scale}"
+            );
+        }
     }
 }

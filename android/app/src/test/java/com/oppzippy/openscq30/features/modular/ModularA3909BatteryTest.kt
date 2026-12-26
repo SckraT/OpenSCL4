@@ -268,8 +268,7 @@ class ModularA3909BatteryTest {
             ?: error("the A3909 catalog has no $id row")
         assertEquals("$id: kind", ModularSettingKind.INFORMATION, entry.kind)
         val raw = if (id.startsWith("batteryLevel")) {
-            val percent = expected.removeSuffix("%").toInt()
-            "${percent * 5 / 100}/5"
+            expectedFraction(expected)
         } else {
             expected
         }
@@ -497,6 +496,21 @@ class ModularA3909BatteryTest {
             5 -> "100%"
             0xFF -> null
             else -> error("unknown raw battery step $raw")
+        }
+
+        /**
+         * The literal legacy dual_battery(5) fraction for each expected percentage. Keeping the
+         * table independent means a wrong production conversion formula cannot agree with the
+         * expectation by construction.
+         */
+        fun expectedFraction(percent: String): String = when (percent) {
+            "0%" -> "0/5"
+            "20%" -> "1/5"
+            "40%" -> "2/5"
+            "60%" -> "3/5"
+            "80%" -> "4/5"
+            "100%" -> "5/5"
+            else -> error("unknown expected battery percentage $percent")
         }
 
         fun expectedPercent(raw: Int): Int? = expectedText(raw)?.removeSuffix("%")?.toInt()

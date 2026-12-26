@@ -17,7 +17,7 @@ use crate::{
 
 /// Body length of the derived state.
 pub const STATE_LENGTH: usize = 34;
-const BATTERY_SCALE: u8 = 5;
+pub const BATTERY_SCALE: u8 = 5;
 const FIRMWARE: Range<usize> = 12..17;
 pub const SERIAL: Range<usize> = 17..33;
 

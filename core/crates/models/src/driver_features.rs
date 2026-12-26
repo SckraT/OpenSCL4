@@ -968,3 +968,123 @@ impl ModelDriver {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::ModelDriver;
+    use crate::registry::DRIVERS;
+    use crate::{
+        A3954_BATTERY_SCALE, A3954_CASE_BATTERY_SCALE, a3004, a3005, a3027, a3028, a3031, a3033,
+        a3035, a3040, a3062, a3116, a3931, a3933, a3936, a3944_family, a3947, a3949, a3952, a3953,
+        a3955, a3957, a3959, a3968, d1202, d1301, dual_with_peers, separate_identity,
+    };
+
+    /// The decoder's own battery step for the model's state layout.
+    ///
+    /// Every registered model reads its battery through one of these layout
+    /// constants. The match is exhaustive, so a new model has to name its
+    /// decoder constant here instead of slipping past the binding test.
+    const fn decoder_battery_scale(model: ModelDriver) -> u8 {
+        match model {
+            ModelDriver::A3004 => a3004::BATTERY_SCALE,
+            ModelDriver::A3005 => a3005::BATTERY_SCALE,
+            ModelDriver::A3027 | ModelDriver::A3030 => a3027::BATTERY_SCALE,
+            ModelDriver::A3028 | ModelDriver::A3029 => a3028::BATTERY_SCALE,
+            ModelDriver::A3031 => a3031::BATTERY_SCALE,
+            ModelDriver::A3033 => a3033::BATTERY_SCALE,
+            ModelDriver::A3035 => a3035::BATTERY_SCALE,
+            ModelDriver::A3040 => a3040::BATTERY_SCALE,
+            ModelDriver::A3062 => a3062::BATTERY_SCALE,
+            ModelDriver::A3116 => a3116::BATTERY_SCALE,
+            ModelDriver::A3330 => dual_with_peers::BATTERY_SCALE_FIVE.0,
+            ModelDriver::A3388 | ModelDriver::A3876 | ModelDriver::D1101 => {
+                dual_with_peers::BATTERY_SCALE_TEN.0
+            }
+            ModelDriver::A3909 | ModelDriver::A3926 | ModelDriver::A3930 | ModelDriver::A3951 => {
+                separate_identity::BATTERY_SCALE
+            }
+            ModelDriver::A3931 | ModelDriver::A3935 => a3931::BATTERY_SCALE,
+            ModelDriver::A3933 | ModelDriver::A3939 => a3933::BATTERY_SCALE,
+            ModelDriver::A3936 => a3936::LAYOUT.battery_scale,
+            ModelDriver::A3944 | ModelDriver::A3945 | ModelDriver::A3948 => {
+                a3944_family::BATTERY_SCALE
+            }
+            ModelDriver::A3947 => a3947::BATTERY_SCALE,
+            ModelDriver::A3949 => a3949::BATTERY_SCALE,
+            ModelDriver::A3952 => a3952::LAYOUT.battery_scale,
+            ModelDriver::A3953 => a3953::BATTERY_SCALE,
+            ModelDriver::A3954 => A3954_BATTERY_SCALE,
+            ModelDriver::A3955 => a3955::BATTERY_SCALE,
+            ModelDriver::A3957 => a3957::BATTERY_SCALE,
+            ModelDriver::A3959 => a3959::BATTERY_SCALE,
+            ModelDriver::A3968 => a3968::LAYOUT.battery_scale,
+            ModelDriver::D1202 | ModelDriver::D1202C => d1202::BATTERY_SCALE.0,
+            ModelDriver::D1301 => d1301::BATTERY_SCALE,
+        }
+    }
+
+    /// The decoder's own charging-case battery step, for the layouts that
+    /// decode a case level. Models without a case reading have no second source
+    /// to bind to and are listed explicitly below.
+    const fn decoder_case_battery_scale(model: ModelDriver) -> Option<u8> {
+        match model {
+            ModelDriver::A3330 => Some(dual_with_peers::BATTERY_SCALE_FIVE.0),
+            ModelDriver::A3388 => Some(dual_with_peers::BATTERY_SCALE_TEN.0),
+            ModelDriver::A3933 | ModelDriver::A3939 => Some(a3933::BATTERY_SCALE),
+            ModelDriver::A3936 => Some(a3936::LAYOUT.case_battery_scale),
+            ModelDriver::A3945 => Some(a3944_family::BATTERY_SCALE),
+            ModelDriver::A3947 => Some(a3947::BATTERY_SCALE),
+            ModelDriver::A3952 => Some(a3952::LAYOUT.case_battery_scale),
+            ModelDriver::A3953 => Some(a3953::BATTERY_SCALE),
+            ModelDriver::A3954 => Some(A3954_CASE_BATTERY_SCALE),
+            ModelDriver::A3955 => Some(a3955::BATTERY_SCALE),
+            ModelDriver::A3957 => Some(a3957::BATTERY_SCALE),
+            ModelDriver::A3968 => Some(a3968::LAYOUT.case_battery_scale),
+            ModelDriver::D1202 | ModelDriver::D1202C => Some(d1202::BATTERY_SCALE.0),
+            // No state decoder reads a charging-case level for these models.
+            ModelDriver::A3004
+            | ModelDriver::A3005
+            | ModelDriver::A3027
+            | ModelDriver::A3028
+            | ModelDriver::A3029
+            | ModelDriver::A3030
+            | ModelDriver::A3031
+            | ModelDriver::A3033
+            | ModelDriver::A3035
+            | ModelDriver::A3040
+            | ModelDriver::A3062
+            | ModelDriver::A3116
+            | ModelDriver::A3876
+            | ModelDriver::A3909
+            | ModelDriver::A3926
+            | ModelDriver::A3930
+            | ModelDriver::A3931
+            | ModelDriver::A3935
+            | ModelDriver::A3944
+            | ModelDriver::A3948
+            | ModelDriver::A3949
+            | ModelDriver::A3951
+            | ModelDriver::A3959
+            | ModelDriver::D1101
+            | ModelDriver::D1301 => None,
+        }
+    }
+
+    #[test]
+    fn battery_scale_matches_every_models_state_decoder_constants() {
+        for model in DRIVERS {
+            assert_eq!(
+                model.battery_scale(),
+                decoder_battery_scale(model),
+                "{model:?}: battery_scale must match the state decoder's layout constant"
+            );
+            if let Some(expected) = decoder_case_battery_scale(model) {
+                assert_eq!(
+                    model.case_battery_scale(),
+                    expected,
+                    "{model:?}: case_battery_scale must match the state decoder's case layout constant"
+                );
+            }
+        }
+    }
+}
