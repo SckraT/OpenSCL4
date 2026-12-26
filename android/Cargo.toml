@@ -11,7 +11,7 @@ crate-type = ["cdylib"]
 workspace = true
 
 [dependencies]
-openscq30-lib = { workspace = true }
+openscq30-lib = { workspace = true, features = ["legacy-protocol"] }
 openscq30-i18n = { workspace = true }
 openscl4-models = { workspace = true }
 openscl4-profiles = { workspace = true }

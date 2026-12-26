@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 
+#[cfg(feature = "legacy-protocol")]
 use openscq30_i18n::Translate;
 use serde::{Deserialize, Serialize};
 
@@ -10,6 +11,7 @@ pub struct Select {
     pub localized_options: Vec<String>,
 }
 
+#[cfg(feature = "legacy-protocol")]
 impl Select {
     pub(crate) fn from_enum<T>(variants: impl IntoIterator<Item = T>) -> Self
     where
