@@ -16,7 +16,7 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
-openscq30-lib = { workspace = true }
+openscq30-lib = { workspace = true, features = ["legacy-protocol"] }
 openscl4-models = { workspace = true }
 openscl4-profiles = { workspace = true }
 # The public command runs the command line for every argument list except the window's own starts.

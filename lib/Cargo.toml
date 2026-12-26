@@ -9,14 +9,31 @@ workspace = true
 
 [features]
 default = []
+# Temporary until the Desktop and Android callers retire their previous backends.
+legacy-protocol = [
+    "dep:bitflags",
+    "dep:bluer",
+    "dep:hex",
+    "dep:nom",
+    "dep:nom-language",
+    "dep:openscq30-lib-has",
+    "dep:openscq30-lib-macros",
+    "dep:paste",
+    "dep:pathfinding",
+    "dep:windows",
+]
 bundled-dependencies = ["rusqlite/bundled", "rust-embed/debug-embed"]
 
 [lib]
 crate-type = ["lib"]
 
+[[test]]
+name = "android_parity_demo_catalog"
+required-features = ["legacy-protocol"]
+
 [dependencies]
-openscq30-lib-macros = { workspace = true }
-openscq30-lib-has = { workspace = true }
+openscq30-lib-macros = { workspace = true, optional = true }
+openscq30-lib-has = { workspace = true, optional = true }
 openscq30-i18n = { workspace = true }
 openscq30-i18n-macros = { workspace = true }
 openscl4-profiles = { workspace = true }
@@ -29,8 +46,8 @@ thiserror = { workspace = true }
 tracing = { workspace = true }
 strum = { workspace = true, features = ["derive", "phf"] }
 macaddr = { workspace = true }
-nom = { workspace = true }
-nom-language = { workspace = true }
+nom = { workspace = true, optional = true }
+nom-language = { workspace = true, optional = true }
 serde = { workspace = true, features = ["derive", "rc"] }
 serde_json = { workspace = true }
 async-trait = { workspace = true }
@@ -44,20 +61,20 @@ i18n-embed-fl = { workspace = true }
 rust-embed = { workspace = true, features = ["deterministic-timestamps"] }
 itertools = { workspace = true }
 indexmap = { workspace = true }
-paste = { workspace = true }
-pathfinding = { workspace = true }
+paste = { workspace = true, optional = true }
+pathfinding = { workspace = true, optional = true }
 palette = { workspace = true }
-bitflags = { workspace = true }
+bitflags = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-bluer = { workspace = true, features = ["bluetoothd", "rfcomm"] }
+bluer = { workspace = true, optional = true, features = ["bluetoothd", "rfcomm"] }
 tokio = { workspace = true, features = ["rt-multi-thread"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 rusqlite = { workspace = true, features = ["bundled"] }
-hex = { workspace = true }
+hex = { workspace = true, optional = true }
 tokio = { workspace = true, features = ["rt-multi-thread"] }
-windows = { workspace = true, features = [
+windows = { workspace = true, optional = true, features = [
     "Storage_Streams",
     "Foundation",
     "Foundation_Collections",

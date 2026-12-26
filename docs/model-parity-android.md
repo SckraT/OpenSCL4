@@ -83,7 +83,7 @@ Rust-тест [`lib/tests/android_parity_demo_catalog.rs`](../lib/tests/android_
 пересчитывает из неё `values`/`availability` всех 160 модельных строк,
 `Hidden`/`Disabled` и проверяет отсутствие MAC-литералов. Перегенерировать
 фикстуру после намеренного изменения legacy-драйверов:
-`ANDROID_PARITY_WRITE_FIXTURE=1 cargo test --locked -p openscq30-lib --test android_parity_demo_catalog`.
+`ANDROID_PARITY_WRITE_FIXTURE=1 cargo test --locked -p openscq30-lib --features legacy-protocol --test android_parity_demo_catalog`.
 
 Например, A3954 не содержит `HueColorPicker`/`TimeOfDay` (их нет в его
 `demoSettings`), `lightsColor` с `HueColorPicker` есть только у A3876, а у
@@ -421,7 +421,7 @@ python -m unittest discover -s scripts/tests
 python scripts/model_parity_surfaces.py --check
 
 # Проверка фикстуры против живых legacy-демо-драйверов
-cargo test --locked -p openscq30-lib --test android_parity_demo_catalog
+cargo test --locked -p openscq30-lib --features legacy-protocol --test android_parity_demo_catalog
 ```
 
 В CI #431 обязательна строгая команда `--check --strict` (шаг
