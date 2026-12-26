@@ -638,9 +638,10 @@ const MAC_HEX_DIGITS: usize = 12;
 
 /// Whether the text contains a Bluetooth address written with separators.
 ///
-/// Mixed separators are accepted (`AA:BB-CC:DD-EE:FF`) as are the common
-/// grouping layouts: six two-digit octets, three four-digit groups or two
-/// groups splitting the twelve hex digits. A sequence made only of decimal
+/// Mixed separators are accepted (`AA:BB-CC:DD-EE:FF`) and a separator may be
+/// any non-empty run of separator bytes (`AA::BB`, `AA - BB`), as are the
+/// common grouping layouts: six two-digit octets, three four-digit groups or
+/// two groups splitting the twelve hex digits. A sequence made only of decimal
 /// digits is left to ordinary numeric names; that residual form is documented
 /// in ADR-0006.
 fn contains_mac_identifier(name: &str) -> bool {
@@ -670,14 +671,15 @@ fn contains_mac_identifier(name: &str) -> bool {
             if digits >= MAC_HEX_DIGITS {
                 break;
             }
-            if index >= bytes.len()
-                || !MAC_SEPARATORS.contains(&bytes[index])
-                || index + 1 >= bytes.len()
-                || !bytes[index + 1].is_ascii_hexdigit()
-            {
+            if index >= bytes.len() || !MAC_SEPARATORS.contains(&bytes[index]) {
                 break;
             }
-            index += 1;
+            while index < bytes.len() && MAC_SEPARATORS.contains(&bytes[index]) {
+                index += 1;
+            }
+            if index >= bytes.len() || !bytes[index].is_ascii_hexdigit() {
+                break;
+            }
         }
         if digits != MAC_HEX_DIGITS || !has_hex_letter || groups.len() < 2 {
             continue;
@@ -1127,6 +1129,14 @@ mod tests {
             ("Phone A1B2-C3D4-E5F6", None),
             ("Phone A1B2C3-D4E5F6", None),
             ("Phone A1B2C3D4-E5F6", None),
+            ("Phone AA  BB  CC  DD  EE  FF", None),
+            ("Phone AA--BB--CC--DD--EE--FF", None),
+            ("Phone AA::BB::CC::DD::EE::FF", None),
+            ("Phone AA..BB..CC..DD..EE..FF", None),
+            ("Phone AA - BB - CC - DD - EE - FF", None),
+            ("Phone AA : - BB : - CC : - DD : - EE : - FF", None),
+            ("Phone A1B2::C3D4::E5F6", None),
+            ("Phone AA:BB::CC:DD:EE:FF", None),
             ("3944TEST00000000", None),
             ("A3954DEMO0000000", None),
             ("Phone 3944TEST00000000", None),
