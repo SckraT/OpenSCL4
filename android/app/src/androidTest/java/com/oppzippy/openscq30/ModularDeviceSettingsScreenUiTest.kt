@@ -2,12 +2,16 @@ package com.oppzippy.openscq30
 
 import android.Manifest
 import android.content.res.Configuration
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
@@ -39,6 +43,8 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.test.rule.GrantPermissionRule
 import com.oppzippy.openscq30.features.modular.ModularPilotAvailability
 import com.oppzippy.openscq30.features.modular.ModularPilotAvailabilityReason
@@ -390,8 +396,11 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         composeRule.waitUntil(uiTimeoutMillis()) {
             runCatching {
                 composeRule.onNodeWithTag("modular_eq_preset_${profiles.last()}").assertIsDisplayed()
+                assertSelectedPresetClearOfHorizontalEdgeFades(profiles.last())
             }.isSuccess
         }
+        composeRule.onNodeWithTag("modular_eq_preset_${profiles.last()}").assertIsSelected()
+        assertSelectedPresetClearOfHorizontalEdgeFades(profiles.last())
         val row = composeRule.onNodeWithTag("modular_eq_presets_row").fetchSemanticsNode()
         val chips = profiles.map {
             composeRule.onNodeWithTag("modular_eq_preset_$it").fetchSemanticsNode()
@@ -404,7 +413,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         )
         assertEquals("the row is exactly one chip high", height, row.size.height)
 
-        // Changing the confirmed selection from outside the row reveals the newly selected chip.
+        // Changing the confirmed selection from outside the row reveals the newly selected middle and first chips.
         composeRule.runOnIdle {
             current = current.copy(
                 view = current.view.copy(
@@ -416,14 +425,37 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         composeRule.waitUntil(uiTimeoutMillis()) {
             runCatching {
                 composeRule.onNodeWithTag("modular_eq_preset_${profiles[10]}").assertIsDisplayed()
+                assertSelectedPresetClearOfHorizontalEdgeFades(profiles[10])
             }.isSuccess
         }
+        composeRule.onNodeWithTag("modular_eq_preset_${profiles[10]}").assertIsSelected()
+        assertSelectedPresetClearOfHorizontalEdgeFades(profiles[10])
+
+        composeRule.runOnIdle {
+            current = current.copy(
+                view = current.view.copy(
+                    revision = current.view.revision + 1,
+                    connection = ModularPilotConnection.Ready(snapshotsWithSelected(profiles.first())),
+                ),
+            )
+        }
+        composeRule.waitUntil(uiTimeoutMillis()) {
+            runCatching {
+                composeRule.onNodeWithTag("modular_eq_preset_${profiles.first()}").assertIsDisplayed()
+                assertSelectedPresetClearOfHorizontalEdgeFades(profiles.first())
+            }.isSuccess
+        }
+        composeRule.onNodeWithTag("modular_eq_preset_${profiles.first()}").assertIsSelected()
+        assertSelectedPresetClearOfHorizontalEdgeFades(profiles.first())
+
         composeRule.onNodeWithTag("modular_eq_preset_${profiles.last()}").performScrollTo().performClick()
         composeRule.waitUntil(uiTimeoutMillis()) { written.size == 1 }
         assertEquals(
             listOf("presetEqualizerProfile" to Value.StringValue(profiles.last())),
             written.single(),
         )
+        composeRule.waitForIdle()
+        assertEquals("selecting a profile sends exactly one typed write", 1, written.size)
         val scrolledChips = profiles.map {
             composeRule.onNodeWithTag("modular_eq_preset_$it").fetchSemanticsNode()
         }
@@ -431,6 +463,153 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
             "horizontal scrolling keeps every chip on the same single row",
             scrolledChips.all { it.positionInRoot.y == top && it.size.height == height },
         )
+    }
+
+    @Test
+    fun factoryEqualizerProfilesRespectRtlEdgeFadesAndKeepSelectionClear() {
+        val profiles = List(22) { "Preset$it" }
+        val localizedNames = List(22) { index ->
+            if (index == 0) {
+                "Right to left start profile with a deliberately long localized name"
+            } else {
+                "Профиль эквалайзера ${index + 1} с длинным названием"
+            }
+        }
+        fun snapshotsWithSelected(selected: String): ModularPilotSnapshot = a3954EqualizerSnapshot(
+            profiles = profiles,
+            localizedNames = localizedNames,
+            presetValue = selected,
+        )
+
+        var current by mutableStateOf(readyState(snapshotsWithSelected(profiles.first())))
+        val written = mutableListOf<List<Pair<String, Value>>>()
+        composeRule.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                OpenSCQ30Theme(dynamicColor = false) {
+                    ModularDeviceSettingsScreen(
+                        pilotState = current,
+                        pendingWrites = emptyMap(),
+                        writeFeedback = null,
+                        onBack = {},
+                        onRetry = {},
+                        onDisconnect = {},
+                        setSettingValues = { values -> written += values },
+                    )
+                }
+            }
+        }
+        composeRule.onNode(hasText(getString(R.string.equalizer)) and hasClickAction())
+            .performScrollTo().performClick()
+        waitFor(hasTestTag("modular_eq_presets_row"))
+
+        composeRule.waitUntil(uiTimeoutMillis()) {
+            runCatching {
+                composeRule.onNodeWithTag("modular_eq_preset_${profiles.first()}").assertIsDisplayed()
+                assertSelectedPresetClearOfHorizontalEdgeFades(profiles.first())
+            }.isSuccess
+        }
+        composeRule.onNodeWithTag("modular_eq_preset_${profiles.first()}").assertIsSelected()
+        assertSelectedPresetClearOfHorizontalEdgeFades(profiles.first())
+        val chips = profiles.map {
+            composeRule.onNodeWithTag("modular_eq_preset_$it").fetchSemanticsNode()
+        }
+        val top = chips.first().positionInRoot.y
+        val height = chips.first().size.height
+        assertTrue(
+            "RTL factory profile chips share one row",
+            chips.all { it.positionInRoot.y == top && it.size.height == height },
+        )
+
+        composeRule.runOnIdle {
+            current = current.copy(
+                view = current.view.copy(
+                    revision = current.view.revision + 1,
+                    connection = ModularPilotConnection.Ready(snapshotsWithSelected(profiles.last())),
+                ),
+            )
+        }
+        composeRule.waitUntil(uiTimeoutMillis()) {
+            runCatching {
+                composeRule.onNodeWithTag("modular_eq_preset_${profiles.last()}").assertIsDisplayed()
+                assertSelectedPresetClearOfHorizontalEdgeFades(profiles.last())
+            }.isSuccess
+        }
+        composeRule.onNodeWithTag("modular_eq_preset_${profiles.last()}").assertIsSelected()
+        assertSelectedPresetClearOfHorizontalEdgeFades(profiles.last())
+
+        composeRule.onNodeWithTag("modular_eq_preset_${profiles.first()}").performScrollTo().performClick()
+        composeRule.waitUntil(uiTimeoutMillis()) { written.size == 1 }
+        assertEquals(
+            listOf("presetEqualizerProfile" to Value.StringValue(profiles.first())),
+            written.single(),
+        )
+        composeRule.waitForIdle()
+        assertEquals("an RTL profile click sends exactly one typed write", 1, written.size)
+        val scrolledChips = profiles.map {
+            composeRule.onNodeWithTag("modular_eq_preset_$it").fetchSemanticsNode()
+        }
+        assertTrue(
+            "RTL horizontal scrolling keeps every chip on the same single row",
+            scrolledChips.all { it.positionInRoot.y == top && it.size.height == height },
+        )
+    }
+
+    @Test
+    fun factoryEqualizerProfilesStayOneRowOnANarrowLargeFontLayout() {
+        val profiles = List(22) { "Preset$it" }
+        val localizedNames = List(22) { index ->
+            "Очень длинное локализованное название заводского профиля эквалайзера номер ${index + 1}"
+        }
+        var current by mutableStateOf(
+            readyState(
+                a3954EqualizerSnapshot(
+                    profiles = profiles,
+                    localizedNames = localizedNames,
+                    presetValue = profiles.last(),
+                ),
+            ),
+        )
+        val written = mutableListOf<List<Pair<String, Value>>>()
+        composeRule.setContent {
+            val base = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(base.density, 2f)) {
+                OpenSCQ30Theme(dynamicColor = false) {
+                    Box(Modifier.width(280.dp)) {
+                        ModularDeviceSettingsScreen(
+                            pilotState = current,
+                            pendingWrites = emptyMap(),
+                            writeFeedback = null,
+                            onBack = {},
+                            onRetry = {},
+                            onDisconnect = {},
+                            setSettingValues = { values -> written += values },
+                        )
+                    }
+                }
+            }
+        }
+        composeRule.onNode(hasText(getString(R.string.equalizer)) and hasClickAction())
+            .performScrollTo().performClick()
+        waitFor(hasTestTag("modular_eq_presets_row"))
+        composeRule.waitUntil(uiTimeoutMillis()) {
+            runCatching {
+                composeRule.onNodeWithTag("modular_eq_preset_${profiles.last()}").assertIsDisplayed()
+                assertSelectedPresetClearOfHorizontalEdgeFades(profiles.last())
+            }.isSuccess
+        }
+        composeRule.onNodeWithTag("modular_eq_preset_${profiles.last()}").assertIsSelected()
+        assertSelectedPresetClearOfHorizontalEdgeFades(profiles.last())
+        val row = composeRule.onNodeWithTag("modular_eq_presets_row").fetchSemanticsNode()
+        val chips = profiles.map {
+            composeRule.onNodeWithTag("modular_eq_preset_$it").fetchSemanticsNode()
+        }
+        val top = chips.first().positionInRoot.y
+        val height = chips.first().size.height
+        assertTrue(
+            "narrow large-font factory profile chips share one row",
+            chips.all { it.positionInRoot.y == top && it.size.height == height },
+        )
+        assertEquals("the narrow row is exactly one chip high", height, row.size.height)
     }
 
     @Test
@@ -1925,6 +2104,22 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
                 info("twsStatus", "deviceInformation", "Connected"),
                 info("hostDevice", "deviceInformation", "Right"),
             ),
+        )
+    }
+
+    private fun assertSelectedPresetClearOfHorizontalEdgeFades(option: String) {
+        val container = composeRule.onNodeWithTag("sound_setting_presetEqualizerProfile").fetchSemanticsNode()
+        val chip = composeRule.onNodeWithTag("modular_eq_preset_$option").fetchSemanticsNode()
+        val fadePx = 20f * composeRule.activity.resources.displayMetrics.density
+        val start = container.positionInRoot.x
+        val end = start + container.size.width
+        assertTrue(
+            "selected factory profile $option stays clear of the start edge fade",
+            chip.positionInRoot.x >= start + fadePx - 1f,
+        )
+        assertTrue(
+            "selected factory profile $option stays clear of the end edge fade",
+            chip.positionInRoot.x + chip.size.width <= end - fadePx + 1f,
         )
     }
 

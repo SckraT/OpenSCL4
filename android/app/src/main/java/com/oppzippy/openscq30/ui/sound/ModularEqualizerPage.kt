@@ -8,6 +8,7 @@ package com.oppzippy.openscq30.ui.sound
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
@@ -40,12 +42,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.lib.bindings.translateSettingId
@@ -57,6 +65,7 @@ import com.oppzippy.openscq30.lib.wrapper.toValue
 
 private const val PRESET_PROFILE = "presetEqualizerProfile"
 private const val VOLUME_ADJUSTMENTS = "volumeAdjustments"
+private val PRESET_FADE_WIDTH = 20.dp
 
 /**
  * The modular equalizer page: the factory profiles and band curve the shared catalog reported.
@@ -108,14 +117,25 @@ internal fun ModularEqualizerPage(
             val presetEnabled = !connectionReadOnly && !anyPending && presetAvailability.isAvailable()
             val displayedPreset = pendingPreset ?: preset.value
             val presetScrollState = rememberScrollState()
+            val density = LocalDensity.current
             val presetRequesters = remember(preset.select.options) {
                 preset.select.options.associateWith { BringIntoViewRequester() }
             }
+            val presetChipSizes = remember(preset.select.options) { mutableMapOf<String, IntSize>() }
             LaunchedEffect(displayedPreset, preset.select.options) {
                 val requester = presetRequesters[displayedPreset] ?: return@LaunchedEffect
                 // Wait for the row to be measured before revealing the confirmed or pending selection.
                 withFrameNanos { }
-                requester.bringIntoView()
+                val chipSize = presetChipSizes[displayedPreset]
+                if (chipSize == null) {
+                    requester.bringIntoView()
+                } else {
+                    // Keep the selected chip clear of the edge fades that hint at horizontal scrolling.
+                    val fade = with(density) { PRESET_FADE_WIDTH.toPx() }
+                    requester.bringIntoView(
+                        Rect(-fade, 0f, chipSize.width + fade, chipSize.height.toFloat()),
+                    )
+                }
             }
             val fadeColor = MaterialTheme.colorScheme.surface
             Column(
@@ -123,11 +143,22 @@ internal fun ModularEqualizerPage(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(translateSettingId(PRESET_PROFILE), style = MaterialTheme.typography.titleMedium)
-                Box(
+                BoxWithConstraints(
                     modifier = Modifier.fillMaxWidth().drawWithContent {
                         drawContent()
-                        val fade = 20.dp.toPx()
-                        if (presetScrollState.canScrollBackward) {
+                        val fade = PRESET_FADE_WIDTH.toPx()
+                        val rtl = layoutDirection == LayoutDirection.Rtl
+                        val startEdgeFaded = if (rtl) {
+                            presetScrollState.canScrollForward
+                        } else {
+                            presetScrollState.canScrollBackward
+                        }
+                        val endEdgeFaded = if (rtl) {
+                            presetScrollState.canScrollBackward
+                        } else {
+                            presetScrollState.canScrollForward
+                        }
+                        if (startEdgeFaded) {
                             drawRect(
                                 brush = Brush.horizontalGradient(
                                     colors = listOf(fadeColor, Color.Transparent),
@@ -138,7 +169,7 @@ internal fun ModularEqualizerPage(
                                 size = Size(fade, size.height),
                             )
                         }
-                        if (presetScrollState.canScrollForward) {
+                        if (endEdgeFaded) {
                             drawRect(
                                 brush = Brush.horizontalGradient(
                                     colors = listOf(Color.Transparent, fadeColor),
@@ -151,11 +182,13 @@ internal fun ModularEqualizerPage(
                         }
                     },
                 ) {
+                    val maxChipWidth = (maxWidth - PRESET_FADE_WIDTH * 2).coerceAtLeast(PRESET_FADE_WIDTH)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(presetScrollState)
-                            .testTag("modular_eq_presets_row"),
+                            .testTag("modular_eq_presets_row")
+                            .padding(horizontal = PRESET_FADE_WIDTH),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -165,13 +198,21 @@ internal fun ModularEqualizerPage(
                                 selected = selected,
                                 onClick = { setSettings(listOf(PRESET_PROFILE to option.toValue())) },
                                 enabled = presetEnabled,
-                                label = { Text(preset.select.localizedLabel(index), maxLines = 1) },
+                                label = {
+                                    Text(
+                                        preset.select.localizedLabel(index),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
                                 leadingIcon = if (selected) {
                                     { Icon(painterResource(R.drawable.check_24px), contentDescription = null) }
                                 } else {
                                     null
                                 },
                                 modifier = Modifier
+                                    .widthIn(max = maxChipWidth)
+                                    .onSizeChanged { presetChipSizes[option] = it }
                                     .testTag("modular_eq_preset_$option")
                                     .bringIntoViewRequester(presetRequesters.getValue(option)),
                             )
