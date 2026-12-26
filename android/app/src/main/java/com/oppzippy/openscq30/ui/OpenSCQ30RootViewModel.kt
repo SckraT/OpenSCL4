@@ -1110,6 +1110,13 @@ class OpenSCQ30RootViewModel @Inject constructor(
         }
     }
 
+    fun refreshModularPeers(displayed: ModularPilotState) {
+        if (displayed.view.connection !is ModularPilotConnection.Ready) return
+        modularWriter.submitPeerRefresh(displayed) { revision, sessionToken ->
+            modularDeviceService.refreshPeers(revision, sessionToken).toPilotWriteOutcome()
+        }
+    }
+
     fun onDeviceUnpaired(macAddress: String) {
         val activeAddress = connectionStatusFlow.value.macAddress
         val activeModularAddress = modularScreenState.value?.address

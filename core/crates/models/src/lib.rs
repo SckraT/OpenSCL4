@@ -268,7 +268,7 @@ use device_state::{apply_drc, band_byte, band_gain};
 pub use driver::ModelDriver;
 pub use dual_connections::{
     DualConnectionsPage, DualConnectionsPeer, DualConnectionsPeers, PeerCommandBody, PeerId,
-    decode_dual_connections_page,
+    SourceControlIdentity, decode_dual_connections_page, source_control_identities,
 };
 pub use dual_with_peers::{
     A3330_CALL_BUTTON_ACTIONS, ButtonEntry, ButtonLayout, CALL_BUTTON_CONFIGURATION_COMMAND,

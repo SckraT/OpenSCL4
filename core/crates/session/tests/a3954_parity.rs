@@ -2232,6 +2232,126 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn refreshes_the_peer_list_for_a_source_that_connected_later() {
+        let initial = peer_pages(&[PEERS_PAGE_1, PEERS_PAGE_2]);
+        let refreshed = with_extra_peer(&initial);
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(&multipoint_body())),
+            ),
+            (request(PEERS_COMMAND, &[]), Some(initial)),
+            (request(PEERS_COMMAND, &[]), Some(refreshed)),
+        ]));
+        ready(&handle).await;
+        let before = peer_ids(&handle);
+        assert_eq!(before.len(), 4);
+
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::RefreshPeers)
+                .expect("queue the peer-list refresh"),
+        )
+        .await
+        .expect("confirm the refreshed peer list") else {
+            panic!("expected an applied peer-list refresh");
+        };
+        assert_eq!(state.dual_connections, Some(true));
+        let peers = handle
+            .dual_connections_peers()
+            .expect("the refreshed list is published");
+        assert_eq!(peers.len(), 5);
+        assert_eq!(
+            peers.iter().map(|peer| peer.connected).collect::<Vec<_>>(),
+            vec![true, true, false, false, true]
+        );
+        // The previous remembered identities keep their opaque tokens.
+        assert_eq!(&peer_ids(&handle)[..4], &before[..]);
+        assert_ne!(peer_ids(&handle)[4], before[0]);
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn forget_is_confirmed_when_a_new_source_appeared_during_the_action() {
+        let initial = peer_pages(&[PEERS_PAGE_1, PEERS_PAGE_2]);
+        let fresh = with_extra_peer(&peer_pages(&[PEERS_AFTER_FORGET]));
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(&multipoint_body())),
+            ),
+            (request(PEERS_COMMAND, &[]), Some(initial)),
+            (
+                request(FORGET_COMMAND, &PEER_ADDRESSES[1]),
+                Some(acknowledgement(FORGET_COMMAND)),
+            ),
+            (request(PEERS_COMMAND, &[]), Some(fresh)),
+        ]));
+        ready(&handle).await;
+        let before = peer_ids(&handle);
+        let second = before[1];
+
+        let CommandOutcome::Applied(_) = wait(
+            handle
+                .dispatch(SessionCommand::ForgetPeer { id: second })
+                .expect("queue the peer forget"),
+        )
+        .await
+        .expect("confirm the removal despite the newly connected source") else {
+            panic!("expected an applied peer forget");
+        };
+        let peers = handle
+            .dual_connections_peers()
+            .expect("the fresh list is published");
+        assert_eq!(
+            peers.iter().map(|peer| peer.connected).collect::<Vec<_>>(),
+            vec![true, false, false, true]
+        );
+        let after = peer_ids(&handle);
+        assert_eq!(&after[..3], &[before[0], before[2], before[3]]);
+        assert_ne!(after[3], second);
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn disconnect_confirms_the_addressed_source_when_a_new_source_appears() {
+        let initial = peer_pages(&[PEERS_PAGE_1, PEERS_PAGE_2]);
+        let pre_read = with_extra_peer(&peer_pages_with_flags(PEER_FLAGS));
+        let confirmation = with_extra_peer(&peer_pages_with_flags([false, true, false, false]));
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(&multipoint_body())),
+            ),
+            (request(PEERS_COMMAND, &[]), Some(initial)),
+            (request(PEERS_COMMAND, &[]), Some(pre_read)),
+            (request([0x0b, 0x81], &PEER_ADDRESSES[0]), None),
+            (request(PEERS_COMMAND, &[]), Some(confirmation)),
+        ]));
+        ready(&handle).await;
+        let first = peer_ids(&handle)[0];
+
+        let CommandOutcome::Applied(_) = wait(
+            handle
+                .dispatch(SessionCommand::DisconnectPeer { id: first })
+                .expect("queue the peer disconnect"),
+        )
+        .await
+        .expect("confirm the addressed peer's disconnect") else {
+            panic!("expected an applied peer disconnect");
+        };
+        assert_eq!(
+            peer_flags(&handle),
+            Some(vec![false, true, false, false, true])
+        );
+        assert_eq!(peer_ids(&handle)[0], first);
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn forgets_a_peer_and_confirms_it_from_a_fresh_list() {
         let body = multipoint_body();
         let handle = start_replay(VecDeque::from([
@@ -2778,6 +2898,33 @@ mod tests {
         Bytes::from(replies)
     }
 
+    /// Appends one synthetic remembered source to the last page of a fixed
+    /// two-page reply, re-encoding the frames without changing the earlier
+    /// peers or their identities.
+    fn with_extra_peer(pages: &[u8]) -> Bytes {
+        const ADDRESS: [u8; 6] = [0x02, 0x11, 0x22, 0x33, 0x44, 0x9a];
+        const NAME: &[u8] = b"New Source";
+        let mut decoder = FrameDecoder::default();
+        decoder.push(pages);
+        let mut bodies = Vec::new();
+        while let Ok(Some(frame)) = decoder.next_frame() {
+            bodies.push(frame.body.to_vec());
+        }
+        let last = bodies.last_mut().expect("at least one peer page");
+        last.push(u8::try_from(8 + NAME.len()).expect("record length"));
+        last.push(1);
+        last.extend_from_slice(&ADDRESS);
+        last.extend_from_slice(NAME);
+        let mut replies = Vec::new();
+        for body in bodies {
+            replies.extend_from_slice(
+                &encode_frame(Direction::Inbound, PEERS_COMMAND, &body)
+                    .expect("encode the modified peer page"),
+            );
+        }
+        Bytes::from(replies)
+    }
+
     #[tokio::test(start_paused = true)]
     async fn rejects_peer_ids_outside_the_confirmed_list() {
         let disabled = reference_body();
@@ -3181,6 +3328,16 @@ mod tests {
             .get(slot)
             .expect("the requested position")
             .id
+    }
+
+    /// The opaque identities of the current confirmed peer list in order.
+    fn peer_ids(handle: &SessionHandle) -> Vec<PeerId> {
+        handle
+            .dual_connections_peers()
+            .expect("the confirmed peer list")
+            .iter()
+            .map(|peer| peer.id)
+            .collect()
     }
 
     /// An opaque identity of a peer this session never confirmed.

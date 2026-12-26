@@ -2379,9 +2379,11 @@ The frame SHA-256 values are
 The session tests use the fixed frames to prove the conditional read, page
 reassembly in any order, the shared deadline, the masking and the forget
 re-read; they are not a captured P31i or R60i NC response. Each entry publishes
-the connection flag and an opaque `PeerId`; the address stays inside the session
-for the `0B 83` body and is never formatted, and the name is dropped while
-parsing.
+the connection flag, an opaque `PeerId` and an optional sanitized display label;
+the address stays inside the session for the `0B 83` body and is never
+formatted. The label is bounded to 32 UTF-8 bytes and rejects malformed,
+control-filled or empty names; `Debug` and diagnostics still redact it, and it
+never identifies the addressed peer.
 
 ## D1202 and D1202C flag writes
 

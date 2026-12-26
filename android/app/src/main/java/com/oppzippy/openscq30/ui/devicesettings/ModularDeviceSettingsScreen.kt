@@ -172,6 +172,7 @@ fun ModularDeviceSettingsScreen(
     onDismissStoredPresetFeedback: () -> Unit = {},
     legacyEqualizerProfiles: List<LegacyEqualizerProfile> = emptyList(),
     onPeerAction: (ModularPilotState, ModularPilotPeer, ModularPilotPeerAction) -> Unit = { _, _, _ -> },
+    onRefreshPeers: (ModularPilotState) -> Unit = {},
     featuredSettingSlots: List<String?> = emptyList(),
     quickPresetSlots: List<String?> = emptyList(),
     onFeaturedSettingSlotChange: (Int, String?) -> Unit = { _, _ -> },
@@ -191,6 +192,8 @@ fun ModularDeviceSettingsScreen(
     val content = remember(rawContent, phoneLinkBlocked) {
         if (phoneLinkBlocked) rawContent.withoutPhoneLinkDependentValues() else rawContent
     }
+    // Label memory lives at screen level so fallback ordinals survive leaving and re-entering a page.
+    val sourceLabelMemory = remember { ModularSourceLabelMemory() }
     val byCategory = content.byCategory
     val settings = content.settings
     val settingsById = remember(settings) { settings.toMap() }
@@ -229,6 +232,12 @@ fun ModularDeviceSettingsScreen(
     val selectedGroup = entry?.arguments?.getString("id")
         ?.let { id -> SettingGroup.entries.firstOrNull { it.id == id } }
     val readOnly = connection !is ModularPilotConnection.Ready || phoneLinkBlocked
+    val peersAvailable = content.peers != null
+    LaunchedEffect(route, pilotState.sessionToken, readOnly, peersAvailable) {
+        if (route == MODULAR_CONNECTIONS && !readOnly && peersAvailable) {
+            onRefreshPeers(pilotState)
+        }
+    }
     val writeIfWritable: (List<Pair<String, Value>>) -> Unit = { values ->
         if (!readOnly && pendingWrites.isEmpty()) setSettingValues(values)
     }
@@ -489,8 +498,14 @@ fun ModularDeviceSettingsScreen(
                         SoundConnectionsPage(connectionSettings, writeIfWritable) {
                             ModularPeerSources(
                                 peers = content.peers,
+                                labelMemory = sourceLabelMemory,
                                 enabled = !readOnly && pendingWrites.isEmpty(),
                                 onAction = { peer, action -> onPeerAction(pilotState, peer, action) },
+                                onRefresh = if (!readOnly && pendingWrites.isEmpty()) {
+                                    { onRefreshPeers(pilotState) }
+                                } else {
+                                    null
+                                },
                             )
                         }
                     }
@@ -906,8 +921,11 @@ private fun ModularLostBanner(failure: ModularPilotFailure, onRetry: () -> Unit)
                     )
                 }
             }
-            TextButton(onClick = onRetry) {
-                Text(stringResource(R.string.sound_overview_retry))
+            TextButton(
+                onClick = onRetry,
+                modifier = Modifier.testTag("modular_lost_reconnect"),
+            ) {
+                Text(stringResource(R.string.modular_pilot_reconnect))
             }
         }
     }

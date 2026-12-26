@@ -5385,7 +5385,7 @@
                     "inbound": "core/data/a3062-dual-connections.bin",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3062_parity.rs::reads_the_masked_multipoint_peer_capture",
-                    "missing": "The measured reply carries a single 0B 01 page for two peer records, so the multi-page assembly path is implemented from the legacy page layout and is exercised only by pages split synthetically from this capture, not by a measured multi-page reply. The capture masks both peer names and addresses at the source. The names are dropped while decoding and the six address bytes stay internal for the peer command; only the connection flags are published. The after-forget page is derived from the first captured record."
+                    "missing": "The measured reply carries a single 0B 01 page for two peer records, so the multi-page assembly path is implemented from the legacy page layout and is exercised only by pages split synthetically from this capture, not by a measured multi-page reply. The capture masks both peer names and addresses at the source. Names are published only as sanitized bounded display labels (empty, malformed or oversized names are unavailable) and the six address bytes stay internal for the peer command; the connection flags and display labels are published, while Debug and diagnostics redact labels and addresses. The after-forget page is derived from the first captured record."
                 },
                 {
                     "operation": "forgetDualConnectionsPeer",
@@ -10403,7 +10403,7 @@
                     "inbound": "core/data/d1202-peers-page-1.bin",
                     "result": "confirmedState",
                     "test": "core/crates/session/tests/d1202_family.rs::reads_the_peer_list_and_publishes_only_connection_flags",
-                    "missing": "No D1202 peer-list capture exists. The pages are built in the common DualConnectionsDevicePacket container with synthetic addresses and names, so they confirm the conditional read, page reassembly in any order, the shared deadline and masking, not a physical P31i response. Each entry publishes its connection flag and an opaque peer identity; the name is dropped while parsing, and a command addresses a peer by that identity, never by its position."
+                    "missing": "No D1202 peer-list capture exists. The pages are built in the common DualConnectionsDevicePacket container with synthetic addresses and names, so they confirm the conditional read, page reassembly in any order, the shared deadline and masking, not a physical P31i response. Each entry publishes its connection flag, an opaque peer identity and an optional sanitized bounded display label; raw names are not published in Debug or diagnostics, and a command addresses a peer by that identity, never by its position or label."
                 },
                 {
                     "operation": "forgetDualConnectionsPeer",
@@ -10678,7 +10678,7 @@
                     "inbound": "core/data/d1202-peers-page-1.bin",
                     "result": "confirmedState",
                     "test": "core/crates/session/tests/d1202_family.rs::reads_the_peer_list_and_publishes_only_connection_flags",
-                    "missing": "No D1202 peer-list capture exists. The pages are built in the common DualConnectionsDevicePacket container with synthetic addresses and names, so they confirm the conditional read, page reassembly in any order, the shared deadline and masking, not a physical P31i response. Each entry publishes its connection flag and an opaque peer identity; the name is dropped while parsing, and a command addresses a peer by that identity, never by its position."
+                    "missing": "No D1202 peer-list capture exists. The pages are built in the common DualConnectionsDevicePacket container with synthetic addresses and names, so they confirm the conditional read, page reassembly in any order, the shared deadline and masking, not a physical P31i response. Each entry publishes its connection flag, an opaque peer identity and an optional sanitized bounded display label; raw names are not published in Debug or diagnostics, and a command addresses a peer by that identity, never by its position or label."
                 },
                 {
                     "operation": "forgetDualConnectionsPeer",

@@ -1484,6 +1484,7 @@ mod tests {
             machine.peer_action = Some(PeerAction {
                 id,
                 kind: PeerActionKind::Forget {
+                    peer: synthetic_peer_id(),
                     position: 0,
                     expected: Vec::new(),
                 },
@@ -1514,6 +1515,7 @@ mod tests {
             machine.peer_action = Some(PeerAction {
                 id,
                 kind: PeerActionKind::Forget {
+                    peer: synthetic_peer_id(),
                     position: 0,
                     expected: Vec::new(),
                 },
@@ -1549,6 +1551,7 @@ mod tests {
             machine.peer_action = Some(PeerAction {
                 id,
                 kind: PeerActionKind::Forget {
+                    peer: synthetic_peer_id(),
                     position: 0,
                     expected: Vec::new(),
                 },
@@ -1597,6 +1600,7 @@ mod tests {
         machine.peer_action = Some(PeerAction {
             id: peer_id,
             kind: PeerActionKind::Forget {
+                peer: synthetic_peer_id(),
                 position: 0,
                 expected: Vec::new(),
             },
