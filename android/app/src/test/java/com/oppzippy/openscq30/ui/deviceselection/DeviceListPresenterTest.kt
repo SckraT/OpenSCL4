@@ -57,6 +57,26 @@ class DeviceListPresenterTest {
     }
 
     @Test
+    fun aConfirmedDisconnectOfTheControlledDeviceShowsItsLinkNotLinked() {
+        val row = present(
+            access = BluetoothAccess.Ready,
+            profile = setOf(liberty.macAddress),
+            acl = setOf(liberty.macAddress),
+            disconnected = setOf(liberty.macAddress),
+            control = AppControl.Controlling,
+            controlMac = liberty.macAddress,
+            lastUsed = liberty.macAddress,
+            featuredMac = liberty.macAddress,
+        ).featured!!
+
+        assertEquals(PhoneBluetoothLink.NotLinked, row.link)
+        assertEquals(LinkBadge.NotLinked, row.linkBadge)
+        assertEquals(DeviceRowStatus.Connected, row.status)
+        assertEquals(ControlBadge.Active, row.controlBadge)
+        assertEquals(TapAction.Open, row.tapAction)
+    }
+
+    @Test
     fun aLinkedRowWithoutControlShowsTheDivergence() {
         val row = present(
             profile = setOf(liberty.macAddress),
@@ -251,14 +271,22 @@ class DeviceListPresenterTest {
         devices: List<PairedDevice> = savedDevices,
         profile: Set<String> = emptySet(),
         acl: Set<String> = emptySet(),
+        disconnected: Set<String> = emptySet(),
         access: BluetoothAccess = BluetoothAccess.Ready,
         control: AppControl = AppControl.NotControlling,
         controlMac: String? = null,
         lastUsed: String? = null,
+        featuredMac: String? = null,
     ): DeviceListState = DeviceListPresenter.present(
         devices = devices,
-        phoneLink = PhoneLinkSignals(access = access, profileAddresses = profile, aclAddresses = acl),
+        phoneLink = PhoneLinkSignals(
+            access = access,
+            profileAddresses = profile,
+            aclAddresses = acl,
+            disconnectedAddresses = disconnected,
+        ),
         appControl = AppControlSnapshot(macAddress = controlMac, phase = control),
         lastDeviceMacAddress = lastUsed,
+        featuredMacAddress = featuredMac,
     )
 }

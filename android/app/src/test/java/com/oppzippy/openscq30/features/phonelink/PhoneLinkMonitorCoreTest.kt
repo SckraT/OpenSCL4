@@ -84,4 +84,23 @@ class PhoneLinkMonitorCoreTest {
         assertEquals(emptySet<String>(), returned.disconnectedAddresses)
         assertEquals(setOf(liberty.lowercase()), returned.aclAddresses)
     }
+
+    @Test
+    fun anUnknownScanAfterAnAclDisconnectKeepsTheConfirmedDisconnect() {
+        core.applyScan(BluetoothAccess.Ready, setOf(liberty))
+        core.onAclConnected(liberty)
+        core.onAclDisconnected(liberty)
+
+        core.applyScan(BluetoothAccess.Unknown, emptySet())
+
+        val unknown = core.snapshot.value
+        assertEquals(BluetoothAccess.Unknown, unknown.access)
+        assertEquals(
+            "an observation that could not run must not erase the confirmed physical disconnect",
+            setOf(liberty.lowercase()),
+            unknown.disconnectedAddresses,
+        )
+        assertEquals(emptySet<String>(), unknown.profileAddresses)
+        assertEquals(emptySet<String>(), unknown.aclAddresses)
+    }
 }

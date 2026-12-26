@@ -218,24 +218,15 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
             },
             retry = { action -> coordinator.requestSessionOpen(expectedRevision = action.sequence) },
             quickPreset = { action ->
-                val result = applySurfaceQuickPreset(action, storedQuickPresets, service)
+                val result = applySurfaceQuickPreset(action, storedQuickPresets, service) {
+                    presenter.isControlBlocked()
+                }
                 if (result == null || !result.outcome.isAcceptedBySurface()) {
                     showToast(context, R.string.error_activating_quick_preset)
                 }
             },
             setSetting = { action ->
-                val settingId = action.settingId ?: return@ModularPilotActionHandler
-                val value = action.value ?: return@ModularPilotActionHandler
-                val revision = action.viewRevision ?: return@ModularPilotActionHandler
-                val token = action.sessionGeneration?.let(::ModularSessionToken)
-                    ?: return@ModularPilotActionHandler
-                val outcome = try {
-                    service.writeSetting(settingId, value, revision, token).toPilotWriteOutcome()
-                } catch (cancellation: CancellationException) {
-                    throw cancellation
-                } catch (_: Exception) {
-                    null
-                }
+                val outcome = applySurfaceSetting(action, service) { presenter.isControlBlocked() }
                 if (outcome == null ||
                     outcome is ModularPilotWriteOutcome.Rejected ||
                     outcome is ModularPilotWriteOutcome.Failed
@@ -250,8 +241,13 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
                 when (val result = handler.handle(request)) {
                     is ModularPilotActionHandler.Result.Accepted -> Unit
 
-                    is ModularPilotActionHandler.Result.Ignored ->
+                    is ModularPilotActionHandler.Result.Ignored -> {
+                        // STALE_REVISION, STALE_SESSION and PHONE_LINK are dropped without user feedback
+                        // like a declined stale action: the published surface already reflects the link
+                        // or replacement, and an old notification or widget has no on-screen context
+                        // to explain the refusal. The reason is logged for diagnosis.
                         Log.i(TAG, "ignored a stale pilot action: ${result.reason}")
+                    }
 
                     is ModularPilotActionHandler.Result.TimedOut ->
                         Log.w(TAG, "the pilot action ${request.action} exceeded its broadcast budget")
@@ -314,6 +310,7 @@ internal suspend fun applySurfaceQuickPreset(
     request: ModularPilotActionRequest,
     storedQuickPresets: StoredQuickPresetLibrary,
     service: ModularDeviceService,
+    isPhoneLinkBlocked: suspend () -> Boolean = { false },
 ): ModularPilotStoredPresetResult? {
     val model = request.presetModel ?: return null
     val name = request.presetName ?: return null
@@ -321,12 +318,43 @@ internal suspend fun applySurfaceQuickPreset(
     val revision = request.viewRevision ?: return null
     val presetRevision = request.presetRevision ?: return null
     return try {
-        storedQuickPresets.apply(service, model, name, presetRevision, token, revision)
+        val result = storedQuickPresets.apply(service, model, name, presetRevision, token, revision)
+        // A preset accepted across the phone-link loss cannot be presented as applied while the live
+        // gate blocks control; the same downgrade as the writer and the tile applies.
+        val guarded = result.outcome.unconfirmedOnPhoneLinkBlock(isPhoneLinkBlocked())
+        if (guarded === result.outcome) result else result.copy(outcome = guarded, presetRevision = 0L)
     } catch (cancellation: CancellationException) {
         throw cancellation
     } catch (_: Exception) {
         null
     }
+}
+
+/**
+ * Applies one setting write request of a system surface and re-checks the live phone-link gate after
+ * the write returns.
+ *
+ * The gate is read again inside the action budget because the write may have completed after the
+ * phone's Bluetooth link was lost; a confirmed outcome from that interval is downgraded to
+ * [ModularPilotCommandFailure.Unconfirmed] instead of being presented as success.
+ */
+internal suspend fun applySurfaceSetting(
+    request: ModularPilotActionRequest,
+    service: ModularDeviceService,
+    isPhoneLinkBlocked: suspend () -> Boolean = { false },
+): ModularPilotWriteOutcome? {
+    val settingId = request.settingId ?: return null
+    val value = request.value ?: return null
+    val revision = request.viewRevision ?: return null
+    val token = request.sessionGeneration?.let(::ModularSessionToken) ?: return null
+    val outcome = try {
+        service.writeSetting(settingId, value, revision, token).toPilotWriteOutcome()
+    } catch (cancellation: CancellationException) {
+        throw cancellation
+    } catch (_: Exception) {
+        null
+    } ?: return null
+    return outcome.unconfirmedOnPhoneLinkBlock(isPhoneLinkBlocked())
 }
 
 /** Whether a preset write outcome counts as accepted; an accepted ACK still waits for fresh state. */

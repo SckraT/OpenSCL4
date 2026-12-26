@@ -181,6 +181,71 @@ class ModularPilotPhoneLinkTest {
         assertTrue(viewModel.uiState.value.isWritable)
     }
 
+    @Test
+    fun anUnknownScanAfterADisconnectKeepsTheGateBlockedWithoutReopening() = runTest(testDispatcher) {
+        every { coordinator.pilotState } returns state
+        every { coordinator.activeTargetAddress() } returns address
+        val core = linkedCore()
+        val monitor = FakePhoneLinkMonitor(core.snapshot.value)
+        val viewModel = viewModel(monitor)
+        pumpUntil { viewModel.uiState.value.sequence == 5L && !viewModel.uiState.value.phoneLinkBlocked }
+
+        core.onAclDisconnected(address)
+        monitor.signals.value = core.snapshot.value
+        pumpUntil { viewModel.uiState.value.phoneLinkBlocked }
+
+        // The adapter cannot report its profiles right now: the confirmed disconnect stays blocked,
+        // and no reopen is requested while the link cannot be observed.
+        core.applyScan(BluetoothAccess.Unknown, emptySet())
+        monitor.signals.value = core.snapshot.value
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(
+            "the confirmed disconnect survives the unobservable scan",
+            viewModel.uiState.value.phoneLinkBlocked,
+        )
+        assertFalse("no fresh sync is requested without a positive observation", viewModel.uiState.value.phoneLinkSyncing)
+        verify(exactly = 0) { coordinator.requestSessionReopen(any()) }
+
+        // A later positive scan of the link requests exactly one fresh synchronization.
+        core.applyScan(BluetoothAccess.Ready, setOf(address))
+        monitor.signals.value = core.snapshot.value
+        pumpUntil { viewModel.uiState.value.phoneLinkSyncing }
+        verify(exactly = 1) { coordinator.requestSessionReopen(any()) }
+    }
+
+    @Test
+    fun aFreshCoordinatorStateClearsTheLiveGateBeforeItsCollectorPublishesIt() = runTest(testDispatcher) {
+        every { coordinator.pilotState } returns state
+        every { coordinator.activeTargetAddress() } returns address
+        every { service.activeSessionToken } returns token
+        val core = linkedCore()
+        val monitor = FakePhoneLinkMonitor(core.snapshot.value)
+        var writes = 0
+        coEvery { service.setSoundMode(any(), any()) } coAnswers {
+            writes += 1
+            ModularWriteResult.Applied(snapshot(ModularSoundMode.NORMAL, 6))
+        }
+        val viewModel = viewModel(monitor)
+        pumpUntil { viewModel.uiState.value.sequence == 5L && !viewModel.uiState.value.phoneLinkBlocked }
+        val option = requireNotNull(viewModel.uiState.value.snapshot?.modeOptions?.firstOrNull())
+
+        core.onAclDisconnected(address)
+        monitor.signals.value = core.snapshot.value
+        pumpUntil { viewModel.uiState.value.phoneLinkBlocked }
+        core.onAclConnected(address)
+        monitor.signals.value = core.snapshot.value
+        pumpUntil { viewModel.uiState.value.phoneLinkSyncing }
+
+        // The coordinator publishes a fresh Ready, but the screen's collector has not published it yet.
+        state.value = readyState(sequence = 6L, token = token)
+        assertEquals(5L, viewModel.uiState.value.sequence)
+        assertTrue(viewModel.uiState.value.phoneLinkBlocked)
+
+        viewModel.changeMode(option)
+        pumpUntil { writes == 1 }
+        assertEquals("the live gate agrees with the fresh coordinator sequence", 1, writes)
+    }
+
     private fun viewModel(monitor: FakePhoneLinkMonitor): ModularPilotViewModel =
         ModularPilotViewModel(service, coordinator, FakeStoredQuickPresetLibrary(), monitor)
 

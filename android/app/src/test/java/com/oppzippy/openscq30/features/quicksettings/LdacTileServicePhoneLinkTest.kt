@@ -31,10 +31,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -129,6 +132,13 @@ class LdacTileServicePhoneLinkTest {
         service.onClick()
         shadowOf(Looper.getMainLooper()).idle()
 
+        assertEquals(
+            "a stale tile click is refused with a toast instead of being consumed silently",
+            ApplicationProvider.getApplicationContext<Application>().getString(
+                R.string.modular_pilot_tile_rejected,
+            ),
+            awaitToast(),
+        )
         coVerify(exactly = 0) { modularService.writeSetting(any(), any(), any(), any()) }
     }
 
@@ -156,6 +166,22 @@ class LdacTileServicePhoneLinkTest {
             awaitToast(),
         )
         coVerify(exactly = 1) { modularService.writeSetting(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun aGateReadBeyondTheActionBudgetCountsAsBlockedAndAFastReadKeepsTheResult() = runTest {
+        assertTrue(
+            "a gate read that does not finish in the action budget cannot admit a write",
+            phoneLinkGateBlockedWithinBudget(budgetMillis = 20L) {
+                delay(10_000)
+                false
+            },
+        )
+        assertFalse(
+            "a gate read within budget keeps its answer",
+            phoneLinkGateBlockedWithinBudget(budgetMillis = 1_000L) { false },
+        )
+        assertTrue(phoneLinkGateBlockedWithinBudget(budgetMillis = 1_000L) { true })
     }
 
     private fun awaitToast(): String? {

@@ -10,6 +10,7 @@ import android.widget.Toast
 import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.modular.ModularDeviceService
 import com.oppzippy.openscq30.features.modular.ModularLdacTileState
+import com.oppzippy.openscq30.features.modular.ModularPilotActionHandler
 import com.oppzippy.openscq30.features.modular.ModularPilotSurfacePresenter
 import com.oppzippy.openscq30.features.modular.ModularPilotTile
 import com.oppzippy.openscq30.features.modular.summaryRes
@@ -29,6 +30,17 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * Reads the live phone-link gate within the same action budget the broadcast actions use.
+ *
+ * A gate read that does not finish in time cannot admit a write, so it counts as blocked.
+ */
+internal suspend fun phoneLinkGateBlockedWithinBudget(
+    budgetMillis: Long = ModularPilotActionHandler.ACTION_BUDGET_MILLIS,
+    read: suspend () -> Boolean,
+): Boolean = withTimeoutOrNull(budgetMillis) { read() } ?: true
 
 /**
  * A Quick Settings tile that turns LDAC on and off on the connected device without opening the app. It is unavailable
@@ -101,7 +113,11 @@ class LdacTileService : TileService() {
             scope.launch {
                 // The published tile state can lag the monitor: ask the same live phone-link gate as the
                 // screen and the system surfaces before writing, and again before calling the result applied.
-                if (presenter.isControlBlocked()) {
+                if (phoneLinkGateBlockedWithinBudget { presenter.isControlBlocked() }) {
+                    // The published tile can still show writable=true while the monitor already published
+                    // the link loss, so this click sends nothing: refuse it and still tell the user instead
+                    // of silently consuming the click.
+                    Toast.makeText(applicationContext, R.string.modular_pilot_tile_rejected, Toast.LENGTH_SHORT).show()
                     return@launch
                 }
                 val outcome = try {
@@ -119,7 +135,7 @@ class LdacTileService : TileService() {
                 val accepted = outcome is ModularWriteResult.Applied ||
                     outcome is ModularWriteResult.AlreadyInState ||
                     outcome is ModularWriteResult.Accepted
-                if (!accepted || presenter.isControlBlocked()) {
+                if (!accepted || phoneLinkGateBlockedWithinBudget { presenter.isControlBlocked() }) {
                     Toast.makeText(applicationContext, R.string.modular_pilot_tile_rejected, Toast.LENGTH_SHORT).show()
                 }
             }

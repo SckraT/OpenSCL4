@@ -27,6 +27,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -295,6 +296,15 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
             getString(R.string.modular_reconnecting_detail),
         )
         composeRule.onNodeWithTag("modular_reconnecting_reason").assertExists()
+        composeRule.onNodeWithTag("modular_reconnecting_cause").assertTextEquals(
+            getString(R.string.modular_pilot_failure_disconnected),
+        )
+        composeRule.onNodeWithTag("modular_reconnecting_reconnect").assertExists()
+        assertEquals(
+            "the reconnecting banner offers exactly one reconnect button",
+            1,
+            composeRule.onAllNodesWithTag("modular_reconnecting_retry").fetchSemanticsNodes().size,
+        )
         composeRule.onNodeWithTag("modular_reconnecting_retry").performClick()
         assertEquals(1, retries)
     }
@@ -1712,6 +1722,30 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
                 composeRule.onAllNodes(hasText(label) and isSelected()).fetchSemanticsNodes().isEmpty(),
             )
         }
+    }
+
+    @Test
+    fun aBlockedPhoneLinkRendersTheBlockedBannerAndStaleValuesNotice() {
+        composeRule.setContent {
+            OpenSCQ30Theme(dynamicColor = false) {
+                ModularDeviceSettingsScreen(
+                    pilotState = readyState(a3954Snapshot()),
+                    phoneLinkBlocked = true,
+                    phoneLinkSyncing = false,
+                    pendingWrites = emptyMap(),
+                    writeFeedback = null,
+                    onBack = {},
+                    onRetry = {},
+                    onDisconnect = {},
+                    setSettingValues = {},
+                )
+            }
+        }
+
+        waitFor(hasTestTag("modular_phone_link_blocked"))
+        composeRule.onNodeWithTag("modular_phone_link_blocked").assertExists()
+        composeRule.onNodeWithText(getString(R.string.modular_phone_link_not_linked)).assertExists()
+        composeRule.onNodeWithText(getString(R.string.modular_phone_link_stale_values)).assertExists()
     }
 
     private fun show(state: ModularPilotState, feedback: ModularSettingWriteFeedback? = null) {
