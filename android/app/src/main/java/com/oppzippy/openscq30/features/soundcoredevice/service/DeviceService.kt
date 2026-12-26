@@ -700,16 +700,15 @@ class DeviceService : LifecycleService() {
      * seen before the loss. The shared builder offers quick-preset slots only on a writable Ready surface,
      * so they are dropped from the built notification there; the default empty content carries no slots.
      */
-    internal fun modularForegroundSurface(state: ModularPilotState): ModularPilotSurface =
-        state.view.toSurface().let {
-            if (it is ModularPilotSurface.Ready &&
-                phoneLinkFreshness(state, phoneLinkMonitor.snapshot.value).blocked
-            ) {
-                it.copy(writable = false)
-            } else {
-                it
-            }
+    internal fun modularForegroundSurface(state: ModularPilotState): ModularPilotSurface = state.view.toSurface().let {
+        if (it is ModularPilotSurface.Ready &&
+            phoneLinkFreshness(state, phoneLinkMonitor.snapshot.value).blocked
+        ) {
+            it.copy(writable = false)
+        } else {
+            it
         }
+    }
 
     /**
      * The foreground notification of the closed-mode service, built from the one shared surface state.
