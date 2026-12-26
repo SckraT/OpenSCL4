@@ -66,7 +66,10 @@ internal class ModularSourceLabelMemory {
     fun labels(peers: List<ModularPilotPeer>): Map<Long, ModularSourceLabel> = presentation(peers).labels
 
     fun presentation(peers: List<ModularPilotPeer>): ModularSourcePresentation {
-        val controls = resolvedControls(peers)
+        // The control marker is decided once per confirmed list by the shared Rust rule (ADR-0006).
+        // The DTO already publishes at most one true claim; Kotlin only displays it and must not
+        // recompute or silently clear a violation of that bridge invariant.
+        val controls = peers.associate { peer -> peer.id to peer.controlsThisDevice }
         val availableNames = peers.associate { peer -> peer.id to usableSourceName(peer.sourceName) }
         val counts = availableNames.values.filterNotNull().groupingBy { it.lowercase() }.eachCount()
         val labels = peers.associate { peer ->
@@ -78,18 +81,6 @@ internal class ModularSourceLabelMemory {
             }
         }
         return ModularSourcePresentation(labels, controls)
-    }
-
-    /**
-     * At most one source may claim to be this phone's control. Duplicate claims are ambiguous and stay
-     * unresolved, so neither row gets the "This phone" label or marker and both warn before Disconnect.
-     */
-    private fun resolvedControls(peers: List<ModularPilotPeer>): Map<Long, Boolean?> {
-        val claimed = peers.count { it.controlsThisDevice == true }
-        return peers.associate { peer ->
-            val resolved = if (peer.controlsThisDevice == true && claimed != 1) null else peer.controlsThisDevice
-            peer.id to resolved
-        }
     }
 
     private fun fallbackOrdinal(id: Long): Int =

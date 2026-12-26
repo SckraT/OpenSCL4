@@ -249,6 +249,14 @@ impl PeerTokens {
         local_source_name: Option<&str>,
     ) -> Vec<ModularPeer> {
         let identities = source_control_identities(peers, local_source_name);
+        assert!(
+            identities
+                .iter()
+                .filter(|identity| matches!(identity, SourceControlIdentity::ThisDevice))
+                .count()
+                <= 1,
+            "the bridge must publish at most one controlling source for a confirmed list"
+        );
         peers
             .iter()
             .zip(identities)
@@ -2937,5 +2945,39 @@ mod tests {
             .expect("the confirmed list");
         assert_eq!(unknown[0].controls_this_device, None);
         assert_eq!(unknown[1].controls_this_device, Some(false));
+    }
+
+    #[test]
+    fn the_bridge_projection_confirms_at_most_one_controlling_source() {
+        type Case<'a> = (&'a [(bool, &'a str)], Option<&'a str>, usize);
+        let cases: &[Case<'_>] = &[
+            (
+                &[(true, "Phone"), (true, "Tablet"), (false, "Phone")],
+                Some(" phone "),
+                1,
+            ),
+            (&[(true, "Phone"), (true, "phone")], Some("Phone"), 0),
+            (&[(true, "Phone")], Some("Renamed phone"), 0),
+            (&[(true, "Phone")], None, 0),
+            (&[(true, "Phone"), (false, "Tablet")], Some("Phone"), 1),
+        ];
+        for (records, local_name, expected_claims) in cases {
+            let peers = named_peer_records(records);
+            let mut projection = PeerProjection {
+                local_source_name: local_name.map(str::to_owned),
+                ..PeerProjection::default()
+            };
+            let ready = projection
+                .project_view(true, true, Some(&peers))
+                .expect("the confirmed list");
+            let claims = ready
+                .iter()
+                .filter(|peer| peer.controls_this_device == Some(true))
+                .count();
+            assert_eq!(
+                claims, *expected_claims,
+                "at most one projected source may claim control for {records:?}"
+            );
+        }
     }
 }

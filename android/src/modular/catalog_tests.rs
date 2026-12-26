@@ -5557,6 +5557,217 @@ fn a3062_remembered_source_tokens_shrink_with_the_list_and_clear_on_close() {
 }
 
 #[test]
+fn a3062_other_connected_source_is_confirmed_foreign_after_a_unique_local_match() {
+    let frames = SentFrames::default();
+    let service = ModularSessionService::new();
+    service.set_local_source_name(Some("Desktop".to_owned()));
+    service
+        .open_with(
+            RecordingProvider {
+                inner: VirtualA3062,
+                frames: frames.clone(),
+            },
+            model_target(),
+        )
+        .expect("the virtual A3062 session opens");
+    let ready = wait_for_ready(&service);
+    let peers = snapshot_of(&ready)
+        .peers
+        .clone()
+        .expect("the A3062 publishes its confirmed source list");
+    assert_eq!(peers[0].controls_this_device, Some(true));
+    assert_eq!(peers[1].controls_this_device, Some(false));
+
+    let connected = write_peer(&service, &ready, peers[1].id, ModularPeerAction::Connect);
+    assert!(
+        matches!(
+            connected,
+            ModularWriteResult::Applied { .. } | ModularWriteResult::AlreadyInState { .. }
+        ),
+        "connect is confirmed by the fresh source list: {connected:?}"
+    );
+    let both = wait_settled(&service, |view| {
+        matches!(
+            &view.connection,
+            ModularConnection::Ready { snapshot }
+                if snapshot.peers.as_deref().is_some_and(|listed| {
+                    listed.len() == 2 && listed.iter().all(|peer| peer.connected)
+                })
+        )
+    });
+    let both_peers = snapshot_of(&both)
+        .peers
+        .clone()
+        .expect("the refreshed confirmed source list");
+    assert_eq!(both_peers[0].controls_this_device, Some(true));
+    assert_eq!(
+        both_peers[1].controls_this_device,
+        Some(false),
+        "a second connected source that is not the unique local match is confirmed foreign"
+    );
+    assert_no_peer_identifiers(&format!("{both:?}"));
+    let _ = service.close_session();
+}
+
+#[test]
+fn a3062_colliding_renamed_local_name_misattributes_identity_as_documented() {
+    let frames = SentFrames::default();
+    let service = ModularSessionService::new();
+    service.set_local_source_name(Some("Phone model".to_owned()));
+    service
+        .open_with(
+            RecordingProvider {
+                inner: VirtualA3062,
+                frames: frames.clone(),
+            },
+            model_target(),
+        )
+        .expect("the virtual A3062 session opens");
+    let ready = wait_for_ready(&service);
+    let peers = snapshot_of(&ready)
+        .peers
+        .clone()
+        .expect("the A3062 publishes its confirmed source list");
+    let connected = write_peer(&service, &ready, peers[1].id, ModularPeerAction::Connect);
+    assert!(
+        matches!(
+            connected,
+            ModularWriteResult::Applied { .. } | ModularWriteResult::AlreadyInState { .. }
+        ),
+        "connect is confirmed by the fresh source list: {connected:?}"
+    );
+    let both = wait_settled(&service, |view| {
+        matches!(
+            &view.connection,
+            ModularConnection::Ready { snapshot }
+                if snapshot.peers.as_deref().is_some_and(|listed| {
+                    listed.len() == 2 && listed.iter().all(|peer| peer.connected)
+                })
+        )
+    });
+    let both_peers = snapshot_of(&both)
+        .peers
+        .clone()
+        .expect("the refreshed confirmed source list");
+    assert_eq!(
+        both_peers[1].controls_this_device,
+        Some(true),
+        "documented limitation: the connected saved name that now equals the renamed local name is confident but wrong attribution"
+    );
+    assert_eq!(
+        both_peers[0].controls_this_device,
+        Some(false),
+        "documented limitation: the phone itself is attributed as foreign, so its Disconnect would send no warning"
+    );
+    let _ = service.close_session();
+}
+
+#[test]
+fn a3062_source_that_disappeared_from_the_list_is_refused_before_any_frame() {
+    let (service, frames) = open_a3062();
+    let ready = wait_for_ready(&service);
+    let peers = snapshot_of(&ready)
+        .peers
+        .clone()
+        .expect("the A3062 publishes its confirmed source list");
+    let selected = peers[0].clone();
+    let remaining = peers[1].clone();
+    let forgotten = write_peer(&service, &ready, selected.id, ModularPeerAction::Forget);
+    assert!(
+        matches!(
+            forgotten,
+            ModularWriteResult::Applied { .. } | ModularWriteResult::AlreadyInState { .. }
+        ),
+        "forget of the selected source is confirmed by the remaining list: {forgotten:?}"
+    );
+    let remaining_view = wait_settled(&service, |view| {
+        matches!(
+            &view.connection,
+            ModularConnection::Ready { snapshot }
+                if snapshot.peers.as_deref().is_some_and(|listed| {
+                    listed.len() == 1 && listed[0].id == remaining.id
+                })
+        )
+    });
+
+    let before_action = frames.count();
+    let stale = write_peer(&service, &ready, selected.id, ModularPeerAction::Disconnect);
+    assert_eq!(
+        stale,
+        ModularWriteResult::Rejected {
+            reason: ModularRejection::StaleRevision,
+        },
+        "a dialog bound to the list from before the removal is stale and sends nothing"
+    );
+    assert_eq!(frames.count(), before_action);
+    let missing = write_peer(
+        &service,
+        &remaining_view,
+        selected.id,
+        ModularPeerAction::Disconnect,
+    );
+    assert_eq!(
+        missing,
+        ModularWriteResult::Rejected {
+            reason: ModularRejection::PeerNotFound,
+        },
+        "the removed source's token cannot address the surviving row"
+    );
+    assert_eq!(frames.count(), before_action);
+    assert_eq!(frames.with_command(PEER_DISCONNECT_WRITE).len(), 0);
+    let _ = service.close_session();
+}
+
+#[test]
+fn a3062_manual_refresh_reads_the_source_list_and_rejects_a_stale_revision() {
+    let (service, frames) = open_a3062();
+    let ready = wait_for_ready(&service);
+    let before_reads = frames.with_command(PEERS_READ).len();
+    let peers = snapshot_of(&ready)
+        .peers
+        .clone()
+        .expect("the A3062 publishes its confirmed source list");
+
+    let refreshed = service
+        .refresh_peers(ready.session_token, ready.revision)
+        .expect("a refresh against a ready snapshot is a typed result");
+    assert!(
+        matches!(refreshed, ModularWriteResult::Applied { .. }),
+        "the refresh is confirmed by a fresh peer list: {refreshed:?}"
+    );
+    wait_settled(&service, |view| {
+        view.revision > ready.revision
+            && matches!(
+                &view.connection,
+                ModularConnection::Ready { snapshot }
+                    if snapshot.peers.as_deref() == Some(peers.as_slice())
+            )
+    });
+    assert_eq!(
+        frames.with_command(PEERS_READ).len(),
+        before_reads + 1,
+        "a manual refresh reads the remembered source list once more"
+    );
+
+    let before_stale = frames.count();
+    let stale = service
+        .refresh_peers(ready.session_token, ready.revision)
+        .expect("a stale refresh is a typed refusal");
+    assert_eq!(
+        stale,
+        ModularWriteResult::Rejected {
+            reason: ModularRejection::StaleRevision,
+        }
+    );
+    assert_eq!(
+        frames.count(),
+        before_stale,
+        "a stale refresh sends no frame"
+    );
+    let _ = service.close_session();
+}
+
+#[test]
 fn d1301_targeted_timer_and_alarm_rows_arrive_on_the_confirmed_revision() {
     let (service, frames) = open_recorded(VirtualD1301, model_target());
     let ready = wait_for_ready(&service);

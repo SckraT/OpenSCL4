@@ -230,36 +230,41 @@ impl DualConnectionsPeer {
 
     /// Whether this is the connected source whose device name matches [local_name].
     ///
-    /// The comparison uses a normalized internal fingerprint; neither the record
-    /// name nor the local name is stored in the published identity. A name is a
-    /// heuristic display hint, not an identity: only the list-level
-    /// [`source_control_identities`] decides whether the match is unique.
+    /// This is a convenience view of the single list-level rule
+    /// [`source_control_identities`] for a one-peer list: neither the record
+    /// name nor the local name is stored in the published identity, and a name
+    /// is a heuristic display hint, not an identity.
     pub fn is_connected_source_named(&self, local_name: &str) -> bool {
-        self.connected
-            && self
-                .source_name
-                .and_then(|name| normalized_name_fingerprint(name.as_str()))
-                .zip(normalized_name_fingerprint(local_name))
-                .is_some_and(|(record, local)| record == local)
+        self.controlling_source(Some(local_name)) == Some(true)
     }
 
     /// Whether this connected source is the local adapter, or `None` when the
     /// identity cannot be established from the record or local name.
     ///
-    /// A disconnected source is never controlling (`Some(false)`). A connected
-    /// source with a missing or malformed record name, or a missing or unusable
-    /// local name, leaves its control identity unknown instead of assuming it is
-    /// another device. A name mismatch is also unknown rather than foreign:
-    /// the phone may have been renamed after pairing, so only
-    /// [`source_control_identities`] can confirm another source after a unique
-    /// connected match.
+    /// The answer delegates to the list-level [`source_control_identities`]
+    /// for a one-peer list, so the per-peer and list answers cannot drift:
+    /// a disconnected source is never controlling (`Some(false)`), while a
+    /// connected source with a missing or malformed name, an unusable local
+    /// name or a name mismatch stays unknown (`None`). Only the full-list
+    /// classifier can confirm another connected source as foreign once a
+    /// unique connected match exists.
     pub fn controlling_source(&self, local_name: Option<&str>) -> Option<bool> {
-        if !self.connected {
-            return Some(false);
+        let identity = source_control_identities(std::slice::from_ref(self), local_name)
+            .into_iter()
+            .next()?;
+        match identity {
+            SourceControlIdentity::ThisDevice => Some(true),
+            SourceControlIdentity::OtherDevice => Some(false),
+            SourceControlIdentity::Unknown => None,
         }
-        let local_name = normalized_name_fingerprint(local_name?)?;
-        let record_name = normalized_name_fingerprint(self.source_name.as_ref()?.as_str())?;
-        (record_name == local_name).then_some(true)
+    }
+
+    fn matches_fingerprint(&self, local: u64) -> bool {
+        self.connected
+            && self
+                .source_name
+                .and_then(|name| normalized_name_fingerprint(name.as_str()))
+                .is_some_and(|record| record == local)
     }
 }
 
@@ -319,16 +324,6 @@ pub fn source_control_identities(
             }
         })
         .collect()
-}
-
-impl DualConnectionsPeer {
-    fn matches_fingerprint(&self, local: u64) -> bool {
-        self.connected
-            && self
-                .source_name
-                .and_then(|name| normalized_name_fingerprint(name.as_str()))
-                .is_some_and(|record| record == local)
-    }
 }
 
 impl fmt::Debug for DualConnectionsPeer {
@@ -624,63 +619,127 @@ fn normalized_name_text(name: &str) -> Option<String> {
 /// not cross the UniFFI boundary.
 ///
 /// A peer name is presentation text from the headphones, but a name that
-/// contains a Bluetooth address (colon, hyphen, space, dotted or compact) or a
-/// model-prefixed 16-character serial is indistinguishable from a leaked
-/// identifier. Such names are rejected before publication and the UI uses its
-/// localized fallback instead. Ordinary device names pass unchanged.
+/// contains a Bluetooth address or a model-prefixed serial is indistinguishable
+/// from a leaked identifier. Such names are rejected before publication and the
+/// UI uses its localized fallback instead. Ordinary device names pass unchanged;
+/// the residual forms the heuristic does not separate from an ordinary name are
+/// recorded in ADR-0006.
 fn contains_private_identifier(name: &str) -> bool {
-    (*b":- .")
-        .into_iter()
-        .any(|separator| contains_separated_mac(name.as_bytes(), separator))
+    contains_mac_identifier(name)
         || contains_compact_hex_identifier(name)
         || contains_serial_identifier(name)
 }
 
-/// Whether the bytes contain six hex octets separated by `separator`.
-fn contains_separated_mac(bytes: &[u8], separator: u8) -> bool {
-    const MAC_LEN: usize = 17;
-    bytes.windows(MAC_LEN).any(|window| {
-        window.iter().enumerate().all(|(offset, byte)| {
-            if offset % 3 == 2 {
-                *byte == separator
-            } else {
-                byte.is_ascii_hexdigit()
+/// Separator bytes a display Bluetooth address may use between hex groups.
+const MAC_SEPARATORS: &[u8] = b":- .";
+
+/// Number of hex digits in a Bluetooth address.
+const MAC_HEX_DIGITS: usize = 12;
+
+/// Whether the text contains a Bluetooth address written with separators.
+///
+/// Mixed separators are accepted (`AA:BB-CC:DD-EE:FF`) as are the common
+/// grouping layouts: six two-digit octets, three four-digit groups or two
+/// groups splitting the twelve hex digits. A sequence made only of decimal
+/// digits is left to ordinary numeric names; that residual form is documented
+/// in ADR-0006.
+fn contains_mac_identifier(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    for start in 0..bytes.len() {
+        if !bytes[start].is_ascii_hexdigit() {
+            continue;
+        }
+        let mut groups = Vec::new();
+        let mut digits = 0usize;
+        let mut has_hex_letter = false;
+        let mut index = start;
+        loop {
+            let group_start = index;
+            while index < bytes.len() && bytes[index].is_ascii_hexdigit() {
+                if bytes[index].is_ascii_alphabetic() {
+                    has_hex_letter = true;
+                }
+                digits += 1;
+                index += 1;
             }
-        })
-    })
+            let group_len = index - group_start;
+            if group_len == 0 {
+                break;
+            }
+            groups.push(group_len);
+            if digits >= MAC_HEX_DIGITS {
+                break;
+            }
+            if index >= bytes.len()
+                || !MAC_SEPARATORS.contains(&bytes[index])
+                || index + 1 >= bytes.len()
+                || !bytes[index + 1].is_ascii_hexdigit()
+            {
+                break;
+            }
+            index += 1;
+        }
+        if digits != MAC_HEX_DIGITS || !has_hex_letter || groups.len() < 2 {
+            continue;
+        }
+        let separated = match groups.as_slice() {
+            [first, second] => first + second == MAC_HEX_DIGITS,
+            [2, 2, 2, 2, 2, 2] | [4, 4, 4] => true,
+            _ => false,
+        };
+        if separated {
+            return true;
+        }
+    }
+    false
 }
 
-/// Whether the text contains a run of at least twelve hex digits, the compact
-/// representation of a Bluetooth address (or a longer hex identifier).
+/// Whether the text contains a compact hex identifier.
+///
+/// A run of at least twelve hex digits that includes a hex letter is treated as
+/// a compact Bluetooth address or hex identifier. A run of decimal digits alone
+/// passes as an ordinary numeric name; that residual form is documented in
+/// ADR-0006.
 fn contains_compact_hex_identifier(name: &str) -> bool {
     let mut run = 0usize;
+    let mut has_hex_letter = false;
     for byte in name.bytes() {
         if byte.is_ascii_hexdigit() {
             run += 1;
-            if run >= 12 {
+            if byte.is_ascii_alphabetic() {
+                has_hex_letter = true;
+            }
+            if run >= MAC_HEX_DIGITS && has_hex_letter {
                 return true;
             }
         } else {
             run = 0;
+            has_hex_letter = false;
         }
     }
     false
 }
 
 /// Whether the text carries a model-prefixed 16-character serial number.
+///
+/// Alphanumeric tokens are joined across hyphens as well (`3944-TEST00000000`),
+/// so a serial split by a hyphen is still recognized.
 fn contains_serial_identifier(name: &str) -> bool {
     let bytes = name.as_bytes();
     let mut start = 0;
     while start < bytes.len() {
-        if !bytes[start].is_ascii_alphanumeric() {
+        if !bytes[start].is_ascii_alphanumeric() && bytes[start] != b'-' {
             start += 1;
             continue;
         }
         let mut end = start;
-        while end < bytes.len() && bytes[end].is_ascii_alphanumeric() {
+        let mut token = Vec::new();
+        while end < bytes.len() && (bytes[end].is_ascii_alphanumeric() || bytes[end] == b'-') {
+            if bytes[end] != b'-' {
+                token.push(bytes[end]);
+            }
             end += 1;
         }
-        let token = &bytes[start..end];
         if token.len() >= 16 && token.windows(16).any(is_model_serial_window) {
             return true;
         }
@@ -693,11 +752,18 @@ fn contains_serial_identifier(name: &str) -> bool {
 ///
 /// The measured serials are 16 ASCII alphanumerics starting with the model
 /// code, either the public code (`A3954DEMO0000000`, `D1202...`) or its numeric
-/// part (`3944TEST00000000`, `1202...`). Using the registry's known model codes
-/// keeps ordinary device names that merely contain digits in the same shape
-/// from being rejected as identifiers.
+/// part (`3944TEST00000000`, `1202...`), and the model-prefixed formats are
+/// mostly numeric. Requiring at least nine decimal digits in the window keeps an
+/// ordinary name that merely starts with a model code (`A3954MyPhoneName`,
+/// `A3954Phone2024`) from being rejected as an identifier. A serial that starts
+/// with a non-model prefix (such as the newer `ACCR7L...` form) or carries
+/// fewer digits is not separable from an ordinary name; ADR-0006 records that
+/// residual form.
 fn is_model_serial_window(window: &[u8]) -> bool {
     if window.len() != 16 || !window.iter().all(u8::is_ascii_alphanumeric) {
+        return false;
+    }
+    if window.iter().filter(|byte| byte.is_ascii_digit()).count() < 9 {
         return false;
     }
     crate::registry::DRIVERS.iter().any(|driver| {
@@ -1052,14 +1118,24 @@ mod tests {
         let names: &[(&str, Option<&str>)] = &[
             ("Phone AA:BB:CC:DD:EE:FF", None),
             ("Phone AA-BB-CC-DD-EE-FF", None),
+            ("Phone AA:BB-CC:DD-EE:FF", None),
+            ("Phone AA:BB-CC.DD EE:FF", None),
             ("Pixel AABBCCDDEEFF", None),
             ("Phone AA BB CC DD EE FF", None),
             ("Phone (A1:B2:C3:D4:E5:F6)", None),
+            ("Phone A1B2:C3D4:E5F6", None),
+            ("Phone A1B2-C3D4-E5F6", None),
+            ("Phone A1B2C3-D4E5F6", None),
+            ("Phone A1B2C3D4-E5F6", None),
             ("3944TEST00000000", None),
             ("A3954DEMO0000000", None),
             ("Phone 3944TEST00000000", None),
             ("3944test00000000", None),
             ("A3954embed00000000", None),
+            ("3944-TEST00000000", None),
+            ("A3954-DEMO0000000", None),
+            ("Phone A3954-DEMO0000000", None),
+            ("Phone A1B2C3D4E5-F6", None),
             ("Pixel 8 Pro", Some("Pixel 8 Pro")),
             ("Samsung Galaxy S24", Some("Samsung Galaxy S24")),
             ("iPhone 15 Pro Max", Some("iPhone 15 Pro Max")),
@@ -1067,6 +1143,12 @@ mod tests {
             ("GalaxyS24Ultra12", Some("GalaxyS24Ultra12")),
             ("DESKTOP-ABC123", Some("DESKTOP-ABC123")),
             ("Office PC", Some("Office PC")),
+            ("123456789012", Some("123456789012")),
+            ("Order 123456789012", Some("Order 123456789012")),
+            ("A3954MyPhoneName", Some("A3954MyPhoneName")),
+            ("A3954Pixel8ProMax", Some("A3954Pixel8ProMax")),
+            ("A3954Phone2024", Some("A3954Phone2024")),
+            ("A3954-MyPhoneName", Some("A3954-MyPhoneName")),
         ];
         for (raw, expected) in names {
             let mut body = vec![1, 1];
@@ -1170,5 +1252,41 @@ mod tests {
                 "body {body:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_renamed_local_name_matching_another_connected_source_misattributes_identity() {
+        let peers = named_page(&[(true, "Phone"), (true, "Tablet")]);
+        assert_eq!(
+            source_control_identities(&peers, Some("Tablet")),
+            vec![
+                SourceControlIdentity::OtherDevice,
+                SourceControlIdentity::ThisDevice,
+            ],
+            "documented limitation: a renamed phone whose adapter name equals the saved name of another connected source gets confident but wrong attribution"
+        );
+    }
+
+    #[test]
+    fn a_local_adapter_name_that_cannot_match_a_record_leaves_connected_sources_unknown() {
+        let peers = named_page(&[(true, "Phone")]);
+        assert_eq!(
+            source_control_identities(&peers, Some("Phone AA:BB:CC:DD:EE:FF")),
+            vec![SourceControlIdentity::Unknown],
+            "a local adapter name carrying a private identifier is not compared"
+        );
+        let long = "Pixel phone with an adapter name longer than thirty two bytes";
+        assert!(long.len() > PEER_NAME_CAPACITY);
+        assert_eq!(
+            source_control_identities(&peers, Some(long)),
+            vec![SourceControlIdentity::Unknown],
+            "a record name cannot exceed 32 bytes, so a longer local name cannot match a published label"
+        );
+        let named = named_page(&[(true, "A3954Phone2024")]);
+        assert_eq!(
+            source_control_identities(&named, Some("  a3954phone2024 ")),
+            vec![SourceControlIdentity::ThisDevice],
+            "an ordinary model-code name is not rejected as a serial"
+        );
     }
 }

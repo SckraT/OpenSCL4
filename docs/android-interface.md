@@ -581,12 +581,20 @@ availability and shared control rules keep unavailable rows disabled or read-onl
 reason; LDAC writes stay confirmed only by a fresh read (the A3951 confirms through the targeted
 `01 7F` read) and a link loss is never shown as applied. A3062's `dualConnectionsDevices`
 legacy row is not copied into the modular catalog: it carries names and MAC addresses, so
-`ModularSnapshot.peers` instead publishes only an opaque service-local token and the active flag
-for each remembered source, with `None` distinguishing an unavailable list from a confirmed empty
-list. `ModularSessionService.write_peer(session_token, revision, peer_id, action)` (Kotlin
-`ModularDeviceService.writePeer`) accepts `Forget`, `Connect` or `Disconnect` for that token,
-resolves it to the session's stable `PeerId` and returns the same `ModularWriteResult`; the
-bridge, session and model keep addresses, names and list indices internal. The standard
+`ModularSnapshot.peers` instead publishes a projection of each remembered source, with `None`
+distinguishing an unavailable list from a confirmed empty list. Each `ModularPeer` carries the
+opaque service-local token `id`, the active flag `connected`, the control marker
+`controls_this_device: Option<bool>` and the optional sanitized display label `source_name`, as
+decided in [ADR-0006](adr/0006-multipoint-source-labels.md). The label is sanitized before the
+bridge: raw name bytes are not retained beyond that bounded presentation label, a name carrying a
+private identifier falls back in the UI, and the phone's own Bluetooth adapter name stays inside
+the service projection and never crosses the bridge. Addresses, raw names and list indices remain
+internal to the bridge, session and model: only the opaque token addresses a source, and the
+snapshot, DTO, `Debug`, errors, logs and diagnostics do not print source names; the app does not
+log a source snapshot or DTO. `ModularSessionService.write_peer(session_token, revision, peer_id,
+action)` (Kotlin `ModularDeviceService.writePeer`) accepts `Forget`, `Connect` or `Disconnect`
+for that token, resolves it to the session's stable `PeerId` and returns the same
+`ModularWriteResult`. The standard
 Connections page renders `ModularPeerSources`, and `ModularSettingsWriter.submitPeerAction`
 binds each action to the displayed token and revision: a reordered list keeps the original
 target token, while a stale revision, unknown token or replaced identity is refused before any
