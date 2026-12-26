@@ -369,6 +369,118 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
     }
 
     @Test
+    fun duplicateActiveSourcesNeverBothShowThisPhone() {
+        val first = ModularPilotPeer(
+            id = 41L,
+            connected = true,
+            controlsThisDevice = true,
+            sourceName = "SamePhone",
+        )
+        val second = ModularPilotPeer(
+            id = 42L,
+            connected = true,
+            controlsThisDevice = true,
+            sourceName = "SamePhone",
+        )
+        val state = readyState(a3062Snapshot("Normal", peers = listOf(first, second)))
+        val actions = mutableListOf<Pair<ModularPilotPeer, ModularPilotPeerAction>>()
+        composeRule.setContent {
+            OpenSCQ30Theme(dynamicColor = false) {
+                ModularDeviceSettingsScreen(
+                    pilotState = state,
+                    pendingWrites = emptyMap(),
+                    writeFeedback = null,
+                    onBack = {},
+                    onRetry = {},
+                    onDisconnect = {},
+                    setSettingValues = {},
+                    onPeerAction = { _, peer, action -> actions += peer to action },
+                )
+            }
+        }
+        composeRule.onNode(hasText(getString(R.string.sound_overview_connections)) and hasClickAction())
+            .performClick()
+        waitFor(hasTestTag("modular_source_41"))
+
+        assertTrue(
+            "duplicate active claims never both render as the controlling phone",
+            composeRule.onAllNodesWithText(getString(R.string.modular_source_this_phone))
+                .fetchSemanticsNodes().isEmpty(),
+        )
+        composeRule.onNodeWithText(getString(R.string.modular_source_label, 1)).assertExists()
+        composeRule.onNodeWithText(getString(R.string.modular_source_label, 2)).assertExists()
+        composeRule.onNodeWithTag("modular_source_controls_41").assertDoesNotExist()
+        composeRule.onNodeWithTag("modular_source_controls_42").assertDoesNotExist()
+
+        // The ambiguous rows warn before Disconnect instead of trusting either claim.
+        composeRule.onNodeWithTag("modular_source_disconnect_41").performClick()
+        waitFor(hasText(getString(R.string.modular_source_disconnect_unresolved_title)))
+        composeRule.onNodeWithText(getString(R.string.cancel)).performClick()
+        composeRule.waitForIdle()
+        assertEquals(emptyList<Pair<ModularPilotPeer, ModularPilotPeerAction>>(), actions)
+    }
+
+    @Test
+    fun changingTheSourceListInvalidatesAnOpenDisconnectWarning() {
+        val active = ModularPilotPeer(
+            id = 31L,
+            connected = true,
+            controlsThisDevice = null,
+            sourceName = "Pixel 9",
+        )
+        val added = ModularPilotPeer(
+            id = 32L,
+            connected = true,
+            controlsThisDevice = false,
+            sourceName = "Desktop",
+        )
+        var current by mutableStateOf(readyState(a3062Snapshot("Normal", peers = listOf(active))))
+        val actions = mutableListOf<Pair<ModularPilotPeer, ModularPilotPeerAction>>()
+        composeRule.setContent {
+            OpenSCQ30Theme(dynamicColor = false) {
+                ModularDeviceSettingsScreen(
+                    pilotState = current,
+                    pendingWrites = emptyMap(),
+                    writeFeedback = null,
+                    onBack = {},
+                    onRetry = {},
+                    onDisconnect = {},
+                    setSettingValues = {},
+                    onPeerAction = { _, peer, action -> actions += peer to action },
+                )
+            }
+        }
+        composeRule.onNode(hasText(getString(R.string.sound_overview_connections)) and hasClickAction())
+            .performClick()
+        waitFor(hasTestTag("modular_source_31"))
+        composeRule.onNodeWithTag("modular_source_disconnect_31").performClick()
+        waitFor(hasTestTag("modular_source_confirm_disconnect_current_31"))
+
+        // The confirmed list changes while the warning is open: the old action is invalidated.
+        composeRule.runOnIdle {
+            current = current.copy(
+                sequence = current.sequence + 1,
+                view = current.view.copy(
+                    revision = current.view.revision + 1,
+                    connection = ModularPilotConnection.Ready(
+                        a3062Snapshot("Normal", peers = listOf(active, added)),
+                    ),
+                ),
+            )
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("modular_source_confirm_disconnect_current_31").assertDoesNotExist()
+        assertEquals(emptyList<Pair<ModularPilotPeer, ModularPilotPeerAction>>(), actions)
+
+        // A fresh choice from the current list works again.
+        composeRule.onNodeWithTag("modular_source_disconnect_31").performClick()
+        waitFor(hasTestTag("modular_source_confirm_disconnect_current_31"))
+        composeRule.onNodeWithTag("modular_source_confirm_disconnect_current_31").performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf(active to ModularPilotPeerAction.DISCONNECT), actions)
+    }
+
+    @Test
     fun a3949ShowsNoForeignModeOrLdacAndKeepsItsCurveReadOnly() {
         show(readyState(a3949Snapshot()))
 

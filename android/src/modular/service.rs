@@ -46,7 +46,9 @@ use tokio::{
 };
 use tracing::warn;
 
-use openscl4_models::{DeviceState, DualConnectionsPeer, PeerId};
+use openscl4_models::{
+    DeviceState, DualConnectionsPeer, PeerId, SourceControlIdentity, source_control_identities,
+};
 
 #[cfg(test)]
 use super::types::view_from_session;
@@ -246,9 +248,11 @@ impl PeerTokens {
         peers: &[DualConnectionsPeer],
         local_source_name: Option<&str>,
     ) -> Vec<ModularPeer> {
+        let identities = source_control_identities(peers, local_source_name);
         peers
             .iter()
-            .map(|peer| {
+            .zip(identities)
+            .map(|(peer, identity)| {
                 let id = if let Some((_, token)) =
                     self.entries.iter().find(|(known, _)| *known == peer.id)
                 {
@@ -261,7 +265,11 @@ impl PeerTokens {
                 ModularPeer {
                     id,
                     connected: peer.connected,
-                    controls_this_device: peer.controlling_source(local_source_name),
+                    controls_this_device: match identity {
+                        SourceControlIdentity::ThisDevice => Some(true),
+                        SourceControlIdentity::OtherDevice => Some(false),
+                        SourceControlIdentity::Unknown => None,
+                    },
                     source_name: peer.source_name().map(str::to_owned),
                 }
             })
@@ -503,8 +511,11 @@ impl ModularSessionService {
 
     /// Supplies the local Bluetooth adapter name used to mark the controlling source row.
     ///
-    /// The name is compared only while projecting the opaque peer list and is
-    /// never published in a snapshot, error or log.
+    /// The projection compares it against the whole confirmed list and marks a
+    /// source as this phone only when it is the unique connected match; a
+    /// mismatch is unknown because the phone may have been renamed after
+    /// pairing. The name is compared only while projecting the opaque peer list
+    /// and is never published in a snapshot, error or log.
     pub fn set_local_source_name(&self, name: Option<String>) {
         lock(&self.inner.peer_projection).local_source_name = name;
     }
@@ -2789,6 +2800,94 @@ mod tests {
             projection.tokens.entries.is_empty(),
             "disabling multipoint releases the private identities"
         );
+    }
+
+    fn named_peer_records(records: &[(bool, &str)]) -> Vec<openscl4_models::DualConnectionsPeer> {
+        let mut body = vec![1, 1];
+        for (index, (connected, name)) in records.iter().enumerate() {
+            body.push((8 + name.len()) as u8);
+            body.push(u8::from(*connected));
+            body.extend_from_slice(&[1, 2, 3, 4, 5, (index + 6) as u8]);
+            body.extend_from_slice(name.as_bytes());
+        }
+        decode_dual_connections_page(&body)
+            .expect("a complete named page")
+            .peers()
+    }
+
+    #[test]
+    fn a_renamed_phone_does_not_make_the_only_connected_source_foreign() {
+        let peers = named_peer_records(&[(true, "Phone")]);
+        let mut projection = PeerProjection {
+            local_source_name: Some("Renamed phone".to_owned()),
+            ..PeerProjection::default()
+        };
+        let ready = projection
+            .project_view(true, true, Some(&peers))
+            .expect("the confirmed list");
+        assert_eq!(
+            ready[0].controls_this_device, None,
+            "the phone may have been renamed after pairing; a name mismatch is not proof of another source"
+        );
+    }
+
+    #[test]
+    fn two_connected_sources_matching_the_local_name_are_both_unknown() {
+        let peers = named_peer_records(&[(true, "Phone"), (true, "phone")]);
+        let mut projection = PeerProjection {
+            local_source_name: Some("Phone".to_owned()),
+            ..PeerProjection::default()
+        };
+        let ready = projection
+            .project_view(true, true, Some(&peers))
+            .expect("the confirmed list");
+        assert_eq!(ready[0].controls_this_device, None);
+        assert_eq!(ready[1].controls_this_device, None);
+        assert_eq!(ready[0].source_name.as_deref(), Some("Phone"));
+        assert_eq!(ready[1].source_name.as_deref(), Some("phone"));
+    }
+
+    #[test]
+    fn a_unique_local_match_confirms_other_connected_sources_as_foreign() {
+        let peers = named_peer_records(&[(true, "Phone"), (true, "Tablet"), (false, "Phone")]);
+        let mut projection = PeerProjection {
+            local_source_name: Some("  PHONE ".to_owned()),
+            ..PeerProjection::default()
+        };
+        let ready = projection
+            .project_view(true, true, Some(&peers))
+            .expect("the confirmed list");
+        assert_eq!(ready[0].controls_this_device, Some(true));
+        assert_eq!(
+            ready[1].controls_this_device,
+            Some(false),
+            "once the unique local source is known, the other connected source is confirmed foreign"
+        );
+        assert_eq!(ready[2].controls_this_device, Some(false));
+    }
+
+    #[test]
+    fn the_projection_drops_display_labels_carrying_private_identifiers() {
+        let peers = named_peer_records(&[
+            (true, "Phone AA:BB:CC:DD:EE:FF"),
+            (true, "Phone AA-BB-CC-DD-EE-FF"),
+            (false, "AABBCCDDEEFF"),
+            (false, "3944TEST00000000"),
+            (false, "Pixel 8 Pro"),
+        ]);
+        let mut projection = PeerProjection::default();
+        let ready = projection
+            .project_view(true, true, Some(&peers))
+            .expect("the confirmed list");
+        assert_eq!(ready[0].source_name, None);
+        assert_eq!(ready[1].source_name, None);
+        assert_eq!(ready[2].source_name, None);
+        assert_eq!(ready[3].source_name, None);
+        assert_eq!(ready[4].source_name.as_deref(), Some("Pixel 8 Pro"));
+        let debug = format!("{ready:?}");
+        for needle in ["AA:BB", "AA-BB", "AABBCCDDEEFF", "3944TEST", "Pixel"] {
+            assert!(!debug.contains(needle), "label leaked in Debug: {debug}");
+        }
     }
 
     #[test]

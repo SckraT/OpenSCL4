@@ -23,6 +23,75 @@ class ModularPeerSourceLabelsTest {
     }
 
     @Test
+    fun aSingleControllingClaimStaysResolvedWhileDuplicateClaimsBecomeUnknown() {
+        val memory = ModularSourceLabelMemory()
+        val phone = ModularPilotPeer(
+            id = 81L,
+            connected = true,
+            controlsThisDevice = true,
+            sourceName = "Pixel",
+        )
+        val desktop = ModularPilotPeer(
+            id = 82L,
+            connected = true,
+            controlsThisDevice = false,
+            sourceName = "Desktop",
+        )
+        val single = memory.presentation(listOf(phone, desktop))
+        assertEquals(true, single.controlsThisDevice[phone.id])
+        assertEquals(false, single.controlsThisDevice[desktop.id])
+
+        val ambiguous = memory.presentation(listOf(phone, desktop.copy(controlsThisDevice = true)))
+        assertEquals(null, ambiguous.controlsThisDevice[phone.id])
+        assertEquals(null, ambiguous.controlsThisDevice[desktop.id])
+    }
+
+    @Test
+    fun aChangedPeerListInvalidatesAPendingSelection() {
+        val peer = ModularPilotPeer(id = 91L, connected = true, controlsThisDevice = null, sourceName = "Pixel")
+        val list = listOf(peer)
+        val selection = ModularSourceSelection(peer.id, list)
+
+        assertEquals(peer, selection.currentPeer(list))
+        assertEquals(
+            null,
+            selection.currentPeer(list + ModularPilotPeer(id = 92L, connected = true)),
+        )
+        assertEquals(null, selection.currentPeer(listOf(peer.copy(controlsThisDevice = false))))
+        assertEquals(
+            null,
+            selection.currentPeer(listOf(ModularPilotPeer(id = 92L, connected = false), peer)),
+        )
+    }
+
+    @Test
+    fun twoActiveClaimsToBeThisPhoneNeverBothRenderThisPhone() {
+        val memory = ModularSourceLabelMemory()
+        val first = ModularPilotPeer(
+            id = 71L,
+            connected = true,
+            controlsThisDevice = true,
+            sourceName = "Same",
+        )
+        val second = ModularPilotPeer(
+            id = 72L,
+            connected = true,
+            controlsThisDevice = true,
+            sourceName = "Same",
+        )
+
+        val labels = memory.labels(listOf(first, second))
+
+        assertEquals(ModularSourceLabel.Fallback(1), labels[first.id])
+        assertEquals(ModularSourceLabel.Fallback(2), labels[second.id])
+        assertEquals(
+            "a reorder keeps the fallback of the same opaque token",
+            labels,
+            memory.labels(listOf(second, first)),
+        )
+    }
+
+    @Test
     fun duplicateNamesUseDistinctStableFallbacksAndTheControllingPhoneIsNamed() {
         val memory = ModularSourceLabelMemory()
         val phone = ModularPilotPeer(

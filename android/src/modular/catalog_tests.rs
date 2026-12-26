@@ -5352,6 +5352,59 @@ fn a3062_remembered_source_disconnects_and_reconnects_through_its_token() {
 }
 
 #[test]
+fn a3062_local_adapter_name_marks_only_a_unique_connected_match() {
+    let frames = SentFrames::default();
+    let service = ModularSessionService::new();
+    service.set_local_source_name(Some("  desktop ".to_owned()));
+    service
+        .open_with(
+            RecordingProvider {
+                inner: VirtualA3062,
+                frames: frames.clone(),
+            },
+            model_target(),
+        )
+        .expect("the virtual A3062 session opens");
+    let ready = wait_for_ready(&service);
+    let peers = snapshot_of(&ready)
+        .peers
+        .clone()
+        .expect("the A3062 publishes its confirmed source list");
+    assert_eq!(peers[0].source_name.as_deref(), Some("Desktop"));
+    assert_eq!(peers[0].controls_this_device, Some(true));
+    assert_eq!(
+        peers[1].controls_this_device,
+        Some(false),
+        "the inactive source is not connected and cannot be confused with the controlling phone"
+    );
+    let _ = service.close_session();
+
+    let frames = SentFrames::default();
+    let service = ModularSessionService::new();
+    service.set_local_source_name(Some("Renamed phone".to_owned()));
+    service
+        .open_with(
+            RecordingProvider {
+                inner: VirtualA3062,
+                frames: frames.clone(),
+            },
+            model_target(),
+        )
+        .expect("the virtual A3062 session opens");
+    let ready = wait_for_ready(&service);
+    let peers = snapshot_of(&ready)
+        .peers
+        .clone()
+        .expect("the A3062 publishes its confirmed source list");
+    assert_eq!(
+        peers[0].controls_this_device, None,
+        "a renamed phone leaves the connected source's control identity unknown, not foreign"
+    );
+    assert_no_peer_identifiers(&format!("{ready:?}"));
+    let _ = service.close_session();
+}
+
+#[test]
 fn a3062_last_confirmed_sources_survive_link_loss_and_close() {
     let cut = Arc::new(AtomicBool::new(false));
     let (service, frames) = open_recorded(

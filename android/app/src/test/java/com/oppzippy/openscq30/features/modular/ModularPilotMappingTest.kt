@@ -272,6 +272,21 @@ class ModularPilotMappingTest {
     }
 
     @Test
+    fun peerToStringRedactsTheDisplayLabel() {
+        val peer = ModularPilotPeer(
+            id = 1L,
+            connected = true,
+            controlsThisDevice = null,
+            sourceName = "Pixel 8 Pro",
+        )
+
+        val rendered = peer.toString()
+
+        assertFalse("the display label stays out of Kotlin toString", rendered.contains("Pixel"))
+        assertTrue(rendered.contains("ModularPilotPeer"))
+    }
+
+    @Test
     fun sourceActionsMapToTheBoundaryVocabulary() {
         assertEquals(ModularPeerAction.FORGET, ModularPilotPeerAction.FORGET.toBinding())
         assertEquals(ModularPeerAction.CONNECT, ModularPilotPeerAction.CONNECT.toBinding())

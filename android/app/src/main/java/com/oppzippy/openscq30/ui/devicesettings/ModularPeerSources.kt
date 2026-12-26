@@ -15,7 +15,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -56,24 +55,59 @@ internal sealed interface ModularSourceLabel {
  * reordering the same peers keeps their labels and replacing a peer cannot inherit the old fallback.
  * The connected source matching the local adapter is labelled as this phone.
  */
+internal data class ModularSourcePresentation(
+    val labels: Map<Long, ModularSourceLabel>,
+    val controlsThisDevice: Map<Long, Boolean?>,
+)
+
 internal class ModularSourceLabelMemory {
     private val fallbackOrdinals = mutableMapOf<Long, Int>()
 
-    fun labels(peers: List<ModularPilotPeer>): Map<Long, ModularSourceLabel> {
+    fun labels(peers: List<ModularPilotPeer>): Map<Long, ModularSourceLabel> = presentation(peers).labels
+
+    fun presentation(peers: List<ModularPilotPeer>): ModularSourcePresentation {
+        val controls = resolvedControls(peers)
         val availableNames = peers.associate { peer -> peer.id to usableSourceName(peer.sourceName) }
         val counts = availableNames.values.filterNotNull().groupingBy { it.lowercase() }.eachCount()
-        return peers.associate { peer ->
+        val labels = peers.associate { peer ->
             val uniqueName = availableNames[peer.id]?.takeIf { counts.getValue(it.lowercase()) == 1 }
             peer.id to when {
                 uniqueName != null -> ModularSourceLabel.Name(uniqueName)
-                peer.controlsThisDevice == true -> ModularSourceLabel.ThisPhone
+                controls[peer.id] == true -> ModularSourceLabel.ThisPhone
                 else -> ModularSourceLabel.Fallback(fallbackOrdinal(peer.id))
             }
+        }
+        return ModularSourcePresentation(labels, controls)
+    }
+
+    /**
+     * At most one source may claim to be this phone's control. Duplicate claims are ambiguous and stay
+     * unresolved, so neither row gets the "This phone" label or marker and both warn before Disconnect.
+     */
+    private fun resolvedControls(peers: List<ModularPilotPeer>): Map<Long, Boolean?> {
+        val claimed = peers.count { it.controlsThisDevice == true }
+        return peers.associate { peer ->
+            val resolved = if (peer.controlsThisDevice == true && claimed != 1) null else peer.controlsThisDevice
+            peer.id to resolved
         }
     }
 
     private fun fallbackOrdinal(id: Long): Int =
         fallbackOrdinals.getOrPut(id) { (fallbackOrdinals.values.maxOrNull() ?: 0) + 1 }
+}
+
+/**
+ * A pending source confirmation bound to the exact list it was opened from.
+ *
+ * A changed confirmed list invalidates the selection, so a delayed confirmation can never send an action
+ * for a token chosen from a stale list.
+ */
+internal data class ModularSourceSelection(
+    val peerId: Long,
+    val peers: List<ModularPilotPeer>,
+) {
+    fun currentPeer(peers: List<ModularPilotPeer>): ModularPilotPeer? =
+        if (peers == this.peers) peers.firstOrNull { it.id == peerId } else null
 }
 
 private fun usableSourceName(raw: String?): String? {
@@ -100,17 +134,17 @@ internal fun ModularPeerSources(
 ) {
     if (peers == null) return
     val labelsMemory = remember { ModularSourceLabelMemory() }
-    val labels = labelsMemory.labels(peers)
-    var forgetCandidate by remember { mutableStateOf<ModularPilotPeer?>(null) }
-    var disconnectCurrentCandidate by remember { mutableStateOf<ModularPilotPeer?>(null) }
-    LaunchedEffect(peers) {
-        forgetCandidate = null
-        disconnectCurrentCandidate = null
-    }
+    val presentation = labelsMemory.presentation(peers)
+    val labels = presentation.labels
+    val controlsThisDevice = presentation.controlsThisDevice
+    var forgetSelection by remember(peers) { mutableStateOf<ModularSourceSelection?>(null) }
+    var disconnectSelection by remember(peers) { mutableStateOf<ModularSourceSelection?>(null) }
+    val forgetCandidate = forgetSelection?.currentPeer(peers)
+    val disconnectCurrentCandidate = disconnectSelection?.currentPeer(peers)
     disconnectCurrentCandidate?.let { candidate ->
-        val controlsThisPhone = candidate.controlsThisDevice == true
+        val controlsThisPhone = controlsThisDevice[candidate.id] == true
         AlertDialog(
-            onDismissRequest = { disconnectCurrentCandidate = null },
+            onDismissRequest = { disconnectSelection = null },
             title = {
                 Text(
                     stringResource(
@@ -138,13 +172,13 @@ internal fun ModularPeerSources(
                     enabled = enabled,
                     modifier = Modifier.testTag("modular_source_confirm_disconnect_current_${candidate.id}"),
                     onClick = {
-                        disconnectCurrentCandidate = null
+                        disconnectSelection = null
                         if (enabled) onAction(candidate, ModularPilotPeerAction.DISCONNECT)
                     },
                 ) { Text(stringResource(R.string.modular_source_disconnect)) }
             },
             dismissButton = {
-                TextButton(onClick = { disconnectCurrentCandidate = null }) {
+                TextButton(onClick = { disconnectSelection = null }) {
                     Text(stringResource(R.string.cancel))
                 }
             },
@@ -152,7 +186,7 @@ internal fun ModularPeerSources(
     }
     forgetCandidate?.let { candidate ->
         AlertDialog(
-            onDismissRequest = { forgetCandidate = null },
+            onDismissRequest = { forgetSelection = null },
             title = { Text(stringResource(R.string.modular_source_forget_title)) },
             text = { Text(stringResource(R.string.modular_source_forget_text)) },
             confirmButton = {
@@ -160,13 +194,13 @@ internal fun ModularPeerSources(
                     enabled = enabled,
                     modifier = Modifier.testTag("modular_source_confirm_forget_${candidate.id}"),
                     onClick = {
-                        forgetCandidate = null
+                        forgetSelection = null
                         if (enabled) onAction(candidate, ModularPilotPeerAction.FORGET)
                     },
                 ) { Text(stringResource(R.string.modular_source_forget)) }
             },
             dismissButton = {
-                TextButton(onClick = { forgetCandidate = null }) {
+                TextButton(onClick = { forgetSelection = null }) {
                     Text(stringResource(R.string.cancel))
                 }
             },
@@ -255,7 +289,7 @@ internal fun ModularPeerSources(
                                     },
                                     modifier = Modifier.testTag("modular_source_state_${peer.id}"),
                                 )
-                                if (peer.controlsThisDevice == true) {
+                                if (controlsThisDevice[peer.id] == true) {
                                     Text(
                                         stringResource(R.string.modular_source_controls_this_device),
                                         style = MaterialTheme.typography.labelLarge,
@@ -279,8 +313,8 @@ internal fun ModularPeerSources(
                                     outlined = true,
                                 ) {
                                     if (enabled) {
-                                        if (peer.controlsThisDevice != false) {
-                                            disconnectCurrentCandidate = peer
+                                        if (controlsThisDevice[peer.id] != false) {
+                                            disconnectSelection = ModularSourceSelection(peer.id, peers)
                                         } else {
                                             onAction(peer, ModularPilotPeerAction.DISCONNECT)
                                         }
@@ -301,7 +335,9 @@ internal fun ModularPeerSources(
                                 describedLabel = sourceLabel,
                                 enabled = enabled,
                                 outlined = false,
-                                onClick = { if (enabled) forgetCandidate = peer },
+                                onClick = {
+                                    if (enabled) forgetSelection = ModularSourceSelection(peer.id, peers)
+                                },
                             )
                         }
                     }

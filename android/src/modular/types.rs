@@ -155,11 +155,15 @@ pub struct ModularPeer {
     pub id: u64,
     /// Whether the device reports this source as currently connected.
     pub connected: bool,
-    /// Whether this connected source matches the phone's own Bluetooth adapter name.
+    /// Whether the confirmed list identifies this source as this phone's control.
     ///
-    /// `None` means the connected source's control identity could not be
-    /// established (the local adapter name or the record name is unusable), so
-    /// the UI confirms a disconnect instead of assuming the source is another device.
+    /// `Some(true)` is only the unique connected source whose sanitized label
+    /// matches the phone's own Bluetooth adapter name. `Some(false)` is a
+    /// disconnected source or a connected source confirmed to be another device
+    /// once that unique match exists. `None` means the identity is unresolved
+    /// (the phone may have been renamed, a name is unavailable, or duplicate
+    /// connected names match the local name), so the UI warns before Disconnect
+    /// instead of assuming the source is another device.
     pub controls_this_device: Option<bool>,
     /// Sanitized label the UI can show for this source; presentation only.
     ///
@@ -1251,6 +1255,19 @@ const fn read_only_reason(reason: UnidentifiedReason) -> ModularReadOnlyReason {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn modular_peer_debug_redacts_its_display_label() {
+        let peer = ModularPeer {
+            id: 1,
+            connected: true,
+            controls_this_device: None,
+            source_name: Some("Pixel 8 Pro".to_owned()),
+        };
+        let debug = format!("{peer:?}");
+        assert!(debug.contains("<redacted-source-name>"));
+        assert!(!debug.contains("Pixel"));
+    }
 
     #[test]
     fn peer_list_failures_stay_distinct_from_generic_unconfirmed() {

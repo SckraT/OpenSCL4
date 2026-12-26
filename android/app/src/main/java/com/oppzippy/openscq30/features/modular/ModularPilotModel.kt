@@ -127,7 +127,13 @@ data class ModularPilotPeer(
     /** True when this source matched this phone, false when confirmed not to, null when unresolved. */
     val controlsThisDevice: Boolean? = false,
     val sourceName: String? = null,
-)
+) {
+    override fun toString(): String {
+        val renderedSourceName = sourceName?.let { "<redacted-source-name>" } ?: "null"
+        return "ModularPilotPeer(id=$id, connected=$connected, " +
+            "controlsThisDevice=$controlsThisDevice, sourceName=$renderedSourceName)"
+    }
+}
 
 /** The actions a remembered source supports without exposing a position or address. */
 enum class ModularPilotPeerAction {

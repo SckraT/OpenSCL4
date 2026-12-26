@@ -4,7 +4,9 @@
 //! dual-connections flag is enabled. Every page starts with the total page
 //! count and a one-based page index, followed by peer records. A record is a
 //! length byte, the connection flag, six Bluetooth address bytes and a
-//! zero-padded name; the length byte counts the whole record.
+//! zero-padded name; the length byte counts the whole record. A name carrying a
+//! private identifier (Bluetooth address or model-prefixed serial) is rejected
+//! like a malformed name, so it never crosses the UniFFI boundary.
 //!
 //! A published entry carries the peer's connection state, a sanitized display
 //! label from its zero-padded name, and its opaque [`PeerId`]. The id is stable
@@ -229,7 +231,9 @@ impl DualConnectionsPeer {
     /// Whether this is the connected source whose device name matches [local_name].
     ///
     /// The comparison uses a normalized internal fingerprint; neither the record
-    /// name nor the local name is stored in the published identity.
+    /// name nor the local name is stored in the published identity. A name is a
+    /// heuristic display hint, not an identity: only the list-level
+    /// [`source_control_identities`] decides whether the match is unique.
     pub fn is_connected_source_named(&self, local_name: &str) -> bool {
         self.connected
             && self
@@ -245,16 +249,85 @@ impl DualConnectionsPeer {
     /// A disconnected source is never controlling (`Some(false)`). A connected
     /// source with a missing or malformed record name, or a missing or unusable
     /// local name, leaves its control identity unknown instead of assuming it is
-    /// another device.
+    /// another device. A name mismatch is also unknown rather than foreign:
+    /// the phone may have been renamed after pairing, so only
+    /// [`source_control_identities`] can confirm another source after a unique
+    /// connected match.
     pub fn controlling_source(&self, local_name: Option<&str>) -> Option<bool> {
         if !self.connected {
             return Some(false);
         }
-        let local_name = local_name?;
-        if self.source_name.is_none() || normalized_name_text(local_name).is_none() {
-            return None;
-        }
-        Some(self.is_connected_source_named(local_name))
+        let local_name = normalized_name_fingerprint(local_name?)?;
+        let record_name = normalized_name_fingerprint(self.source_name.as_ref()?.as_str())?;
+        (record_name == local_name).then_some(true)
+    }
+}
+
+/// Whether one remembered source is the local phone, another source, or cannot
+/// be attributed from the confirmed list.
+///
+/// A display name is not an identity. Only a connected source whose sanitized
+/// name uniquely matches the local Bluetooth adapter name among the connected
+/// sources is [`Self::ThisDevice`]. Once that unique match exists, the other
+/// connected sources are [`Self::OtherDevice`]. Without such a match (the
+/// phone was renamed after pairing, the local name is unavailable, or two
+/// connected sources share the local name) every connected source stays
+/// [`Self::Unknown`], so the client warns instead of assuming another device.
+/// A disconnected source cannot be controlling and is [`Self::OtherDevice`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SourceControlIdentity {
+    /// The connected source is unambiguously this phone's controlling source.
+    ThisDevice,
+    /// The source does not control this device: it is disconnected, or another
+    /// connected source was unambiguously matched to the local adapter name.
+    OtherDevice,
+    /// The source is connected but its identity cannot be established.
+    Unknown,
+}
+
+/// Classifies every peer of a confirmed list against the local adapter name.
+///
+/// The local name and each record name are compared as normalized fingerprints;
+/// neither name leaves the classifier. This list-level decision is required:
+/// per-peer comparison alone would mark every connected peer with a stale
+/// saved name as foreign and could mark two duplicate active rows as this phone.
+pub fn source_control_identities(
+    peers: &[DualConnectionsPeer],
+    local_name: Option<&str>,
+) -> Vec<SourceControlIdentity> {
+    let local = local_name.and_then(normalized_name_fingerprint);
+    let matching = local.map_or(0, |local| {
+        peers
+            .iter()
+            .filter(|peer| peer.matches_fingerprint(local))
+            .count()
+    });
+    let unique_local = (matching == 1).then_some(local).flatten();
+    peers
+        .iter()
+        .map(|peer| {
+            if !peer.connected {
+                return SourceControlIdentity::OtherDevice;
+            }
+            let Some(local) = unique_local else {
+                return SourceControlIdentity::Unknown;
+            };
+            if peer.matches_fingerprint(local) {
+                SourceControlIdentity::ThisDevice
+            } else {
+                SourceControlIdentity::OtherDevice
+            }
+        })
+        .collect()
+}
+
+impl DualConnectionsPeer {
+    fn matches_fingerprint(&self, local: u64) -> bool {
+        self.connected
+            && self
+                .source_name
+                .and_then(|name| normalized_name_fingerprint(name.as_str()))
+                .is_some_and(|record| record == local)
     }
 }
 
@@ -541,7 +614,105 @@ fn normalized_name_text(name: &str) -> Option<String> {
         return None;
     }
     let normalized = trimmed.split_whitespace().collect::<Vec<_>>().join(" ");
-    (!normalized.is_empty()).then_some(normalized)
+    if normalized.is_empty() || contains_private_identifier(&normalized) {
+        return None;
+    }
+    Some(normalized)
+}
+
+/// Whether a normalized display label carries a private identifier that must
+/// not cross the UniFFI boundary.
+///
+/// A peer name is presentation text from the headphones, but a name that
+/// contains a Bluetooth address (colon, hyphen, space, dotted or compact) or a
+/// model-prefixed 16-character serial is indistinguishable from a leaked
+/// identifier. Such names are rejected before publication and the UI uses its
+/// localized fallback instead. Ordinary device names pass unchanged.
+fn contains_private_identifier(name: &str) -> bool {
+    (*b":- .")
+        .into_iter()
+        .any(|separator| contains_separated_mac(name.as_bytes(), separator))
+        || contains_compact_hex_identifier(name)
+        || contains_serial_identifier(name)
+}
+
+/// Whether the bytes contain six hex octets separated by `separator`.
+fn contains_separated_mac(bytes: &[u8], separator: u8) -> bool {
+    const MAC_LEN: usize = 17;
+    bytes.windows(MAC_LEN).any(|window| {
+        window.iter().enumerate().all(|(offset, byte)| {
+            if offset % 3 == 2 {
+                *byte == separator
+            } else {
+                byte.is_ascii_hexdigit()
+            }
+        })
+    })
+}
+
+/// Whether the text contains a run of at least twelve hex digits, the compact
+/// representation of a Bluetooth address (or a longer hex identifier).
+fn contains_compact_hex_identifier(name: &str) -> bool {
+    let mut run = 0usize;
+    for byte in name.bytes() {
+        if byte.is_ascii_hexdigit() {
+            run += 1;
+            if run >= 12 {
+                return true;
+            }
+        } else {
+            run = 0;
+        }
+    }
+    false
+}
+
+/// Whether the text carries a model-prefixed 16-character serial number.
+fn contains_serial_identifier(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    let mut start = 0;
+    while start < bytes.len() {
+        if !bytes[start].is_ascii_alphanumeric() {
+            start += 1;
+            continue;
+        }
+        let mut end = start;
+        while end < bytes.len() && bytes[end].is_ascii_alphanumeric() {
+            end += 1;
+        }
+        let token = &bytes[start..end];
+        if token.len() >= 16 && token.windows(16).any(is_model_serial_window) {
+            return true;
+        }
+        start = end;
+    }
+    false
+}
+
+/// Whether a 16-byte window looks like a known model-prefixed serial number.
+///
+/// The measured serials are 16 ASCII alphanumerics starting with the model
+/// code, either the public code (`A3954DEMO0000000`, `D1202...`) or its numeric
+/// part (`3944TEST00000000`, `1202...`). Using the registry's known model codes
+/// keeps ordinary device names that merely contain digits in the same shape
+/// from being rejected as identifiers.
+fn is_model_serial_window(window: &[u8]) -> bool {
+    if window.len() != 16 || !window.iter().all(u8::is_ascii_alphanumeric) {
+        return false;
+    }
+    crate::registry::DRIVERS.iter().any(|driver| {
+        let code = driver.code().as_bytes();
+        starts_with_ignore_ascii_case(window, code)
+            || code
+                .get(1..)
+                .is_some_and(|numeric| starts_with_ignore_ascii_case(window, numeric))
+    })
+}
+
+fn starts_with_ignore_ascii_case(window: &[u8], prefix: &[u8]) -> bool {
+    window
+        .get(..prefix.len())
+        .is_some_and(|candidate| candidate.eq_ignore_ascii_case(prefix))
 }
 
 /// A stable, non-reversible fingerprint of one normalized device name.
@@ -802,6 +973,117 @@ mod tests {
         assert!(!peers[0].is_connected_source_named(""));
         let debug = format!("{peers:?}");
         assert!(!debug.contains("Desktop") && !debug.contains("Phone model"));
+    }
+
+    fn named_page(records: &[(bool, &str)]) -> Vec<DualConnectionsPeer> {
+        let mut body = vec![1, 1];
+        for (index, (connected, name)) in records.iter().enumerate() {
+            body.push((PEER_RECORD_HEADER + name.len()) as u8);
+            body.push(u8::from(*connected));
+            body.extend_from_slice(&[1, 2, 3, 4, 5, (index + 6) as u8]);
+            body.extend_from_slice(name.as_bytes());
+        }
+        decode_dual_connections_page(&body)
+            .expect("a named page")
+            .peers()
+    }
+
+    #[test]
+    fn classifies_a_connected_source_from_the_whole_list() {
+        let peers = named_page(&[(true, "Phone"), (true, "Tablet"), (false, "Phone")]);
+
+        assert_eq!(
+            source_control_identities(&peers, Some(" phone ")),
+            vec![
+                SourceControlIdentity::ThisDevice,
+                SourceControlIdentity::OtherDevice,
+                SourceControlIdentity::OtherDevice,
+            ],
+            "a unique connected match marks the other connected source as confirmed foreign"
+        );
+        assert_eq!(
+            source_control_identities(&peers, Some("Renamed phone")),
+            vec![
+                SourceControlIdentity::Unknown,
+                SourceControlIdentity::Unknown,
+                SourceControlIdentity::OtherDevice,
+            ],
+            "a renamed phone leaves every connected source unknown"
+        );
+        assert_eq!(
+            source_control_identities(&peers, None),
+            vec![
+                SourceControlIdentity::Unknown,
+                SourceControlIdentity::Unknown,
+                SourceControlIdentity::OtherDevice,
+            ],
+            "a missing local name cannot attribute a connected source"
+        );
+
+        let duplicates = named_page(&[(true, "Phone"), (true, "PHONE")]);
+        assert_eq!(
+            source_control_identities(&duplicates, Some("Phone")),
+            vec![
+                SourceControlIdentity::Unknown,
+                SourceControlIdentity::Unknown
+            ],
+            "duplicate active names matching the local adapter are ambiguous"
+        );
+    }
+
+    #[test]
+    fn a_name_change_does_not_prove_that_a_connected_source_is_foreign() {
+        let peers = decode_dual_connections_page(&[
+            1, 1, // one page, index one
+            13, 1, 1, 2, 3, 4, 5, 6, b'P', b'h', b'o', b'n', b'e',
+        ])
+        .expect("a connected named source")
+        .peers();
+        assert_eq!(peers[0].source_name(), Some("Phone"));
+        assert_eq!(
+            peers[0].controlling_source(Some("Renamed phone")),
+            None,
+            "a phone renamed after pairing leaves the controlling identity unknown, not foreign"
+        );
+    }
+
+    #[test]
+    fn a_display_label_with_a_private_identifier_is_not_published() {
+        let names: &[(&str, Option<&str>)] = &[
+            ("Phone AA:BB:CC:DD:EE:FF", None),
+            ("Phone AA-BB-CC-DD-EE-FF", None),
+            ("Pixel AABBCCDDEEFF", None),
+            ("Phone AA BB CC DD EE FF", None),
+            ("Phone (A1:B2:C3:D4:E5:F6)", None),
+            ("3944TEST00000000", None),
+            ("A3954DEMO0000000", None),
+            ("Phone 3944TEST00000000", None),
+            ("3944test00000000", None),
+            ("A3954embed00000000", None),
+            ("Pixel 8 Pro", Some("Pixel 8 Pro")),
+            ("Samsung Galaxy S24", Some("Samsung Galaxy S24")),
+            ("iPhone 15 Pro Max", Some("iPhone 15 Pro Max")),
+            ("2024iPhone15ProMax", Some("2024iPhone15ProMax")),
+            ("GalaxyS24Ultra12", Some("GalaxyS24Ultra12")),
+            ("DESKTOP-ABC123", Some("DESKTOP-ABC123")),
+            ("Office PC", Some("Office PC")),
+        ];
+        for (raw, expected) in names {
+            let mut body = vec![1, 1];
+            body.push((PEER_RECORD_HEADER + raw.len()) as u8);
+            body.push(1);
+            body.extend_from_slice(&[1, 2, 3, 4, 5, 6]);
+            body.extend_from_slice(raw.as_bytes());
+            let peers = decode_dual_connections_page(&body)
+                .expect("the record layout is still valid")
+                .peers();
+            assert_eq!(peers[0].source_name(), *expected, "display label {raw:?}");
+            let debug = format!("{peers:?}");
+            assert!(
+                !debug.contains(raw),
+                "the display label stays out of Debug: {debug}"
+            );
+        }
     }
 
     #[test]
