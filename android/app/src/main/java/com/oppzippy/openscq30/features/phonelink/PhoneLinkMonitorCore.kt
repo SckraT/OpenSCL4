@@ -8,6 +8,10 @@ import kotlinx.coroutines.flow.asStateFlow
  * The stateful part of [AndroidPhoneLinkMonitor], kept free of Android types so the adapter wiring can be tested on
  * the JVM. It merges profile scans, classic-profile proxies and ACL broadcasts, and drops all evidence when Bluetooth
  * access is not ready.
+ *
+ * An ACL disconnect is kept as an explicit physical fact in [PhoneLinkSignals.disconnectedAddresses] until a later
+ * positive observation of the same address or a reset, so an empty snapshot or a still-published Ready revision of
+ * the app session cannot hide the loss.
  */
 internal class PhoneLinkMonitorCore {
     private val state = MutableStateFlow(PhoneLinkSignals())
@@ -15,6 +19,7 @@ internal class PhoneLinkMonitorCore {
 
     private val aclAddresses = mutableSetOf<String>()
     private val classicAddresses = mutableMapOf<Int, Set<String>>()
+    private val disconnectedAddresses = mutableSetOf<String>()
     private var gattAddresses: Set<String> = emptySet()
     private var access = BluetoothAccess.Unknown
 
@@ -30,12 +35,16 @@ internal class PhoneLinkMonitorCore {
     }
 
     fun onAclConnected(address: String) {
-        aclAddresses += canonicalMacAddress(address)
+        val normalized = canonicalMacAddress(address)
+        disconnectedAddresses -= normalized
+        aclAddresses += normalized
         publish()
     }
 
     fun onAclDisconnected(address: String) {
-        aclAddresses -= canonicalMacAddress(address)
+        val normalized = canonicalMacAddress(address)
+        removeObserved(normalized)
+        disconnectedAddresses += normalized
         publish()
     }
 
@@ -55,6 +64,7 @@ internal class PhoneLinkMonitorCore {
         this.access = access
         if (access == BluetoothAccess.Ready) {
             this.gattAddresses = gattAddresses.mapTo(mutableSetOf(), ::canonicalMacAddress)
+            disconnectedAddresses -= this.gattAddresses
         } else {
             clear()
         }
@@ -62,7 +72,9 @@ internal class PhoneLinkMonitorCore {
     }
 
     fun onProfileDevices(profile: Int, addresses: Collection<String>) {
-        classicAddresses[profile] = addresses.mapTo(mutableSetOf(), ::canonicalMacAddress)
+        val normalized = addresses.mapTo(mutableSetOf(), ::canonicalMacAddress)
+        classicAddresses[profile] = normalized
+        disconnectedAddresses -= normalized
         publish()
     }
 
@@ -71,9 +83,19 @@ internal class PhoneLinkMonitorCore {
         publish()
     }
 
+    private fun removeObserved(address: String) {
+        aclAddresses -= address
+        gattAddresses = gattAddresses - address
+        for (profile in classicAddresses.keys.toList()) {
+            val remaining = classicAddresses.getValue(profile) - address
+            if (remaining.isEmpty()) classicAddresses.remove(profile) else classicAddresses[profile] = remaining
+        }
+    }
+
     private fun clear() {
         aclAddresses.clear()
         classicAddresses.clear()
+        disconnectedAddresses.clear()
         gattAddresses = emptySet()
     }
 
@@ -90,6 +112,7 @@ internal class PhoneLinkMonitorCore {
             access = access,
             profileAddresses = profileAddresses,
             aclAddresses = aclAddresses.toSet(),
+            disconnectedAddresses = disconnectedAddresses.toSet(),
         )
     }
 }

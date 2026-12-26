@@ -517,7 +517,7 @@ class ModularPilotViewModel @Inject constructor(
         perform: suspend (ModularSessionToken?) -> T,
         store: (ModularPilotUiState, T) -> ModularPilotUiState,
     ) {
-        if (_uiState.value.busy || _uiState.value.phoneLinkBlocked) {
+        if (_uiState.value.busy || phoneLinkBlockedNow()) {
             return
         }
         // The token is the one carried by the displayed snapshot; every write of the action is bound to it,
@@ -564,9 +564,25 @@ class ModularPilotViewModel @Inject constructor(
         }
     }
 
+    /**
+     * The live phone-link gate for the displayed state; it sees a loss that the collector has not
+     * published to [ModularPilotUiState.phoneLinkBlocked] yet.
+     */
+    private fun phoneLinkBlockedNow(): Boolean {
+        val state = _uiState.value
+        val ready = state.view.connection is ModularPilotConnection.Ready
+        return phoneLinkGate.update(
+            signals = phoneLinkMonitor.snapshot.value,
+            address = coordinator.activeTargetAddress(),
+            liveSession = ready,
+            identity = state.sequence,
+            ready = ready,
+        ).blocked
+    }
+
     /** A write that completed across a phone-link loss is never presented as applied. */
     private fun guardOutcome(outcome: ModularPilotWriteOutcome): ModularPilotWriteOutcome {
-        if (!_uiState.value.phoneLinkBlocked) return outcome
+        if (!phoneLinkBlockedNow()) return outcome
         return when (outcome) {
             is ModularPilotWriteOutcome.Applied,
             is ModularPilotWriteOutcome.AlreadyInState,

@@ -185,6 +185,43 @@ class ModularPilotActionTest {
     }
 
     @Test
+    fun writesAreIgnoredWhileThePhoneLinkBlocksControlButDisconnectAndRetryStayAvailable() = runBlocking {
+        var writes = 0
+        var disconnects = 0
+        var retries = 0
+        val handler = ModularPilotActionHandler(
+            currentSequence = { 9L },
+            processId = "process",
+            disconnect = { disconnects += 1 },
+            retry = { retries += 1 },
+            quickPreset = { writes += 1 },
+            setSetting = { writes += 1 },
+            writesBlocked = { true },
+            timeoutMillis = 1_000L,
+        )
+
+        assertEquals(
+            ModularPilotActionHandler.Result.Ignored(ModularPilotActionHandler.Reason.PHONE_LINK),
+            handler.handle(request(ModularPilotAction.SET_SETTING, sequence = 9L)),
+        )
+        assertEquals(
+            ModularPilotActionHandler.Result.Ignored(ModularPilotActionHandler.Reason.PHONE_LINK),
+            handler.handle(request(ModularPilotAction.QUICK_PRESET, sequence = 9L)),
+        )
+        assertEquals(
+            ModularPilotActionHandler.Result.Accepted,
+            handler.handle(request(ModularPilotAction.DISCONNECT, sequence = 9L)),
+        )
+        assertEquals(
+            ModularPilotActionHandler.Result.Accepted,
+            handler.handle(request(ModularPilotAction.RETRY, sequence = 9L)),
+        )
+        assertEquals("a blocked phone link sends no write or preset action", 0, writes)
+        assertEquals(1, disconnects)
+        assertEquals(1, retries)
+    }
+
+    @Test
     fun everyRevisionAndSessionGetsADistinctIntentIdentity() {
         val base = request(ModularPilotAction.DISCONNECT, sequence = 5L)
         val otherRevision = base.copy(sequence = 6L)

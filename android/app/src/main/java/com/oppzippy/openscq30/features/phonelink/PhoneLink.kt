@@ -8,11 +8,19 @@ enum class PhoneBluetoothLink { Linked, NotLinked, Unknown }
 /** Why the phone link can or cannot be observed right now. */
 enum class BluetoothAccess { Ready, Off, PermissionDenied, Unsupported, Unknown }
 
-/** Raw phone-link signals: a profile scan seed and live ACL events. */
+/**
+ * Raw phone-link signals: a profile scan seed, live ACL events and confirmed physical disconnects.
+ *
+ * An empty observation set means no link was observed, which is not the same fact as a confirmed
+ * disconnect. [disconnectedAddresses] holds addresses Android explicitly reported as physically
+ * disconnected (ACTION_ACL_DISCONNECTED) until a later positive observation or a reset; an old Ready
+ * revision of the app session never clears it.
+ */
 data class PhoneLinkSignals(
     val access: BluetoothAccess = BluetoothAccess.Unknown,
     val profileAddresses: Set<String> = emptySet(),
     val aclAddresses: Set<String> = emptySet(),
+    val disconnectedAddresses: Set<String> = emptySet(),
 )
 
 /**
@@ -39,11 +47,12 @@ data class PhoneLinkSnapshot(
 /**
  * Whether the phone's observed Bluetooth link forbids controlling [address].
  *
- * A known Bluetooth off, missing permission or unsupported radio blocks writes. An
- * unknown adapter state or a transiently empty profile/ACL observation does not
- * claim `NotLinked`, and a live RFCOMM session of this address ([liveSession])
- * corroborates the link like the shared link snapshot does; a ready adapter whose
- * non-empty observations omit the device without a live session blocks.
+ * A known Bluetooth off, missing permission or unsupported radio blocks writes, and so does an
+ * explicit physical disconnect of [address]: that confirmed event is never neutralised by a last
+ * published Ready revision ([liveSession]) or by an empty observation set. An unknown adapter state
+ * or a transiently empty profile/ACL observation without an explicit disconnect does not claim
+ * `NotLinked`. A live app session ([liveSession]) corroborates the link only for a non-empty
+ * observation that omits the device; a non-empty ready observation without the device blocks.
  */
 fun phoneLinkBlocksControl(signals: PhoneLinkSignals, address: String?, liveSession: Boolean = false): Boolean {
     if (address == null) return false
@@ -53,6 +62,11 @@ fun phoneLinkBlocksControl(signals: PhoneLinkSignals, address: String?, liveSess
         BluetoothAccess.Unknown -> false
 
         BluetoothAccess.Ready -> {
+            val target = canonicalMacAddress(address)
+            if (signals.disconnectedAddresses.any { canonicalMacAddress(it) == target }) {
+                // A confirmed physical disconnect is a separate fact from the app session's last Ready.
+                return true
+            }
             if (signals.profileAddresses.isEmpty() && signals.aclAddresses.isEmpty()) {
                 // A transiently empty observation is not evidence that the link is gone.
                 return false
@@ -62,6 +76,7 @@ fun phoneLinkBlocksControl(signals: PhoneLinkSignals, address: String?, liveSess
                 profileAddresses = signals.profileAddresses,
                 aclAddresses = signals.aclAddresses,
                 controlledAddress = address.takeIf { liveSession },
+                disconnectedAddresses = signals.disconnectedAddresses,
             )
             snapshot.linkOf(address) == PhoneBluetoothLink.NotLinked
         }
@@ -74,14 +89,17 @@ object PhoneLinkReducer {
         profileAddresses: Collection<String>,
         aclAddresses: Collection<String>,
         controlledAddress: String?,
+        disconnectedAddresses: Collection<String> = emptySet(),
     ): PhoneLinkSnapshot {
         val controlled = controlledAddress?.let(::canonicalMacAddress)
         if (access != BluetoothAccess.Ready) {
             return PhoneLinkSnapshot(access, emptySet(), controlled)
         }
+        val disconnected = disconnectedAddresses.mapTo(mutableSetOf(), ::canonicalMacAddress)
         val linkedAddresses = buildSet {
             profileAddresses.mapTo(this) { canonicalMacAddress(it) }
             aclAddresses.mapTo(this) { canonicalMacAddress(it) }
+            removeAll(disconnected)
         }
         return PhoneLinkSnapshot(access, linkedAddresses, controlled)
     }

@@ -200,7 +200,8 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
             ActionEntryPoint::class.java,
         )
         // The surfaces have to keep following the session this action starts or ends.
-        entryPoint.presenter().ensureStarted()
+        val presenter = entryPoint.presenter()
+        presenter.ensureStarted()
         val coordinator = entryPoint.coordinator()
         val service = entryPoint.modularDeviceService()
         val storedQuickPresets = entryPoint.storedQuickPresets()
@@ -209,6 +210,7 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
             currentViewRevision = { coordinator.pilotState.value.view.revision },
             currentSessionGeneration = { coordinator.pilotState.value.sessionToken?.generation },
             processId = ModularPilotProcess.id,
+            writesBlocked = { presenter.isControlBlocked() },
             disconnect = { action ->
                 disconnectSurfaceSession(coordinator, action) {
                     if (DeviceService.isRunning.value) stopClosedModeService(context)

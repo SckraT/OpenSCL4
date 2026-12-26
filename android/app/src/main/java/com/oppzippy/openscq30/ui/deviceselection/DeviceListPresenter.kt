@@ -22,6 +22,7 @@ object DeviceListPresenter {
             profileAddresses = phoneLink.profileAddresses,
             aclAddresses = phoneLink.aclAddresses,
             controlledAddress = appControl.macAddress.takeIf { appControl.phase == AppControl.Controlling },
+            disconnectedAddresses = phoneLink.disconnectedAddresses,
         )
         val featuredDevice = featuredMacAddress
             ?.let { pinned -> devices.firstOrNull { sameMacAddress(it.macAddress, pinned) } }

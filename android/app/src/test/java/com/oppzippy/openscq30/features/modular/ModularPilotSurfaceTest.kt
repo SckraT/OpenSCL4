@@ -3,6 +3,7 @@ package com.oppzippy.openscq30.features.modular
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
 import com.oppzippy.openscq30.features.phonelink.FakePhoneLinkMonitor
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkMonitorCore
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkSignals
 import com.oppzippy.openscq30.features.soundcoredevice.service.LegacySurfaceOwnership
 import com.oppzippy.openscq30.lib.bindings.ModularAvailability
@@ -901,6 +902,58 @@ class ModularPilotSurfaceTest {
             BluetoothAccess.Ready,
             profileAddresses = setOf("AA:BB:CC:DD:EE:FF"),
         )
+        runCurrent()
+        assertFalse(
+            "the pre-loss Ready revision stays read-only",
+            (sink.surfaces.last() as ModularPilotSurface.Ready).writable,
+        )
+
+        ready.value = state(sequence = 5L)
+        runCurrent()
+        assertTrue(
+            "a fresh Ready revision clears the block",
+            (sink.surfaces.last() as ModularPilotSurface.Ready).writable,
+        )
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun anAclDisconnectMakesEveryReadySurfaceReadOnlyUntilAFreshReadyRevision() = runTest {
+        val sink = RecordingSurfaceSink()
+        val core = PhoneLinkMonitorCore().apply {
+            applyScan(BluetoothAccess.Ready, setOf("AA:BB:CC:DD:EE:FF"))
+            onAclConnected("AA:BB:CC:DD:EE:FF")
+        }
+        val monitor = FakePhoneLinkMonitor(core.snapshot.value)
+        val ready = MutableStateFlow(state(sequence = 4L))
+        val coordinator = mockk<AutoConnectCoordinator> {
+            every { pilotState } returns ready
+            every { activeTargetAddress() } returns "AA:BB:CC:DD:EE:FF"
+        }
+        val presenter = ModularPilotSurfacePresenter(
+            coordinator = coordinator,
+            sink = sink,
+            scope = backgroundScope,
+            logger = { _, _ -> },
+            retryDelayMillis = 10L,
+            phoneLinkMonitor = monitor,
+        )
+        presenter.ensureStarted()
+        runCurrent()
+        assertTrue((sink.surfaces.last() as ModularPilotSurface.Ready).writable)
+
+        // The RFCOMM socket has not reported EOF yet: only the physical event says the link is gone.
+        core.onAclDisconnected("AA:BB:CC:DD:EE:FF")
+        monitor.signals.value = core.snapshot.value
+        runCurrent()
+        assertFalse(
+            "the explicit ACL disconnect makes the ready surface read-only",
+            (sink.surfaces.last() as ModularPilotSurface.Ready).writable,
+        )
+
+        // The link returns, but the former Ready revision is not a fresh synchronization.
+        core.applyScan(BluetoothAccess.Ready, setOf("AA:BB:CC:DD:EE:FF"))
+        monitor.signals.value = core.snapshot.value
         runCurrent()
         assertFalse(
             "the pre-loss Ready revision stays read-only",

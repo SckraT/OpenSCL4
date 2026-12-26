@@ -150,6 +150,8 @@ internal class ModularPilotActionHandler(
     private val currentViewRevision: (() -> Long)? = null,
     /** The generation of the session that currently owns the displayed state, when known. */
     private val currentSessionGeneration: (() -> Long?)? = null,
+    /** Whether the phone-link gate of the displayed surfaces forbids write and preset actions now. */
+    private val writesBlocked: (suspend () -> Boolean)? = null,
     private val timeoutMillis: Long = ACTION_BUDGET_MILLIS,
 ) {
     sealed interface Result {
@@ -169,6 +171,9 @@ internal class ModularPilotActionHandler(
 
         /** The request names another session generation than the one that owns the state. */
         STALE_SESSION,
+
+        /** The phone link is gone or needs a fresh synchronization before a write may run. */
+        PHONE_LINK,
     }
 
     suspend fun handle(request: ModularPilotActionRequest): Result {
@@ -187,6 +192,11 @@ internal class ModularPilotActionHandler(
             request.sessionGeneration != currentSessionGeneration()
         ) {
             return Result.Ignored(Reason.STALE_SESSION)
+        }
+        if ((request.action == ModularPilotAction.QUICK_PRESET || request.action == ModularPilotAction.SET_SETTING) &&
+            writesBlocked?.invoke() == true
+        ) {
+            return Result.Ignored(Reason.PHONE_LINK)
         }
         val completed = withTimeoutOrNull(timeoutMillis) {
             when (request.action) {

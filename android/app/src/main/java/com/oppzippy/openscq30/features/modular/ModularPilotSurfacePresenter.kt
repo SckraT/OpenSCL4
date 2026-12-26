@@ -228,6 +228,16 @@ class ModularPilotSurfacePresenter internal constructor(
         return true
     }
 
+    /**
+     * Whether the shared surface gate currently blocks control for the displayed state.
+     *
+     * A system-surface write action asks the same gate that made the surface read-only, so a stale
+     * pending intent of a lost phone link cannot reach the session either.
+     */
+    suspend fun isControlBlocked(): Boolean = updates.withLock {
+        updatePhoneLinkGate(readPilotState()).blocked
+    }
+
     private fun updatePhoneLinkGate(state: ModularPilotState): PhoneLinkFreshness {
         val monitor = phoneLinkMonitor ?: return PhoneLinkFreshness(blocked = false, needsFreshSync = false)
         val ready = state.view.connection is ModularPilotConnection.Ready

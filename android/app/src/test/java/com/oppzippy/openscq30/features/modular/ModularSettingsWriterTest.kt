@@ -1,5 +1,8 @@
 package com.oppzippy.openscq30.features.modular
 
+import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkControlGate
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkMonitorCore
 import com.oppzippy.openscq30.lib.bindings.ModularSoundMode
 import com.oppzippy.openscq30.lib.wrapper.Value
 import java.util.concurrent.atomic.AtomicInteger
@@ -27,6 +30,7 @@ import org.junit.Test
 class ModularSettingsWriterTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     private val confirmed = snapshot(ModularSoundMode.NOISE_CANCELING, 11)
+    private val address = "AA:BB:CC:DD:EE:01"
     private var nextSequence = 1L
     private var nextRevision = 10L
 
@@ -684,6 +688,96 @@ class ModularSettingsWriterTest {
             feedback.outcome,
         )
         assertTrue(writer.pendingWrites.value.isEmpty())
+    }
+
+    @Test
+    fun anOrdinaryWriteReturningAfterAnAclDisconnectIsReportedUnconfirmedNeverApplied() = runBlocking {
+        val core = linkedCore(address)
+        val gate = PhoneLinkControlGate()
+        fun blocked(): Boolean =
+            gate.update(core.snapshot.value, address, liveSession = true, identity = 4L, ready = true).blocked
+        val state = MutableStateFlow(readyState())
+        val displayed = state.value
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<ModularPilotWriteOutcome>()
+        var calls = 0
+        val writer = ModularSettingsWriter(
+            scope = scope,
+            sessionState = state,
+            write = { _, _, _, _ ->
+                calls += 1
+                entered.complete(Unit)
+                release.await()
+            },
+            isPhoneLinkBlocked = { blocked() },
+        )
+        assertFalse("the linked phone admits the write", blocked())
+        writer.submit(displayed, listOf("ambientSoundMode" to Value.StringValue("Normal")))
+        withTimeout(5_000) { entered.await() }
+
+        // The physical link drops while the command is already with the session.
+        core.onAclDisconnected(address)
+        assertTrue("the explicit ACL disconnect blocks new writes", blocked())
+        val changed = snapshot(ModularSoundMode.NORMAL, 6).toPilotSnapshot()
+        release.complete(ModularPilotWriteOutcome.Applied(changed))
+        val feedback = withTimeout(5_000) { writer.feedback.first { it != null } }!!
+
+        assertEquals(
+            ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.Unconfirmed),
+            feedback.outcome,
+        )
+        assertTrue(writer.pendingWrites.value.isEmpty())
+
+        // A new write is not sent while the link stays blocked.
+        writer.submit(displayed, listOf("ambientSoundMode" to Value.StringValue("Normal")))
+        assertEquals("no new command after the confirmed disconnect", 1, calls)
+    }
+
+    @Test
+    fun aLiveEqualizerDuringAnAclDisconnectIsNotSentAndShowsNoStaleResult() = runBlocking {
+        val core = linkedCore(address)
+        val gate = PhoneLinkControlGate()
+        fun blocked(): Boolean =
+            gate.update(core.snapshot.value, address, liveSession = true, identity = 4L, ready = true).blocked
+        val state = MutableStateFlow(readyState())
+        val displayed = state.value
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<ModularPilotLiveEqualizerOutcome>()
+        var liveCalls = 0
+        val writer = ModularSettingsWriter(
+            scope = scope,
+            sessionState = state,
+            write = { _, _, _, _ -> error("a catalog write is not expected") },
+            writeLiveEqualizer = { _, _, _ ->
+                liveCalls += 1
+                entered.complete(Unit)
+                release.await()
+            },
+            isPhoneLinkBlocked = { blocked() },
+        )
+        assertFalse("the linked phone admits the live publication", blocked())
+        writer.submitLiveEqualizer(displayed, listOf(10, 20))
+        withTimeout(5_000) { entered.await() }
+
+        core.onAclDisconnected(address)
+        assertTrue("the explicit ACL disconnect blocks live EQ", blocked())
+        release.complete(ModularPilotLiveEqualizerOutcome.Rejected(ModularPilotRejection.NOT_READY))
+        withTimeout(5_000) { writer.pendingWrites.first { it.isEmpty() } }
+
+        assertNull("a result crossing the phone-link loss must not be shown", writer.feedback.value)
+        writer.submitLiveEqualizer(displayed, listOf(10, 20))
+        assertEquals("no new live EQ is published while the link is blocked", 1, liveCalls)
+
+        // Returning to the old Ready identity is still not a fresh synchronization.
+        core.onAclConnected(address)
+        assertTrue("the former Ready waits for a fresh synchronization", blocked())
+        writer.submitLiveEqualizer(displayed, listOf(10, 20))
+        assertEquals("the stale Ready accepts no live EQ", 1, liveCalls)
+    }
+
+    private fun linkedCore(address: String): PhoneLinkMonitorCore = PhoneLinkMonitorCore().also { core ->
+        core.applyScan(BluetoothAccess.Ready, setOf(address))
+        core.onAclConnected(address)
     }
 
     private data class WriteArgs(

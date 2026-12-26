@@ -90,6 +90,30 @@ class PhoneLinkReducerTest {
         assertEquals(false, phoneLinkBlocksControl(ready, null, liveSession = true))
     }
 
+    @Test
+    fun aConfirmedDisconnectedAddressIsNotClaimedAsAnObservedLink() {
+        val snapshot = PhoneLinkReducer.reduce(
+            access = BluetoothAccess.Ready,
+            profileAddresses = setOf(liberty),
+            aclAddresses = setOf(liberty, q30),
+            controlledAddress = null,
+            disconnectedAddresses = setOf(liberty),
+        )
+
+        assertEquals(PhoneBluetoothLink.NotLinked, snapshot.linkOf(liberty))
+        assertEquals(PhoneBluetoothLink.Linked, snapshot.linkOf(q30))
+
+        // The device-list invariant still renders an active-control address as Unconfirmed, never NotLinked.
+        val controlled = PhoneLinkReducer.reduce(
+            access = BluetoothAccess.Ready,
+            profileAddresses = setOf(liberty),
+            aclAddresses = emptySet(),
+            controlledAddress = liberty,
+            disconnectedAddresses = setOf(liberty),
+        )
+        assertEquals(PhoneBluetoothLink.Unknown, controlled.linkOf(liberty))
+    }
+
     private fun reduce(
         access: BluetoothAccess = BluetoothAccess.Ready,
         profile: Set<String>,

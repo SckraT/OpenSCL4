@@ -1,0 +1,147 @@
+package com.oppzippy.openscq30.features.modular
+
+import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
+import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
+import com.oppzippy.openscq30.features.phonelink.FakePhoneLinkMonitor
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkMonitorCore
+import com.oppzippy.openscq30.lib.bindings.ModularSoundMode
+import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
+import com.oppzippy.openscq30.test.MainDispatcherRule
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+/**
+ * The pilot screen keeps the last confirmed snapshot while the phone link is gone, but an explicit
+ * ACL disconnect blocks new writes, masks an in-flight success and asks for one fresh session.
+ */
+class ModularPilotPhoneLinkTest {
+    private val testDispatcher = StandardTestDispatcher()
+
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule(testDispatcher)
+
+    private val address = "AA:BB:CC:DD:EE:01"
+    private val other = "AA:BB:CC:DD:EE:02"
+    private val token = ModularSessionToken(1L)
+    private val state = MutableStateFlow(readyState(sequence = 5L, token = token))
+    private val coordinator = mockk<AutoConnectCoordinator>(relaxed = true)
+    private val service = mockk<ModularDeviceService>(relaxed = true)
+
+    @Test
+    fun aModeWriteCrossingAnAclDisconnectIsUnconfirmedAndBlocksFurtherWrites() = runBlocking {
+        every { coordinator.pilotState } returns state
+        every { coordinator.activeTargetAddress() } returns address
+        every { service.activeSessionToken } returns token
+        val core = linkedCore()
+        val monitor = FakePhoneLinkMonitor(core.snapshot.value)
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<ModularWriteResult>()
+        coEvery { service.setSoundMode(any(), any()) } coAnswers {
+            entered.complete(Unit)
+            release.await()
+        }
+        val viewModel = viewModel(monitor)
+        pumpUntil { viewModel.uiState.value.canChangeMode }
+        val option = requireNotNull(viewModel.uiState.value.snapshot?.modeOptions?.firstOrNull())
+
+        viewModel.changeMode(option)
+        pumpUntil { entered.isCompleted }
+        core.onAclDisconnected(address)
+        monitor.signals.value = core.snapshot.value
+        pumpUntil { viewModel.uiState.value.phoneLinkBlocked }
+        assertFalse("the lost phone link makes the pilot read-only", viewModel.uiState.value.isWritable)
+
+        release.complete(ModularWriteResult.Applied(snapshot(ModularSoundMode.NORMAL, 6)))
+        pumpUntil { !viewModel.uiState.value.busy }
+        assertEquals(
+            "a write returning after the loss is never presented as applied",
+            ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.Unconfirmed),
+            viewModel.uiState.value.lastWrite,
+        )
+
+        viewModel.changeMode(option)
+        pumpUntil { true }
+        coVerify(exactly = 1) { service.setSoundMode(any(), any()) }
+    }
+
+    @Test
+    fun repeatedBreakEventsRequestOneReopenAndAFreshReadyClearsTheBlock() = runBlocking {
+        every { coordinator.pilotState } returns state
+        every { coordinator.activeTargetAddress() } returns address
+        val core = linkedCore()
+        val monitor = FakePhoneLinkMonitor(core.snapshot.value)
+        val viewModel = viewModel(monitor)
+        pumpUntil { viewModel.uiState.value.sequence == 5L && !viewModel.uiState.value.phoneLinkBlocked }
+
+        core.onAclDisconnected(address)
+        monitor.signals.value = core.snapshot.value
+        pumpUntil { viewModel.uiState.value.phoneLinkBlocked }
+
+        // Repeated break events and separate devices stay on the same blocked state.
+        core.onAclConnected(other)
+        core.onAclDisconnected(other)
+        core.onAclDisconnected(address)
+        monitor.signals.value = core.snapshot.value
+        pumpUntil { viewModel.uiState.value.phoneLinkBlocked }
+        verify(exactly = 0) { coordinator.requestSessionReopen(any()) }
+
+        // The link returns: the old Ready needs one fresh session.
+        core.onAclConnected(address)
+        monitor.signals.value = core.snapshot.value
+        pumpUntil { viewModel.uiState.value.phoneLinkSyncing }
+        verify(exactly = 1) { coordinator.requestSessionReopen(any()) }
+
+        // Further observations of the returned link do not start another reconnect.
+        core.onProfileDevices(profile = 1, addresses = setOf(address))
+        monitor.signals.value = core.snapshot.value
+        pumpUntil { viewModel.uiState.value.phoneLinkSyncing }
+        testDispatcher.scheduler.advanceUntilIdle()
+        verify(exactly = 1) { coordinator.requestSessionReopen(any()) }
+
+        // Only a freshly confirmed Ready revision clears the gate.
+        state.value = readyState(sequence = 6L, token = ModularSessionToken(2L))
+        pumpUntil { !viewModel.uiState.value.phoneLinkBlocked && !viewModel.uiState.value.phoneLinkSyncing }
+        verify(exactly = 1) { coordinator.requestSessionReopen(any()) }
+        assertTrue(viewModel.uiState.value.isWritable)
+    }
+
+    private fun viewModel(monitor: FakePhoneLinkMonitor): ModularPilotViewModel =
+        ModularPilotViewModel(service, coordinator, FakeStoredQuickPresetLibrary(), monitor)
+
+    private fun readyState(sequence: Long, token: ModularSessionToken) = ModularPilotState(
+        sequence = sequence,
+        view = readyView(revision = 1uL, generation = token.generation.toULong()).toPilotView(),
+        sessionToken = token,
+    )
+
+    private fun linkedCore(): PhoneLinkMonitorCore = PhoneLinkMonitorCore().also { core ->
+        core.applyScan(BluetoothAccess.Ready, setOf(address))
+        core.onAclConnected(address)
+    }
+
+    /** Runs the queued view-model work until [predicate] holds. */
+    private suspend fun pumpUntil(predicate: () -> Boolean) = withTimeout(10.seconds) {
+        while (true) {
+            testDispatcher.scheduler.advanceUntilIdle()
+            if (predicate()) {
+                return@withTimeout
+            }
+            delay(5)
+        }
+    }
+}

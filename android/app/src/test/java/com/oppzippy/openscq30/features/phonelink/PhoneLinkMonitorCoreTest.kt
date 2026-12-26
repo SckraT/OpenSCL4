@@ -66,4 +66,22 @@ class PhoneLinkMonitorCoreTest {
 
         assertEquals(PhoneLinkSignals(BluetoothAccess.PermissionDenied), core.snapshot.value)
     }
+
+    @Test
+    fun anAclDisconnectOutlivesEmptyObservationsAndClearsOnReconnect() {
+        core.applyScan(BluetoothAccess.Ready, setOf(liberty))
+        core.onAclConnected(liberty)
+        core.onAclDisconnected(liberty.uppercase())
+
+        val lost = core.snapshot.value
+        assertEquals(BluetoothAccess.Ready, lost.access)
+        assertEquals(setOf(liberty.lowercase()), lost.disconnectedAddresses)
+        assertEquals(emptySet<String>(), lost.profileAddresses)
+        assertEquals(emptySet<String>(), lost.aclAddresses)
+
+        core.onAclConnected(liberty)
+        val returned = core.snapshot.value
+        assertEquals(emptySet<String>(), returned.disconnectedAddresses)
+        assertEquals(setOf(liberty.lowercase()), returned.aclAddresses)
+    }
 }

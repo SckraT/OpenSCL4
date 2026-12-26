@@ -13,16 +13,30 @@ internal data class PhoneLinkFreshness(val blocked: Boolean, val needsFreshSync:
  */
 internal class PhoneLinkFreshnessGate {
     private var staleIdentity: Any? = null
+    private var staleScope: Any? = null
 
     @Synchronized
-    fun update(physicallyBlocked: Boolean, identity: Any?, ready: Boolean): PhoneLinkFreshness {
+    fun update(
+        physicallyBlocked: Boolean,
+        identity: Any?,
+        ready: Boolean,
+        scope: Any? = null,
+    ): PhoneLinkFreshness {
         if (physicallyBlocked) {
             staleIdentity = identity ?: staleIdentity ?: NO_READY
+            staleScope = scope
             return PhoneLinkFreshness(blocked = true, needsFreshSync = false)
         }
         val stale = staleIdentity ?: return PhoneLinkFreshness(blocked = false, needsFreshSync = false)
+        if (scope != staleScope) {
+            // A loss of another device's link does not require a fresh synchronization of this target.
+            staleIdentity = null
+            staleScope = null
+            return PhoneLinkFreshness(blocked = false, needsFreshSync = false)
+        }
         if (ready && identity != null && identity != stale) {
             staleIdentity = null
+            staleScope = null
             return PhoneLinkFreshness(blocked = false, needsFreshSync = false)
         }
         return PhoneLinkFreshness(blocked = true, needsFreshSync = true)
@@ -31,6 +45,7 @@ internal class PhoneLinkFreshnessGate {
     @Synchronized
     fun reset() {
         staleIdentity = null
+        staleScope = null
     }
 
     private companion object {
@@ -60,6 +75,7 @@ internal class PhoneLinkControlGate {
             physicallyBlocked = physicallyBlocked,
             identity = identity,
             ready = ready,
+            scope = address?.let(::canonicalMacAddress),
         )
         PhoneLinkGateDiagnostics.observe(
             PhoneLinkGateObservation(
