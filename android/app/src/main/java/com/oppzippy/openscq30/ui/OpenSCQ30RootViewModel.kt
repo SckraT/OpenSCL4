@@ -333,14 +333,37 @@ class OpenSCQ30RootViewModel @Inject constructor(
     }
 
     /**
-     * The modular session the device list shows: the bound screen state when this view model has one, otherwise
-     * the live session the application coordinator still owns.
+     * The modular session the device list shows: the bound screen state when this view model has one for the
+     * device the coordinator actually owns, otherwise the live session the application coordinator still owns.
+     * A bound state for another device is stale and must not hide the live session or show control over a
+     * disconnected device.
      */
     val modularListSessionState: StateFlow<ModularDeviceScreenState?> = combine(
         modularScreenState,
         modularLiveSessionState,
-    ) { bound, live -> bound ?: live }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, modularScreenState.value ?: modularLiveSessionState.value)
+    ) { bound, live -> selectListSession(bound, live) }
+        .stateIn(
+            viewModelScope,
+            SharingStarted.Eagerly,
+            selectListSession(modularScreenState.value, modularLiveSessionState.value),
+        )
+
+    /**
+     * Prefers the bound screen state only while it describes the same device as the live coordinator session;
+     * a stale bound state of another device never masks the current target or resurrects a disconnected one.
+     */
+    private fun selectListSession(
+        bound: ModularDeviceScreenState?,
+        live: ModularDeviceScreenState?,
+    ): ModularDeviceScreenState? = when {
+        bound == null -> live
+        live == null -> bound
+        sameModularTarget(bound.address, live.address) -> bound
+        else -> live
+    }
+
+    private fun sameModularTarget(left: String?, right: String?): Boolean =
+        left != null && right != null && left.equals(right, ignoreCase = true)
 
     private fun modularSlotModel(): String? =
         modularScreenState.value?.pilotState?.view?.connection?.confirmedSnapshot()?.model

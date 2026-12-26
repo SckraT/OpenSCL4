@@ -783,13 +783,13 @@ class OpenSCQ30RootViewModelTest {
     }
 
     @Test
-    fun aBoundScreenStateWinsOverTheLiveSessionOnTheDeviceList() {
-        val boundMac = "AA:BB:CC:DD:EE:FF"
-        val liveMac = "11:22:33:44:55:66"
-        viewModel.selectDevice(boundMac)
+    fun aBoundScreenStateForTheSameDeviceWinsOverTheLiveSessionOnTheDeviceList() {
+        val mac = "AA:BB:CC:DD:EE:FF"
+        modularSession.value = true
+        viewModel.selectDevice(mac)
         attachService(MutableStateFlow(ConnectionStatus.AwaitingConnection))
-        modularTarget.value = boundMac
-        every { modularCoordinator.activeTargetAddress() } returns liveMac
+        modularTarget.value = mac
+        every { modularCoordinator.activeTargetAddress() } returns mac
         modularState.value = stateOf(
             sequence = 4,
             revision = 3,
@@ -797,9 +797,56 @@ class OpenSCQ30RootViewModelTest {
             token = 9,
         )
 
-        assertEquals(boundMac, viewModel.modularScreenState.value?.address)
-        assertEquals(liveMac, viewModel.modularLiveSessionState.value?.address)
-        assertEquals(boundMac, viewModel.modularListSessionState.value?.address)
+        val bound = requireNotNull(viewModel.modularScreenState.value)
+        assertEquals(mac, bound.address)
+        assertEquals(mac, viewModel.modularLiveSessionState.value?.address)
+        assertSame("the bound state is kept while it names the live device", bound, viewModel.modularListSessionState.value)
+    }
+
+    @Test
+    fun aStaleSavedTargetDoesNotHideTheActiveDeviceOnTheDeviceList() {
+        val activeMac = "11:22:33:44:55:66"
+        val savedMac = "AA:BB:CC:DD:EE:FF"
+        modularSession.value = true
+        viewModel.selectDevice(savedMac)
+        attachService(MutableStateFlow(ConnectionStatus.AwaitingConnection))
+        modularTarget.value = savedMac
+        every { modularCoordinator.activeTargetAddress() } returns activeMac
+        modularState.value = stateOf(
+            sequence = 4,
+            revision = 3,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+        )
+
+        assertEquals("the bound state still names the saved target", savedMac, viewModel.modularScreenState.value?.address)
+        val live = requireNotNull(viewModel.modularLiveSessionState.value)
+        assertEquals(activeMac, live.address)
+        val listSession = requireNotNull(viewModel.modularListSessionState.value)
+        assertEquals("the live device wins over a stale bound target", activeMac, listSession.address)
+        assertSame(live.pilotState, listSession.pilotState)
+
+        val activeDevice = requireNotNull(
+            modularListActiveDevice(listSession.address, listSession.pilotState, showOneEarbudBadge = true),
+        )
+        assertEquals(ActiveDeviceState.Connected, activeDevice.state)
+        val list = DeviceListPresenter.present(
+            devices = listOf(
+                PairedDevice(savedMac, "SoundcoreA3954", false),
+                PairedDevice(activeMac, "SoundcoreA3954", false),
+            ),
+            phoneLink = PhoneLinkSignals(access = BluetoothAccess.Ready),
+            appControl = activeDevice.toAppControlSnapshot(),
+            lastDeviceMacAddress = savedMac,
+        )
+        assertEquals("the active device is featured instead of the saved target", activeMac, list.featured?.device?.macAddress)
+        assertEquals(AppControl.Controlling, list.featured?.control)
+        assertEquals(TapAction.Open, list.featured?.tapAction)
+        assertEquals(
+            "the saved target is not presented as controlled",
+            AppControl.NotControlling,
+            list.others.single().control,
+        )
     }
 
     @Test
@@ -834,8 +881,9 @@ class OpenSCQ30RootViewModelTest {
     }
 
     @Test
-    fun aViewModelCreatedOnAColdStartAlreadySeesTheLiveCoordinatorSession() {
+    fun aViewModelCreatedOnAColdStartWithARunningServiceSeesTheLiveSessionBeforeAnyBinding() {
         val mac = "AA:BB:CC:DD:EE:FF"
+        serviceRunning.value = true
         every { modularCoordinator.activeTargetAddress() } returns mac
         modularState.value = stateOf(
             sequence = 2,
@@ -847,10 +895,169 @@ class OpenSCQ30RootViewModelTest {
         val coldStartViewModel = newViewModel(DaggerLazy { mockk(relaxed = true) })
         val coldStartStore = ViewModelStore().apply { put("cold-start-root", coldStartViewModel) }
         try {
-            assertEquals(mac, coldStartViewModel.modularListSessionState.value?.address)
+            verify(exactly = 1) { application.bindService(any(), any(), any<Int>()) }
+            assertNull(
+                "the bound state must wait for the service callback",
+                coldStartViewModel.modularScreenState.value,
+            )
+            val live = requireNotNull(coldStartViewModel.modularLiveSessionState.value)
+            assertEquals(mac, live.address)
+            val listSession = requireNotNull(coldStartViewModel.modularListSessionState.value)
+            assertEquals("the live session is already in the list before the binding", mac, listSession.address)
+            val activeDevice = requireNotNull(
+                modularListActiveDevice(listSession.address, listSession.pilotState, showOneEarbudBadge = true),
+            )
+            assertEquals(ActiveDeviceState.Connected, activeDevice.state)
+            verify(exactly = 0) { application.startForegroundService(any()) }
+            verify(exactly = 0) { modularCoordinator.requestSavedDeviceOpen(any(), any(), any()) }
+            verify(exactly = 0) { modularCoordinator.requestSessionOpen(any()) }
         } finally {
             coldStartStore.clear()
         }
+    }
+
+    @Test
+    fun aLiveSessionIsShownWithoutAnyServiceBinding() {
+        val mac = "AA:BB:CC:DD:EE:FF"
+        every { modularCoordinator.activeTargetAddress() } returns mac
+        modularState.value = stateOf(
+            sequence = 2,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+        )
+
+        val unboundViewModel = newViewModel(DaggerLazy { mockk(relaxed = true) })
+        val unboundStore = ViewModelStore().apply { put("unbound-root", unboundViewModel) }
+        try {
+            verify(exactly = 0) { application.bindService(any(), any(), any<Int>()) }
+            assertNull("no service is bound on this cold start", unboundViewModel.modularScreenState.value)
+            val listSession = requireNotNull(unboundViewModel.modularListSessionState.value)
+            assertEquals(mac, listSession.address)
+            val activeDevice = requireNotNull(
+                modularListActiveDevice(listSession.address, listSession.pilotState, showOneEarbudBadge = true),
+            )
+            assertEquals(ActiveDeviceState.Connected, activeDevice.state)
+            val list = DeviceListPresenter.present(
+                devices = listOf(PairedDevice(mac, "SoundcoreA3954", false)),
+                phoneLink = PhoneLinkSignals(access = BluetoothAccess.Ready),
+                appControl = activeDevice.toAppControlSnapshot(),
+                lastDeviceMacAddress = mac,
+            )
+            assertEquals(AppControl.Controlling, list.featured?.control)
+            assertEquals(TapAction.Open, list.featured?.tapAction)
+            verify(exactly = 0) { application.startForegroundService(any()) }
+            verify(exactly = 0) { modularCoordinator.requestSavedDeviceOpen(any(), any(), any()) }
+            verify(exactly = 0) { modularCoordinator.requestSessionOpen(any()) }
+        } finally {
+            unboundStore.clear()
+        }
+    }
+
+    @Test
+    fun aLateServiceBindingAdoptsTheLiveSessionWithoutStartingAnotherOpen() {
+        val mac = "AA:BB:CC:DD:EE:FF"
+        serviceRunning.value = true
+        every { modularCoordinator.activeTargetAddress() } returns mac
+        modularState.value = stateOf(
+            sequence = 2,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+        )
+
+        val lateViewModel = newViewModel(DaggerLazy { mockk(relaxed = true) })
+        val lateStore = ViewModelStore().apply { put("late-root", lateViewModel) }
+        try {
+            assertNull(lateViewModel.modularScreenState.value)
+            assertEquals(mac, lateViewModel.modularListSessionState.value?.address)
+
+            modularTarget.value = mac
+            attachService(MutableStateFlow(ConnectionStatus.AwaitingConnection))
+
+            val bound = requireNotNull(lateViewModel.modularScreenState.value)
+            assertEquals(mac, bound.address)
+            val listSession = requireNotNull(lateViewModel.modularListSessionState.value)
+            assertEquals(mac, listSession.address)
+            assertSame(bound, listSession)
+            verify(exactly = 1) { application.bindService(any(), any(), any<Int>()) }
+            verify(exactly = 0) { application.startForegroundService(any()) }
+            verify(exactly = 0) { modularCoordinator.requestSavedDeviceOpen(any(), any(), any()) }
+            verify(exactly = 0) { modularCoordinator.requestSessionOpen(any()) }
+        } finally {
+            lateStore.clear()
+        }
+    }
+
+    @Test
+    fun aTargetChangeAroundActivityCreationShowsTheNewDeviceIdentityAndNeverTheOldSnapshot() {
+        val first = "AA:BB:CC:DD:EE:FF"
+        val second = "11:22:33:44:55:66"
+        every { modularCoordinator.activeTargetAddress() } returns first
+        modularState.value = stateOf(
+            sequence = 2,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+            targetKey = 1,
+        )
+
+        val coldStartViewModel = newViewModel(DaggerLazy { mockk(relaxed = true) })
+        val coldStartStore = ViewModelStore().apply { put("target-change-root", coldStartViewModel) }
+        try {
+            assertEquals(first, coldStartViewModel.modularListSessionState.value?.address)
+
+            // The coordinator resolves another device and publishes its own fresh attempt.
+            every { modularCoordinator.activeTargetAddress() } returns second
+            modularState.value = stateOf(
+                sequence = 3,
+                revision = 0,
+                connection = ModularPilotConnection.Connecting,
+                token = null,
+                targetKey = 2,
+            )
+
+            val changed = requireNotNull(coldStartViewModel.modularListSessionState.value)
+            assertEquals(second, changed.address)
+            assertTrue(changed.pilotState.view.connection is ModularPilotConnection.Connecting)
+            assertNull("the old device's snapshot is not paired with the new target", changed.pilotState.snapshot())
+            val activeDevice = requireNotNull(
+                modularListActiveDevice(changed.address, changed.pilotState, showOneEarbudBadge = true),
+            )
+            assertEquals(ActiveDeviceState.Connecting, activeDevice.state)
+            assertTrue(activeDevice.state != ActiveDeviceState.Connected)
+            assertNull(coldStartViewModel.modularScreenState.value)
+        } finally {
+            coldStartStore.clear()
+        }
+    }
+
+    @Test
+    fun aLiveConnectingSessionDoesNotOfferConnectOnTheDeviceList() {
+        val mac = "AA:BB:CC:DD:EE:FF"
+        every { modularCoordinator.activeTargetAddress() } returns mac
+        modularState.value = stateOf(
+            sequence = 2,
+            revision = 0,
+            connection = ModularPilotConnection.Connecting,
+            token = null,
+        )
+
+        val listSession = requireNotNull(viewModel.modularListSessionState.value)
+        assertEquals(mac, listSession.address)
+        val activeDevice = requireNotNull(
+            modularListActiveDevice(listSession.address, listSession.pilotState, showOneEarbudBadge = true),
+        )
+        assertEquals(ActiveDeviceState.Connecting, activeDevice.state)
+        val list = DeviceListPresenter.present(
+            devices = listOf(PairedDevice(mac, "SoundcoreA3954", false)),
+            phoneLink = PhoneLinkSignals(access = BluetoothAccess.Ready),
+            appControl = activeDevice.toAppControlSnapshot(),
+            lastDeviceMacAddress = mac,
+        )
+        assertEquals(AppControl.Connecting, list.featured?.control)
+        assertEquals(TapAction.None, list.featured?.tapAction)
+        assertTrue("a live attempt never shows a false Connect button", list.featured?.tapAction != TapAction.Connect)
     }
 
     @Test
@@ -875,6 +1082,15 @@ class OpenSCQ30RootViewModelTest {
 
         modularState.value = stateOf(sequence = 4, connection = ModularPilotConnection.Closed)
         assertNull("a closed session has no live list entry", viewModel.modularLiveSessionState.value)
+        assertNull("a closed session has no list entry either", viewModel.modularListSessionState.value)
+        assertNull(
+            "a closed session offers no active device",
+            modularListActiveDevice(
+                mac,
+                stateOf(sequence = 4, connection = ModularPilotConnection.Closed),
+                showOneEarbudBadge = true,
+            ),
+        )
     }
 
     private fun stateOf(
