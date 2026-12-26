@@ -468,7 +468,6 @@ fun ModularDeviceSettingsScreen(
                             macAddress = macAddress,
                             phoneLinkBlocked = phoneLinkBlocked,
                             phoneLinkSyncing = phoneLinkSyncing,
-                            macAddress = macAddress,
                             preferences = preferences,
                             systemBattery = systemBattery,
                             quickPresets = storedPresets.map { it.name },
