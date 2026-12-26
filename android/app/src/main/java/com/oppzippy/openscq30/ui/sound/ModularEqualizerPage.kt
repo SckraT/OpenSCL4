@@ -7,6 +7,7 @@ package com.oppzippy.openscq30.ui.sound
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -14,6 +15,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -26,16 +30,30 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.lib.bindings.translateSettingId
@@ -47,6 +65,40 @@ import com.oppzippy.openscq30.lib.wrapper.toValue
 
 private const val PRESET_PROFILE = "presetEqualizerProfile"
 private const val VOLUME_ADJUSTMENTS = "volumeAdjustments"
+private val PRESET_FADE_WIDTH = 20.dp
+
+/**
+ * One horizontal edge fade over the factory profile row: [startX]..[endX] in pixels, drawn from
+ * [colors] at the outer edge to transparent inward.
+ */
+internal data class PresetEdgeFade(val startX: Float, val endX: Float, val colors: List<Color>)
+
+/**
+ * The edge fades the factory profile row draws while more profiles are hidden beyond an edge.
+ *
+ * Left and right are physical edges: in RTL the layout end is at the physical left, so
+ * [LayoutDirection.Rtl] swaps which scroll direction hides content behind each edge.
+ */
+internal fun presetEdgeFades(
+    width: Float,
+    fadeWidth: Float,
+    fadeColor: Color,
+    canScrollBackward: Boolean,
+    canScrollForward: Boolean,
+    layoutDirection: LayoutDirection,
+): List<PresetEdgeFade> {
+    val rtl = layoutDirection == LayoutDirection.Rtl
+    val leftEdgeFaded = if (rtl) canScrollForward else canScrollBackward
+    val rightEdgeFaded = if (rtl) canScrollBackward else canScrollForward
+    return buildList {
+        if (leftEdgeFaded) {
+            add(PresetEdgeFade(0f, fadeWidth, listOf(fadeColor, Color.Transparent)))
+        }
+        if (rightEdgeFaded) {
+            add(PresetEdgeFade(width - fadeWidth, width, listOf(Color.Transparent, fadeColor)))
+        }
+    }
+}
 
 /**
  * The modular equalizer page: the factory profiles and band curve the shared catalog reported.
@@ -97,29 +149,94 @@ internal fun ModularEqualizerPage(
             val presetAvailability = settingAvailability(availability, PRESET_PROFILE)
             val presetEnabled = !connectionReadOnly && !anyPending && presetAvailability.isAvailable()
             val displayedPreset = pendingPreset ?: preset.value
+            val presetScrollState = rememberScrollState()
+            val density = LocalDensity.current
+            val presetRequesters = remember(preset.select.options) {
+                preset.select.options.associateWith { BringIntoViewRequester() }
+            }
+            val presetChipSizes = remember(preset.select.options) { mutableStateMapOf<String, IntSize>() }
+            // Read the selected chip's size so a late measurement or a font/metrics change re-reveals it.
+            val selectedChipSize = presetChipSizes[displayedPreset]
+            LaunchedEffect(displayedPreset, preset.select.options, selectedChipSize) {
+                // An unmeasured pass must not reveal anything: the chip has no size yet, so a reveal
+                // would expand to the chip alone without the fade margin. Publishing the measured
+                // size through onSizeChanged restarts this effect and reveals with the margin below.
+                if (selectedChipSize == null) {
+                    return@LaunchedEffect
+                }
+                val requester = presetRequesters[displayedPreset] ?: return@LaunchedEffect
+                // Wait for the row to be measured before revealing the confirmed or pending selection.
+                withFrameNanos { }
+                // Keep the selected chip clear of the edge fades that hint at horizontal scrolling.
+                val fade = with(density) { PRESET_FADE_WIDTH.toPx() }
+                requester.bringIntoView(
+                    Rect(-fade, 0f, selectedChipSize.width + fade, selectedChipSize.height.toFloat()),
+                )
+            }
+            val fadeColor = MaterialTheme.colorScheme.surface
             Column(
                 modifier = Modifier.fillMaxWidth().testTag("sound_setting_$PRESET_PROFILE"),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(translateSettingId(PRESET_PROFILE), style = MaterialTheme.typography.titleMedium)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                BoxWithConstraints(
+                    modifier = Modifier.fillMaxWidth().drawWithContent {
+                        drawContent()
+                        presetEdgeFades(
+                            width = size.width,
+                            fadeWidth = PRESET_FADE_WIDTH.toPx(),
+                            fadeColor = fadeColor,
+                            canScrollBackward = presetScrollState.canScrollBackward,
+                            canScrollForward = presetScrollState.canScrollForward,
+                            layoutDirection = layoutDirection,
+                        ).forEach { fade ->
+                            drawRect(
+                                brush = Brush.horizontalGradient(
+                                    colors = fade.colors,
+                                    startX = fade.startX,
+                                    endX = fade.endX,
+                                ),
+                                topLeft = Offset(fade.startX, 0f),
+                                size = Size(fade.endX - fade.startX, size.height),
+                            )
+                        }
+                    },
                 ) {
-                    preset.select.options.forEachIndexed { index, option ->
-                        val selected = displayedPreset == option
-                        FilterChip(
-                            selected = selected,
-                            onClick = { setSettings(listOf(PRESET_PROFILE to option.toValue())) },
-                            enabled = presetEnabled,
-                            label = { Text(preset.select.localizedLabel(index)) },
-                            leadingIcon = if (selected) {
-                                { Icon(painterResource(R.drawable.check_24px), contentDescription = null) }
-                            } else {
-                                null
-                            },
-                            modifier = Modifier.testTag("modular_eq_preset_$option"),
-                        )
+                    val maxChipWidth = (maxWidth - PRESET_FADE_WIDTH * 2).coerceAtLeast(PRESET_FADE_WIDTH)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(presetScrollState)
+                            .testTag("modular_eq_presets_row")
+                            .padding(horizontal = PRESET_FADE_WIDTH),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        preset.select.options.forEachIndexed { index, option ->
+                            val selected = displayedPreset == option
+                            FilterChip(
+                                selected = selected,
+                                onClick = { setSettings(listOf(PRESET_PROFILE to option.toValue())) },
+                                enabled = presetEnabled,
+                                label = {
+                                    Text(
+                                        preset.select.localizedLabel(index),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                leadingIcon = if (selected) {
+                                    { Icon(painterResource(R.drawable.check_24px), contentDescription = null) }
+                                } else {
+                                    null
+                                },
+                                modifier = Modifier
+                                    .widthIn(max = maxChipWidth)
+                                    .onSizeChanged { presetChipSizes[option] = it }
+                                    .testTag("modular_eq_preset_$option")
+                                    .bringIntoViewRequester(presetRequesters.getValue(option)),
+                            )
+                        }
                     }
                 }
                 presetAvailability.blockedReason()?.let { reason ->
