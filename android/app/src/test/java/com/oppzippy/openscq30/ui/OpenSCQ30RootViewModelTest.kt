@@ -800,7 +800,11 @@ class OpenSCQ30RootViewModelTest {
         val bound = requireNotNull(viewModel.modularScreenState.value)
         assertEquals(mac, bound.address)
         assertEquals(mac, viewModel.modularLiveSessionState.value?.address)
-        assertEquals("the bound state of the live device is accepted", mac, viewModel.modularListSessionState.value?.address)
+        assertEquals(
+            "the bound state of the live device is accepted",
+            mac,
+            viewModel.modularListSessionState.value?.address,
+        )
     }
 
     @Test
@@ -819,7 +823,11 @@ class OpenSCQ30RootViewModelTest {
             token = 9,
         )
 
-        assertEquals("the bound state still names the saved target", savedMac, viewModel.modularScreenState.value?.address)
+        assertEquals(
+            "the bound state still names the saved target",
+            savedMac,
+            viewModel.modularScreenState.value?.address,
+        )
         val live = requireNotNull(viewModel.modularLiveSessionState.value)
         assertEquals(activeMac, live.address)
         val listSession = requireNotNull(viewModel.modularListSessionState.value)
@@ -839,7 +847,11 @@ class OpenSCQ30RootViewModelTest {
             appControl = activeDevice.toAppControlSnapshot(),
             lastDeviceMacAddress = savedMac,
         )
-        assertEquals("the active device is featured instead of the saved target", activeMac, list.featured?.device?.macAddress)
+        assertEquals(
+            "the active device is featured instead of the saved target",
+            activeMac,
+            list.featured?.device?.macAddress,
+        )
         assertEquals(AppControl.Controlling, list.featured?.control)
         assertEquals(TapAction.Open, list.featured?.tapAction)
         assertEquals(
