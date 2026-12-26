@@ -122,6 +122,8 @@ import com.oppzippy.openscq30.ui.sound.isTws
 import com.oppzippy.openscq30.ui.sound.title
 import com.oppzippy.openscq30.ui.utils.NavTransitions
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
 
 private const val MODULAR_HOME = "overview"
 private const val MODULAR_SOUND = "sound"
@@ -149,9 +151,9 @@ private const val MODULAR_PROFILES = "profiles"
  * connection is ready it ignores unsolicited frames, and the peer list (`0B 01`) is read only on
  * connection startup, after a confirmed multipoint toggle, around peer actions and on an explicit
  * refresh. A source that connects while this screen stays open is therefore only observable by asking
- * the session to re-read the list again. The interval is longer than the session's five-second
- * multi-response deadline, so an unanswered read finishes before the next one is submitted and the
- * loop cannot accumulate a queue of reads.
+ * the session to re-read the list again. The loop awaits every read, so reads never overlap; the
+ * interval only spaces them, and it stays longer than the session's five-second multi-response
+ * deadline so one unanswered read cannot fill the whole session on every tick.
  */
 internal const val MODULAR_PEER_REFRESH_INTERVAL_MS: Long = 6_000L
 
@@ -171,10 +173,9 @@ internal data class ModularPeerRefreshLoop(
 /**
  * Resolves the automatic peer-list refresh loop for the displayed state, or null when it must not run.
  *
- * The loop runs only while the Sources route is open, the connection is not read-only (including any
- * gate that blocks control), the confirmed snapshot publishes a source list, and a session owns the
- * displayed state. The caller keeps the loop inside its own effect, so leaving the screen or losing
- * any of these conditions cancels it.
+ * The loop runs only while the Sources route is open, the displayed connection is writable, the
+ * confirmed snapshot publishes a source list, and a session owns the displayed state. The caller keeps
+ * the loop inside its own effect, so leaving the screen or losing any of these conditions cancels it.
  */
 internal fun modularPeerRefreshLoop(
     onSourcesRoute: Boolean,
@@ -184,6 +185,28 @@ internal fun modularPeerRefreshLoop(
 ): ModularPeerRefreshLoop? {
     if (!onSourcesRoute || readOnly || !peersAvailable || sessionToken == null) return null
     return ModularPeerRefreshLoop(MODULAR_PEER_REFRESH_INTERVAL_MS, sessionToken)
+}
+/**
+ * Runs the automatic peer-list refresh loop of the Sources screen.
+ *
+ * Every tick awaits its read, so two reads never overlap. A tick is skipped while a write owns the
+ * session, and an unsuccessful read stops the polling until the user asks for a refresh: a device
+ * that answers the state read but not the source list must not occupy the session on every
+ * interval. [refresh] returns whether the loop may keep polling.
+ */
+internal suspend fun modularPeerRefreshLoopBody(
+    intervalMillis: Long,
+    isBusy: () -> Boolean,
+    refresh: suspend () -> Boolean,
+    waitInterval: suspend (Long) -> Unit,
+    awaitResume: suspend () -> Unit,
+) {
+    while (true) {
+        if (!isBusy() && !refresh()) {
+            awaitResume()
+        }
+        waitInterval(intervalMillis)
+    }
 }
 
 /**
@@ -216,6 +239,11 @@ fun ModularDeviceSettingsScreen(
     legacyEqualizerProfiles: List<LegacyEqualizerProfile> = emptyList(),
     onPeerAction: (ModularPilotState, ModularPilotPeer, ModularPilotPeerAction) -> Unit = { _, _, _ -> },
     onRefreshPeers: (ModularPilotState) -> Unit = {},
+    /**
+     * Re-reads the source list for the automatic loop of the Sources screen and reports whether the
+     * loop may keep polling. The manual [onRefreshPeers] stays the only path that shows a typed result.
+     */
+    onAutomaticRefreshPeers: suspend (ModularPilotState) -> Boolean = { true },
     featuredSettingSlots: List<String?> = emptyList(),
     quickPresetSlots: List<String?> = emptyList(),
     onFeaturedSettingSlotChange: (Int, String?) -> Unit = { _, _ -> },
@@ -280,15 +308,20 @@ fun ModularDeviceSettingsScreen(
         sessionToken = pilotState.sessionToken,
     )
     val latestPilotState by rememberUpdatedState(pilotState)
-    val currentOnRefreshPeers by rememberUpdatedState(onRefreshPeers)
+    val latestPendingWrites by rememberUpdatedState(pendingWrites)
+    val currentAutomaticRefresh by rememberUpdatedState(onAutomaticRefreshPeers)
+    val automaticRefreshResumes = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
     LaunchedEffect(peerRefreshLoop) {
         val interval = peerRefreshLoop?.intervalMillis ?: return@LaunchedEffect
-        while (true) {
+        modularPeerRefreshLoopBody(
+            intervalMillis = interval,
+            isBusy = { latestPendingWrites.isNotEmpty() },
             // Each tick submits the latest displayed state: a refresh publishes a new revision, so
             // the next read must bind to that revision instead of the one captured at screen entry.
-            currentOnRefreshPeers(latestPilotState)
-            delay(interval)
-        }
+            refresh = { currentAutomaticRefresh(latestPilotState) },
+            waitInterval = { delay(it) },
+            awaitResume = { automaticRefreshResumes.first() },
+        )
     }
     val writeIfWritable: (List<Pair<String, Value>>) -> Unit = { values ->
         if (!readOnly && pendingWrites.isEmpty()) setSettingValues(values)
@@ -563,7 +596,10 @@ fun ModularDeviceSettingsScreen(
                                 enabled = !readOnly && pendingWrites.isEmpty(),
                                 onAction = { peer, action -> onPeerAction(pilotState, peer, action) },
                                 onRefresh = if (!readOnly && pendingWrites.isEmpty()) {
-                                    { onRefreshPeers(pilotState) }
+                                    {
+                                        onRefreshPeers(pilotState)
+                                        automaticRefreshResumes.tryEmit(Unit)
+                                    }
                                 } else {
                                     null
                                 },

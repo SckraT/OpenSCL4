@@ -290,7 +290,56 @@ internal class ModularSettingsWriter(
             }
         }
     }
+    /**
+     * Re-reads the remembered-source list for the automatic loop of the Sources screen.
+     *
+     * Unlike [submitPeerRefresh] this read is silent: it never publishes feedback, so a device that
+     * answers the state read but not the source list cannot keep an error card on the screen. It
+     * never queues either: a session that is busy with a setting batch, a source action or another
+     * refresh is left alone instead of waiting behind it and expiring in the session queue. The
+     * returned flag tells the loop whether it may keep polling: an unsuccessful read stops it until
+     * the user asks for a refresh, so a device that cannot answer does not occupy the session on
+     * every interval.
+     */
+    suspend fun refreshPeersForLoop(
+        displayed: ModularPilotState,
+        refresh: suspend (revision: Long, sessionToken: ModularSessionToken) -> ModularPilotWriteOutcome,
+    ): Boolean {
+        val startEpoch = synchronized(lock) { epoch }
+        val token = displayed.sessionToken ?: return true
+        if (synchronized(lock) { batchActive } || _pendingWrites.value.isNotEmpty()) return true
+        if (refusalReason(displayed.view.connection, token) != null) return true
+        if (!operations.tryLock()) return true
+        try {
+            if (isStale(startEpoch)) return true
+            val outcome = try {
+                refresh(displayed.view.revision, token)
+            } catch (_: ModularSessionReplacedException) {
+                ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_SESSION)
+            } catch (_: ModularSessionNotOpenException) {
+                ModularPilotWriteOutcome.Rejected(ModularPilotRejection.CLOSED)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Throwable) {
+                return false
+            }
+            if (isStale(startEpoch)) return true
+            return when (outcome) {
+                is ModularPilotWriteOutcome.Applied,
+                is ModularPilotWriteOutcome.AlreadyInState,
+                is ModularPilotWriteOutcome.Accepted,
+                -> true
 
+                is ModularPilotWriteOutcome.Rejected ->
+                    outcome.reason == ModularPilotRejection.STALE_REVISION ||
+                        outcome.reason == ModularPilotRejection.STALE_SESSION
+
+                else -> false
+            }
+        } finally {
+            operations.unlock()
+        }
+    }
     private suspend fun writeValues(
         displayed: ModularPilotState,
         values: List<Pair<String, Value>>,
