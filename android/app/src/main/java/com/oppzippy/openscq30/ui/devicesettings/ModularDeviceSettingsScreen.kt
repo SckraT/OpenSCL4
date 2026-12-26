@@ -185,6 +185,8 @@ fun ModularDeviceSettingsScreen(
     val applyDisplayedStoredPreset: (String) -> Unit =
         storedPresets.displayedStoredPresetAction(onApplyStoredPreset)
     val content = remember(snapshot) { snapshot.toDeviceSettingsContent() }
+    // Label memory lives at screen level so fallback ordinals survive leaving and re-entering a page.
+    val sourceLabelMemory = remember { ModularSourceLabelMemory() }
     val byCategory = content.byCategory
     val settings = content.settings
     val settingsById = remember(settings) { settings.toMap() }
@@ -498,6 +500,7 @@ fun ModularDeviceSettingsScreen(
                         SoundConnectionsPage(connectionSettings, writeIfWritable) {
                             ModularPeerSources(
                                 peers = content.peers,
+                                labelMemory = sourceLabelMemory,
                                 enabled = !readOnly && pendingWrites.isEmpty(),
                                 onAction = { peer, action -> onPeerAction(pilotState, peer, action) },
                                 onRefresh = if (!readOnly && pendingWrites.isEmpty()) {

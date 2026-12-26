@@ -421,6 +421,60 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
     }
 
     @Test
+    fun fallbackOrdinalsStayWithTheirTokensAcrossLeavingAndReturning() {
+        val first = ModularPilotPeer(id = 61L, connected = true, sourceName = "Same")
+        val second = ModularPilotPeer(id = 62L, connected = false, sourceName = "Same")
+        var current by mutableStateOf(readyState(a3062Snapshot("Normal", peers = listOf(first, second))))
+        composeRule.setContent {
+            OpenSCQ30Theme(dynamicColor = false) {
+                ModularDeviceSettingsScreen(
+                    pilotState = current,
+                    pendingWrites = emptyMap(),
+                    writeFeedback = null,
+                    onBack = {},
+                    onRetry = {},
+                    onDisconnect = {},
+                    setSettingValues = {},
+                )
+            }
+        }
+        fun assertFallbackButton(id: Long, ordinal: Int) {
+            val expected = "${getString(R.string.modular_source_forget)}, " +
+                getString(R.string.modular_source_label, ordinal)
+            composeRule.onNode(
+                hasTestTag("modular_source_forget_$id") and hasContentDescription(expected),
+            ).assertExists()
+        }
+
+        composeRule.onNode(hasText(getString(R.string.sound_overview_connections)) and hasClickAction())
+            .performClick()
+        waitFor(hasTestTag("modular_source_61"))
+        assertFallbackButton(61L, 1)
+        assertFallbackButton(62L, 2)
+
+        composeRule.onNodeWithContentDescription(getString(R.string.back)).performClick()
+        waitFor(hasText(getString(R.string.sound_overview_connections)) and hasClickAction())
+        composeRule.waitForIdle()
+        // Reorder the confirmed list while the Connections destination is out of composition.
+        composeRule.runOnIdle {
+            current = current.copy(
+                sequence = current.sequence + 1,
+                view = current.view.copy(
+                    revision = current.view.revision + 1,
+                    connection = ModularPilotConnection.Ready(
+                        a3062Snapshot("Normal", peers = listOf(second, first)),
+                    ),
+                ),
+            )
+        }
+        composeRule.onNode(hasText(getString(R.string.sound_overview_connections)) and hasClickAction())
+            .performClick()
+        waitFor(hasTestTag("modular_source_61"))
+        assertFallbackButton(61L, 1)
+        assertFallbackButton(62L, 2)
+    }
+
+    @Test
     fun changingTheSourceListInvalidatesAnOpenDisconnectWarning() {
         val active = ModularPilotPeer(
             id = 31L,

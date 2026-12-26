@@ -123,13 +123,13 @@ private fun usableSourceName(raw: String?): String? {
 @Composable
 internal fun ModularPeerSources(
     peers: List<ModularPilotPeer>?,
+    labelMemory: ModularSourceLabelMemory,
     enabled: Boolean,
     onAction: (ModularPilotPeer, ModularPilotPeerAction) -> Unit,
     onRefresh: (() -> Unit)? = null,
 ) {
     if (peers == null) return
-    val labelsMemory = remember { ModularSourceLabelMemory() }
-    val presentation = labelsMemory.presentation(peers)
+    val presentation = labelMemory.presentation(peers)
     val labels = presentation.labels
     val controlsThisDevice = presentation.controlsThisDevice
     var forgetSelection by remember(peers) { mutableStateOf<ModularSourceSelection?>(null) }
