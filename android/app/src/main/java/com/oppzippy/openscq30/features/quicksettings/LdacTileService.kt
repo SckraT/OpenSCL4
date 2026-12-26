@@ -114,9 +114,10 @@ class LdacTileService : TileService() {
                 // The published tile state can lag the monitor: ask the same live phone-link gate as the
                 // screen and the system surfaces before writing, and again before calling the result applied.
                 if (phoneLinkGateBlockedWithinBudget { presenter.isControlBlocked() }) {
-                    // A click refused before any frame stays silent: the published tile is already
-                    // read-only (writable=false), so nothing was sent; only a write that may have
-                    // reached the device and is then not confirmed tells the user with a toast below.
+                    // The published tile can still show writable=true while the monitor already published
+                    // the link loss, so this click sends nothing: refuse it and still tell the user instead
+                    // of silently consuming the click.
+                    Toast.makeText(applicationContext, R.string.modular_pilot_tile_rejected, Toast.LENGTH_SHORT).show()
                     return@launch
                 }
                 val outcome = try {

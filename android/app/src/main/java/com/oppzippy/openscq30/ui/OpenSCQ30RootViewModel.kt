@@ -69,7 +69,11 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 
-/** The modular session owned by the bound service, together with the saved target used for navigation only. */
+/**
+ * A modular session shown by the UI, together with its address: the session owned by the bound service
+ * with the saved target used for navigation only, or the live session the application coordinator owns
+ * on a cold start.
+ */
 data class ModularDeviceScreenState(val address: String?, val pilotState: ModularPilotState)
 
 /** Which stored quick-preset action produced [ModularStoredPresetFeedback]. */
@@ -317,6 +321,61 @@ class OpenSCQ30RootViewModel @Inject constructor(
         }
         ModularDeviceScreenState(address, state)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /**
+     * A live modular session the application coordinator still owns while this view model has no bound
+     * target yet, such as on a cold start of the Activity. Derived from the application-scoped coordinator
+     * rather than the service binding; the virtual demo and a closed session are excluded.
+     */
+    val modularLiveSessionState: StateFlow<ModularDeviceScreenState?> = modularCoordinator.pilotState
+        .map { state -> liveModularSession(state, modularCoordinator.activeTargetAddress()) }
+        .stateIn(
+            viewModelScope,
+            SharingStarted.Eagerly,
+            // The coordinator already owns the session when this view model is created on a cold start, so the
+            // first composition of the list must not wait for the first emission.
+            liveModularSession(modularCoordinator.pilotState.value, modularCoordinator.activeTargetAddress()),
+        )
+
+    private fun liveModularSession(state: ModularPilotState, activeTargetAddress: String?): ModularDeviceScreenState? {
+        if (activeTargetAddress.isNullOrBlank() || state.view.connection is ModularPilotConnection.Closed) {
+            return null
+        }
+        return ModularDeviceScreenState(activeTargetAddress, state)
+    }
+
+    /**
+     * The modular session the device list shows: the bound screen state when this view model has one for the
+     * device the coordinator actually owns, otherwise the live session the application coordinator still owns.
+     * A bound state for another device is stale and must not hide the live session or show control over a
+     * disconnected device.
+     */
+    val modularListSessionState: StateFlow<ModularDeviceScreenState?> = combine(
+        modularScreenState,
+        modularLiveSessionState,
+    ) { bound, live -> selectListSession(bound, live) }
+        .stateIn(
+            viewModelScope,
+            SharingStarted.Eagerly,
+            selectListSession(modularScreenState.value, modularLiveSessionState.value),
+        )
+
+    /**
+     * Prefers the bound screen state only while it describes the same device as the live coordinator session;
+     * a stale bound state of another device never masks the current target or resurrects a disconnected one.
+     */
+    private fun selectListSession(
+        bound: ModularDeviceScreenState?,
+        live: ModularDeviceScreenState?,
+    ): ModularDeviceScreenState? = when {
+        bound == null -> live
+        live == null -> bound
+        sameModularTarget(bound.address, live.address) -> bound
+        else -> live
+    }
+
+    private fun sameModularTarget(left: String?, right: String?): Boolean =
+        left != null && right != null && left.equals(right, ignoreCase = true)
 
     private fun modularSlotModel(): String? =
         modularScreenState.value?.pilotState?.view?.connection?.confirmedSnapshot()?.model
@@ -629,7 +688,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
         viewModelScope.launch {
             combine(
                 phoneLinkMonitor.snapshot,
-                modularScreenState,
+                modularListSessionState,
                 deviceServiceConnection.modularTargetAddressFlow,
             ) { signals, _, _ -> signals }
                 .collect { signals ->

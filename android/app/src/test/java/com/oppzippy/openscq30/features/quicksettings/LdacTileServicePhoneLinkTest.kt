@@ -132,6 +132,13 @@ class LdacTileServicePhoneLinkTest {
         service.onClick()
         shadowOf(Looper.getMainLooper()).idle()
 
+        assertEquals(
+            "a stale tile click is refused with a toast instead of being consumed silently",
+            ApplicationProvider.getApplicationContext<Application>().getString(
+                R.string.modular_pilot_tile_rejected,
+            ),
+            awaitToast(),
+        )
         coVerify(exactly = 0) { modularService.writeSetting(any(), any(), any(), any()) }
     }
 

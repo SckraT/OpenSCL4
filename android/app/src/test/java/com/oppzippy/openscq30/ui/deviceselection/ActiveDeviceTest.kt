@@ -1,6 +1,18 @@
 package com.oppzippy.openscq30.ui.deviceselection
 
 import com.oppzippy.openscq30.R
+import com.oppzippy.openscq30.features.modular.ModularPilotAvailability
+import com.oppzippy.openscq30.features.modular.ModularPilotBattery
+import com.oppzippy.openscq30.features.modular.ModularPilotCatalogEntry
+import com.oppzippy.openscq30.features.modular.ModularPilotConnection
+import com.oppzippy.openscq30.features.modular.ModularPilotFailure
+import com.oppzippy.openscq30.features.modular.ModularPilotIoStage
+import com.oppzippy.openscq30.features.modular.ModularPilotReadOnlyReason
+import com.oppzippy.openscq30.features.modular.ModularPilotSettingKind
+import com.oppzippy.openscq30.features.modular.ModularPilotSnapshot
+import com.oppzippy.openscq30.features.modular.ModularPilotState
+import com.oppzippy.openscq30.features.modular.ModularPilotTransportFailure
+import com.oppzippy.openscq30.features.modular.ModularPilotView
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
 import com.oppzippy.openscq30.lib.wrapper.Setting
 import org.junit.Assert.assertEquals
@@ -76,4 +88,165 @@ class ActiveDeviceTest {
             deviceBatteries(settings),
         )
     }
+
+    @Test
+    fun aReadyModularSessionProjectsToAControlledActiveDeviceWithItsBatteries() {
+        val state = modularState(
+            ModularPilotConnection.Ready(
+                snapshot(
+                    catalog = listOf(
+                        catalogBattery("batteryLevelLeft", "77/100", "77%"),
+                        catalogBattery("batteryLevelRight", "66/100", "66%"),
+                        catalogBattery("caseBatteryLevel", "8/10", "80%"),
+                    ),
+                ),
+            ),
+        )
+
+        assertEquals(
+            ActiveDevice(
+                liberty.macAddress,
+                ActiveDeviceState.Connected,
+                listOf(
+                    DeviceBattery(R.string.sound_overview_left, "77%", 0.77f),
+                    DeviceBattery(R.string.sound_overview_right, "66%", 0.66f),
+                    DeviceBattery(R.string.sound_overview_case, "80%", 0.8f),
+                ),
+            ),
+            modularListActiveDevice(liberty.macAddress, state, showOneEarbudBadge = true),
+        )
+    }
+
+    @Test
+    fun aConnectingOrReconnectingModularSessionIsConnectingAndASettledLossIsHidden() {
+        assertEquals(
+            ActiveDevice(liberty.macAddress, ActiveDeviceState.Connecting),
+            modularListActiveDevice(
+                liberty.macAddress,
+                modularState(ModularPilotConnection.Connecting),
+                showOneEarbudBadge = true,
+            ),
+        )
+        val failure = ModularPilotFailure.Transport(
+            stage = ModularPilotIoStage.RECEIVE,
+            failure = ModularPilotTransportFailure.DISCONNECTED,
+        )
+        assertEquals(
+            ActiveDevice(liberty.macAddress, ActiveDeviceState.Connecting),
+            modularListActiveDevice(
+                liberty.macAddress,
+                modularState(ModularPilotConnection.Reconnecting(snapshot(), failure)),
+                showOneEarbudBadge = true,
+            ),
+        )
+        assertNull(
+            modularListActiveDevice(
+                liberty.macAddress,
+                modularState(ModularPilotConnection.Failed(failure, lastConfirmed = snapshot())),
+                showOneEarbudBadge = true,
+            ),
+        )
+        assertNull(
+            modularListActiveDevice(
+                liberty.macAddress,
+                modularState(ModularPilotConnection.PoweredOff),
+                showOneEarbudBadge = true,
+            ),
+        )
+        assertNull(
+            modularListActiveDevice(
+                liberty.macAddress,
+                modularState(ModularPilotConnection.Closed),
+                showOneEarbudBadge = true,
+            ),
+        )
+    }
+
+    @Test
+    fun aReadOnlyModularSessionWithConfirmedStateIsControlledWithItsBatteries() {
+        val state = modularState(
+            ModularPilotConnection.ReadOnly(
+                reason = ModularPilotReadOnlyReason.UNKNOWN_IDENTITY,
+                model = "A3954",
+                lastConfirmed = snapshot(
+                    catalog = listOf(
+                        catalogBattery("batteryLevelLeft", "77/100", "77%"),
+                        catalogBattery("batteryLevelRight", "66/100", "66%"),
+                    ),
+                ),
+            ),
+        )
+
+        assertEquals(
+            ActiveDevice(
+                liberty.macAddress,
+                ActiveDeviceState.Connected,
+                listOf(
+                    DeviceBattery(R.string.sound_overview_left, "77%", 0.77f),
+                    DeviceBattery(R.string.sound_overview_right, "66%", 0.66f),
+                ),
+            ),
+            modularListActiveDevice(liberty.macAddress, state, showOneEarbudBadge = true),
+        )
+    }
+
+    @Test
+    fun aReadOnlySessionWithoutConfirmedStateAndAPoweringOffSessionAreConnecting() {
+        assertEquals(
+            ActiveDevice(liberty.macAddress, ActiveDeviceState.Connecting),
+            modularListActiveDevice(
+                liberty.macAddress,
+                modularState(
+                    ModularPilotConnection.ReadOnly(
+                        reason = ModularPilotReadOnlyReason.UNKNOWN_IDENTITY,
+                        model = "A3954",
+                        lastConfirmed = null,
+                    ),
+                ),
+                showOneEarbudBadge = true,
+            ),
+        )
+        assertEquals(
+            ActiveDevice(liberty.macAddress, ActiveDeviceState.Connecting),
+            modularListActiveDevice(
+                liberty.macAddress,
+                modularState(ModularPilotConnection.PoweringOff),
+                showOneEarbudBadge = true,
+            ),
+        )
+    }
+
+    @Test
+    fun aDemoSessionWithoutARealAddressHasNoActiveDevice() {
+        assertNull(
+            modularListActiveDevice(
+                address = null,
+                state = modularState(ModularPilotConnection.Ready(snapshot())),
+                showOneEarbudBadge = true,
+            ),
+        )
+    }
+
+    private fun modularState(connection: ModularPilotConnection) = ModularPilotState(
+        sequence = 1,
+        view = ModularPilotView(revision = 0, generation = 1, connection = connection),
+    )
+
+    private fun snapshot(catalog: List<ModularPilotCatalogEntry> = emptyList()) = ModularPilotSnapshot(
+        model = "A3954",
+        firmware = null,
+        battery = ModularPilotBattery(device = null, left = null, right = null, case = null),
+        charging = null,
+        mode = null,
+        modePosition = null,
+        catalog = catalog,
+    )
+
+    private fun catalogBattery(settingId: String, raw: String, label: String) = ModularPilotCatalogEntry(
+        settingId = settingId,
+        category = "battery",
+        kind = ModularPilotSettingKind.INFORMATION,
+        setting = Setting.InformationSetting(raw, label),
+        availability = ModularPilotAvailability.Available,
+    )
 }

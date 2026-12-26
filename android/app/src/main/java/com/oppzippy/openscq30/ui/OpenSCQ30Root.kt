@@ -50,6 +50,8 @@ import com.oppzippy.openscq30.ui.deviceselection.AppControlSnapshot
 import com.oppzippy.openscq30.ui.deviceselection.DeviceNavigationState
 import com.oppzippy.openscq30.ui.deviceselection.DeviceSelectionScreen
 import com.oppzippy.openscq30.ui.deviceselection.deviceBatteries
+import com.oppzippy.openscq30.ui.deviceselection.modularListActiveDevice
+import com.oppzippy.openscq30.ui.deviceselection.modularListSettings
 import com.oppzippy.openscq30.ui.deviceselection.systemBattery
 import com.oppzippy.openscq30.ui.deviceselection.toAppControlSnapshot
 import com.oppzippy.openscq30.ui.deviceselection.withMissingEarbud
@@ -77,6 +79,7 @@ fun OpenSCQ30Root(
             val modularScreen by viewModel.modularScreenState.collectAsState()
             val phoneLinkBlocked by viewModel.phoneLinkBlockedState.collectAsState()
             val phoneLinkSyncing by viewModel.phoneLinkSyncingState.collectAsState()
+            val modularListSession by viewModel.modularListSessionState.collectAsState()
             val showOneEarbudBadge by uiPreferences.oneEarbudBadgeFlow.collectAsState()
             val systemBatteryMode by uiPreferences.systemBatteryModeFlow.collectAsState()
             var navigation by rememberSaveable(stateSaver = deviceNavigationSaver) {
@@ -141,46 +144,19 @@ fun OpenSCQ30Root(
                                     onDisconnected = { navigation = navigation.clearDevice() },
                                 )
                             } else {
-                                val modular = modularScreen
+                                val modular = modularListSession
                                 val activeDevice = if (modular != null) {
                                     val address = modular.address ?: requestedMacAddress
-                                    val connection = modular.pilotState.view.connection
-                                    val connected = when {
-                                        address == null -> null
-
-                                        connection is ModularPilotConnection.Ready -> {
-                                            val values = activeSettings.toMap()
-                                            val oneEarbudOnly = isOnlyOneEarbudConnected(values)
-                                            val systemPercent = rememberSystemBatteryPercent(
-                                                address,
-                                                systemBatteryMode != SystemBatteryMode.Off,
-                                            )
-                                            val systemReading = systemPercent?.takeIf {
-                                                useSystemBattery(systemBatteryMode, activeShape, it)
-                                            }
-                                            ActiveDevice(
-                                                address,
-                                                ActiveDeviceState.Connected,
-                                                if (systemReading != null) {
-                                                    systemBattery(systemReading, activeShape.isTws)
-                                                } else {
-                                                    withMissingEarbud(deviceBatteries(values), oneEarbudOnly)
-                                                },
-                                                oneEarbudOnly = oneEarbudOnly && showOneEarbudBadge,
-                                            )
-                                        }
-
-                                        connection is ModularPilotConnection.Connecting ||
-                                            connection is ModularPilotConnection.Reconnecting ->
-                                            ActiveDevice(address, ActiveDeviceState.Connecting)
-
-                                        else -> null
-                                    }
                                     phoneLinkGatedActiveDevice(
-                                        address,
-                                        phoneLinkBlocked,
-                                        phoneLinkSyncing,
-                                        connected,
+                                        address = address,
+                                        phoneLinkBlocked = phoneLinkBlocked,
+                                        phoneLinkSyncing = phoneLinkSyncing,
+                                        connected = activeDeviceForModular(
+                                            session = modular,
+                                            requestedMacAddress = requestedMacAddress,
+                                            showOneEarbudBadge = showOneEarbudBadge,
+                                            systemBatteryMode = systemBatteryMode,
+                                        ),
                                     )
                                 } else {
                                     when (val current = status) {
@@ -297,7 +273,6 @@ private fun DeviceScreen(
             modularScreen.pilotState.view.generation,
             modularScreen.address,
         ) {
-            val modularAddress = modularScreen.address ?: requestedMacAddress
             ModularDeviceSettingsScreen(
                 pilotState = modularScreen.pilotState,
                 macAddress = modularScreen.address ?: requestedMacAddress,
@@ -384,6 +359,30 @@ private fun DeviceScreen(
             onBack = onShowDeviceList,
             onRetry = { viewModel.retryConnection() },
         )
+    }
+}
+
+@Composable
+private fun activeDeviceForModular(
+    session: ModularDeviceScreenState,
+    requestedMacAddress: String?,
+    showOneEarbudBadge: Boolean,
+    systemBatteryMode: SystemBatteryMode,
+): ActiveDevice? {
+    val address = session.address ?: requestedMacAddress
+    val activeDevice = modularListActiveDevice(address, session.pilotState, showOneEarbudBadge) ?: return null
+    if (activeDevice.state != ActiveDeviceState.Connected) return activeDevice
+    val settings = remember(session.pilotState) { session.pilotState.modularListSettings() }
+    val shape = remember(settings) { batteryShape(settings) }
+    val systemPercent = rememberSystemBatteryPercent(
+        activeDevice.macAddress,
+        systemBatteryMode != SystemBatteryMode.Off,
+    )
+    val systemReading = systemPercent?.takeIf { useSystemBattery(systemBatteryMode, shape, it) }
+    return if (systemReading != null) {
+        activeDevice.copy(batteries = systemBattery(systemReading, shape.isTws))
+    } else {
+        activeDevice
     }
 }
 
