@@ -12,6 +12,7 @@ import com.oppzippy.openscq30.features.modular.FakeStoredQuickPresetLibrary
 import com.oppzippy.openscq30.features.modular.ModularDeviceService
 import com.oppzippy.openscq30.features.modular.ModularPilotCommandFailure
 import com.oppzippy.openscq30.features.modular.ModularPilotConnection
+import com.oppzippy.openscq30.features.modular.ModularPilotFailure
 import com.oppzippy.openscq30.features.modular.ModularPilotIoStage
 import com.oppzippy.openscq30.features.modular.ModularPilotOperationError
 import com.oppzippy.openscq30.features.modular.ModularPilotPresetStopReason
@@ -27,6 +28,7 @@ import com.oppzippy.openscq30.features.modular.ModularSessionToken
 import com.oppzippy.openscq30.features.modular.StoredQuickPresetsState
 import com.oppzippy.openscq30.features.modular.snapshot
 import com.oppzippy.openscq30.features.modular.snapshot as fakeSnapshot
+import com.oppzippy.openscq30.features.modular.summaryRes
 import com.oppzippy.openscq30.features.modular.toPilotSnapshot
 import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkControlGate
@@ -77,6 +79,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -1232,6 +1235,77 @@ class OpenSCQ30RootViewModelTest {
         assertEquals(AppControl.Connecting, list.featured?.control)
         assertEquals(TapAction.None, list.featured?.tapAction)
         assertTrue("a live attempt never shows a false Connect button", list.featured?.tapAction != TapAction.Connect)
+    }
+
+    @Test
+    fun aFailedModularSessionShowsItsCauseAndRetryOnTheDeviceList() {
+        val mac = "AA:BB:CC:DD:EE:FF"
+        every { modularCoordinator.activeTargetAddress() } returns mac
+        val failure = ModularPilotFailure.Transport(
+            stage = ModularPilotIoStage.CONNECT,
+            failure = ModularPilotTransportFailure.UNAVAILABLE,
+        )
+        modularState.value = stateOf(
+            sequence = 2,
+            revision = 1,
+            connection = ModularPilotConnection.Failed(failure, lastConfirmed = null),
+            token = null,
+        )
+
+        val session = requireNotNull(viewModel.modularListSessionState.value)
+        val activeDevice = requireNotNull(
+            modularListActiveDevice(session.address, session.pilotState, showOneEarbudBadge = true),
+        )
+        assertEquals(ActiveDeviceState.Failed, activeDevice.state)
+        val rootAppControl = session.toAppControlSnapshot(null)
+        assertEquals(rootAppControl, activeDevice.toAppControlSnapshot())
+        assertEquals(failure.summaryRes(), rootAppControl.failureSummaryRes)
+
+        val list = DeviceListPresenter.present(
+            devices = listOf(PairedDevice(mac, "SoundcoreA3954", false)),
+            phoneLink = PhoneLinkSignals(access = BluetoothAccess.Ready),
+            appControl = rootAppControl,
+            lastDeviceMacAddress = mac,
+        )
+        assertEquals(mac, list.featured?.device?.macAddress)
+        assertEquals(failure.summaryRes(), list.featured?.failureSummaryRes)
+        assertEquals(TapAction.Retry, list.featured?.tapAction)
+    }
+
+    @Test
+    fun anUnboundClosedModeSelectionLeavesConnectingWhenTheCoordinatorFails() {
+        modularSession.value = true
+        val mac = "AA:BB:CC:DD:EE:FF"
+        viewModel.selectDevice(mac)
+        assertTrue(
+            "the tap shows Connecting while the attempt is pending",
+            viewModel.connectionStatusFlow.value is ConnectionStatus.Connecting,
+        )
+        assertNull("the service binding delivered no modular state", viewModel.modularScreenState.value)
+
+        modularState.value = stateOf(
+            sequence = 2,
+            revision = 2,
+            connection = ModularPilotConnection.Failed(
+                failure = ModularPilotFailure.Timeout(ModularPilotIoStage.CONNECT),
+                lastConfirmed = null,
+            ),
+            token = null,
+        )
+
+        assertFalse(
+            "the card must leave Connecting once the coordinator window expires",
+            viewModel.connectionStatusFlow.value is ConnectionStatus.Connecting,
+        )
+        assertEquals(ConnectionStatus.Disconnected, viewModel.connectionStatusFlow.value)
+        assertNull(viewModel.modularListSessionState.value)
+        val list = DeviceListPresenter.present(
+            devices = listOf(PairedDevice(mac, "SoundcoreA3954", false)),
+            phoneLink = PhoneLinkSignals(access = BluetoothAccess.Ready),
+            appControl = viewModel.connectionStatusFlow.value.toAppControlSnapshot(),
+            lastDeviceMacAddress = mac,
+        )
+        assertTrue("the card no longer offers the Connecting action", list.featured?.tapAction != TapAction.None)
     }
 
     @Test

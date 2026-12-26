@@ -1,6 +1,7 @@
 package com.oppzippy.openscq30.features.autoconnect
 
 import com.oppzippy.openscq30.features.modular.ModularDeviceService
+import com.oppzippy.openscq30.features.modular.ModularSessionLifecycleTimeoutException
 import com.oppzippy.openscq30.features.modular.ModularPilotState
 import com.oppzippy.openscq30.features.modular.ModularSessionDiagnostics
 import com.oppzippy.openscq30.features.modular.ModularSessionTarget
@@ -339,6 +340,7 @@ class AutoConnectCoordinator private constructor(
         private var retryIndex = 0
         private var attemptJob: Job? = null
         private var cleanupJob: Job? = null
+        private var resolutionJob: Job? = null
         private var profileLookup: Job? = null
         private var profileLookupId = 0L
         private var selectedAddress: String? = null
@@ -355,6 +357,9 @@ class AutoConnectCoordinator private constructor(
         /** Set by an explicit disconnect and cleared by any manual or system attempt request. */
         @Volatile
         private var explicitlyDisconnected = false
+
+        /** True while an explicit disconnect is releasing the session; revisions of that session are ignored. */
+        private var disconnectInProgress = false
 
         init {
             scope.launch {
@@ -391,7 +396,9 @@ class AutoConnectCoordinator private constructor(
         ): DisconnectOutcome {
             val done = CompletableDeferred<DisconnectOutcome>()
             events.send(Event.Disconnect(done, expectedSession, expectedRevision))
-            return done.await()
+            // The Closed state is published as soon as the queue accepts the request; the release itself
+            // must still answer within the attempt deadline even when a native close does not return.
+            return withTimeoutOrNull(attemptTimeout) { done.await() } ?: DisconnectOutcome.DISCONNECTED
         }
 
         private suspend fun process(event: Event) {
@@ -450,6 +457,10 @@ class AutoConnectCoordinator private constructor(
                     }
                     onDisconnect(event.done, event.expectedSession)
                 }
+
+                is Event.DisconnectReleased -> onDisconnectReleased(event.done, event.attempt, event.released)
+
+                is Event.TargetResolved -> onTargetResolved(event)
             }
         }
 
@@ -474,24 +485,47 @@ class AutoConnectCoordinator private constructor(
          * demo until a saved device was selected). A request during an attempt joins it; Retry after the
          * window or an explicit disconnect starts the same target again.
          */
-        private suspend fun onPilotManualOpen() {
+        private fun onPilotManualOpen() {
             if (isInProgress()) {
                 // A duplicate manual open joins the running attempt and republishes its current state.
-                targetKey += 1
-                publishView(_view.value)
+                // An active session that is not settled has no attempt of its own; a manual request
+                // starts a fresh bounded recovery instead of republishing a stuck Connecting state.
+                if (phase == Phase.Active && !_view.value.connection.isSettled()) {
+                    beginUnsettledRecovery()
+                } else {
+                    targetKey += 1
+                    publishView(_view.value)
+                }
                 return
             }
             val target = campaignTarget
-            val resolved = resolvedTarget ?: when (val resolution = resolveCampaignTarget(target)) {
-                is ModularTargetResolution.Failed -> {
-                    failSelection(target, resolution.failure)
-                    return
+            val known = resolvedTarget
+            val immediate = if (known != null) {
+                ModularTargetResolution.Selected(known)
+            } else {
+                immediateResolution(target)
+            }
+            when (immediate) {
+                null -> {
+                    clearProfileBinding()
+                    beginPendingResolution(
+                        target = target,
+                        previousResolved = null,
+                        origin = ResolutionOrigin.Manual,
+                        lookupProfile = true,
+                    )
                 }
 
-                is ModularTargetResolution.Selected -> resolution.target
+                is ModularTargetResolution.Failed -> failSelection(target, immediate.failure)
+                is ModularTargetResolution.Selected -> {
+                    clearProfileBinding()
+                    if (!startResolvedCampaign(target, immediate.target)) return
+                    launchProfileLookup()
+                }
             }
-            clearProfileBinding()
-            if (!startResolvedCampaign(target, resolved)) return
+        }
+
+        private fun launchProfileLookup() {
             val lookupId = profileLookupId
             // The catalog only enables matching OS events. Opening and disconnecting use the session queue.
             profileLookup = scope.launch {
@@ -511,27 +545,37 @@ class AutoConnectCoordinator private constructor(
          * again. The closed-mode setting and an explicit disconnect still win; an idle coordinator
          * has no live session to refresh.
          */
-        private suspend fun onReopen() {
+        private fun onReopen() {
             if (!closedMode() || explicitlyDisconnected || phase == Phase.Idle) return
             val target = campaignTarget
-            val resolved = resolvedTarget ?: when (val resolution = resolveCampaignTarget(target)) {
-                is ModularTargetResolution.Failed -> {
-                    failSelection(target, resolution.failure)
-                    return
-                }
+            val known = resolvedTarget
+            val immediate = if (known != null) {
+                ModularTargetResolution.Selected(known)
+            } else {
+                immediateResolution(target)
+            }
+            when (immediate) {
+                null -> beginPendingResolution(
+                    target = target,
+                    previousResolved = null,
+                    origin = ResolutionOrigin.Reopen,
+                    lookupProfile = false,
+                )
 
-                is ModularTargetResolution.Selected -> resolution.target
+                is ModularTargetResolution.Failed -> failSelection(target, immediate.failure)
+                is ModularTargetResolution.Selected -> {
+                    if (isInProgress()) {
+                        releaseForSwitch()
+                    }
+                    campaignTarget = target
+                    resolvedTarget = immediate.target
+                    beginCampaign(
+                        target,
+                        immediate.target,
+                        refreshRealTarget = immediate.target is ModularSessionTarget.Rfcomm,
+                    )
+                }
             }
-            if (isInProgress()) {
-                releaseForSwitch()
-            }
-            campaignTarget = target
-            resolvedTarget = resolved
-            beginCampaign(
-                target,
-                resolved,
-                refreshRealTarget = resolved is ModularSessionTarget.Rfcomm,
-            )
         }
 
         /**
@@ -539,29 +583,52 @@ class AutoConnectCoordinator private constructor(
          * target is kept for the whole campaign, so its recovery attempts never pick the backend again: a
          * record that disappears meanwhile cannot turn the selected demo into a real target.
          */
-        private suspend fun onSavedDeviceOpen(macAddress: String, fromSystemEvent: Boolean = false) {
+        private fun onSavedDeviceOpen(macAddress: String, fromSystemEvent: Boolean = false) {
             // Re-read after the awaited handover: queued OS events and the closed-mode switch can change
             // while the legacy connection is released, and the request must not open a session then.
             if (!canOpenSavedDevice(fromSystemEvent)) return
             val target = CampaignTarget.SavedDevice(macAddress)
-            if (target == campaignTarget && resolvedTarget != null && isInProgress()) {
+            if (target == campaignTarget && isInProgress()) {
                 // A duplicate OS event joins the attempt already running. A manual
                 // reopen from a new Activity/ViewModel while the session is active
                 // republishes the current state under a fresh campaign key and surface
                 // sequence, without reopening the socket or dropping the confirmed snapshot.
+                if (resolvedTarget == null) {
+                    if (!fromSystemEvent) {
+                        targetKey += 1
+                        publishView(_view.value)
+                    }
+                    return
+                }
                 if (!fromSystemEvent) {
-                    targetKey += 1
-                    publishView(_view.value)
+                    if (phase == Phase.Active && !_view.value.connection.isSettled()) {
+                        beginUnsettledRecovery()
+                    } else {
+                        targetKey += 1
+                        publishView(_view.value)
+                    }
                 }
                 return
             }
-            when (val resolution = resolveCampaignTarget(target)) {
-                is ModularTargetResolution.Failed -> failSelection(target, resolution.failure)
-                is ModularTargetResolution.Selected -> startResolvedCampaign(target, resolution.target)
+            val immediate = immediateResolution(target)
+            if (immediate is ModularTargetResolution.Failed) {
+                failSelection(target, immediate.failure)
+                return
             }
+            if (immediate is ModularTargetResolution.Selected) {
+                startResolvedCampaign(target, immediate.target)
+                return
+            }
+            val previousResolved = resolvedTarget?.takeIf { target == campaignTarget }
+            beginPendingResolution(
+                target = target,
+                previousResolved = previousResolved,
+                origin = ResolutionOrigin.Saved,
+                lookupProfile = false,
+            )
         }
 
-        private suspend fun onSystemOpen(address: String) {
+        private fun onSystemOpen(address: String) {
             if (!canStart() || !isAutoConnectEnabled()) return
             if (closedMode()) {
                 // In the app, AutoConnectService also starts DeviceService for this address.
@@ -578,11 +645,122 @@ class AutoConnectCoordinator private constructor(
             }
         }
 
-        private suspend fun resolveCampaignTarget(target: CampaignTarget): ModularTargetResolution = when (target) {
+        private fun immediateResolution(target: CampaignTarget): ModularTargetResolution? = when (target) {
             CampaignTarget.DemoA3954 -> ModularTargetResolution.Selected(ModularSessionTarget.DemoA3954)
 
-            is CampaignTarget.SavedDevice -> targetResolver?.resolve(target.macAddress)
-                ?: ModularTargetResolution.Failed(TARGET_UNAVAILABLE)
+            is CampaignTarget.SavedDevice -> if (targetResolver == null) {
+                ModularTargetResolution.Failed(TARGET_UNAVAILABLE)
+            } else {
+                null
+            }
+        }
+
+        /**
+         * Resolves one saved target off the event queue.
+         *
+         * The catalog read and the binder calls of the Android discovery are bounded by the attempt
+         * deadline, so a resolver that never returns cannot leave the attempt without its window or hold
+         * the queue. The queue publishes Connecting and starts the window before this call begins.
+         */
+        private suspend fun resolveSavedTarget(saved: CampaignTarget.SavedDevice): ModularTargetResolution {
+            val resolver = targetResolver ?: return ModularTargetResolution.Failed(TARGET_UNAVAILABLE)
+            return withTimeoutOrNull(attemptTimeout) { resolver.resolve(saved.macAddress) }
+                ?: ModularTargetResolution.Failed(TIMEOUT_FAILURE)
+        }
+
+        private fun beginPendingResolution(
+            target: CampaignTarget,
+            previousResolved: ModularSessionTarget?,
+            origin: ResolutionOrigin,
+            lookupProfile: Boolean,
+        ) {
+            val wasInProgress = isInProgress()
+            val sameTarget = target == campaignTarget
+            if (wasInProgress) {
+                releaseForSwitch()
+            } else if (!sameTarget || previousResolved == null) {
+                clearConfirmedTarget()
+            }
+            campaignTarget = target
+            resolvedTarget = previousResolved
+            targetKey += 1
+            disconnectInProgress = false
+            explicitlyDisconnected = false
+            phase = Phase.Opening
+            retryIndex = 0
+            lastFailure = null
+            publish(ModularConnection.Connecting)
+            val attempt = nextEpoch()
+            startPendingResolution(attempt, target, previousResolved, origin, lookupProfile)
+            startWindow(attempt)
+        }
+
+        private fun startPendingResolution(
+            attempt: Long,
+            target: CampaignTarget,
+            previousResolved: ModularSessionTarget?,
+            origin: ResolutionOrigin,
+            lookupProfile: Boolean,
+        ) {
+            val saved = target as? CampaignTarget.SavedDevice
+            if (saved == null) {
+                events.trySend(
+                    Event.TargetResolved(
+                        attempt = attempt,
+                        target = target,
+                        resolution = ModularTargetResolution.Failed(TARGET_UNAVAILABLE),
+                        previousResolved = previousResolved,
+                        origin = origin,
+                        lookupProfile = lookupProfile,
+                    ),
+                )
+                return
+            }
+            resolutionJob?.cancel()
+            resolutionJob = scope.launch {
+                val resolution = resolveSavedTarget(saved)
+                events.send(
+                    Event.TargetResolved(
+                        attempt = attempt,
+                        target = target,
+                        resolution = resolution,
+                        previousResolved = previousResolved,
+                        origin = origin,
+                        lookupProfile = lookupProfile,
+                    ),
+                )
+            }
+        }
+
+        private fun onTargetResolved(event: Event.TargetResolved) {
+            if (event.attempt != epoch) return
+            if (phase != Phase.Opening) return
+            if (event.target != campaignTarget) return
+            resolutionJob = null
+            when (val resolution = event.resolution) {
+                is ModularTargetResolution.Failed -> {
+                    resolvedTarget = null
+                    clearConfirmedTarget()
+                    lose(resolution.failure)
+                }
+
+                is ModularTargetResolution.Selected -> {
+                    val reused = event.previousResolved != null && resolution.target == event.previousResolved
+                    if (event.previousResolved != null && !reused) {
+                        clearConfirmedTarget()
+                    }
+                    resolvedTarget = resolution.target
+                    val refresh = when (event.origin) {
+                        ResolutionOrigin.Manual -> false
+                        ResolutionOrigin.Saved -> reused && resolution.target is ModularSessionTarget.Rfcomm
+                        ResolutionOrigin.Reopen -> resolution.target is ModularSessionTarget.Rfcomm
+                    }
+                    startAttempt(event.attempt, refreshRealTarget = refresh)
+                    if (event.lookupProfile) {
+                        launchProfileLookup()
+                    }
+                }
+            }
         }
 
         /**
@@ -592,7 +770,7 @@ class AutoConnectCoordinator private constructor(
          * confirmed snapshot and token of the previous device, including when its window already ended in
          * [Phase.Lost]; a live session is released and its socket awaited first.
          */
-        private suspend fun startResolvedCampaign(target: CampaignTarget, resolved: ModularSessionTarget): Boolean {
+        private fun startResolvedCampaign(target: CampaignTarget, resolved: ModularSessionTarget): Boolean {
             val reusedResolved = target == campaignTarget && resolved == resolvedTarget
             if (reusedResolved) {
                 if (isInProgress()) return false
@@ -617,7 +795,7 @@ class AutoConnectCoordinator private constructor(
          * A target could not be resolved before any socket opened: the old session and its snapshot go and
          * the typed cause is published without touching the simulator or another backend.
          */
-        private suspend fun failSelection(target: CampaignTarget, failure: ModularSessionFailure) {
+        private fun failSelection(target: CampaignTarget, failure: ModularSessionFailure) {
             if (isInProgress()) {
                 releaseForSwitch()
             } else {
@@ -644,7 +822,10 @@ class AutoConnectCoordinator private constructor(
         }
 
         private fun beginCampaign(target: CampaignTarget, resolved: ModularSessionTarget, refreshRealTarget: Boolean) {
+            resolutionJob?.cancel()
+            resolutionJob = null
             targetKey += 1
+            disconnectInProgress = false
             campaignTarget = target
             resolvedTarget = resolved
             // A manual or system request is the explicit way out of the disconnected state.
@@ -659,23 +840,31 @@ class AutoConnectCoordinator private constructor(
         }
 
         /**
-         * Releases the session of the replaced target and waits for its socket before another opens.
+         * Releases the session of the replaced target before another opens.
          *
          * The epoch moves on first, so every outcome and delayed revision of the replaced attempt is
          * ignored. The confirmed snapshot belongs to the old device and is cleared with the cause.
+         * The socket release runs off the event queue; the next attempt waits for [cleanupJob] before
+         * it opens its own session, so a slow native close never stops the queue from handling retries
+         * and window deadlines.
          */
-        private suspend fun releaseForSwitch() {
+        private fun releaseForSwitch() {
             nextEpoch()
+            resolutionJob?.cancel()
+            resolutionJob = null
             retryJob?.cancel()
             retryJob = null
             windowJob?.cancel()
             windowJob = null
             val inFlight = attemptJob
             attemptJob = null
-            inFlight?.cancelAndJoin()
-            cleanupJob?.join()
-            cleanupJob = null
-            releaseForStop()
+            inFlight?.cancel()
+            val previousCleanup = cleanupJob
+            cleanupJob = scope.launch {
+                joinBounded(previousCleanup)
+                joinBounded(inFlight)
+                releaseForStop()
+            }
             lastConfirmed = null
             lastFailure = null
             currentToken = null
@@ -699,6 +888,22 @@ class AutoConnectCoordinator private constructor(
             startWindow(attempt)
         }
 
+        /**
+         * An active session that reports a non-settled state has no attempt or window of its own.
+         *
+         * Starting a recovery attempt puts the session under the same retry and window bounds as any
+         * other loss, so an Active + Connecting combination can never stay without a deadline.
+         */
+        private fun beginUnsettledRecovery() {
+            lastFailure = TIMEOUT_FAILURE
+            phase = Phase.Recovering
+            retryIndex = 0
+            publishRecovering(TIMEOUT_FAILURE)
+            val attempt = nextEpoch()
+            startAttempt(attempt, refreshRealTarget = true)
+            startWindow(attempt)
+        }
+
         private fun onSessionChanged() {
             // The published pair carries the view and the session that owns it atomically; a queued
             // notification of a released registration therefore cannot pair an old view with a new token.
@@ -715,6 +920,9 @@ class AutoConnectCoordinator private constructor(
                 Phase.Opening, Phase.Recovering, Phase.Lost -> Unit
 
                 Phase.Idle -> {
+                    // A session being released by an explicit disconnect must not be adopted again from
+                    // a revision that was already in flight when the disconnect was queued.
+                    if (disconnectInProgress) return
                     if (view.connection is ModularConnection.Ready ||
                         view.connection is ModularConnection.ReadOnly
                     ) {
@@ -727,6 +935,10 @@ class AutoConnectCoordinator private constructor(
 
                 Phase.Active -> when (view.connection) {
                     is ModularConnection.Failed -> beginRecovery(view)
+
+                    is ModularConnection.Connecting,
+                    is ModularConnection.Reconnecting,
+                    -> beginUnsettledRecovery()
 
                     is ModularConnection.Closed -> {
                         phase = Phase.Idle
@@ -820,6 +1032,14 @@ class AutoConnectCoordinator private constructor(
 
         private fun onWindowExpired(attempt: Long) {
             if (attempt != epoch) return
+            if (phase == Phase.Active) {
+                val connection = _view.value.connection
+                if (connection is ModularConnection.Connecting || connection is ModularConnection.Reconnecting) {
+                    ModularSessionDiagnostics.recoveryWindowExpired(attempt)
+                    lose(lastFailure ?: TIMEOUT_FAILURE)
+                }
+                return
+            }
             if (phase != Phase.Opening && phase != Phase.Recovering) return
             ModularSessionDiagnostics.recoveryWindowExpired(attempt)
             lose(lastFailure ?: TIMEOUT_FAILURE)
@@ -828,6 +1048,8 @@ class AutoConnectCoordinator private constructor(
         private fun lose(failure: ModularSessionFailure) {
             phase = Phase.Lost
             lastFailure = failure
+            resolutionJob?.cancel()
+            resolutionJob = null
             retryJob?.cancel()
             retryJob = null
             windowJob?.cancel()
@@ -838,8 +1060,8 @@ class AutoConnectCoordinator private constructor(
             inFlight?.cancel()
             // The bridge may still open a link while cancellation crosses the native boundary.
             cleanupJob = scope.launch {
-                previousCleanup?.join()
-                inFlight?.join()
+                joinBounded(previousCleanup)
+                joinBounded(inFlight)
                 releaseForStop()
             }
             publish(
@@ -850,57 +1072,104 @@ class AutoConnectCoordinator private constructor(
             )
         }
 
-        private suspend fun onDisconnect(
+        private fun onDisconnect(
             done: CompletableDeferred<DisconnectOutcome>,
             expectedSession: ModularSessionToken?,
         ) {
-            try {
-                // The new epoch rejects every outcome of an attempt that is still finishing.
-                nextEpoch()
-                phase = Phase.Idle
-                clearProfileBinding()
-                retryJob?.cancel()
-                retryJob = null
-                windowJob?.cancel()
-                windowJob = null
-                // The attempt may already have opened its own socket before it is cancelled. The expected
-                // session token belongs to the snapshot the action was built from, which can be the previous
-                // session; closing only that token would leave the attempt's socket open.
-                val cancellingAttempt = attemptJob != null
-                attemptJob?.cancelAndJoin()
-                attemptJob = null
-                cleanupJob?.join()
-                cleanupJob = null
-                if (cancellingAttempt) {
+            // The new epoch rejects every outcome of an attempt that is still finishing.
+            val attempt = nextEpoch()
+            phase = Phase.Idle
+            disconnectInProgress = true
+            resolutionJob?.cancel()
+            resolutionJob = null
+            clearProfileBinding()
+            retryJob?.cancel()
+            retryJob = null
+            windowJob?.cancel()
+            windowJob = null
+            // The attempt may already have opened its own socket before it is cancelled. The expected
+            // session token belongs to the snapshot the action was built from, which can be the previous
+            // session; closing only that token would leave the attempt's socket open.
+            val cancellingAttempt = attemptJob != null
+            val inFlight = attemptJob
+            attemptJob = null
+            inFlight?.cancel()
+            val previousCleanup = cleanupJob
+            explicitlyDisconnected = true
+            lastFailure = null
+            lastConfirmed = null
+            resolvedTarget = null
+            currentToken = null
+            publish(ModularConnection.Closed)
+            // The socket release may cross a native call and must not block the serialized event queue.
+            // The outcome returns through [Event.DisconnectReleased] after the release ran, so the
+            // caller still observes one terminal answer and the next open still waits for the cleanup.
+            cleanupJob = scope.launch {
+                joinBounded(previousCleanup)
+                joinBounded(inFlight)
+                val released = if (cancellingAttempt) {
                     releaseForStop()
                 } else {
                     releaseForStop(expectedSession)
                 }
-                explicitlyDisconnected = true
-                lastFailure = null
-                lastConfirmed = null
-                resolvedTarget = null
-                val remaining = service.publishedSession.value
-                if (remaining.token == null) {
-                    currentToken = null
-                    publish(ModularConnection.Closed)
-                } else {
-                    publishServiceView(remaining.view, remaining.token)
-                }
-            } finally {
-                done.complete(DisconnectOutcome.DISCONNECTED)
+                events.send(Event.DisconnectReleased(done, attempt, released))
             }
+        }
+
+        private fun onDisconnectReleased(
+            done: CompletableDeferred<DisconnectOutcome>,
+            attempt: Long,
+            released: Boolean,
+        ) {
+            if (attempt == epoch) {
+                if (released) {
+                    // Only the release of the current disconnect may clear the guard; a release of an
+                    // earlier disconnected attempt must not let a late Ready revision be adopted while a
+                    // newer explicit disconnect is still releasing the session.
+                    disconnectInProgress = false
+                    val remaining = service.publishedSession.value
+                    if (remaining.token == null) {
+                        currentToken = null
+                        if (_view.value.connection !is ModularConnection.Closed) {
+                            publish(ModularConnection.Closed)
+                        }
+                    } else {
+                        publishServiceView(remaining.view, remaining.token)
+                    }
+                } else {
+                    // The close did not return within the deadline. The service still owns the closing
+                    // session; keep the guard and the Closed surface until a later open or its late
+                    // release, so the old session is never adopted again.
+                    currentToken = null
+                    if (_view.value.connection !is ModularConnection.Closed) {
+                        publish(ModularConnection.Closed)
+                    }
+                }
+            }
+            done.complete(DisconnectOutcome.DISCONNECTED)
         }
 
         private fun startAttempt(attempt: Long, refreshRealTarget: Boolean = false) {
             val previousAttempt = attemptJob
             val cleanup = cleanupJob
             attemptJob = scope.launch {
-                previousAttempt?.join()
-                cleanup?.join()
+                joinBounded(previousAttempt)
+                joinBounded(cleanup)
                 ModularSessionDiagnostics.attemptStarted(attempt)
                 events.send(Event.AttemptFinished(attempt, runAttempt(attempt, refreshRealTarget)))
             }
+        }
+
+        /**
+         * Waits for a cleanup step up to the cleanup deadline.
+         *
+         * The service serializes close and open on its lifecycle lock, so an unfinished native call
+         * cannot allow two sessions. Bounding the join keeps a stuck native close or open from holding
+         * every later attempt behind the cleanup chain.
+         */
+        private suspend fun joinBounded(job: Job?) {
+            if (job == null) return
+            withTimeoutOrNull(CLEANUP_WAIT) { job.join() }
         }
 
         private fun startWindow(attempt: Long) {
@@ -926,10 +1195,14 @@ class AutoConnectCoordinator private constructor(
                 releaseFailure = releasePreviousSession()
                 val base = resolvedTarget ?: return AttemptOutcome.Failed(releaseFailure ?: TARGET_UNAVAILABLE)
                 val target = if (refreshRealTarget && base is ModularSessionTarget.Rfcomm) {
-                    when (val resolution = targetResolver?.refreshRfcommTarget(base.macAddress)) {
+                    val resolver = targetResolver
+                        ?: return AttemptOutcome.Failed(releaseFailure ?: TARGET_UNAVAILABLE)
+                    val resolution = withTimeoutOrNull(attemptTimeout) {
+                        resolver.refreshRfcommTarget(base.macAddress)
+                    } ?: return AttemptOutcome.Failed(TIMEOUT_FAILURE)
+                    when (resolution) {
                         is ModularTargetResolution.Selected -> resolution.target
                         is ModularTargetResolution.Failed -> return AttemptOutcome.Failed(resolution.failure)
-                        null -> return AttemptOutcome.Failed(releaseFailure ?: TARGET_UNAVAILABLE)
                     }
                 } else {
                     base
@@ -948,6 +1221,8 @@ class AutoConnectCoordinator private constructor(
                 }
             } catch (cancellation: CancellationException) {
                 throw cancellation
+            } catch (_: ModularSessionLifecycleTimeoutException) {
+                AttemptOutcome.Failed(releaseFailure ?: TIMEOUT_FAILURE)
             } catch (failure: ModularServiceException) {
                 AttemptOutcome.Failed(releaseFailure ?: failure.toSessionFailure())
             } catch (_: Exception) {
@@ -978,14 +1253,14 @@ class AutoConnectCoordinator private constructor(
             }
         }
 
-        private suspend fun releaseForStop(expectedSession: ModularSessionToken? = null) {
-            try {
-                releasePreviousSession(expectedSession)
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (_: Exception) {
-                // The caller can still observe whether the service completed its release.
-            }
+        private suspend fun releaseForStop(expectedSession: ModularSessionToken? = null): Boolean = try {
+            releasePreviousSession(expectedSession)
+            true
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            // The caller can still observe whether the service completed its release.
+            false
         }
 
         private fun publishRecovering(failure: ModularSessionFailure) {
@@ -1088,6 +1363,26 @@ class AutoConnectCoordinator private constructor(
                 val expectedSession: ModularSessionToken?,
                 val expectedRevision: Long?,
             ) : Event
+            data class DisconnectReleased(
+                val done: CompletableDeferred<DisconnectOutcome>,
+                val attempt: Long,
+                val released: Boolean,
+            ) : Event
+
+            data class TargetResolved(
+                val attempt: Long,
+                val target: CampaignTarget,
+                val resolution: ModularTargetResolution,
+                val previousResolved: ModularSessionTarget?,
+                val origin: ResolutionOrigin,
+                val lookupProfile: Boolean,
+            ) : Event
+        }
+
+        private enum class ResolutionOrigin {
+            Manual,
+            Saved,
+            Reopen,
         }
 
         private sealed interface AttemptOutcome {
@@ -1129,6 +1424,9 @@ class AutoConnectCoordinator private constructor(
          * shorter than both.
          */
         val ATTEMPT_TIMEOUT = 60.seconds
+
+        /** Bound for joining the cleanup chain before a later attempt or disconnect proceeds. */
+        val CLEANUP_WAIT = 5.seconds
 
         val CONNECT_FAILURE = ModularSessionFailure.Transport(
             stage = ModularIoStage.CONNECT,

@@ -200,7 +200,7 @@ private fun DeviceSelectionContent(
                             onDeviceSelected(row.device)
                         }
 
-                        TapAction.Connect -> {
+                        TapAction.Connect, TapAction.Retry -> {
                             viewModel.rememberLastDevice(row.device.macAddress)
                             onDeviceConnectRequested(row.device)
                         }

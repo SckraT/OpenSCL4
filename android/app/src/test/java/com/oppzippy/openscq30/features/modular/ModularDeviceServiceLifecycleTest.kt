@@ -3,16 +3,24 @@ package com.oppzippy.openscq30.features.modular
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
 import com.oppzippy.openscq30.lib.bindings.ModularSoundMode
 import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -27,6 +35,7 @@ import org.junit.Test
  * delayed initial snapshot, a reopen during the old link release, and a screen that leaves or closes during
  * a cycle.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class ModularDeviceServiceLifecycleTest {
     @Test
     fun aRevisionOfAReplacedRegistrationIsIgnored() = runBlocking {
@@ -277,6 +286,164 @@ class ModularDeviceServiceLifecycleTest {
         } finally {
             cycleScope.cancel()
             closeScope.cancel()
+            service.closeSession()
+        }
+    }
+
+    @Test
+    fun anOpenWaitingBehindAStuckCloseFailsAtTheLifecycleDeadlineAndOpensLater() = runTest {
+        val first = FakeModularSessionBridge()
+        val second = FakeModularSessionBridge()
+        val created = AtomicInteger(0)
+        val native = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+        val service = ModularDeviceService(
+            StandardTestDispatcher(testScheduler),
+            { if (created.getAndIncrement() == 0) first else second },
+            createConnector = null,
+            profileStorePath = null,
+            lifecycleWait = 200.milliseconds,
+            lifecycleDispatcher = native,
+        )
+        try {
+            val opening = backgroundScope.async { service.openSession() }
+            runCurrent()
+            assertTrue(first.awaitSubscribed(2_000))
+            runCurrent()
+            opening.await()
+            first.emitReady()
+            assertTrue(service.sessionView.value.connection is ModularConnection.Ready)
+
+            first.armCloseGate()
+            backgroundScope.launch { runCatching { service.closeSession() } }
+            runCurrent()
+            assertTrue(first.awaitCloseEntered(2_000))
+
+            val failure = runCatching { service.openSession() }.exceptionOrNull()
+            assertTrue(
+                "an open waiting behind a stuck close ends in the typed lifecycle timeout",
+                failure is ModularSessionLifecycleTimeoutException,
+            )
+            assertEquals("no second session opens while the close holds the lifecycle right", 1, created.get())
+
+            first.releaseClose()
+            assertTrue("the stuck close must finish after release", first.awaitDestroyed(2_000))
+            runCurrent()
+            assertFalse(service.isOpen)
+            val reopened = backgroundScope.async { service.openSession() }
+            runCurrent()
+            assertTrue(second.awaitSubscribed(2_000))
+            runCurrent()
+            reopened.await()
+            assertEquals(2, created.get())
+            second.emitReady(revision = 5uL)
+            val current = service.sessionView.value
+            assertEquals(5uL, current.revision)
+            assertTrue(current.connection is ModularConnection.Ready)
+        } finally {
+            first.releaseClose()
+            native.close()
+        }
+    }
+
+    @Test
+    fun anOwnBlockedOpenFailsAtTheLifecycleDeadlineAndReleasesTheLateSession() = runTest {
+        val bridge = FakeModularSessionBridge()
+        bridge.armOpenGate()
+        val native = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+        val service = ModularDeviceService(
+            StandardTestDispatcher(testScheduler),
+            { bridge },
+            createConnector = null,
+            profileStorePath = null,
+            lifecycleWait = 200.milliseconds,
+            lifecycleDispatcher = native,
+        )
+        try {
+            val open = backgroundScope.async { runCatching { service.openSession() } }
+            runCurrent()
+            assertTrue(bridge.awaitOpenEntered(2_000))
+            advanceTimeBy(200.milliseconds)
+            runCurrent()
+            val failure = open.await().exceptionOrNull()
+            assertTrue(
+                "an own blocked open ends in the typed lifecycle timeout",
+                failure is ModularSessionLifecycleTimeoutException,
+            )
+
+            bridge.releaseOpen()
+            assertTrue("the abandoned open must release its late session", bridge.awaitDestroyed(2_000))
+            runCurrent()
+            assertFalse(service.isOpen)
+            assertEquals(0, bridge.activeRegistrations)
+            assertEquals(1, bridge.closeCount)
+        } finally {
+            bridge.releaseOpen()
+            native.close()
+        }
+    }
+
+    @Test
+    fun anOwnBlockedCloseFailsAtTheLifecycleDeadline() = runTest {
+        val bridge = FakeModularSessionBridge()
+        val native = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+        val service = ModularDeviceService(
+            StandardTestDispatcher(testScheduler),
+            { bridge },
+            createConnector = null,
+            profileStorePath = null,
+            lifecycleWait = 200.milliseconds,
+            lifecycleDispatcher = native,
+        )
+        try {
+            val opening = backgroundScope.async { service.openSession() }
+            runCurrent()
+            assertTrue(bridge.awaitSubscribed(2_000))
+            runCurrent()
+            opening.await()
+            bridge.emitReady()
+            assertTrue(service.sessionView.value.connection is ModularConnection.Ready)
+
+            bridge.armCloseGate()
+            val closing = backgroundScope.async { runCatching { service.closeSession() } }
+            runCurrent()
+            assertTrue(bridge.awaitCloseEntered(2_000))
+            advanceTimeBy(200.milliseconds)
+            runCurrent()
+            val failure = closing.await().exceptionOrNull()
+            assertTrue(
+                "an own blocked close ends in the typed lifecycle timeout",
+                failure is ModularSessionLifecycleTimeoutException,
+            )
+
+            bridge.releaseClose()
+            assertTrue("the late close must finish releasing the session", bridge.awaitDestroyed(2_000))
+            runCurrent()
+            assertFalse(service.isOpen)
+            assertTrue(service.sessionView.value.connection is ModularConnection.Closed)
+            assertEquals(0, bridge.activeRegistrations)
+        } finally {
+            bridge.releaseClose()
+            native.close()
+        }
+    }
+
+    @Test
+    fun closingDuringAConnectingSessionReleasesTheSubscriptionAndBridge() = runBlocking {
+        val bridge = FakeModularSessionBridge()
+        val service = ModularDeviceService(Dispatchers.IO) { bridge }
+        try {
+            service.openSession()
+            assertEquals(1, bridge.activeRegistrations)
+            assertTrue(service.sessionView.value.connection is ModularConnection.Connecting)
+
+            service.closeSession()
+
+            assertFalse(service.isOpen)
+            assertEquals(0, bridge.activeRegistrations)
+            assertEquals(1, bridge.closeCount)
+            assertTrue(bridge.destroyed)
+            assertTrue(service.sessionView.value.connection is ModularConnection.Closed)
+        } finally {
             service.closeSession()
         }
     }

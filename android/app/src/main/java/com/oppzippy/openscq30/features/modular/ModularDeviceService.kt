@@ -19,18 +19,24 @@ import com.oppzippy.openscq30.lib.bindings.ModularStoredPresetApply
 import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
 import com.oppzippy.openscq30.lib.wrapper.Value
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Owns the modular session object and its single UniFFI subscription.
@@ -55,6 +61,15 @@ class ModularDeviceService internal constructor(
     private val profileStorePath: String? = null,
     /** Reads the local adapter name used only to mark the controlling source row; never logged. */
     private val localSourceName: (() -> String?)? = null,
+    /** Bound for waiting behind another lifecycle operation; tests set a short value. */
+    private val lifecycleWait: Duration = LIFECYCLE_WAIT,
+    /**
+     * Dispatcher that owns the blocking native lifecycle calls.
+     *
+     * Production uses the same IO dispatcher. Tests that manage virtual time can supply a separate
+     * real dispatcher for a call that never returns without blocking their test scheduler.
+     */
+    private val lifecycleDispatcher: CoroutineDispatcher = dispatcher,
 ) {
     internal constructor(
         dispatcher: CoroutineDispatcher,
@@ -98,6 +113,7 @@ class ModularDeviceService internal constructor(
     private val lock = Any()
     private val lifecycle = Mutex()
     private val cycle = Mutex()
+    private val lifecycleScope = CoroutineScope(SupervisorJob() + lifecycleDispatcher)
 
     private val _sessionView = MutableStateFlow(closedView())
     val sessionView: StateFlow<ModularSessionView> = _sessionView.asStateFlow()
@@ -150,14 +166,38 @@ class ModularDeviceService internal constructor(
      * never observe two sessions. Repeated calls while the session is open are a no-op.
      */
     suspend fun openSession(target: ModularSessionTarget = ModularSessionTarget.DemoA3954) {
-        withContext(NonCancellable + dispatcher) {
-            lifecycle.withLock {
-                if (synchronized(lock) { session != null }) {
-                    return@withLock
+        // The native open runs on its own job, so a call that never returns cannot keep the caller
+        // waiting forever. When the caller gives up at the deadline, the abandoned open either skips
+        // the open before it starts or releases the late session as soon as the native call returns;
+        // the lifecycle mutex still prevents a second session from overlapping.
+        val abandoned = AtomicBoolean(false)
+        val operation = lifecycleScope.async {
+            runCatching {
+                lifecycle.withLock {
+                    if (synchronized(lock) { session != null }) {
+                        return@withLock
+                    }
+                    if (abandoned.get()) {
+                        return@withLock
+                    }
+                    openLocked(target)
+                    if (abandoned.get()) {
+                        releaseActiveLocked()
+                    }
                 }
-                openLocked(target)
             }
         }
+        val completed = try {
+            withTimeoutOrNull(lifecycleWait) { operation.await() }
+        } catch (cancellation: CancellationException) {
+            abandoned.set(true)
+            throw cancellation
+        }
+        if (completed == null) {
+            abandoned.set(true)
+            throw ModularSessionLifecycleTimeoutException()
+        }
+        completed.getOrThrow()
     }
 
     /**
@@ -424,30 +464,58 @@ class ModularDeviceService internal constructor(
      * When the active session was replaced in the meantime, the check and the close happen under the same
      * lock and the new session is left alone, so a queued cleanup cannot release the session a Retry opened.
      */
-    internal suspend fun closeSession(expectedSession: ModularSessionToken?) =
-        withContext(NonCancellable + dispatcher) {
-            lifecycle.withLock {
-                val closing = synchronized(lock) {
-                    session
-                        ?.takeIf { expectedSession == null || it.generation == expectedSession.generation }
-                        ?.also { it.closing = true }
-                } ?: return@withLock
-                // The bridge close comes before the cycle right on purpose: it ends the queue and rejects the
-                // restore write of a cycle that is still running. Waiting for the cycle right first would let
-                // that write reach the device after the explicit close.
-                val failure = try {
-                    closing.bridge.closeSession()
-                    null
-                } catch (error: Throwable) {
-                    error
-                }
-                // The cancelled cycle returns its typed result and releases the right before the final state
-                // is published and the registration is released.
-                cycle.withLock {
-                    finishClose(closing, failure)
+    internal suspend fun closeSession(expectedSession: ModularSessionToken?) {
+        // The native close is committed on its own job: when it does not return, the caller still gets
+        // the typed deadline while the late close finishes releasing the registration and the object.
+        val operation = lifecycleScope.async {
+            runCatching {
+                lifecycle.withLock {
+                    val closing = synchronized(lock) {
+                        session
+                            ?.takeIf { expectedSession == null || it.generation == expectedSession.generation }
+                            ?.also { it.closing = true }
+                    }
+                    if (closing != null) {
+                        finishCloseLocked(closing)
+                    }
                 }
             }
         }
+        val completed = withTimeoutOrNull(lifecycleWait) { operation.await() }
+        if (completed == null) {
+            throw ModularSessionLifecycleTimeoutException()
+        }
+        completed.getOrThrow()
+    }
+
+    /**
+     * Ends the bridge queue of [closing] and waits for an accepted cycle before releasing it.
+     *
+     * The caller holds the lifecycle right. The bridge close comes before the cycle right on purpose: it
+     * ends the queue and rejects the restore write of a cycle that is still running. Waiting for the cycle
+     * right first would let that write reach the device after the explicit close.
+     */
+    private suspend fun finishCloseLocked(closing: ActiveSession) {
+        val failure = try {
+            closing.bridge.closeSession()
+            null
+        } catch (error: Throwable) {
+            error
+        }
+        // The cancelled cycle returns its typed result and releases the right before the
+        // final state is published and the registration is released.
+        cycle.withLock {
+            finishClose(closing, failure)
+        }
+    }
+
+    /** Releases a session that opened after its caller had already given up at the deadline. */
+    private suspend fun releaseActiveLocked() {
+        val closing = synchronized(lock) {
+            session?.also { it.closing = true }
+        } ?: return
+        finishCloseLocked(closing)
+    }
 
     private fun openLocked(target: ModularSessionTarget) {
         val opened = createSession()
@@ -573,6 +641,16 @@ class ModularDeviceService internal constructor(
     }
 
     private companion object {
+        /**
+         * How long a lifecycle operation waits for another one that still owns the lifecycle right.
+         *
+         * Matches the core connect budget (5 s) and covers a normal close (2 s core close plus the 1 s
+         * mirror drain) without spending the recovery window. A timeout is a typed connect failure; the
+         * operation that still owns the right keeps running and the next attempt stays serialized behind
+         * it, so no second session can overlap.
+         */
+        val LIFECYCLE_WAIT: Duration = 5.seconds
+
         fun sessionWithProfileStore(profileStorePath: String?): ModularSessionBridge {
             val service = ModularSessionService()
             if (profileStorePath != null) service.setProfileStore(profileStorePath)
@@ -601,6 +679,11 @@ class ModularDeviceService internal constructor(
 
 /** The service has no open session; the caller must open one before writing. */
 class ModularSessionNotOpenException : IllegalStateException("the modular session is not open")
+
+/** A lifecycle operation did not obtain the lifecycle right within the bounded wait. */
+class ModularSessionLifecycleTimeoutException : IllegalStateException(
+    "the modular session lifecycle did not become available",
+)
 
 /** One published session view with the identity of the session that produced it. */
 data class ModularPublishedSession(val view: ModularSessionView, val token: ModularSessionToken?)

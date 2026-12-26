@@ -116,8 +116,9 @@ class LdacTileService : TileService() {
                 if (phoneLinkGateBlockedWithinBudget { presenter.isControlBlocked() }) {
                     // The published tile can still show writable=true while the monitor already published
                     // the link loss, so this click sends nothing: refuse it and still tell the user instead
-                    // of silently consuming the click.
-                    Toast.makeText(applicationContext, R.string.modular_pilot_tile_rejected, Toast.LENGTH_SHORT).show()
+                    // of silently consuming the click. No frame was sent, so the reason is the lost phone link,
+                    // not a device rejection.
+                    Toast.makeText(applicationContext, R.string.modular_phone_link_not_linked, Toast.LENGTH_SHORT).show()
                     return@launch
                 }
                 val outcome = try {

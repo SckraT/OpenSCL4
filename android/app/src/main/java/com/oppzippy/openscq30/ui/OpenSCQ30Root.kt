@@ -39,6 +39,7 @@ import com.oppzippy.openscq30.features.battery.systemBatteryTwsApplies
 import com.oppzippy.openscq30.features.battery.useSystemBattery
 import com.oppzippy.openscq30.features.modular.ModularPilotConnection
 import com.oppzippy.openscq30.features.modular.snapshot
+import com.oppzippy.openscq30.features.modular.summaryRes
 import com.oppzippy.openscq30.features.modular.toDeviceSettingsContent
 import com.oppzippy.openscq30.features.preferences.DeviceUiPreferencesViewModel
 import com.oppzippy.openscq30.features.preferences.prefersDarkTheme
@@ -397,14 +398,20 @@ private fun activeDeviceForModular(
     }
 }
 
-private fun ModularDeviceScreenState.toAppControlSnapshot(fallbackMacAddress: String?): AppControlSnapshot {
+internal fun ModularDeviceScreenState.toAppControlSnapshot(fallbackMacAddress: String?): AppControlSnapshot {
     val address = this.address ?: fallbackMacAddress
-    return when (pilotState.view.connection) {
+    return when (val connection = pilotState.view.connection) {
         is ModularPilotConnection.Connecting,
         is ModularPilotConnection.Reconnecting,
         -> AppControlSnapshot(address, AppControl.Connecting)
 
         is ModularPilotConnection.Closed -> AppControlSnapshot()
+
+        is ModularPilotConnection.Failed -> AppControlSnapshot(
+            address,
+            AppControl.Controlling,
+            failureSummaryRes = connection.failure.summaryRes(),
+        )
 
         else -> AppControlSnapshot(address, AppControl.Controlling)
     }
