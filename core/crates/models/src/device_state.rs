@@ -411,12 +411,13 @@ impl DeviceState {
 
     /// Whether a snapshot of this state admits an equalizer write.
     ///
-    /// The legacy family gates the equalizer on a connected pair of earbuds and
-    /// reports both channels, so a single-earbud snapshot or a snapshot without
-    /// a confirmed second channel cannot confirm the write. The dual-battery
-    /// family writes both channels from a state whose second block may be the
-    /// absent marker; the fresh read-back after the write still has to report
-    /// both channels, so the absent initial block does not block the write.
+    /// The legacy family gates the equalizer on a connected pair of earbuds.
+    /// A model whose second channel is independently reported and required
+    /// (`ModelDriver::equalizer_reports_both_channels`) also needs both
+    /// channels in the confirmed snapshot. A model whose second block may carry
+    /// the absent marker (`FF`) or whose decoder derives it from the measured
+    /// curve is admitted from that measured first channel: the fresh read-back
+    /// still uses the same channel contract to confirm the write.
     pub fn equalizer_write_available(&self) -> bool {
         if !self.model.capabilities().equalizer_write {
             return false;
@@ -441,15 +442,6 @@ impl DeviceState {
             return false;
         }
         if self.model.equalizer_reports_both_channels()
-            && !matches!(
-                self.model,
-                ModelDriver::A3936
-                    | ModelDriver::A3952
-                    | ModelDriver::A3968
-                    | ModelDriver::A3953
-                    | ModelDriver::A3954
-                    | ModelDriver::A3957
-            )
             && (self.equalizer_left.is_none() || self.equalizer_right.is_none())
         {
             return false;
@@ -457,23 +449,44 @@ impl DeviceState {
         true
     }
 
-    /// Whether every channel reports the curve a write expects.
+    /// Whether every channel the read-back contract requires reports the
+    /// requested curve.
+    ///
+    /// `expected[0]` is the requested first channel; a model with an equalizer
+    /// write always requires it. `expected[1]` names the requested second
+    /// channel only when the model requires that channel to be present
+    /// (`EqualizerRightChannel::Required`). When it is `None`, the second
+    /// channel is absent by contract (an `FF` marker), derived by the decoder
+    /// or never reported: an absent value does not block confirmation, but a
+    /// channel the decoder did report must still carry the requested curve. A
+    /// contradictory present channel never confirms the write.
+    ///
+    /// Returns false when no channel is requested, so an unchecked curve cannot
+    /// be reported as confirmed.
     pub fn equalizer_matches(&self, expected: [Option<EqualizerSetting>; 2]) -> bool {
-        self.equalizer_left == expected[0] && self.equalizer_right == expected[1]
+        let [expected_left, expected_right] = expected;
+        let Some(requested) = expected_left else {
+            return false;
+        };
+        if self.equalizer_left != Some(requested) {
+            return false;
+        }
+        match expected_right {
+            Some(right) => self.equalizer_right == Some(right),
+            None => self
+                .equalizer_right
+                .is_none_or(|observed| observed == requested),
+        }
     }
 
-    /// Whether the state reports every equalizer channel a write expects.
+    /// Whether the state can report every equalizer channel a write requires.
     ///
-    /// A stereo write cannot be confirmed by a state that omits one of the
-    /// channels it changes.
+    /// `None` in `expected` marks a channel the model does not require to be
+    /// present, so a state that omits the second channel still admits a write
+    /// whose read-back confirms the measured first channel alone. A contradictory
+    /// second channel that is present is rejected during confirmation by
+    /// [`Self::equalizer_matches`].
     pub fn reports_equalizer_channels(&self, expected: StereoEqualizer) -> bool {
-        // The D1202 family reports one curve before the write and both after it:
-        // the write re-encodes the absent second block, so only the reported
-        // channel can be required for admission. The fresh read-back still has
-        // to carry both written channels.
-        if matches!(self.model, ModelDriver::D1202 | ModelDriver::D1202C) {
-            return expected.left.is_none_or(|_| self.equalizer_left.is_some());
-        }
         expected.left.is_none_or(|_| self.equalizer_left.is_some())
             && expected
                 .right

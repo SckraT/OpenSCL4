@@ -132,6 +132,8 @@ internal fun ModularPilotCommandFailure.summaryRes(): Int = when (this) {
 
     is ModularPilotCommandFailure.PeerListUnavailable -> R.string.modular_peer_list_unavailable
 
+    is ModularPilotCommandFailure.EqualizerMismatch -> R.string.modular_equalizer_read_back_mismatch
+
     is ModularPilotCommandFailure.Unconfirmed -> R.string.modular_pilot_write_unconfirmed
 
     is ModularPilotCommandFailure.AcknowledgementAmbiguous ->

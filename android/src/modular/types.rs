@@ -543,6 +543,11 @@ pub enum ModularCommandFailure {
     PeerListMismatch,
     /// The remembered-source list could not be read or is unsupported.
     PeerListUnavailable,
+    /// A standalone equalizer write did not match the device read-back.
+    ///
+    /// Unlike [`Self::PresetStopped`], this is not a multi-field quick preset
+    /// that stopped after confirming earlier fields.
+    EqualizerMismatch,
     /// The device did not confirm the requested value.
     Unconfirmed,
     /// An earlier acknowledgement for this command is still ambiguous.
@@ -642,6 +647,7 @@ impl From<CommandError> for ModularCommandFailure {
             CommandError::PeerListChanged => Self::PeerListChanged,
             CommandError::PeerListMismatch { .. } => Self::PeerListMismatch,
             CommandError::PeerListUnavailable => Self::PeerListUnavailable,
+            CommandError::EqualizerMismatch { .. } => Self::EqualizerMismatch,
             CommandError::GamingModeMismatch { .. }
             | CommandError::ButtonActionMismatch { .. }
             | CommandError::ButtonMismatch { .. }

@@ -29,8 +29,8 @@ mod tests {
     use openscl4_protocol::{Direction, encode_frame};
     use openscl4_session::{
         CommandError, CommandOutcome, CommandResult, ConnectionState, DeviceState, DispatchError,
-        ModelDriver, PeerId, PendingCommand, PresetFieldMismatch, QuickPresetValues,
-        SessionCommand, SessionHandle, SessionRunner, SoundMode,
+        ModelDriver, PeerId, PendingCommand, QuickPresetValues, SessionCommand, SessionHandle,
+        SessionRunner, SoundMode,
     };
     use openscl4_transport::{
         ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink,
@@ -1375,10 +1375,8 @@ mod tests {
         assert!(
             matches!(
                 error,
-                CommandError::PresetMismatch {
-                    field: PresetFieldMismatch::Equalizer { requested, .. },
-                    ..
-                } if requested == A3035_CUSTOM_CURVE
+                CommandError::EqualizerMismatch { requested, .. }
+                    if requested == A3035_CUSTOM_CURVE
             ),
             "unexpected confirmation failure: {error:?}"
         );

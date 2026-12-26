@@ -27,9 +27,8 @@ mod tests {
     use openscl4_protocol::{Direction, FrameDecoder, encode_frame};
     use openscl4_session::{
         CommandError, CommandOutcome, ConnectionState, DeviceState, DispatchError,
-        EqualizerSetting, ModelDriver, PresetFieldMismatch, QuickPresetValues, SessionCommand,
-        SessionRunner, SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioState,
-        SpatialAudioWrite,
+        EqualizerSetting, ModelDriver, QuickPresetValues, SessionCommand, SessionRunner,
+        SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioState, SpatialAudioWrite,
     };
     use openscl4_transport::{ConnectTarget, RedactedMac};
 
@@ -132,6 +131,23 @@ mod tests {
             preset_id: 0xfefe,
             volume_adjustments: [60, -60, 60, -60, 60, -60, 60, -60, 0, 0],
         }
+    }
+
+    /// The measured state with the documented equalizer offsets patched for a
+    /// reconstructed read-back. No post-write capture exists for these models.
+    fn equalizer_read_back(
+        fixture: &[u8],
+        preset: usize,
+        bands: usize,
+        first: &[u8],
+        second: &[u8],
+    ) -> Vec<u8> {
+        let mut body = body(fixture);
+        body[preset..preset + 2].copy_from_slice(&curve().preset_id.to_le_bytes());
+        body[bands..bands + 10].copy_from_slice(first);
+        body[bands + 10..bands + 20].copy_from_slice(second);
+        body[bands + 21] = 0;
+        body
     }
 
     #[tokio::test(start_paused = true)]
@@ -830,7 +846,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_one_channel_a3953_equalizer_confirmation_is_not_applied() {
+    async fn confirms_the_a3953_equalizer_from_the_measured_channel() {
         let pilot = body(A3953_STATE);
         let setting = curve();
         let mut partial = pilot.clone();
@@ -845,7 +861,7 @@ mod tests {
             (state_request(), Some(state_reply(&pilot))),
             (hex(A3953_EQUALIZER), Some(acknowledgement([0x03, 0x87]))),
         ]);
-        exchanges.extend(retrying_state_replies(&partial));
+        exchanges.push_back((state_request(), Some(state_reply(&partial))));
         let handle = SessionRunner::start(liberty_replay(exchanges), target());
         handle.confirmed_view().await.expect("pilot state");
 
@@ -857,25 +873,11 @@ mod tests {
             .expect("accept the equalizer write")
             .wait()
             .await;
-        let Err(CommandError::PresetMismatch { field, .. }) = result else {
-            panic!("a one-channel read-back must not confirm a stereo write: {result:?}");
+        let Ok(CommandOutcome::Applied(state)) = result else {
+            panic!("the measured channel must confirm the A3953 write: {result:?}");
         };
-        let PresetFieldMismatch::StereoEqualizer {
-            requested,
-            observed_left,
-            observed_right,
-        } = field
-        else {
-            panic!("the equalizer field did not confirm: {field:?}");
-        };
-        assert_eq!(requested, setting);
-        // The first channel reported the requested preset; the second never
-        // reported a curve, so the write is unconfirmed.
-        assert_eq!(
-            observed_left.map(|curve| curve.preset_id),
-            Some(setting.preset_id)
-        );
-        assert_eq!(observed_right, None);
+        assert_eq!(state.equalizer_left, Some(setting));
+        assert_eq!(state.equalizer_right, None);
         handle.close().await.expect("release the link");
     }
 
@@ -1975,6 +1977,43 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn confirms_the_a3957_equalizer_from_the_measured_channel() {
+        let pilot = body(A3957_STATE);
+        let setting = curve();
+        let mut partial = pilot.clone();
+        partial[38..40].copy_from_slice(&setting.preset_id.to_le_bytes());
+        // Only the first channel reports the requested curve; the second keeps
+        // the capture's absent marker (`FF`). The after-state is derived from the
+        // captured state at documented offsets; no post-write capture exists.
+        partial[40..50].copy_from_slice(&hex(A3957_EQUALIZER)[13..23]);
+        partial[61] = 0;
+        let mut exchanges = VecDeque::from([
+            (identity_request(), Some(hex(A3957_IDENTITY))),
+            (state_request(), Some(Bytes::from_static(A3957_STATE))),
+            (state_request(), Some(state_reply(&pilot))),
+            (hex(A3957_EQUALIZER), Some(acknowledgement([0x03, 0x87]))),
+        ]);
+        exchanges.push_back((state_request(), Some(state_reply(&partial))));
+        let handle = SessionRunner::start(liberty_replay(exchanges), target());
+        handle.confirmed_view().await.expect("pilot state");
+
+        let result = handle
+            .dispatch(SessionCommand::ApplyQuickPreset(QuickPresetValues {
+                equalizer: Some(setting),
+                ..Default::default()
+            }))
+            .expect("accept the equalizer write")
+            .wait()
+            .await;
+        let Ok(CommandOutcome::Applied(state)) = result else {
+            panic!("the measured channel must confirm the A3957 write: {result:?}");
+        };
+        assert_eq!(state.equalizer_left, Some(setting));
+        assert_eq!(state.equalizer_right, None);
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn refuses_the_a3957_equalizer_when_the_earbuds_are_not_paired() {
         let mut disconnected = body(A3957_STATE);
         disconnected[1] = 0;
@@ -1994,6 +2033,84 @@ mod tests {
             Err(DispatchError::EqualizerUnavailable)
         ));
         handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn rejects_contradictory_and_stale_equalizer_read_backs_for_the_liberty_4_and_liberty_5_family()
+     {
+        // The read-backs below reconstruct the captured body at documented
+        // offsets; no post-write capture exists. The replay lists one `03 87`
+        // exchange, so a missing or repeated frame fails the test.
+        let cases = [
+            (
+                A3953_IDENTITY,
+                A3953_STATE,
+                A3953_EQUALIZER,
+                32usize,
+                34usize,
+            ),
+            (
+                A3957_IDENTITY,
+                A3957_STATE,
+                A3957_EQUALIZER,
+                38usize,
+                40usize,
+            ),
+        ];
+        for (identity, fixture, write_hex, preset, bands) in cases {
+            let pilot = body(fixture);
+            let write = hex(write_hex);
+            let requested = curve();
+            let contradictory =
+                equalizer_read_back(fixture, preset, bands, &write[13..23], &[0x78; 10]);
+            let stale = equalizer_read_back(fixture, preset, bands, &[0x3c; 10], &[0xff; 10]);
+            for (read_back, observed_left, observed_right) in [
+                (
+                    contradictory,
+                    requested,
+                    Some(EqualizerSetting {
+                        preset_id: requested.preset_id,
+                        volume_adjustments: [0; 10],
+                    }),
+                ),
+                (
+                    stale,
+                    EqualizerSetting {
+                        preset_id: requested.preset_id,
+                        volume_adjustments: [-60, -60, -60, -60, -60, -60, -60, -60, 0, 0],
+                    },
+                    None,
+                ),
+            ] {
+                let mut exchanges = VecDeque::from([
+                    (identity_request(), Some(hex(identity))),
+                    (state_request(), Some(Bytes::from_static(fixture))),
+                    (state_request(), Some(state_reply(&pilot))),
+                    (write.clone(), Some(acknowledgement([0x03, 0x87]))),
+                ]);
+                exchanges.extend(retrying_state_replies(&read_back));
+                let handle = SessionRunner::start(liberty_replay(exchanges), target());
+                handle.confirmed_view().await.expect("pilot state");
+                let result = handle
+                    .dispatch(SessionCommand::ApplyQuickPreset(QuickPresetValues {
+                        equalizer: Some(requested),
+                        ..Default::default()
+                    }))
+                    .expect("accept the equalizer write")
+                    .wait()
+                    .await;
+                assert_eq!(
+                    result,
+                    Err(CommandError::EqualizerMismatch {
+                        requested,
+                        observed_left: Some(observed_left),
+                        observed_right,
+                    }),
+                    "{identity}"
+                );
+                handle.close().await.expect("release the link");
+            }
+        }
     }
 
     #[tokio::test(start_paused = true)]

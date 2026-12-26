@@ -158,12 +158,17 @@ pub fn retryable(error: SessionError) -> bool {
 /// confirmed before it stay observable; a live-equalizer write has no
 /// submitter and never reaches this mapping.
 pub fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
+    // Any remaining fields mean the command came from a quick preset. The
+    // mode fields keep the preset stop result even when they were its only
+    // enabled field; the equalizer uses it only after an earlier field was
+    // already confirmed, so a single curve write reports its own mismatch.
+    let preset_write = write.confirmed_preset.is_some() || write.preset.is_some();
     match write.target {
         WriteTarget::SoundMode(requested) | WriteTarget::SoundModeStrength(requested) => {
             let Some(observed) = state.sound_mode_setting() else {
                 return CommandError::Model(ModelError::InvalidSoundModeWrite);
             };
-            if write.preset.is_some() {
+            if preset_write {
                 CommandError::PresetMismatch {
                     field: PresetFieldMismatch::SoundMode {
                         requested,
@@ -190,7 +195,7 @@ pub fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
             let Some(observed) = state.sound_mode else {
                 return CommandError::Model(ModelError::InvalidSoundModeWrite);
             };
-            if write.preset.is_some() {
+            if preset_write {
                 CommandError::PresetMismatch {
                     field: PresetFieldMismatch::AmbientMode {
                         requested,
@@ -226,21 +231,28 @@ pub fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
             }
         }
         WriteTarget::Equalizer(requested) => {
-            let field = if state.model.equalizer_is_stereo() {
-                PresetFieldMismatch::StereoEqualizer {
-                    requested,
-                    observed_left: state.equalizer_left,
-                    observed_right: state.equalizer_right,
-                }
-            } else {
-                PresetFieldMismatch::Equalizer {
-                    requested,
-                    observed: state.equalizer,
-                }
-            };
-            CommandError::PresetMismatch {
-                field,
-                confirmed: Box::new(state),
+            if write.confirmed_preset.is_some() {
+                let field = if state.model.equalizer_is_stereo() {
+                    PresetFieldMismatch::StereoEqualizer {
+                        requested,
+                        observed_left: state.equalizer_left,
+                        observed_right: state.equalizer_right,
+                    }
+                } else {
+                    PresetFieldMismatch::Equalizer {
+                        requested,
+                        observed: state.equalizer,
+                    }
+                };
+                return CommandError::PresetMismatch {
+                    field,
+                    confirmed: Box::new(state),
+                };
+            }
+            CommandError::EqualizerMismatch {
+                requested,
+                observed_left: state.equalizer_left,
+                observed_right: state.equalizer_right,
             }
         }
         WriteTarget::A3909CustomPreset(_) => CommandError::Model(ModelError::InvalidEqualizerWrite),

@@ -19,8 +19,8 @@ mod tests {
     use openscl4_protocol::{Direction, FrameDecoder, encode_frame};
     use openscl4_session::{
         CommandError, CommandOutcome, ConnectionState, DeviceState, DispatchError, IoStage, PeerId,
-        PresetFieldMismatch, SessionCommand, SessionError, SessionHandle, SessionRunner, SoundMode,
-        UnidentifiedReason, UnidentifiedState,
+        SessionCommand, SessionError, SessionHandle, SessionRunner, SoundMode, UnidentifiedReason,
+        UnidentifiedState,
     };
     use openscl4_transport::{
         ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink,
@@ -281,13 +281,13 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn does_not_confirm_an_equalizer_write_from_one_changed_channel() {
+    async fn confirms_an_equalizer_write_from_the_measured_channel() {
         let setting = EqualizerSetting {
             preset_id: 1,
             volume_adjustments: LEGACY_CURVE,
         };
-        // The requested curve reached the first channel only; the second one
-        // still carries the absent marker.
+        // The requested curve reached the measured first channel; the absent
+        // second block is not required by the D1202 family read-back.
         let mut first_only = LEGACY_EQ_STATE.to_vec();
         first_only[38..40].copy_from_slice(&1_u16.to_le_bytes());
         first_only[40..50].copy_from_slice(&[160, 130, 140, 140, 160, 160, 160, 140, 120, 0]);
@@ -297,6 +297,92 @@ mod tests {
                 LEGACY_EQ_STATE.to_vec(),
                 LEGACY_EQ_STATE.to_vec(),
                 first_only,
+            ],
+            true,
+        );
+        let (handle, script) = start(script, Some(D1202_SERVICE_ID)).await;
+        ready(&handle).await;
+        let outcome = wait(
+            handle
+                .dispatch(SessionCommand::ApplyQuickPreset(
+                    openscl4_session::QuickPresetValues {
+                        equalizer: Some(setting),
+                        ..Default::default()
+                    },
+                ))
+                .expect("queue the curve"),
+        )
+        .await
+        .expect("the measured channel confirms the write");
+        let CommandOutcome::Applied(state) = outcome else {
+            panic!("expected the measured channel to confirm the write: {outcome:?}");
+        };
+        assert_eq!(state.equalizer_left, Some(setting));
+        assert_eq!(state.equalizer_right, None);
+        assert_eq!(script.outbound_bodies(&EQUALIZER_COMMAND).len(), 1);
+        handle.close().await.expect("close the session");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_the_d1202c_equalizer_write_from_the_measured_channel() {
+        let setting = EqualizerSetting {
+            preset_id: 1,
+            volume_adjustments: LEGACY_CURVE,
+        };
+        // The measured R60i NC state reports only the first equalizer channel;
+        // the second block is the absent marker. The confirming reply is
+        // reconstructed from that capture at the documented offsets; no
+        // post-write capture exists.
+        let measured = frame_body(D1202C_STATE).to_vec();
+        let mut first_only = measured.clone();
+        first_only[38..40].copy_from_slice(&1_u16.to_le_bytes());
+        first_only[40..50].copy_from_slice(&[160, 130, 140, 140, 160, 160, 160, 140, 120, 0]);
+        let script = Script::new(None, vec![measured.clone(), measured, first_only], true);
+        let (handle, script) = start(script, Some(D1202C_SERVICE_ID)).await;
+        let ready_state = ready(&handle).await;
+        assert_eq!(ready_state.model, ModelDriver::D1202C);
+        assert_eq!(ready_state.equalizer_right, None);
+        assert_ne!(ready_state.equalizer_left, Some(setting));
+        let outcome = wait(
+            handle
+                .dispatch(SessionCommand::ApplyQuickPreset(
+                    openscl4_session::QuickPresetValues {
+                        equalizer: Some(setting),
+                        ..Default::default()
+                    },
+                ))
+                .expect("queue the curve"),
+        )
+        .await
+        .expect("the measured channel confirms the write");
+        let CommandOutcome::Applied(state) = outcome else {
+            panic!("expected the measured channel to confirm the write: {outcome:?}");
+        };
+        assert_eq!(state.equalizer_left, Some(setting));
+        assert_eq!(state.equalizer_right, None);
+        assert_eq!(script.outbound_bodies(&EQUALIZER_COMMAND).len(), 1);
+        handle.close().await.expect("close the session");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn rejects_a_contradictory_second_channel_in_the_d1202_read_back() {
+        let setting = EqualizerSetting {
+            preset_id: 1,
+            volume_adjustments: LEGACY_CURVE,
+        };
+        // The measured first channel carries the requested curve, while the
+        // second block is present (not the absent marker) and reports a
+        // different curve. That contradicts the request and cannot confirm it.
+        let mut contradictory = LEGACY_EQ_STATE.to_vec();
+        contradictory[38..40].copy_from_slice(&LEGACY_EQ_WRITE[0..2]);
+        contradictory[40..50].copy_from_slice(&LEGACY_EQ_WRITE[4..14]);
+        contradictory[50..60].copy_from_slice(&[120; 10]);
+        let script = Script::new(
+            None,
+            vec![
+                LEGACY_EQ_STATE.to_vec(),
+                LEGACY_EQ_STATE.to_vec(),
+                contradictory,
             ],
             true,
         );
@@ -313,17 +399,22 @@ mod tests {
                 .expect("queue the curve"),
         )
         .await;
-        assert!(
-            matches!(
-                result,
-                Err(CommandError::PresetMismatch {
-                    field: PresetFieldMismatch::Equalizer { .. },
-                    ..
-                })
-            ),
-            "a single-channel read-back must not confirm the write: {result:?}"
+        assert_eq!(
+            result,
+            Err(CommandError::EqualizerMismatch {
+                requested: setting,
+                observed_left: Some(setting),
+                observed_right: Some(EqualizerSetting {
+                    preset_id: 1,
+                    volume_adjustments: [0; 10],
+                }),
+            })
         );
-        assert_eq!(script.outbound_bodies(&EQUALIZER_COMMAND).len(), 1);
+        assert_eq!(
+            script.outbound_bodies(&EQUALIZER_COMMAND).len(),
+            1,
+            "the write was sent once and not confirmed"
+        );
         handle.close().await.expect("close the session");
     }
 

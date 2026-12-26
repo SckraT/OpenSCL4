@@ -22,8 +22,8 @@ mod tests {
     use openscl4_protocol::{Direction, encode_frame};
     use openscl4_session::{
         CommandError, CommandOutcome, ConnectionState, DeviceState, DispatchError,
-        EqualizerSetting, IoStage, ModelDriver, PendingCommand, PresetFieldMismatch,
-        QuickPresetValues, SessionCommand, SessionError, SessionHandle, SessionRunner, SoundMode,
+        EqualizerSetting, IoStage, ModelDriver, PendingCommand, QuickPresetValues, SessionCommand,
+        SessionError, SessionHandle, SessionRunner, SoundMode,
     };
     use openscl4_transport::{ConnectTarget, RedactedMac};
 
@@ -289,11 +289,8 @@ mod tests {
             assert!(
                 matches!(
                     result,
-                    Err(CommandError::PresetMismatch {
-                        field: PresetFieldMismatch::Equalizer {
-                            requested: confirmed,
-                            ..
-                        },
+                    Err(CommandError::EqualizerMismatch {
+                        requested: confirmed,
                         ..
                     }) if confirmed == requested
                 ),

@@ -904,6 +904,21 @@ pub enum CommandError {
         /// The snapshot with every field confirmed before the failure.
         confirmed: Box<DeviceState>,
     },
+    /// A standalone equalizer write was read back with a different curve.
+    ///
+    /// This is not a stopped multi-field quick preset: a single setting write
+    /// has no earlier fields to preserve as a partially applied preset.
+    #[error(
+        "equalizer write did not match the device read-back (requested {requested:?}, observed left {observed_left:?}, observed right {observed_right:?})"
+    )]
+    EqualizerMismatch {
+        /// The curve requested by the setting write.
+        requested: EqualizerSetting,
+        /// The first channel reported by the device.
+        observed_left: Option<EqualizerSetting>,
+        /// The second channel reported by the device, when it reported one.
+        observed_right: Option<EqualizerSetting>,
+    },
     /// A preset stopped after confirming at least one field.
     #[error("quick preset interrupted: {error}")]
     PresetInterrupted {

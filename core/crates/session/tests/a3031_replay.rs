@@ -24,7 +24,7 @@ mod tests {
     use openscl4_session::{
         AutoPowerOff, AutoPowerOffSetting, CommandError, CommandOutcome, CommandResult,
         ConnectionState, DeviceState, DispatchError, EqualizerSetting, ModelDriver, PendingCommand,
-        PresetFieldMismatch, QuickPresetValues, SessionCommand, SessionError, SessionHandle,
+        QuickPresetValues, SessionCommand, SessionError, SessionHandle,
     };
 
     use crate::golden_frames::{GoldenReplay, patched, patched_range};
@@ -387,14 +387,10 @@ mod tests {
                 .expect("queue the equalizer preset"),
         )
         .await;
-        let Err(CommandError::PresetMismatch {
-            field:
-                PresetFieldMismatch::StereoEqualizer {
-                    requested,
-                    observed_left,
-                    observed_right,
-                },
-            confirmed,
+        let Err(CommandError::EqualizerMismatch {
+            requested,
+            observed_left,
+            observed_right,
         }) = result
         else {
             panic!("a single changed channel must not confirm the stereo write, got {result:?}");
@@ -412,7 +408,6 @@ mod tests {
             Some(previous_second_channel),
             "the second channel kept the previous bands"
         );
-        assert_eq!(confirmed.equalizer_right, Some(previous_second_channel));
         handle.close().await.expect("close the virtual link");
 
         assert_eq!(recorder.bodies(EQUALIZER_COMMAND).len(), 1);

@@ -349,6 +349,9 @@ sealed interface ModularPilotCommandFailure {
     /** The remembered-source list could not be read or is unsupported. */
     data object PeerListUnavailable : ModularPilotCommandFailure
 
+    /** A standalone equalizer write did not match the device read-back. */
+    data object EqualizerMismatch : ModularPilotCommandFailure
+
     data object Unconfirmed : ModularPilotCommandFailure
 
     /** The session refused this write before sending it because an earlier acknowledgement is ambiguous. */
@@ -724,6 +727,8 @@ internal fun ModularCommandFailure.toPilotCommandFailure(): ModularPilotCommandF
     is ModularCommandFailure.PeerListMismatch -> ModularPilotCommandFailure.PeerListMismatch
 
     is ModularCommandFailure.PeerListUnavailable -> ModularPilotCommandFailure.PeerListUnavailable
+
+    is ModularCommandFailure.EqualizerMismatch -> ModularPilotCommandFailure.EqualizerMismatch
 
     is ModularCommandFailure.Unconfirmed -> ModularPilotCommandFailure.Unconfirmed
 

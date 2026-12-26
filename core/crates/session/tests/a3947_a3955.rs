@@ -16,18 +16,18 @@ mod tests {
 
     use bytes::Bytes;
     use openscl4_models::{
-        A3947_BUTTONS, A3947_EQUALIZER_BANDS, A3947_GAMING_MODE, A3947_GAMING_MODE_COMMAND,
-        A3947_SOUND_MODE_FIELDS, A3955_AMBIENT_SOUND_MODE_CYCLE, A3955_BUTTONS,
-        A3955_EQUALIZER_BANDS, A3955_SOUND_MODE_FIELDS, AmbientSoundModeCycle,
-        AmbientSoundModeCycleState, AutoPowerOff, AutoPowerOffSetting, EqualizerSetting,
-        ExtendedSoundModeSetting, FamilyButton, ImmersiveExperience, LimitHighVolume, ModelError,
-        MultiSceneNoiseCanceling, NoiseCancelingMode, SoundMode, TransparencyMode,
-        TransportationMode, VolumeLimitRefreshRate,
+        A3947_BUTTONS, A3947_EQUALIZER_BANDS, A3947_EQUALIZER_PRESET, A3947_GAMING_MODE,
+        A3947_GAMING_MODE_COMMAND, A3947_SOUND_MODE_FIELDS, A3955_AMBIENT_SOUND_MODE_CYCLE,
+        A3955_BUTTONS, A3955_EQUALIZER_BANDS, A3955_EQUALIZER_PRESET, A3955_SOUND_MODE_FIELDS,
+        AmbientSoundModeCycle, AmbientSoundModeCycleState, AutoPowerOff, AutoPowerOffSetting,
+        EqualizerSetting, ExtendedSoundModeSetting, FamilyButton, ImmersiveExperience,
+        LimitHighVolume, ModelError, MultiSceneNoiseCanceling, NoiseCancelingMode, SoundMode,
+        TransparencyMode, TransportationMode, VolumeLimitRefreshRate,
     };
     use openscl4_protocol::{Direction, FrameDecoder, encode_frame};
     use openscl4_session::{
-        CommandError, CommandOutcome, ConnectionState, DeviceState, DispatchError,
-        PresetFieldMismatch, SessionCommand, SessionHandle, SessionRunner,
+        CommandError, CommandOutcome, ConnectionState, DeviceState, DispatchError, SessionCommand,
+        SessionHandle, SessionRunner,
     };
     use openscl4_transport::{ConnectTarget, RedactedMac};
     use openscl4_transport_mock::{VirtualA3947, VirtualA3955};
@@ -221,11 +221,11 @@ mod tests {
         handle.close().await.expect("close virtual link");
     }
 
-    /// Regression: the review found that a read-back which changes only the
-    /// first equalizer channel was reported as `Applied` for the stereo write.
-    /// This reply keeps the second channel at the fresh state's curve.
+    /// The measured Liberty 4 NC state reports only the first equalizer
+    /// channel; a fresh reply carrying the requested curve there confirms the
+    /// write while the second channel stays absent.
     #[tokio::test(start_paused = true)]
-    async fn a_liberty_equalizer_read_back_of_one_channel_is_not_applied() {
+    async fn confirms_the_liberty_equalizer_from_the_measured_channel() {
         let initial = fixture_body(A3947_STATE);
         let first_channel_only = with_first_channel(&initial, A3947_EQ_WRITE);
         let mut exchanges = VecDeque::from([
@@ -244,20 +244,16 @@ mod tests {
                 Some(ack(EQUALIZER_COMMAND)),
             ),
         ]);
-        // Every read-back up to the deadline reports the partial update: the
-        // first channel carries the requested curve while the second keeps the
-        // fresh state's curve. The session reads again on its read-back interval
-        // until the reply deadline expires.
-        for _ in 0..15 {
-            exchanges.push_back((
-                request(STATE_COMMAND, &[]),
-                Some(inbound(STATE_COMMAND, &first_channel_only)),
-            ));
-        }
+        // The fresh reply carries the requested curve on the measured channel;
+        // the absent second channel does not block confirmation.
+        exchanges.push_back((
+            request(STATE_COMMAND, &[]),
+            Some(inbound(STATE_COMMAND, &first_channel_only)),
+        ));
         let handle = SessionRunner::start(Replay(exchanges), target());
         ready(&handle).await;
 
-        let result = wait(
+        let outcome = wait(
             handle
                 .dispatch(SessionCommand::ApplyQuickPreset(
                     openscl4_session::QuickPresetValues {
@@ -267,15 +263,13 @@ mod tests {
                 ))
                 .expect("queue the equalizer curve"),
         )
-        .await;
-        let Err(CommandError::PresetMismatch {
-            field:
-                PresetFieldMismatch::Equalizer { .. } | PresetFieldMismatch::StereoEqualizer { .. },
-            ..
-        }) = result
-        else {
-            panic!("a one-channel read-back must not confirm the stereo write: {result:?}");
+        .await
+        .expect("confirm the measured equalizer channel");
+        let CommandOutcome::Applied(state) = outcome else {
+            panic!("expected the measured channel to confirm the write: {outcome:?}");
         };
+        assert_eq!(state.equalizer_left, Some(A3947_CURVE));
+        assert_eq!(state.equalizer_right, None);
         handle.close().await.expect("close virtual link");
     }
 
@@ -522,11 +516,10 @@ mod tests {
         handle.close().await.expect("close virtual link");
     }
 
-    /// Regression: like the Liberty read-back above, a P40i reply that updates
-    /// only the first channel leaves the second channel of the stereo write
-    /// unconfirmed.
+    /// The measured P40i state reports only the first equalizer channel, so
+    /// the requested curve there confirms the write with the second absent.
     #[tokio::test(start_paused = true)]
-    async fn a_p40i_equalizer_read_back_of_one_channel_is_not_applied() {
+    async fn confirms_the_p40i_equalizer_from_the_measured_channel() {
         let initial = fixture_body(A3955_STATE);
         let first_channel_only = with_p40i_first_channel(&initial, A3955_EQ_WRITE);
         let mut exchanges = VecDeque::from([
@@ -545,16 +538,14 @@ mod tests {
                 Some(ack(EQUALIZER_COMMAND)),
             ),
         ]);
-        for _ in 0..15 {
-            exchanges.push_back((
-                request(STATE_COMMAND, &[]),
-                Some(inbound(STATE_COMMAND, &first_channel_only)),
-            ));
-        }
+        exchanges.push_back((
+            request(STATE_COMMAND, &[]),
+            Some(inbound(STATE_COMMAND, &first_channel_only)),
+        ));
         let handle = SessionRunner::start(Replay(exchanges), target());
         ready(&handle).await;
 
-        let result = wait(
+        let outcome = wait(
             handle
                 .dispatch(SessionCommand::ApplyQuickPreset(
                     openscl4_session::QuickPresetValues {
@@ -564,16 +555,108 @@ mod tests {
                 ))
                 .expect("queue the equalizer curve"),
         )
-        .await;
-        let Err(CommandError::PresetMismatch {
-            field:
-                PresetFieldMismatch::Equalizer { .. } | PresetFieldMismatch::StereoEqualizer { .. },
-            ..
-        }) = result
-        else {
-            panic!("a one-channel read-back must not confirm the stereo write: {result:?}");
+        .await
+        .expect("confirm the measured equalizer channel");
+        let CommandOutcome::Applied(state) = outcome else {
+            panic!("expected the measured channel to confirm the write: {outcome:?}");
         };
+        assert_eq!(state.equalizer_left, Some(A3955_CURVE));
+        assert_eq!(state.equalizer_right, None);
         handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn rejects_contradictory_and_stale_equalizer_read_backs_for_the_liberty_and_p40i_family()
+    {
+        // Every read-back below is a reconstruction of the captured state with
+        // documented offsets patched; no post-write capture exists. The replay
+        // lists one `03 87` exchange, so a missing or repeated frame fails.
+        let cases = [
+            (
+                A3947_STATE,
+                A3947_EQ_WRITE,
+                A3947_CURVE,
+                A3947_EQUALIZER_PRESET.start,
+                A3947_EQUALIZER_BANDS.start,
+            ),
+            (
+                A3955_STATE,
+                A3955_EQ_WRITE,
+                A3955_CURVE,
+                A3955_EQUALIZER_PRESET.start,
+                A3955_EQUALIZER_BANDS.start,
+            ),
+        ];
+        for (fixture, write, curve, preset, bands) in cases {
+            let initial = fixture_body(fixture);
+            let contradictory = with_contradictory_second_channel(&initial, write, preset, bands);
+            let stale = with_stale_first_channel(&initial, write, preset, bands);
+            for (read_back, observed_left, observed_right) in [
+                (
+                    contradictory,
+                    curve,
+                    Some(EqualizerSetting {
+                        preset_id: curve.preset_id,
+                        volume_adjustments: [0; 10],
+                    }),
+                ),
+                (
+                    stale,
+                    EqualizerSetting {
+                        preset_id: curve.preset_id,
+                        volume_adjustments: [-60; 10],
+                    },
+                    None,
+                ),
+            ] {
+                let mut exchanges = VecDeque::from([
+                    (request(IDENTITY_COMMAND, &[]), None),
+                    (
+                        request(STATE_COMMAND, &[]),
+                        Some(inbound(STATE_COMMAND, &initial)),
+                    ),
+                    (
+                        request(STATE_COMMAND, &[]),
+                        Some(inbound(STATE_COMMAND, &initial)),
+                    ),
+                    (
+                        request(EQUALIZER_COMMAND, write),
+                        Some(ack(EQUALIZER_COMMAND)),
+                    ),
+                ]);
+                exchanges.extend(
+                    std::iter::repeat_with(|| {
+                        (
+                            request(STATE_COMMAND, &[]),
+                            Some(inbound(STATE_COMMAND, &read_back)),
+                        )
+                    })
+                    .take(15),
+                );
+                let handle = SessionRunner::start(Replay(exchanges), target());
+                ready(&handle).await;
+                let result = wait(
+                    handle
+                        .dispatch(SessionCommand::ApplyQuickPreset(
+                            openscl4_session::QuickPresetValues {
+                                equalizer: Some(curve),
+                                ..openscl4_session::QuickPresetValues::default()
+                            },
+                        ))
+                        .expect("queue the equalizer curve"),
+                )
+                .await;
+                assert_eq!(
+                    result,
+                    Err(CommandError::EqualizerMismatch {
+                        requested: curve,
+                        observed_left: Some(observed_left),
+                        observed_right,
+                    })
+                );
+                handle.close().await.expect("close virtual link");
+            }
+        }
     }
 
     /// The TWS gate is checked again on the fresh state before the write frame:
@@ -2392,6 +2475,8 @@ mod tests {
     /// Applies the documented equalizer write effect to the first channel only.
     fn with_first_channel(initial: &[u8], write: &[u8]) -> Vec<u8> {
         let mut body = initial.to_vec();
+        let preset = A3947_EQUALIZER_PRESET.start;
+        body[preset..preset + 2].copy_from_slice(&write[0..2]);
         let bands = A3947_EQUALIZER_BANDS.start;
         body[bands..bands + 10].copy_from_slice(&write[4..14]);
         body
@@ -2401,8 +2486,44 @@ mod tests {
     /// only; the measured second channel block stays absent.
     fn with_p40i_first_channel(initial: &[u8], write: &[u8]) -> Vec<u8> {
         let mut body = initial.to_vec();
+        let preset = A3955_EQUALIZER_PRESET.start;
+        body[preset..preset + 2].copy_from_slice(&write[0..2]);
         let bands = A3955_EQUALIZER_BANDS.start;
         body[bands..bands + 10].copy_from_slice(&write[4..14]);
+        body
+    }
+
+    /// Reconstructed equalizer reply with the requested curve on the first
+    /// channel and a present second block carrying a different curve.
+    ///
+    /// The measured A3947 and A3955 states leave the second block absent (`FF`);
+    /// this edits the documented offsets of those captured bodies, not a
+    /// post-write capture.
+    fn with_contradictory_second_channel(
+        initial: &[u8],
+        write: &[u8],
+        preset: usize,
+        bands: usize,
+    ) -> Vec<u8> {
+        let mut body = initial.to_vec();
+        body[preset..preset + 2].copy_from_slice(&write[0..2]);
+        body[bands..bands + 10].copy_from_slice(&write[4..14]);
+        body[bands + 10..bands + 20].copy_from_slice(&[0x78; 10]);
+        body
+    }
+
+    /// Reconstructed equalizer reply with a stale first channel and the second
+    /// block at the absent marker (`FF`).
+    fn with_stale_first_channel(
+        initial: &[u8],
+        write: &[u8],
+        preset: usize,
+        bands: usize,
+    ) -> Vec<u8> {
+        let mut body = initial.to_vec();
+        body[preset..preset + 2].copy_from_slice(&write[0..2]);
+        body[bands..bands + 10].copy_from_slice(&[0x3c; 10]);
+        body[bands + 10..bands + 20].fill(0xff);
         body
     }
 
