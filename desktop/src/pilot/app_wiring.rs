@@ -59,8 +59,8 @@
 //! One Pro, the P20i/P25i/R50i, the two P31i/R60i family codes and the D1301, A3876, A3953, A3955 and A3116
 //! families the settings pages cover) and writes the three saved records the UI Automation scenario drives
 //! (Liberty 4 Pro · test, Space One Pro · test, P20i / P25i / R50i · test) into the app's own saved-device store,
-//! so it can select, connect and forget each saved card without hardware; a configuration directory a seam run
-//! used keeps those records, so the scenario runs in an isolated one. `virtual-one-earbud` makes the A3949 record
+//! so it can select, connect and forget each saved card without hardware. The opener requires an isolated
+//! configuration directory, which keeps the fixture records between launches. `virtual-one-earbud` makes the A3949 record
 //! answer with the one-earbud responder;
 //! `virtual-fault` makes the A3954 record controllable through the fault directory described on [`TestOpenerKind`].
 //! A model without a virtual responder is a typed refusal, never another model answering for it. A release build
@@ -70,8 +70,9 @@
 //! pilot window (`ui/pilot.slint`, behind `OPENSCL4_PILOT_WINDOW`) stays only as the comparison stand for its own
 //! tests.
 
-use std::{path::Path, sync::Arc, time::Duration};
+use std::{io::ErrorKind, path::Path, sync::Arc, time::Duration};
 
+use anyhow::{Context, ensure};
 use openscl4_models::{DeviceState, ModelDriver, SoundMode, SoundModeSetting};
 use openscl4_session::{ConnectionState, SessionError};
 use openscl4_transport::{RedactedMac, TransportError};
@@ -199,13 +200,27 @@ fn test_seam_records() -> Vec<(DeviceEntry, DeviceModel)> {
 ///
 /// The records are real saved records: the saved-record scenario forgets one through the catalog, and the catalog
 /// removes a record from the store, so a record that only lived in memory could not be forgotten. A configuration
-/// directory that already holds them offers each of them once, under the seam's own labels.
+/// directory that already holds them offers each of them once, under the seam's own labels. Other records keep
+/// their data and their catalog entries.
 fn seed_test_records(
     runtime: &tokio::runtime::Runtime,
     database: &Path,
+    library: &super::profiles::Store,
     catalog: Catalog,
 ) -> anyhow::Result<Catalog> {
-    let store = openscq30_lib::storage::SavedDevicesStore::new(database);
+    ensure!(
+        library.error.is_none(),
+        "the test opener requires a successful profile import"
+    );
+    ensure!(
+        catalog.error_code().is_empty(),
+        "the test opener requires a readable saved-device catalog"
+    );
+    let store = runtime
+        .block_on(openscq30_lib::storage::OpenSCQ30Database::new_file(
+            database.into(),
+        ))
+        .context("the test opener could not open the isolated device database")?;
     let mut catalog = catalog;
     for (entry, model) in test_seam_records() {
         let mac = entry
@@ -216,9 +231,16 @@ fn seed_test_records(
             model,
             is_demo: false,
         };
-        runtime.block_on(store.add(record)).map_err(|error| {
-            anyhow::anyhow!("the test seam could not write a saved record: {error}")
-        })?;
+        match runtime
+            .block_on(store.fetch_paired_device(record.mac_address))
+            .context("the test opener could not read a saved record")?
+        {
+            Some(saved) if saved != record => continue,
+            Some(_) => (),
+            None => runtime
+                .block_on(store.insert_paired_device(record))
+                .context("the test opener could not insert a saved record")?,
+        }
         catalog = catalog.without_saved(mac).with_saved(entry);
     }
     Ok(catalog)
@@ -227,6 +249,24 @@ fn seed_test_records(
 /// Opens the existing release window on the modular session and runs it until the app leaves.
 pub(super) fn run() -> anyhow::Result<()> {
     let config_dir = crate::config_directory()?;
+    let test_opener = test_opener_kind();
+    let database = config_dir.join(devices::DATABASE_FILE);
+    if test_opener.is_some() {
+        // SQLite files must belong to this isolated directory before the import can open any of them.
+        for suffix in ["", "-journal", "-wal", "-shm"] {
+            let file = config_dir.join(format!("{}{suffix}", devices::DATABASE_FILE));
+            match std::fs::symlink_metadata(file) {
+                Ok(metadata) => ensure!(
+                    metadata.is_file(),
+                    "the test opener requires regular SQLite files in its configuration directory"
+                ),
+                Err(error) if error.kind() == ErrorKind::NotFound => (),
+                Err(error) => {
+                    return Err(error).context("the test opener could not check its SQLite files");
+                }
+            }
+        }
+    }
     let config = Config::load(config_dir.join("openscl4-config.toml"));
     let runtime = build_runtime()?;
     // Same startup order as the release window in `lib.rs::run`: window chrome and Linux scale before the window.
@@ -252,12 +292,11 @@ pub(super) fn run() -> anyhow::Result<()> {
     }) else {
         return Ok(());
     };
-    let test_opener = test_opener_kind();
     let opener: Arc<dyn SessionOpener> = if let Some(test_opener) = test_opener {
         // Debug-only UI Automation seam: a saved record opens through the virtual responder of its own model, so the
         // saved-record scenario needs no Bluetooth. The synthetic records make that path reachable in a fresh config
         // directory, one per model whose page the scenario drives.
-        catalog = seed_test_records(&runtime, &config_dir.join(devices::DATABASE_FILE), catalog)?;
+        catalog = seed_test_records(&runtime, &database, &library, catalog)?;
         match test_opener {
             TestOpenerKind::Virtual => Arc::new(lifecycle::VirtualOpener),
             TestOpenerKind::OneEarbud => Arc::new(lifecycle::VirtualOneEarbudOpener),
@@ -316,9 +355,7 @@ pub(super) fn run() -> anyhow::Result<()> {
             make_tray,
             library,
             transfer: app_transfer::Setup::platform(),
-            catalog: Arc::new(app_catalog::ModularCatalog::new(
-                config_dir.join(devices::DATABASE_FILE),
-            )),
+            catalog: Arc::new(app_catalog::ModularCatalog::new(database)),
             diagnostics: app_diagnostics::Setup {
                 chooser: Arc::new(app_diagnostics::choose_path),
             },
@@ -16165,8 +16202,19 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         assert_eq!(
             "Новый",
             state.get_editing_preset().as_str(),
-            "a new preset applies nothing yet, so the editor opens to choose what it does"
+            "a new preset opens the editor so its included settings can be adjusted"
         );
+        let fields: Vec<_> = state
+            .get_preset_groups()
+            .iter()
+            .flat_map(|group| group.fields.iter().collect::<Vec<_>>())
+            .collect();
+        for id in ["ambientSoundMode", "volumeAdjustments"] {
+            assert!(
+                fields.iter().any(|field| field.id == id && field.enabled),
+                "the newly saved {id} is included by default"
+            );
+        }
 
         actions.invoke_preset_edit("".into());
         assert_eq!(
@@ -16175,12 +16223,134 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             "the editor closes on request"
         );
 
+        actions.invoke_preset_create("Новый".into(), false);
         actions.invoke_preset_create("Новый".into(), true);
         assert_eq!(
             "",
             state.get_editing_preset().as_str(),
             "replacing a saved preset keeps the editor closed"
         );
+        super::stop();
+    }
+
+    #[test]
+    fn replacing_a_quick_preset_keeps_its_included_settings_after_restart() {
+        use openscl4_profiles::{PresetValue, ProfileStore};
+
+        let (directory, window, events, _opener) = migrated_window();
+        let actions = window.global::<Actions>();
+        actions.invoke_preset_edit(PRESET.into());
+        actions.invoke_preset_toggle(PRESET.into(), "volumeAdjustments".into(), false);
+        actions.invoke_preset_edit("".into());
+
+        actions.invoke_eq_apply(PROFILE.into());
+        actions.invoke_set_scale(3);
+        wait(
+            &window,
+            &events,
+            "the settings to capture are confirmed",
+            |window| {
+                let state = window.global::<AppState>();
+                state.get_eq_name().as_str() == PROFILE && state.get_scale_position() == 3
+            },
+        );
+        let store = ProfileStore::new(super::super::migration::destination(directory.path()));
+        let snapshot = || {
+            store
+                .load()
+                .expect("the preset store reads")
+                .expect("the store exists")
+        };
+        let before = snapshot();
+        let state = window.global::<AppState>();
+        state.set_creating_preset(true);
+        actions.invoke_preset_create(PRESET.into(), false);
+        assert_eq!(2, state.get_preset_create_problem());
+        assert_eq!(PRESET, state.get_preset_existing().as_str());
+        assert_eq!(before, snapshot(), "the prompt does not replace the record");
+        actions.invoke_preset_create(PRESET.into(), true);
+        assert!(!state.get_creating_preset());
+        assert_eq!(0, state.get_preset_create_problem());
+        super::stop();
+        drop(window);
+
+        let after = snapshot();
+        let fields = &after
+            .quick_preset("A3954", PRESET)
+            .expect("the saved replacement")
+            .fields;
+        let saved = |id| {
+            let field = fields
+                .iter()
+                .find(|field| field.setting_id == id)
+                .unwrap_or_else(|| panic!("the saved field {id}"));
+            (&field.value, field.is_enabled)
+        };
+        assert_eq!(
+            (
+                &PresetValue::I16Vec(crate::pilot::migration::fixture::PROFILE_GAINS.to_vec()),
+                false
+            ),
+            saved("volumeAdjustments"),
+            "the replacement refreshes the excluded curve and keeps it excluded"
+        );
+        assert_eq!(
+            (&PresetValue::String("Transparency".into()), true),
+            saved("ambientSoundMode")
+        );
+        assert_eq!(
+            (&PresetValue::I32(3), true),
+            saved("manualNoiseCanceling"),
+            "the unavailable value and its flag survive"
+        );
+        assert_eq!(
+            (&PresetValue::I32(3), false),
+            saved("manualTransparency"),
+            "a newly available field starts excluded"
+        );
+
+        let library = super::super::profiles::Store::open(store);
+        let window = reopened_window();
+        let opener = Arc::new(RecordingOpener::new());
+        let ledger = opener.ledger();
+        let events = start_for_test_with(
+            &window,
+            opener,
+            Setup {
+                library,
+                ..test_setup()
+            },
+        );
+        wait_for_connected(&window, &events);
+        let state = window.global::<AppState>();
+        let gain = || {
+            state
+                .get_eq_bands()
+                .row_data(0)
+                .expect("the first EQ band")
+                .value
+        };
+        let initial_gain = gain();
+        assert_ne!(
+            i32::from(crate::pilot::migration::fixture::PROFILE_GAINS[0]),
+            initial_gain
+        );
+        let mode_writes = ledger.mode_frames().len();
+        let eq_writes = ledger.equalizer_frames();
+        window
+            .global::<Actions>()
+            .invoke_apply_preset(PRESET.into());
+        wait(&window, &events, "the reopened preset applies", |window| {
+            preset_card_status(window, PRESET) == Some(2)
+                && window.global::<AppState>().get_scale_position() == 5
+        });
+        assert_eq!(mode_writes + 1, ledger.mode_frames().len());
+        assert_eq!(
+            eq_writes,
+            ledger.equalizer_frames(),
+            "the excluded EQ sends no write"
+        );
+        assert_eq!(initial_gain, gain());
         super::stop();
     }
 
@@ -16192,7 +16362,8 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let database = directory.path().join(devices::DATABASE_FILE);
         let runtime = build_runtime().expect("the pilot runtime starts");
 
-        let catalog = seed_test_records(&runtime, &database, Catalog::new(Vec::new(), None))
+        let (library, catalog) = runtime.block_on(devices::load_startup(directory.path()));
+        let catalog = seed_test_records(&runtime, &database, &library, catalog)
             .expect("the seam offers its records");
         let labels: Vec<String> = catalog
             .entries()
@@ -16242,8 +16413,8 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         );
 
         // A later start with the same configuration directory offers each of them once, under the same labels.
-        let reloaded = runtime.block_on(devices::load(directory.path()));
-        let reseeded = seed_test_records(&runtime, &database, reloaded)
+        let (library, reloaded) = runtime.block_on(devices::load_startup(directory.path()));
+        let reseeded = seed_test_records(&runtime, &database, &library, reloaded)
             .expect("the seam offers its records again");
         let labels_again: Vec<String> = reseeded
             .entries()
@@ -16261,6 +16432,90 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         );
     }
 
+    #[test]
+    fn the_test_opener_keeps_a_saved_record_at_a_fixture_address() {
+        use openscq30_lib::storage::{PairedDevice, SavedDevicesStore};
+
+        let directory = tempfile::tempdir().expect("an isolated configuration directory");
+        let database = directory.path().join(devices::DATABASE_FILE);
+        let runtime = build_runtime().expect("the pilot runtime starts");
+        let original = PairedDevice {
+            mac_address: macaddr::MacAddr6::from([0, 0, 0, 0, 0, 1]),
+            model: DeviceModel::SoundcoreA3062,
+            is_demo: false,
+        };
+        let demo = PairedDevice {
+            mac_address: macaddr::MacAddr6::from([0, 0, 0, 0, 0, 2]),
+            is_demo: true,
+            ..original
+        };
+        let store = SavedDevicesStore::new(&database);
+        runtime
+            .block_on(store.add(original))
+            .expect("the original record is saved");
+        runtime
+            .block_on(store.add(demo))
+            .expect("the demo record is saved");
+        let (library, catalog) = runtime.block_on(devices::load_startup(directory.path()));
+        let catalog = seed_test_records(&runtime, &database, &library, catalog)
+            .expect("the seam offers its records");
+
+        for record in [original, demo] {
+            assert!(
+                runtime
+                    .block_on(store.get(record.mac_address))
+                    .expect("the catalog is readable")
+                    == Some(record),
+                "seeding the test catalog must preserve the existing record at a fixture address"
+            );
+        }
+        let target = RedactedMac::from_octets(original.mac_address.into_array());
+        let entry = catalog
+            .entries()
+            .iter()
+            .find(|entry| entry.saved_mac() == Some(target))
+            .expect("the original record remains selectable");
+        assert_eq!("Space One Pro", entry.label);
+        let demo_address = RedactedMac::from_octets(demo.mac_address.into_array());
+        assert!(
+            catalog
+                .entries()
+                .iter()
+                .all(|entry| entry.saved_mac() != Some(demo_address))
+        );
+    }
+
+    #[test]
+    fn the_test_opener_does_not_write_after_startup_import_fails() {
+        let runtime = build_runtime().expect("the pilot runtime starts");
+        for current_schema in [false, true] {
+            let directory = tempfile::tempdir().expect("an isolated configuration directory");
+            let database = directory.path().join(devices::DATABASE_FILE);
+            std::fs::write(&database, []).expect("a version-zero SQLite file");
+            if current_schema {
+                let store = openscq30_lib::storage::SavedDevicesStore::new(&database);
+                runtime
+                    .block_on(store.initialize())
+                    .expect("the catalog schema is current");
+            }
+            let before = std::fs::read(&database).expect("the original database");
+            let marker = directory.path().join(super::super::migration::MARKER_FILE);
+            std::fs::write(marker, br#"{"schema_version":2}"#)
+                .expect("an unsupported import marker");
+            let (library, catalog) = claim_and_import(&runtime, directory.path(), || true)
+                .expect("claim the isolated directory");
+            assert!(library.error.is_some(), "startup refused the import");
+            assert_eq!(current_schema, catalog.error_code().is_empty());
+
+            let result = seed_test_records(&runtime, &database, &library, catalog);
+            assert!(
+                before == std::fs::read(database).expect("the database after a refused import"),
+                "the test opener must leave the original database untouched after the import refused"
+            );
+            assert!(result.is_err());
+        }
+    }
+
     /// The seam leaves the startup catalog's handles contiguous, so the window's live list hands out a handle no card
     /// holds when it appends a record later.
     #[test]
@@ -16270,10 +16525,11 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let runtime = build_runtime().expect("the pilot runtime starts");
 
         // A first start writes the seam's records, and a later start loads them back before the seam offers them.
-        seed_test_records(&runtime, &database, Catalog::new(Vec::new(), None))
+        let (library, catalog) = runtime.block_on(devices::load_startup(directory.path()));
+        seed_test_records(&runtime, &database, &library, catalog)
             .expect("the seam writes its records");
-        let reloaded = runtime.block_on(devices::load(directory.path()));
-        let reseeded = seed_test_records(&runtime, &database, reloaded)
+        let (library, reloaded) = runtime.block_on(devices::load_startup(directory.path()));
+        let reseeded = seed_test_records(&runtime, &database, &library, reloaded)
             .expect("the seam offers its records again");
 
         let handles: Vec<usize> = reseeded.entries().iter().map(|entry| entry.id).collect();

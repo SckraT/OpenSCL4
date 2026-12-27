@@ -904,35 +904,24 @@ impl LibraryBinding {
         let Some(existing) = self.existing_preset(model, name) else {
             return;
         };
-        if existing {
-            if !replace {
-                let state = window.global::<AppState>();
-                state.set_preset_existing(name.into());
-                state.set_preset_create_problem(2);
-                return;
-            }
-            return self.save_preset(window, model, name, false);
-        }
-        // A new preset applies nothing yet, so its editor opens to choose what it does.
-        self.save_preset(window, model, name, true);
-    }
-
-    /// Writes the confirmed mode and curve as a quick preset. `open_editor` opens the editor of a preset that did
-    /// not exist before, so the user chooses which of its saved settings it applies; a replaced preset keeps the
-    /// editor as it was.
-    fn save_preset(
-        &mut self,
-        window: &AppWindow,
-        model: ModelDriver,
-        name: &str,
-        open_editor: bool,
-    ) {
-        let result = self.library.save_preset(model, name, self.current());
         let state = window.global::<AppState>();
+        if existing && !replace {
+            state.set_preset_existing(name.into());
+            state.set_preset_create_problem(2);
+            return;
+        }
+
+        let current = self.current();
+        let result = if existing {
+            self.library.reload_preset(model, name, current)
+        } else {
+            self.library.save_preset(model, name, current)
+        };
         match result {
             Ok(()) => {
                 self.preset_changed(model, name);
-                if open_editor {
+                // Open the new preset's editor so the user can adjust the fields included by default.
+                if !existing {
                     self.editing = Some(name.to_owned());
                 }
                 state.set_creating_preset(false);

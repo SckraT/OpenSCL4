@@ -360,10 +360,9 @@ impl Library {
 
     /// Replaces the saved values of an existing preset with the confirmed settings, keeping its enabled fields.
     ///
-    /// The editor's "Load current settings" reads this: the fields the preset already has take the confirmed value
-    /// where the pilot can read one, every other stored field is left as it was (a setting that is unavailable right
-    /// now must not lose its saved value), and the enabled flags stay exactly as the user chose them. A field the
-    /// preset does not have yet is added disabled, so the choice of applied settings is still the user's.
+    /// The editor's "Load current settings" and the creation dialog's "Replace" both use this. Existing fields
+    /// take the confirmed value when available and keep their enabled flags. Unavailable fields keep their saved
+    /// values, and newly captured fields are added disabled.
     pub(super) fn reload_preset(
         &mut self,
         model: ModelDriver,

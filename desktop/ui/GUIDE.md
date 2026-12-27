@@ -236,6 +236,11 @@ it also catches a missing `accessible-*` binding. Both entries share one sidebar
 SOUND and DEVICE group order and opens **Sound and effects** and **Quick presets** from the sidebar in the pilot and,
 with `-ReleaseWindow`, in the release window, and the two runs must agree.
 
+Both Windows scenarios create an isolated configuration directory for the debug virtual opener. A manual launch
+with `OPENSCL4_PILOT_TEST_OPENER` also requires `OPENSCL4_CONFIG_DIR` to point to a dedicated existing directory
+under the system temporary directory. The regular OpenSCL4 configuration directory is excluded. Fixture records
+are inserted after the profile import and catalog load succeed, and their addresses never replace existing records.
+
 5. **Windows tray panel acceptance** (`scripts/tray-panel-check.ps1`): drives the real notification-area icon with
    Win32 mouse input, reads the panel through UI Automation and its native right-click menu through the `#32768`
    popup's Win32 menu (the popup exposes no UIA menu items on Windows), and checks the first-show size, modes,
