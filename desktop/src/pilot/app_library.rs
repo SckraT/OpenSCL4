@@ -911,17 +911,30 @@ impl LibraryBinding {
                 state.set_preset_create_problem(2);
                 return;
             }
-            return self.save_preset(window, model, name);
+            return self.save_preset(window, model, name, false);
         }
-        self.save_preset(window, model, name);
+        // A new preset applies nothing yet, so its editor opens to choose what it does.
+        self.save_preset(window, model, name, true);
     }
 
-    fn save_preset(&mut self, window: &AppWindow, model: ModelDriver, name: &str) {
+    /// Writes the confirmed mode and curve as a quick preset. `open_editor` opens the editor of a preset that did
+    /// not exist before, so the user chooses which of its saved settings it applies; a replaced preset keeps the
+    /// editor as it was.
+    fn save_preset(
+        &mut self,
+        window: &AppWindow,
+        model: ModelDriver,
+        name: &str,
+        open_editor: bool,
+    ) {
         let result = self.library.save_preset(model, name, self.current());
         let state = window.global::<AppState>();
         match result {
             Ok(()) => {
                 self.preset_changed(model, name);
+                if open_editor {
+                    self.editing = Some(name.to_owned());
+                }
                 state.set_creating_preset(false);
                 state.set_preset_create_problem(0);
                 self.publish(window);

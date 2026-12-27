@@ -57,9 +57,11 @@
 //! The saved-record path runs without Bluetooth in debug builds through `OPENSCL4_PILOT_TEST_OPENER`: `virtual` (or
 //! any other value) answers every entry with the virtual responder of its own model (the Liberty 4 Pro, the Space
 //! One Pro, the P20i/P25i/R50i, the two P31i/R60i family codes and the D1301, A3876, A3953, A3955 and A3116
-//! families the settings pages cover) and adds the three saved records the UI Automation scenario drives (Liberty 4
-//! Pro · test, Space One Pro · test, P20i / P25i / R50i · test), so it can select each saved card and connect it
-//! without hardware. `virtual-one-earbud` makes the A3949 record answer with the one-earbud responder;
+//! families the settings pages cover) and writes the three saved records the UI Automation scenario drives
+//! (Liberty 4 Pro · test, Space One Pro · test, P20i / P25i / R50i · test) into the app's own saved-device store,
+//! so it can select, connect and forget each saved card without hardware; a configuration directory a seam run
+//! used keeps those records, so the scenario runs in an isolated one. `virtual-one-earbud` makes the A3949 record
+//! answer with the one-earbud responder;
 //! `virtual-fault` makes the A3954 record controllable through the fault directory described on [`TestOpenerKind`].
 //! A model without a virtual responder is a typed refusal, never another model answering for it. A release build
 //! ignores the variable.
@@ -161,6 +163,67 @@ fn with_backend(f: impl FnOnce(&mut Backend)) {
     });
 }
 
+/// The debug-only UI Automation seam's saved records, in the order the scenario drives them: one per model whose
+/// page it opens, each with the seam's own label and a made-up address that reaches no window. The storage model is
+/// the record's own model, so a later start of the same configuration directory reads the same record back.
+fn test_seam_records() -> Vec<(DeviceEntry, DeviceModel)> {
+    vec![
+        (
+            DeviceEntry::saved_a3954(
+                "Liberty 4 Pro · test".to_owned(),
+                RedactedMac::from_octets([0, 0, 0, 0, 0, 1]),
+            ),
+            DeviceModel::SoundcoreA3954,
+        ),
+        (
+            DeviceEntry::saved(
+                ModelDriver::A3062,
+                "Space One Pro · test".to_owned(),
+                RedactedMac::from_octets([0, 0, 0, 0, 0, 2]),
+            ),
+            DeviceModel::SoundcoreA3062,
+        ),
+        (
+            DeviceEntry::saved(
+                ModelDriver::A3949,
+                "P20i / P25i / R50i · test".to_owned(),
+                RedactedMac::from_octets([0, 0, 0, 0, 0, 3]),
+            ),
+            DeviceModel::SoundcoreA3949,
+        ),
+    ]
+}
+
+/// Writes the debug-only seam's records into the app's own saved-device store and offers them next to the loaded
+/// catalog.
+///
+/// The records are real saved records: the saved-record scenario forgets one through the catalog, and the catalog
+/// removes a record from the store, so a record that only lived in memory could not be forgotten. A configuration
+/// directory that already holds them offers each of them once, under the seam's own labels.
+fn seed_test_records(
+    runtime: &tokio::runtime::Runtime,
+    database: &Path,
+    catalog: Catalog,
+) -> anyhow::Result<Catalog> {
+    let store = openscq30_lib::storage::SavedDevicesStore::new(database);
+    let mut catalog = catalog;
+    for (entry, model) in test_seam_records() {
+        let mac = entry
+            .saved_mac()
+            .expect("the seam's records are saved records");
+        let record = openscq30_lib::storage::PairedDevice {
+            mac_address: macaddr::MacAddr6::from(mac.octets()),
+            model,
+            is_demo: false,
+        };
+        runtime.block_on(store.add(record)).map_err(|error| {
+            anyhow::anyhow!("the test seam could not write a saved record: {error}")
+        })?;
+        catalog = catalog.without_saved(mac).with_saved(entry);
+    }
+    Ok(catalog)
+}
+
 /// Opens the existing release window on the modular session and runs it until the app leaves.
 pub(super) fn run() -> anyhow::Result<()> {
     let config_dir = crate::config_directory()?;
@@ -194,20 +257,7 @@ pub(super) fn run() -> anyhow::Result<()> {
         // Debug-only UI Automation seam: a saved record opens through the virtual responder of its own model, so the
         // saved-record scenario needs no Bluetooth. The synthetic records make that path reachable in a fresh config
         // directory, one per model whose page the scenario drives.
-        catalog = catalog.with_saved(DeviceEntry::saved_a3954(
-            "Liberty 4 Pro · test".to_owned(),
-            RedactedMac::from_octets([0, 0, 0, 0, 0, 1]),
-        ));
-        for (index, model, label) in [
-            (2u8, ModelDriver::A3062, "Space One Pro · test"),
-            (3, ModelDriver::A3949, "P20i / P25i / R50i · test"),
-        ] {
-            catalog = catalog.with_saved(DeviceEntry::saved(
-                model,
-                label.to_owned(),
-                RedactedMac::from_octets([0, 0, 0, 0, 0, index]),
-            ));
-        }
+        catalog = seed_test_records(&runtime, &config_dir.join(devices::DATABASE_FILE), catalog)?;
         match test_opener {
             TestOpenerKind::Virtual => Arc::new(lifecycle::VirtualOpener),
             TestOpenerKind::OneEarbud => Arc::new(lifecycle::VirtualOneEarbudOpener),
@@ -16100,6 +16150,138 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         );
         assert_eq!(1, opener.opens());
         super::stop();
+    }
+
+    /// A newly created preset opens its editor, so the user chooses what it applies; replacing a saved preset keeps
+    /// the editor closed, as the release window did before the modular controller.
+    #[test]
+    fn a_new_preset_opens_its_editor_and_a_replaced_preset_does_not() {
+        let (_directory, window, events, _opener) = migrated_window();
+        wait_for_connected(&window, &events);
+        let actions = window.global::<Actions>();
+        let state = window.global::<AppState>();
+
+        actions.invoke_preset_create("Новый".into(), false);
+        assert_eq!(
+            "Новый",
+            state.get_editing_preset().as_str(),
+            "a new preset applies nothing yet, so the editor opens to choose what it does"
+        );
+
+        actions.invoke_preset_edit("".into());
+        assert_eq!(
+            "",
+            state.get_editing_preset().as_str(),
+            "the editor closes on request"
+        );
+
+        actions.invoke_preset_create("Новый".into(), true);
+        assert_eq!(
+            "",
+            state.get_editing_preset().as_str(),
+            "replacing a saved preset keeps the editor closed"
+        );
+        super::stop();
+    }
+
+    /// The debug-only seam's records are real saved records of the app's own store, so the saved-record scenario
+    /// forgets one through the catalog path the window uses.
+    #[test]
+    fn the_test_seam_records_are_saved_records_the_catalog_path_removes() {
+        let directory = tempfile::tempdir().expect("an isolated configuration directory");
+        let database = directory.path().join(devices::DATABASE_FILE);
+        let runtime = build_runtime().expect("the pilot runtime starts");
+
+        let catalog = seed_test_records(&runtime, &database, Catalog::new(Vec::new(), None))
+            .expect("the seam offers its records");
+        let labels: Vec<String> = catalog
+            .entries()
+            .iter()
+            .map(|entry| entry.label.clone())
+            .collect();
+        assert_eq!(
+            vec![
+                "Liberty 4 Pro".to_owned(),
+                "Liberty 4 Pro · test".to_owned(),
+                "Space One Pro · test".to_owned(),
+                "P20i / P25i / R50i · test".to_owned(),
+            ],
+            labels,
+            "the seam offers the virtual device and its three records under the seam's own labels"
+        );
+
+        let stored = stored_records(&database);
+        assert_eq!(
+            3,
+            stored.len(),
+            "the seam's records are saved records of the app's own store: {}",
+            record_summary(&stored)
+        );
+
+        // The window's Forget removes the record through the catalog path; a record that only lived in memory
+        // could not be removed.
+        let target = catalog
+            .entries()
+            .iter()
+            .find(|entry| entry.label == "Liberty 4 Pro · test")
+            .and_then(DeviceEntry::saved_mac)
+            .expect("the seam's saved record keeps its address");
+        let catalog_path = app_catalog::ModularCatalog::with_source(
+            database.clone(),
+            Arc::new(openscq30_lib::StubDiscoverySource::new()),
+        );
+        runtime
+            .block_on(catalog_path.remove(target))
+            .expect("the catalog path removes the record");
+        let forgotten = stored_records(&database);
+        assert_eq!(
+            2,
+            forgotten.len(),
+            "the forgotten record left the store: {}",
+            record_summary(&forgotten)
+        );
+
+        // A later start with the same configuration directory offers each of them once, under the same labels.
+        let reloaded = runtime.block_on(devices::load(directory.path()));
+        let reseeded = seed_test_records(&runtime, &database, reloaded)
+            .expect("the seam offers its records again");
+        let labels_again: Vec<String> = reseeded
+            .entries()
+            .iter()
+            .map(|entry| entry.label.clone())
+            .collect();
+        assert_eq!(
+            labels, labels_again,
+            "a later start offers the same cards once"
+        );
+        assert_eq!(
+            3,
+            stored_records(&database).len(),
+            "a later start writes no second copy of a record"
+        );
+    }
+
+    /// The seam leaves the startup catalog's handles contiguous, so the window's live list hands out a handle no card
+    /// holds when it appends a record later.
+    #[test]
+    fn the_seam_leaves_contiguous_handles_for_a_later_start() {
+        let directory = tempfile::tempdir().expect("an isolated configuration directory");
+        let database = directory.path().join(devices::DATABASE_FILE);
+        let runtime = build_runtime().expect("the pilot runtime starts");
+
+        // A first start writes the seam's records, and a later start loads them back before the seam offers them.
+        seed_test_records(&runtime, &database, Catalog::new(Vec::new(), None))
+            .expect("the seam writes its records");
+        let reloaded = runtime.block_on(devices::load(directory.path()));
+        let reseeded = seed_test_records(&runtime, &database, reloaded)
+            .expect("the seam offers its records again");
+
+        let handles: Vec<usize> = reseeded.entries().iter().map(|entry| entry.id).collect();
+        assert_eq!(
+            (0..reseeded.entries().len()).collect::<Vec<_>>(),
+            handles,
+            "every card's handle is its position, so the live list's next handle is free"
+        );
     }
 
     #[test]
