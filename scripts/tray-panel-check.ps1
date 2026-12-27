@@ -723,7 +723,8 @@ $labels = if ($Language -eq 'ru') {
         Noise = 'Шумоподавление'; Transparency = 'Прозрачность'; Normal = 'Обычный'; Airplane = 'Режим полёта'
         NoPresets = 'Пресетов пока нет'; Overview = 'Обзор'; MyDevices = 'Мои устройства'; CreatePreset = 'Создать пресет'
         Create = 'Создать'; Name = 'Название'; Apply = 'Применить'; SidebarQuickPresets = 'Быстрые пресеты'
-        Edit = 'Изменить'; Close = 'Закрыть'; AmbientModeField = 'Режим окружающего звука'
+        Done = 'Готово'; AmbientModeField = 'Режим окружающего звука'
+        PresetEditorDescription = 'Пресет применяет только отмеченные настройки. Изменения выбора сохраняются сразу.'
         Settings = 'Настройки'; Appearance = 'Внешний вид'; Effects = 'Звук и эффекты'
         LdacPageNote = 'Windows передаёт звук без LDAC'
         Unknown = 'Неизвестно'; OneEarbudBadge = '1 наушник'
@@ -737,7 +738,8 @@ $labels = if ($Language -eq 'ru') {
         Noise = 'Noise Canceling'; Transparency = 'Transparency'; Normal = 'Normal'; Airplane = 'Airplane Mode'
         NoPresets = 'No presets yet'; Overview = 'Overview'; MyDevices = 'My devices'; CreatePreset = 'Create preset'
         Create = 'Create'; Name = 'Name'; Apply = 'Apply'; SidebarQuickPresets = 'Quick presets'
-        Edit = 'Edit'; Close = 'Close'; AmbientModeField = 'Ambient Sound Mode'
+        Done = 'Done'; AmbientModeField = 'Ambient Sound Mode'
+        PresetEditorDescription = 'Only selected settings are applied with this preset. Changes to this selection are saved immediately.'
         Settings = 'Settings'; Appearance = 'Appearance'; Effects = 'Sound and effects'
         LdacPageNote = 'Windows plays sound without LDAC'
         Unknown = 'Unknown'; OneEarbudBadge = '1 earbud'
@@ -1181,8 +1183,9 @@ try {
         # measurable effect on the sound mode and the panel's preset mark.
         $quickPresetsInvoked = Invoke-NamedPattern $mainHwnd $labels.SidebarQuickPresets ([System.Windows.Automation.InvokePattern]::Pattern)
         if (-not $quickPresetsInvoked) { $quickPresetsInvoked = Click-NamedElement $mainHwnd $labels.SidebarQuickPresets }
-        $presetsPage = Wait-TreeMatch $mainHwnd ("Button name='" + [regex]::Escape($labels.CreatePreset) + "'") 20
-        Check 'the main window opens the Quick presets page' ($quickPresetsInvoked -and ($presetsPage -match ("Button name='" + [regex]::Escape($labels.CreatePreset) + "'")))
+        $createPresetPattern = '(?m)^' + [regex]::Escape("Button name='$($labels.CreatePreset)'") + ' '
+        $presetsPage = Wait-TreeMatch $mainHwnd $createPresetPattern 20
+        Check 'the main window opens the Quick presets page' ($quickPresetsInvoked -and ($presetsPage -match $createPresetPattern))
         $createOpened = Invoke-NamedPattern $mainHwnd $labels.CreatePreset ([System.Windows.Automation.InvokePattern]::Pattern)
         if (-not $createOpened) { $createOpened = Click-NamedElement $mainHwnd $labels.CreatePreset }
         $dialogTree = Wait-TreeMatch $mainHwnd ("Edit name='" + [regex]::Escape($labels.Name) + "'") 15
@@ -1198,18 +1201,21 @@ try {
         Check 'the preset name can be written into the dialog' $nameSet
         $createConfirmed = Invoke-NamedPattern $mainHwnd $labels.Create ([System.Windows.Automation.InvokePattern]::Pattern)
         if (-not $createConfirmed) { $createConfirmed = Click-NamedElement $mainHwnd $labels.Create }
-        $createdTree = Wait-TreeMatch $mainHwnd ([regex]::Escape($profile.PresetName)) 20
-        $script:presetCreated = $createConfirmed -and ($createdTree -match [regex]::Escape($profile.PresetName))
-        Check 'the quick preset is created and listed on the Quick presets page' $script:presetCreated
+        # Creation opens the editor itself. The card behind it shares its title.
+        $editorDescriptionPattern = '(?m)^' + [regex]::Escape("Text name='$($labels.PresetEditorDescription)'") + ' '
+        $editorDonePattern = '(?m)^' + [regex]::Escape("Button name='$($labels.Done)'") + ' '
+        $editorOpened = Wait-Condition {
+            $tree = Get-UiaTree $mainHwnd
+            ($tree -match $editorDescriptionPattern) -and ($tree -match $editorDonePattern)
+        } 20
+        Check 'creating the quick preset opens its editor' ($createConfirmed -and $editorOpened)
+        if (-not $editorOpened) { throw 'the quick preset editor did not appear' }
+
         # Ensure the saved Sound mode field participates in the tray scenario.
-        $editInvoked = Invoke-NamedPattern $mainHwnd $labels.Edit ([System.Windows.Automation.InvokePattern]::Pattern)
-        if (-not $editInvoked) { $editInvoked = Click-NamedElement $mainHwnd $labels.Edit }
-        $editorTree = Wait-TreeMatch $mainHwnd 'CheckBox name=' 12
-        $fieldCheck = $null
-        if ($editorTree -match 'CheckBox name=') {
-            $fieldCheck = Find-UiaElement $mainHwnd { param($e) $e.Current.ControlType -eq [System.Windows.Automation.ControlType]::CheckBox -and $e.Current.Name -eq $labels.AmbientModeField }
-        }
-        Add-Log ("preset editor opened=$editInvoked checkboxes present=" + ($editorTree -match 'CheckBox name=') + " sound mode field found=$($null -ne $fieldCheck)")
+        $soundModeFieldPattern = '(?m)^' + [regex]::Escape("CheckBox name='$($labels.AmbientModeField)'") + ' '
+        $editorTree = Wait-TreeMatch $mainHwnd $soundModeFieldPattern 12
+        $fieldCheck = Find-UiaElement $mainHwnd { param($e) $e.Current.ControlType -eq [System.Windows.Automation.ControlType]::CheckBox -and $e.Current.Name -eq $labels.AmbientModeField }
+        Add-Log "preset editor opened=$editorOpened sound mode field found=$($null -ne $fieldCheck)"
         Add-Log 'preset editor tree:'
         foreach ($line in ($editorTree -split "`n")) {
             if ($line -match 'CheckBox name=') { Add-Log "  $line" }
@@ -1242,11 +1248,19 @@ try {
             }
         }
         Check 'the quick preset editor enables the confirmed Sound mode field for the preset' $fieldEnabled
-        $closedEditor = Invoke-NamedPattern $mainHwnd $labels.Close ([System.Windows.Automation.InvokePattern]::Pattern)
-        if (-not $closedEditor) { $closedEditor = Click-NamedElement $mainHwnd $labels.Close }
-        if (-not $closedEditor) { [TrayNative]::Key(0x1B) }
-        $editorClosed = Wait-Condition { -not ((Get-UiaTree $mainHwnd) -match 'CheckBox name=') } 6 200
-        Add-Log "preset editor closed=$editorClosed"
+        $doneInvoked = Invoke-NamedPattern $mainHwnd $labels.Done ([System.Windows.Automation.InvokePattern]::Pattern)
+        if (-not $doneInvoked) { $doneInvoked = Click-NamedElement $mainHwnd $labels.Done }
+        $editorClosed = Wait-Condition {
+            $tree = Get-UiaTree $mainHwnd
+            ($tree -match $createPresetPattern) -and ($tree -notmatch $editorDescriptionPattern) -and ($tree -notmatch $editorDonePattern)
+        } 10
+        Check 'Done closes the quick preset editor' ($doneInvoked -and $editorClosed)
+        if (-not ($doneInvoked -and $editorClosed)) { throw 'Done did not close the quick preset editor' }
+
+        $presetCardPattern = '(?m)^' + [regex]::Escape("Text name='$($profile.PresetName)'") + ' '
+        $createdTree = Wait-TreeMatch $mainHwnd $presetCardPattern 20
+        $script:presetCreated = $createConfirmed -and ($createdTree -match $presetCardPattern)
+        Check 'the quick preset is created and listed on the Quick presets page' $script:presetCreated
         $presetShot = Save-WindowCapture 'preset-created' $mainHwnd
         $overviewInvoked = Invoke-NamedPattern $mainHwnd $labels.Overview ([System.Windows.Automation.InvokePattern]::Pattern)
         if (-not $overviewInvoked) { $overviewInvoked = Click-NamedElement $mainHwnd $labels.Overview }

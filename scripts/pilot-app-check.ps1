@@ -470,6 +470,30 @@ function Wait-Tree-Condition([scriptblock]$condition, [int]$timeoutSeconds = 20)
     }
     return $tree
 }
+# The card's name also appears as the editor title. Its description and Done button identify the editor itself.
+function Close-NewPresetEditor([string]$case = '') {
+    $description = if ($Language -eq 'ru') { 'Пресет применяет только отмеченные настройки. Изменения выбора сохраняются сразу.' } else { 'Only selected settings are applied with this preset. Changes to this selection are saved immediately.' }
+    $done = if ($Language -eq 'ru') { 'Готово' } else { 'Done' }
+    $createPreset = if ($Language -eq 'ru') { 'Создать пресет' } else { 'Create preset' }
+    $createPresetPattern = '(?m)^' + [regex]::Escape("Button name='$createPreset'") + '$'
+    $descriptionPattern = '(?m)^' + [regex]::Escape("Text name='$description'") + '$'
+    $donePattern = '(?m)^' + [regex]::Escape("Button name='$done'") + '$'
+    $editor = Wait-Tree-Confirmed -Condition {
+        param($tree)
+        ($tree -match $descriptionPattern) -and ($tree -match $donePattern)
+    } -TimeoutSeconds 20
+    Check "the preset editor opens after creating the preset$case" $editor.Confirmed
+    if (-not $editor.Confirmed) { throw "the preset editor did not appear$case" }
+
+    $doneInvoked = Invoke-Named (Name-Pattern $done)
+    $editorClosed = Wait-Tree-Confirmed -Condition {
+        param($tree)
+        ($tree -match $createPresetPattern) -and ($tree -notmatch $descriptionPattern) -and ($tree -notmatch $donePattern)
+    } -TimeoutSeconds 10
+    $closed = $doneInvoked -and $editorClosed.Confirmed
+    Check "the preset editor closes with Done after the preset is saved$case" $closed
+    if (-not $closed) { throw "Done did not close the preset editor$case" }
+}
 function Save-Screenshot([string]$name, [IntPtr]$windowHandle = [IntPtr]::Zero) {
     if ($windowHandle -eq [IntPtr]::Zero) { $windowHandle = $handle }
     Ensure-Window
@@ -1679,7 +1703,7 @@ function Invoke-ReleaseWindowScenario {
     # --- the shared destructive confirmations (#312) on the release entry, in the audit's window/theme/scale matrix ---
     # Both window entries render the same AppWindow. The release entry starts with its debug demo Liberty 4 Pro as a
     # saved catalog record: My devices offers Forget, the Equalizer page's own Save profile dialog creates a profile
-    # and Quick presets' Create preset dialog creates a preset (the release editor then closes through its cross). Each
+    # and Quick presets' Create preset dialog creates a preset (the editor then closes with Done). Each
     # fresh process drives the three destructive confirmations: their title/description/buttons, the 520 px card,
     # Close and Cancel paths, focus and Tab order, Space/Enter and the page effect. The first run per language is the
     # functional 1280 x 820 / 100 % / light pass; the rest are the 800 x 600 matrix at 100/110/125 % in both themes
@@ -1696,7 +1720,6 @@ function Invoke-ReleaseWindowScenario {
     $confirmCreate = if ($Language -eq 'ru') { 'Создать' } else { 'Create' }
     $confirmProfilesHeading = if ($Language -eq 'ru') { 'Мои профили' } else { 'My profiles' }
     $confirmSaveProfileDescription = if ($Language -eq 'ru') { 'Сохраните текущие значения эквалайзера устройства для повторного использования.' } else { 'Save the current device equalizer values as a reusable profile.' }
-    $confirmPresetEditor = if ($Language -eq 'ru') { 'Пресет применяет только отмеченные настройки. Изменения выбора сохраняются сразу.' } else { 'Only selected settings are applied with this preset. Changes to this selection are saved immediately.' }
     $confirmProfileName = '312 profile'
     $confirmPresetName = '312 preset'
     $confirmMoreProfile = if ($Language -eq 'ru') { "Ещё для «$confirmProfileName»" } else { "More for `u{201C}$confirmProfileName`u{201D}" }
@@ -1834,8 +1857,7 @@ closeToTray = false
             Check "Enter on the focused Delete profile action removes the profile $confirmCase" ($confirmProfileScan.Complete -and $confirmProfilePost.Passed)
             Check "the Delete profile confirmation leaves the empty My profiles state reachable $confirmCase" ($confirmProfileScan.Complete -and ($confirmProfileScan.Tree -match $confirmProfilePanelPattern) -and ($confirmProfileScan.Tree -match $confirmProfileEmptyPattern))
 
-            # Delete preset: create one through Quick presets' Create preset dialog (the release editor then closes
-            # through its cross), then its card menu's Delete.
+            # Delete preset: create one through Quick presets, finish its editor, then use its card menu's Delete.
             Check "the release sidebar opens Quick presets for the confirm run $confirmCase" (Invoke-Named "^$([regex]::Escape($confirmPresetsName))$")
             $confirmCreatePattern = "Button name='" + [regex]::Escape($confirmCreatePreset) + "'"
             $confirmPresetsReady = Wait-Tree $confirmCreatePattern 20
@@ -1844,10 +1866,7 @@ closeToTray = false
             $null = Wait-Tree ("Edit name='" + [regex]::Escape($confirmName) + "'") 15
             Check "the preset name can be written $confirmCase" (Set-Edit-Named-Text (Name-Pattern $confirmName) $confirmPresetName)
             Check "the Create preset dialog accepts the name $confirmCase" (Invoke-Named "^$([regex]::Escape($confirmCreate))$")
-            $confirmEditorTree = Wait-Tree ([regex]::Escape($confirmPresetEditor)) 20
-            Check "the release preset editor opens after creating the preset $confirmCase" ($confirmEditorTree -match [regex]::Escape($confirmPresetEditor))
-            Check "the preset editor can be closed after the preset is saved $confirmCase" (Invoke-Named "^$([regex]::Escape($confirmClose))$")
-            $null = Wait-Tree-Condition { param($tree) $tree -notmatch [regex]::Escape($confirmPresetEditor) } 10
+            Close-NewPresetEditor " $confirmCase"
             $confirmPresetTitlePattern = "Text name='" + [regex]::Escape($confirmPresetDeleteTitle) + "'"
             $confirmPresetMorePattern = "name='" + [regex]::Escape($confirmMorePreset) + "'"
             $confirmPresetTextPattern = "Text name='" + [regex]::Escape($confirmPresetName) + "'"
@@ -3873,8 +3892,8 @@ overviewLayout = "quickPresets,soundMode,equalizer,controls,comfort,spatial,powe
             $null = Wait-Tree ([regex]::Escape($scaleWords.createDescription)) 20
             Check "the preset name can be written at 125 % in the $scaleTheme theme" (Set-Edit-Text $scalePresetName)
             Check "the create-preset dialog can be confirmed at 125 % in the $scaleTheme theme" (Invoke-Named "^$([regex]::Escape($scaleWords.create))$")
-            $scaleCreatedTree = Wait-Tree ([regex]::Escape($scaleWords.apply)) 20
-            Start-Sleep -Milliseconds 600
+            Close-NewPresetEditor " at 125 % in the $scaleTheme theme"
+            $scaleCreatedTree = Wait-Tree ([regex]::Escape("Button name='$($scaleWords.apply)'")) 20
             $scaleCardName = Find-Control $scalePresetName ([System.Windows.Automation.ControlType]::Text)
             Check "the created preset card is drawn at 125 % in the $scaleTheme theme" (($null -ne $scaleCardName) -and ($scaleCreatedTree -match [regex]::Escape($scalePresetName)))
             if ($null -ne $scaleCardName) {
@@ -4791,6 +4810,7 @@ overviewLayout = "soundMode,equalizer,quickPresets,controls,comfort,spatial,powe
         Check 'the create-preset dialog opens with its own words' ($createTree -match [regex]::Escape($words.createDescription))
         Check 'the preset name can be written into the dialog' (Set-Edit-Text $presetName)
         Check 'the create-preset dialog can be confirmed' (Invoke-Named "^$([regex]::Escape($words.create))$")
+        Close-NewPresetEditor
         $createdTree = Wait-Tree "Button name='$($words.apply)'" 20
         Save-Screenshot 'preset-created'
         Check 'the created preset is listed on the Quick presets page' ($createdTree -match [regex]::Escape($presetName))
@@ -5107,7 +5127,7 @@ finally {
     if ($process -and -not $process.HasExited) { $process.Kill(); $process.WaitForExit(5000) | Out-Null }
     # A phase that failed midway can leave its own process behind; only the harness's phases are ended here, never a
     # process another pilot started.
-    foreach ($name in @('savedProcess', 'modelsProcess', 'libraryProcess', 'trayProcess', 'second', 'heroProcess', 'gridProcess', 'devicesProcess', 'releasePageProcess', 'releaseSoundProcess', 'ringProcess', 'confirmProcess')) {
+    foreach ($name in @('savedProcess', 'modelsProcess', 'libraryProcess', 'trayProcess', 'second', 'heroProcess', 'gridProcess', 'scaleProcess', 'devicesProcess', 'releasePageProcess', 'releaseSoundProcess', 'ringProcess', 'confirmProcess')) {
         $extra = Get-Variable -Name $name -ValueOnly -ErrorAction SilentlyContinue
         if ($null -ne $extra -and -not $extra.HasExited) {
             $extra.Kill()
