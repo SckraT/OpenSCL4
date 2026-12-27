@@ -451,7 +451,7 @@ $helperErrors = $null
 
         release_start = source.index("$releaseSettingsScan = Read-FullPageTree")
         release_end = source.index(
-            "Check 'the release window keeps the legacy diagnostics panel on Settings'"
+            "Check 'the default Settings page links to modular diagnostics'"
         )
         release = source[release_start:release_end]
         self.assertIn("-TopPattern ([regex]::Escape($appearance))", release)

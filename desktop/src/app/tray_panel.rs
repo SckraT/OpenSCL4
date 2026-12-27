@@ -18,7 +18,6 @@ use openscq30_i18n::Translate;
 use openscq30_lib::{
     DeviceModel,
     client::{
-        availability::{AvailabilityReason, SettingAvailability, setting_availability},
         battery::{BatteryLabel, DeviceBattery, with_missing_earbud},
         catalog::{self, Readout},
         sound_mode::ambient_mode_label,
@@ -26,12 +25,7 @@ use openscq30_lib::{
     settings::{Setting, SettingId},
 };
 
-use crate::{
-    controller::DeviceSnapshot,
-    model::{battery::is_only_one_earbud_connected, device_art::DeviceArt},
-    overview, rows, view,
-};
-
+use crate::{model::device_art::DeviceArt, view};
 /// The connection stage the tray shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TrayPanelConnection {
@@ -152,7 +146,12 @@ pub enum TrayPresetStopReason {
     /// The field was unavailable in the confirmed device state, so no write frame was sent for it. `reason` is the
     /// shared availability cause (for example one earbud for an LDAC field) and can be localized the same way the
     /// settings pages localize it.
-    Unavailable { reason: AvailabilityReason },
+    // Only the rendering fixtures supply a per-field reason. Session results
+    // do not identify one, so the live panel never guesses it.
+    #[cfg(test)]
+    Unavailable {
+        reason: openscq30_lib::client::availability::AvailabilityReason,
+    },
     /// The write was interrupted before it could be confirmed; `may_have_written` says whether the unfinished write
     /// may have reached the device.
     Interrupted { may_have_written: bool },
@@ -353,8 +352,7 @@ impl TrayPresetProgress {
 
 /// An opaque stamp of the target attempt and connection generation a view was built for.
 ///
-/// The release window fills `target` with its `tray_epoch` and `attempt` with `0` (the legacy controller exposes no
-/// session generation); the modular pilot fills `target` with its attempt `epoch` and `attempt` with the
+/// The window fills `target` with its attempt `epoch` and `attempt` with the
 /// `SessionView.generation`. The counters are not device data and its `Debug` never prints them.
 ///
 /// W5/W6/W7 capture the stamp through [`TrayPanelView::admit`] (`TrayPanelRequest`), keep it while the command is
@@ -611,25 +609,6 @@ pub fn state_name_art(state: &DeviceState) -> (String, Option<DeviceArt>) {
     }
 }
 
-/// The battery readings of a legacy snapshot through the shared overview battery rule and missing-earbud rule.
-pub fn batteries_from_snapshot(snapshot: &DeviceSnapshot) -> Vec<TrayPanelBattery> {
-    let one_earbud = is_only_one_earbud_connected(&snapshot.settings);
-    overview::batteries(snapshot, one_earbud)
-        .into_iter()
-        .map(|battery| TrayPanelBattery {
-            slot: match battery.label {
-                0 => TrayBatterySlot::Left,
-                1 => TrayBatterySlot::Right,
-                2 => TrayBatterySlot::Case,
-                _ => TrayBatterySlot::Device,
-            },
-            percent: battery
-                .known
-                .then(|| (battery.progress.clamp(0.0, 1.0) * 100.0).round() as u8),
-        })
-        .collect()
-}
-
 fn battery_slot(label: BatteryLabel) -> TrayBatterySlot {
     match label {
         BatteryLabel::Left => TrayBatterySlot::Left,
@@ -703,152 +682,12 @@ pub fn modes_from_state(state: &DeviceState, enabled: bool) -> (Vec<TrayPanelMod
     (modes, index)
 }
 
-/// The sound modes of a legacy snapshot through the shared `rows::mode_view` rule; a mode is only enabled while the
-/// view is live and the shared setting availability allows a write.
-pub fn modes_from_snapshot(
-    snapshot: &DeviceSnapshot,
-    scale_preferred: bool,
-    enabled: bool,
-) -> (Vec<TrayPanelMode>, Option<usize>) {
-    let Some(view) = rows::mode_view(snapshot, scale_preferred) else {
-        return (Vec::new(), None);
-    };
-    let setting_id: &'static str = SettingId::AmbientSoundMode.into();
-    let writable = enabled
-        && matches!(
-            setting_availability(&snapshot.settings, setting_id),
-            SettingAvailability::Available
-        );
-    let modes: Vec<TrayPanelMode> = view
-        .options
-        .into_iter()
-        .map(|option| TrayPanelMode {
-            key: option.value.to_string(),
-            label: option.label.to_string(),
-            enabled: writable,
-        })
-        .collect();
-    let index = usize::try_from(view.index)
-        .ok()
-        .filter(|index| *index < modes.len());
-    (modes, index)
-}
-
-/// The stable key of the confirmed sound mode of a legacy snapshot, through the shared `rows::mode_view` rule.
-///
-/// The panel shows this key, never the index: the list can change its order or its set between two snapshots (the
-/// A3954's legacy registration and the modular catalog already order the same three modes differently).
-pub fn confirmed_mode_key(snapshot: &DeviceSnapshot, scale_preferred: bool) -> Option<String> {
-    let view = rows::mode_view(snapshot, scale_preferred)?;
-    usize::try_from(view.index)
-        .ok()
-        .and_then(|index| view.options.get(index))
-        .map(|option| option.value.to_string())
-}
-
-/// The `ambientSoundMode` option index of `key` in the snapshot's current mode list.
-///
-/// The release window's row edit is addressed by index, so the handler resolves the stable panel key against the
-/// list of the confirmed snapshot at the moment of the write and never reuses the position of an older view.
-pub fn mode_option_index(
-    snapshot: &DeviceSnapshot,
-    scale_preferred: bool,
-    key: &str,
-) -> Option<usize> {
-    let view = rows::mode_view(snapshot, scale_preferred)?;
-    view.options
-        .iter()
-        .position(|option| option.value.as_str() == key)
-}
-
-/// The saved quick presets of a legacy snapshot with the shared `overview::presets` status mapping. The detail words
-/// are not part of the panel; only the name, the shared state and whether the preset has enabled fields matter.
-pub fn presets_from_snapshot(snapshot: &DeviceSnapshot, enabled: bool) -> Vec<TrayPanelPreset> {
-    let words = crate::presets::OnOff { on: "", off: "" };
-    overview::presets(snapshot, snapshot.last_applied_preset.as_deref(), words)
-        .into_iter()
-        .zip(snapshot.presets.iter())
-        .map(|(preset, saved)| {
-            let name = preset.name.to_string();
-            TrayPanelPreset {
-                key: name.clone(),
-                name,
-                state: match preset.status {
-                    2 if enabled => TrayPresetState::AppliedLast,
-                    1 | 2 => TrayPresetState::MatchesCurrent,
-                    _ => TrayPresetState::NotApplied,
-                },
-                enabled: enabled && preset.enabled_count > 0,
-                revision: preset_content_revision(saved),
-            }
-        })
-        .collect()
-}
-
-/// An opaque fingerprint of one saved record's contents, used only to tell a replacement of the same name from the
-/// record an action was admitted for. The values themselves never enter the view or a log.
-pub fn preset_content_revision<T: serde::Serialize>(preset: &T) -> u64 {
-    use std::hash::{Hash, Hasher};
-
-    let bytes = serde_json::to_vec(preset).unwrap_or_default();
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    bytes.hash(&mut hasher);
-    hasher.finish()
-}
-
 #[cfg(test)]
 mod tests {
-    use std::borrow::Cow;
-
-    use macaddr::MacAddr6;
+    use super::*;
+    use crate::model::device_art::DeviceArt;
     use openscl4_models::{DeviceState, ModelDriver};
     use openscl4_protocol::FrameDecoder;
-    use openscq30_lib::{
-        DeviceModel,
-        client::{SettingMap, sound_mode::ambient_mode_label},
-        settings::{Select, Setting, SettingId, Value},
-        storage::{QuickPreset, QuickPresetField},
-    };
-
-    use super::*;
-    use crate::controller::DeviceSnapshot;
-    use crate::model::device_art::DeviceArt;
-
-    fn information(raw: &str, shown: &str) -> Setting {
-        Setting::Information {
-            value: raw.to_owned(),
-            translated_value: shown.to_owned(),
-        }
-    }
-
-    fn ambient(value: &str) -> Setting {
-        Setting::Select {
-            setting: Select {
-                options: ["NoiseCanceling", "Transparency", "Normal"]
-                    .into_iter()
-                    .map(Cow::Borrowed)
-                    .collect(),
-                localized_options: ["Noise canceling", "Transparency", "Normal"]
-                    .into_iter()
-                    .map(str::to_owned)
-                    .collect(),
-            },
-            value: value.to_owned().into(),
-        }
-    }
-
-    fn snapshot(model: DeviceModel, settings: SettingMap) -> DeviceSnapshot {
-        DeviceSnapshot {
-            mac_address: MacAddr6::nil(),
-            model,
-            is_demo: false,
-            categories: Vec::new(),
-            settings,
-            presets: Vec::new(),
-            last_applied_preset: None,
-        }
-    }
-
     fn decode(model: ModelDriver, bytes: &[u8]) -> DeviceState {
         let mut decoder = FrameDecoder::default();
         decoder.push(bytes);
@@ -1331,96 +1170,6 @@ mod tests {
     }
 
     #[test]
-    fn the_release_batteries_use_the_shared_overview_rules() {
-        let a3062 = snapshot(
-            DeviceModel::SoundcoreA3062,
-            SettingMap::from([(SettingId::BatteryLevel, information("30/100", "30%"))]),
-        );
-        assert_eq!(
-            vec![TrayPanelBattery {
-                slot: TrayBatterySlot::Device,
-                percent: Some(30),
-            }],
-            batteries_from_snapshot(&a3062)
-        );
-
-        let a3954 = snapshot(
-            DeviceModel::SoundcoreA3954,
-            SettingMap::from([
-                (SettingId::BatteryLevelLeft, information("99/100", "99%")),
-                (SettingId::BatteryLevelRight, information("100/100", "100%")),
-                (SettingId::CaseBatteryLevel, information("10/10", "100%")),
-            ]),
-        );
-        assert_eq!(
-            vec![
-                TrayPanelBattery {
-                    slot: TrayBatterySlot::Left,
-                    percent: Some(99),
-                },
-                TrayPanelBattery {
-                    slot: TrayBatterySlot::Right,
-                    percent: Some(100),
-                },
-                TrayPanelBattery {
-                    slot: TrayBatterySlot::Case,
-                    percent: Some(100),
-                },
-            ],
-            batteries_from_snapshot(&a3954)
-        );
-
-        let one_earbud = snapshot(
-            DeviceModel::SoundcoreA3949,
-            SettingMap::from([
-                (
-                    SettingId::TwsStatus,
-                    information("Disconnected", "Disconnected"),
-                ),
-                (SettingId::BatteryLevelLeft, information("100/100", "100%")),
-            ]),
-        );
-        assert_eq!(
-            vec![
-                TrayPanelBattery {
-                    slot: TrayBatterySlot::Left,
-                    percent: Some(100),
-                },
-                TrayPanelBattery {
-                    slot: TrayBatterySlot::Right,
-                    percent: None,
-                },
-            ],
-            batteries_from_snapshot(&one_earbud),
-            "the shared missing-earbud rule keeps the absent side beside the reported one"
-        );
-
-        let unknown = snapshot(
-            DeviceModel::SoundcoreA3062,
-            SettingMap::from([(SettingId::BatteryLevel, information("unknown", "—"))]),
-        );
-        assert_eq!(
-            vec![TrayPanelBattery {
-                slot: TrayBatterySlot::Device,
-                percent: None,
-            }],
-            batteries_from_snapshot(&unknown)
-        );
-
-        let zero = snapshot(
-            DeviceModel::SoundcoreA3062,
-            SettingMap::from([(SettingId::BatteryLevel, information("0/100", "0%"))]),
-        );
-        assert_eq!(
-            vec![TrayPanelBattery {
-                slot: TrayBatterySlot::Device,
-                percent: Some(0),
-            }],
-            batteries_from_snapshot(&zero)
-        );
-    }
-
-    #[test]
     fn the_state_modes_use_the_shared_catalog_and_localized_labels() {
         let state = a3954_state();
         let (modes, index) = modes_from_state(&state, true);
@@ -1448,175 +1197,6 @@ mod tests {
             "the P20i offers no sound modes: {modes:?}"
         );
         assert_eq!(None, index);
-    }
-
-    #[test]
-    fn the_release_modes_use_the_shared_mode_view() {
-        let a3954 = snapshot(
-            DeviceModel::SoundcoreA3954,
-            SettingMap::from([(SettingId::AmbientSoundMode, ambient("Normal"))]),
-        );
-        let (modes, index) = modes_from_snapshot(&a3954, false, true);
-        assert_eq!(
-            vec!["NoiseCanceling", "Transparency", "Normal"],
-            modes
-                .iter()
-                .map(|mode| mode.key.as_str())
-                .collect::<Vec<_>>()
-        );
-        assert_eq!(Some(2), index);
-        assert!(modes.iter().all(|mode| mode.enabled));
-
-        let (disabled, disabled_index) = modes_from_snapshot(&a3954, false, false);
-        assert!(disabled.iter().all(|mode| !mode.enabled));
-        assert_eq!(
-            Some(2),
-            disabled_index,
-            "the last confirmed selection stays marked, only writes close"
-        );
-
-        let without_mode = snapshot(DeviceModel::SoundcoreA3949, SettingMap::new());
-        let (modes, index) = modes_from_snapshot(&without_mode, false, true);
-        assert!(modes.is_empty());
-        assert_eq!(None, index);
-    }
-
-    #[test]
-    fn a_release_mode_key_resolves_against_the_option_order_of_the_current_snapshot() {
-        let mut snapshot = snapshot(
-            DeviceModel::SoundcoreA3954,
-            SettingMap::from([(SettingId::AmbientSoundMode, ambient("Normal"))]),
-        );
-        // The same select options in another order (a device or firmware registration can change the list): the
-        // panel must resolve its stable key against this current list, not reuse an older position.
-        if let Some(Setting::Select { setting, .. }) =
-            snapshot.settings.get_mut(&SettingId::AmbientSoundMode)
-        {
-            setting.options = ["Normal", "Transparency", "NoiseCanceling"]
-                .into_iter()
-                .map(Cow::Borrowed)
-                .collect();
-            setting.localized_options = ["Normal", "Transparency", "Noise canceling"]
-                .into_iter()
-                .map(str::to_owned)
-                .collect();
-        }
-        assert_eq!(
-            Some("Normal".to_owned()),
-            confirmed_mode_key(&snapshot, true)
-        );
-        assert_eq!(Some(0), mode_option_index(&snapshot, true, "Normal"));
-        assert_eq!(
-            Some(2),
-            mode_option_index(&snapshot, true, "NoiseCanceling")
-        );
-        assert_eq!(None, mode_option_index(&snapshot, true, "AirplaneMode"));
-        let index =
-            mode_option_index(&snapshot, true, "NoiseCanceling").expect("the key is offered");
-        assert_eq!(
-            vec![(
-                SettingId::AmbientSoundMode,
-                Value::String("NoiseCanceling".into())
-            )],
-            crate::rows::values(
-                &snapshot,
-                "ambientSoundMode",
-                crate::rows::Edit::Option(i32::try_from(index).expect("the index fits"))
-            )
-            .expect("the select edit produces the setting value"),
-            "the stable key becomes the value of the shared row edit, not the old index"
-        );
-    }
-
-    #[test]
-    fn release_presets_distinguish_not_applied_matches_current_and_applied_last() {
-        let preset = QuickPreset {
-            name: "Work".into(),
-            fields: vec![QuickPresetField {
-                setting_id: SettingId::Ldac,
-                value: true.into(),
-                is_enabled: true,
-            }],
-        };
-        let mut snapshot = snapshot(DeviceModel::SoundcoreA3954, SettingMap::new());
-        snapshot
-            .settings
-            .insert(SettingId::Ldac, Setting::Toggle { value: true });
-        snapshot.presets = vec![preset];
-
-        let not_applied = presets_from_snapshot(&snapshot, true);
-        assert_eq!(1, not_applied.len());
-        assert_eq!(TrayPresetState::MatchesCurrent, not_applied[0].state);
-        assert!(not_applied[0].enabled);
-        assert_eq!("Work", not_applied[0].key);
-
-        snapshot.last_applied_preset = Some("Work".into());
-        let applied = presets_from_snapshot(&snapshot, true);
-        assert_eq!(TrayPresetState::AppliedLast, applied[0].state);
-
-        snapshot.last_applied_preset = None;
-        snapshot
-            .settings
-            .insert(SettingId::Ldac, Setting::Toggle { value: false });
-        let mismatch = presets_from_snapshot(&snapshot, true);
-        assert_eq!(TrayPresetState::NotApplied, mismatch[0].state);
-
-        snapshot.last_applied_preset = Some("Work".into());
-        let stale = presets_from_snapshot(&snapshot, false);
-        assert_eq!(TrayPresetState::NotApplied, stale[0].state);
-        assert!(!stale[0].enabled);
-    }
-
-    #[test]
-    fn release_presets_enable_only_when_an_effective_field_remains() {
-        let action_only = QuickPreset {
-            name: "Action".into(),
-            fields: vec![QuickPresetField {
-                setting_id: SettingId::ResetButtonsToDefault,
-                value: Value::Bool(true),
-                is_enabled: true,
-            }],
-        };
-        let duplicate = QuickPreset {
-            name: "Duplicate".into(),
-            fields: vec![
-                QuickPresetField {
-                    setting_id: SettingId::AmbientSoundMode,
-                    value: Value::String("Normal".into()),
-                    is_enabled: true,
-                },
-                QuickPresetField {
-                    setting_id: SettingId::AmbientSoundMode,
-                    value: Value::String("NoiseCanceling".into()),
-                    is_enabled: true,
-                },
-            ],
-        };
-        let mut snapshot = snapshot(
-            DeviceModel::SoundcoreA3954,
-            SettingMap::from([
-                (SettingId::ResetButtonsToDefault, Setting::Action),
-                (SettingId::AmbientSoundMode, ambient("Normal")),
-            ]),
-        );
-        snapshot.presets = vec![action_only, duplicate];
-        let presets = presets_from_snapshot(&snapshot, true);
-        let action_only = presets
-            .iter()
-            .find(|preset| preset.name == "Action")
-            .expect("the action-only preset is listed");
-        assert!(
-            !action_only.enabled,
-            "an action-only preset has no effective field to apply"
-        );
-        let duplicate = presets
-            .iter()
-            .find(|preset| preset.name == "Duplicate")
-            .expect("the duplicate preset is listed");
-        assert!(
-            duplicate.enabled,
-            "a duplicate enabled field still leaves one effective field"
-        );
     }
 
     fn view_with_airplane_mode(selected: u8, pending: Option<&str>) -> TrayPanelView {

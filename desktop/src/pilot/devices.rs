@@ -329,7 +329,14 @@ pub(super) async fn load_startup(config_dir: &Path) -> (super::profiles::Store, 
             Err(error) => Err(error),
         };
     }
-    let library = super::open_library_with(config_dir, |_| imported);
+    let mut library = super::open_library_with(config_dir, |_| imported);
+    // The TOML predates the SQLite store. Only offer its profiles on explicit request.
+    if library.error.is_none() {
+        match crate::model::legacy::equalizer_profiles(config_dir).await {
+            Ok(profiles) => library.config_profiles = profiles,
+            Err(_) => tracing::warn!("could not read EQ profiles from config.toml"),
+        }
+    }
     let catalog = catalog_from_records(records);
     (library, catalog)
 }

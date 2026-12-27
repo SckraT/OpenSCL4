@@ -1,8 +1,7 @@
-//! The closed pilot's release window: `--desktop-pilot` opens the existing `AppWindow` (pages, navigation,
-//! theme and components of `desktop/ui/app.slint`) and drives it from one modular session.
+//! The default desktop and its `--desktop-pilot` alias open the existing
+//! `AppWindow` with one modular session.
 //!
-//! The legacy controller in `src/app/` is not started, so no second connection is opened and the legacy release
-//! path is untouched. The window presents the same catalog the release clients present ([`devices::Catalog`]): the
+//! The window presents the saved and virtual devices in [`devices::Catalog`]:
 //! virtual Liberty 4 Pro used by the reproducible contract tests, then every saved record of the release client whose
 //! model the modular core implements (all forty registered codes, mapped through the shared registry). A saved record
 //! without a driver is a card that names its unavailability instead of disappearing. A card's Connect opens that
@@ -65,7 +64,7 @@
 //! A model without a virtual responder is a typed refusal, never another model answering for it. A release build
 //! ignores the variable.
 //!
-//! The release default launch stays with #278; this module only provides the `--desktop-pilot` backend. The previous
+//! The default launch and its `--desktop-pilot` alias share this backend. The previous
 //! pilot window (`ui/pilot.slint`, behind `OPENSCL4_PILOT_WINDOW`) stays only as the comparison stand for its own
 //! tests.
 
@@ -1238,6 +1237,7 @@ fn block_supported(
     block: OverviewBlock,
     confirmed: Option<&DeviceState>,
     library_ready: bool,
+    wired: &[Page],
 ) -> bool {
     let Some(confirmed) = confirmed else {
         return false;
@@ -1260,10 +1260,7 @@ fn block_supported(
             capabilities.case_features_write && confirmed.case_features.is_some()
         }
         OverviewBlock::Spatial => capabilities.ldac_write && confirmed.ldac_enabled().is_some(),
-        // The Comfort and Power pages are filled from the shared catalog, but their overview cards are not
-        // materialized by this backend; the saved order keeps the cards out instead of presenting a summary with
-        // nothing behind it. The pages themselves open from the sidebar.
-        OverviewBlock::Comfort | OverviewBlock::Power => false,
+        OverviewBlock::Comfort | OverviewBlock::Power => wired.contains(&block_page(block)),
     }
 }
 
@@ -1275,6 +1272,7 @@ fn overview_rows(
     blocks: &[OverviewBlock],
     confirmed: Option<&DeviceState>,
     wired: &[Page],
+    settings: &SettingsBinding,
 ) -> Vec<OverviewRow> {
     let panel = |block: OverviewBlock| {
         matches!(
@@ -1285,7 +1283,8 @@ fn overview_rows(
     let mut rows: Vec<(bool, Vec<OverviewBlockData>)> = Vec::new();
     for block in blocks {
         let shortcut = !panel(*block);
-        let data = overview_summary(*block, confirmed, wired);
+        let mut data = overview_summary(*block, confirmed, wired);
+        settings.fill_shortcut(&mut data);
         match rows.last_mut() {
             Some((is_shortcut, items))
                 if *is_shortcut == shortcut && (shortcut || items.len() < 2) =>
@@ -1482,7 +1481,6 @@ mod tests {
         TrayBatterySlot, TrayPanelAction, TrayPanelBattery, TrayPanelNotice, TrayPanelNoticeOwner,
         TrayPanelRequest, TrayPanelView, TrayPresetState, TrayPresetStopReason,
     };
-    use crate::model::overview::OverviewLayout;
     use crate::pilot::banner::{self, RetryAction, tone_of_outcome};
     use crate::pilot::migration::fixture::{PRESET, PRESET_GAINS, PROFILE};
     use crate::pilot::test_fixtures::{a3949_state, a3954_state, state_from_fixture};
@@ -2747,10 +2745,9 @@ mod tests {
             "only the Windows pilot menu wiring offers its tray switches; Linux keeps the previous hidden choices"
         );
         // W7 wires the Windows pilot tray menu's sections to the session; Linux keeps its previous
-        // behaviour without optional menu composition switches. The tiles/scale choice still has no
-        // effect on this window.
+        // behaviour without optional menu composition switches.
         assert_eq!(windows_pilot, state.get_app_tray_items_available());
-        assert!(!state.get_app_mode_view_applies());
+        assert!(state.get_app_mode_view_applies());
         assert!(
             state.get_one_earbud_badge_applies(),
             "the confirmed A3954 is a pair of earbuds, so the badge choice applies"
@@ -2815,7 +2812,9 @@ mod tests {
             opener,
             TestSeams::default().setup_with_transfer(
                 TrayBinding::presence(false, false, true),
-                saved_config("language = \"en\"\noverviewLayout = \"quickPresets\"\n"),
+                saved_config(
+                    "language = \"en\"\noverviewLayout = \"quickPresets,comfort,power\"\n",
+                ),
                 library,
                 silent_transfer(),
                 app_diagnostics::Setup {
@@ -2851,6 +2850,15 @@ mod tests {
                 block.kind, block.page
             );
         }
+        let shortcut = |kind, page| {
+            blocks
+                .iter()
+                .find(|block| block.kind == kind && block.page == page && block.wired)
+                .unwrap_or_else(|| panic!("missing {kind:?} shortcut for {device_pages:?}"))
+        };
+        let comfort = shortcut(BlockKind::Comfort, Page::Comfort);
+        assert!(comfort.total > 0 && (0..=comfort.total).contains(&comfort.number));
+        assert!(!shortcut(BlockKind::Power, Page::Power).text.is_empty());
         let presets = blocks
             .iter()
             .find(|block| block.kind == BlockKind::QuickPresets)
@@ -3119,6 +3127,30 @@ mod tests {
         actions.invoke_set_content_scale(2);
         assert_eq!(1.25, window.global::<crate::Theme>().get_content_scale());
         assert_eq!(2, state.get_app_content_scale());
+        assert!(state.get_mode_scale());
+        actions.invoke_set_mode_view(0);
+        assert!(!state.get_mode_scale());
+        assert_eq!(
+            crate::config::SoundModeView::Tiles,
+            Config::load(path.clone()).settings.sound_mode_view
+        );
+        let normal = state
+            .get_modes()
+            .iter()
+            .position(|option| option.value == "Normal")
+            .expect("Normal tile") as i32;
+        actions.invoke_set_option("ambientSoundMode".into(), normal);
+        wait(&window, &events, "confirmed Normal tile", |window| {
+            let state = window.global::<AppState>();
+            state.get_mode_index() == normal && state.get_scale_position() == 6
+        });
+        actions.invoke_set_mode_view(1);
+        assert!(state.get_mode_scale());
+        assert_eq!(6, state.get_scale_position());
+        assert_eq!(
+            crate::config::SoundModeView::Scale,
+            Config::load(path.clone()).settings.sound_mode_view
+        );
         // The device colour in pictures.
         actions.invoke_set_device_color(2);
         assert_eq!(2, state.get_app_device_color());
@@ -3277,21 +3309,20 @@ mod tests {
                 .map(|block| block.kind)
                 .collect()
         };
-        // The dialog's own cards: "Sound mode", "Equalizer", "Quick presets", "Controls", "Sound and effects",
-        // "Connections" and "Case". The Comfort and Power pages are filled from the shared catalog, but their
-        // overview cards are not materialized here, so the layout editor does not list them.
         assert_eq!(
             vec![
                 BlockKind::SoundMode,
                 BlockKind::Equalizer,
                 BlockKind::QuickPresets,
                 BlockKind::Controls,
+                BlockKind::Comfort,
                 BlockKind::Spatial,
+                BlockKind::Power,
                 BlockKind::Connections,
                 BlockKind::Case,
             ],
             listed(),
-            "the dialog lists only the cards the device has"
+            "the dialog lists the cards the device has"
         );
         let row = |kind: BlockKind| {
             listed()
@@ -3299,16 +3330,8 @@ mod tests {
                 .position(|listed| *listed == kind)
                 .expect("the card is listed")
         };
-        let spatial = row(BlockKind::Spatial);
+        let power = row(BlockKind::Power);
         let connections = row(BlockKind::Connections);
-        assert_eq!(
-            (4, 5, 6),
-            (spatial, connections, row(BlockKind::Case)),
-            "rows 4-6 are the Sound and effects, Connections and Case cards"
-        );
-
-        // The Connections row lies at the full order's position 5 ("Sound and effects") and the Case row at 6
-        // (Power): each row must change its own card.
         actions.invoke_layout_visible(connections as i32, false);
         let published = |kind: BlockKind| {
             state
@@ -3341,50 +3364,16 @@ mod tests {
             "the saved order keeps Sound and effects visible: {saved}"
         );
 
-        // Sound and effects moves past the next listed card, Connections, and the blocks the device does not have
-        // keep their saved places.
-        actions.invoke_layout_move(spatial as i32, 1);
+        actions.invoke_layout_move(power as i32, 1);
         let saved = Config::load(path.clone())
             .settings
             .overview_layout
             .expect("the edited order is saved");
-        let layout = OverviewLayout::parse(Some(&saved));
-        let position = |block: OverviewBlock| {
-            layout
-                .blocks
-                .iter()
-                .position(|(known, _)| *known == block)
-                .expect("a full order lists every block")
-        };
         assert_eq!(
-            7,
-            position(OverviewBlock::Spatial),
-            "Sound and effects moved to the position of the next listed card: {saved}"
+            "soundMode,equalizer,!quickPresets,controls,comfort,spatial,!connections,!power,case",
+            saved
         );
-        assert_eq!(
-            6,
-            position(OverviewBlock::Connections),
-            "Connections took the position Sound and effects left: {saved}"
-        );
-        assert_eq!(
-            (4, 5),
-            (
-                position(OverviewBlock::Comfort),
-                position(OverviewBlock::Power)
-            ),
-            "the blocks the device does not have keep their saved places: {saved}"
-        );
-        let listed = listed();
-        assert_eq!(
-            (
-                listed
-                    .iter()
-                    .position(|kind| *kind == BlockKind::Connections),
-                listed.iter().position(|kind| *kind == BlockKind::Spatial),
-            ),
-            (Some(4), Some(5)),
-            "the dialog lists Connections before Sound and effects: {listed:?}"
-        );
+        assert_eq!((6, 7), (row(BlockKind::Connections), row(BlockKind::Power)));
         super::stop();
     }
 
@@ -3932,8 +3921,8 @@ mod tests {
             "the page offers the W7 tray composition switches only in the Windows pilot"
         );
         assert!(
-            !state.get_app_mode_view_applies(),
-            "the pilot shows only the 1-11 scale, so it offers no tiles/scale choice"
+            state.get_app_mode_view_applies(),
+            "the positioned model offers both modes views"
         );
 
         // Only a saved record is in the app's catalog, so only its card offers Forget; the virtual entry is the
@@ -5752,22 +5741,82 @@ mod tests {
         );
     }
 
-    /// The legacy release path never turns the modular flag on: its own window backend and its controller do not
-    /// name it, so the release window keeps its own surface. This is the source-level part of the behavioral gate
-    /// above; the drawn page, entry and Settings row are asserted through the element tree.
     #[test]
-    fn the_legacy_release_path_never_selects_the_modular_surface() {
-        for (path, text) in [
-            ("src/app/mod.rs", include_str!("../app/mod.rs")),
-            ("src/app/settings.rs", include_str!("../app/settings.rs")),
-            ("src/view.rs", include_str!("../view.rs")),
-            ("src/controller.rs", include_str!("../controller.rs")),
-        ] {
-            assert!(
-                !text.contains("set_modular"),
-                "the legacy release path sets the modular flag in {path}"
-            );
+    fn config_toml_profiles_move_only_on_request_and_leave_the_device_and_sources_intact() {
+        use crate::pilot::migration::{
+            BACKUP_FILE, DATABASE_FILE,
+            fixture::{PROFILE, legacy_database},
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join(DATABASE_FILE);
+        drop(legacy_database(&db));
+        let source = dir.path().join("config.toml");
+        let text = format!(
+            r#"
+[equalizer_custom_profiles."{PROFILE}"]
+volume_offsets = [0,0,0,0,0,0,0,0]
+[equalizer_custom_profiles.Old]
+volume_offsets = [10,-20,30,0,0,0,0,0]
+[equalizer_custom_profiles.Second]
+volume_offsets = [0,0,0,0,0,0,0,0]
+[equalizer_custom_profiles.Wrong]
+volume_offsets = [10,20]
+[equalizer_custom_profiles.Invalid]
+volume_offsets = [999,0,0,0,0,0,0,0]
+"#
+        );
+        std::fs::write(&source, &text).unwrap();
+        let load = || {
+            crate::pilot::build_runtime()
+                .unwrap()
+                .block_on(crate::pilot::devices::load_startup(dir.path()))
+                .0
+        };
+        let library = load();
+        let before = stored_library(dir.path());
+        let backup = dir.path().join(BACKUP_FILE);
+        let original = std::fs::read(&backup).unwrap();
+        let original_db = std::fs::read(&db).unwrap();
+        let (_temp, window, _events, _opener, ledger) = recording_tray_window(library);
+        let offered = || {
+            window
+                .global::<AppState>()
+                .get_eq_legacy()
+                .iter()
+                .map(|p| p.name.to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(offered(), ["Old", "Second"]);
+        assert_eq!(stored_library(dir.path()), before);
+        let actions = window.global::<Actions>();
+        actions.invoke_eq_migrate(PROFILE.into());
+        assert_eq!(stored_library(dir.path()), before);
+        actions.invoke_eq_migrate("Old".into());
+        assert_eq!(offered(), ["Second"]);
+        actions.invoke_eq_migrate("".into());
+        assert!(offered().is_empty());
+        assert_eq!(ledger.equalizer_frames(), 0);
+        assert_eq!(ledger.links_opened(), 1);
+        super::stop();
+        let reopened = load();
+        let saved = reopened.library.profiles(ModelDriver::A3954);
+        assert_eq!(saved.len(), 3);
+        assert_eq!(
+            saved
+                .iter()
+                .find(|p| p.key.name == "Old")
+                .unwrap()
+                .volume_adjustments,
+            [10, -20, 30, 0, 0, 0, 0, 0]
+        );
+        let after = stored_library(dir.path());
+        assert_eq!(before.quick_presets, after.quick_presets);
+        for profile in before.equalizer_profiles {
+            assert!(after.equalizer_profiles.contains(&profile));
         }
+        assert_eq!(std::fs::read_to_string(source).unwrap(), text);
+        assert_eq!(std::fs::read(backup).unwrap(), original);
+        assert_eq!(std::fs::read(db).unwrap(), original_db);
     }
 
     #[test]

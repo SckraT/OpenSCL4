@@ -1,12 +1,10 @@
-//! OpenSCL4 desktop client. The window is described in ui/*.slint; `model` works out what it shows from the device,
-//! `controller` talks to the device, and `app` keeps the window up to date.
+//! The Slint window and tray share one modular session.
 
 #[cfg(test)]
 mod accessibility;
 mod app;
 mod art;
 mod config;
-mod controller;
 mod curve;
 pub mod entry;
 mod equalizer;
@@ -25,10 +23,8 @@ mod overview;
 mod overview_layout;
 pub mod pilot;
 mod presentation;
-mod presets;
 #[cfg(test)]
 mod responsive_layout;
-mod rows;
 #[cfg(test)]
 mod section_page_layout;
 mod single_instance;
@@ -40,7 +36,7 @@ mod view;
 mod window_chrome;
 
 use anyhow::Context;
-use slint::ComponentHandle;
+pub use pilot::run;
 
 slint::include_modules!();
 
@@ -75,44 +71,4 @@ pub fn config_directory() -> anyhow::Result<std::path::PathBuf> {
             .context("no config folder")?
             .join("openscl4")),
     }
-}
-
-/// Opens the main window and runs until it is closed.
-pub fn run() -> anyhow::Result<()> {
-    // before the window: Slint reads the scale factor when it makes it
-    #[cfg(target_os = "linux")]
-    linux_scale::init();
-    window_chrome::init(app::keep_title_bar)?;
-    let config_dir = config_directory()?;
-    let window = AppWindow::new()?;
-    #[cfg(windows)]
-    single_instance::hold_setup_mutex();
-    if !single_instance::claim(&config_dir, app::show_from_elsewhere) {
-        return Ok(());
-    }
-    // OPENSCQ30_SIZE=1280x820 opens the window at that size, for screenshots; debug builds only
-    if cfg!(debug_assertions)
-        && let Some((width, height)) = std::env::var("OPENSCQ30_SIZE").ok().and_then(|size| {
-            let (w, h) = size.split_once('x')?;
-            Some((w.parse::<f32>().ok()?, h.parse::<f32>().ok()?))
-        })
-    {
-        window
-            .window()
-            .set_size(slint::LogicalSize::new(width, height));
-    }
-    app::start(&window, &config_dir)?;
-    let result = (|| {
-        window.show()?;
-        tracing::debug!(
-            "window {:?} at scale {}",
-            window.window().size(),
-            window.window().scale_factor()
-        );
-        app::shown();
-        slint::run_event_loop()
-    })();
-    app::stop();
-    result?;
-    Ok(())
 }

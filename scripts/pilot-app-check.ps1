@@ -7,13 +7,15 @@ param(
     # lines report. Omitted, the files keep the language-first names the integration-1.3, #272 and #299 sets committed.
     [string]$EvidenceSet = '',
     # Runs the release window's keyboard-chain scenario (#346) instead of the pilot scenario: the default start
-    # (`openscl4.exe` with no arguments, the release path) opens on the Settings page of a demo Liberty 4 Pro, and the
+    # (`openscl4.exe` with no arguments, the release path) navigates to Settings on a virtual Liberty 4 Pro, and the
     # scenario checks that Tab reaches and Space acts on the shared Toggle, CheckRow, Segmented and Swatch controls,
     # that their accessibility state is published, and that a device page's shared Toggle joins the same chain. It
     # writes the same checks/UIA/screenshot evidence as the pilot scenario, under the release-window names: the
     # screenshots are already named `release-*`, and `-EvidenceSet` puts `-release` in the log names so both runs of
     # one set can share an output directory (<EvidenceSet>-release-app-check-<language>-{checks,uia}.txt).
     [switch]$ReleaseWindow,
+    # Run the no-argument Settings keyboard chain and sidebar only. Skip the multi-window layout matrix.
+    [switch]$ReleaseSettingsOnly,
     # Drives only the pilot window's Settings page (#354): the other entry path into the same window renders the same
     # shared Settings page through the modular backend (#358), so the segmented focus rings, their Space/Enter
     # activation and their geometry are checked on it as well. Evidence keeps the pilot naming: `<set>-app-check-
@@ -168,11 +170,9 @@ param(
 #      not reachable through UI Automation, so that phase's process is ended by the harness; the quit path and its
 #      session release are covered headlessly by the Rust tests.
 #
-# `-ReleaseWindow` drives the release window instead of the pilot (#346): the default start (`openscl4.exe` with no
-# arguments, `crate::run` and the legacy controller), with the debug-only `OPENSCQ30_DEMO=A3954` and
-# `OPENSCQ30_PAGE=settings` development seams giving it a connected demo device and the Settings page. The scenario
-# checks the release window's identity (no diagnostics page or its sidebar entry; the legacy Copy logs panel), the
-# SOUND and DEVICE sidebar order and opening Sound and effects and Quick presets from that sidebar (the same canon the
+# `-ReleaseWindow` checks the default launch without arguments on the virtual A3954. The modular
+# diagnostics page and Settings entry, SOUND and DEVICE sidebar order and keyboard controls use
+# the same backend as the compatibility flag. As in the
 # pilot run checks, #358), the
 # enabled, checked and toggled state the accessibility tree publishes for the appearance controls, Tab reaching the
 # Segmented choices, Swatch, Toggle and CheckRow controls with Space acting on each and the choice landing in
@@ -224,6 +224,11 @@ $ErrorActionPreference = 'Stop'
 # Shared postcondition helpers (#312): a deletion wait reports whether it really observed the condition and scans the
 # whole scrollable page instead of treating one viewport (or a timed-out wait) as proof of absence.
 . (Join-Path $PSScriptRoot 'uia-postconditions.ps1')
+if ($ReleaseSettingsOnly) {
+    $ReleaseWindow = $true
+    if (-not $EvidenceSet) { $EvidenceSet = 'settings-only' }
+}
+
 Add-Type -AssemblyName System.Drawing, UIAutomationClient, UIAutomationTypes
 Add-Type @'
 using System;
@@ -1424,9 +1429,14 @@ function Open-ConfirmDeleteDialog {
     return $dialog.Confirmed
 }
 
-# The release window's keyboard-chain scenario (#346). The window is the default start (`crate::run`, the legacy
-# controller), not the pilot backend; the debug-only development seams give it a connected demo Liberty 4 Pro and the
-# Settings page. It checks the release window's identity, the state the shared controls publish to assistive
+# The default launch navigates to each page through its real sidebar, including after a restart.
+function Open-ReleasePage([string]$Name) {
+    $null = Wait-Tree ([regex]::Escape("TabItem name='$Name'")) 30
+    Check "the default window can focus $Name" (Focus-Named (Name-Pattern $Name))
+    Press-Key 0x20
+}
+
+# Check the state the shared controls publish to assistive
 # technology, and that Tab reaches the shared Segmented, Swatch, Toggle and CheckRow controls with Space acting on
 # them, then starts the window once more on a device page and checks that its settings-row Toggle joins the chain, and
 # once more on the Sound mode page to check the shared section page's aside (#355).
@@ -1467,7 +1477,8 @@ function Invoke-ReleaseWindowScenario {
     $settingsConfig = Join-Path $configDirectory 'openscl4-config.toml'
     $releaseProcess = $process
 
-    # --- the release window's identity: the default start, not the pilot's window on the modular session ---
+    # Check the default entry through the modular window.
+    Open-ReleasePage $settingsName
     $tree = Wait-Tree ([regex]::Escape($appearance)) 30
     $null = Dump-Tree 'Release window: Settings page'
     Save-Screenshot 'release-settings'
@@ -1486,10 +1497,10 @@ function Invoke-ReleaseWindowScenario {
     # The full-page scan leaves the page at its lower end; the keyboard chain below starts again from the top.
     Scroll-Top
     $null = Wait-Tree ([regex]::Escape($appearance)) 10
-    Check 'the release window keeps the legacy diagnostics panel on Settings' (
-        ($tree -match [regex]::Escape("Button name='$copyLogs'")) -and
-        -not ($tree -match [regex]::Escape("Button name='$openDiagnostics'")))
-    Check 'the release window has no modular diagnostics page' (-not ($tree -match [regex]::Escape("TabItem name='$diagnosticsTitle'")))
+    Check 'the default Settings page links to modular diagnostics' (
+        ($releaseSettingsScan.Tree -match [regex]::Escape($openDiagnostics)) -and
+        -not ($releaseSettingsScan.Tree -match [regex]::Escape("Button name='$copyLogs'")))
+    Check 'the default window offers the modular diagnostics page' ($tree -match [regex]::Escape("TabItem name='$diagnosticsTitle'"))
     Check 'the demo device gives the page its device-dependent controls' (
         ($tree -match [regex]::Escape($badgeTitle)) -and ($tree -match [regex]::Escape($tilesName)))
 
@@ -1655,6 +1666,8 @@ function Invoke-ReleaseWindowScenario {
         ($releasePresetsTree -match [regex]::Escape($releasePresetsName)) -and ($releasePresetsTree -match [regex]::Escape($releaseCreatePreset)))
     Save-Screenshot 'release-quick-presets'
 
+    if ($ReleaseSettingsOnly) { return }
+
     # --- a device page: the shared Toggle in a settings row of the Comfort page ---
     if ($null -ne $releaseProcess -and -not $releaseProcess.HasExited) {
         $releaseProcess.Kill()
@@ -1736,7 +1749,6 @@ tray = false
 closeToTray = false
 "@ -Encoding utf8
         $env:OPENSCL4_CONFIG_DIR = $confirmConfig
-        $env:OPENSCQ30_PAGE = 'devices'
         Start-Sleep -Milliseconds 600
         $confirmProcess = Start-Process -FilePath $ExePath -PassThru
         $confirmHandle = [IntPtr]::Zero
@@ -1744,6 +1756,7 @@ closeToTray = false
             $confirmHandle = Initialize-AppWindow $confirmProcess.Id
             $handle = $confirmHandle
             $window = [System.Windows.Automation.AutomationElement]::FromHandle($confirmHandle)
+            Open-ReleasePage $confirmMyDevices
             $confirmDpi = [PilotApp]::GetDpiForWindow($confirmHandle) / 96.0
             $confirmForgetPattern = "Button name='" + [regex]::Escape($confirmForgetDevice) + "'"
             $confirmReady = Wait-Tree $confirmForgetPattern 30
@@ -1977,13 +1990,13 @@ tray = false
 closeToTray = false
 "@ -Encoding utf8
     $env:OPENSCL4_CONFIG_DIR = $pageConfig
-    $env:OPENSCQ30_PAGE = 'comfort'
     $script:releasePageProcess = Start-Process -FilePath $ExePath -PassThru
     try {
         $handle = Initialize-AppWindow $script:releasePageProcess.Id
         $window = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
         $comfortPage = if ($Language -eq 'ru') { 'Комфорт' } else { 'Comfort' }
         $wearingTitle = if ($Language -eq 'ru') { 'Обнаружение наушника в ухе' } else { 'Wearing detection' }
+        Open-ReleasePage $comfortPage
         $pageTree = Wait-Tree ([regex]::Escape($wearingTitle)) 30
         $null = Dump-Tree 'Release window: Comfort device page'
         Check 'the release window opens a device settings page' ($pageTree -match [regex]::Escape($comfortPage))
@@ -2030,7 +2043,6 @@ closeToTray = false
     # moves the focus from one option rectangle to the next, so the ring wrapped by the headless test is the focused
     # option's own rectangle. One screenshot per scale and theme shows it around the option.
     # The device-page phase above leaves the development seam on the Comfort page; these runs start on Settings.
-    $env:OPENSCQ30_PAGE = 'settings'
     $ringRows = @(
         @{ Title = $themeTitle; Options = @($followSystem, $lightName, $darkName) },
         @{ Title = $contentScaleTitle; Options = @('100%', '110%', '125%') },
@@ -2057,6 +2069,7 @@ closeToTray = false
                 $ringHandle = Initialize-AppWindow $ringProcess.Id
                 $handle = $ringHandle
                 $window = [System.Windows.Automation.AutomationElement]::FromHandle($ringHandle)
+                Open-ReleasePage $settingsName
                 $ringDpi = [PilotApp]::GetDpiForWindow($ringHandle) / 96.0
                 # The demo session connects after the window opens and republishes the page, which drops a focus set
                 # before it: wait for the connected state and let that layout pass settle before reading geometry.
@@ -2110,12 +2123,12 @@ tray = false
 closeToTray = false
 "@ -Encoding utf8
     $env:OPENSCL4_CONFIG_DIR = $soundConfig
-    $env:OPENSCQ30_PAGE = 'modes'
     $script:releaseSoundProcess = Start-Process -FilePath $ExePath -PassThru
     try {
         $handle = Initialize-AppWindow $script:releaseSoundProcess.Id
         $window = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
         $soundMode = if ($Language -eq 'ru') { 'Режим звука' } else { 'Sound mode' }
+        Open-ReleasePage $soundMode
         $soundTitle = if ($Language -eq 'ru') { 'Выбранная сила сохраняется.' } else { 'Your strength is remembered.' }
         $soundExplanation = if ($Language -eq 'ru') { 'При возвращении к шумоподавлению' } else { 'Back in noise canceling' }
         $soundNoise = if ($Language -eq 'ru') { 'Уменьшает окружающий шум.' } else { 'Lowers the noise around you.' }
@@ -2256,12 +2269,7 @@ try {
     $env:OPENSCL4_CONFIG_DIR = $configDirectory
     $env:SLINT_BACKEND = 'winit-software'
     if ($ReleaseWindow) {
-        # The release window is the default start: no arguments runs the release path (`crate::run`, the legacy
-        # controller), not `--desktop-pilot`. The debug-only development seams (`desktop/src/app/mod.rs::dev`) give
-        # it a connected demo Liberty 4 Pro and the Settings page, as the window's own local captures do; a release
-        # build ignores them.
-        $env:OPENSCQ30_DEMO = 'A3954'
-        $env:OPENSCQ30_PAGE = 'settings'
+        $env:OPENSCL4_PILOT_TEST_OPENER = 'virtual'
         $process = Start-Process -FilePath $ExePath -PassThru
     } elseif ($PilotSettings) {
         # The focus-ring pass reads the app's own appearance settings, which need no device session: the window starts

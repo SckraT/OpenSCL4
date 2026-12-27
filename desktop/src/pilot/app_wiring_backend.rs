@@ -482,15 +482,16 @@ impl Backend {
         let confirmed = self.devices.confirmed;
         let quick = self.quick_toggles(&localized, confirmed.as_ref());
         let layout = self.preferences.layout().clone();
-        let supported =
-            |block: OverviewBlock| block_supported(block, confirmed.as_ref(), self.library_ready());
+        let wired = self.wired_pages();
+        let supported = |block: OverviewBlock| {
+            block_supported(block, confirmed.as_ref(), self.library_ready(), &wired)
+        };
         let blocks: Vec<OverviewBlock> = layout
             .visible_blocks()
             .into_iter()
             .filter(|block| supported(*block))
             .collect();
-        let wired = self.wired_pages();
-        let rows = overview_rows(&blocks, confirmed.as_ref(), &wired);
+        let rows = overview_rows(&blocks, confirmed.as_ref(), &wired, &self.settings);
         let blocks: Vec<LayoutBlock> = layout
             .blocks
             .iter()
@@ -572,16 +573,19 @@ impl Backend {
     /// [`Backend::publish_overview`] filters them for the dialog.
     ///
     /// The dialog's row numbers are positions in this list, while a card's saved position is its index in the full
-    /// [`OverviewLayout`](crate::model::overview::OverviewLayout); the two differ by the blocks this backend leaves
-    /// out (Comfort and Power), so a row must be mapped to its block before the saved order is changed.
+    /// [`OverviewLayout`](crate::model::overview::OverviewLayout); the two differ by the blocks the current device
+    /// does not report, so a row must be mapped to its block before the saved order is changed.
     fn listed_layout_blocks(&self) -> Vec<OverviewBlock> {
         let confirmed = self.devices.confirmed;
+        let wired = self.wired_pages();
         self.preferences
             .layout()
             .blocks
             .iter()
             .map(|(block, _)| *block)
-            .filter(|block| block_supported(*block, confirmed.as_ref(), self.library_ready()))
+            .filter(|block| {
+                block_supported(*block, confirmed.as_ref(), self.library_ready(), &wired)
+            })
             .collect()
     }
 
@@ -1904,6 +1908,14 @@ impl Backend {
 pub(super) fn install_actions(window: &AppWindow) {
     let actions = window.global::<Actions>();
 
+    window
+        .global::<AppState>()
+        .set_system_settings_available(crate::system_settings::available());
+    actions.on_open_system_settings(|page| {
+        if let Err(err) = crate::system_settings::open(page) {
+            tracing::warn!("could not open the system's {page:?} settings: {err}");
+        }
+    });
     actions.on_navigate(|page| with_backend(|backend| backend.navigate(page)));
     {
         let weak = window.as_weak();
@@ -2000,6 +2012,16 @@ pub(super) fn install_actions(window: &AppWindow) {
     // without touching the one open session (`app_preferences`).
     actions.on_set_app_theme(|index| with_backend(|backend| backend.set_app_theme(index)));
     actions.on_set_palette(|index| with_backend(|backend| backend.set_app_palette(index)));
+    actions.on_set_mode_view(|index| {
+        with_backend(|backend| {
+            if let Some(window) = backend.window()
+                && window.global::<AppState>().get_app_mode_view_applies()
+            {
+                backend.preferences.set_mode_view(&window, index);
+                backend.modes.retranslate(&window);
+            }
+        });
+    });
     actions.on_set_content_scale(|index| {
         with_backend(|backend| backend.set_app_content_scale(index));
     });
@@ -2034,6 +2056,13 @@ pub(super) fn install_actions(window: &AppWindow) {
     });
     actions.on_open_uri(|uri| with_backend(|backend| backend.open_uri(uri.as_str())));
     actions.on_quit_app(|| with_backend(Backend::quit));
+    actions.on_eq_migrate(|name| {
+        with_backend(|backend| {
+            if let Some(window) = backend.window_state() {
+                backend.library().migrate_profiles(&window, name.as_str());
+            }
+        });
+    });
     actions.on_eq_import_file(|| {
         with_backend(|backend| backend.library().import_file());
     });

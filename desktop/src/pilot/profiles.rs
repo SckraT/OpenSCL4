@@ -102,6 +102,7 @@ impl From<ProfileStoreError> for LibraryError {
 /// into the audio binding, which publishes the error as the card's stable code.
 pub(super) struct Store {
     pub(super) library: Library,
+    pub(super) config_profiles: Vec<(String, crate::model::legacy::LegacyEqualizerProfile)>,
     pub(super) error: Option<LibraryError>,
 }
 
@@ -109,7 +110,11 @@ impl Store {
     /// Reads the store at `store`.
     pub(super) fn open(store: ProfileStore) -> Self {
         let (library, error) = Library::open(store);
-        Self { library, error }
+        Self {
+            library,
+            error,
+            config_profiles: Vec::new(),
+        }
     }
 
     /// The library after a failed first-start import: empty, read-only, and carrying the stable reason.
@@ -124,6 +129,7 @@ impl Store {
                 unreadable: true,
             },
             error: Some(LibraryError::Migration(code)),
+            config_profiles: Vec::new(),
         }
     }
 }
@@ -1045,7 +1051,7 @@ mod tests {
         let path = directory.path().join("profiles.json");
         let (mut library, error) = {
             let store = Store::unavailable(store(&directory), "ProfileMigration(Sqlite)");
-            let Store { library, error } = store;
+            let Store { library, error, .. } = store;
             (library, error)
         };
         assert_eq!(

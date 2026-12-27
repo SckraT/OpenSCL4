@@ -3,9 +3,8 @@
 //! The control the page shows is chosen from the confirmed snapshot and the model's capabilities, not from a model
 //! table in Slint:
 //!
-//! - a model with the measured position scale (currently the A3954) keeps the release window's one 1-11 scale. The
-//!   scale's position, its words and its `set-scale` action stay exactly as they were; this binding only refuses to
-//!   replace the scale with tiles for that model.
+//! - a model with a measured position scale can also show the shared catalog's mode choices. Its tiles and the
+//!   tray restore the last confirmed strength through the same positioned command.
 //! - every model with the ambient-mode write but no position scale is drawn as tiles of the modes its legacy
 //!   registration offers, in the registration's order. A tile sends [`SessionCommand::SetAmbientSoundMode`].
 //! - the shared four-byte ambient family also reports its noise-canceling and transparency sub-modes. Each becomes a
@@ -51,7 +50,7 @@ use openscq30_lib::{
     client::{
         catalog::{self, Readout, RememberedStrengths, displayed_option},
         groups::SettingGroup,
-        sound_mode::{ambient_mode_choices, ambient_mode_label},
+        sound_mode::ambient_mode_label,
     },
     settings::{Setting, SettingId, Value},
 };
@@ -525,40 +524,48 @@ impl ModesState {
             .is_some_and(|state| state.sound_mode_setting().is_some())
     }
 
-    /// The ambient modes the confirmed model offers, in the shared order both the core and the legacy select use.
-    ///
-    /// Only a model without a position scale uses tiles: one with a scale keeps the release window's scale, which
-    /// is why the scale check comes first. The mode set and its order are the shared
-    /// [`ambient_mode_choices`] rule, so this page cannot draw a tile for a mode the session would refuse.
-    fn ambient_modes(&self) -> Vec<SoundMode> {
-        let Some(state) = self.confirmed else {
-            return Vec::new();
-        };
-        if self.scale() {
-            return Vec::new();
-        }
-        ambient_mode_choices(state.model)
-    }
-
-    /// The tile options and the confirmed mode's position in them.
+    /// One confirmed choice list supplies both the tile labels and their command keys.
     fn tiles(&self) -> (Vec<ModeOption>, i32) {
-        let modes = self.ambient_modes();
-        let index = self
-            .confirmed
-            .and_then(|state| state.sound_mode)
-            .and_then(|mode| modes.iter().position(|offered| *offered == mode))
-            .map_or(-1, |index| i32::try_from(index).unwrap_or(-1));
-        let options = modes
-            .into_iter()
-            .map(|mode| {
-                let label = ambient_mode_label(mode.code()).unwrap_or_default();
-                ModeOption {
-                    value: mode.code().into(),
-                    label: label.into(),
-                }
+        let Some(Setting::Select { setting, value }) = self.confirmed.as_ref().and_then(|state| {
+            catalog::setting(state, &Readout::default(), SettingId::AmbientSoundMode)
+        }) else {
+            return (Vec::new(), -1);
+        };
+        let index = setting
+            .options
+            .iter()
+            .position(|key| key == &value)
+            .map_or(-1, |index| index as i32);
+        let options = setting
+            .options
+            .iter()
+            .map(|key| ModeOption {
+                value: key.as_ref().into(),
+                label: ambient_mode_label(key).unwrap_or_default().into(),
             })
             .collect();
         (options, index)
+    }
+
+    /// The tray and the page share the strengths observed on this connection.
+    fn mode_request(&self, key: &str) -> Option<ModeRequest> {
+        match catalog::command(
+            self.confirmed.as_ref()?,
+            &Readout::default(),
+            SettingId::AmbientSoundMode,
+            &Value::String(key.to_owned().into()),
+            &self.strengths,
+        )
+        .ok()?
+        {
+            catalog::Command::Session(SessionCommand::SetAmbientSoundMode(mode)) => {
+                Some(ModeRequest::Ambient(mode))
+            }
+            catalog::Command::Session(SessionCommand::SetSoundMode(setting)) => {
+                Some(ModeRequest::SoundMode(setting))
+            }
+            _ => None,
+        }
     }
 
     /// The sub-mode rows of the current confirmed mode.
@@ -859,10 +866,16 @@ impl ModesBinding {
                 return false;
             };
             match id {
-                "ambientSoundMode" => state
-                    .ambient_modes()
-                    .get(index)
-                    .map(|mode| ModeRequest::Ambient(*mode)),
+                "ambientSoundMode" => {
+                    let app = window.global::<AppState>();
+                    if app.get_mode_scale() {
+                        return true;
+                    }
+                    app.get_modes()
+                        .row_data(index)
+                        .filter(|option| state.mode_offered(option.value.as_str()))
+                        .and_then(|option| state.mode_request(option.value.as_str()))
+                }
                 // Only the shared four-byte ambient family's rows belong to the
                 // page's own typed requests; the other families' rows are catalog
                 // settings the settings binding answers.
@@ -1226,27 +1239,9 @@ impl ModesBinding {
                 state.set_tray_notice(TrayPanelNotice::None);
                 return true;
             }
-            // The one strength memory of this connection generation: it was updated by confirmed Ready
-            // snapshots only, so returning to a mode restores the strength the device confirmed for it.
-            let strengths = state.strengths;
-            let command = catalog::command(
-                &confirmed,
-                &Readout::default(),
-                SettingId::AmbientSoundMode,
-                &Value::String(key.clone().into()),
-                &strengths,
-            );
-            let Ok(catalog::Command::Session(command)) = command else {
+            let Some(mode_request) = state.mode_request(key) else {
                 state.set_tray_notice(TrayPanelNotice::ModeRejected);
                 return false;
-            };
-            let mode_request = match command {
-                SessionCommand::SetAmbientSoundMode(mode) => ModeRequest::Ambient(mode),
-                SessionCommand::SetSoundMode(setting) => ModeRequest::SoundMode(setting),
-                _ => {
-                    state.set_tray_notice(TrayPanelNotice::ModeRejected);
-                    return false;
-                }
             };
             state.set_tray_notice(TrayPanelNotice::None);
             mode_request
@@ -1405,6 +1400,7 @@ impl ModesBinding {
 pub(super) fn publish_modes(window: &AppWindow, state: &ModesState) {
     let app = window.global::<AppState>();
     let localized = window.global::<LocalizedText>();
+    app.set_app_mode_view_applies(state.scale());
     if state.confirmed.is_none() {
         app.set_mode_scale(true);
         app.set_modes(ModelRc::default());
@@ -1412,8 +1408,8 @@ pub(super) fn publish_modes(window: &AppWindow, state: &ModesState) {
         app.set_mode_rows(ModelRc::default());
         return;
     }
-    app.set_mode_scale(state.scale());
-    if state.scale() {
+    app.set_mode_scale(state.scale() && app.get_app_mode_view() == 1);
+    if app.get_mode_scale() {
         // The release window's scale uses `AppState.scale-position`, which is published with the confirmed values;
         // the model offers no tile list on that page.
         app.set_modes(ModelRc::default());
@@ -1517,6 +1513,7 @@ mod tests {
 
     use super::*;
     use crate::pilot::test_fixtures::{a3949_state, a3954_state, state_from_fixture};
+    use openscq30_lib::client::sound_mode::ambient_mode_choices;
 
     /// The groups the settings binding passes to the live sound-page publication for a confirmed state, without a
     /// readout: the shared catalog's groups plus the About page the window fills from the confirmed identity.
@@ -1596,14 +1593,17 @@ mod tests {
     }
 
     #[test]
-    fn the_positioned_model_keeps_the_release_scale_and_gets_no_tiles_or_rows() {
+    fn the_positioned_model_offers_the_scale_and_catalog_tiles() {
         let mut modes = ModesState::default();
         modes.apply_view(&ready(a3954_state()));
         assert!(modes.scale());
-        assert!(modes.ambient_modes().is_empty());
         let (tiles, index) = modes.tiles();
-        assert!(tiles.is_empty());
-        assert_eq!(-1, index);
+        assert!(index >= 0);
+        assert_eq!(tiles[index as usize].value, "NoiseCanceling");
+        assert!(matches!(
+            modes.mode_request("Normal"),
+            Some(ModeRequest::SoundMode(_))
+        ));
         assert!(modes.rows().is_empty());
         assert!(page_supported(Some(&a3954_state())));
         assert_eq!(

@@ -177,7 +177,7 @@ pub(super) struct Setup {
 impl AudioBinding {
     pub(super) fn new(runtime: tokio::runtime::Handle, dispatch: Dispatch, setup: Setup) -> Self {
         let Setup { library, numbers } = setup;
-        let profiles::Store { library, error } = library;
+        let profiles::Store { library, error, .. } = library;
         let library_code = error.map_or_else(String::new, |error| error.code());
         let mut outcomes: [Outcome; 4] = std::array::from_fn(|_| Outcome::default());
         if !library_code.is_empty() {

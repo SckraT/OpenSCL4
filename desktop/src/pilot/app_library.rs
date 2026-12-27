@@ -87,6 +87,7 @@ pub(super) struct LibraryBinding {
     connection_ready: bool,
     /// The store contents; a failed first-start import leaves it unavailable, never empty-and-writable.
     library: profiles::Library,
+    config_profiles: Vec<(String, crate::model::legacy::LegacyEqualizerProfile)>,
     /// Why the library is unavailable, if it is.
     code: String,
     /// The confirmed model the saved entries belong to.
@@ -144,7 +145,11 @@ impl LibraryBinding {
         transfer: app_transfer::Setup,
         notice_clock: TrayNoticeClock,
     ) -> Self {
-        let profiles::Store { library, error } = store;
+        let profiles::Store {
+            library,
+            error,
+            config_profiles,
+        } = store;
         Self {
             session,
             runtime,
@@ -157,6 +162,7 @@ impl LibraryBinding {
             profile_ready: false,
             connection_ready: false,
             library,
+            config_profiles,
             code: error.map_or_else(String::new, |error| error.code()),
             model: None,
             confirmed: None,
@@ -395,6 +401,54 @@ impl LibraryBinding {
         );
     }
 
+    /// Recheck both the selected model and saved names when a button is pressed.
+    /// The empty selection is the window's "move all" action.
+    fn movable_profiles(&self, model: ModelDriver, selected: &str) -> Vec<(String, Vec<i16>)> {
+        if self.config_profiles.is_empty() || !self.available() {
+            return Vec::new();
+        }
+        let Some(eq) = crate::equalizer::core_equalizer(model) else {
+            return Vec::new();
+        };
+        let mut names: Vec<_> = self
+            .library
+            .profiles(model)
+            .into_iter()
+            .map(|p| p.key.name.clone())
+            .collect();
+        let mut offered = Vec::new();
+        for (name, profile) in &self.config_profiles {
+            let Ok(name) = profiles::checked_name(name) else {
+                continue;
+            };
+            let gains = &profile.volume_offsets;
+            if gains.len() != eq.band_hz.len()
+                || gains.iter().any(|gain| !(eq.min..=eq.max).contains(gain))
+                || crate::equalizer::existing_name(&names, name).is_some()
+            {
+                continue;
+            }
+            names.push(name.to_owned());
+            if selected.is_empty() || selected == name {
+                offered.push((name.to_owned(), gains.clone()));
+            }
+        }
+        offered
+    }
+
+    pub(super) fn migrate_profiles(&mut self, window: &AppWindow, selected: &str) {
+        let Some(model) = self.model else { return };
+        let Some(eq) = crate::equalizer::core_equalizer(model) else {
+            return;
+        };
+        let entries = self.movable_profiles(model, selected);
+        if entries.is_empty() {
+            return;
+        }
+        let profiles = app_transfer::exported_profiles(entries, &eq);
+        self.import_profiles(window, model, &profiles);
+    }
+
     /// Publishes the saved profiles onto the Equalizer page and the saved presets onto the presets page and the
     /// overview's preset block.
     pub(super) fn publish(&mut self, window: &AppWindow) {
@@ -407,7 +461,22 @@ impl LibraryBinding {
             .filter(|model| crate::equalizer::core_equalizer(*model).is_some());
         state.set_has_saved_profiles(ready && model.is_some());
         state.set_eq_export_count(0);
-        state.set_eq_legacy(ModelRc::new(VecModel::default()));
+        let offered = model
+            .map(|model| self.movable_profiles(model, ""))
+            .unwrap_or_default();
+        let rows = offered
+            .into_iter()
+            .map(|(name, gains)| EqProfile {
+                name: name.into(),
+                curve: curve_text(&gains),
+                bands: gains.len() as i32,
+                in_effect: false,
+                export: false,
+            })
+            .collect();
+        if let Some(rows) = crate::models::updated(&state.get_eq_legacy(), rows) {
+            state.set_eq_legacy(rows);
+        }
         state.set_preset_skipped(self.skipped);
         state.set_preset_partial(self.partial);
         state.set_preset_confirmed(
@@ -1157,7 +1226,16 @@ impl LibraryBinding {
         let Some(model) = self.model else {
             return;
         };
-        match self.library.import_profiles(model, &preview.profiles) {
+        self.import_profiles(window, model, &preview.profiles);
+    }
+
+    fn import_profiles(
+        &mut self,
+        window: &AppWindow,
+        model: ModelDriver,
+        profiles: &[openscq30_lib::equalizer_profiles::TransferProfile],
+    ) {
+        match self.library.import_profiles(model, profiles) {
             Ok(count) => {
                 let count = i32::try_from(count).unwrap_or(i32::MAX);
                 self.set_note(window, TransferNote::Imported, count);

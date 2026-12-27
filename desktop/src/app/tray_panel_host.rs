@@ -15,6 +15,7 @@ use std::{
     time::Duration,
 };
 
+#[cfg(test)]
 use openscq30_i18n::Translate;
 use slint::{ComponentHandle, LogicalSize, ModelRc, SharedString, VecModel};
 
@@ -614,6 +615,7 @@ fn write_view(
                     (TrayPanelPresetStop::NotConfirmed, String::new())
                 }
                 TrayPresetStopReason::Failed => (TrayPanelPresetStop::Failed, String::new()),
+                #[cfg(test)]
                 TrayPresetStopReason::Unavailable { reason } => {
                     (TrayPanelPresetStop::Unavailable, reason.translate())
                 }

@@ -4,8 +4,6 @@
 
 use slint::{Model, ModelRc, VecModel};
 
-use crate::SettingsPanel;
-
 /// Puts the rows into the model the window shows when that model has as many, and gives a new model otherwise.
 pub fn updated<T: Clone + PartialEq + 'static>(
     current: &ModelRc<T>,
@@ -38,39 +36,6 @@ pub fn updated_with<T: Clone + 'static>(
         }
     }
     None
-}
-
-/// The panels of a section page, each with its rows changed in place where the panel stays of the same kind.
-pub fn updated_panels(
-    current: &ModelRc<SettingsPanel>,
-    panels: Vec<SettingsPanel>,
-) -> Option<ModelRc<SettingsPanel>> {
-    let same_kinds = current.row_count() == panels.len()
-        && panels.iter().enumerate().all(|(i, panel)| {
-            current
-                .row_data(i)
-                .is_some_and(|old| old.kind == panel.kind)
-        });
-    if !same_kinds {
-        return updated(current, panels);
-    }
-    // keep each panel's own list of rows, so that its row elements stay too
-    let panels = panels
-        .into_iter()
-        .enumerate()
-        .map(|(i, panel)| {
-            let old = current.row_data(i).expect("counted above");
-            let rows: Vec<_> = panel.rows.iter().collect();
-            match updated(&old.rows, rows) {
-                Some(rows) => SettingsPanel { rows, ..panel },
-                None => SettingsPanel {
-                    rows: old.rows,
-                    ..panel
-                },
-            }
-        })
-        .collect();
-    updated(current, panels)
 }
 
 #[cfg(test)]

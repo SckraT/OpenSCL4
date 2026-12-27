@@ -481,7 +481,7 @@ mod tests {
             include_str!("pilot/app_library.rs"),
             include_str!("pilot/app_catalog.rs"),
             include_str!("app/mod.rs"),
-            include_str!("controller.rs"),
+            include_str!("pilot/app_wiring_backend.rs"),
         ] {
             for source in sources {
                 assert!(

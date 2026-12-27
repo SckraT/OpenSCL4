@@ -43,10 +43,10 @@ export global BlockText {
         if data.kind == BlockKind.comfort {
             if data.text != "" { return data.text + " · " + (data.on ? @tr("on") : @tr("off")); }
             if data.total > 0 { return @tr("On: {} of {}", data.number, data.total); }
-            return @tr("Volume: {}", data.number);
+            return data.number < 0 ? "" : @tr("Volume: {}", data.number);
         }
         if data.kind == BlockKind.spatial { return data.text + " · " + (data.on ? @tr("on") : @tr("off")); }
-        if data.kind == BlockKind.power { return @tr("Auto power off: {}", data.text); }
+        if data.kind == BlockKind.power { return data.text == "" ? "" : @tr("Auto power off: {}", data.text); }
         if data.kind == BlockKind.connections { return data.on ? @tr("Two devices at once") : @tr("One device at a time"); }
         if data.kind == BlockKind.case { return @tr("Case battery {}", data.text); }
         return "";

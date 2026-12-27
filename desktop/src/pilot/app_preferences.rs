@@ -209,14 +209,10 @@ impl Preferences {
             Some(EarbudsColor::Silver) => 1,
             Some(EarbudsColor::Black) => 2,
         });
-        // The closed pilot draws the one control the confirmed model offers: the A3954's 1-11 scale or, for the
-        // ambient family, the tiles of the modes it reports. The saved tiles/scale choice therefore has nothing to
-        // change in this window, so it is not offered instead of being offered and ignored.
         state.set_app_mode_view(match settings.sound_mode_view {
             SoundModeView::Tiles => 0,
             SoundModeView::Scale => 1,
         });
-        state.set_app_mode_view_applies(false);
         state.set_app_language(
             settings
                 .language
@@ -304,6 +300,15 @@ impl Preferences {
         self.config.settings.content_scale = ContentScale::from_index(index);
         self.save_and_apply(window);
         Republish::Nothing
+    }
+
+    pub(super) fn set_mode_view(&mut self, window: &AppWindow, index: i32) {
+        self.config.settings.sound_mode_view = match index {
+            0 => SoundModeView::Tiles,
+            1 => SoundModeView::Scale,
+            _ => return,
+        };
+        self.save_and_apply(window);
     }
 
     /// The device colour in pictures: as the theme, silver or black.
