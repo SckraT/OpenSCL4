@@ -25,7 +25,6 @@ use crate::{
         Accent, AppTheme, Config, ContentScale, Settings, SoundModeView, TrayCapabilities,
         TrayPlatform, TrayVisibility,
     },
-    logs,
     model::{
         device_art::{EarbudsColor, art_color},
         languages::LANGUAGES,
@@ -84,6 +83,7 @@ pub(super) enum Republish {
 pub(super) struct Preferences {
     config: Config,
     presentation: Presentation,
+    system_dark: Option<bool>,
     /// The earbud colour the device art is drawn in, from the saved appearance and device colour.
     color: EarbudsColor,
     /// The saved home-screen card order and visibility.
@@ -110,6 +110,7 @@ impl Preferences {
         Self {
             config,
             presentation,
+            system_dark: None,
             color,
             layout,
             title_bar,
@@ -261,11 +262,16 @@ impl Preferences {
         self.publish(window);
     }
 
-    fn apply_presentation(&mut self, window: &AppWindow) {
-        self.presentation = Presentation::resolve(
-            &self.config.settings,
-            crate::window_chrome::system_prefers_dark,
-        );
+    pub(super) fn system_theme_changed(&mut self, dark: bool) -> bool {
+        self.system_dark = Some(dark);
+        self.config.settings.theme == AppTheme::System && self.presentation.dark() != dark
+    }
+
+    pub(super) fn apply_presentation(&mut self, window: &AppWindow) {
+        self.presentation = Presentation::resolve(&self.config.settings, || {
+            self.system_dark
+                .unwrap_or_else(crate::window_chrome::system_prefers_dark)
+        });
         self.presentation.apply(window);
         self.presentation
             .apply_title_bar(window, &mut self.title_bar);
@@ -426,15 +432,6 @@ impl Preferences {
         true
     }
 
-    /// Copies the recent log entries to the clipboard, as the release window's Diagnostics panel does.
-    pub(super) fn copy_logs(&self, window: &AppWindow) {
-        match arboard::Clipboard::new().and_then(|mut clipboard| clipboard.set_text(logs::recent()))
-        {
-            Ok(()) => toast(window, ToastKind::Copied),
-            Err(error) => tracing::warn!("could not copy the logs: {error}"),
-        }
-    }
-
     /// Opens a link in the system's browser, as the release window's About panel does.
     pub(super) fn open_uri(uri: &str) {
         if let Err(error) = open::that_detached(uri) {
@@ -461,7 +458,7 @@ impl Preferences {
 }
 
 /// The window's short confirmation of a copied message, as the release window shows it for a few seconds.
-fn toast(window: &AppWindow, kind: ToastKind) {
+pub(super) fn toast(window: &AppWindow, kind: ToastKind) {
     let state = window.global::<AppState>();
     state.set_toast(kind);
     let weak = window.as_weak();

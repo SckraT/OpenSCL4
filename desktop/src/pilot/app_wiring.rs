@@ -240,6 +240,17 @@ pub(super) fn run() -> anyhow::Result<()> {
         dispatch_to_ui(Event::TrayStatus(status));
     });
 
+    #[cfg(target_os = "linux")]
+    runtime.spawn(crate::linux_appearance::watch(|dark| {
+        let _ = slint::invoke_from_event_loop(move || {
+            with_backend(|backend| backend.system_theme_changed(dark));
+            // X11 may let Slint reset the native title bar after the portal report.
+            slint::Timer::single_shot(Duration::from_millis(500), || {
+                with_backend(Backend::refresh_appearance);
+            });
+        });
+    }));
+
     start(
         &window,
         runtime,
@@ -275,6 +286,21 @@ pub(super) fn run() -> anyhow::Result<()> {
 
     let result = (|| -> anyhow::Result<()> {
         window.show()?;
+        #[cfg(windows)]
+        {
+            use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
+            window.window().on_winit_window_event(|_, event| {
+                if matches!(event, WindowEvent::ThemeChanged(_)) {
+                    let _ = slint::invoke_from_event_loop(|| {
+                        with_backend(|backend| {
+                            backend
+                                .system_theme_changed(crate::window_chrome::system_prefers_dark())
+                        });
+                    });
+                }
+                EventResult::Propagate
+            });
+        }
         slint::run_event_loop()?;
         Ok(())
     })();
@@ -411,6 +437,7 @@ fn start(
         dispatch.clone(),
         banner.clone(),
     );
+    let clipboard = transfer.set_clipboard_text.clone();
     let library = LibraryBinding::new(
         library,
         session.clone(),
@@ -463,7 +490,7 @@ fn start(
         lifecycle,
     };
     BACKEND.with(|cell| *cell.borrow_mut() = Some(backend));
-    backend::install_actions(window);
+    backend::install_actions(window, clipboard);
     eq.install(window);
     with_backend(Backend::begin);
     Ok(())
@@ -1791,7 +1818,7 @@ mod tests {
             open: Arc::new(|| None),
             save: Arc::new(|| None),
             clipboard_text: Arc::new(|| None),
-            set_clipboard_text: Arc::new(|_text| {}),
+            set_clipboard_text: Arc::new(|_text| false),
         }
     }
     /// The test seams of a backend started without a display: the event-loop end and the window presentation are
@@ -1974,6 +2001,8 @@ mod tests {
         }
         hold_window();
         let window = AppWindow::new().expect("the release window opens in tests");
+        // This fixture skips Preferences::start, so select the default scale explicitly.
+        window.global::<AppState>().set_app_mode_view(1);
         seed_state(&window, EarbudsColor::Silver);
         let state = a3954_state();
 
@@ -3112,6 +3141,15 @@ mod tests {
         let state = window.global::<AppState>();
         assert_eq!(1, opener.opens());
 
+        // Portal reports follow the system choice, never overwrite a fixed choice,
+        // and remain current when the user switches back to the system theme.
+        with_backend(|backend| backend.system_theme_changed(true));
+        assert!(window.global::<crate::Theme>().get_dark());
+        actions.invoke_set_app_theme(1);
+        with_backend(|backend| backend.system_theme_changed(true));
+        assert!(!window.global::<crate::Theme>().get_dark());
+        actions.invoke_set_app_theme(0);
+        assert!(window.global::<crate::Theme>().get_dark());
         // The theme: chosen in the window, dark on the window at once and saved with the release client's file.
         actions.invoke_set_app_theme(2);
         assert!(window.global::<crate::Theme>().get_dark());
@@ -3894,9 +3932,6 @@ mod tests {
         wait_for_connected(&window, &events);
         let state = window.global::<AppState>();
 
-        // The pilot's limit still covers the controls this milestone does not wire: the notification area's menu
-        // sections and the tiles/scale choice. The device pages' Add/Forget/Cancel are installed (#301), so they
-        // are not gated by it any more.
         assert!(state.get_pilot_limited());
         let gates = window.global::<ConnectionActions>();
         assert!(
@@ -9880,6 +9915,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                     *clipboard_write
                         .lock()
                         .expect("the clipboard is not poisoned") = Some(text.to_owned());
+                    true
                 }),
             }
         }
@@ -9976,6 +10012,12 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         );
         wait_for_connected(&window, &events);
         let actions = window.global::<Actions>();
+        actions.invoke_copy("01.58".into());
+        assert_eq!(Some("01.58"), seams.clipboard.lock().unwrap().as_deref());
+        assert_eq!(
+            crate::ToastKind::Copied,
+            window.global::<AppState>().get_toast()
+        );
         assert_eq!(vec![PROFILE.to_owned()], saved_profile_names(&window));
         assert_eq!(
             1,

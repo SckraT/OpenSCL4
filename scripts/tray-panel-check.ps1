@@ -1645,11 +1645,18 @@ try {
         if ($null -ne $openEntry) {
             [TrayNative]::Click([int](($openEntry.Left + $openEntry.Right) / 2), [int](($openEntry.Top + $openEntry.Bottom) / 2), $false)
             $menuRestored = Wait-Condition { $null -ne (Get-MainWindow $script:appPid $true) } 5 100
-            Start-Sleep -Milliseconds 500
+            Check 'a real click on the native menu Open OpenSCL4 item restores the hidden main window' $menuRestored
+            # The native menu relinquishes foreground asynchronously. Observe the actual
+            # transition without activating the window on the harness's behalf.
+            $focused = Wait-Condition {
+                $restored = Get-MainWindow $script:appPid $true
+                ($null -ne $restored) -and ([TrayNative]::Foreground() -eq $restored.Hwnd) -and ($null -eq (Get-PanelWindow $script:appPid $true))
+            } 5 100
+            Check 'the menu-closed main window is foreground and no panel stays open' $focused
             $mainWindow = Get-MainWindow $script:appPid $true
-            Check 'a real click on the native menu Open OpenSCL4 item restores the hidden main window' ($menuRestored -and ($null -ne $mainWindow))
-            Check 'the menu-closed main window is foreground and no panel stays open' (($null -ne $mainWindow) -and ([TrayNative]::Foreground() -eq $mainWindow.Hwnd) -and ($null -eq (Get-PanelWindow $script:appPid $true)))
-            $menuOpenShot = Save-WindowCapture 'main-after-menu-open' ([long]$mainWindow.Hwnd)
+            if ($null -ne $mainWindow) {
+                $menuOpenShot = Save-WindowCapture 'main-after-menu-open' ([long]$mainWindow.Hwnd)
+            }
         } else {
             Check 'a real click on the native menu Open OpenSCL4 item restores the hidden main window' $false
             [TrayNative]::Key(0x1B)

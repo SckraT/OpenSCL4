@@ -1705,7 +1705,10 @@ function Invoke-ReleaseWindowScenario {
     $confirmProfileDeleteDescription = if ($Language -eq 'ru') { "Вы уверены, что хотите удалить «$confirmProfileName»?" } else { "Are you sure you want to delete `u{201C}$confirmProfileName`u{201D}?" }
     $confirmPresetDeleteTitle = if ($Language -eq 'ru') { 'Удалить пресет?' } else { 'Delete preset?' }
     $confirmPresetDeleteDescription = if ($Language -eq 'ru') { "Удалить «$confirmPresetName»? Текущие настройки устройства сохранятся." } else { "Delete `u{201C}$confirmPresetName`u{201D}? Your current device settings will be kept." }
-    $confirmForgetTitle = if ($Language -eq 'ru') { 'Забыть Liberty 4 Pro?' } else { 'Forget Liberty 4 Pro?' }
+    # The first A3954 is the virtual device. Only the saved A3954 has a Forget action.
+    $confirmSavedDevice = 'Liberty 4 Pro · test'
+    $confirmSavedPattern = [regex]::Escape("Text name='$confirmSavedDevice'")
+    $confirmForgetTitle = if ($Language -eq 'ru') { "Забыть ${confirmSavedDevice}?" } else { "Forget ${confirmSavedDevice}?" }
     $confirmForgetDescription = if ($Language -eq 'ru') { 'Устройство пропадёт из списка вместе с его профилями и пресетами в приложении. Сопряжение в Windows сохранится.' } else { 'The device leaves this list together with its profiles and presets in the app. Its pairing with Windows stays.' }
     $confirmMyDevices = if ($Language -eq 'ru') { 'Мои устройства' } else { 'My devices' }
     $confirmEqName = if ($Language -eq 'ru') { 'Эквалайзер' } else { 'Equalizer' }
@@ -1760,8 +1763,8 @@ closeToTray = false
             $confirmDpi = [PilotApp]::GetDpiForWindow($confirmHandle) / 96.0
             $confirmForgetPattern = "Button name='" + [regex]::Escape($confirmForgetDevice) + "'"
             $confirmReady = Wait-Tree $confirmForgetPattern 30
-            Check "the release confirm run opens My devices with the demo record $confirmCase" (
-                ($confirmReady -match $confirmForgetPattern) -and ($confirmReady -match 'Liberty 4 Pro'))
+            Check "the release confirm run opens My devices with the saved A3954 record $confirmCase" (
+                ($confirmReady -match $confirmForgetPattern) -and ($confirmReady -match $confirmSavedPattern))
             [PilotApp]::SetWindowPos($confirmHandle, [IntPtr]::Zero, 20, 10, [int][Math]::Round($confirmRun.Width * $confirmDpi) + 16, [int][Math]::Round($confirmRun.Height * $confirmDpi) + 40, 0x0040) | Out-Null
             Start-Sleep -Milliseconds 900
             $null = Wait-Tree $confirmForgetPattern 15
@@ -1897,13 +1900,13 @@ closeToTray = false
             Check "Enter on the focused Delete preset action removes the preset $confirmCase" ($confirmPresetScan.Complete -and $confirmPresetPost.Passed)
             Check "the Delete preset confirmation leaves the empty presets state reachable $confirmCase" ($confirmPresetScan.Complete -and ($confirmPresetScan.Tree -match $confirmPresetEmptyPattern))
 
-            # The Forget confirmation last: confirming it removes the demo record and releases its session.
+            # Forget the saved A3954 last. The active virtual device and the other saved cards stay.
             Check "the release sidebar opens My devices for the Forget confirmation $confirmCase" (Invoke-Named "^$([regex]::Escape($confirmMyDevices))$")
             $confirmDevicesReady = Wait-Tree $confirmForgetPattern 20
             Check "the release My devices card offers Forget $confirmCase" ($confirmDevicesReady -match $confirmForgetPattern)
             $confirmForgetTitlePattern = "Text name='" + [regex]::Escape($confirmForgetTitle) + "'"
             $confirmForgetDescriptionPattern = [regex]::Escape($confirmForgetDescription)
-            $confirmForgetOpened = Invoke-Named "^$([regex]::Escape($confirmForgetDevice))$"
+            $confirmForgetOpened = Invoke-Card-Action 'A3954' $confirmForgetDevice
             $confirmForgetDialog = Wait-Tree-Confirmed -Condition {
                 param($tree)
                 ($tree -match $confirmForgetTitlePattern) -and ($tree -match $confirmForgetDescriptionPattern)
@@ -1918,9 +1921,9 @@ closeToTray = false
                 $tree -notmatch $confirmForgetTitlePattern
             } -TimeoutSeconds 10
             Check "the Forget confirmation closes with its cross $confirmCase" ($confirmForgetCross -and $confirmForgetClosed.Confirmed)
-            $confirmForgetAfterClose = if ($confirmForgetClosed.Confirmed) { Wait-ScrolledTree $confirmForgetPattern 36 15 } else { $confirmForgetClosed.Tree }
-            Check "the closed Forget confirmation keeps the record $confirmCase" ($confirmForgetClosed.Confirmed -and ($confirmForgetAfterClose -match $confirmForgetPattern))
-            $confirmForgetReopenInvoked = Invoke-Named "^$([regex]::Escape($confirmForgetDevice))$"
+            $confirmForgetAfterClose = if ($confirmForgetClosed.Confirmed) { Wait-ScrolledTree $confirmSavedPattern 36 15 } else { $confirmForgetClosed.Tree }
+            Check "the closed Forget confirmation keeps the record $confirmCase" ($confirmForgetClosed.Confirmed -and ($confirmForgetAfterClose -match $confirmSavedPattern))
+            $confirmForgetReopenInvoked = Invoke-Card-Action 'A3954' $confirmForgetDevice
             $confirmForgetReopened = Wait-Tree-Confirmed -Condition {
                 param($tree)
                 ($tree -match $confirmForgetTitlePattern) -and ($tree -match $confirmForgetDescriptionPattern)
@@ -1933,9 +1936,9 @@ closeToTray = false
                 $tree -notmatch $confirmForgetTitlePattern
             } -TimeoutSeconds 10
             Check "the Forget confirmation can be cancelled $confirmCase" ($confirmForgetCancelInvoked -and $confirmForgetCancelled.Confirmed)
-            $confirmForgetAfterCancel = if ($confirmForgetCancelled.Confirmed) { Wait-ScrolledTree $confirmForgetPattern 36 15 } else { $confirmForgetCancelled.Tree }
-            Check "the cancelled Forget confirmation keeps the record $confirmCase" ($confirmForgetCancelled.Confirmed -and ($confirmForgetAfterCancel -match $confirmForgetPattern))
-            $confirmForgetActionInvoked = Invoke-Named "^$([regex]::Escape($confirmForgetDevice))$"
+            $confirmForgetAfterCancel = if ($confirmForgetCancelled.Confirmed) { Wait-ScrolledTree $confirmSavedPattern 36 15 } else { $confirmForgetCancelled.Tree }
+            Check "the cancelled Forget confirmation keeps the record $confirmCase" ($confirmForgetCancelled.Confirmed -and ($confirmForgetAfterCancel -match $confirmSavedPattern))
+            $confirmForgetActionInvoked = Invoke-Card-Action 'A3954' $confirmForgetDevice
             $confirmForgetReady = Wait-Tree-Confirmed -Condition {
                 param($tree)
                 ($tree -match $confirmForgetTitlePattern) -and ($tree -match $confirmForgetDescriptionPattern)
@@ -1964,8 +1967,13 @@ closeToTray = false
                 $confirmForgetScan = Read-FullPageTree -TopPattern $confirmDevicesPagePattern -BottomPattern $confirmDevicesBottomPattern
             }
             Check "the My devices page reopens after Forget $confirmCase" ($confirmForgotten.Confirmed -and $confirmForgetLeft -and ($confirmForgetReopenedTree -match $confirmDevicesPagePattern) -and $confirmForgetScan.Complete)
-            $confirmForgetPost = Test-DeletionPostcondition -Tree $confirmForgetScan.Tree -DialogPattern $confirmForgetTitlePattern -RequiredPatterns @($confirmDevicesPagePattern) -AbsentPatterns @($confirmForgetPattern, [regex]::Escape('SOUNDCORE · A3954'))
-            Check "Enter on the focused Forget action removes the demo record $confirmCase" ($confirmForgotten.Confirmed -and $confirmForgetScan.Complete -and $confirmForgetPost.Passed)
+            $confirmForgetPost = Test-DeletionPostcondition -Tree $confirmForgetScan.Tree -DialogPattern $confirmForgetTitlePattern -RequiredPatterns @(
+                $confirmDevicesPagePattern,
+                [regex]::Escape("Text name='Liberty 4 Pro'"),
+                [regex]::Escape("Text name='Space One Pro · test'"),
+                [regex]::Escape("Text name='P20i / P25i / R50i · test'")
+            ) -AbsentPatterns @($confirmSavedPattern)
+            Check "Enter on the focused Forget action removes the saved A3954 record $confirmCase" ($confirmForgotten.Confirmed -and $confirmForgetScan.Complete -and $confirmForgetPost.Passed)
 
             [PilotApp]::PostMessage($confirmHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
             $confirmClosed = $confirmProcess.WaitForExit(20000)

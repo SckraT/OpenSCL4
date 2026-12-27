@@ -21,6 +21,7 @@ use crate::pilot::{
     app_modes,
     app_preferences::{Preferences, Republish},
     app_settings::{CaseFeature, RowEdit},
+    app_transfer,
     banner::{self, CommandToken, RetryAction, tone_of_outcome},
     devices::{self, DeviceEntry},
 };
@@ -779,12 +780,18 @@ impl Backend {
         self.publish_overview();
     }
 
-    /// Copies the recent log entries, as the release window's Diagnostics panel does.
-    fn copy_logs(&mut self) {
-        let Some(window) = self.window() else {
-            return;
-        };
-        self.preferences.copy_logs(&window);
+    pub(super) fn system_theme_changed(&mut self, dark: bool) {
+        if self.preferences.system_theme_changed(dark) {
+            self.refresh_appearance();
+        }
+    }
+
+    pub(super) fn refresh_appearance(&mut self) {
+        if let Some(window) = self.window() {
+            self.preferences.apply_presentation(&window);
+            self.republish_art();
+            self.render_tray();
+        }
     }
 
     /// Opens a link in the system's browser, as the release window's About panel does.
@@ -1905,7 +1912,7 @@ impl Backend {
 }
 
 /// Answers the window's callbacks from the backend.
-pub(super) fn install_actions(window: &AppWindow) {
+pub(super) fn install_actions(window: &AppWindow, clipboard: app_transfer::ClipboardWriter) {
     let actions = window.global::<Actions>();
 
     window
@@ -2043,7 +2050,20 @@ pub(super) fn install_actions(window: &AppWindow) {
         with_backend(|backend| backend.layout_move(index, delta));
     });
     actions.on_layout_use(|preset| with_backend(|backend| backend.layout_use(preset)));
-    actions.on_copy_logs(|| with_backend(Backend::copy_logs));
+    let weak = window.as_weak();
+    actions.on_copy(move |text| {
+        if let Some(window) = weak.upgrade() {
+            app_transfer::copy(&window, &clipboard, &text);
+        }
+    });
+    let weak = window.as_weak();
+    actions.on_copy_logs(move || {
+        if let Some(window) = weak.upgrade() {
+            window
+                .global::<Actions>()
+                .invoke_copy(crate::logs::recent().into());
+        }
+    });
     // The diagnostics page: the run, its cancel, the archive save, the prefilled issue and the review's note. The
     // issue is opened here alone; no other handler builds or opens that URL.
     actions.on_diagnostic_start(|| with_backend(Backend::start_diagnostics));

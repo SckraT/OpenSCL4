@@ -17,7 +17,8 @@
 //! shown connection, the matching one is the shared client rule on the confirmed snapshot. A lost link keeps the
 //! saved entries listed; only the actions are withheld until the session synchronizes again.
 
-use std::{sync::Arc, time::Duration};
+use super::app_preferences::toast;
+use std::sync::Arc;
 
 use openscl4_models::{
     DeviceState, EQUALIZER_BANDS, EQUALIZER_MAX_GAIN, EQUALIZER_MIN_GAIN, EqualizerSetting,
@@ -424,6 +425,7 @@ impl LibraryBinding {
             let gains = &profile.volume_offsets;
             if gains.len() != eq.band_hz.len()
                 || gains.iter().any(|gain| !(eq.min..=eq.max).contains(gain))
+                || !can_move_curve(model, gains)
                 || crate::equalizer::existing_name(&names, name).is_some()
             {
                 continue;
@@ -1067,8 +1069,11 @@ impl LibraryBinding {
         if profiles.is_empty() {
             return;
         }
-        (self.transfer.set_clipboard_text)(&app_transfer::export_text(&profiles));
-        toast(window, ToastKind::Copied);
+        app_transfer::copy(
+            window,
+            &self.transfer.set_clipboard_text,
+            &app_transfer::export_text(&profiles),
+        );
     }
 
     /// Marks the saved profiles the export panel's checkbox list selects.
@@ -1423,21 +1428,6 @@ fn failed_subject(end: &End) -> Option<&'static str> {
     })
 }
 
-/// Shows one short message at the bottom of the window and clears it after a few seconds.
-fn toast(window: &AppWindow, kind: ToastKind) {
-    let state = window.global::<AppState>();
-    state.set_toast(kind);
-    let weak = window.as_weak();
-    slint::Timer::single_shot(Duration::from_secs(3), move || {
-        if let Some(window) = weak.upgrade() {
-            let state = window.global::<AppState>();
-            if state.get_toast() == kind {
-                state.set_toast(ToastKind::None);
-            }
-        }
-    });
-}
-
 /// The toast of a preset the session confirmed as applied, naming it.
 fn toast_preset_applied(window: &AppWindow, name: &str) {
     let state = window.global::<AppState>();
@@ -1480,6 +1470,12 @@ fn preset_writes_something(values: &QuickPresetValues) -> bool {
     values.sound_mode.is_some() || values.ambient_sound_mode.is_some() || values.equalizer.is_some()
 }
 
+/// The TOML banner offers to move a profile for use on this device. File
+/// import and export remain independent of the model's write support.
+fn can_move_curve(model: ModelDriver, gains: &[i16]) -> bool {
+    model.equalizer_is_writable(openscq30_lib::client::saved_presets::saved_curve(gains))
+}
+
 /// Whether the saved gains are the confirmed curve, padded to the stored band count.
 fn curve_matches(gains: &[i16], confirmed: Option<&EqualizerSetting>) -> bool {
     let Some(confirmed) = confirmed else {
@@ -1490,4 +1486,18 @@ fn curve_matches(gains: &[i16], confirmed: Option<&EqualizerSetting>) -> bool {
         *band = *gain;
     }
     padded == confirmed.volume_adjustments
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn toml_move_requires_a_curve_the_device_accepts() {
+        let fractional = [1, 0, 0, 0, 0, 0, 0, 0];
+        assert!(!can_move_curve(ModelDriver::A3949, &[0; 8]));
+        assert!(!can_move_curve(ModelDriver::A3909, &fractional));
+        assert!(can_move_curve(ModelDriver::A3909, &[10; 8]));
+        assert!(can_move_curve(ModelDriver::A3954, &fractional));
+    }
 }
