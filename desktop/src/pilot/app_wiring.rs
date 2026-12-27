@@ -294,7 +294,7 @@ pub(super) fn run() -> anyhow::Result<()> {
                     let _ = slint::invoke_from_event_loop(|| {
                         with_backend(|backend| {
                             backend
-                                .system_theme_changed(crate::window_chrome::system_prefers_dark())
+                                .system_theme_changed(crate::window_chrome::system_prefers_dark());
                         });
                     });
                 }
