@@ -31,10 +31,10 @@ param(
 # import and export panels, and a quick preset created and applied on the existing Quick presets page - all in the
 # existing window, and the process exits with its session released.
 #
-# The saved-record path needs no Bluetooth: `OPENSCL4_PILOT_TEST_OPENER=virtual` makes the debug backend add one saved
-# record to the existing catalog and answer every entry with the virtual responder of the entry's own model (the saved
-# Liberty 4 Pro record answers as the Liberty 4 Pro). A release build ignores it. The Add dialog's platform discovery
-# is substituted the same way by `OPENSCL4_PILOT_TEST_DISCOVERY` (one synthetic paired device for the chosen model),
+# The saved-record path needs no Bluetooth: `OPENSCL4_PILOT_TEST_OPENER=virtual` makes the debug backend write its three saved
+# records into the app's saved-device store and answer every entry with the virtual responder of the entry's own model (the
+# saved Liberty 4 Pro record answers as the Liberty 4 Pro). A release build ignores it. The Add dialog's platform discovery is
+# substituted the same way by `OPENSCL4_PILOT_TEST_DISCOVERY` (one synthetic paired device for the chosen model),
 # so the existing dialog writes a real record through the release client's catalog path without Bluetooth; a value
 # that names a model code (here `A3005`) makes that model's discovery answer the typed not-found failure, so the
 # dialog's translated failure message is driven too (#319).
