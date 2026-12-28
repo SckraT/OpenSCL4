@@ -903,6 +903,7 @@ impl AudioBinding {
         Current {
             sound_mode: self.confirmed.and_then(DeviceState::sound_mode_setting),
             equalizer: self.curve(),
+            ..Current::default()
         }
     }
 

@@ -16357,6 +16357,143 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         super::stop();
     }
 
+    #[test]
+    fn replacing_an_a3062_quick_preset_updates_the_ambient_mode_and_curve() {
+        use openscl4_profiles::{
+            EqualizerProfile, PresetValue, ProfileKey, ProfileSnapshot, ProfileStore, QuickPreset,
+            QuickPresetField,
+        };
+
+        const GAINS: [i16; 10] = [30, -30, 60, 0, -60, 20, 0, -20, 0, -120];
+        let directory = tempfile::tempdir().expect("temporary configuration directory");
+        let path = directory.path().join("profiles.json");
+        let key = |name: &str| ProfileKey {
+            model: "A3062".into(),
+            name: name.into(),
+        };
+        let field = |id: &str, value, is_enabled| QuickPresetField {
+            setting_id: id.into(),
+            value,
+            is_enabled,
+        };
+        ProfileStore::new(&path)
+            .replace(&ProfileSnapshot {
+                equalizer_profiles: vec![EqualizerProfile {
+                    key: key(PROFILE),
+                    volume_adjustments: GAINS.to_vec(),
+                }],
+                quick_presets: vec![QuickPreset {
+                    key: key(PRESET),
+                    fields: vec![
+                        field(
+                            "ambientSoundMode",
+                            PresetValue::String("Transparency".into()),
+                            true,
+                        ),
+                        field("manualTransparency", PresetValue::I32(3), false),
+                        field(
+                            "volumeAdjustments",
+                            PresetValue::I16Vec(PRESET_GAINS.to_vec()),
+                            true,
+                        ),
+                    ],
+                }],
+            })
+            .expect("the test profile store writes");
+        let mode = || {
+            let view = tray_panel_view();
+            view.mode_index.map(|index| view.modes[index].key.clone())
+        };
+        let start = |window: &AppWindow| {
+            let opener = Arc::new(RecordingOpener::new());
+            let ledger = opener.ledger();
+            let events = start_for_test_with(
+                window,
+                opener,
+                Setup {
+                    library: super::super::profiles::Store::open(ProfileStore::new(&path)),
+                    ..test_setup()
+                },
+            );
+            wait_for_connected(window, &events);
+            let actions = window.global::<Actions>();
+            actions.invoke_connect("2".into());
+            wait(window, &events, "the A3062 confirms Normal", |window| {
+                window.global::<AppState>().get_device_code() == "A3062"
+                    && mode().as_deref() == Some("Normal")
+            });
+            actions.invoke_eq_apply(PROFILE.into());
+            wait(
+                window,
+                &events,
+                "the A3062 confirms the profile curve",
+                |window| window.global::<AppState>().get_eq_name() == PROFILE,
+            );
+            (events, ledger)
+        };
+
+        let window = seeded_headless_window();
+        let _session = start(&window);
+        let actions = window.global::<Actions>();
+        actions.invoke_preset_create(PRESET.into(), false);
+        assert_eq!(2, window.global::<AppState>().get_preset_create_problem());
+        actions.invoke_preset_create(PRESET.into(), true);
+        super::stop();
+        drop(window);
+
+        let snapshot = ProfileStore::new(&path)
+            .load()
+            .expect("the preset store reads")
+            .expect("the stored library exists");
+        assert_eq!(
+            vec![
+                field(
+                    "ambientSoundMode",
+                    PresetValue::String("Normal".into()),
+                    true
+                ),
+                field("manualTransparency", PresetValue::I32(3), false),
+                field(
+                    "volumeAdjustments",
+                    PresetValue::I16Vec(GAINS.to_vec()),
+                    true
+                ),
+            ],
+            snapshot
+                .quick_preset("A3062", PRESET)
+                .expect("the saved replacement")
+                .fields,
+            "replacing an A3062 preset refreshes the confirmed mode and curve, with the old strength left excluded"
+        );
+
+        let window = reopened_window();
+        let (events, ledger) = start(&window);
+        assert_preset_mark(&window, Some(TrayPresetState::MatchesCurrent));
+        assert!(choose_tray_mode("Transparency"));
+        wait(&window, &events, "only the A3062 mode changes", |_| {
+            mode().as_deref() == Some("Transparency") && tray_panel_view().pending_mode.is_none()
+        });
+        assert_eq!(PROFILE, window.global::<AppState>().get_eq_name().as_str());
+        assert_preset_mark(&window, Some(TrayPresetState::NotApplied));
+
+        let mode_writes = ledger.mode_frames().len();
+        window
+            .global::<Actions>()
+            .invoke_apply_preset(PRESET.into());
+        wait(
+            &window,
+            &events,
+            "the A3062 applies the saved Normal mode",
+            |window| {
+                mode().as_deref() == Some("Normal") && preset_card_status(window, PRESET) == Some(2)
+            },
+        );
+        assert_preset_mark(&window, Some(TrayPresetState::AppliedLast));
+        assert_eq!(mode_writes + 1, ledger.mode_frames().len());
+        assert_eq!(PROFILE, window.global::<AppState>().get_eq_name().as_str());
+        super::stop();
+    }
+
     /// The debug-only seam's records are real saved records of the app's own store, so the saved-record scenario
     /// forgets one through the catalog path the window uses.
     #[test]

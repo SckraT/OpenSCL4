@@ -311,6 +311,12 @@ impl LibraryBinding {
     fn current(&self) -> Current {
         Current {
             sound_mode: self.confirmed.and_then(DeviceState::sound_mode_setting),
+            ambient_sound_mode: self.confirmed.and_then(|state| {
+                state.sound_mode.filter(|&mode| {
+                    state.model.capabilities().ambient_sound_mode_write
+                        && state.model.supports_ambient_mode(mode)
+                })
+            }),
             equalizer: self
                 .confirmed
                 .and_then(|state| state.equalizer.or(state.equalizer_left)),
