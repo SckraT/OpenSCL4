@@ -93,7 +93,7 @@ The presenter publishes the inactive surface until a session supplies a fresh re
 
 ### Closed mode: one service state for Compose, notification, widget and tile (#430)
 
-In the closed mode the standard screen, the device notification, the settings widget and the LDAC
+The standard screen, the device notification, the settings widget and the LDAC
 tile all read the one `AutoConnectCoordinator.pilotState` that the service's single UniFFI
 subscription publishes. `ModularPilotSurfacePresenter` maps each monotonic surface revision once and
 hands it to `AndroidModularPilotSurfaceSink`: the notification is built by `ModularDeviceNotification`
@@ -121,6 +121,11 @@ Incompatible 1.x cache entries open as disconnected. They do not change configur
 A Disconnect action closes only its own session. The service rechecks the selection and
 closed sequence before stopping, so a delayed result cannot stop a newer selection.
 The screen releases its binding when the service reports it has stopped.
+If the coordinator refuses a cold start, the service stops the latest matching start ID
+on the main thread. A refused duplicate cannot stop an active selection. When Android
+has already allocated a newer start ID, the service retains a pending Disconnect until
+the coordinator accepts the replacement or refuses it. A refusal retries the stop only
+for the same closed selection and sequence.
 
 The 1.x profile import runs at application start through the shared
 `merge_legacy_profiles` function: the source database is read-only, its snapshot
@@ -246,15 +251,16 @@ and saved-device discovery. Instrumented tests need a separate device run.
 A saved-device selection opens the standard device card backed by
 `DeviceService.modularPilotState` through `DeviceServiceConnection`. The
 service's in-process target address (`DeviceService.modularTargetAddress`) identifies which saved
-record owns the session. Each coordinator publication also carries an opaque `targetKey`, published
-atomically with the view, session token and sequence and advanced when the coordinator begins a
-campaign or refuses a selection. `OpenSCQ30RootViewModel` only publishes a shared state whose target
-matches the selection and whose `targetKey` and sequence are newer than the values captured when
-that selection started. Sequence alone is not enough: the service handover sets the new saved
-address before the coordinator processes the selection, while the old device's live session can
-still publish a new sequence; that revision keeps the old key and is rejected, so a previous
-device's snapshot cannot appear on the new device's card. When the Activity is recreated or the
-screen is re-entered, the matching service session is adopted; the screen never calls `openSession`
+record the service selected. The coordinator publishes an opaque saved-target identity
+with each revision, including during discovery and for saved demos. Its only operation
+is comparing a candidate address. Logs and rendered state omit that address.
+`OpenSCQ30RootViewModel` waits for the service target, selected record and published
+identity to agree. A new selection also requires a newer `targetKey` and sequence.
+The address and the snapshot may arrive in either order. For A → B → A, the second A
+supersedes a pending start for B even if the service still reports A. A late Ready or
+failure from B cannot clear the pending A or offer controls for B on the A card.
+Re-entering the same device without an intervening selection adopts the existing session.
+The screen never calls `openSession`
 itself. One service listener registration survives Activity recreation, configuration rotation and a
 background update while the Activity is stopped; returning to a normal device selection, after a
 recreation, also closes the active modular session if its saved record is forgotten.
@@ -283,7 +289,7 @@ stored preset and its Room quick-preset slots. Applying a saved preset keeps the
 a multi-field preset that stops reports `PresetStopped { confirmed, reason }` with the confirmed fields
 and stop cause. The editor's "load current settings" keeps the existing overwrite path
 (`saveStoredQuickPreset`) and introduces no separate load-current command. Notification-slot
-configuration is the #430 status-notification settings page: the closed-mode notification renders
+configuration is the #430 status-notification settings page: the notification renders
 the configured featured settings and quick presets from the same shared snapshot; the screen always
 offers two slots, also when the Room tables are empty, and a slot change refreshes the shared surface
 presenter.
@@ -339,7 +345,7 @@ service subscription observes it, the update is applied to the same session's re
 last-confirmed state on the new `Reconnecting` or `Failed` revision instead of being lost; both
 bulk and targeted state keep the new read-out, and a fresh session starts from an empty read-out.
 
-The closed-mode screen uses the existing Material theme, layouts and localization resources. The new
+The standard screen uses the existing Material theme, layouts and localization resources. The new
 firmware line, pending banner, typed result and read-only/reconnecting/lost banners use the existing
 theme colours and wrap at large font scales; the mode tiles stay selectable radio buttons with the
 selected state and at least 48 dp targets, unavailable rows keep their shared reason text, and the
