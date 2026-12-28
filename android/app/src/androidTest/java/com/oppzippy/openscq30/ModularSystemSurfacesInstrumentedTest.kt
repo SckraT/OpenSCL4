@@ -160,7 +160,10 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
 
         val before = connected.state
         composeRule.runOnIdle {
-            connected.viewModel.setModularSettingValues(listOf("ambientSoundMode" to Value.StringValue("Normal")))
+            connected.viewModel.setModularSettingValues(
+                requireNotNull(connected.viewModel.modularScreenState.value),
+                listOf("ambientSoundMode" to Value.StringValue("Normal")),
+            )
         }
         val normal = awaitRootState(connected.viewModel) {
             it.sequence > before.sequence && it.snapshot()?.mode == ModularPilotMode.NORMAL
@@ -218,7 +221,10 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
 
         // A confirmed mode write publishes a new surface revision, so the captured action is stale.
         composeRule.runOnIdle {
-            connected.viewModel.setModularSettingValues(listOf("ambientSoundMode" to Value.StringValue("Normal")))
+            connected.viewModel.setModularSettingValues(
+                requireNotNull(connected.viewModel.modularScreenState.value),
+                listOf("ambientSoundMode" to Value.StringValue("Normal")),
+            )
         }
         val normal = awaitRootState(connected.viewModel) {
             it.sequence > initial.sequence && it.snapshot()?.mode == ModularPilotMode.NORMAL

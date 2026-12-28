@@ -208,6 +208,7 @@ class ModularDeviceScreenLifecycleTest : OpenSCQ30RootTestBase() {
         try {
             InstrumentationRegistry.getInstrumentation().runOnMainSync {
                 rootViewModel.setModularSettingValues(
+                    requireNotNull(rootViewModel.modularScreenState.value),
                     listOf("ambientSoundMode" to Value.StringValue("Normal")),
                 )
             }

@@ -526,18 +526,22 @@ class OpenSCQ30RootViewModel @Inject constructor(
         bindDeviceService()
     }
 
-    fun setModularSettingValues(settingValues: List<Pair<String, Value>>) {
-        val screen = modularScreenState.value ?: return
-        if (modularPhoneLinkBlocked()) return
-        modularWriter.submit(screen.pilotState, settingValues)
+    fun setModularSettingValues(displayed: ModularDeviceScreenState, settingValues: List<Pair<String, Value>>) {
+        if (!canWriteDisplayedSettings(displayed)) return
+        modularWriter.submit(displayed.pilotState, settingValues)
     }
 
     /** Publishes one live equalizer curve for the snapshot the bands were displayed from. */
-    fun setModularLiveEqualizer(values: List<Short>) {
-        val screen = modularScreenState.value ?: return
-        if (modularPhoneLinkBlocked()) return
-        modularWriter.submitLiveEqualizer(screen.pilotState, values)
+    fun setModularLiveEqualizer(displayed: ModularDeviceScreenState, values: List<Short>) {
+        if (!canWriteDisplayedSettings(displayed)) return
+        modularWriter.submitLiveEqualizer(displayed.pilotState, values)
     }
+
+    private fun canWriteDisplayedSettings(displayed: ModularDeviceScreenState): Boolean =
+        displayed == modularScreenState.value &&
+            displayed.pilotState.sequence == modularCoordinator.pilotState.value.sequence &&
+            displayed.pilotState.view.connection is ModularPilotConnection.Ready &&
+            !modularPhoneLinkBlocked()
 
     private fun modularPhoneLinkBlocked(): Boolean {
         updatePhoneLinkBlocked(phoneLinkMonitor.snapshot.value)

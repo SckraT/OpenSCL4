@@ -644,6 +644,49 @@ class OpenSCQ30RootViewModelTest {
     }
 
     @Test
+    fun controlsFromThePreviousTargetCannotWriteToItsReplacement() {
+        val first = "AA:BB:CC:DD:EE:FF"
+        val second = "11:22:33:44:55:66"
+        viewModel.selectDevice(first)
+        attachService()
+        modularTarget.value = first
+        modularState.value = stateOf(
+            sequence = 1,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+        )
+        val oldCard = requireNotNull(viewModel.modularScreenState.value)
+
+        viewModel.selectDevice(second)
+        modularTarget.value = second
+        modularState.value = stateOf(
+            sequence = 2,
+            revision = 2,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 10,
+            targetKey = 2,
+        )
+        val replacement = requireNotNull(viewModel.modularScreenState.value)
+        assertEquals(second, replacement.address)
+        val mode = Value.StringValue("Normal")
+        val settings = listOf("ambientSoundMode" to mode)
+
+        viewModel.setModularSettingValues(oldCard, settings)
+        viewModel.setModularLiveEqualizer(oldCard, List(8) { 0.toShort() })
+
+        coVerify(exactly = 0) { modularService.writeSetting(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { modularService.setEqualizerLive(any(), any(), any()) }
+        assertTrue(viewModel.modularPendingWrites.value.isEmpty())
+
+        val token = ModularSessionToken(10)
+        coEvery { modularService.writeSetting("ambientSoundMode", mode, 2, token) } returns
+            ModularWriteResult.Applied(fakeSnapshot())
+        viewModel.setModularSettingValues(replacement, settings)
+        coVerify(exactly = 1) { modularService.writeSetting("ambientSoundMode", mode, 2, token) }
+    }
+
+    @Test
     fun thePhoneLinkGateBlocksRealDeviceWrites() {
         val mac = "AA:BB:CC:DD:EE:FF"
         every { modularCoordinator.activeTargetAddress() } returns mac
@@ -659,7 +702,10 @@ class OpenSCQ30RootViewModelTest {
         )
 
         assertTrue(viewModel.phoneLinkBlockedState.value)
-        viewModel.setModularSettingValues(listOf("ambientSoundMode" to Value.StringValue("Normal")))
+        viewModel.setModularSettingValues(
+            requireNotNull(viewModel.modularScreenState.value),
+            listOf("ambientSoundMode" to Value.StringValue("Normal")),
+        )
         assertTrue(viewModel.modularPendingWrites.value.isEmpty())
         assertNull(viewModel.modularWriteFeedback.value)
         store.clear()
