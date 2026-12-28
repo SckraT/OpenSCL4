@@ -53,7 +53,7 @@ class AutoConnectService : LifecycleService() {
     @Inject
     lateinit var deviceCatalog: SavedDevicesCatalog
 
-    /** The application-scoped owner of the modular pilot's session; the same event that starts a device feeds it. */
+    /** Shares the session owner's phone-link admission check before starting DeviceService. */
     @Inject
     lateinit var sessionCoordinator: AutoConnectCoordinator
 
@@ -62,14 +62,11 @@ class AutoConnectService : LifecycleService() {
 
     override fun onCreate() {
         super.onCreate()
-        val coordinator = AutoConnectCoordinator(
+        val coordinator = AutoConnectEventRouter(
             isAutoConnectEnabled = { preferences.autoConnect },
             associatedAddresses = ::associatedAddresses,
             savedDevices = { deviceCatalog.list() },
-            connect = autoConnectDevice(
-                startDeviceService = ::startDeviceService,
-                requestPilotSession = sessionCoordinator::requestSessionSystemEvent,
-            ),
+            connect = ::startDeviceService,
         )
         receiver = BluetoothConnectionReceiver(
             coroutineScope = lifecycleScope,
@@ -176,30 +173,11 @@ class AutoConnectService : LifecycleService() {
     }
 
     private fun startDeviceService(macAddress: String) {
-        if (preferences.modularSession && sessionCoordinator.systemOpenBlockedByAudio(macAddress)) return
+        if (sessionCoordinator.systemOpenBlockedByAudio(macAddress)) return
         Log.d(TAG, "auto connecting to ${redactedMacAddress(macAddress)}")
         val serviceIntent = Intent(this, DeviceService::class.java)
         serviceIntent.putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, macAddress)
         serviceIntent.putExtra(DeviceService.INTENT_EXTRA_FROM_SYSTEM_EVENT, true)
         startForegroundService(serviceIntent)
     }
-}
-
-/**
- * The connect action of the legacy autoconnect path, with the same allowed OS event routed into the modular
- * pilot's queue.
- *
- * [AutoConnectCoordinator] calls it only after its eligibility rule accepted the device and the autoconnect
- * toggle allowed the start, so the modular owner sees exactly the OS events the legacy path acts on: an ACL
- * or profile broadcast, and the reconcile after a companion-presence start. A manual request and the
- * session's typed loss reach that queue directly. The modular owner keeps its own toggle gate, so the request
- * is not a bypass. [DeviceService] is still started exactly as before; the event is routed first so a refused
- * legacy start cannot swallow it.
- */
-internal fun autoConnectDevice(
-    startDeviceService: (String) -> Unit,
-    requestPilotSession: (String) -> Unit,
-): (String) -> Unit = { macAddress ->
-    requestPilotSession(macAddress)
-    startDeviceService(macAddress)
 }

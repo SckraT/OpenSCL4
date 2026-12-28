@@ -21,7 +21,6 @@ import com.oppzippy.openscq30.lib.bindings.ModularSessionFailure
 import com.oppzippy.openscq30.lib.bindings.ModularSessionView
 import com.oppzippy.openscq30.lib.bindings.ModularSnapshot
 import com.oppzippy.openscq30.lib.bindings.ModularTransportFailure
-import com.oppzippy.openscq30.lib.wrapper.PairedDevice
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -30,9 +29,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -56,95 +53,35 @@ enum class DisconnectOutcome {
 }
 
 /**
- * The single owner of opening and reopening connections.
- *
- * The legacy autoconnect path decides which associated and saved devices an OS event may connect and
- * starts their device service ([handleConnectedDevice], [handleConnectedProfile],
- * [reconcileConnectedDevices]). The modular pilot is the second face of the same owner: a manual request,
- * an allowed OS event and the typed loss reported by the session converge into one queue
- * ([requestSessionOpen], [requestSavedDeviceOpen], [requestSessionSystemEvent], [sessionView]). At most
- * one attempt runs at a time
- * and the next one starts only after the previous attempt finished and the earlier session released its
- * socket: every attempt closes the session that is still open before it opens the next one, and
- * [ModularDeviceService] serializes close and open.
- *
- * A loss of the active pilot session starts a recovery without another OS event. The coordinator keeps the
- * last confirmed snapshot on screen through the recovery window, retries inside it, and only publishes the
- * session's own [ModularConnection.Ready] state, which the session reaches after a fresh synchronization, so
- * a write is available only after that synchronization. After the window, or on a terminal cause, the typed
- * cause and the retry action are published. The autoconnect toggle gates only OS-event starts: an already
- * active session recovers while the toggle is off, and an explicit [disconnectSession] cancels every pending
- * attempt and releases the session. Revisions of a replaced session are ignored by [ModularDeviceService],
- * and a late outcome of a cancelled attempt is ignored by its epoch.
- *
- * [ADR-0004](../../../../../docs/adr/0004-autoconnect-companion-presence.md) owns the autoconnect toggle and
- * the presence flow. [AutoConnectService] forwards the eligible address to [requestSessionSystemEvent].
- * An explicit pilot open binds events to a single saved A3954 for the virtual scenario. A saved-device
- * selection of the closed mode opens its resolved target: the real Android RFCOMM target or the explicit
- * A3954 demo. [requestSavedDeviceOpen] takes the address selected in the standard device list and the
- * resolver chooses the target before any socket opens; selecting another device releases the previous
- * session first. The Android platform transport is #297 and hardware acceptance remains #276.
+ * The single owner of opening and recovering the device session. Manual and eligible OS events
+ * enter through DeviceService, and session loss enters through the shared session subscription.
+ * An attempt closes the previous session before opening another socket. Recovery keeps the last
+ * confirmed snapshot readable and waits for a new Ready before any write is enabled.
  */
-class AutoConnectCoordinator private constructor(
-    private val isAutoConnectEnabled: () -> Boolean,
-    private val associatedAddresses: () -> List<String>,
-    private val savedDevices: suspend () -> List<PairedDevice>,
-    private val connect: (String) -> Unit,
-    private val pilot: PilotSession?,
+class AutoConnectCoordinator internal constructor(
+    isAutoConnectEnabled: () -> Boolean,
+    session: ModularDeviceService,
+    scope: CoroutineScope,
+    recoveryWindow: Duration = RECOVERY_WINDOW,
+    retryDelays: List<Duration> = RETRY_DELAYS,
+    attemptTimeout: Duration = ATTEMPT_TIMEOUT,
+    targetResolver: ModularTargetResolver? = null,
+    phoneLinkSignals: StateFlow<PhoneLinkSignals>? = null,
 ) {
-    /** The legacy autoconnect path: decides and starts the device service for eligible connected devices. */
-    constructor(
-        isAutoConnectEnabled: () -> Boolean,
-        associatedAddresses: () -> List<String>,
-        savedDevices: suspend () -> List<PairedDevice>,
-        connect: (String) -> Unit,
-    ) : this(
+    private val pilot = PilotSession(
+        service = session,
+        scope = scope,
         isAutoConnectEnabled = isAutoConnectEnabled,
-        associatedAddresses = associatedAddresses,
-        savedDevices = savedDevices,
-        connect = connect,
-        pilot = null,
+        recoveryWindow = recoveryWindow,
+        retryDelays = retryDelays,
+        attemptTimeout = attemptTimeout,
+        targetResolver = targetResolver,
+        phoneLinkSignals = phoneLinkSignals,
     )
-
-    /** The modular pilot path: the same owner opens, recovers and closes the one pilot session. */
-    internal constructor(
-        isAutoConnectEnabled: () -> Boolean,
-        session: ModularDeviceService,
-        scope: CoroutineScope,
-        savedPilotAddress: suspend () -> String? = { null },
-        recoveryWindow: Duration = RECOVERY_WINDOW,
-        retryDelays: List<Duration> = RETRY_DELAYS,
-        attemptTimeout: Duration = ATTEMPT_TIMEOUT,
-        targetResolver: ModularTargetResolver? = null,
-        closedMode: () -> Boolean = { false },
-        submitPresenceOpen: ((String) -> Unit)? = null,
-        phoneLinkSignals: StateFlow<PhoneLinkSignals>? = null,
-    ) : this(
-        isAutoConnectEnabled = isAutoConnectEnabled,
-        associatedAddresses = { emptyList() },
-        savedDevices = { emptyList() },
-        connect = {},
-        pilot = PilotSession(
-            service = session,
-            scope = scope,
-            savedPilotAddress = savedPilotAddress,
-            isAutoConnectEnabled = isAutoConnectEnabled,
-            recoveryWindow = recoveryWindow,
-            retryDelays = retryDelays,
-            attemptTimeout = attemptTimeout,
-            targetResolver = targetResolver,
-            closedMode = closedMode,
-            submitPresenceOpen = submitPresenceOpen,
-            phoneLinkSignals = phoneLinkSignals,
-        ),
-    )
-
-    // Devices this coordinator has started, by canonical address; the start reconcile and profile reports skip them.
-    private val startedAddresses = mutableSetOf<String>()
 
     /** The session state the pilot renders, including the recovery window and its typed failure. */
     val sessionView: StateFlow<ModularSessionView>
-        get() = pilotSession().view
+        get() = pilot.view
 
     /**
      * The one state flow the pilot's Compose screen, notification, widget and LDAC tile consume.
@@ -155,41 +92,7 @@ class AutoConnectCoordinator private constructor(
      * new session that starts its generation from one is still the newest surface revision.
      */
     val pilotState: StateFlow<ModularPilotState>
-        get() = pilotSession().pilotState
-
-    /** Connects a device on its ACL broadcast, also when it was started before: the broadcast means it reconnected. */
-    suspend fun handleConnectedDevice(macAddress: String) {
-        if (!isSystemEventAllowed()) return
-        if (!isEligible(macAddress)) return
-        if (!isSystemEventAllowed()) return
-        start(macAddress)
-    }
-
-    /**
-     * Connects a device whose A2DP or HEADSET profile connected, unless it was started already.
-     *
-     * This continues the start reconcile for a device whose profiles came up after it read them, which is what happens
-     * when a presence event starts the service before the profiles connect. It never starts a device twice: the
-     * profiles of a device that its ACL broadcast started connect right after it.
-     */
-    suspend fun handleConnectedProfile(macAddress: String) = reconcileConnectedDevices(listOf(macAddress))
-
-    /**
-     * Connects devices that were already connected when autoconnect started. Each profile reports separately and a
-     * device connecting meanwhile is started by its broadcast, so a device is connected at most once however many
-     * reports list it.
-     */
-    suspend fun reconcileConnectedDevices(connectedAddresses: List<String>) {
-        if (!isSystemEventAllowed()) return
-        val candidates = AutoConnectCandidates.resolve(
-            connectedAddresses = connectedAddresses,
-            associatedAddresses = associatedAddresses(),
-            savedDevices = savedDevices(),
-        )
-        currentCoroutineContext().ensureActive()
-        if (!isSystemEventAllowed()) return
-        candidates.filterNot { canonicalMacAddress(it) in startedAddresses }.forEach(::start)
-    }
+        get() = pilot.pilotState
 
     /**
      * A manual open or retry request from the pilot screen; the autoconnect toggle does not gate it.
@@ -199,23 +102,22 @@ class AutoConnectCoordinator private constructor(
      * request targets the device the coordinator opened last (the virtual A3954 demo before any other
      * target), so Retry retries the same device instead of switching to the demo.
      */
-    fun requestSessionOpen(expectedRevision: Long? = null) = pilotSession().requestOpen(expectedRevision)
+    fun requestSessionOpen(expectedRevision: Long? = null) = pilot.requestOpen(expectedRevision)
 
     /**
      * Re-establishes the active modular session after its phone Bluetooth link returned.
      *
-     * The sender only asks when the phone link itself was lost; explicit disconnects and the
-     * closed mode still gate the request. The request is bound to the surface revision it was
-     * built from, so a request that was already replaced is dropped. The session is released
+     * The sender only asks after phone-link loss. An explicit disconnect wins, and a request is
+     * dropped if its surface revision has been replaced. The session is released
      * before a fresh one opens so the surfaces and controls receive a newly confirmed snapshot
      * instead of the pre-loss Ready.
      */
     fun requestSessionReopen(expectedRevision: Long? = null, fromPhoneLinkReturn: Boolean = false) {
-        pilot?.requestReopen(expectedRevision, fromPhoneLinkReturn)
+        pilot.requestReopen(expectedRevision, fromPhoneLinkReturn)
     }
 
     /** The real saved RFCOMM address of the active campaign, or null for the virtual demo / no campaign. */
-    fun activeTargetAddress(): String? = pilot?.activeTargetAddress()
+    fun activeTargetAddress(): String? = pilot.activeTargetAddress()
 
     /**
      * Opens the saved device the standard selection chose, through the same serialized owner as the pilot
@@ -223,37 +125,23 @@ class AutoConnectCoordinator private constructor(
      *
      * The coordinator resolves the target before any socket opens: an explicit demo record opens the
      * virtual A3954, every other device is a real RFCOMM target. A failed selection ends in a typed cause
-     * without a simulator or legacy fallback, and selecting another device releases the previous session
+     * without opening a different target, and selecting another device releases the previous session
      * and its socket before the next one opens.
      */
     fun requestSavedDeviceOpen(macAddress: String, expectedRevision: Long? = null, fromSystemEvent: Boolean = false) =
-        pilotSession().requestSavedOpen(canonicalMacAddress(macAddress), expectedRevision, fromSystemEvent)
+        pilot.requestSavedOpen(canonicalMacAddress(macAddress), expectedRevision, fromSystemEvent)
 
     /**
      * Whether a saved-device open with this origin would pass the coordinator's admission checks now:
-     * the closed mode is always required, an OS-event (system) request also needs the autoconnect switch
-     * and an idle or lost phase, and a manual request is not gated by autoconnect.
-     *
-     * The service handover asks before it moves the shared surfaces and the ownership flag to modular,
-     * so a request the coordinator would refuse leaves them with the legacy presenter.
+     * an OS event needs the autoconnect switch and an idle or lost phase. A manual selection needs
+     * only an available target link.
      */
     internal fun canOpenSavedDevice(macAddress: String, fromSystemEvent: Boolean): Boolean =
-        pilot?.canOpenSavedDevice(canonicalMacAddress(macAddress), fromSystemEvent) ?: false
+        pilot.canOpenSavedDevice(canonicalMacAddress(macAddress), fromSystemEvent)
 
     /** A profile loss must not start another DeviceService for the same real device. */
     internal fun systemOpenBlockedByAudio(macAddress: String): Boolean =
-        pilot?.systemOpenBlockedByAudio(canonicalMacAddress(macAddress)) ?: false
-
-    /**
-     * An allowed OS Bluetooth or companion-presence event that asks for the pilot's session.
-     *
-     * The legacy autoconnect path calls this for the same event that starts the legacy device service, after
-     * its eligibility rule accepted the device; the autoconnect toggle still gates the request here.
-     */
-    fun requestSessionSystemEvent(macAddress: String) {
-        if (!isSystemEventAllowed()) return
-        pilotSession().requestSystemOpen(canonicalMacAddress(macAddress))
-    }
+        pilot.systemOpenBlockedByAudio(canonicalMacAddress(macAddress))
 
     /**
      * Ends the pilot session and every pending attempt; the autoconnect toggle does not gate it.
@@ -264,7 +152,7 @@ class AutoConnectCoordinator private constructor(
     suspend fun disconnectSession(
         expectedSession: ModularSessionToken? = null,
         expectedRevision: Long? = null,
-    ): DisconnectOutcome = pilotSession().disconnect(expectedSession, expectedRevision)
+    ): DisconnectOutcome = pilot.disconnect(expectedSession, expectedRevision)
 
     /**
      * Whether the last session ended because the user explicitly disconnected it.
@@ -273,28 +161,7 @@ class AutoConnectCoordinator private constructor(
      * must not silently open a new session on its own. The flag clears as soon as a manual or system request
      * starts an attempt, so the explicit Connect action still works.
      */
-    fun wasExplicitlyDisconnected(): Boolean = pilot?.wasExplicitlyDisconnected() ?: false
-
-    /**
-     * The one rule for OS-event starts: the autoconnect toggle. Manual and recovery requests are the user
-     * and the owned session asking, so they are never gated; extracting the rule keeps the legacy path and
-     * the pilot from drifting apart.
-     */
-    private fun isSystemEventAllowed(): Boolean = isAutoConnectEnabled()
-
-    private fun start(macAddress: String) {
-        connect(macAddress)
-        // Marked only once started: a failed start leaves the device to the next report.
-        startedAddresses += canonicalMacAddress(macAddress)
-    }
-
-    private suspend fun isEligible(macAddress: String): Boolean = AutoConnectCandidates.resolve(
-        connectedAddresses = listOf(macAddress),
-        associatedAddresses = associatedAddresses(),
-        savedDevices = savedDevices(),
-    ).isNotEmpty()
-
-    private fun pilotSession(): PilotSession = pilot ?: error("this coordinator owns the legacy autoconnect path")
+    fun wasExplicitlyDisconnected(): Boolean = pilot.wasExplicitlyDisconnected()
 
     /**
      * The serialized owner of the modular pilot's session attempts.
@@ -305,14 +172,11 @@ class AutoConnectCoordinator private constructor(
     private class PilotSession(
         private val service: ModularDeviceService,
         private val scope: CoroutineScope,
-        private val savedPilotAddress: suspend () -> String?,
         private val isAutoConnectEnabled: () -> Boolean,
         private val recoveryWindow: Duration,
         private val retryDelays: List<Duration>,
         private val attemptTimeout: Duration,
         private val targetResolver: ModularTargetResolver?,
-        private val closedMode: () -> Boolean,
-        private val submitPresenceOpen: ((String) -> Unit)?,
         private val phoneLinkSignals: StateFlow<PhoneLinkSignals>?,
     ) {
         private val events = Channel<Event>(Channel.UNLIMITED)
@@ -354,9 +218,6 @@ class AutoConnectCoordinator private constructor(
         private var attemptJob: Job? = null
         private var cleanupJob: Job? = null
         private var resolutionJob: Job? = null
-        private var profileLookup: Job? = null
-        private var profileLookupId = 0L
-        private var selectedAddress: String? = null
         private var retryJob: Job? = null
         private var windowJob: Job? = null
         private var audioGraceJob: Job? = null
@@ -418,10 +279,6 @@ class AutoConnectCoordinator private constructor(
             events.trySend(Event.SavedDeviceOpen(macAddress, expectedRevision, fromSystemEvent))
         }
 
-        fun requestSystemOpen(address: String) {
-            events.trySend(Event.SystemOpen(address))
-        }
-
         suspend fun disconnect(
             expectedSession: ModularSessionToken? = null,
             expectedRevision: Long? = null,
@@ -459,19 +316,11 @@ class AutoConnectCoordinator private constructor(
                     onSavedDeviceOpen(event.macAddress, event.fromSystemEvent)
                 }
 
-                is Event.SystemOpen -> onSystemOpen(event.address)
-
                 is Event.Reopen -> {
                     if (event.expectedRevision != null && event.expectedRevision != pilotSequence()) {
                         return
                     }
                     onReopen(event.fromPhoneLinkReturn)
-                }
-
-                is Event.ProfileResolved -> {
-                    if (event.lookupId == profileLookupId) {
-                        selectedAddress = event.address
-                    }
                 }
 
                 Event.SessionChanged -> onSessionChanged()
@@ -520,7 +369,6 @@ class AutoConnectCoordinator private constructor(
 
         /** The admission rule of a saved-device open; see [AutoConnectCoordinator.canOpenSavedDevice]. */
         fun canOpenSavedDevice(macAddress: String, fromSystemEvent: Boolean): Boolean {
-            if (!closedMode()) return false
             if (fromSystemEvent) {
                 return isAutoConnectEnabled() && canStart() && !systemOpenBlockedByAudio(macAddress)
             }
@@ -566,46 +414,22 @@ class AutoConnectCoordinator private constructor(
                 immediateResolution(target)
             }
             when (immediate) {
-                null -> {
-                    clearProfileBinding()
-                    beginPendingResolution(
-                        target = target,
-                        lookupProfile = true,
-                    )
-                }
+                null -> beginPendingResolution(target)
 
                 is ModularTargetResolution.Failed -> failSelection(target, immediate.failure)
 
                 is ModularTargetResolution.Selected -> {
-                    clearProfileBinding()
-                    if (!startResolvedCampaign(target, immediate.target)) return
-                    launchProfileLookup()
+                    startResolvedCampaign(target, immediate.target)
                 }
-            }
-        }
-
-        private fun launchProfileLookup() {
-            val lookupId = profileLookupId
-            // The catalog only enables matching OS events. Opening and disconnecting use the session queue.
-            profileLookup = scope.launch {
-                val address = try {
-                    savedPilotAddress()?.let(::canonicalMacAddress)
-                } catch (cancellation: CancellationException) {
-                    throw cancellation
-                } catch (_: Exception) {
-                    null
-                }
-                events.send(Event.ProfileResolved(lookupId, address))
             }
         }
 
         /**
          * Releases the current session or in-progress attempt and opens the same campaign target
-         * again. The closed-mode setting and an explicit disconnect still win; an idle coordinator
-         * has no live session to refresh.
+         * again. An explicit disconnect wins, and an idle coordinator has no live session to refresh.
          */
         private fun onReopen(fromPhoneLinkReturn: Boolean) {
-            if (!closedMode() || explicitlyDisconnected || phase == Phase.Idle) return
+            if (explicitlyDisconnected || phase == Phase.Idle) return
             if (phase == Phase.AudioPaused || pauseIfAudioDisconnected()) return
             if (fromPhoneLinkReturn && audioRecoveryCampaign) return
             val target = campaignTarget
@@ -616,10 +440,7 @@ class AutoConnectCoordinator private constructor(
                 immediateResolution(target)
             }
             when (immediate) {
-                null -> beginPendingResolution(
-                    target = target,
-                    lookupProfile = false,
-                )
+                null -> beginPendingResolution(target)
 
                 is ModularTargetResolution.Failed -> failSelection(target, immediate.failure)
 
@@ -641,12 +462,11 @@ class AutoConnectCoordinator private constructor(
 
         /**
          * A saved device selected in the standard flow. The resolver is consulted once per request and its
-         * target is kept for the whole campaign, so its recovery attempts never pick the backend again: a
-         * record that disappears meanwhile cannot turn the selected demo into a real target.
+         * target is kept for the whole campaign: a record that disappears meanwhile cannot turn the
+         * selected demo into a real target.
          */
         private fun onSavedDeviceOpen(macAddress: String, fromSystemEvent: Boolean = false) {
-            // Re-read after the awaited handover: queued OS events and the closed-mode switch can change
-            // while the legacy connection is released, and the request must not open a session then.
+            // Recheck the autoconnect switch and the phase when the event reaches the queue.
             if (!canOpenSavedDevice(macAddress, fromSystemEvent)) return
             val target = CampaignTarget.SavedDevice(macAddress)
             if (target == campaignTarget && isInProgress()) {
@@ -681,25 +501,7 @@ class AutoConnectCoordinator private constructor(
                 startResolvedCampaign(target, immediate.target)
                 return
             }
-            beginPendingResolution(target, lookupProfile = false)
-        }
-
-        private fun onSystemOpen(address: String) {
-            if (!canStart() || !isAutoConnectEnabled()) return
-            if (closedMode()) {
-                if (systemOpenBlockedByAudio(address)) return
-                // In the app, AutoConnectService also starts DeviceService for this address.
-                // A cold start must wait for that intent: opening before registration would
-                // leave the service without ownership of the session it must later close.
-                if (submitPresenceOpen != null) {
-                    submitPresenceOpen(address)
-                } else {
-                    // Standalone pilot without a DeviceService handover.
-                    onSavedDeviceOpen(address, fromSystemEvent = true)
-                }
-            } else if (address == selectedAddress) {
-                startResolvedCampaign(CampaignTarget.DemoA3954, ModularSessionTarget.DemoA3954)
-            }
+            beginPendingResolution(target)
         }
 
         private fun immediateResolution(target: CampaignTarget): ModularTargetResolution? = when (target) {
@@ -721,7 +523,6 @@ class AutoConnectCoordinator private constructor(
          */
         private fun beginPendingResolution(
             target: CampaignTarget,
-            lookupProfile: Boolean,
             resumeRfcomm: PendingRfcommSelection? = null,
         ) {
             val previousTarget = (resolvedTarget ?: retrySnapshotTarget).takeIf { target == campaignTarget }
@@ -748,14 +549,13 @@ class AutoConnectCoordinator private constructor(
             lastFailure = null
             publishRecovering(previousFailure ?: ModularSessionFailure.Closed)
             val attempt = nextEpoch()
-            startPendingResolution(attempt, target, lookupProfile, requireRfcomm = resumeRfcomm != null)
+            startPendingResolution(attempt, target, requireRfcomm = resumeRfcomm != null)
             startWindow(attempt)
         }
 
         private fun startPendingResolution(
             attempt: Long,
             target: CampaignTarget,
-            lookupProfile: Boolean,
             requireRfcomm: Boolean,
         ) {
             val saved = target as? CampaignTarget.SavedDevice
@@ -765,7 +565,6 @@ class AutoConnectCoordinator private constructor(
                         attempt = attempt,
                         target = target,
                         resolution = ModularTargetResolution.Failed(TARGET_UNAVAILABLE),
-                        lookupProfile = lookupProfile,
                     ),
                 )
                 return
@@ -778,7 +577,7 @@ class AutoConnectCoordinator private constructor(
                 } else {
                     withTimeoutOrNull(attemptTimeout) {
                         resolver.resolve(saved.macAddress, requireRfcomm = requireRfcomm) { address ->
-                            val selection = PendingRfcommSelection(address, lookupProfile)
+                            val selection = PendingRfcommSelection(address)
                             events.trySend(Event.RfcommSelected(attempt, selection))
                         }
                     } ?: ModularTargetResolution.Failed(TIMEOUT_FAILURE)
@@ -788,7 +587,6 @@ class AutoConnectCoordinator private constructor(
                         attempt = attempt,
                         target = target,
                         resolution = resolution,
-                        lookupProfile = lookupProfile,
                     ),
                 )
             }
@@ -821,9 +619,6 @@ class AutoConnectCoordinator private constructor(
                     if (pauseIfAudioDisconnected()) return
                     // This attempt opens the target just checked against the snapshot's owner.
                     startAttempt(event.attempt)
-                    if (event.lookupProfile) {
-                        launchProfileLookup()
-                    }
                 }
             }
         }
@@ -881,13 +676,6 @@ class AutoConnectCoordinator private constructor(
             currentToken = null
             explicitlyDisconnected = false
             explicitlyDisconnectedAudioAddress = null
-        }
-
-        private fun clearProfileBinding() {
-            profileLookupId += 1
-            profileLookup?.cancel()
-            profileLookup = null
-            selectedAddress = null
         }
 
         private fun beginCampaign(
@@ -984,7 +772,7 @@ class AutoConnectCoordinator private constructor(
 
         private fun onAudioProfilesChanged() {
             pauseIfAudioDisconnected()
-            if (phase != Phase.AudioPaused || !closedMode()) return
+            if (phase != Phase.AudioPaused) return
             val address = profileGatedAddress() ?: return
             val signals = phoneLinkSignals?.value ?: return
             // End the pause only when an audio profile is actually observed. ACL may never have gone away.
@@ -997,7 +785,7 @@ class AutoConnectCoordinator private constructor(
             currentToken = null
             val pending = pendingRfcommSelection
             if (pending != null) {
-                beginPendingResolution(campaignTarget, pending.lookupProfile, resumeRfcomm = pending)
+                beginPendingResolution(campaignTarget, resumeRfcomm = pending)
             } else {
                 val target = resolvedTarget as? ModularSessionTarget.Rfcomm ?: return
                 beginCampaign(campaignTarget, target, refreshRealTarget = true, fromAudioProfileReturn = true)
@@ -1268,7 +1056,6 @@ class AutoConnectCoordinator private constructor(
             audioRecoveryCampaign = false
             resolutionJob?.cancel()
             resolutionJob = null
-            clearProfileBinding()
             retryJob?.cancel()
             retryJob = null
             windowJob?.cancel()
@@ -1551,8 +1338,6 @@ class AutoConnectCoordinator private constructor(
                 val expectedRevision: Long?,
                 val fromSystemEvent: Boolean,
             ) : Event
-            data class SystemOpen(val address: String) : Event
-            data class ProfileResolved(val lookupId: Long, val address: String?) : Event
             data class Reopen(val expectedRevision: Long?, val fromPhoneLinkReturn: Boolean) : Event
             data object SessionChanged : Event
             data object AudioProfilesChanged : Event
@@ -1575,13 +1360,12 @@ class AutoConnectCoordinator private constructor(
                 val attempt: Long,
                 val target: CampaignTarget,
                 val resolution: ModularTargetResolution,
-                val lookupProfile: Boolean,
             ) : Event
 
             data class RfcommSelected(val attempt: Long, val selection: PendingRfcommSelection) : Event
         }
 
-        private data class PendingRfcommSelection(val macAddress: String, val lookupProfile: Boolean)
+        private data class PendingRfcommSelection(val macAddress: String)
 
         private class PendingDisconnect {
             val result = CompletableDeferred<DisconnectOutcome>()

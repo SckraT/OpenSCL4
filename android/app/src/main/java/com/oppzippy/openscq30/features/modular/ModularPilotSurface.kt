@@ -15,14 +15,6 @@ sealed interface ModularPilotSurface {
     /** No active session; the surfaces show their inactive state. */
     data object Inactive : ModularPilotSurface
 
-    /**
-     * The legacy device service owns the device surfaces.
-     *
-     * The pilot surfaces stay quiet and the tile keeps the legacy value, so both paths cannot show two
-     * notifications or overwrite each other's widget state while they coexist before #278/#279.
-     */
-    data object Suppressed : ModularPilotSurface
-
     /** The session is opening; [deviceLabel] is the last known public model code. */
     data class Connecting(val deviceLabel: String?) : ModularPilotSurface
 
@@ -82,9 +74,7 @@ internal val ModularPilotSurface.deviceLabel: String?
 
         is ModularPilotSurface.Lost -> deviceLabel
 
-        is ModularPilotSurface.Inactive,
-        is ModularPilotSurface.Suppressed,
-        -> null
+        is ModularPilotSurface.Inactive -> null
     }
 
 /** The modular pilot's LDAC flag for the quick settings tile. */
@@ -125,7 +115,6 @@ object ModularPilotTile {
             is ModularPilotSurface.Connecting,
             is ModularPilotSurface.Lost,
             is ModularPilotSurface.Inactive,
-            is ModularPilotSurface.Suppressed,
             -> null
         }
     }

@@ -2,7 +2,6 @@ package com.oppzippy.openscq30.features.modular
 
 import android.content.Context
 import com.oppzippy.openscq30.features.quicksettings.LdacTileService
-import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
 import com.oppzippy.openscq30.features.statusnotification.storage.FeaturedSettingSlotDao
 import com.oppzippy.openscq30.features.statusnotification.storage.QuickPresetSlotDao
 import com.oppzippy.openscq30.widget.SettingWidget
@@ -17,10 +16,7 @@ import kotlinx.coroutines.withContext
  * The Android sink of the shared pilot surface projection.
  *
  * It reuses the device notification channel and id, the existing settings widget and the existing LDAC
- * tile; no new user-facing surface is created. The device notification of the closed-mode foreground
- * service is built by the same [ModularDeviceNotification] builder, so the legacy notification builder
- * cannot compete with this one for the same id. While the legacy service owns the surfaces, the presenter
- * sends [ModularPilotSurface.Suppressed] and this sink leaves the notification, widget and tile to it.
+ * tile. DeviceService uses the same notification builder for its foreground notification.
  *
  * The user's configured notification slots are read for the public model code of the displayed snapshot
  * (`legacyDeviceModelKey` resolves the helper's legacy spelling): featured setting ids are rendered from
@@ -40,11 +36,6 @@ class AndroidModularPilotSurfaceSink @Inject constructor(
     private val storedQuickPresets: StoredQuickPresetLibrary,
 ) : ModularPilotSurfaceSink {
     override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision): Boolean {
-        if (surface is ModularPilotSurface.Suppressed) {
-            ModularPilotTile.update(surface, null)
-            return true
-        }
-        if (DeviceService.systemSurfaceOwnership.value.held) return false
         val widget = SettingWidget()
         val widgetPublished = if (surface is ModularPilotSurface.Inactive) {
             widget.resetStaleModularState(context)
@@ -54,9 +45,7 @@ class AndroidModularPilotSurfaceSink @Inject constructor(
         if (!widgetPublished) return false
 
         val content = notificationContent(surface)
-        // Review ownership and publish without suspending on the legacy lifecycle thread.
         return withContext(Dispatchers.Main.immediate) {
-            if (DeviceService.systemSurfaceOwnership.value.held) return@withContext false
             ModularPilotTile.update(surface, revision.sessionToken)
             ModularDeviceNotification.post(context, surface, revision, content)
             LdacTileService.requestUpdate(context)

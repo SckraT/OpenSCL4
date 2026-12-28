@@ -15,7 +15,7 @@ import kotlinx.coroutines.launch
  */
 internal class AutoConnectReconciler(
     bluetooth: BluetoothProfiles,
-    private val coordinator: AutoConnectCoordinator,
+    private val coordinator: AutoConnectEventRouter,
     private val scope: CoroutineScope,
 ) {
     companion object {

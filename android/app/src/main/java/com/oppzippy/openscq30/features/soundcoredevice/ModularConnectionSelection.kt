@@ -17,43 +17,16 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** The backend chosen for a saved-device selection, before any socket is opened. */
-internal enum class ConnectionBackend {
-    /** The unchanged legacy path, which stays the release default until #278. */
-    LEGACY,
-
-    /** The modular session over the Android RFCOMM transport. */
-    MODULAR_REAL,
-
-    /** The explicit virtual A3954 demo of the modular session. */
-    MODULAR_DEMO,
-}
-
-/**
- * The one rule that chooses the backend of a saved-device selection.
- *
- * Closed mode is an explicit opt-in and defaults to off: without it the legacy path is used exactly as
- * before (#278 switches the default). Inside closed mode a saved demonstration record is the explicit
- * demo choice and opens only the virtual A3954; every other saved device is a real RFCOMM target. A
- * failed real connection is never retried through the simulator or the legacy path.
- */
-internal fun selectConnectionBackend(closedMode: Boolean, savedDevice: PairedDevice): ConnectionBackend = when {
-    !closedMode -> ConnectionBackend.LEGACY
-    savedDevice.isDemo -> ConnectionBackend.MODULAR_DEMO
-    else -> ConnectionBackend.MODULAR_REAL
-}
-
 /**
  * The RFCOMM service selection of the physical target.
  *
- * Mirrors the shared Rust rule the legacy `Dynamic` strategy uses
- * (`SoundcoreDeviceConfig::default`): the Soundcore vendor RFCOMM service when
+ * Selects the Soundcore vendor RFCOMM service when
  * `BluetoothDevice.uuids` exposes one, otherwise the serial-port profile. The record must come from the
  * device, never from the saved model code or the device name: the D1202 and D1202C public codes share
  * one driver and are distinguished only by the vendor UUID the connected device reports.
  */
 internal object RfcommServiceUuid {
-    /** The serial-port profile the legacy strategy falls back to. */
+    /** The serial-port profile for devices without a reported vendor service. */
     val SERIAL_PORT: UUID = UUID.fromString("00001101-0000-1000-8000-00805f9b34fb")
 
     /** The Soundcore vendor RFCOMM UUID prefix (`VENDOR_RFCOMM_UUID` in the shared core). */
@@ -132,8 +105,7 @@ internal sealed interface ModularTargetResolution {
  * Resolves a selected address into the target a modular session opens.
  *
  * A saved demonstration record is the explicit demo choice: only an A3954 record may open the virtual
- * A3954, so a demonstration record of another model is refused instead of opening another model's
- * simulator or the legacy path. Every other record is a real target: its RFCOMM UUID comes from the
+ * A3954. Demonstration records of other models produce a typed failure. The RFCOMM UUID of a real target comes from the
  * device's discovered services, never from the saved model code or its name. The target is resolved
  * before the connector opens a socket, so an unreadable selection ends in a typed cause.
  */
@@ -154,23 +126,16 @@ internal class ModularTargetResolver(
             // An unreadable saved selection is a typed failure, never a silent switch to a real target.
             return failed(ModularTransportFailure.UNAVAILABLE)
         } ?: return failed(ModularTransportFailure.DEVICE_NOT_FOUND)
-        // The closed-mode branch is the single place that picks MODULAR_DEMO or MODULAR_REAL; the
-        // resolved target is stored by the coordinator and never chosen a second time for its attempts.
-        return when (selectConnectionBackend(closedMode = true, savedDevice = saved)) {
-            ConnectionBackend.LEGACY -> failed(ModularTransportFailure.UNAVAILABLE)
-
-            ConnectionBackend.MODULAR_DEMO -> if (!requireRfcomm && isVirtualA3954Demo(saved.model)) {
+        if (saved.isDemo) {
+            return if (!requireRfcomm && isVirtualA3954Demo(saved.model)) {
                 ModularTargetResolution.Selected(ModularSessionTarget.DemoA3954)
             } else {
                 failed(ModularTransportFailure.UNAVAILABLE)
             }
-
-            ConnectionBackend.MODULAR_REAL -> {
-                val address = canonicalMacAddress(macAddress)
-                onRfcommSelected(address)
-                resolveRfcomm(address)
-            }
         }
+        val address = canonicalMacAddress(macAddress)
+        onRfcommSelected(address)
+        return resolveRfcomm(address)
     }
 
     /**
@@ -179,7 +144,7 @@ internal class ModularTargetResolver(
      * Recovery attempts call this instead of reusing the UUID of a previous connection: the
      * device's current discovered services decide D1202 versus D1202C on every new socket, and a
      * now-contradictory device marks its real target ambiguous so Rust keeps it read-only.
-     * This only refreshes the real RFCOMM target; it never chooses the legacy backend or the demo.
+     * This refresh leaves the existing target as a real RFCOMM connection.
      */
     suspend fun refreshRfcommTarget(macAddress: String): ModularTargetResolution =
         resolveRfcomm(canonicalMacAddress(macAddress))
