@@ -23,31 +23,38 @@ internal class DeviceServiceConnections(
 ) {
     private val lock = Any()
     private val closing = Mutex()
-    private var selection = nextSelection.incrementAndGet()
+    private var latestSelection = 0L
+    private var sessionSelection: Long? = null
     private var stopped = false
     private var pending: Selection? = null
-    private var sessionRequested = false
+    private var deferredSurfaceStop: SurfaceStop? = null
 
     /** In-process attribution only. The address never appears in surfaces or logs. */
     private val _modularTargetAddress = MutableStateFlow<String?>(null)
     val modularTargetAddress: StateFlow<String?> = _modularTargetAddress.asStateFlow()
 
-    fun select(macAddress: String, fromSystemEvent: Boolean = false) {
+    fun select(macAddress: String, fromSystemEvent: Boolean = false, stopIfRefused: () -> Boolean = { false }) {
         val address = canonicalMacAddress(macAddress)
         val request = synchronized(lock) {
             if (stopped) return
             val previous = pending
-            if (fromSystemEvent && previous?.fromSystemEvent == false) return
-            if (previous?.address == address) {
-                if (fromSystemEvent || !previous.fromSystemEvent) return
-                // A manual selection wins over an OS event for the same target.
-                if (!previous.submitted) {
-                    previous.fromSystemEvent = false
+            if (previous != null) {
+                val sameTarget = previous.address == address
+                val joinsManual = !previous.fromSystemEvent && (fromSystemEvent || sameTarget)
+                val joinsSystem = fromSystemEvent && sameTarget
+                if (joinsManual || joinsSystem || (sameTarget && !previous.submitted)) {
+                    // Android delivered another start ID even though both starts share the attempt.
+                    previous.stopIfRefused = stopIfRefused
+                    if (!fromSystemEvent) {
+                        previous.fromSystemEvent = false
+                        deferredSurfaceStop = null
+                    }
                     return
                 }
             }
-            selection = nextSelection.incrementAndGet()
-            Selection(address, fromSystemEvent).also { pending = it }
+            if (!fromSystemEvent) deferredSurfaceStop = null
+            latestSelection = nextSelection.incrementAndGet()
+            Selection(latestSelection, address, fromSystemEvent, stopIfRefused).also { pending = it }
         }
         scope.launch {
             val systemStart = synchronized(lock) {
@@ -57,20 +64,37 @@ internal class DeviceServiceConnections(
             }
             modular.requestServiceStart(address, systemStart) { allowed ->
                 synchronized(lock) {
-                    if (pending !== request) return@synchronized false
+                    if (pending !== request) return@requestServiceStart false
                     pending = null
-                    if (!allowed) return@synchronized false
-                    sessionRequested = true
-                    _modularTargetAddress.value = address
-                    true
+                    if (allowed) {
+                        sessionSelection = request.id
+                        deferredSurfaceStop = null
+                        _modularTargetAddress.value = address
+                    }
                 }
+                if (!allowed) finishRefusedStart(request)
+                allowed
+            }
+        }
+    }
+
+    private fun finishRefusedStart(request: Selection) {
+        // The coordinator replies from its own scope. Android service lifecycle calls run on Main.
+        scope.launch {
+            synchronized(lock) {
+                if (stopped || latestSelection != request.id || pending != null) return@synchronized
+                deferredSurfaceStop?.let { close ->
+                    deferredSurfaceStop = null
+                    stopAfterSurfaceDisconnect(close.selection, close.sequence, close.stopService)
+                }
+                if (!stopped && sessionSelection == null && request.stopIfRefused()) stopped = true
             }
         }
     }
 
     /** Captures the service's ownership before a surface asks the coordinator to close its session. */
     fun modularSelectionForSurfaceDisconnect(): Long? = synchronized(lock) {
-        selection.takeIf { !stopped && sessionRequested && pending == null }
+        sessionSelection.takeIf { !stopped && pending?.fromSystemEvent != false }
     }
 
     /** Accepts a delivered stop only while the same selection and coordinator close still own it. */
@@ -79,13 +103,21 @@ internal class DeviceServiceConnections(
         closedSequence: Long,
         stopService: () -> Boolean,
     ): Boolean = synchronized(lock) {
-        if (stopped || !sessionRequested || selection != expectedSelection || pending != null) return false
+        if (stopped || sessionSelection != expectedSelection) return false
         val state = modular.pilotState.value
         if (state.sequence != closedSequence || state.view.connection !is ModularPilotConnection.Closed) return false
+        val request = pending
+        if (request != null) {
+            // A manual selection wins. A system start can still be refused by the coordinator.
+            if (request.fromSystemEvent) {
+                deferredSurfaceStop = SurfaceStop(expectedSelection, closedSequence, stopService)
+            }
+            return false
+        }
         if (!stopService()) return false
         stopped = true
         // The coordinator already released this session.
-        sessionRequested = false
+        sessionSelection = null
         true
     }
 
@@ -94,19 +126,27 @@ internal class DeviceServiceConnections(
         synchronized(lock) {
             stopped = true
             pending = null
+            deferredSurfaceStop = null
         }
         closing.withLock {
-            if (sessionRequested) {
+            if (synchronized(lock) { sessionSelection != null }) {
                 modular.disconnectSession()
-                sessionRequested = false
+                synchronized(lock) { sessionSelection = null }
             }
             _modularTargetAddress.value = null
         }
     }
 
-    private class Selection(val address: String, var fromSystemEvent: Boolean) {
+    private class Selection(
+        val id: Long,
+        val address: String,
+        var fromSystemEvent: Boolean,
+        var stopIfRefused: () -> Boolean,
+    ) {
         var submitted = false
     }
+
+    private class SurfaceStop(val selection: Long, val sequence: Long, val stopService: () -> Boolean)
 
     private companion object {
         val nextSelection = AtomicLong()

@@ -119,9 +119,7 @@ class DeviceService : LifecycleService() {
                 ACTION_MODULAR_SURFACE_DISCONNECT -> {
                     val selection = intent.getLongExtra(INTENT_EXTRA_MODULAR_SELECTION, 0L)
                     val sequence = intent.getLongExtra(INTENT_EXTRA_CLOSED_SEQUENCE, 0L)
-                    if (connections.stopAfterSurfaceDisconnect(selection, sequence, ::stopCurrentStart)) {
-                        _isRunning.value = false
-                    }
+                    connections.stopAfterSurfaceDisconnect(selection, sequence, ::stopCurrentStart)
                 }
             }
         }
@@ -181,17 +179,28 @@ class DeviceService : LifecycleService() {
             connections.select(
                 macAddress,
                 fromSystemEvent = intent.getBooleanExtra(INTENT_EXTRA_FROM_SYSTEM_EVENT, false),
+                stopIfRefused = { stopRefusedStart(startId) },
             )
         }
 
         return START_NOT_STICKY
     }
 
+    private fun stopRefusedStart(startId: Int): Boolean = lastStartId == startId && stopStartedService(startId)
+
     private fun stopCurrentStart(): Boolean {
         val startId = lastStartId
-        if (startId != null) return stopSelfResult(startId)
+        if (startId != null) return stopStartedService(startId)
         // A service created only by binding has no start ID. Publishing the stop lets its client unbind.
         stopSelf()
+        _isRunning.value = false
+        return true
+    }
+
+    private fun stopStartedService(startId: Int): Boolean {
+        if (activeConnections.get() !== connections || !stopSelfResult(startId)) return false
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        _isRunning.value = false
         return true
     }
 

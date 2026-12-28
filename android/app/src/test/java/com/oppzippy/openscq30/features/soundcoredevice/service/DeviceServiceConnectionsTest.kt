@@ -14,6 +14,7 @@ import com.oppzippy.openscq30.lib.bindings.ModularSessionFailure
 import com.oppzippy.openscq30.lib.bindings.ModularTransportFailure
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
 import io.mockk.clearAllMocks
+import io.mockk.every
 import io.mockk.junit4.MockKRule
 import io.mockk.mockk
 import java.util.UUID
@@ -191,20 +192,52 @@ class DeviceServiceConnectionsTest {
     }
 
     @Test
-    fun aRejectedSystemStartStillLetsTheSurfaceStopTheCurrentSession() = runTest {
+    fun aPendingDuplicateSystemStartKeepsTheActiveSelectionAvailableForSurfaceDisconnect() = runTest {
+        val fixture = fixture(listOf(realA3954()))
+        fixture.connections.select(ADDRESS)
+        runCurrent()
+        fixture.bridges.last().emitReady()
+        runCurrent()
+        val activeSelection = requireNotNull(fixture.connections.modularSelectionForSurfaceDisconnect())
+
+        fixture.connections.select(ADDRESS, fromSystemEvent = true) {
+            error("a refused duplicate must leave the active session to the Disconnect action")
+        }
+        val selectionFromSurface = fixture.connections.modularSelectionForSurfaceDisconnect()
+        assertEquals(activeSelection, selectionFromSurface)
+        fixture.coordinator.disconnectSession()
+        val closedSequence = fixture.coordinator.pilotState.value.sequence
+
+        assertEquals(1, fixture.bridges.created.size)
+        assertTrue(fixture.connections.stopAfterSurfaceDisconnect(activeSelection, closedSequence) { true })
+    }
+
+    @Test
+    fun aRefusedSystemStartDeliversTheSurfaceStopThatWaitedForItsDecision() = runTest {
         val fixture = fixture(listOf(realA3954()), autoConnect = { false })
         fixture.connections.select(ADDRESS)
         runCurrent()
         fixture.bridges.last().emitReady()
         runCurrent()
-
-        fixture.connections.select(ADDRESS, fromSystemEvent = true)
-        runCurrent()
-        assertEquals(1, fixture.bridges.created.size)
-        val serviceSelection = requireNotNull(fixture.connections.modularSelectionForSurfaceDisconnect())
+        val activeSelection = requireNotNull(fixture.connections.modularSelectionForSurfaceDisconnect())
         fixture.coordinator.disconnectSession()
         val closedSequence = fixture.coordinator.pilotState.value.sequence
-        assertTrue(fixture.connections.stopAfterSurfaceDisconnect(serviceSelection, closedSequence) { true })
+
+        fixture.connections.select(ADDRESS, fromSystemEvent = true) {
+            error("the pending surface Disconnect owns the stop")
+        }
+        val stops = mutableListOf<Long>()
+        assertFalse(
+            fixture.connections.stopAfterSurfaceDisconnect(activeSelection, closedSequence) {
+                stops += closedSequence
+                true
+            },
+        )
+        assertTrue(stops.isEmpty())
+        runCurrent()
+
+        assertEquals(listOf(closedSequence), stops)
+        assertNull(fixture.connections.modularSelectionForSurfaceDisconnect())
     }
 
     @Test
@@ -293,12 +326,38 @@ class DeviceServiceConnectionsTest {
     fun aSystemStartThatIsDisabledBeforeDeliveryOpensNothing() = runTest {
         var enabled = true
         val fixture = fixture(listOf(realA3954()), autoConnect = { enabled })
-        fixture.connections.select(ADDRESS, fromSystemEvent = true)
+        var stops = 0
+        fixture.connections.select(ADDRESS, fromSystemEvent = true) {
+            stops += 1
+            true
+        }
         enabled = false
         runCurrent()
 
+        assertEquals(1, stops)
         assertTrue(fixture.bridges.created.isEmpty())
         assertNull(fixture.connections.modularTargetAddress.value)
+    }
+
+    @Test
+    fun aRefusalQueuedForMainCannotStopANewerSelection() = runTest {
+        val replies = mutableListOf<(Boolean) -> Boolean>()
+        val coordinator = mockk<AutoConnectCoordinator> {
+            every { requestServiceStart(any(), any(), any()) } answers {
+                replies += thirdArg<(Boolean) -> Boolean>()
+            }
+        }
+        val connections = DeviceServiceConnections(coordinator, backgroundScope)
+        connections.select(ADDRESS, fromSystemEvent = true) {
+            error("the stale refusal must not stop the newer start")
+        }
+        runCurrent()
+        assertFalse(replies.single()(false))
+
+        connections.select(OTHER_ADDRESS)
+        runCurrent()
+        assertTrue(replies.last()(true))
+        assertEquals(OTHER_ADDRESS.lowercase(), connections.modularTargetAddress.value)
     }
 
     @Test

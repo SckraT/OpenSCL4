@@ -17,6 +17,7 @@ import com.oppzippy.openscq30.features.modular.ModularPilotSurface
 import com.oppzippy.openscq30.features.modular.ModularPilotSurfacePresenter
 import com.oppzippy.openscq30.features.modular.ModularPilotSurfaceRevision
 import com.oppzippy.openscq30.features.modular.ModularSessionToken
+import com.oppzippy.openscq30.features.modular.closedView
 import com.oppzippy.openscq30.features.modular.failedView
 import com.oppzippy.openscq30.features.modular.readyView
 import com.oppzippy.openscq30.features.modular.snapshot
@@ -28,7 +29,9 @@ import com.oppzippy.openscq30.features.phonelink.canonicalMacAddress
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -95,6 +98,32 @@ class DeviceServiceForegroundNotificationTest {
     fun tearDown() {
         serviceController.destroy()
         shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Test
+    fun aRefusedDuplicateForegroundStartUsesTheLatestStartIdOnMain() {
+        state.value = ModularPilotState(sequence = 1L, view = closedView(1uL).toPilotView())
+        val replies = mutableListOf<(Boolean) -> Boolean>()
+        every { deviceService.modularCoordinator.requestServiceStart(any(), any(), any()) } answers {
+            replies += thirdArg<(Boolean) -> Boolean>()
+        }
+        val intent = Intent(ApplicationProvider.getApplicationContext(), DeviceService::class.java)
+            .putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, address)
+            .putExtra(DeviceService.INTENT_EXTRA_FROM_SYSTEM_EVENT, true)
+
+        deviceService.onStartCommand(intent, 0, 7)
+        shadowOf(Looper.getMainLooper()).idle()
+        deviceService.onStartCommand(intent, 0, 8)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, replies.size)
+        runBlocking(Dispatchers.Default) { replies.single()(false) }
+
+        val service = shadowOf(deviceService)
+        assertFalse(service.isStoppedBySelf)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(8, service.stopSelfResultId)
+        assertTrue(service.isForegroundStopped)
+        assertFalse(DeviceService.isRunning.value)
     }
 
     @Test
