@@ -294,8 +294,9 @@ legacy path. Never run two retry loops for the same device.
    Retain the last confirmed settings with a connection reason. Report control unavailable to
    the service, notification and widgets. Reject new submissions before dispatch. A pending
    write interrupted by the loss ends as `Disconnected` or `Unconfirmed` without success feedback.
-   Recheck the session at the Android bridge after dispatcher waits, including before opening
-   a socket. A queued operation must not escape through a still-open socket.
+   Recheck the session at the Android bridge and again after dispatcher waits immediately
+   before socket connect and write. This includes live EQ values already queued in Rust.
+   A queued operation must not escape through a still-open socket.
 2. Suspend automatic opens and retries for this address. If the saved target is already known
    to be a real device, include pending Bluetooth service discovery in the pause. Allow up
    to 1.5 seconds before starting to release an established RFCOMM connection. This delay

@@ -3,14 +3,22 @@ package com.oppzippy.openscq30.features.soundcoredevice
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
 import android.bluetooth.BluetoothSocket
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.os.Build
+import com.oppzippy.openscq30.features.modular.ModularDeviceService
+import com.oppzippy.openscq30.features.modular.ModularSessionTarget
+import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkMonitorCore
+import com.oppzippy.openscq30.features.phonelink.phoneLinkBlocksControl
 import com.oppzippy.openscq30.lib.bindings.AndroidRfcommConnector
 import com.oppzippy.openscq30.lib.bindings.AndroidRfcommException
 import com.oppzippy.openscq30.lib.bindings.AndroidRfcommLink
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
 import com.oppzippy.openscq30.lib.bindings.ModularIoStage
+import com.oppzippy.openscq30.lib.bindings.ModularLiveEqualizerOutcome
 import com.oppzippy.openscq30.lib.bindings.ModularRfcommService
 import com.oppzippy.openscq30.lib.bindings.ModularRfcommTarget
 import com.oppzippy.openscq30.lib.bindings.ModularSessionFailure
@@ -18,6 +26,8 @@ import com.oppzippy.openscq30.lib.bindings.ModularSessionListener
 import com.oppzippy.openscq30.lib.bindings.ModularSessionService
 import com.oppzippy.openscq30.lib.bindings.ModularSessionView
 import com.oppzippy.openscq30.lib.bindings.ModularTransportFailure
+import com.oppzippy.openscq30.lib.wrapper.Setting
+import com.oppzippy.openscq30.lib.wrapper.Value
 import io.mockk.Runs
 import io.mockk.clearAllMocks
 import io.mockk.every
@@ -34,15 +44,19 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -53,6 +67,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 private const val TEST_ADDRESS = "02:00:00:00:00:01"
 private const val TEST_SERVICE_UUID = "0cf12d31-fac3-4553-bd80-d6832e703954"
@@ -230,6 +245,9 @@ private class ScriptedBindingsConnector : AndroidRfcommConnector {
 class ModularRfcommTransportTest {
     @get:Rule
     val mockkRule = MockKRule(this)
+
+    @get:Rule
+    val temporaryFolder = TemporaryFolder()
 
     @After
     fun tearDown() {
@@ -633,6 +651,36 @@ class ModularRfcommTransportTest {
         }
     }
 
+    @Test
+    fun anAttemptRevokedWhileWaitingForItsDispatcherNeverConnectsTheSocket() = runTest {
+        val mocks = BluetoothMocks()
+        val socket = mockSocket(RfcommTestInputStream(), OutputStream.nullOutputStream())
+        var socketCreated = false
+        var authorized = true
+        val connector = AndroidRfcommConnectorImpl(
+            context = mocks.context,
+            coroutineScope = backgroundScope,
+            ioDispatcher = StandardTestDispatcher(testScheduler),
+            sdkInt = 0,
+            createSocket = { _, _ ->
+                socketCreated = true
+                socket
+            },
+            stillAuthorized = { authorized },
+        )
+
+        val attempt = async(start = CoroutineStart.UNDISPATCHED) {
+            runCatching { connector.connect(target(), RecordingSink()) }
+        }
+        assertTrue("the socket is already created while its connect is queued", socketCreated)
+        authorized = false
+
+        assertTrue(attempt.await().exceptionOrNull() is AndroidRfcommException.Closed)
+        connector.closeSocket()
+        verify(exactly = 0) { socket.connect() }
+        verify(exactly = 1) { socket.close() }
+    }
+
     @Test(timeout = 60_000)
     fun switchingTargetsClosesThePreviousSocketAndIsolatesTheReadLoops() = runBlocking {
         val scope = testScope()
@@ -728,6 +776,89 @@ class ModularRfcommTransportTest {
             runCatching { service.closeSession() }
             runCatching { service.destroy() }
             scope.cancel()
+        }
+    }
+
+    @Test(timeout = 60_000)
+    fun queuedLiveEqDoesNotReachTheSocketAfterAudioIsLostAndReturns() = runBlocking {
+        val mocks = BluetoothMocks()
+        val input = RfcommTestInputStream()
+        val replies = fakeA3954OutputStream(input)
+        val holdNextFrame = AtomicBoolean(false)
+        val atOutputStream = CountDownLatch(1)
+        val releaseOutputStream = CountDownLatch(1)
+        val socketClosed = CountDownLatch(1)
+        val outboundAfterQueueing = AtomicInteger()
+        val output = object : OutputStream() {
+            override fun write(b: Int) = write(byteArrayOf(b.toByte()))
+
+            override fun write(b: ByteArray) {
+                if (holdNextFrame.get()) outboundAfterQueueing.incrementAndGet()
+                replies.write(b)
+            }
+        }
+        val socket = mockSocket(input, output)
+        every { socket.outputStream } answers {
+            if (holdNextFrame.get()) {
+                atOutputStream.countDown()
+                check(releaseOutputStream.await(5, TimeUnit.SECONDS))
+            }
+            output
+        }
+        every { socket.close() } answers {
+            socketClosed.countDown()
+            input.close()
+        }
+        every { mocks.device.createRfcommSocketToServiceRecord(UUID.fromString(TEST_SERVICE_UUID)) } returns socket
+        val applicationInfo = mockk<ApplicationInfo>().apply { dataDir = temporaryFolder.root.absolutePath }
+        every { mocks.context.applicationInfo } returns applicationInfo
+        every { mocks.context.applicationContext } returns mocks.context
+        val service = ModularDeviceService(mocks.context)
+        val phone = PhoneLinkMonitorCore().apply {
+            applyScan(BluetoothAccess.Ready, emptySet())
+            onAudioProfileConnected(BluetoothProfile.A2DP, TEST_ADDRESS)
+        }
+        val audioEpoch = phone.snapshot.value.audioLossEpochs[TEST_ADDRESS] ?: 0L
+        val target = ModularSessionTarget.Rfcomm(TEST_ADDRESS, UUID.fromString(TEST_SERVICE_UUID))
+        try {
+            val opened = service.openSessionIfAllowed(target) {
+                val signals = phone.snapshot.value
+                (signals.audioLossEpochs[TEST_ADDRESS] ?: 0L) == audioEpoch &&
+                    !phoneLinkBlocksControl(signals, TEST_ADDRESS, liveSession = true)
+            }
+            assertTrue(opened)
+            awaitCondition("the real A3954 session reaches Ready") {
+                service.sessionView.value.connection is ModularConnection.Ready
+            }
+            val ready = service.sessionView.value
+            val snapshot = (ready.connection as ModularConnection.Ready).snapshot
+            val entry = snapshot.catalog.single { it.settingId == "volumeAdjustments" }
+            val confirmed = (entry.setting as Setting.EqualizerSetting).value
+            val changed = confirmed.toMutableList().also { it[0] = if (it[0] == 30.toShort()) 60 else 30 }
+            val token = requireNotNull(service.activeSessionToken)
+
+            holdNextFrame.set(true)
+            assertEquals(
+                ModularLiveEqualizerOutcome.Queued,
+                service.setEqualizerLive(Value.I16VecValue(changed), ready.revision.toLong(), token),
+            )
+            assertTrue(
+                "the queued frame is waiting on the socket's I/O thread",
+                atOutputStream.await(5, TimeUnit.SECONDS),
+            )
+            phone.onAudioProfileDisconnected(BluetoothProfile.A2DP, TEST_ADDRESS, previouslyConnected = true)
+            phone.onAudioProfileConnected(BluetoothProfile.A2DP, TEST_ADDRESS)
+            assertFalse(phoneLinkBlocksControl(phone.snapshot.value, TEST_ADDRESS, liveSession = true))
+            releaseOutputStream.countDown()
+
+            awaitCondition("the invalidated write is resolved") {
+                outboundAfterQueueing.get() != 0 || socketClosed.count == 0L
+            }
+            assertEquals("no frame reached the obsolete socket", 0, outboundAfterQueueing.get())
+            assertEquals("the obsolete socket was closed", 0L, socketClosed.count)
+        } finally {
+            releaseOutputStream.countDown()
+            runCatching { service.closeSession() }
         }
     }
 

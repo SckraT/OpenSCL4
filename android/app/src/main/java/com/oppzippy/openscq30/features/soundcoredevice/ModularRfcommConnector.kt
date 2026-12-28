@@ -90,6 +90,7 @@ internal class AndroidRfcommConnectorImpl(
         device.createRfcommSocketToServiceRecord(uuid)
     },
     private val linkSink: (AndroidRfcommLink) -> ModularRfcommLinkSink = { GeneratedModularRfcommLinkSink(it) },
+    private val stillAuthorized: () -> Boolean = { true },
 ) : AndroidRfcommConnector {
     companion object {
         /** Same per-attempt budget as the legacy Android RFCOMM path. */
@@ -121,6 +122,7 @@ internal class AndroidRfcommConnectorImpl(
         // A reused connector must not keep the previous socket or its read loop alive.
         closeSocket()
         val attemptGeneration = synchronized(lock) { generation }
+        requireSessionAuthorization()
         requireBluetoothPermission()
         val manager = context.getSystemService(BluetoothManager::class.java)
             ?: throw AndroidRfcommException.AdapterUnavailable()
@@ -145,17 +147,20 @@ internal class AndroidRfcommConnectorImpl(
         } catch (_: IOException) {
             throw AndroidRfcommException.ServiceUnavailable()
         }
-        synchronized(lock) { connecting = socket }
-
         var handedOff = false
         try {
+            synchronized(lock) {
+                if (generation != attemptGeneration) throw AndroidRfcommException.Closed()
+                connecting = socket
+            }
             withTimeout(connectTimeoutMs) {
-                connectSocket(socket)
+                connectSocket(socket, attemptGeneration)
             }
             // A close (or a dropped Rust future) can arrive right after connect() succeeded.
             // Do not install the attempt or start the read loop on a closed request.
             currentCoroutineContext().ensureActive()
             val openedAddress = socket.remoteDevice.address
+            requireSessionAuthorization()
             val attempt = Attempt(socket, sink)
             val installed = synchronized(lock) {
                 if (generation == attemptGeneration) {
@@ -209,10 +214,21 @@ internal class AndroidRfcommConnectorImpl(
     }
 
     override suspend fun write(data: ByteArray) {
-        val socket = synchronized(lock) { active }?.socket ?: throw AndroidRfcommException.Closed()
+        val attempt = synchronized(lock) { active } ?: throw AndroidRfcommException.Closed()
         try {
             withContext(ioDispatcher) {
-                socket.outputStream.write(data)
+                val output = attempt.socket.outputStream
+                if (synchronized(lock) { active !== attempt }) throw AndroidRfcommException.Closed()
+                // The bridge may have queued this frame before an audio loss. Recheck at the socket so
+                // neither waiting on the dispatcher nor returning audio can authorize the old session.
+                if (!stillAuthorized()) {
+                    val closing = synchronized(lock) {
+                        active?.takeIf { it === attempt }?.also { active = null }
+                    }
+                    closing?.let(::closeAttempt)
+                    throw AndroidRfcommException.Closed()
+                }
+                output.write(data)
             }
         } catch (error: CancellationException) {
             throw error
@@ -238,9 +254,17 @@ internal class AndroidRfcommConnectorImpl(
             connectingSocket = connecting
             connecting = null
         }
-        closing?.readJob?.cancel()
         connectingSocket?.let { runCatching { it.close() } }
-        closing?.socket?.let { runCatching { it.close() } }
+        closing?.let(::closeAttempt)
+    }
+
+    private fun closeAttempt(attempt: Attempt) {
+        attempt.readJob?.cancel()
+        runCatching { attempt.socket.close() }
+    }
+
+    private fun requireSessionAuthorization() {
+        if (!stillAuthorized()) throw AndroidRfcommException.Closed()
     }
 
     private fun requireBluetoothPermission() {
@@ -260,13 +284,15 @@ internal class AndroidRfcommConnectorImpl(
      * cancellable. Cancellation (the Rust session timeout or an explicit close) closes the socket, which
      * unblocks the parked connect and drops its late result.
      */
-    private suspend fun connectSocket(socket: BluetoothSocket) {
+    private suspend fun connectSocket(socket: BluetoothSocket, attemptGeneration: Long) {
         suspendCancellableCoroutine<Unit> { continuation ->
             continuation.invokeOnCancellation {
                 runCatching { socket.close() }
             }
             coroutineScope.launch(ioDispatcher) {
                 try {
+                    if (synchronized(lock) { generation != attemptGeneration }) throw AndroidRfcommException.Closed()
+                    requireSessionAuthorization()
                     socket.connect()
                     continuation.resume(Unit)
                 } catch (error: Throwable) {

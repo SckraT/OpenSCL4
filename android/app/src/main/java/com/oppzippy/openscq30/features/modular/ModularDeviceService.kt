@@ -57,8 +57,8 @@ import kotlinx.serialization.json.Json
 class ModularDeviceService internal constructor(
     private val dispatcher: CoroutineDispatcher,
     private val createSession: () -> ModularSessionBridge,
-    /** Builds the Android connector of a real session; absent when the service only bears the demo. */
-    private val createConnector: (() -> AndroidRfcommConnector)?,
+    /** Builds a real session's Android connector with that session's authorization check. */
+    private val createConnector: ((() -> Boolean) -> AndroidRfcommConnector)?,
     /** The migrated versioned profile store local profile actions operate on, when configured. */
     private val profileStorePath: String? = null,
     /** Reads the local adapter name used only to mark the controlling source row; never logged. */
@@ -102,10 +102,11 @@ class ModularDeviceService internal constructor(
     constructor(context: Context) : this(
         Dispatchers.IO,
         { sessionWithProfileStore(appProfileStorePath(context)) },
-        {
+        { stillAuthorized ->
             AndroidRfcommConnectorImpl(
                 context.applicationContext,
                 CoroutineScope(SupervisorJob() + Dispatchers.IO),
+                stillAuthorized = stillAuthorized,
             )
         },
         appProfileStorePath(context),
@@ -582,6 +583,7 @@ class ModularDeviceService internal constructor(
         abandoned: AtomicBoolean,
         canOpen: () -> Boolean,
     ): Boolean {
+        val stillAuthorized = { !abandoned.get() && canOpen() }
         val opened = createSession()
         val generation = synchronized(lock) {
             val generation = nextGeneration
@@ -591,14 +593,14 @@ class ModularDeviceService internal constructor(
         openedGeneration.set(generation)
         try {
             val connector = if (target is ModularSessionTarget.Rfcomm) {
-                val connector = createConnector?.invoke()
+                val connector = createConnector?.invoke(stillAuthorized)
                     ?: throw IllegalStateException("this modular device service has no Android RFCOMM connector")
                 opened.setLocalSourceName(localSourceName?.invoke())
                 connector
             } else {
                 null
             }
-            if (abandoned.get() || !canOpen()) {
+            if (!stillAuthorized()) {
                 runCatching { opened.destroy() }
                 return false
             }
@@ -616,11 +618,17 @@ class ModularDeviceService internal constructor(
             }
             val initial = opened.currentView()
             val registrationId = synchronized(lock) {
-                if (abandoned.get() || !canOpen()) {
+                if (!stillAuthorized()) {
                     // A session that lost its admission during the native open never becomes visible.
                     null
                 } else {
-                    val active = ActiveSession(generation, opened, initial.revision, initial.sessionToken, canOpen)
+                    val active = ActiveSession(
+                        generation,
+                        opened,
+                        initial.revision,
+                        initial.sessionToken,
+                        stillAuthorized,
+                    )
                     session = active
                     val registrationId = nextRegistrationId
                     nextRegistrationId += 1

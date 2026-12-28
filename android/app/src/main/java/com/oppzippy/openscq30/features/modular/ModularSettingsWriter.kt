@@ -66,6 +66,8 @@ internal class ModularSettingsWriter(
     private var batchActive = false
     private var seenSession = false
     private var lastToken: ModularSessionToken? = null
+    private var lastTargetKey = 0L
+    private var lastAwaitingAudioProfile = false
     private var lastReady = false
 
     init {
@@ -73,11 +75,20 @@ internal class ModularSettingsWriter(
             sessionState.collect { state ->
                 synchronized(lock) {
                     val ready = state.view.connection is ModularPilotConnection.Ready
-                    if (!seenSession || state.sessionToken != lastToken || (lastReady && !ready)) {
+                    val leftReady = lastReady && !ready
+                    val audioPause = leftReady && state.awaitingAudioProfile
+                    if (!seenSession || state.sessionToken != lastToken || audioTargetChanged(state) ||
+                        (leftReady && !audioPause)
+                    ) {
                         seenSession = true
                         lastToken = state.sessionToken
                         resetLocked()
+                    } else if (audioPause && _feedback.value?.outcome?.let(::successSnapshot) != null) {
+                        // Keep the in-flight write's epoch so its typed interruption can still be published.
+                        _feedback.value = null
                     }
+                    lastTargetKey = state.targetKey
+                    lastAwaitingAudioProfile = state.awaitingAudioProfile
                     lastReady = ready
                 }
             }
@@ -103,7 +114,7 @@ internal class ModularSettingsWriter(
      * so the screen cannot re-enable the controls while waiting for the fresh revision between two steps.
      */
     fun submit(displayed: ModularPilotState, values: List<Pair<String, Value>>) {
-        if (values.isEmpty() || isPhoneLinkBlocked()) return
+        if (values.isEmpty() || isControlBlocked()) return
         val startEpoch = synchronized(lock) {
             if (batchActive) return
             batchActive = true
@@ -111,13 +122,14 @@ internal class ModularSettingsWriter(
         }
         scope.launch {
             val batchGeneration = synchronized(lock) {
+                if (epoch != startEpoch) return@launch
                 nextGeneration += 1
-                nextGeneration
-            }
-            _pendingWrites.update { pending ->
-                pending + values.associate { (settingId, value) ->
-                    settingId to PendingSettingWrite(value, batchGeneration)
+                _pendingWrites.update { pending ->
+                    pending + values.associate { (settingId, value) ->
+                        settingId to PendingSettingWrite(value, nextGeneration)
+                    }
                 }
+                nextGeneration
             }
             try {
                 operations.withLock { writeValues(displayed, values, startEpoch) }
@@ -152,7 +164,7 @@ internal class ModularSettingsWriter(
             sessionToken: ModularSessionToken,
         ) -> ModularPilotWriteOutcome,
     ) {
-        if (isPhoneLinkBlocked() || displayed.view.peerReadRequiresReconnect) return
+        if (isControlBlocked() || displayed.view.peerReadRequiresReconnect) return
         val startEpoch = synchronized(lock) {
             if (batchActive) return
             batchActive = true
@@ -160,14 +172,15 @@ internal class ModularSettingsWriter(
         }
         scope.launch {
             val batchGeneration = synchronized(lock) {
+                if (epoch != startEpoch) return@launch
                 nextGeneration += 1
+                _pendingWrites.update { pending ->
+                    pending + (PEER_SETTING_ID to PendingSettingWrite(Value.BoolValue(true), nextGeneration))
+                }
                 nextGeneration
             }
-            _pendingWrites.update { pending ->
-                pending + (PEER_SETTING_ID to PendingSettingWrite(Value.BoolValue(true), batchGeneration))
-            }
             try {
-                if (isStale(startEpoch)) return@launch
+                if (isStale(startEpoch) || isControlBlocked()) return@launch
                 refusalReason(displayed.view.connection, displayed.sessionToken)?.let { reason ->
                     publishFeedback(
                         startEpoch,
@@ -179,7 +192,7 @@ internal class ModularSettingsWriter(
                     return@launch
                 }
                 val token = displayed.sessionToken ?: return@launch
-                _feedback.value = null
+                publishFeedback(startEpoch, null)
                 val outcome = try {
                     writePeer(peerId, action, displayed.view.revision, token)
                 } catch (_: ModularSessionReplacedException) {
@@ -205,13 +218,13 @@ internal class ModularSettingsWriter(
                     }
                     return@launch
                 }
-                if (!isStale(startEpoch)) {
-                    val guarded = guardOutcome(outcome)
-                    _feedback.value = ModularSettingWriteFeedback(
+                publishFeedback(
+                    startEpoch,
+                    ModularSettingWriteFeedback(
                         settingId = PEER_SETTING_ID,
-                        outcome = guarded,
-                    )
-                }
+                        outcome = guardOutcome(outcome),
+                    ),
+                )
             } finally {
                 if (!isStale(startEpoch)) {
                     _pendingWrites.update { pending ->
@@ -244,7 +257,7 @@ internal class ModularSettingsWriter(
             val token = displayed.sessionToken ?: return@launch
             val outcome = try {
                 operations.withLock {
-                    if (isStale(startEpoch)) return@launch
+                    if (isStale(startEpoch) || isControlBlocked()) return@launch
                     refresh(displayed.view.revision, token)
                 }
             } catch (_: ModularSessionReplacedException) {
@@ -252,7 +265,7 @@ internal class ModularSettingsWriter(
             } catch (_: ModularSessionNotOpenException) {
                 ModularPilotWriteOutcome.Rejected(ModularPilotRejection.CLOSED)
             } catch (failure: ModularServiceException) {
-                if (!isStale(startEpoch)) {
+                if (!isStale(startEpoch) && !isControlBlocked()) {
                     _feedback.value = ModularSettingWriteFeedback(
                         settingId = PEER_SETTING_ID,
                         failure = failure.toPilotOperationError(),
@@ -262,7 +275,7 @@ internal class ModularSettingsWriter(
             } catch (failure: CancellationException) {
                 throw failure
             } catch (_: Throwable) {
-                if (!isStale(startEpoch)) {
+                if (!isStale(startEpoch) && !isControlBlocked()) {
                     _feedback.value = ModularSettingWriteFeedback(
                         settingId = PEER_SETTING_ID,
                         failure = ModularPilotOperationError.RUNTIME_UNAVAILABLE,
@@ -270,7 +283,7 @@ internal class ModularSettingsWriter(
                 }
                 return@launch
             }
-            if (isStale(startEpoch)) return@launch
+            if (isStale(startEpoch) || isControlBlocked()) return@launch
             when (outcome) {
                 is ModularPilotWriteOutcome.Failed,
                 ModularPilotWriteOutcome.UnsupportedOutcome,
@@ -319,6 +332,7 @@ internal class ModularSettingsWriter(
         if (!operations.tryLock()) return true
         try {
             if (isStale(startEpoch)) return true
+            if (isControlBlocked()) return false
             val outcome = try {
                 refresh(displayed.view.revision, token)
             } catch (_: ModularSessionReplacedException) {
@@ -355,7 +369,7 @@ internal class ModularSettingsWriter(
     ) {
         var current = displayed
         for ((index, pair) in values.withIndex()) {
-            if (isStale(startEpoch) || isPhoneLinkBlocked()) return
+            if (isStale(startEpoch) || isControlBlocked()) return
             val (settingId, value) = pair
             refusalReason(current.view.connection, current.sessionToken)?.let { reason ->
                 publishFeedback(
@@ -368,7 +382,7 @@ internal class ModularSettingsWriter(
                 return
             }
             val token = current.sessionToken ?: return
-            _feedback.value = null
+            publishFeedback(startEpoch, null)
             val outcome = try {
                 write(settingId, value, current.view.revision, token)
             } catch (_: ModularSessionReplacedException) {
@@ -396,7 +410,7 @@ internal class ModularSettingsWriter(
             }
             if (isStale(startEpoch)) return
             val guarded = guardOutcome(outcome)
-            _feedback.value = ModularSettingWriteFeedback(settingId = settingId, outcome = guarded)
+            publishFeedback(startEpoch, ModularSettingWriteFeedback(settingId = settingId, outcome = guarded))
             if (guarded !== outcome) return
             if (index == values.lastIndex) return
 
@@ -416,7 +430,7 @@ internal class ModularSettingsWriter(
      * shown through the same feedback as a catalog write; a result of a replaced session is dropped.
      */
     fun submitLiveEqualizer(displayed: ModularPilotState, values: List<Short>) {
-        if (values.isEmpty() || isPhoneLinkBlocked()) return
+        if (values.isEmpty() || isControlBlocked()) return
         val token = displayed.sessionToken ?: return
         val revision = displayed.view.revision
         val startEpoch = synchronized(lock) {
@@ -426,7 +440,7 @@ internal class ModularSettingsWriter(
         scope.launch {
             val outcome = try {
                 operations.withLock {
-                    if (isStale(startEpoch) || isPhoneLinkBlocked() || synchronized(lock) { batchActive }) {
+                    if (isStale(startEpoch) || isControlBlocked() || synchronized(lock) { batchActive }) {
                         return@withLock null
                     }
                     writeLiveEqualizer(Value.I16VecValue(values), revision, token)
@@ -436,7 +450,7 @@ internal class ModularSettingsWriter(
             } catch (_: ModularSessionNotOpenException) {
                 ModularPilotLiveEqualizerOutcome.Rejected(ModularPilotRejection.CLOSED)
             } catch (failure: ModularServiceException) {
-                if (!isStale(startEpoch)) {
+                if (!isStale(startEpoch) && !isControlBlocked()) {
                     _feedback.value = ModularSettingWriteFeedback(
                         settingId = VOLUME_ADJUSTMENTS,
                         failure = failure.toPilotOperationError(),
@@ -446,7 +460,7 @@ internal class ModularSettingsWriter(
             } catch (failure: CancellationException) {
                 throw failure
             } catch (_: Throwable) {
-                if (!isStale(startEpoch)) {
+                if (!isStale(startEpoch) && !isControlBlocked()) {
                     _feedback.value = ModularSettingWriteFeedback(
                         settingId = VOLUME_ADJUSTMENTS,
                         failure = ModularPilotOperationError.RUNTIME_UNAVAILABLE,
@@ -456,7 +470,7 @@ internal class ModularSettingsWriter(
             }
             if (outcome == null) return@launch
             if (isStale(startEpoch)) return@launch
-            if (isPhoneLinkBlocked()) return@launch
+            if (isControlBlocked()) return@launch
             if (outcome is ModularPilotLiveEqualizerOutcome.Rejected) {
                 _feedback.value = ModularSettingWriteFeedback(
                     settingId = VOLUME_ADJUSTMENTS,
@@ -466,11 +480,21 @@ internal class ModularSettingsWriter(
         }
     }
 
-    private fun publishFeedback(startEpoch: Long, feedback: ModularSettingWriteFeedback) {
-        if (!isStale(startEpoch)) {
-            _feedback.value = feedback
+    private fun publishFeedback(startEpoch: Long, feedback: ModularSettingWriteFeedback?) {
+        synchronized(lock) {
+            val current = sessionState.value
+            if (epoch == startEpoch && current.sessionToken == lastToken && !audioTargetChanged(current)) {
+                _feedback.value = feedback
+            }
         }
     }
+
+    // A re-entered screen can republish the same live target with a new key. Only an audio pause
+    // retains an interrupted action's feedback beyond Ready, and that feedback belongs to the paused target.
+    private fun audioTargetChanged(state: ModularPilotState): Boolean =
+        (lastAwaitingAudioProfile || state.awaitingAudioProfile) && state.targetKey != lastTargetKey
+
+    private fun isControlBlocked(): Boolean = sessionState.value.awaitingAudioProfile || isPhoneLinkBlocked()
 
     /**
      * A write that completed across the phone's Bluetooth link loss may have
@@ -478,7 +502,7 @@ internal class ModularSettingsWriter(
      * applied while Android no longer reports the phone link to the device.
      */
     private fun guardOutcome(outcome: ModularPilotWriteOutcome): ModularPilotWriteOutcome =
-        outcome.unconfirmedOnPhoneLinkBlock(isPhoneLinkBlocked())
+        outcome.unconfirmedOnPhoneLinkBlock(isControlBlocked())
 
     private suspend fun awaitFreshState(
         token: ModularSessionToken,
@@ -493,9 +517,10 @@ internal class ModularSettingsWriter(
             return snapshot.copy(peers = null) == expected.copy(peers = null)
         }
 
-        sessionState.value.takeIf(::matches)?.let { return it }
         return withTimeoutOrNull(FRESH_STATE_TIMEOUT_MILLIS) {
-            sessionState.first(::matches)
+            sessionState.first { state ->
+                state.awaitingAudioProfile || state.sessionToken != token || matches(state)
+            }.takeIf(::matches)
         }
     }
 
