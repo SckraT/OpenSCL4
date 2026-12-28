@@ -84,7 +84,9 @@ class ModularSettingsWriterTest {
         assertFalse("the confirmed state is not changed optimistically", state.value.snapshot() == null)
 
         val changed = snapshot(ModularSoundMode.NORMAL, 6).toPilotSnapshot()
-        state.value = readyState(snapshot = changed, token = 7L)
+        val republished = readyState(snapshot = changed, token = 7L).copy(targetKey = displayed.targetKey + 1)
+        state.value = republished
+        assertEquals(requested, writer.pendingWrites.value.getValue("ambientSoundMode").requestedValue)
         release.complete(ModularPilotWriteOutcome.Applied(changed))
         val feedback = withTimeout(5_000) { writer.feedback.first { it != null } }!!
         assertEquals("ambientSoundMode", feedback.settingId)
@@ -139,6 +141,84 @@ class ModularSettingsWriterTest {
         )
         assertTrue(writer.pendingWrites.value.isEmpty())
         assertEquals(displayed.snapshot(), state.value.snapshot())
+    }
+
+    @Test
+    fun audioPauseKeepsAnInterruptedWriteUnconfirmedUntilTheTargetChanges() = runBlocking {
+        val displayed = readyState()
+        val state = MutableStateFlow(displayed)
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<ModularPilotWriteOutcome>()
+        val writer = ModularSettingsWriter(
+            scope = scope,
+            sessionState = state,
+            write = { _, _, _, _ ->
+                entered.complete(Unit)
+                release.await()
+            },
+        )
+
+        writer.submit(displayed, listOf("ambientSoundMode" to Value.StringValue("Normal")))
+        withTimeout(5_000) { entered.await() }
+        assertTrue(writer.pendingWrites.value.containsKey("ambientSoundMode"))
+
+        val known = requireNotNull(displayed.snapshot())
+        state.value = audioPaused(displayed, known)
+        val late = snapshot(ModularSoundMode.NORMAL, 6).toPilotSnapshot()
+        release.complete(ModularPilotWriteOutcome.Applied(late))
+
+        assertEquals(
+            ModularSettingWriteFeedback(
+                settingId = "ambientSoundMode",
+                outcome = ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.Unconfirmed),
+            ),
+            writer.feedback.value,
+        )
+        assertTrue(writer.pendingWrites.value.isEmpty())
+        assertEquals(known, state.value.snapshot())
+
+        state.value = readyState(sequence = state.value.sequence + 1).copy(targetKey = displayed.targetKey + 1)
+        assertNull(writer.feedback.value)
+        assertTrue(writer.pendingWrites.value.isEmpty())
+    }
+
+    @Test
+    fun audioPauseClearsAnEarlierSuccessAndRefusesAnUnsentWrite() = runBlocking {
+        val displayed = readyState()
+        val state = MutableStateFlow(displayed)
+        val known = requireNotNull(displayed.snapshot())
+        val calls = AtomicInteger()
+        val writer = ModularSettingsWriter(
+            scope = scope,
+            sessionState = state,
+            write = { _, _, _, _ ->
+                calls.incrementAndGet()
+                ModularPilotWriteOutcome.Applied(known)
+            },
+        )
+        val settings = listOf("ambientSoundMode" to Value.StringValue("Normal"))
+
+        writer.submit(displayed, settings)
+        assertEquals(ModularPilotWriteOutcome.Applied(known), writer.feedback.value?.outcome)
+
+        state.value = audioPaused(displayed, known)
+        writer.submit(displayed, settings)
+
+        assertEquals(1, calls.get())
+        assertNull(writer.feedback.value)
+        assertTrue(writer.pendingWrites.value.isEmpty())
+    }
+
+    private fun audioPaused(displayed: ModularPilotState, snapshot: ModularPilotSnapshot): ModularPilotState {
+        val loss = ModularPilotFailure.Transport(
+            ModularPilotIoStage.RECEIVE,
+            ModularPilotTransportFailure.DISCONNECTED,
+        )
+        return displayed.copy(
+            sequence = displayed.sequence + 1,
+            view = displayed.view.copy(connection = ModularPilotConnection.Reconnecting(snapshot, loss)),
+            awaitingAudioProfile = true,
+        )
     }
 
     @Test

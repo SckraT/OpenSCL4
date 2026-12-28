@@ -98,7 +98,9 @@ internal object ModularDeviceNotification {
         val status = when (surface) {
             is ModularPilotSurface.Reconnecting -> context.getString(R.string.modular_pilot_status_reconnecting)
 
-            is ModularPilotSurface.Lost -> context.getString(R.string.modular_pilot_status_failed)
+            is ModularPilotSurface.Lost -> context.getString(
+                if (surface.canRetry) R.string.modular_pilot_status_failed else R.string.modular_phone_link_not_linked,
+            )
 
             is ModularPilotSurface.Connecting -> context.getString(R.string.modular_pilot_status_connecting)
 
@@ -137,7 +139,7 @@ internal object ModularDeviceNotification {
                     PendingIntent.FLAG_IMMUTABLE,
                 ),
             )
-        if (surface is ModularPilotSurface.Lost) {
+        if (surface is ModularPilotSurface.Lost && surface.canRetry) {
             builder.addAction(
                 R.drawable.update_24px,
                 context.getString(R.string.modular_pilot_notification_retry),

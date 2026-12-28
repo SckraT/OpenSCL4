@@ -113,8 +113,10 @@ fun ModularPilotScreen(
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            if (showPhoneLinkBanner(state.view.connection, state.phoneLinkBlocked, state.phoneLinkSyncing)) {
-                item { PhoneLinkBanner(syncing = state.phoneLinkSyncing) }
+            if (state.awaitingAudioProfile ||
+                showPhoneLinkBanner(state.view.connection, state.phoneLinkBlocked, state.phoneLinkSyncing)
+            ) {
+                item { PhoneLinkBanner(syncing = !state.awaitingAudioProfile && state.phoneLinkSyncing) }
             }
             item { StatusCard(state) }
             item {

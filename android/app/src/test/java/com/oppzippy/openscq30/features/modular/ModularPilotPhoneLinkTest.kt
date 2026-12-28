@@ -4,6 +4,8 @@ import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
 import com.oppzippy.openscq30.features.phonelink.FakePhoneLinkMonitor
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkMonitorCore
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkSignals
+import com.oppzippy.openscq30.features.phonelink.canonicalMacAddress
 import com.oppzippy.openscq30.lib.bindings.ModularSoundMode
 import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
 import com.oppzippy.openscq30.test.MainDispatcherRule
@@ -141,6 +143,50 @@ class ModularPilotPhoneLinkTest {
     }
 
     @Test
+    fun lastAudioProfileLossRefusesWritesWithLiveAclAndInvalidatesAnInflightSuccess() = runTest(testDispatcher) {
+        every { coordinator.pilotState } returns state
+        every { coordinator.activeTargetAddress() } returns address
+        every { service.activeSessionToken } returns token
+        val canonical = canonicalMacAddress(address)
+        val linked = PhoneLinkSignals(
+            BluetoothAccess.Ready,
+            profileAddresses = setOf(canonical),
+            aclAddresses = setOf(canonical),
+        )
+        val monitor = FakePhoneLinkMonitor(linked)
+        val entered = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<ModularWriteResult>()
+        coEvery { service.setSoundMode(any(), any()) } coAnswers {
+            entered.complete(Unit)
+            finish.await()
+        }
+        val viewModel = viewModel(monitor)
+        pumpUntil { viewModel.uiState.value.canChangeMode }
+        val option = requireNotNull(viewModel.uiState.value.snapshot?.modeOptions?.firstOrNull())
+        viewModel.changeMode(option)
+        pumpUntil { entered.isCompleted }
+
+        // The socket and coordinator still report Ready. Only the monitor has observed the loss.
+        monitor.signals.value = linked.copy(
+            profileAddresses = emptySet(),
+            audioDisconnectedAddresses = setOf(canonical),
+            audioLossEpochs = mapOf(canonical to 1L),
+        )
+        assertTrue(state.value.view.connection is ModularPilotConnection.Ready)
+        assertFalse(viewModel.uiState.value.phoneLinkBlocked)
+        finish.complete(ModularWriteResult.Applied(snapshot(ModularSoundMode.NORMAL, 6)))
+        pumpUntil { !viewModel.uiState.value.busy }
+
+        assertEquals(
+            ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.Unconfirmed),
+            viewModel.uiState.value.lastWrite,
+        )
+        viewModel.changeMode(option)
+        pumpUntil { viewModel.uiState.value.phoneLinkBlocked }
+        coVerify(exactly = 1) { service.setSoundMode(any(), any()) }
+    }
+
+    @Test
     fun repeatedBreakEventsRequestOneReopenAndAFreshReadyClearsTheBlock() = runTest(testDispatcher) {
         every { coordinator.pilotState } returns state
         every { coordinator.activeTargetAddress() } returns address
@@ -159,25 +205,25 @@ class ModularPilotPhoneLinkTest {
         core.onAclDisconnected(address)
         monitor.signals.value = core.snapshot.value
         pumpUntil { viewModel.uiState.value.phoneLinkBlocked }
-        verify(exactly = 0) { coordinator.requestSessionReopen(any()) }
+        verify(exactly = 0) { coordinator.requestSessionReopen(any(), true) }
 
         // The link returns: the old Ready needs one fresh session.
         core.onAclConnected(address)
         monitor.signals.value = core.snapshot.value
         pumpUntil { viewModel.uiState.value.phoneLinkSyncing }
-        verify(exactly = 1) { coordinator.requestSessionReopen(any()) }
+        verify(exactly = 1) { coordinator.requestSessionReopen(any(), true) }
 
         // Further observations of the returned link do not start another reconnect.
         core.onProfileDevices(profile = 1, addresses = setOf(address))
         monitor.signals.value = core.snapshot.value
         pumpUntil { viewModel.uiState.value.phoneLinkSyncing }
         testDispatcher.scheduler.advanceUntilIdle()
-        verify(exactly = 1) { coordinator.requestSessionReopen(any()) }
+        verify(exactly = 1) { coordinator.requestSessionReopen(any(), true) }
 
         // A new Ready session clears the gate.
         state.value = readyState(sequence = 6L, token = ModularSessionToken(2L))
         pumpUntil { !viewModel.uiState.value.phoneLinkBlocked && !viewModel.uiState.value.phoneLinkSyncing }
-        verify(exactly = 1) { coordinator.requestSessionReopen(any()) }
+        verify(exactly = 1) { coordinator.requestSessionReopen(any(), true) }
         assertTrue(viewModel.uiState.value.isWritable)
     }
 
@@ -207,13 +253,13 @@ class ModularPilotPhoneLinkTest {
             "no fresh sync is requested without a positive observation",
             viewModel.uiState.value.phoneLinkSyncing,
         )
-        verify(exactly = 0) { coordinator.requestSessionReopen(any()) }
+        verify(exactly = 0) { coordinator.requestSessionReopen(any(), true) }
 
         // A later positive scan of the link requests exactly one fresh synchronization.
         core.applyScan(BluetoothAccess.Ready, setOf(address))
         monitor.signals.value = core.snapshot.value
         pumpUntil { viewModel.uiState.value.phoneLinkSyncing }
-        verify(exactly = 1) { coordinator.requestSessionReopen(any()) }
+        verify(exactly = 1) { coordinator.requestSessionReopen(any(), true) }
     }
 
     @Test
@@ -265,14 +311,14 @@ class ModularPilotPhoneLinkTest {
         core.onAclConnected(address)
         monitor.signals.value = core.snapshot.value
         pumpUntil { viewModel.uiState.value.phoneLinkSyncing }
-        verify(exactly = 1) { coordinator.requestSessionReopen(expectedRevision = 5L) }
+        verify(exactly = 1) { coordinator.requestSessionReopen(expectedRevision = 5L, fromPhoneLinkReturn = true) }
 
         // A duplicate manual open republishes the same confirmed snapshot under a new sequence.
         state.value = readyState(sequence = 6L, token = token)
         pumpUntil { viewModel.uiState.value.sequence == 6L }
         assertTrue("the republished snapshot stays blocked", viewModel.uiState.value.phoneLinkBlocked)
         assertTrue("the republished snapshot still needs a fresh sync", viewModel.uiState.value.phoneLinkSyncing)
-        verify(exactly = 1) { coordinator.requestSessionReopen(expectedRevision = 6L) }
+        verify(exactly = 1) { coordinator.requestSessionReopen(expectedRevision = 6L, fromPhoneLinkReturn = true) }
 
         // A delayed profile observation and a local-only publication keep the same session token.
         core.onProfileDevices(profile = 1, addresses = setOf(address))
@@ -281,12 +327,12 @@ class ModularPilotPhoneLinkTest {
         pumpUntil { viewModel.uiState.value.sequence == 7L }
         assertTrue("the local revision leaves the phone-link gate blocked", viewModel.uiState.value.phoneLinkBlocked)
         assertFalse("the local revision leaves writes disabled", viewModel.uiState.value.isWritable)
-        verify(exactly = 1) { coordinator.requestSessionReopen(expectedRevision = 7L) }
+        verify(exactly = 1) { coordinator.requestSessionReopen(expectedRevision = 7L, fromPhoneLinkReturn = true) }
 
         // A fresh confirmed snapshot of another session clears the block without another request.
         state.value = readyState(sequence = 8L, token = ModularSessionToken(2L))
         pumpUntil { !viewModel.uiState.value.phoneLinkBlocked && !viewModel.uiState.value.phoneLinkSyncing }
-        verify(exactly = 3) { coordinator.requestSessionReopen(any()) }
+        verify(exactly = 3) { coordinator.requestSessionReopen(any(), true) }
         assertTrue(viewModel.uiState.value.isWritable)
     }
 
@@ -306,18 +352,18 @@ class ModularPilotPhoneLinkTest {
         val failed = ModularPilotConnection.Failed(failure, viewModel.uiState.value.snapshot)
         state.value = state.value.copy(sequence = 6L, view = state.value.view.copy(revision = 2L, connection = failed))
         pumpUntil { viewModel.uiState.value.sequence == 6L }
-        verify(exactly = 0) { coordinator.requestSessionReopen(any()) }
+        verify(exactly = 0) { coordinator.requestSessionReopen(any(), true) }
 
         core.applyScan(BluetoothAccess.Ready, setOf(address))
         core.onAclConnected(address)
         monitor.signals.value = core.snapshot.value
         pumpUntil { viewModel.uiState.value.phoneLinkSyncing }
-        verify(exactly = 1) { coordinator.requestSessionReopen(expectedRevision = 6L) }
+        verify(exactly = 1) { coordinator.requestSessionReopen(expectedRevision = 6L, fromPhoneLinkReturn = true) }
         assertFalse(viewModel.uiState.value.isWritable)
 
         state.value = state.value.copy(sequence = 7L, view = state.value.view.copy(revision = 3L))
         pumpUntil { viewModel.uiState.value.sequence == 7L }
-        verify(exactly = 1) { coordinator.requestSessionReopen(any()) }
+        verify(exactly = 1) { coordinator.requestSessionReopen(any(), true) }
         assertTrue(viewModel.uiState.value.canRetry)
     }
 
@@ -345,12 +391,12 @@ class ModularPilotPhoneLinkTest {
         core.onAclConnected(address)
         monitor.signals.value = core.snapshot.value
         pumpUntil { viewModel.uiState.value.phoneLinkSyncing }
-        verify(exactly = 0) { coordinator.requestSessionReopen(any()) }
+        verify(exactly = 0) { coordinator.requestSessionReopen(any(), true) }
 
         val failed = ModularPilotConnection.Failed(failure, confirmed)
         state.value = state.value.copy(sequence = 7L, view = state.value.view.copy(revision = 3L, connection = failed))
         pumpUntil { viewModel.uiState.value.sequence == 7L && viewModel.uiState.value.canRetry }
-        verify(exactly = 0) { coordinator.requestSessionReopen(any()) }
+        verify(exactly = 0) { coordinator.requestSessionReopen(any(), true) }
         assertFalse(viewModel.uiState.value.isWritable)
     }
 

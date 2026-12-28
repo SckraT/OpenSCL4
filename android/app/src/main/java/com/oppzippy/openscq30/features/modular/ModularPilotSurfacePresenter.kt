@@ -280,7 +280,7 @@ class ModularPilotSurfacePresenter internal constructor(
      * notification preset buttons must not offer actions on a dead link.
      */
     private fun surfaceFor(state: ModularPilotState, linkBlocked: Boolean): ModularPilotSurface {
-        val surface = state.view.toSurface()
+        val surface = state.toSurface()
         if (surface is ModularPilotSurface.Ready && linkBlocked) {
             return surface.copy(writable = false)
         }
@@ -298,7 +298,7 @@ class ModularPilotSurfacePresenter internal constructor(
         scope.launch {
             updates.withLock {
                 val state = readPilotState()
-                if (state.sequence == 0L || state.view.toSurface() is ModularPilotSurface.Inactive) {
+                if (state.sequence == 0L || state.toSurface() is ModularPilotSurface.Inactive) {
                     return@withLock
                 }
                 if (publishLocked(state, readLegacyOwnership(), force = true)) {

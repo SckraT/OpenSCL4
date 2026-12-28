@@ -61,13 +61,14 @@ data class ModularPilotUiState(
     val sessionToken: ModularSessionToken? = null,
     /** The monotonic published revision this state came from. */
     val sequence: Long = 0L,
+    val awaitingAudioProfile: Boolean = false,
 ) {
     val isClosed: Boolean
         get() = view.connection is ModularPilotConnection.Closed
 
     /** The recovery window ended or a terminal cause arrived: the screen offers the existing Retry action. */
     val canRetry: Boolean
-        get() = view.connection is ModularPilotConnection.Failed
+        get() = !awaitingAudioProfile && view.connection is ModularPilotConnection.Failed
 
     /** The confirmed snapshot the screen displays, retained through link loss. */
     val snapshot: ModularPilotSnapshot?
@@ -175,12 +176,15 @@ class ModularPilotViewModel @Inject constructor(
                     if (!freshness.blocked || physicallyBlocked) {
                         phoneLinkReopen = null
                     }
-                    if (freshness.needsFreshSync) {
+                    if (!state.awaitingAudioProfile && freshness.needsFreshSync) {
                         phoneLinkReopen = phoneLinkReopen.onPhoneLinkReturn(
                             state.view.connection,
                             state.sequence,
                         ) {
-                            coordinator.requestSessionReopen(expectedRevision = state.sequence)
+                            coordinator.requestSessionReopen(
+                                expectedRevision = state.sequence,
+                                fromPhoneLinkReturn = true,
+                            )
                         }
                     }
                     if (state.sequence > lastSequence) {
@@ -193,6 +197,7 @@ class ModularPilotViewModel @Inject constructor(
                                 sequence = state.sequence,
                                 phoneLinkBlocked = freshness.blocked,
                                 phoneLinkSyncing = freshness.needsFreshSync,
+                                awaitingAudioProfile = state.awaitingAudioProfile,
                             )
                             replaced = !updated.sameConnectionAs(current)
                             if (replaced) {
@@ -264,6 +269,7 @@ class ModularPilotViewModel @Inject constructor(
      */
     fun retrySession() {
         val state = _uiState.value
+        if (state.awaitingAudioProfile) return
         if (state.view.connection is ModularPilotConnection.Reconnecting) {
             coordinator.requestSessionReopen(expectedRevision = state.sequence)
         } else {

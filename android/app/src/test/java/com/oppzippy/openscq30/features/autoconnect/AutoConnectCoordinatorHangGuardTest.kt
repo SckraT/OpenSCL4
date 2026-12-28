@@ -729,12 +729,14 @@ class AutoConnectCoordinatorHangGuardTest {
         every { service.publishedSession } returns published
         every { service.isOpen } answers { published.value.token != null }
         var opens = 0L
-        coEvery { service.openSession(any()) } coAnswers {
+        coEvery { service.openSessionIfAllowed(any(), any()) } coAnswers {
+            if (!secondArg<() -> Boolean>()()) return@coAnswers false
             opens += 1
             published.value = ModularPublishedSession(
                 readyView(1uL, generation = opens.toULong()),
                 ModularSessionToken(opens),
             )
+            true
         }
         coEvery { service.closeSession(any()) } coAnswers {
             closeEntered.complete(Unit)

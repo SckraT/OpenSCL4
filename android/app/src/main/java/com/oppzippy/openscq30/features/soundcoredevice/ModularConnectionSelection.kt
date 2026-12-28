@@ -141,7 +141,11 @@ internal class ModularTargetResolver(
     private val savedDevices: suspend () -> List<PairedDevice>,
     private val discovery: RfcommServiceDiscoverySource,
 ) {
-    suspend fun resolve(macAddress: String): ModularTargetResolution {
+    suspend fun resolve(
+        macAddress: String,
+        requireRfcomm: Boolean = false,
+        onRfcommSelected: (String) -> Unit = {},
+    ): ModularTargetResolution {
         val saved = try {
             savedDevices().firstOrNull { it.macAddress.equals(macAddress, ignoreCase = true) }
         } catch (cancellation: CancellationException) {
@@ -155,13 +159,17 @@ internal class ModularTargetResolver(
         return when (selectConnectionBackend(closedMode = true, savedDevice = saved)) {
             ConnectionBackend.LEGACY -> failed(ModularTransportFailure.UNAVAILABLE)
 
-            ConnectionBackend.MODULAR_DEMO -> if (isVirtualA3954Demo(saved.model)) {
+            ConnectionBackend.MODULAR_DEMO -> if (!requireRfcomm && isVirtualA3954Demo(saved.model)) {
                 ModularTargetResolution.Selected(ModularSessionTarget.DemoA3954)
             } else {
                 failed(ModularTransportFailure.UNAVAILABLE)
             }
 
-            ConnectionBackend.MODULAR_REAL -> resolveRfcomm(canonicalMacAddress(macAddress))
+            ConnectionBackend.MODULAR_REAL -> {
+                val address = canonicalMacAddress(macAddress)
+                onRfcommSelected(address)
+                resolveRfcomm(address)
+            }
         }
     }
 

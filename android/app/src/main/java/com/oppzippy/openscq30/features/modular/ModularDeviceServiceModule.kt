@@ -2,6 +2,7 @@ package com.oppzippy.openscq30.features.modular
 
 import android.content.Context
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkMonitor
 import com.oppzippy.openscq30.features.preferences.Preferences
 import com.oppzippy.openscq30.features.soundcoredevice.AndroidRfcommServiceDiscovery
 import com.oppzippy.openscq30.features.soundcoredevice.ModularTargetResolver
@@ -46,6 +47,7 @@ object ModularDeviceServiceModule {
         preferences: Preferences,
         savedDevices: SavedDevicesCatalog,
         legacyGate: LegacyConnectionGate,
+        phoneLinkMonitor: PhoneLinkMonitor,
         @ApplicationContext context: Context,
     ): AutoConnectCoordinator = AutoConnectCoordinator(
         isAutoConnectEnabled = { preferences.autoConnect },
@@ -58,6 +60,7 @@ object ModularDeviceServiceModule {
         ),
         closedMode = { preferences.modularSession },
         submitPresenceOpen = { macAddress -> legacyGate.submitPresenceOpen(macAddress) },
+        phoneLinkSignals = phoneLinkMonitor.snapshot,
     )
 
     /** The Android sink of the one shared pilot surface projection. */

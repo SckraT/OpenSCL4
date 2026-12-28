@@ -4,6 +4,7 @@ import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
 import com.oppzippy.openscq30.features.phonelink.PhoneBluetoothLink
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkSignals
+import com.oppzippy.openscq30.features.phonelink.canonicalMacAddress
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -76,6 +77,23 @@ class DeviceListPresenterTest {
         assertEquals(DeviceRowStatus.Connected, row.status)
         assertEquals(ControlBadge.Active, row.controlBadge)
         assertEquals(TapAction.Open, row.tapAction)
+    }
+
+    @Test
+    fun lastAudioProfileLossOverridesLiveAclAndOldControlWithoutOfferingRetry() {
+        val row = present(
+            acl = setOf(liberty.macAddress),
+            audioDisconnected = setOf(canonicalMacAddress(liberty.macAddress)),
+            control = AppControl.Controlling,
+            controlMac = liberty.macAddress,
+            failureSummaryRes = R.string.sound_overview_disconnected,
+        ).featured!!
+
+        assertEquals(liberty, row.device)
+        assertEquals(PhoneBluetoothLink.NotLinked, row.link)
+        assertEquals(DeviceRowStatus.NotConnected, row.status)
+        assertEquals(ControlBadge.Unavailable, row.controlBadge)
+        assertEquals(TapAction.None, row.tapAction)
     }
 
     @Test
@@ -297,6 +315,7 @@ class DeviceListPresenterTest {
         profile: Set<String> = emptySet(),
         acl: Set<String> = emptySet(),
         disconnected: Set<String> = emptySet(),
+        audioDisconnected: Set<String> = emptySet(),
         access: BluetoothAccess = BluetoothAccess.Ready,
         control: AppControl = AppControl.NotControlling,
         controlMac: String? = null,
@@ -310,6 +329,7 @@ class DeviceListPresenterTest {
             profileAddresses = profile,
             aclAddresses = acl,
             disconnectedAddresses = disconnected,
+            audioDisconnectedAddresses = audioDisconnected,
         ),
         appControl = AppControlSnapshot(
             macAddress = controlMac,

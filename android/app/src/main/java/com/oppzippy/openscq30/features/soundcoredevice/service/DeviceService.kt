@@ -550,12 +550,15 @@ class DeviceService : LifecycleService() {
                 if (!modularActive || !freshness.blocked || physicallyBlocked) {
                     phoneLinkReopen = null
                 }
-                if (modularActive && freshness.needsFreshSync) {
+                if (modularActive && !state.awaitingAudioProfile && freshness.needsFreshSync) {
                     phoneLinkReopen = phoneLinkReopen.onPhoneLinkReturn(
                         state.view.connection,
                         state.sequence,
                     ) {
-                        modularCoordinator.requestSessionReopen(expectedRevision = state.sequence)
+                        modularCoordinator.requestSessionReopen(
+                            expectedRevision = state.sequence,
+                            fromPhoneLinkReturn = true,
+                        )
                     }
                 }
                 connectionConnected(
@@ -739,7 +742,7 @@ class DeviceService : LifecycleService() {
      * The shared builder offers quick-preset slots only on a writable Ready surface,
      * so they are dropped from the built notification there; the default empty content carries no slots.
      */
-    internal fun modularForegroundSurface(state: ModularPilotState): ModularPilotSurface = state.view.toSurface().let {
+    internal fun modularForegroundSurface(state: ModularPilotState): ModularPilotSurface = state.toSurface().let {
         if (it is ModularPilotSurface.Ready &&
             phoneLinkFreshness(state, phoneLinkMonitor.snapshot.value).blocked
         ) {

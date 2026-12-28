@@ -1,6 +1,8 @@
 package com.oppzippy.openscq30.features.phonelink
 
+import android.bluetooth.BluetoothProfile
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -102,5 +104,137 @@ class PhoneLinkMonitorCoreTest {
         )
         assertEquals(emptySet<String>(), unknown.profileAddresses)
         assertEquals(emptySet<String>(), unknown.aclAddresses)
+    }
+
+    @Test
+    fun onlyExplicitLossOfTheLastAudioProfileBlocksAnAddressWithoutAclEvents() {
+        core.applyScan(BluetoothAccess.Ready, setOf(liberty))
+        core.onProfileDevices(BluetoothProfile.A2DP, setOf(liberty))
+        core.onProfileDevices(BluetoothProfile.HEADSET, setOf(liberty, q30))
+
+        core.onProfileDevices(BluetoothProfile.A2DP, emptySet())
+        core.onProfileDisconnected(BluetoothProfile.HEADSET)
+        core.applyScan(BluetoothAccess.Unknown, emptySet())
+        assertFalse(phoneLinkBlocksControl(core.snapshot.value, liberty, liveSession = true))
+
+        core.applyScan(BluetoothAccess.Ready, setOf(liberty, q30))
+        core.onAudioProfileDisconnected(BluetoothProfile.A2DP, liberty, previouslyConnected = false)
+        assertFalse(phoneLinkBlocksControl(core.snapshot.value, liberty, liveSession = true))
+
+        core.onAudioProfileDisconnected(BluetoothProfile.HEADSET, liberty.uppercase(), previouslyConnected = false)
+        val lost = core.snapshot.value
+        assertEquals(setOf(liberty.lowercase()), lost.audioDisconnectedAddresses)
+        assertEquals(emptySet<String>(), lost.aclAddresses)
+        assertTrue(phoneLinkBlocksControl(lost, liberty, liveSession = true))
+        assertFalse(phoneLinkBlocksControl(lost, q30, liveSession = true))
+    }
+
+    @Test
+    fun theFirstHeadsetObservationCanConfirmAStillConnectedProfileAfterA2dpDisconnects() {
+        core.start()
+        core.onNewProfileSubscription()
+        core.applyScan(BluetoothAccess.Ready, emptySet())
+        core.onAudioProfileDisconnected(BluetoothProfile.A2DP, liberty, previouslyConnected = true)
+
+        core.onProfileDevices(BluetoothProfile.A2DP, setOf(liberty))
+        assertTrue(phoneLinkBlocksControl(core.snapshot.value, liberty, liveSession = true))
+
+        core.onProfileDevices(BluetoothProfile.HEADSET, setOf(liberty))
+        val linked = core.snapshot.value
+        assertFalse(phoneLinkBlocksControl(linked, liberty, liveSession = true))
+        assertEquals(setOf(liberty.lowercase()), linked.profileAddresses)
+    }
+
+    @Test
+    fun rereadingAHeadsetProxyThatAlreadyReportedCannotOverrideAnA2dpDisconnect() {
+        core.start()
+        core.onNewProfileSubscription()
+        core.applyScan(BluetoothAccess.Ready, emptySet())
+        core.onProfileDevices(BluetoothProfile.HEADSET, emptySet())
+        core.onAudioProfileDisconnected(BluetoothProfile.A2DP, liberty, previouslyConnected = true)
+
+        core.onProfileDevices(BluetoothProfile.HEADSET, setOf(liberty))
+
+        assertTrue(phoneLinkBlocksControl(core.snapshot.value, liberty, liveSession = true))
+    }
+
+    @Test
+    fun staleProxyReadsAclAndGattDoNotRestoreAnExplicitlyDisconnectedAudioLink() {
+        core.applyScan(BluetoothAccess.Ready, setOf(liberty, q30))
+        core.onAudioProfileDisconnected(BluetoothProfile.A2DP, liberty, previouslyConnected = true)
+        core.onAudioProfileDisconnected(BluetoothProfile.A2DP, liberty, previouslyConnected = true)
+        core.onAudioProfileDisconnected(BluetoothProfile.HEADSET, liberty, previouslyConnected = false)
+
+        core.onAclConnected(liberty)
+        core.onProfileDevices(BluetoothProfile.A2DP, setOf(liberty))
+        core.onProfileDevices(BluetoothProfile.HEADSET, setOf(liberty))
+        core.applyScan(BluetoothAccess.Unknown, emptySet())
+        assertTrue(phoneLinkBlocksControl(core.snapshot.value, liberty, liveSession = true))
+
+        core.applyScan(BluetoothAccess.Ready, setOf(liberty, q30))
+        core.onAudioProfileConnected(BluetoothProfile.A2DP, q30)
+        assertTrue(phoneLinkBlocksControl(core.snapshot.value, liberty, liveSession = true))
+
+        core.onAudioProfileConnected(BluetoothProfile.HEADSET, liberty)
+        assertEquals(emptySet<String>(), core.snapshot.value.audioDisconnectedAddresses)
+        assertEquals(mapOf(liberty.lowercase() to 1L), core.snapshot.value.audioLossEpochs)
+        assertFalse(phoneLinkBlocksControl(core.snapshot.value, liberty, liveSession = true))
+    }
+
+    @Test
+    fun adapterOffPreservesAnExistingAudioDisconnectWithoutCreatingOne() {
+        core.applyScan(BluetoothAccess.Ready, emptySet())
+        core.onAudioProfileDisconnected(BluetoothProfile.A2DP, liberty, previouslyConnected = true)
+        core.onAudioProfileConnected(BluetoothProfile.HEADSET, q30)
+
+        core.onAdapterOff()
+        core.onAudioProfileDisconnected(BluetoothProfile.HEADSET, q30, previouslyConnected = true)
+        assertEquals(BluetoothAccess.Off, core.snapshot.value.access)
+        assertEquals(setOf(liberty.lowercase()), core.snapshot.value.audioDisconnectedAddresses)
+        assertEquals(mapOf(liberty.lowercase() to 1L), core.snapshot.value.audioLossEpochs)
+
+        core.onAdapterOn()
+        core.onAclConnected(liberty)
+        core.applyScan(BluetoothAccess.Ready, setOf(liberty, q30))
+        core.onProfileDevices(BluetoothProfile.A2DP, setOf(liberty))
+        assertTrue(phoneLinkBlocksControl(core.snapshot.value, liberty, liveSession = true))
+        assertFalse(phoneLinkBlocksControl(core.snapshot.value, q30, liveSession = true))
+
+        core.onNewProfileSubscription()
+        core.onProfileDevices(BluetoothProfile.A2DP, setOf(liberty))
+        assertFalse(phoneLinkBlocksControl(core.snapshot.value, liberty, liveSession = true))
+    }
+
+    @Test
+    fun aNewSubscriptionRestoresAudioFromItsOwnPositiveProfileObservation() {
+        core.start()
+        core.applyScan(BluetoothAccess.Ready, emptySet())
+        core.onAudioProfileDisconnected(BluetoothProfile.A2DP, liberty, previouslyConnected = true)
+
+        core.stop()
+        core.start()
+        core.onNewProfileSubscription()
+        core.applyScan(BluetoothAccess.Ready, setOf(liberty, q30))
+        core.onProfileDevices(BluetoothProfile.HEADSET, setOf(q30))
+        assertTrue(phoneLinkBlocksControl(core.snapshot.value, liberty, liveSession = true))
+
+        core.onProfileDevices(BluetoothProfile.A2DP, setOf(liberty))
+        assertFalse(phoneLinkBlocksControl(core.snapshot.value, liberty, liveSession = true))
+    }
+
+    @Test
+    fun terminalAudioLossIsStillRecognizedAfterAnInterveningAclDisconnect() {
+        core.applyScan(BluetoothAccess.Ready, emptySet())
+        core.onAudioProfileConnected(BluetoothProfile.A2DP, liberty)
+        core.onAudioProfileConnected(BluetoothProfile.HEADSET, liberty)
+
+        core.onAclDisconnected(liberty)
+        core.onAudioProfileDisconnected(BluetoothProfile.A2DP, liberty, previouslyConnected = false)
+        assertEquals(emptySet<String>(), core.snapshot.value.audioDisconnectedAddresses)
+
+        core.onAudioProfileDisconnected(BluetoothProfile.HEADSET, liberty, previouslyConnected = false)
+        core.onAclConnected(liberty)
+        assertEquals(emptySet<String>(), core.snapshot.value.disconnectedAddresses)
+        assertTrue(phoneLinkBlocksControl(core.snapshot.value, liberty, liveSession = true))
     }
 }

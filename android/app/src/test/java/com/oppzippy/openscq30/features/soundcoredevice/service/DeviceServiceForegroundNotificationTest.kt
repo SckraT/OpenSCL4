@@ -10,6 +10,7 @@ import androidx.core.app.NotificationCompat
 import androidx.test.core.app.ApplicationProvider
 import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
+import com.oppzippy.openscq30.features.modular.DISCONNECTED_FAILURE
 import com.oppzippy.openscq30.features.modular.ModularDeviceNotification
 import com.oppzippy.openscq30.features.modular.ModularPilotState
 import com.oppzippy.openscq30.features.modular.ModularPilotSurface
@@ -17,11 +18,14 @@ import com.oppzippy.openscq30.features.modular.ModularPilotSurfacePresenter
 import com.oppzippy.openscq30.features.modular.ModularPilotSurfaceRevision
 import com.oppzippy.openscq30.features.modular.ModularSessionToken
 import com.oppzippy.openscq30.features.modular.SavedDevicesCatalog
+import com.oppzippy.openscq30.features.modular.failedView
 import com.oppzippy.openscq30.features.modular.readyView
+import com.oppzippy.openscq30.features.modular.snapshot
 import com.oppzippy.openscq30.features.modular.toPilotView
 import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
 import com.oppzippy.openscq30.features.phonelink.FakePhoneLinkMonitor
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkSignals
+import com.oppzippy.openscq30.features.phonelink.canonicalMacAddress
 import com.oppzippy.openscq30.features.preferences.Preferences
 import com.oppzippy.openscq30.features.statusnotification.storage.FeaturedSettingSlotDao
 import com.oppzippy.openscq30.features.statusnotification.storage.QuickPresetSlotDao
@@ -29,6 +33,7 @@ import com.oppzippy.openscq30.lib.bindings.OpenScq30Session
 import dagger.Lazy as DaggerLazy
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -78,7 +83,7 @@ class DeviceServiceForegroundNotificationTest {
         val coordinator = mockk<AutoConnectCoordinator>(relaxed = true) {
             every { pilotState } returns state
             every { activeTargetAddress() } returns address
-            every { canOpenSavedDevice(any()) } returns true
+            every { canOpenSavedDevice(any(), any()) } returns true
         }
         serviceController = Robolectric.buildService(DeviceService::class.java)
         deviceService = serviceController.get()
@@ -172,8 +177,57 @@ class DeviceServiceForegroundNotificationTest {
         assertTrue((deviceService.modularForegroundSurface(state.value) as ModularPilotSurface.Ready).writable)
     }
 
+    @Test
+    fun audioProfileReturnLeavesReopeningToTheCoordinatorAndDoesNotOfferRetry() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val intent = Intent(context, DeviceService::class.java)
+            .putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, address)
+        deviceService.onStartCommand(intent, 0, 1)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        val canonical = canonicalMacAddress(address)
+        val lossEpochs = mapOf(canonical to 1L)
+        phoneLinkMonitor.signals.value = linkedSignals().copy(
+            profileAddresses = emptySet(),
+            audioDisconnectedAddresses = setOf(canonical),
+            audioLossEpochs = lossEpochs,
+        )
+        state.value = state.value.copy(
+            sequence = 8L,
+            view = failedView(4uL, DISCONNECTED_FAILURE, snapshot()).toPilotView(),
+            awaitingAudioProfile = true,
+        )
+        shadowOf(Looper.getMainLooper()).idle()
+
+        val paused = deviceService.modularForegroundSurface(state.value)
+        val revision = ModularPilotSurfaceRevision(
+            state.value.sequence,
+            state.value.sessionToken,
+            state.value.view.revision,
+        )
+        assertEquals(
+            listOf(context.getString(R.string.modular_pilot_notification_disconnect)),
+            notificationActionTitles(ModularDeviceNotification.build(context, paused, revision)),
+        )
+
+        // The service sees the audio profile return before the coordinator publishes its new attempt.
+        phoneLinkMonitor.signals.value = linkedSignals().copy(audioLossEpochs = lossEpochs)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(DeviceService.isConnected.value)
+        verify(exactly = 0) { deviceService.modularCoordinator.requestSessionReopen(any(), any()) }
+
+        state.value = ModularPilotState(
+            sequence = 9L,
+            view = readyView(revision = 1uL, generation = 2uL).toPilotView(),
+            sessionToken = ModularSessionToken(2L),
+        )
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(DeviceService.isConnected.value)
+        verify(exactly = 0) { deviceService.modularCoordinator.requestSessionReopen(any(), any()) }
+    }
+
     private fun notificationActionTitles(notification: Notification?): List<String> {
-        val built = notification ?: error("a Ready surface must produce a notification")
+        val built = notification ?: error("the active surface must produce a notification")
         return List(NotificationCompat.getActionCount(built)) { index ->
             NotificationCompat.getAction(built, index)?.title?.toString().orEmpty()
         }

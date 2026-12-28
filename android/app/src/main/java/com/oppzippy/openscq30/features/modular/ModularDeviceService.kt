@@ -57,8 +57,8 @@ import kotlinx.serialization.json.Json
 class ModularDeviceService internal constructor(
     private val dispatcher: CoroutineDispatcher,
     private val createSession: () -> ModularSessionBridge,
-    /** Builds the Android connector of a real session; absent when the service only bears the demo. */
-    private val createConnector: (() -> AndroidRfcommConnector)?,
+    /** Builds a real session's Android connector with that session's authorization check. */
+    private val createConnector: ((() -> Boolean) -> AndroidRfcommConnector)?,
     /** The migrated versioned profile store local profile actions operate on, when configured. */
     private val profileStorePath: String? = null,
     /** Reads the local adapter name used only to mark the controlling source row; never logged. */
@@ -102,10 +102,11 @@ class ModularDeviceService internal constructor(
     constructor(context: Context) : this(
         Dispatchers.IO,
         { sessionWithProfileStore(appProfileStorePath(context)) },
-        {
+        { stillAuthorized ->
             AndroidRfcommConnectorImpl(
                 context.applicationContext,
                 CoroutineScope(SupervisorJob() + Dispatchers.IO),
+                stillAuthorized = stillAuthorized,
             )
         },
         appProfileStorePath(context),
@@ -173,6 +174,11 @@ class ModularDeviceService internal constructor(
      * carries a command decided for the abandoned open.
      */
     suspend fun openSession(target: ModularSessionTarget = ModularSessionTarget.DemoA3954) {
+        openSessionIfAllowed(target) { true }
+    }
+
+    /** Rechecks the coordinator's admission after waiting for the previous socket to close. */
+    internal suspend fun openSessionIfAllowed(target: ModularSessionTarget, canOpen: () -> Boolean): Boolean {
         // The native open runs on its own job, so a call that never returns cannot keep the caller
         // waiting forever. When the caller gives up, the abandoned open skips the open before it starts,
         // destroys a bridge whose native call returned after the deadline without publishing it, or
@@ -183,16 +189,17 @@ class ModularDeviceService internal constructor(
         val operation = lifecycleScope.async {
             runCatching {
                 lifecycle.withLock {
+                    if (abandoned.get() || !canOpen()) {
+                        return@withLock false
+                    }
                     if (synchronized(lock) { session != null }) {
-                        return@withLock
+                        return@withLock true
                     }
-                    if (abandoned.get()) {
-                        return@withLock
-                    }
-                    openLocked(target, openedGeneration, abandoned)
+                    val opened = openLocked(target, openedGeneration, abandoned, canOpen)
                     if (abandoned.get()) {
                         releaseActiveLocked()
                     }
+                    opened
                 }
             }
         }
@@ -208,7 +215,7 @@ class ModularDeviceService internal constructor(
             releaseAbandonedOpen(openedGeneration.get())
             throw ModularSessionLifecycleTimeoutException()
         }
-        completed.getOrThrow()
+        return completed.getOrThrow()
     }
 
     /**
@@ -221,7 +228,7 @@ class ModularDeviceService internal constructor(
     suspend fun cycleSoundMode(expectedSession: ModularSessionToken? = null): ModularModeCycle =
         withContext(NonCancellable + dispatcher) {
             cycle.withLock {
-                val opened = requireActiveSession(expectedSession)
+                val opened = requireControllableSession(expectedSession)
                 opened.bridge.cycleSoundMode()
             }
         }
@@ -266,7 +273,7 @@ class ModularDeviceService internal constructor(
         expectedRevision: Long,
         expectedSession: ModularSessionToken? = null,
     ): ModularStoredPresetApply = withContext(NonCancellable + dispatcher) {
-        val active = requireActiveSession(expectedSession)
+        val active = requireControllableSession(expectedSession)
         active.bridge.applyStoredQuickPreset(
             sessionToken = active.sessionToken,
             revision = expectedRevision.toULong(),
@@ -356,11 +363,13 @@ class ModularDeviceService internal constructor(
         expectedSession: ModularSessionToken,
     ): ModularWriteResult = withContext(NonCancellable + dispatcher) {
         val active = requireActiveSession(expectedSession)
+        val valueJson = Json.encodeToString<Value>(value)
+        active.requireAuthorization()
         active.bridge.writeSetting(
             sessionToken = active.sessionToken,
             revision = expectedRevision.toULong(),
             settingId = settingId,
-            valueJson = Json.encodeToString<Value>(value),
+            valueJson = valueJson,
         )
     }
 
@@ -379,10 +388,12 @@ class ModularDeviceService internal constructor(
         expectedSession: ModularSessionToken,
     ): ModularLiveEqualizerOutcome = withContext(NonCancellable + dispatcher) {
         val active = requireActiveSession(expectedSession)
+        val valueJson = Json.encodeToString<Value>(value)
+        active.requireAuthorization()
         active.bridge.setEqualizerLive(
             sessionToken = active.sessionToken,
             revision = expectedRevision.toULong(),
-            valueJson = Json.encodeToString<Value>(value),
+            valueJson = valueJson,
         )
     }
 
@@ -400,8 +411,9 @@ class ModularDeviceService internal constructor(
         expectedRevision: Long,
         expectedSession: ModularSessionToken,
     ): ModularWriteResult = withContext(NonCancellable + dispatcher) {
-        val active = requireActiveSession(expectedSession)
+        val active = requireControllableSession(expectedSession)
         active.bridge.setLocalSourceName(localSourceName?.invoke())
+        active.requireAuthorization()
         active.bridge.writePeer(
             sessionToken = active.sessionToken,
             revision = expectedRevision.toULong(),
@@ -418,8 +430,9 @@ class ModularDeviceService internal constructor(
      */
     suspend fun refreshPeers(expectedRevision: Long, expectedSession: ModularSessionToken): ModularWriteResult =
         withContext(NonCancellable + dispatcher) {
-            val active = requireActiveSession(expectedSession)
+            val active = requireControllableSession(expectedSession)
             active.bridge.setLocalSourceName(localSourceName?.invoke())
+            active.requireAuthorization()
             active.bridge.refreshPeers(
                 sessionToken = active.sessionToken,
                 revision = expectedRevision.toULong(),
@@ -437,8 +450,11 @@ class ModularDeviceService internal constructor(
         expectedSession: ModularSessionToken?,
         write: (ModularSessionBridge) -> ModularWriteResult,
     ): ModularWriteResult = withContext(NonCancellable + dispatcher) {
-        write(requireActiveSession(expectedSession).bridge)
+        write(requireControllableSession(expectedSession).bridge)
     }
+
+    private fun requireControllableSession(expectedSession: ModularSessionToken?): ActiveSession =
+        requireActiveSession(expectedSession).also { it.requireAuthorization() }
 
     /**
      * The session the caller observed, or a typed refusal when it is gone or was replaced.
@@ -561,7 +577,13 @@ class ModularDeviceService internal constructor(
         }
     }
 
-    private fun openLocked(target: ModularSessionTarget, openedGeneration: AtomicLong, abandoned: AtomicBoolean) {
+    private fun openLocked(
+        target: ModularSessionTarget,
+        openedGeneration: AtomicLong,
+        abandoned: AtomicBoolean,
+        canOpen: () -> Boolean,
+    ): Boolean {
+        val stillAuthorized = { !abandoned.get() && canOpen() }
         val opened = createSession()
         val generation = synchronized(lock) {
             val generation = nextGeneration
@@ -570,30 +592,43 @@ class ModularDeviceService internal constructor(
         }
         openedGeneration.set(generation)
         try {
+            val connector = if (target is ModularSessionTarget.Rfcomm) {
+                val connector = createConnector?.invoke(stillAuthorized)
+                    ?: throw IllegalStateException("this modular device service has no Android RFCOMM connector")
+                opened.setLocalSourceName(localSourceName?.invoke())
+                connector
+            } else {
+                null
+            }
+            if (!stillAuthorized()) {
+                runCatching { opened.destroy() }
+                return false
+            }
             when (target) {
                 ModularSessionTarget.DemoA3954 -> opened.openDemo()
 
-                is ModularSessionTarget.Rfcomm -> {
-                    val connector = createConnector?.invoke()
-                        ?: throw IllegalStateException("this modular device service has no Android RFCOMM connector")
-                    opened.setLocalSourceName(localSourceName?.invoke())
-                    opened.openReal(
-                        ModularRfcommTarget(
-                            macAddress = target.macAddress,
-                            serviceUuid = target.serviceUuid,
-                            ambiguousModel = target.ambiguousModel,
-                        ),
-                        connector,
-                    )
-                }
+                is ModularSessionTarget.Rfcomm -> opened.openReal(
+                    ModularRfcommTarget(
+                        macAddress = target.macAddress,
+                        serviceUuid = target.serviceUuid,
+                        ambiguousModel = target.ambiguousModel,
+                    ),
+                    requireNotNull(connector),
+                )
             }
             val initial = opened.currentView()
             val registrationId = synchronized(lock) {
-                if (abandoned.get()) {
-                    // An open abandoned while the native call ran never becomes visible.
+                if (!stillAuthorized()) {
+                    // A session that lost its admission during the native open never becomes visible.
                     null
                 } else {
-                    val active = ActiveSession(generation, opened, initial.revision, initial.sessionToken)
+                    val active = ActiveSession(
+                        generation,
+                        opened,
+                        initial.revision,
+                        initial.sessionToken,
+                        stillAuthorized,
+                    )
                     session = active
                     val registrationId = nextRegistrationId
                     nextRegistrationId += 1
@@ -604,7 +639,7 @@ class ModularDeviceService internal constructor(
             }
             if (registrationId == null) {
                 runCatching { opened.destroy() }
-                return
+                return false
             }
             // The bridge delivers the cached revision before subscribe returns; it is ignored as a
             // duplicate, and every later revision is accepted only for this generation and registration.
@@ -612,6 +647,7 @@ class ModularDeviceService internal constructor(
             synchronized(lock) {
                 session?.takeIf { it.generation == generation }?.registration = registration
             }
+            return true
         } catch (failure: Throwable) {
             synchronized(lock) {
                 if (session?.generation == generation) {
@@ -688,10 +724,15 @@ class ModularDeviceService internal constructor(
         val bridge: ModularSessionBridge,
         var lastRevision: ULong,
         val sessionToken: ULong,
+        private val stillAuthorized: () -> Boolean,
     ) {
         var registrationId: Long = 0
         var registration: ModularSessionRegistration? = null
         var closing: Boolean = false
+
+        fun requireAuthorization() {
+            if (!stillAuthorized()) throw ModularSessionNotOpenException()
+        }
     }
 
     private companion object {

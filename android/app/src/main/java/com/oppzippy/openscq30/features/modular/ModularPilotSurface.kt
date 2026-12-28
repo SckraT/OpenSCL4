@@ -67,7 +67,8 @@ sealed interface ModularPilotSurface {
     }
 
     /** The session ended with a typed cause; the surfaces offer the existing retry action. */
-    data class Lost(val deviceLabel: String?, val failure: ModularPilotFailure) : ModularPilotSurface
+    data class Lost(val deviceLabel: String?, val failure: ModularPilotFailure, val canRetry: Boolean = true) :
+        ModularPilotSurface
 }
 
 /** The confirmed public model code the device surfaces may show, or null when no snapshot was confirmed. */
@@ -131,6 +132,11 @@ object ModularPilotTile {
 }
 
 /** Maps one published pilot revision onto the surface projection. */
+internal fun ModularPilotState.toSurface(): ModularPilotSurface {
+    val surface = view.toSurface()
+    return if (awaitingAudioProfile && surface is ModularPilotSurface.Lost) surface.copy(canRetry = false) else surface
+}
+
 internal fun ModularPilotView.toSurface(): ModularPilotSurface = when (val connection = connection) {
     is ModularPilotConnection.Connecting,
     is ModularPilotConnection.PoweringOff,

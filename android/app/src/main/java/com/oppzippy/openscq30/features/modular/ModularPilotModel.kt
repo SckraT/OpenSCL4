@@ -76,6 +76,8 @@ data class ModularPilotState(
      * new card. It is not an address and is never rendered.
      */
     val targetKey: Long = 0L,
+    /** The coordinator is waiting for a confirmed audio profile before it can reopen the RFCOMM socket. */
+    val awaitingAudioProfile: Boolean = false,
 )
 
 /** Confirmed device snapshot of the modular session. */
