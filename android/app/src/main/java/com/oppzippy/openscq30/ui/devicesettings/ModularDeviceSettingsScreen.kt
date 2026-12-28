@@ -102,7 +102,6 @@ import com.oppzippy.openscq30.ui.sound.BOTH_EARBUDS_SETTING_IDS
 import com.oppzippy.openscq30.ui.sound.LocalPendingSettingWrites
 import com.oppzippy.openscq30.ui.sound.LocalSettingAvailability
 import com.oppzippy.openscq30.ui.sound.LocalSettingControls
-import com.oppzippy.openscq30.ui.sound.LocalSettingWriteErrors
 import com.oppzippy.openscq30.ui.sound.LocalSettingsReadOnly
 import com.oppzippy.openscq30.ui.sound.ModularEqualizerPage
 import com.oppzippy.openscq30.ui.sound.ModularProfilesPage
@@ -266,6 +265,7 @@ fun ModularDeviceSettingsScreen(
      * loop may keep polling. The manual [onRefreshPeers] stays the only path that shows a typed result.
      */
     onAutomaticRefreshPeers: suspend (ModularPilotState) -> Boolean = { true },
+    onNotificationPermissionGranted: () -> Unit = {},
     featuredSettingSlots: List<String?> = emptyList(),
     quickPresetSlots: List<String?> = emptyList(),
     onFeaturedSettingSlotChange: (Int, String?) -> Unit = { _, _ -> },
@@ -555,7 +555,6 @@ fun ModularDeviceSettingsScreen(
             }
             CompositionLocalProvider(
                 LocalPendingSettingWrites provides pendingWrites,
-                LocalSettingWriteErrors provides emptyMap(),
                 LocalSettingsReadOnly provides (readOnly || pendingWrites.isNotEmpty()),
                 LocalSettingAvailability provides content.availability,
                 LocalSettingControls provides content.controls,
@@ -716,6 +715,7 @@ fun ModularDeviceSettingsScreen(
                     }
                     composable(MODULAR_NOTIFICATIONS) {
                         StatusNotificationScreen(
+                            onNotificationPermissionGranted = onNotificationPermissionGranted,
                             settingIds = settings.map { it.first },
                             featuredSettingSlots = featuredSettingSlots,
                             onFeaturedSettingSlotChange = onFeaturedSettingSlotChange,

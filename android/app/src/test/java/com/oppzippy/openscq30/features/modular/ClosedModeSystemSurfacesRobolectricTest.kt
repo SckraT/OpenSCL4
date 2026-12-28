@@ -14,6 +14,7 @@ import android.os.Looper
 import android.os.Parcel
 import androidx.test.core.app.ApplicationProvider
 import com.oppzippy.openscq30.R
+import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectService
 import com.oppzippy.openscq30.features.autoconnect.handleAutoStart
 import com.oppzippy.openscq30.features.autoconnect.turnOffAutoConnectWithoutNotifications
@@ -26,6 +27,7 @@ import com.oppzippy.openscq30.features.soundcoredevice.ModularTargetResolution
 import com.oppzippy.openscq30.features.soundcoredevice.ModularTargetResolver
 import com.oppzippy.openscq30.features.soundcoredevice.RfcommServiceDiscovery
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
+import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceServiceConnections
 import com.oppzippy.openscq30.features.soundcoredevice.service.VersionedQuickPresetNotificationSlot
 import com.oppzippy.openscq30.features.whatsnew.WhatsNewStore
 import com.oppzippy.openscq30.lib.bindings.ModularIoStage
@@ -39,8 +41,13 @@ import com.oppzippy.openscq30.ui.theme.ThemeType
 import com.oppzippy.openscq30.widget.WidgetSetting
 import com.oppzippy.openscq30.widget.modularWidgetRows
 import com.oppzippy.openscq30.widget.toWidgetState
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -135,10 +142,6 @@ class ClosedModeSystemSurfacesRobolectricTest {
         assertNull(
             "an inactive surface has no device notification",
             ModularDeviceNotification.build(context, ModularPilotSurface.Inactive, revision),
-        )
-        assertNull(
-            "a suppressed surface leaves the legacy notification alone",
-            ModularDeviceNotification.build(context, ModularPilotSurface.Suppressed, revision),
         )
 
         ModularDeviceNotification.post(
@@ -595,22 +598,33 @@ class ClosedModeSystemSurfacesRobolectricTest {
     }
 
     @Test
-    fun modularSessionDefaultsOnAndRespectsAnExplicitOptOutAfterRestart() {
-        val prefs = Preferences(context)
-        assertTrue(prefs.modularSession)
-        assertTrue(prefs.modularSessionFlow.value)
-
-        prefs.modularSession = false
-        val reopened = Preferences(context)
-        assertFalse(reopened.modularSession)
-        assertFalse(reopened.modularSessionFlow.value)
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun oldBackendPreferenceCannotDivertTheSavedDeviceOnUpgrade() = runTest {
+        val raw = context.getSharedPreferences("preferences", Context.MODE_PRIVATE)
+        val address = "00:00:00:00:00:01"
+        for (flag in listOf(null, true, false)) {
+            raw.edit().apply {
+                if (flag == null) remove("modularSession") else putBoolean("modularSession", flag)
+                putString("lastDeviceMacAddress", address)
+                putBoolean("autoConnect", true)
+            }.apply()
+            val reloaded = Preferences(context)
+            assertTrue(reloaded.autoConnect)
+            val coordinator = mockk<AutoConnectCoordinator>(relaxed = true)
+            every { coordinator.requestServiceStart(address, false, any()) } answers
+                { thirdArg<(Boolean) -> Boolean>()(true) }
+            val connections = DeviceServiceConnections(coordinator, this)
+            connections.select(requireNotNull(reloaded.lastDeviceMacAddress))
+            advanceUntilIdle()
+            assertEquals(address, connections.modularTargetAddress.value)
+            verify(exactly = 1) { coordinator.requestServiceStart(address, false, any()) }
+        }
     }
 
     @Test
     fun preferencesAndWhatsNewKeepTheirKeysAndValuesAcrossReloadedStores() {
         val preferences = Preferences(context)
         preferences.autoConnect = true
-        preferences.modularSession = true
         preferences.theme = ThemeType.Dark
         preferences.dynamicColor = true
         preferences.earbudsColor = EarbudsColor.Black
@@ -624,7 +638,6 @@ class ClosedModeSystemSurfacesRobolectricTest {
 
         val reloaded = Preferences(context)
         assertTrue(reloaded.autoConnect)
-        assertTrue(reloaded.modularSession)
         assertEquals(ThemeType.Dark, reloaded.theme)
         assertTrue(reloaded.dynamicColor)
         assertEquals(EarbudsColor.Black, reloaded.earbudsColor)
@@ -638,7 +651,6 @@ class ClosedModeSystemSurfacesRobolectricTest {
         assertEquals(
             setOf(
                 "autoConnect",
-                "modularSession",
                 "theme",
                 "dynamicColor",
                 "earbudsColor",

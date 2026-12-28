@@ -3,11 +3,9 @@
 //! The platform adapter on the Kotlin side owns Bluetooth permissions, adapter
 //! state and bonded-device enumeration; this module applies the shared model
 //! and RFCOMM service selection rules and returns typed connection variants.
-//! It never creates `OpenSCQ30Session`, a driver or a connection. Every search
-//! carries a generation bound to this instance: cancelling or starting another
-//! search invalidates the previous result, and `validate` rejects a stale or
-//! foreign snapshot. Refusals are typed `ModularDiscoveryError` values and
-//! never substitute a virtual demonstration device.
+//! Cancelling or starting another search invalidates the previous result.
+//! `validate` rejects a stale snapshot or one from a different instance.
+//! Failures return `ModularDiscoveryError` without substituting a demo device.
 //!
 //! The bridge reports the only virtual demonstration device the Android modular
 //! session can open: A3954. A demonstration record of any other model cannot be
@@ -23,8 +21,7 @@ use std::{
 use async_trait::async_trait;
 use openscq30_i18n::Translate;
 use openscq30_lib::{
-    DeviceModel,
-    connection::ConnectionDescriptor,
+    ConnectionDescriptor, DeviceModel,
     discovery::{
         ConnectionVariant, DiscoveredDevice, Discovery, DiscoveryError, DiscoveryRequest,
         DiscoverySnapshot, DiscoverySource, ModelResolution, RedactedMac,

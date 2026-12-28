@@ -28,11 +28,6 @@ REGISTRY_PATH = ROOT / "docs/model-parity-1.2.json"
 SHARED_PATH = ROOT / "docs/model-parity-surfaces.json"
 BASELINE_PATH = ROOT / "docs/model-parity-android-baseline.json"
 FIXTURES_PATH = ROOT / "docs/model-parity-android-fixtures.json"
-TEST_REF = (
-    "test:android/app/src/test/java/com/oppzippy/openscq30/ui/"
-    "DeviceSettingsWriteTest.kt::"
-    "appliedSettingClearsPendingOnlyAfterTheConfirmedStateIsVisible"
-)
 
 SPEC = importlib.util.spec_from_file_location("model_parity_android", SCRIPT)
 android = importlib.util.module_from_spec(SPEC)
@@ -889,7 +884,7 @@ class ValidDocumentTest(unittest.TestCase):
         for call_site in self.gate.data["callSites"]:
             with self.subTest(call_site=call_site["id"]):
                 self.assertIsNone(
-                    self.gate._resolve_reference(call_site["ref"]),
+                    self.gate._resolve_baseline_reference(call_site["ref"]),
                     call_site["ref"],
                 )
 
@@ -2551,9 +2546,8 @@ class InvalidDocumentTest(unittest.TestCase):
             "resolved capabilityGap needs test: or run: evidence", self.errors()
         )
         entry["evidence"] = [
-            "test:android/app/src/test/java/com/oppzippy/openscq30/ui/"
-            "DeviceSettingsWriteTest.kt::"
-            "appliedSettingClearsPendingOnlyAfterTheConfirmedStateIsVisible"
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/"
+            "ModularSettingsWriterTest.kt::aWriteUsesTheDisplayedTokenAndRevisionAndWaitsForItsTypedResult"
         ]
         self.assertEqual([], self.gate.validate())
 
@@ -3371,6 +3365,19 @@ class DriverTest(unittest.TestCase):
         self.assertEqual(2, result.returncode, result.stdout + result.stderr)
         self.assertIn("structural error", result.stderr)
         self.assertIn("A3004: missing required model operation(s): write-settings", result.stderr)
+
+    def test_a6_strict_copy_rejects_a_baseline_source_reused_as_live_evidence(self):
+        def use_legacy_source_as_evidence(data):
+            row = data["models"][0]["rows"][0]
+            historical = next(ref for ref in row["legacy"] if "DeviceSettingsManager.kt" in ref)
+            row["evidence"].append(historical)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.make_root(directory, mutate=use_legacy_source_as_evidence)
+            self.assertFalse((root / ".git").exists())
+            result = self.run_script("--root", str(root), "--check", "--strict")
+        self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+        self.assertIn("DeviceSettingsManager.kt does not exist", result.stderr)
 
     def test_a6_strict_copy_rejects_a_bad_test_reference(self):
         def break_test_reference(data):

@@ -1,88 +1,102 @@
 package com.oppzippy.openscq30
 
-import com.oppzippy.openscq30.actions.addAndConnectToDemoDevice
+import android.content.Context
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import com.oppzippy.openscq30.actions.addDemoDevice
-import com.oppzippy.openscq30.lib.bindings.DeviceModel
-import com.oppzippy.openscq30.lib.bindings.MacAddr6
-import com.oppzippy.openscq30.lib.bindings.ManualConnectionBackends
-import com.oppzippy.openscq30.lib.bindings.NoHandle
-import com.oppzippy.openscq30.lib.bindings.OpenScq30Device
-import com.oppzippy.openscq30.lib.bindings.OpenScq30Exception
-import com.oppzippy.openscq30.lib.bindings.OpenScq30Session
-import com.oppzippy.openscq30.lib.bindings.newSessionWithInMemoryDb
+import com.oppzippy.openscq30.actions.awaitListItem
+import com.oppzippy.openscq30.features.modular.DeviceSelectionDiscovery
+import com.oppzippy.openscq30.features.modular.ModularCatalogModule
+import com.oppzippy.openscq30.features.modular.SavedDevicesCatalog
+import com.oppzippy.openscq30.features.modular.SavedDevicesCatalogException
+import com.oppzippy.openscq30.features.modular.SavedDevicesFailure
+import com.oppzippy.openscq30.lib.bindings.ModularDiscovery
 import com.oppzippy.openscq30.lib.bindings.translateDeviceModel
-import com.oppzippy.openscq30.lib.hilt.OpenSCQ30SessionModule
-import com.oppzippy.openscq30.lib.wrapper.ConnectionDescriptor
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
+import com.oppzippy.openscq30.ui.deviceselection.splitBrand
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.android.testing.BindValue
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.UninstallModules
-import kotlinx.coroutines.runBlocking
+import dagger.hilt.components.SingletonComponent
 import org.junit.Test
 
-@UninstallModules(OpenSCQ30SessionModule::class)
+@UninstallModules(ModularCatalogModule::class)
 @HiltAndroidTest
 class ErrorHandlingTest : OpenSCQ30RootTestBase() {
-    val fakeSession = FakeOpenSCQ30Session(runBlocking { newSessionWithInMemoryDb() })
+    private val savedDemo = FailingSavedDevicesCatalog()
+    private val modelName get() = translateDeviceModel("SoundcoreA3954")
 
     @BindValue
-    val session: OpenScq30Session = fakeSession
+    val catalog: SavedDevicesCatalog = savedDemo
 
     @Test
     fun showsToastWhenErrorPairing() {
-        fakeSession.pairThrows = true
+        savedDemo.refusePair = true
 
-        addDemoDevice(composeRule, translateDeviceModel("SoundcoreA3028"))
-        composeRule.waitForIdle() // wait for toast to be shown
-        composeRule.waitUntil(
-            4000,
-            { toasts.any { it == getString(R.string.error_pairing) } },
-        )
+        addDemoDevice(composeRule, modelName)
+        composeRule.waitUntil(uiTimeoutMillis()) {
+            toasts.any { it == getString(R.string.error_pairing) }
+        }
     }
 
     @Test
-    fun showsToastWhenErrorConnecting() {
-        fakeSession.connectWithBackendsThrows = true
+    fun showsFailureAndRetryWhenTheSavedDeviceCannotBeRead() {
+        addDemoDevice(composeRule, modelName)
+        val card = hasText(splitBrand(modelName).second) and hasClickAction()
+        awaitListItem(composeRule, card)
 
-        addAndConnectToDemoDevice(composeRule, translateDeviceModel("SoundcoreA3028"))
+        savedDemo.refuseRead = true
+        composeRule.onNode(card).performClick()
 
-        composeRule.waitForIdle() // wait for toast to be shown
-        composeRule.waitUntil(
-            4000,
-            { toasts.any { it == getString(R.string.error_connecting) } },
-        )
-    }
-}
-
-class FakeOpenSCQ30Session(private val real: OpenScq30Session) : OpenScq30Session(NoHandle) {
-    var pairThrows = false
-    var connectWithBackendsThrows = false
-
-    override suspend fun pairedDevices(): List<PairedDevice> = real.pairedDevices()
-
-    override suspend fun listDemoDevices(model: DeviceModel): List<ConnectionDescriptor> = real.listDemoDevices(model)
-
-    override suspend fun listDevicesWithBackends(
-        backends: ManualConnectionBackends,
-        model: DeviceModel,
-    ): List<ConnectionDescriptor> = real.listDevicesWithBackends(backends, model)
-
-    override suspend fun unpair(macAddress: MacAddr6) = real.unpair(macAddress)
-
-    override suspend fun pair(pairedDevice: PairedDevice) {
-        if (pairThrows) {
-            throw OpenScq30Exception.DeviceException("fake")
+        val failure = getString(R.string.modular_pilot_failure_transport)
+        composeRule.waitUntil(uiTimeoutMillis()) {
+            composeRule.onAllNodes(hasText(failure)).fetchSemanticsNodes().isNotEmpty()
         }
-        real.pair(pairedDevice)
+        composeRule.onNodeWithText(getString(R.string.sound_overview_retry)).assertExists()
     }
 
-    override suspend fun connectWithBackends(
-        backends: ManualConnectionBackends,
-        macAddress: MacAddr6,
-    ): OpenScq30Device {
-        if (connectWithBackendsThrows) {
-            throw OpenScq30Exception.DeviceException("fake")
+    @Module
+    @InstallIn(SingletonComponent::class)
+    object DiscoveryModule {
+        @Provides
+        fun discovery(@ApplicationContext context: Context): ModularDiscovery =
+            ModularCatalogModule.provideModularDiscovery(context)
+
+        @Provides
+        fun deviceSelection(
+            @ApplicationContext context: Context,
+            discovery: ModularDiscovery,
+        ): DeviceSelectionDiscovery = ModularCatalogModule.provideDeviceSelectionDiscovery(context, discovery)
+    }
+
+    private class FailingSavedDevicesCatalog : SavedDevicesCatalog {
+        @Volatile
+        var refusePair = false
+
+        @Volatile
+        var refuseRead = false
+
+        @Volatile
+        private var saved: PairedDevice? = null
+
+        override suspend fun list(): List<PairedDevice> {
+            if (refuseRead) throw SavedDevicesCatalogException(SavedDevicesFailure.STORAGE)
+            return listOfNotNull(saved)
         }
-        return real.connectWithBackends(backends, macAddress)
+
+        override suspend fun pair(device: PairedDevice) {
+            if (refusePair) throw SavedDevicesCatalogException(SavedDevicesFailure.STORAGE)
+            saved = device
+        }
+
+        override suspend fun unpair(macAddress: String) {
+            if (saved?.macAddress.equals(macAddress, ignoreCase = true)) saved = null
+        }
     }
 }

@@ -17,10 +17,8 @@ import com.oppzippy.openscq30.features.modular.ModularSessionToken
 import com.oppzippy.openscq30.features.modular.ModularSettingWriteFeedback
 import com.oppzippy.openscq30.features.preferences.DeviceUiPreferencesViewModel
 import com.oppzippy.openscq30.features.preferences.Preferences
-import com.oppzippy.openscq30.features.soundcoredevice.service.ConnectionStatus
 import com.oppzippy.openscq30.lib.wrapper.Setting
 import com.oppzippy.openscq30.ui.DeviceScreen
-import com.oppzippy.openscq30.ui.DeviceSettingsManager
 import com.oppzippy.openscq30.ui.ModularDeviceScreenState
 import com.oppzippy.openscq30.ui.ModularStoredPresetsUiState
 import com.oppzippy.openscq30.ui.OpenSCQ30RootViewModel
@@ -232,7 +230,6 @@ class ModularOverviewSystemBatteryRobolectricTest {
             OpenSCQ30Theme(dynamicColor = false) {
                 DeviceScreen(
                     viewModel = deviceScreenViewModel(),
-                    status = ConnectionStatus.Disconnected,
                     modularScreen = modularScreen,
                     requestedMacAddress = requestedMacAddress,
                     preferences = preferencesViewModel,
@@ -247,7 +244,6 @@ class ModularOverviewSystemBatteryRobolectricTest {
 
     private fun deviceScreenViewModel(): OpenSCQ30RootViewModel {
         val viewModel = mockk<OpenSCQ30RootViewModel>(relaxed = true)
-        every { viewModel.deviceSettingsManager } returns MutableStateFlow<DeviceSettingsManager?>(null)
         every { viewModel.modularPendingWrites } returns MutableStateFlow<Map<String, PendingSettingWrite>>(emptyMap())
         every { viewModel.modularWriteFeedback } returns MutableStateFlow<ModularSettingWriteFeedback?>(null)
         every { viewModel.modularStoredPresets } returns MutableStateFlow(ModularStoredPresetsUiState())

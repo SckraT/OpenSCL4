@@ -2,6 +2,13 @@
 
 > [Итоговая виртуальная приёмка #431](evidence/431-android-a6-acceptance.md) — 40 кодов, 194/194 строк подтверждены. Числа предыдущих раундов ниже сохранены для истории.
 
+После [#528](https://github.com/SckraT/OpenSCL4/issues/528) Android использует только модульную сессию.
+Для сравнения с прежним клиентом в [реестре источников](model-parity-provenance.json) сохранены
+точные фрагменты Kotlin из `sourceRevision`. Проверка сверяет хеш каждого фрагмента с учётом пути,
+ревизии и символа. Когда исходный коммит доступен, она также сверяет строки с Git.
+Архив применим только к исходному поведению (`callSites` и `legacy`).
+Для подтверждения текущей реализации нужны действующие ссылки из `evidence`.
+
 [#421](https://github.com/SckraT/OpenSCL4/issues/421) · [#420](https://github.com/SckraT/OpenSCL4/issues/420) ·
 [волна #261](https://github.com/SckraT/OpenSCL4/issues/261) ·
 [решение #143](https://github.com/SckraT/OpenSCL4/issues/143#issuecomment-7135073153)

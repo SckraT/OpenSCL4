@@ -8,6 +8,7 @@ mod api;
 pub mod client;
 #[cfg(feature = "legacy-protocol")]
 mod connection_backend;
+mod connection_descriptor;
 mod device_model;
 #[cfg(feature = "legacy-protocol")]
 mod devices;
@@ -21,6 +22,7 @@ pub mod util;
 pub use api::*;
 #[cfg(feature = "legacy-protocol")]
 pub use connection_backend::*;
+pub use connection_descriptor::ConnectionDescriptor;
 pub use device_model::DeviceModel;
 pub use discovery::{
     ConnectionVariant, DiscoveredDevice, Discovery, DiscoveryError, DiscoveryRequest,

@@ -17,7 +17,7 @@ import com.oppzippy.openscq30.features.modular.ModularPilotSurface
 import com.oppzippy.openscq30.features.modular.ModularPilotSurfacePresenter
 import com.oppzippy.openscq30.features.modular.ModularPilotSurfaceRevision
 import com.oppzippy.openscq30.features.modular.ModularSessionToken
-import com.oppzippy.openscq30.features.modular.SavedDevicesCatalog
+import com.oppzippy.openscq30.features.modular.closedView
 import com.oppzippy.openscq30.features.modular.failedView
 import com.oppzippy.openscq30.features.modular.readyView
 import com.oppzippy.openscq30.features.modular.snapshot
@@ -26,15 +26,12 @@ import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
 import com.oppzippy.openscq30.features.phonelink.FakePhoneLinkMonitor
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkSignals
 import com.oppzippy.openscq30.features.phonelink.canonicalMacAddress
-import com.oppzippy.openscq30.features.preferences.Preferences
-import com.oppzippy.openscq30.features.statusnotification.storage.FeaturedSettingSlotDao
-import com.oppzippy.openscq30.features.statusnotification.storage.QuickPresetSlotDao
-import com.oppzippy.openscq30.lib.bindings.OpenScq30Session
-import dagger.Lazy as DaggerLazy
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -49,7 +46,7 @@ import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
 
 /**
- * The foreground notification of the closed-mode service reads this owner's phone-link gate.
+ * The foreground notification reads this owner's phone-link gate.
  *
  * In the returned-link window (blocked + needsFreshSync) the coordinator can still publish the
  * pre-loss Ready revision; the notification surface must be read-only there like the presenter, the
@@ -83,24 +80,17 @@ class DeviceServiceForegroundNotificationTest {
         val coordinator = mockk<AutoConnectCoordinator>(relaxed = true) {
             every { pilotState } returns state
             every { activeTargetAddress() } returns address
-            every { canOpenSavedDevice(any(), any()) } returns true
+            every { requestServiceStart(any(), any(), any()) } answers {
+                thirdArg<(Boolean) -> Boolean>()(true)
+            }
         }
         serviceController = Robolectric.buildService(DeviceService::class.java)
         deviceService = serviceController.get()
         skipHiltInjection(deviceService)
         attachContext(deviceService, ApplicationProvider.getApplicationContext())
-        deviceService.legacySession = DaggerLazy { mockk<OpenScq30Session>(relaxed = true) }
-        deviceService.savedDevices = mockk<SavedDevicesCatalog>(relaxed = true)
-        deviceService.notificationBuilder = mockk(relaxed = true)
-        deviceService.quickPresetSlotDao = mockk<QuickPresetSlotDao>(relaxed = true)
-        deviceService.featuredSettingSlotDao = mockk<FeaturedSettingSlotDao>(relaxed = true)
-        deviceService.preferences = mockk<Preferences>(relaxed = true) {
-            every { modularSession } returns true
-        }
         deviceService.modularCoordinator = coordinator
         deviceService.modularPilotSurfacePresenter = mockk<ModularPilotSurfacePresenter>(relaxed = true)
         deviceService.phoneLinkMonitor = phoneLinkMonitor
-        deviceService.legacyGate = mockk<LegacyConnectionGate>(relaxed = true)
         serviceController.create()
     }
 
@@ -108,6 +98,32 @@ class DeviceServiceForegroundNotificationTest {
     fun tearDown() {
         serviceController.destroy()
         shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Test
+    fun aRefusedDuplicateForegroundStartUsesTheLatestStartIdOnMain() {
+        state.value = ModularPilotState(sequence = 1L, view = closedView(1uL).toPilotView())
+        val replies = mutableListOf<(Boolean) -> Boolean>()
+        every { deviceService.modularCoordinator.requestServiceStart(any(), any(), any()) } answers {
+            replies += thirdArg<(Boolean) -> Boolean>()
+        }
+        val intent = Intent(ApplicationProvider.getApplicationContext(), DeviceService::class.java)
+            .putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, address)
+            .putExtra(DeviceService.INTENT_EXTRA_FROM_SYSTEM_EVENT, true)
+
+        deviceService.onStartCommand(intent, 0, 7)
+        shadowOf(Looper.getMainLooper()).idle()
+        deviceService.onStartCommand(intent, 0, 8)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, replies.size)
+        runBlocking(Dispatchers.Default) { replies.single()(false) }
+
+        val service = shadowOf(deviceService)
+        assertFalse(service.isStoppedBySelf)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(8, service.stopSelfResultId)
+        assertTrue(service.isForegroundStopped)
+        assertFalse(DeviceService.isRunning.value)
     }
 
     @Test

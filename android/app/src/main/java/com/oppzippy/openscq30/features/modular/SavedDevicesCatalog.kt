@@ -2,9 +2,7 @@ package com.oppzippy.openscq30.features.modular
 
 import com.oppzippy.openscq30.lib.bindings.ModularSavedDevices
 import com.oppzippy.openscq30.lib.bindings.ModularSavedDevicesException
-import com.oppzippy.openscq30.lib.bindings.OpenScq30Session
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
-import dagger.Lazy
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -28,8 +26,7 @@ class SavedDevicesCatalogException(val failure: SavedDevicesFailure) : Exception
 /**
  * The saved-device catalog used by the selection screen, autoconnect, the service and the widget.
  *
- * In closed mode it is backed by the shared Rust catalog over the legacy SQLite database; with
- * closed mode off it delegates to the unchanged legacy OpenScq30Session.
+ * The shared Rust catalog opens the existing SQLite database.
  */
 interface SavedDevicesCatalog {
     suspend fun list(): List<PairedDevice>
@@ -139,28 +136,4 @@ internal class ModularSavedDevicesCatalog(
             initialized = true
         }
     }
-}
-
-/** The unchanged legacy session path, kept until #278 switches the default. */
-internal class LegacySavedDevicesCatalog(private val session: Lazy<OpenScq30Session>) : SavedDevicesCatalog {
-    override suspend fun list(): List<PairedDevice> = session.get().pairedDevices()
-
-    override suspend fun pair(device: PairedDevice) = session.get().pair(device)
-
-    override suspend fun unpair(macAddress: String) = session.get().unpair(macAddress)
-}
-
-/** Chooses the modular catalog or the legacy session on every call from the current preference. */
-internal class DeviceCatalog(
-    private val isModular: () -> Boolean,
-    private val modular: SavedDevicesCatalog,
-    private val legacy: SavedDevicesCatalog,
-) : SavedDevicesCatalog {
-    private fun current(): SavedDevicesCatalog = if (isModular()) modular else legacy
-
-    override suspend fun list(): List<PairedDevice> = current().list()
-
-    override suspend fun pair(device: PairedDevice) = current().pair(device)
-
-    override suspend fun unpair(macAddress: String) = current().unpair(macAddress)
 }

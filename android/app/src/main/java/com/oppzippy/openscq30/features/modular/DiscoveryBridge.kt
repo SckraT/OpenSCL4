@@ -7,19 +7,15 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
 import androidx.core.app.ActivityCompat
-import com.oppzippy.openscq30.features.soundcoredevice.connectionBackends
 import com.oppzippy.openscq30.lib.bindings.ModularDiscoveredDevice
 import com.oppzippy.openscq30.lib.bindings.ModularDiscovery
 import com.oppzippy.openscq30.lib.bindings.ModularDiscoveryException
 import com.oppzippy.openscq30.lib.bindings.ModularDiscoveryRequest
 import com.oppzippy.openscq30.lib.bindings.ModularDiscoverySource
-import com.oppzippy.openscq30.lib.bindings.OpenScq30Session
 import com.oppzippy.openscq30.lib.wrapper.ConnectionDescriptor
-import dagger.Lazy
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -166,9 +162,9 @@ internal class AndroidModularDiscoverySource(
     }
 }
 
-/** Lists the devices offered by the add-device screen through shared discovery or the legacy session. */
+/** Lists the devices offered by the add-device screen through shared discovery. */
 interface DeviceSelectionDiscovery {
-    suspend fun listDevices(model: String, isDemoMode: Boolean, scope: CoroutineScope): List<ConnectionDescriptor>
+    suspend fun listDevices(model: String, isDemoMode: Boolean): List<ConnectionDescriptor>
 }
 
 /**
@@ -184,8 +180,8 @@ internal class ModularDeviceSelectionDiscovery(
     private val unknownName: () -> String,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val onFailure: (DiscoveryFailure) -> Unit = ::logDiscoveryFailure,
-) {
-    suspend fun listDevices(model: String, isDemoMode: Boolean): List<ConnectionDescriptor> {
+) : DeviceSelectionDiscovery {
+    override suspend fun listDevices(model: String, isDemoMode: Boolean): List<ConnectionDescriptor> {
         if (isDemoMode) {
             return demoDescriptor(model)?.let(::listOf) ?: emptyList()
         }
@@ -206,25 +202,5 @@ internal class ModularDeviceSelectionDiscovery(
             onFailure(error.failure)
             emptyList()
         }
-    }
-}
-
-/** Chooses the modular discovery or the unchanged legacy session from the current preference. */
-internal class AppDeviceSelectionDiscovery(
-    private val isModular: () -> Boolean,
-    private val modular: ModularDeviceSelectionDiscovery,
-    private val legacySession: Lazy<OpenScq30Session>,
-    private val application: Context,
-) : DeviceSelectionDiscovery {
-    override suspend fun listDevices(
-        model: String,
-        isDemoMode: Boolean,
-        scope: CoroutineScope,
-    ): List<ConnectionDescriptor> = if (isModular()) {
-        modular.listDevices(model, isDemoMode)
-    } else if (isDemoMode) {
-        legacySession.get().listDemoDevices(model)
-    } else {
-        legacySession.get().listDevicesWithBackends(connectionBackends(application, scope), model)
     }
 }

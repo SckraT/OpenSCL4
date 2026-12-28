@@ -9,9 +9,7 @@ import com.oppzippy.openscq30.lib.bindings.AndroidRfcommLink
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
 import com.oppzippy.openscq30.lib.bindings.ModularRfcommService
 import com.oppzippy.openscq30.lib.bindings.ModularRfcommTarget
-import com.oppzippy.openscq30.lib.bindings.OpenScq30Session
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
-import dagger.Lazy as DaggerLazy
 import java.util.UUID
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -22,12 +20,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The closed-mode coordinator consumes the shared saved-device catalog for its target
+ * The coordinator consumes the shared saved-device catalog for its target
  * and re-resolves the current RFCOMM service on recovery.
  *
  * The catalog bridge and the Bluetooth service answer are scripted; the coordinator,
  * ModularDeviceService, target resolver and fake session bridges are the production
- * types. No legacy OpenScq30Session is created.
+ * types.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ModularCatalogCoordinatorTest {
@@ -61,18 +59,7 @@ class ModularCatalogCoordinatorTest {
     @Test
     fun recoveryResolvesTheCurrentSavedTargetAndServiceFromTheSharedCatalog() = runTest {
         val bridge = CatalogBridge(mutableListOf(PairedDevice(ADDRESS, "SoundcoreD1202C", false)))
-        var legacyCalls = 0
-        val legacySession = object : DaggerLazy<OpenScq30Session> {
-            override fun get(): OpenScq30Session {
-                legacyCalls++
-                error("the legacy session must not be created")
-            }
-        }
-        val catalog = DeviceCatalog(
-            isModular = { true },
-            modular = ModularSavedDevicesCatalog(bridge, StandardTestDispatcher(testScheduler)),
-            legacy = LegacySavedDevicesCatalog(legacySession),
-        )
+        val catalog = ModularSavedDevicesCatalog(bridge, StandardTestDispatcher(testScheduler))
         var reported = listOf(D1202C_SERVICE)
         val requested = mutableListOf<String>()
         val discovery = object : RfcommServiceDiscoverySource {
@@ -92,7 +79,6 @@ class ModularCatalogCoordinatorTest {
             session = service,
             scope = backgroundScope,
             targetResolver = ModularTargetResolver(savedDevices = { catalog.list() }, discovery = discovery),
-            closedMode = { true },
         )
 
         coordinator.requestSavedDeviceOpen(ADDRESS)
@@ -125,7 +111,6 @@ class ModularCatalogCoordinatorTest {
             recovery.openRealTargets.single().serviceUuid,
         )
         assertEquals(listOf(ADDRESS.lowercase(), ADDRESS.lowercase()), requested)
-        assertEquals(0, legacyCalls)
 
         recovery.emitReady()
         runCurrent()

@@ -614,7 +614,6 @@ class AutoConnectCoordinatorHangGuardTest {
                 { listOf(realA3954(ADDRESS), realA3954(OTHER_ADDRESS)) },
                 FixedDiscovery(),
             ),
-            closedMode = { true },
         )
 
         var first: FakeModularSessionBridge? = null
@@ -687,7 +686,6 @@ class AutoConnectCoordinatorHangGuardTest {
             scope = backgroundScope,
             recoveryWindow = WINDOW,
             targetResolver = ModularTargetResolver({ neverReturning.await() }, FixedDiscovery()),
-            closedMode = { true },
         )
 
         coordinator.requestSavedDeviceOpen(ADDRESS)
@@ -751,7 +749,6 @@ class AutoConnectCoordinatorHangGuardTest {
                 { listOf(realA3954(ADDRESS), realA3954(OTHER_ADDRESS)) },
                 FixedDiscovery(),
             ),
-            closedMode = { true },
         )
         coordinator.requestSavedDeviceOpen(ADDRESS)
         runCurrent()
@@ -804,7 +801,6 @@ class AutoConnectCoordinatorHangGuardTest {
             session = service,
             scope = backgroundScope,
             recoveryWindow = WINDOW,
-            closedMode = { true },
         )
         runCurrent()
         assertTrue(coordinator.sessionView.value.connection is ModularConnection.Ready)
@@ -867,7 +863,6 @@ class AutoConnectCoordinatorHangGuardTest {
             scope = backgroundScope,
             recoveryWindow = WINDOW,
             targetResolver = ModularTargetResolver({ devices }, FixedDiscovery()),
-            closedMode = { true },
         )
         return TargetFixture(bridges, service, coordinator)
     }

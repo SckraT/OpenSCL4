@@ -16,11 +16,9 @@ import com.oppzippy.openscq30.features.modular.FakeStoredQuickPresetLibrary
 import com.oppzippy.openscq30.features.modular.ModularDeviceService
 import com.oppzippy.openscq30.features.modular.ModularPilotConnection
 import com.oppzippy.openscq30.features.modular.ModularPilotSurfacePresenter
-import com.oppzippy.openscq30.features.modular.SavedDevicesCatalog
 import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
 import com.oppzippy.openscq30.features.phonelink.FakePhoneLinkMonitor
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkSignals
-import com.oppzippy.openscq30.features.preferences.Preferences
 import com.oppzippy.openscq30.features.soundcoredevice.ModularTargetResolver
 import com.oppzippy.openscq30.features.soundcoredevice.RfcommServiceDiscovery
 import com.oppzippy.openscq30.features.soundcoredevice.RfcommServiceDiscoverySource
@@ -31,10 +29,8 @@ import com.oppzippy.openscq30.lib.bindings.AndroidRfcommConnector
 import com.oppzippy.openscq30.lib.bindings.AndroidRfcommLink
 import com.oppzippy.openscq30.lib.bindings.ModularRfcommService
 import com.oppzippy.openscq30.lib.bindings.ModularRfcommTarget
-import com.oppzippy.openscq30.lib.bindings.OpenScq30Session
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
 import com.oppzippy.openscq30.ui.OpenSCQ30RootViewModel
-import dagger.Lazy as DaggerLazy
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -96,7 +92,6 @@ class DeviceServiceTaskRemovalTest {
                 { listOf(PairedDevice(address, "SoundcoreA3954", false)) },
                 RfcommServiceDiscoverySource { RfcommServiceDiscovery.Discovered(listOf(serviceUuid)) },
             ),
-            closedMode = { true },
         )
         phoneLinkMonitor = FakePhoneLinkMonitor(
             PhoneLinkSignals(
@@ -113,18 +108,9 @@ class DeviceServiceTaskRemovalTest {
         val service = serviceController.get()
         skipHiltInjection(service)
         attachContext(service, ApplicationProvider.getApplicationContext())
-        service.legacySession = DaggerLazy { mockk<OpenScq30Session>(relaxed = true) }
-        service.savedDevices = mockk<SavedDevicesCatalog>(relaxed = true)
-        service.notificationBuilder = mockk(relaxed = true)
-        service.quickPresetSlotDao = mockk<QuickPresetSlotDao>(relaxed = true)
-        service.featuredSettingSlotDao = mockk<FeaturedSettingSlotDao>(relaxed = true)
-        service.preferences = mockk<Preferences>(relaxed = true).also {
-            every { it.modularSession } returns true
-        }
         service.modularCoordinator = coordinator
         service.modularPilotSurfacePresenter = mockk<ModularPilotSurfacePresenter>(relaxed = true)
         service.phoneLinkMonitor = phoneLinkMonitor
-        service.legacyGate = mockk<LegacyConnectionGate>(relaxed = true)
         serviceController.create()
         return service
     }
@@ -146,7 +132,7 @@ class DeviceServiceTaskRemovalTest {
             Service.START_NOT_STICKY,
             startResult,
         )
-        assertEquals("the closed-mode selection opened exactly one modular attempt", 1, bridges.created.size)
+        assertEquals("the service start opened exactly one modular attempt", 1, bridges.created.size)
         val bridge = bridges.last()
         bridge.emitReady()
         shadowOf(Looper.getMainLooper()).idle()
@@ -188,7 +174,7 @@ class DeviceServiceTaskRemovalTest {
             .putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, address)
         deviceService.onStartCommand(intent, 0, 1)
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals("the closed-mode selection opened one modular session", 1, bridges.created.size)
+        assertEquals("the service start opened one modular session", 1, bridges.created.size)
         val first = bridges.last()
         first.emitReady()
         shadowOf(Looper.getMainLooper()).idle()
@@ -318,16 +304,12 @@ class DeviceServiceTaskRemovalTest {
 
     private fun newRootViewModel(application: Application, intentFactory: IntentFactory): OpenSCQ30RootViewModel =
         OpenSCQ30RootViewModel(
-            session = DaggerLazy { mockk<OpenScq30Session>(relaxed = true) },
             application = application,
             intentFactory = intentFactory,
             quickPresetSlotDao = mockk<QuickPresetSlotDao>(relaxed = true),
             featuredSettingSlotDao = mockk<FeaturedSettingSlotDao>(relaxed = true),
             legacyEqualizerProfileDao = mockk<LegacyEqualizerProfileDao>(relaxed = true).also {
                 every { it.all() } returns emptyFlow()
-            },
-            preferences = mockk<Preferences>(relaxed = true).also {
-                every { it.modularSession } returns true
             },
             phoneLinkMonitor = phoneLinkMonitor,
             modularDeviceService = modularService,

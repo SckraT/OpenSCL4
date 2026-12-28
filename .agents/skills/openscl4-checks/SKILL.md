@@ -13,7 +13,7 @@ Run the applicable checks from the repository root. The development guide descri
 
 For changes to shared client dependencies, legacy boundaries or their evidence, run `bash scripts/check-modular-clients.sh` from the repository root on Linux. The script checks **committed HEAD** in a temporary copy without `lib/src/devices/`. Use the [test-modular-clients job](../../../.github/workflows/test.yml) for Linux coverage from Windows. Check the submitted SHA and the regular platform jobs too.
 
-The standalone CLI, library and Desktop must pass separately without `legacy-protocol`. Run the Desktop suite under `dbus-run-session` on Linux. A workspace build merges Cargo features and can hide a regression. The forced legacy dependency must be detected. Follow the [transition steps](../../../docs/development.md#isolate-the-previous-protocol) when retiring the Android adapter and the temporary feature.
+Android, the standalone CLI, library and Desktop must pass separately without `legacy-protocol`. Run the Desktop suite under `dbus-run-session` on Linux. A workspace build merges Cargo features and can hide a regression. The forced legacy dependency must be detected. Follow the [transition steps](../../../docs/development.md#isolate-the-previous-protocol) when retiring the temporary feature.
 
 ### Session and parity checks
 
@@ -48,7 +48,7 @@ Use the pinned Android toolchain. From `android/` use `./gradlew` on Linux or `.
 
 ```sh
 ./gradlew :app:generate-uniffi-bindings-debug-x86_64
-./gradlew :buildSrc:test :app:testX86_64DebugUnitTest
+./gradlew :buildSrc:test :app:testX86_64DebugUnitTest :app:compileX86_64DebugAndroidTestKotlin
 ./gradlew :app:assembleX86_64Debug
 ./gradlew :app:connectedX86_64DebugAndroidTest
 ```

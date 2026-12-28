@@ -1,5 +1,6 @@
 package com.oppzippy.openscq30.actions
 
+import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
@@ -10,11 +11,15 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
-import com.oppzippy.openscq30.MainActivity
 import com.oppzippy.openscq30.R
+import com.oppzippy.openscq30.features.modular.SavedDevicesCatalog
 import com.oppzippy.openscq30.lib.bindings.translateDeviceModel
 import com.oppzippy.openscq30.ui.deviceselection.splitBrand
 import com.oppzippy.openscq30.uiTimeoutMillis
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.runBlocking
 import org.junit.rules.TestRule
 
@@ -22,10 +27,9 @@ fun <Rule : TestRule, A : ComponentActivity> addAndConnectToDemoDevice(
     composeRule: AndroidComposeTestRule<Rule, A>,
     modelName: String,
 ) {
-    val savedDemo = (composeRule.activity as? MainActivity)?.let { activity ->
-        runBlocking { activity.session.pairedDevices() }
-            .firstOrNull { it.isDemo && translateDeviceModel(it.model) == modelName }
-    }
+    val catalog = savedDevicesCatalog(composeRule.activity)
+    val savedDemo = runBlocking { catalog.list() }
+        .firstOrNull { it.isDemo && translateDeviceModel(it.model) == modelName }
     if (savedDemo == null) {
         addDemoDevice(composeRule, modelName)
     }
@@ -82,4 +86,15 @@ internal fun <Rule : TestRule, A : ComponentActivity> awaitListItem(
             }
         }
     }
+}
+
+internal fun savedDevicesCatalog(context: Context): SavedDevicesCatalog = EntryPointAccessors.fromApplication(
+    context,
+    DemoDeviceCatalogEntryPoint::class.java,
+).savedDevicesCatalog()
+
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+interface DemoDeviceCatalogEntryPoint {
+    fun savedDevicesCatalog(): SavedDevicesCatalog
 }

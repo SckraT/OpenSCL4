@@ -7,8 +7,6 @@ import com.oppzippy.openscq30.features.phonelink.PhoneLinkControlGate
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkFreshness
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkGateReading
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkMonitor
-import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
-import com.oppzippy.openscq30.features.soundcoredevice.service.LegacySurfaceOwnership
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -19,7 +17,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -41,10 +38,10 @@ data class ModularPilotSurfaceRevision(
 
 /** Receives the surface projection of the one shared pilot state flow with its published revision. */
 interface ModularPilotSurfaceSink {
-    /** Returns false if ownership changed before all surfaces could be published. */
+    /** Returns false if the revision could not be published to all surfaces. */
     suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision): Boolean
 
-    /** Clears stale modular surfaces of a previous process without touching the legacy widget state. */
+    /** Clears stale surfaces of a previous process while retaining widget configuration. */
     suspend fun resetStaleSurfaces()
 }
 
@@ -54,15 +51,10 @@ interface ModularPilotSurfaceSink {
  * Compose, the notification, the widget and the LDAC tile all read the same shared flow; this presenter
  * maps each revision once and hands it to the sink. It is started by the application process, not by the
  * pilot screen, so a session opened by an allowed OS event before the screen is reflected in the system
- * surfaces too. At process start it clears only stale modular surface state, leaving the legacy widget's
- * paired-device state usable.
+ * surfaces too. It resets stale projections at process start.
  *
- * The delivered pair (surface sequence, owner) moves only after the sink accepted the revision. The pending
- * pair, the retry selection and the delivery are all decided under one lock: a failed revision stays the
- * latest pending one, a newer revision or a legacy-owner change replaces it, and a retry always publishes
- * the pair that is current when it takes the lock. A late retry therefore cannot overwrite a newer
- * delivered revision or a newer owner of the same revision. A failing collection restarts the collector
- * after a short delay, so the surfaces cannot freeze.
+ * Delivery and retries share one lock. A failing revision stays pending until delivered or replaced
+ * by a newer revision. A failing collection restarts after a short delay.
  */
 @Singleton
 class ModularPilotSurfacePresenter internal constructor(
@@ -73,7 +65,6 @@ class ModularPilotSurfacePresenter internal constructor(
         Log.w(TAG, message, failure)
     },
     private val retryDelayMillis: Long = RETRY_DELAY_MILLIS,
-    private val legacyOwnership: StateFlow<LegacySurfaceOwnership.Snapshot> = DeviceService.systemSurfaceOwnership,
     private val phoneLinkMonitor: PhoneLinkMonitor? = null,
 ) {
     @Inject
@@ -91,27 +82,21 @@ class ModularPilotSurfacePresenter internal constructor(
     private val started = AtomicBoolean(false)
 
     /**
-     * Guards the delivered pair, the pending pair and the retry job.
+     * Guards the delivered revision, the pending revision and the retry job.
      *
-     * The selection of what to publish, the sink delivery and the update of the delivered pair are one
-     * critical section, so a retry can never publish an older pair after a newer one was delivered.
+     * The selection of what to publish, the sink delivery and the update of the delivered revision are one
+     * critical section, so a retry can never publish an older revision after a newer one was delivered.
      */
     private val updates = Mutex()
     private var lastSequence = -1L
-    private var lastOwnership: LegacySurfaceOwnership.Snapshot? = null
     private var lastLinkBlocked: Boolean? = null
     private val phoneLinkGate = PhoneLinkControlGate()
     private var pending: PendingRevision? = null
     private var retryJob: Job? = null
 
     private val readPilotState = { coordinator.pilotState.value }
-    private val readLegacyOwnership = { legacyOwnership.value }
 
-    private data class PendingRevision(
-        val sequence: Long,
-        val readState: () -> ModularPilotState,
-        val readOwnership: () -> LegacySurfaceOwnership.Snapshot,
-    )
+    private data class PendingRevision(val sequence: Long, val readState: () -> ModularPilotState)
 
     /** Starts observing the shared flow once for the whole process; later callers are no-ops. */
     fun ensureStarted() {
@@ -130,14 +115,13 @@ class ModularPilotSurfacePresenter internal constructor(
             }
             while (currentCoroutineContext().isActive) {
                 try {
-                    val observed = if (phoneLinkMonitor == null) {
-                        combine(coordinator.pilotState, legacyOwnership) { _, _ -> Unit }
+                    val monitor = phoneLinkMonitor
+                    if (monitor == null) {
+                        coordinator.pilotState.collect { present(readPilotState) }
                     } else {
-                        combine(coordinator.pilotState, legacyOwnership, phoneLinkMonitor.snapshot) { _, _, _ ->
-                            Unit
-                        }
+                        combine(coordinator.pilotState, monitor.snapshot) { _, _ -> Unit }
+                            .collect { present(readPilotState) }
                     }
-                    observed.collect { present(readPilotState, readLegacyOwnership) }
                 } catch (cancellation: CancellationException) {
                     throw cancellation
                 } catch (failure: Exception) {
@@ -148,30 +132,20 @@ class ModularPilotSurfacePresenter internal constructor(
         }
     }
 
-    /**
-     * Presents one shared revision to the system surfaces.
-     *
-     * Revisions older than the delivered pair are dropped. The delivered pair moves only after the sink
-     * accepted the revision: a failing sink keeps the revision as the latest pending pair, a newer revision
-     * or owner replaces it, and the retry loop publishes the pair that is current when it takes the lock.
-     */
-    internal suspend fun present(state: ModularPilotState, legacyActive: Boolean = false) =
-        present({ state }) { LegacySurfaceOwnership.Snapshot(held = legacyActive, generation = 0) }
+    /** Presents one shared revision to the system surfaces. */
+    internal suspend fun present(state: ModularPilotState) = present { state }
 
-    private suspend fun present(
-        readState: () -> ModularPilotState,
-        readOwnership: () -> LegacySurfaceOwnership.Snapshot,
-    ) = updates.withLock {
+    private suspend fun present(readState: () -> ModularPilotState) = updates.withLock {
         // A widget can have been initialized from a newer revision while this publication waited.
         val state = readState()
         // The coordinator's initial baseline is not a session event; stale surface state was reset above.
         if (state.sequence == 0L || state.sequence < (pending?.sequence ?: lastSequence)) {
             return@withLock
         }
-        if (publishLocked(state, readOwnership())) {
+        if (publishLocked(state)) {
             pending = null
         } else {
-            pending = PendingRevision(state.sequence, readState, readOwnership)
+            pending = PendingRevision(state.sequence, readState)
             ensureRetryLoopLocked()
         }
     }
@@ -179,12 +153,12 @@ class ModularPilotSurfacePresenter internal constructor(
     /** Reports success only after this widget's first update has been requested. */
     internal suspend fun initializeWidget(
         publish: suspend (ModularPilotSurface, ModularPilotSurfaceRevision) -> Boolean,
-        publishLegacy: suspend () -> Unit,
+        publishDisconnected: suspend () -> Unit,
     ): Boolean = updates.withLock {
         val state = readPilotState()
         val surface = surfaceFor(state, updatePhoneLinkGate(state).blocked)
-        if (legacyOwnership.value.held || surface is ModularPilotSurface.Inactive) {
-            publishLegacy()
+        if (surface is ModularPilotSurface.Inactive) {
+            publishDisconnected()
             return@withLock true
         }
         val revision = ModularPilotSurfaceRevision(state.sequence, state.sessionToken, state.view.revision)
@@ -205,27 +179,17 @@ class ModularPilotSurfacePresenter internal constructor(
         false
     }
 
-    private suspend fun publishLocked(state: ModularPilotState, ownership: LegacySurfaceOwnership.Snapshot): Boolean =
-        publishLocked(state, ownership, force = false)
-
-    private suspend fun publishLocked(
-        state: ModularPilotState,
-        ownership: LegacySurfaceOwnership.Snapshot,
-        force: Boolean,
-    ): Boolean {
+    private suspend fun publishLocked(state: ModularPilotState, force: Boolean = false): Boolean {
         val linkBlocked = updatePhoneLinkGate(state).blocked
-        if (!force && pending == null && state.sequence == lastSequence &&
-            ownership == lastOwnership && linkBlocked == lastLinkBlocked
-        ) {
+        if (!force && pending == null && state.sequence == lastSequence && linkBlocked == lastLinkBlocked) {
             return true
         }
         val revision = ModularPilotSurfaceRevision(state.sequence, state.sessionToken, state.view.revision)
-        val surface = if (ownership.held) ModularPilotSurface.Suppressed else surfaceFor(state, linkBlocked)
+        val surface = surfaceFor(state, linkBlocked)
         if (!deliverLocked(surface, revision)) {
             return false
         }
         lastSequence = state.sequence
-        lastOwnership = ownership
         lastLinkBlocked = linkBlocked
         return true
     }
@@ -290,7 +254,7 @@ class ModularPilotSurfacePresenter internal constructor(
     /**
      * Re-delivers the current revision after a surface replaced its rendered state without a new revision.
      *
-     * A closed-mode `DeviceService` calls this after it has posted its foreground notification, so the
+     * `DeviceService` calls this after it has posted its foreground notification, so the
      * notification and the widget return to the full projection (including the configured slots) without
      * opening a session or subscribing again. An inactive state is left to the regular flow.
      */
@@ -301,23 +265,17 @@ class ModularPilotSurfacePresenter internal constructor(
                 if (state.sequence == 0L || state.toSurface() is ModularPilotSurface.Inactive) {
                     return@withLock
                 }
-                if (publishLocked(state, readLegacyOwnership(), force = true)) {
+                if (publishLocked(state, force = true)) {
                     pending = null
                 } else {
-                    pending = PendingRevision(state.sequence, readPilotState, readLegacyOwnership)
+                    pending = PendingRevision(state.sequence, readPilotState)
                     ensureRetryLoopLocked()
                 }
             }
         }
     }
 
-    /**
-     * Retries the latest pending pair until it is delivered or replaced.
-     *
-     * The loop re-reads [pending] under the same lock as the delivery, so a newer revision or owner
-     * replaces the retried pair instead of being lost, a retry that already published its pair is not
-     * repeated, and a failed retry schedules the next attempt.
-     */
+    /** Retries the latest pending revision until it is delivered or replaced. */
     private fun ensureRetryLoopLocked() {
         if (retryJob?.isActive == true) {
             return
@@ -328,7 +286,7 @@ class ModularPilotSurfacePresenter internal constructor(
                 val done = updates.withLock {
                     val entry = pending
                     if (entry != null) {
-                        if (!publishLocked(entry.readState(), entry.readOwnership())) {
+                        if (!publishLocked(entry.readState())) {
                             return@withLock false
                         }
                         pending = null

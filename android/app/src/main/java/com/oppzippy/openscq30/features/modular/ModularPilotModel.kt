@@ -1,5 +1,6 @@
 package com.oppzippy.openscq30.features.modular
 
+import com.oppzippy.openscq30.features.phonelink.canonicalMacAddress
 import com.oppzippy.openscq30.lib.bindings.AvailabilityReason
 import com.oppzippy.openscq30.lib.bindings.ClientSettingAvailability
 import com.oppzippy.openscq30.lib.bindings.ModularAvailability
@@ -78,7 +79,23 @@ data class ModularPilotState(
     val targetKey: Long = 0L,
     /** The coordinator is waiting for a confirmed audio profile before it can reopen the RFCOMM socket. */
     val awaitingAudioProfile: Boolean = false,
+    /** In-process attribution for a saved campaign, including while its transport is unresolved. */
+    internal val savedTarget: ModularSavedTarget? = null,
 )
+
+/** Compares a saved device with a campaign without exposing the campaign address. */
+class ModularSavedTarget internal constructor(address: String) {
+    private val canonicalAddress = canonicalMacAddress(address)
+
+    internal fun matches(address: String): Boolean = canonicalAddress == canonicalMacAddress(address)
+
+    override fun equals(other: Any?): Boolean =
+        other is ModularSavedTarget && canonicalAddress == other.canonicalAddress
+
+    override fun hashCode(): Int = canonicalAddress.hashCode()
+
+    override fun toString(): String = "<redacted-saved-target>"
+}
 
 /** Confirmed device snapshot of the modular session. */
 data class ModularPilotSnapshot(

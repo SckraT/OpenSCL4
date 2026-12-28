@@ -73,7 +73,7 @@ def populate_workspace(root: Path, skip_areas=(), skip_manifests=()) -> None:
         "transports/",
         "lib/src/client/",
         "desktop/src/pilot/",
-        "android/src/modular/",
+        "android/src/",
         "cli/",
     )
     for relative, text in PROTECTED_FIXTURE_FILES.items():
@@ -166,6 +166,11 @@ class NegativeExamples(Fixture):
             "}\n",
         )
         self.assert_violation(violations, relative, 2, "OpenSCQ30Session")
+
+    def test_legacy_session_outside_android_modular_subdirectory_is_detected(self):
+        relative = "android/src/adapter.rs"
+        violations = self.violations(relative, "use openscq30_lib::OpenSCQ30Session;\n")
+        self.assert_violation(violations, relative, 1, "OpenSCQ30Session")
 
     def test_renamed_legacy_session_is_resolved(self):
         relative = "android/src/modular/service.rs"
@@ -1423,7 +1428,7 @@ class AreaCoverage(Fixture):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             write_allowlist(root, [])
-            populate_workspace(root, skip_areas=("android/src/modular/",))
+            populate_workspace(root, skip_areas=("android/src/",))
             with self.assertRaises(self.check.ConfigError):
                 self.check.check(root)
 
@@ -1431,8 +1436,8 @@ class AreaCoverage(Fixture):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             write_allowlist(root, [])
-            populate_workspace(root, skip_areas=("android/src/modular/",))
-            (root / "android/src/modular").mkdir(parents=True)
+            populate_workspace(root, skip_areas=("android/src/",))
+            (root / "android/src").mkdir(parents=True)
             with self.assertRaises(self.check.ConfigError):
                 self.check.check(root)
 

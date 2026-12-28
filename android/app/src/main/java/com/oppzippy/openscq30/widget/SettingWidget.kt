@@ -1,29 +1,25 @@
 package com.oppzippy.openscq30.widget
 
-import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
-import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.glance.Button
-import androidx.glance.ColorFilter
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
-import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
-import androidx.glance.LocalGlanceId
 import androidx.glance.LocalSize
 import androidx.glance.action.Action
 import androidx.glance.action.clickable
@@ -33,9 +29,7 @@ import androidx.glance.appwidget.RadioButton
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.Switch
 import androidx.glance.appwidget.action.actionSendBroadcast
-import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.action.actionStartService
-import androidx.glance.appwidget.components.CircleIconButton
 import androidx.glance.appwidget.components.Scaffold
 import androidx.glance.appwidget.components.TitleBar
 import androidx.glance.appwidget.cornerRadius
@@ -57,7 +51,6 @@ import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.size
 import androidx.glance.layout.width
-import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
@@ -69,17 +62,17 @@ import com.oppzippy.openscq30.features.modular.ModularPilotSettingKind
 import com.oppzippy.openscq30.features.modular.ModularPilotSurface
 import com.oppzippy.openscq30.features.modular.ModularPilotSurfaceRevision
 import com.oppzippy.openscq30.features.modular.ModularPilotTransportFailure
+import com.oppzippy.openscq30.features.modular.SavedDevicesCatalog
+import com.oppzippy.openscq30.features.modular.SavedDevicesCatalogException
 import com.oppzippy.openscq30.features.modular.deviceLabel
 import com.oppzippy.openscq30.features.modular.formatGainTenths
 import com.oppzippy.openscq30.features.modular.legacyDeviceModelKey
 import com.oppzippy.openscq30.features.modular.modularModeSummaryRes
 import com.oppzippy.openscq30.features.modular.toClientSettingAvailability
-import com.oppzippy.openscq30.features.soundcoredevice.service.ConnectionStatus
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
 import com.oppzippy.openscq30.lib.bindings.AvailabilityReason
 import com.oppzippy.openscq30.lib.bindings.ClientSettingAvailability
 import com.oppzippy.openscq30.lib.bindings.ClientSettingControl
-import com.oppzippy.openscq30.lib.bindings.OpenScq30Session
 import com.oppzippy.openscq30.lib.bindings.translateDeviceModel
 import com.oppzippy.openscq30.lib.bindings.translateSettingId
 import com.oppzippy.openscq30.lib.bindings.translateValue
@@ -99,7 +92,6 @@ import dagger.hilt.components.SingletonComponent
 import java.math.BigDecimal
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
-import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -108,28 +100,7 @@ import kotlinx.serialization.json.JsonIgnoreUnknownKeys
 @Serializable
 internal sealed class SettingWidgetState {
     @Serializable
-    data class Disconnected(val pairedDevices: List<PairedDevice>) : SettingWidgetState()
-
-    @Serializable
-    data class Connecting(val deviceName: String) : SettingWidgetState()
-
-    @Serializable
-    data class Recovering(val deviceName: String) : SettingWidgetState()
-
-    @Serializable
-    data class Lost(val deviceName: String, val macAddress: String) : SettingWidgetState()
-
-    @Serializable
-    data class ConnectedUnconfigured(val deviceName: String) : SettingWidgetState()
-
-    @Serializable
-    @OptIn(ExperimentalSerializationApi::class)
-    @JsonIgnoreUnknownKeys
-    data class Connected(
-        val deviceName: String,
-        // Older cached snapshots lack rows. Wait for fresh device data before offering controls.
-        val rows: List<WidgetSetting> = emptyList(),
-    ) : SettingWidgetState()
+    data object Disconnected : SettingWidgetState()
 
     /**
      * The modular pilot's confirmed state.
@@ -171,6 +142,7 @@ internal const val MODULAR_CONNECTION_LOST = "LOST"
 class SettingWidget : GlanceAppWidget() {
     companion object {
         const val TAG = "SettingWidget"
+        private val devicesRevision = longPreferencesKey("devicesRevision")
         val STATE_KEY = stringPreferencesKey("setting")
         val COMPACT_LAYOUT_KEY = booleanPreferencesKey("compactLayout")
 
@@ -183,6 +155,8 @@ class SettingWidget : GlanceAppWidget() {
     @EntryPoint
     @InstallIn(SingletonComponent::class)
     interface SettingWidgetHiltEntryPoint {
+        fun savedDevices(): SavedDevicesCatalog
+
         fun preferences(): com.oppzippy.openscq30.features.preferences.Preferences
     }
 
@@ -194,63 +168,47 @@ class SettingWidget : GlanceAppWidget() {
 
         provideContent {
             val widgetPreferences = currentState<Preferences>()
-            val state: SettingWidgetState? =
-                widgetPreferences[STATE_KEY]?.let { Json.decodeFromString<SettingWidgetState?>(it) }
+            val state = decodeWidgetState(widgetPreferences[STATE_KEY])
+            val devices = if (state is SettingWidgetState.Disconnected) {
+                // Use the live catalog even for a widget restored from a 1.x cached snapshot.
+                val paired by produceState(emptyList<PairedDevice>(), widgetPreferences[devicesRevision]) {
+                    value = try {
+                        hiltEntryPoint.savedDevices().list()
+                    } catch (_: SavedDevicesCatalogException) {
+                        emptyList()
+                    }
+                }
+                paired
+            } else {
+                emptyList()
+            }
             val prefersDynamicColor by applicationPreferences.dynamicColorFlow.collectAsState()
             val isCompactLayout = widgetPreferences[COMPACT_LAYOUT_KEY] ?: false
 
             Content(
                 context = context,
                 state = state,
+                pairedDevices = devices,
                 prefersDynamicColor = prefersDynamicColor,
                 isCompactLayout = isCompactLayout,
             )
         }
     }
 
-    suspend fun updatePairedDevices(context: Context, pairedDevices: List<PairedDevice>) {
-        val manager = GlanceAppWidgetManager(context)
-        manager.getGlanceIds(javaClass).forEach { glanceId ->
-            var isChanged = false
+    suspend fun updatePairedDevices(context: Context) {
+        GlanceAppWidgetManager(context).getGlanceIds(javaClass).forEach { glanceId ->
             updateAppWidgetState(context, glanceId) { preferences ->
-                preferences[STATE_KEY]?.let { stateJson ->
-                    isChanged = try {
-                        val state = Json.decodeFromString<SettingWidgetState>(stateJson)
-                        state is SettingWidgetState.Disconnected
-                    } catch (ex: Exception) {
-                        Log.w(TAG, "error decoding widget state", ex)
-                        true
-                    }
-                    if (isChanged) {
-                        preferences[STATE_KEY] =
-                            Json.encodeToString<SettingWidgetState>(
-                                SettingWidgetState.Disconnected(pairedDevices = pairedDevices),
-                            )
-                    }
-                }
+                preferences[devicesRevision] = (preferences[devicesRevision] ?: 0L) + 1
             }
-            if (isChanged) {
-                update(context, glanceId)
-            }
+            update(context, glanceId)
         }
     }
 
-    suspend fun updateAllConnectionStatus(
-        context: Context,
-        session: OpenScq30Session,
-        connectionStatus: ConnectionStatus,
-    ) = updateAllConnectionStatus(context, { session.pairedDevices() }, connectionStatus)
-
-    internal suspend fun updateAllConnectionStatus(
-        context: Context,
-        pairedDevices: suspend () -> List<PairedDevice>,
-        connectionStatus: ConnectionStatus,
-    ) {
-        val manager = GlanceAppWidgetManager(context)
-
-        manager.getGlanceIds(javaClass).forEach { glanceId ->
-            updateConnectionStatus(context, pairedDevices, connectionStatus, glanceId)
+    internal suspend fun initializeDisconnected(context: Context, glanceId: GlanceId) {
+        updateAppWidgetState(context, glanceId) { preferences ->
+            preferences[STATE_KEY] = Json.encodeToString<SettingWidgetState>(SettingWidgetState.Disconnected)
         }
+        update(context, glanceId)
     }
 
     /**
@@ -296,19 +254,10 @@ class SettingWidget : GlanceAppWidget() {
         }
     }
 
-    /**
-     * Clears a modular widget state cached by a previous process.
-     *
-     * Only a persisted [SettingWidgetState.Modular] state is replaced; a legacy widget state keeps its
-     * paired-device list and connection controls. The replacement state carries no device identifier.
-     */
-    internal suspend fun resetStaleModularState(context: Context): Boolean =
-        updateModularWidgetState(context) { previous ->
-            val current = previous?.let { json ->
-                runCatching { Json.decodeFromString<SettingWidgetState>(json) }.getOrNull()
-            }
-            staleModularReset(current)?.let { Json.encodeToString<SettingWidgetState>(it) }
-        }
+    /** Invalidate old tokens and 1.x cached controls without touching per-model preferences. */
+    internal suspend fun resetStaleModularState(context: Context): Boolean = updateModularWidgetState(context) {
+        Json.encodeToString<SettingWidgetState>(SettingWidgetState.Disconnected)
+    }
 
     private suspend fun updateModularWidgetState(context: Context, replacement: (String?) -> String?): Boolean {
         val manager = GlanceAppWidgetManager(context)
@@ -327,104 +276,20 @@ class SettingWidget : GlanceAppWidget() {
         render = { update(context, glanceId) },
         replacement = replacement,
     )
+}
 
-    suspend fun updateConnectionStatus(
-        context: Context,
-        session: OpenScq30Session,
-        connectionStatus: ConnectionStatus,
-        glanceId: GlanceId,
-        refreshUnchanged: Boolean = false,
-    ) = updateConnectionStatus(
-        context,
-        { session.pairedDevices() },
-        connectionStatus,
-        glanceId,
-        refreshUnchanged,
-    )
-
-    internal suspend fun updateConnectionStatus(
-        context: Context,
-        pairedDevices: suspend () -> List<PairedDevice>,
-        connectionStatus: ConnectionStatus,
-        glanceId: GlanceId,
-        refreshUnchanged: Boolean = false,
-    ) {
-        val disconnectedDevices = when (connectionStatus) {
-            ConnectionStatus.Disconnected,
-            ConnectionStatus.AwaitingConnection,
-            -> try {
-                pairedDevices()
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (_: Exception) {
-                Log.w(TAG, "failed to read paired devices for widget")
-                emptyList()
-            }
-
-            else -> null
-        }
-        var isChanged = false
-        updateAppWidgetState(context, glanceId) { preferences ->
-            val recoveryState = recoveryWidgetState(
-                connectionStatus,
-                connectionDeviceName(connectionStatus),
-            )
-            val newState = recoveryState ?: when (connectionStatus) {
-                ConnectionStatus.Disconnected,
-                ConnectionStatus.AwaitingConnection,
-                -> SettingWidgetState.Disconnected(disconnectedDevices.orEmpty())
-
-                is ConnectionStatus.Connecting -> SettingWidgetState.Connecting(connectionStatus.macAddress)
-
-                is ConnectionStatus.Recovering, is ConnectionStatus.Lost ->
-                    error("recovery states are handled above")
-
-                is ConnectionStatus.Connected -> {
-                    try {
-                        val device = connectionStatus.deviceManager.device
-                        val settingIds = preferences[settingIdsKey(device.model())]
-
-                        if (settingIds.isNullOrEmpty()) {
-                            SettingWidgetState.ConnectedUnconfigured(
-                                deviceName = translateDeviceModel(device.model()),
-                            )
-                        } else {
-                            val snapshot = device.settingsByCategory()
-                                .flatMap { it.settings }
-                                .distinctBy { it.settingId }
-                                .associate { it.settingId to it.setting }
-                            SettingWidgetState.Connected(
-                                deviceName = translateDeviceModel(device.model()),
-                                rows = widgetSettings(settingIds, snapshot),
-                            )
-                        }
-                    } catch (ex: IllegalStateException) {
-                        Log.w(
-                            TAG,
-                            "device was closed, assuming we're actually disconnected",
-                            ex,
-                        )
-                        SettingWidgetState.Disconnected(emptyList())
-                    }
-                }
-            }
-
-            val jsonEncodedState = Json.encodeToString(newState)
-            if (jsonEncodedState != preferences[STATE_KEY]) {
-                preferences[STATE_KEY] = jsonEncodedState
-                isChanged = true
-            }
-        }
-        if (isChanged || refreshUnchanged) {
-            update(context, glanceId)
-        }
-    }
+/** An unknown or damaged cache is never a source of actionable controls after an upgrade. */
+internal fun decodeWidgetState(json: String?): SettingWidgetState = try {
+    json?.let { Json.decodeFromString<SettingWidgetState>(it) } ?: SettingWidgetState.Disconnected
+} catch (_: IllegalArgumentException) {
+    SettingWidgetState.Disconnected
 }
 
 @Composable
 private fun Content(
     context: Context,
-    state: SettingWidgetState?,
+    state: SettingWidgetState,
+    pairedDevices: List<PairedDevice>,
     prefersDynamicColor: Boolean,
     isCompactLayout: Boolean,
 ) {
@@ -432,109 +297,19 @@ private fun Content(
         Scaffold(
             modifier = GlanceModifier.fillMaxSize(),
             titleBar = {
-                val titleText = when (state) {
-                    is SettingWidgetState.Connected -> state.deviceName
-
-                    is SettingWidgetState.ConnectedUnconfigured -> state.deviceName
-
-                    is SettingWidgetState.Connecting -> state.deviceName
-
-                    is SettingWidgetState.Recovering -> state.deviceName
-
-                    is SettingWidgetState.Lost -> state.deviceName
-
+                val title = when (state) {
                     is SettingWidgetState.Modular ->
                         state.deviceName
                             ?: context.getString(R.string.modular_pilot_surface_unknown_device)
 
-                    is SettingWidgetState.Disconnected, null -> context.getString(R.string.disconnected)
+                    SettingWidgetState.Disconnected -> context.getString(R.string.disconnected)
                 }
-
-                // Smaller title bar with less padding when displaying multiple settings so that more fit without having
-                // to scroll down
-                if (state is SettingWidgetState.Connected && state.rows.size > 1) {
-                    Row(
-                        modifier = GlanceModifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Image(
-                            modifier = GlanceModifier.size(24.dp),
-                            provider = ImageProvider(R.drawable.openscq30_logo_foreground),
-                            contentDescription = "",
-                            colorFilter = ColorFilter.tint(GlanceTheme.colors.onSurface),
-                        )
-                        Spacer(GlanceModifier.width(4.dp))
-                        Text(
-                            titleText,
-                            modifier = GlanceModifier.defaultWeight(),
-                            style = TextStyle(
-                                color = GlanceTheme.colors.onSurface,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 16.sp,
-                            ),
-                            maxLines = 1,
-                        )
-                        CircleIconButton(
-                            modifier = GlanceModifier.size(32.dp),
-                            imageProvider = ImageProvider(R.drawable.arrow_back_24px),
-                            contentDescription = context.getString(R.string.disconnect),
-                            backgroundColor = null,
-                            // Not sure why, but for some reason actions don't seem to work when the CircleIconButton
-                            // is in the TitleBar. If I copy the button from here and put it somewhere else, it works in
-                            // the other location, but not here. As a workaround, we can pass a function instead and
-                            // directly call context.sendBroadcast. It's a very strange issue, so it's possible I'm
-                            // doing something wrong.
-                            onClick = { sendDisconnect(context) },
-                        )
-                    }
-                } else {
-                    TitleBar(
-                        startIcon = ImageProvider(R.drawable.openscq30_logo_foreground),
-                        title = titleText,
-                    ) {
-                        if (state is SettingWidgetState.Connected ||
-                            state is SettingWidgetState.ConnectedUnconfigured ||
-                            state is SettingWidgetState.Recovering ||
-                            state is SettingWidgetState.Lost
-                        ) {
-                            CircleIconButton(
-                                imageProvider = ImageProvider(R.drawable.arrow_back_24px),
-                                contentDescription = context.getString(R.string.disconnect),
-                                backgroundColor = null,
-                                // Not sure why, but for some reason actions don't seem to work when the CircleIconButton
-                                // is in the TitleBar. If I copy the button from here and put it somewhere else, it works in
-                                // the other location, but not here. As a workaround, we can pass a function instead and
-                                // directly call context.sendBroadcast. It's a very strange issue, so it's possible I'm
-                                // doing something wrong.
-                                onClick = { sendDisconnect(context) },
-                            )
-                        }
-                    }
-                }
+                TitleBar(startIcon = ImageProvider(R.drawable.openscq30_logo_foreground), title = title)
             },
         ) {
-            if (state == null) {
-                Disconnected(context, emptyList())
-            } else {
-                when (state) {
-                    is SettingWidgetState.Disconnected -> Disconnected(context, state.pairedDevices)
-
-                    is SettingWidgetState.Connecting -> Connecting(context, state.deviceName)
-
-                    is SettingWidgetState.Recovering -> Recovering(context)
-
-                    is SettingWidgetState.Lost -> Lost(context)
-
-                    is SettingWidgetState.ConnectedUnconfigured -> ConnectedUnconfigured(context)
-
-                    is SettingWidgetState.Connected -> Connected(
-                        context = context,
-                        rows = state.rows,
-                        isCompactLayout = isCompactLayout,
-                    )
-
-                    is SettingWidgetState.Modular -> ModularContent(context, state)
-                }
+            when (state) {
+                SettingWidgetState.Disconnected -> Disconnected(context, pairedDevices)
+                is SettingWidgetState.Modular -> ModularContent(context, state, isCompactLayout)
             }
         }
     }
@@ -557,8 +332,6 @@ private fun Disconnected(context: Context, pairedDevices: List<PairedDevice>) {
                         color = GlanceTheme.colors.onSurfaceVariant,
                     )
                     Text(translateDeviceModel(pairedDevice.model), style = textStyle)
-                    Spacer(GlanceModifier.defaultWeight())
-                    Text(pairedDevice.macAddress, style = textStyle)
                 }
                 Spacer(GlanceModifier.height(4.dp))
             }
@@ -567,42 +340,7 @@ private fun Disconnected(context: Context, pairedDevices: List<PairedDevice>) {
 }
 
 @Composable
-private fun Connecting(context: Context, deviceName: String) {
-    Box(GlanceModifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text(context.getString(R.string.connecting_to, deviceName))
-    }
-}
-
-@Composable
-private fun Recovering(context: Context) {
-    Box(GlanceModifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text(context.getString(R.string.sound_overview_reconnecting))
-    }
-}
-
-@Composable
-private fun Lost(context: Context) {
-    Column(
-        modifier = GlanceModifier.fillMaxSize().padding(12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(context.getString(R.string.sound_overview_disconnected))
-        Spacer(GlanceModifier.height(8.dp))
-        Button(
-            text = context.getString(R.string.sound_overview_retry),
-            onClick = actionSendBroadcast(
-                Intent().apply {
-                    `package` = context.packageName
-                    action = DeviceService.ACTION_RETRY
-                },
-            ),
-        )
-    }
-}
-
-@Composable
-private fun ModularContent(context: Context, state: SettingWidgetState.Modular) {
+private fun ModularContent(context: Context, state: SettingWidgetState.Modular, isCompactLayout: Boolean) {
     Column(
         modifier = GlanceModifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
@@ -651,7 +389,7 @@ private fun ModularContent(context: Context, state: SettingWidgetState.Modular) 
             LazyColumn(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
                 items(state.rows) { row ->
                     Box(GlanceModifier.fillMaxWidth().padding(bottom = 4.dp)) {
-                        WidgetSettingRow(context, row, isCompactLayout = false) { settingId, value ->
+                        WidgetSettingRow(context, row, isCompactLayout) { settingId, value ->
                             modularSetSettingAction(context, state, settingId, value)
                         }
                     }
@@ -715,13 +453,8 @@ internal suspend fun publishModularWidgetState(
     render: suspend () -> Unit,
     replacement: (String?) -> String?,
 ): Boolean {
-    var skipped = false
     var renderPending = false
     edit { preferences ->
-        if (DeviceService.systemSurfaceOwnership.value.held) {
-            skipped = true
-            return@edit
-        }
         val current = preferences[SettingWidget.STATE_KEY]
         val next = replacement(current)
         if (next != null && next != current) {
@@ -730,24 +463,12 @@ internal suspend fun publishModularWidgetState(
         }
         renderPending = preferences[modularRenderPendingKey] == true
     }
-    if (skipped) return false
     if (renderPending) {
         render()
         edit { it.remove(modularRenderPendingKey) }
     }
     return true
 }
-
-/**
- * The state a stale modular widget state is replaced with, or null when [state] is not modular and must be
- * preserved (the legacy widget keeps its paired-device list and connection controls across a restart).
- */
-internal fun staleModularReset(state: SettingWidgetState?): SettingWidgetState? =
-    if (state is SettingWidgetState.Modular) {
-        SettingWidgetState.Disconnected(pairedDevices = emptyList())
-    } else {
-        null
-    }
 
 /** The persisted widget state of one modular surface revision. */
 internal fun ModularPilotSurface.toWidgetState(
@@ -799,11 +520,7 @@ internal fun ModularPilotSurface.toWidgetState(
         canRetry = canRetry,
     )
 
-    is ModularPilotSurface.Inactive,
-    is ModularPilotSurface.Suppressed,
-    // The inactive widget state carries no paired-device list: that legacy list contains raw Bluetooth
-    // addresses, which the masked modular surfaces never expose.
-    -> SettingWidgetState.Disconnected(pairedDevices = emptyList())
+    is ModularPilotSurface.Inactive -> SettingWidgetState.Disconnected
 }
 
 /** The stable code of a typed pilot failure, persisted instead of a localized string. */
@@ -835,28 +552,6 @@ internal fun modularFailureSummaryRes(code: String): Int? = when (code) {
     else -> null
 }
 
-@Composable
-private fun ConnectedUnconfigured(context: Context) {
-    val glanceId = LocalGlanceId.current
-    val appWidgetId = GlanceAppWidgetManager(LocalContext.current).getAppWidgetId(glanceId)
-
-    Box(GlanceModifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Button(
-            text = context.getString(R.string.configure_widget),
-            onClick = actionStartActivity(
-                Intent(context, SettingWidgetConfigurationActivity::class.java).apply {
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP
-                    setPackage(context.packageName)
-
-                    addFlags(Intent.FLAG_ACTIVITY_NO_HISTORY)
-
-                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
-                },
-            ),
-        )
-    }
-}
-
 /**
  * A selected setting the widget draws: its control, its value when it cannot be changed, or the reason it has no value
  * to draw.
@@ -875,28 +570,6 @@ internal sealed class WidgetSetting {
 
     @Serializable
     data class Blocked(val settingId: String, val reason: AvailabilityReason) : WidgetSetting()
-}
-
-/**
- * The selected settings the widget can draw, decided from the [snapshot] the device reports. Dependency rules hide a
- * setting whose parent is off, and availability rules keep a setting the device does not let change now, the same way
- * the device settings screen treats them.
- */
-internal fun widgetSettings(selectedIds: Collection<String>, snapshot: Map<String, Setting>): List<WidgetSetting> {
-    val presentation = settingsPresentation(snapshot)
-    return selectedIds.mapNotNull { settingId ->
-        val setting = snapshot[settingId] ?: return@mapNotNull null
-        if (presentation.controls[settingId] == ClientSettingControl.HIDDEN ||
-            presentation.controls[settingId] == ClientSettingControl.DISABLED
-        ) {
-            return@mapNotNull null
-        }
-        when (val availability = settingAvailability(presentation.availability, settingId)) {
-            is ClientSettingAvailability.Available -> WidgetSetting.Editable(settingId, setting)
-            is ClientSettingAvailability.ReadOnly -> WidgetSetting.ReadOnly(settingId, setting, availability.reason)
-            is ClientSettingAvailability.Unavailable -> WidgetSetting.Blocked(settingId, availability.reason)
-        }
-    }
 }
 
 /**
@@ -922,7 +595,7 @@ internal fun modularWidgetRows(
     surface: ModularPilotSurface.Reconnecting,
 ): List<WidgetSetting> = modularWidgetRows(selectedIds, surface.catalog, writable = false)
 
-private fun modularWidgetRows(
+internal fun modularWidgetRows(
     selectedIds: Collection<String>,
     catalog: List<ModularPilotCatalogEntry>,
     writable: Boolean,
@@ -969,24 +642,6 @@ private fun modularWidgetRows(
                     WidgetSetting.ReadOnly(settingId, entry.setting, state.reason)
 
                 is ClientSettingAvailability.Unavailable -> WidgetSetting.Blocked(settingId, state.reason)
-            }
-        }
-    }
-}
-
-@Composable
-private fun Connected(context: Context, rows: List<WidgetSetting>, isCompactLayout: Boolean) {
-    val setValue: (String, Value) -> Action = { settingId, value ->
-        actionSetSettingValue(context, settingId, value)
-    }
-    LazyColumn(modifier = GlanceModifier.fillMaxSize()) {
-        items(rows) { row ->
-            Box(
-                modifier = GlanceModifier.let {
-                    if (!isCompactLayout) it.padding(bottom = 6.dp) else it
-                },
-            ) {
-                WidgetSettingRow(context, row, isCompactLayout, setValue)
             }
         }
     }
@@ -1303,46 +958,9 @@ private fun ReadOnlySettingValue(settingId: String, value: String) {
 @Composable
 private fun defaultTextStyle(): TextStyle = TextStyle(color = GlanceTheme.colors.onSurface)
 
-internal fun recoveryWidgetState(connectionStatus: ConnectionStatus, deviceName: String): SettingWidgetState? =
-    when (connectionStatus) {
-        is ConnectionStatus.Recovering -> SettingWidgetState.Recovering(deviceName)
-        is ConnectionStatus.Lost -> SettingWidgetState.Lost(deviceName, connectionStatus.macAddress)
-        else -> null
-    }
-
-private fun connectionDeviceName(connectionStatus: ConnectionStatus): String {
-    val model = connectionStatus.deviceManager?.let { manager ->
-        try {
-            translateDeviceModel(manager.device.model())
-        } catch (ex: IllegalStateException) {
-            Log.w("SettingWidget", "device was closed, using the address as its name", ex)
-            null
-        }
-    }
-    return model ?: connectionStatus.macAddress.orEmpty()
-}
-
 private fun actionConnectToPairedDevice(context: Context, macAddress: String): Action = actionStartService(
     Intent(context, DeviceService::class.java).apply {
         putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, macAddress)
     },
     isForegroundService = true,
-)
-
-private fun sendDisconnect(context: Context) {
-    context.sendBroadcast(
-        Intent().apply {
-            `package` = context.packageName
-            action = DeviceService.ACTION_DISCONNECT
-        },
-    )
-}
-
-private fun actionSetSettingValue(context: Context, settingId: String, value: Value): Action = actionSendBroadcast(
-    Intent().apply {
-        `package` = context.packageName
-        action = DeviceService.ACTION_SET_SETTING_VALUE
-        putExtra(DeviceService.INTENT_EXTRA_SETTING_ID, settingId)
-        putExtra(DeviceService.INTENT_EXTRA_SETTING_VALUE, value)
-    },
 )

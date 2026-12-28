@@ -25,7 +25,6 @@ class Preferences @Inject constructor(@ApplicationContext context: Context) {
         const val TAG = "Preferences"
 
         private const val PREFERENCE_AUTO_CONNECT = "autoConnect"
-        private const val PREFERENCE_MODULAR_SESSION = "modularSession"
         private const val PREFERENCE_THEME = "theme"
         private const val PREFERENCE_DYNAMIC_COLOR = "dynamicColor"
         private const val PREFERENCE_EARBUDS_COLOR = "earbudsColor"
@@ -58,12 +57,6 @@ class Preferences @Inject constructor(@ApplicationContext context: Context) {
         set = { preferences.edit { putBoolean(PREFERENCE_AUTO_CONNECT, it) } },
     )
 
-    // New installs and upgrades without a stored choice use the modular session.
-    // Keep an explicit choice across restarts during the acceptance period.
-    private val modularSessionPreference = Preference(
-        get = { preferences.getBoolean(PREFERENCE_MODULAR_SESSION, true) },
-        set = { preferences.edit { putBoolean(PREFERENCE_MODULAR_SESSION, it) } },
-    )
     private val themePreference = Preference(
         get = {
             preferences.getString(PREFERENCE_THEME, null)?.let { themeName ->
@@ -163,7 +156,6 @@ class Preferences @Inject constructor(@ApplicationContext context: Context) {
 
     private val preferenceKeysToPreferences = mapOf(
         PREFERENCE_AUTO_CONNECT to autoConnectPreference,
-        PREFERENCE_MODULAR_SESSION to modularSessionPreference,
         PREFERENCE_THEME to themePreference,
         PREFERENCE_DYNAMIC_COLOR to dynamicColorPreference,
         PREFERENCE_EARBUDS_COLOR to earbudsColorPreference,
@@ -215,11 +207,6 @@ class Preferences @Inject constructor(@ApplicationContext context: Context) {
     var autoConnect: Boolean
         get() = autoConnectPreference.flow.value
         set(value) = autoConnectPreference.set(value)
-
-    val modularSessionFlow = modularSessionPreference.flow
-    var modularSession: Boolean
-        get() = modularSessionPreference.flow.value
-        set(value) = modularSessionPreference.set(value)
 
     val themeFlow = themePreference.flow
     var theme: ThemeType?

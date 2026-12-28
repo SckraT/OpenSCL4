@@ -287,8 +287,8 @@ Update `GLOSSARY.md`:
 ### Modular Android policy (#510)
 
 The modular client uses `ReconnectPolicy::External`. Android's `AutoConnectCoordinator`
-owns recovery. The original shared reconnect design in sections 6.1–6.4 applies to the
-legacy path. Never run two retry loops for the same device.
+owns recovery. Sections 6.1–6.4 describe the previous implementation. Android never
+starts a second retry loop for the same device.
 
 1. On confirmed loss of the last audio profile, make the current screen read-only immediately.
    Retain the last confirmed settings with a connection reason. Report control unavailable to

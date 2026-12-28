@@ -559,13 +559,17 @@ class AndroidGate:
         self.shared = load_json(self.shared_surfaces_path)
         self.exceptions = load_exceptions(self.exceptions_path)
         self.errors: list[str] = []
+        self._legacy_android_sources = None
 
     # -- public API -----------------------------------------------------
 
     def validate(self) -> list[str]:
         self.errors = []
+        self._legacy_android_sources = None
         try:
             self._check_header()
+            _, archive_errors = self._android_source_archive()
+            self.errors.extend(archive_errors)
             self._check_owner_decisions()
             self._check_operations()
             self._check_call_sites()
@@ -830,7 +834,7 @@ class AndroidGate:
             if not isinstance(reference, str) or not reference.startswith("source:"):
                 self.errors.append(f"call site {call_site_id}: ref must be a source: reference")
                 continue
-            error = self._resolve_reference(reference)
+            error = self._resolve_baseline_reference(reference)
             if error:
                 self.errors.append(f"call site {call_site_id}: {error}")
             if not isinstance(call_site.get("description"), str) or not call_site["description"].strip():
@@ -1168,7 +1172,7 @@ class AndroidGate:
             self.errors.append(f"{label}: legacy must be a non-empty list of references")
             legacy = []
         for reference in legacy:
-            error = self._resolve_reference(reference)
+            error = self._resolve_baseline_reference(reference)
             if error:
                 self.errors.append(f"{label}: legacy {error}")
         if legacy_matrix_code is not None:
@@ -1272,6 +1276,37 @@ class AndroidGate:
                 self.errors.append(f"{label}: unknown must not carry gap or exception")
 
     # -- evidence ------------------------------------------------------
+
+    def _android_source_archive(self) -> tuple[set[tuple[str, str]], list[str]]:
+        if self._legacy_android_sources is None:
+            contract = _contract_module()
+            try:
+                ledger = load_json(self.root / contract.PROVENANCE_RELATIVE)
+            except GateError as error:
+                self._legacy_android_sources = set(), [str(error)]
+            else:
+                self._legacy_android_sources = contract.validate_historical_android_sources(
+                    ledger.get("androidSources"), self.root, self.data.get("sourceRevision")
+                )
+        return self._legacy_android_sources
+
+    def _resolve_baseline_reference(self, reference: str) -> str | None:
+        """Only legacy rows and their historical call sites may use archived Kotlin sources."""
+        contract = _contract_module()
+        citation = contract.historical_android_source_reference(reference)
+        if citation is None:
+            if reference.startswith("source:"):
+                path, _, _ = reference.removeprefix("source:").partition("::")
+                if not contract._safe_repository_path(path):
+                    return f"historical evidence {path!r} must use a repository-relative path"
+            return self._resolve_reference(reference)
+        attestations, _ = self._android_source_archive()
+        if citation in attestations:
+            return None
+        return (
+            f"historical Android source {citation[0]}::{citation[1]}@"
+            f"{self.data.get('sourceRevision')} is not covered by {contract.PROVENANCE_RELATIVE}"
+        )
 
     def _resolve_reference(
         self,

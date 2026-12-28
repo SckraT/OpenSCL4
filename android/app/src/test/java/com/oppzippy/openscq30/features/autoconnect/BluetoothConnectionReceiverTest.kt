@@ -24,7 +24,7 @@ import org.junit.Test
 class BluetoothConnectionReceiverTest {
     private val address = "AA:BB:CC:DD:EE:FF"
     private val dispatched = mutableListOf<String>()
-    private val coordinator = AutoConnectCoordinator(
+    private val coordinator = AutoConnectEventRouter(
         isAutoConnectEnabled = { true },
         associatedAddresses = { listOf(address) },
         savedDevices = { listOf(PairedDevice(address, "model", false)) },

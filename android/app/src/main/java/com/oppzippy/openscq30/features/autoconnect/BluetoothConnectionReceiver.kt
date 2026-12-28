@@ -24,7 +24,7 @@ import kotlinx.coroutines.launch
  */
 internal class BluetoothConnectionReceiver(
     private val coroutineScope: CoroutineScope,
-    private val coordinator: AutoConnectCoordinator,
+    private val coordinator: AutoConnectEventRouter,
 ) : BroadcastReceiver() {
     companion object {
         private const val TAG = "BluetoothConnectionReceiver"

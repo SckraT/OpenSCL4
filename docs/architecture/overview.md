@@ -38,7 +38,7 @@ Share the existing session across surfaces. Observe the latest snapshot through 
 Follow [#420](https://github.com/SckraT/OpenSCL4/issues/420) and the [interface contract](../android-interface.md). Check which stages exist on the selected branch. A virtual pilot alone cannot establish that the standard screen or real RFCOMM path is wired.
 
 - Keep Kotlin, Compose, Room, navigation, permissions and Bluetooth socket ownership on Android. Use [the modular bridge](../../android/src/modular/) for typed session calls. Regenerate bindings on exported API changes.
-- In the modular service path, `DeviceService` owns the lifecycle. `AutoConnectCoordinator` coordinates openings and recovery with `ReconnectPolicy::External`. A screen re-entry observes the existing session. No second reconnect timer, socket or subscription per screen.
+- `DeviceService` owns the lifecycle for every saved target. Upgrades ignore the former `modularSession` preference. `AutoConnectCoordinator` coordinates openings and recovery with `ReconnectPolicy::External`. A screen re-entry observes the existing session. No second reconnect timer, socket or subscription per screen.
 - Project the same session state into Compose, notifications, widgets and tiles. Bind actions to the displayed target and revision. Discard old callbacks after handover. Never substitute a demo device after a real connection fails.
 - Separate [virtual parity](https://github.com/SckraT/OpenSCL4/issues/431) from [phone and upgrade acceptance](https://github.com/SckraT/OpenSCL4/issues/276).
 

@@ -4,7 +4,6 @@ import androidx.annotation.StringRes
 import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
 import com.oppzippy.openscq30.features.phonelink.PhoneBluetoothLink
 import com.oppzippy.openscq30.features.phonelink.canonicalMacAddress
-import com.oppzippy.openscq30.features.soundcoredevice.service.ConnectionStatus
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
 
 /** Whether OpenSCL4 currently controls a device. */
@@ -17,20 +16,6 @@ data class AppControlSnapshot(
     @StringRes val failureSummaryRes: Int? = null,
     @StringRes val readOnlySummaryRes: Int? = null,
 )
-
-/** The single mapping from the service's connection state to the app-control axis. */
-fun ConnectionStatus.toAppControlSnapshot(): AppControlSnapshot = when (this) {
-    is ConnectionStatus.Connected -> AppControlSnapshot(macAddress, AppControl.Controlling)
-
-    is ConnectionStatus.Connecting -> AppControlSnapshot(macAddress, AppControl.Connecting)
-
-    is ConnectionStatus.Recovering -> AppControlSnapshot(macAddress, AppControl.Connecting)
-
-    // Keep the device screen open so it can show the lost state with Retry.
-    is ConnectionStatus.Lost -> AppControlSnapshot(macAddress, AppControl.Controlling)
-
-    ConnectionStatus.AwaitingConnection, ConnectionStatus.Disconnected -> AppControlSnapshot()
-}
 
 /** The phase for one device, or [AppControl.NotControlling] when another device is controlled. */
 fun AppControlSnapshot.phaseOf(macAddress: String): AppControl {

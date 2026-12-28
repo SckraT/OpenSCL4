@@ -11048,7 +11048,7 @@
       "evidence": [
         "test:android/app/src/test/java/com/oppzippy/openscq30/ui/OpenSCQ30RootViewModelTest.kt::modularSlotConfigurationReadsAndWritesTheLegacyModelKeyedRoomRows",
         "test:android/app/src/test/java/com/oppzippy/openscq30/features/migration/MigratedRoomQuickPresetSlotTest.kt::deletingAStoredPresetClearsRoomSlotsOfBothModelSpellings",
-        "test:android/app/src/test/java/com/oppzippy/openscq30/ui/DeleteQuickPresetTest.kt::deletingQuickPresetClearsNotificationSlotsThatReferToIt",
+        "test:android/app/src/test/java/com/oppzippy/openscq30/features/migration/MigratedRoomQuickPresetSlotTest.kt::aSavedRoomSlotResolvesTheMigratedPresetAndAppliesItToTheVirtualA3954",
         "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt::notificationSlotConfigurationIsReachableFromTheStandardClosedModeScreen"
       ]
     },
@@ -11084,7 +11084,7 @@
       "status": "verified",
       "evidence": [
         "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularSystemSurfacesInstrumentedTest.kt::notificationRendersConfiguredFeaturedSettingsFromTheSameCatalog",
-        "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularSystemSurfacesInstrumentedTest.kt::closedModeForegroundNotificationUsesTheSharedSnapshotAndOnePublisher",
+        "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularSystemSurfacesInstrumentedTest.kt::foregroundNotificationUsesTheSharedSnapshotAndOnePublisher",
         "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularSystemSurfacesTest.kt::theSurfaceCarriesTheCatalogAndRevisionOfTheConfirmedSnapshot"
       ]
     },
@@ -11167,19 +11167,19 @@
       "callSite": "ldac-tile",
       "legacy": [
         "source:android/app/src/main/java/com/oppzippy/openscq30/features/quicksettings/LdacTileService.kt::override fun onClick()",
-        "source:android/app/src/main/java/com/oppzippy/openscq30/features/soundcoredevice/service/DeviceService.kt::ACTION_SET_SETTING_VALUE",
-        "source:android/app/src/main/java/com/oppzippy/openscq30/features/quicksettings/LdacTileService.kt::modularService.writeSetting"
+        "source:android/app/src/main/java/com/oppzippy/openscq30/features/soundcoredevice/service/DeviceService.kt::ACTION_SET_SETTING_VALUE"
       ],
       "legacySha": "6ffbed9c3f25a13d8ee49e5377dcf43092dd2192",
-      "availability": "Клик только при availability.isAvailable(); legacy-ветка шлёт ACTION_SET_SETTING_VALUE(\"ldac\", !enabled) в DeviceService; модульная ветка — writeSetting с токеном и ревизией снимка при ModularPilotTile.state. LDAC есть только у 12 моделей: A3035, A3040, A3062, A3936, A3951, A3952, A3953, A3954, A3957, D1101, D1202, D1202C.",
-      "values": "Legacy: broadcast ACTION_SET_SETTING_VALUE, результат проверяется по WriteOutcome.Applied; модульная ветка — ModularDeviceService.writeSetting(\"ldac\", value, revision, token).",
-      "newPath": "Плитка #430 пишет LDAC через общий снимок службы с токеном и ревизией; модульная ветка сохраняется.",
+      "availability": "Клик только при availability.isAvailable(). LDAC есть у 12 моделей: A3035, A3040, A3062, A3936, A3951, A3952, A3953, A3954, A3957, D1101, D1202, D1202C.",
+      "values": "Плитка отправляет ACTION_SET_SETTING_VALUE(\"ldac\", !enabled) в DeviceService; служба проверяет результат по WriteOutcome.Applied.",
+      "newPath": "Плитка пишет LDAC через ModularDeviceService.writeSetting с токеном сессии и ревизией общего снимка.",
       "status": "verified",
       "evidence": [
         "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularSystemSurfacesTest.kt::theTileKeepsTheLastConfirmedValueButNotTheWriteDuringRecovery",
         "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularSystemSurfacesTest.kt::theNewActionIntentsAreIncompleteWithoutTheirTargetAndRevision",
         "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularSystemSurfacesInstrumentedTest.kt::ldacTileStateAndWriteUseTheSessionRevisionAndRefuseStaleSnapshots",
-        "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularSystemSurfacesInstrumentedTest.kt::reconnectingAndReadOnlyProjectionsKeepTheLastValuesWithoutAWrite"
+        "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularSystemSurfacesInstrumentedTest.kt::reconnectingAndReadOnlyProjectionsKeepTheLastValuesWithoutAWrite",
+        "source:android/app/src/main/java/com/oppzippy/openscq30/features/quicksettings/LdacTileService.kt::modularService.writeSetting"
       ]
     },
     {
@@ -11237,7 +11237,7 @@
       "evidence": [
         "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularProfilesAndPresetsUiTest.kt::profilesPageAppliesMigratesImportsExportsAndSavesProfiles",
         "source:android/app/src/main/java/com/oppzippy/openscq30/ui/sound/SoundEqualizerProfiles.kt::LegacyProfilesBanner(",
-        "test:android/app/src/test/java/com/oppzippy/openscq30/ui/LegacyEqualizerProfileMigrationTest.kt::aMigratedProfileKeepsItsOwnValuesAndTheSoundStaysTheSame",
+        "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularStoredProfileActionsTest.kt::legacyRoomProfilesDocumentImportsThroughTheSharedCatalogPath",
         "test:android/src/modular/profile_tests.rs::local_profile_import_validates_the_whole_document_before_writing"
       ]
     },
@@ -11255,8 +11255,9 @@
       "status": "verified",
       "evidence": [
         "test:android/app/src/test/java/com/oppzippy/openscq30/features/migration/MigratedRoomQuickPresetSlotTest.kt::aSavedRoomSlotResolvesTheMigratedPresetAndAppliesItToTheVirtualA3954",
-        "test:android/app/src/test/java/com/oppzippy/openscq30/ui/LegacyEqualizerProfileMigrationTest.kt::aMigratedProfileKeepsItsOwnValuesAndTheSoundStaysTheSame",
-        "test:android/app/src/test/java/com/oppzippy/openscq30/features/migration/MigratedProfileStoreTest.kt::aMigratedSlotKeepsItsProfileAndPresetAndAppliesToTheVirtualA3954"
+        "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularStoredProfileActionsTest.kt::legacyRoomProfilesDocumentImportsThroughTheSharedCatalogPath",
+        "test:android/app/src/test/java/com/oppzippy/openscq30/features/migration/MigratedProfileStoreTest.kt::aMigratedSlotKeepsItsProfileAndPresetAndAppliesToTheVirtualA3954",
+        "test:android/src/modular/profile_tests.rs::the_migration_imports_models_names_and_values_and_keeps_the_source"
       ]
     },
     {
@@ -11295,8 +11296,8 @@
       "newPath": "Выбор цели по коду модели и метаданным подключения #422.",
       "status": "verified",
       "evidence": [
-        "test:android/app/src/test/java/com/oppzippy/openscq30/features/soundcoredevice/ModularConnectionSelectionTest.kt::pairingStorageDrivesClosedModeTargetSelectionAndUnpairingRemovesOnlyThatDevice",
-        "test:android/app/src/test/java/com/oppzippy/openscq30/features/soundcoredevice/ModularConnectionSelectionTest.kt::closedModeSelectsModularRealForARealRecordAndModularDemoForADemoRecord",
+        "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularCatalogEndToEndTest.kt::savedDevicesCatalogSharesTheLegacyDatabaseThroughTheGeneratedBinding",
+        "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularCatalogEndToEndTest.kt::modularDiscoveryMapsSharedVariantsAndRefusalsThroughTheGeneratedBinding",
         "test:android/app/src/test/java/com/oppzippy/openscq30/features/soundcoredevice/ModularConnectionSelectionTest.kt::aRealRecordResolvesToItsOwnRfcommTargetWithTheVendorServiceUuid",
         "test:android/app/src/test/java/com/oppzippy/openscq30/features/autoconnect/AutoConnectCoordinatorTargetTest.kt::aSavedDeviceOpensItsRealTargetAndNeverTheDemo",
         "test:android/app/src/test/java/com/oppzippy/openscq30/features/soundcoredevice/ModularConnectionSelectionTest.kt::aMissingSavedRecordIsATypedRefusalBeforeAnySocketAndNeverARfcommTarget"
@@ -11315,7 +11316,7 @@
       "newPath": "Выбор реальной цели и явный деморежим в #422.",
       "status": "verified",
       "evidence": [
-        "test:android/app/src/test/java/com/oppzippy/openscq30/features/soundcoredevice/ModularConnectionSelectionTest.kt::pairingStorageDrivesClosedModeTargetSelectionAndUnpairingRemovesOnlyThatDevice",
+        "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularCatalogEndToEndTest.kt::savedDevicesCatalogSharesTheLegacyDatabaseThroughTheGeneratedBinding",
         "test:android/app/src/test/java/com/oppzippy/openscq30/features/migration/MigratedProfileStoreTest.kt::aMigratedSlotKeepsItsProfileAndPresetAndAppliesToTheVirtualA3954"
       ]
     },
@@ -11335,7 +11336,7 @@
         "test:android/app/src/test/java/com/oppzippy/openscq30/ui/OpenSCQ30RootViewModelTest.kt::removingTheActiveDeviceStopsItsServiceAndClearsRetry",
         "test:android/app/src/test/java/com/oppzippy/openscq30/ui/OpenSCQ30RootViewModelTest.kt::forgettingTheAdoptedModularTargetWithoutASelectionStopsTheService",
         "test:android/app/src/test/java/com/oppzippy/openscq30/ui/OpenSCQ30RootViewModelTest.kt::removingAnotherSavedDevicePreservesTheActiveConnection",
-        "test:android/app/src/test/java/com/oppzippy/openscq30/features/soundcoredevice/ModularConnectionSelectionTest.kt::pairingStorageDrivesClosedModeTargetSelectionAndUnpairingRemovesOnlyThatDevice"
+        "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularCatalogEndToEndTest.kt::savedDevicesCatalogSharesTheLegacyDatabaseThroughTheGeneratedBinding"
       ]
     },
     {
@@ -11414,7 +11415,7 @@
       "evidence": [
         "test:android/app/src/test/java/com/oppzippy/openscq30/features/autoconnect/AutoConnectCoordinatorTargetTest.kt::aPresenceEventAndAManualSelectionOfTheSameDeviceShareOneAttempt",
         "test:android/app/src/test/java/com/oppzippy/openscq30/features/autoconnect/AutoConnectCoordinatorTargetTest.kt::switchingDevicesDropsTheConfirmedSnapshotOfThePreviousOne",
-        "test:android/app/src/test/java/com/oppzippy/openscq30/features/autoconnect/AutoConnectSystemEventRoutingTest.kt::thePresenceReconcileCanReopenTheSelectedPilotProfile",
+        "test:android/app/src/test/java/com/oppzippy/openscq30/features/soundcoredevice/service/DeviceServiceConnectionsTest.kt::coldPresenceStartsTheServiceAndClosesExactlyOnce",
         "test:android/app/src/test/java/com/oppzippy/openscq30/features/autoconnect/AutoConnectReconcilerTest.kt::startConnectsADeviceThatOnlyAClassicProfileReports"
       ]
     },
@@ -11431,10 +11432,10 @@
       "newPath": "Событие присутствия направляется в AutoConnectCoordinator #422.",
       "status": "verified",
       "evidence": [
-        "test:android/app/src/test/java/com/oppzippy/openscq30/features/autoconnect/AutoConnectCoordinatorTargetTest.kt::aPresenceEventOpensTheSavedDeviceOfClosedModeWithoutAManualOpen",
+        "test:android/app/src/test/java/com/oppzippy/openscq30/features/autoconnect/AutoConnectCoordinatorTargetTest.kt::aPresenceEventOpensTheSavedDeviceWithoutAManualOpen",
         "test:android/app/src/test/java/com/oppzippy/openscq30/features/autoconnect/AutoConnectCoordinatorTargetTest.kt::aPresenceEventDoesNotStartASessionWhenAutoConnectIsOff",
         "test:android/app/src/test/java/com/oppzippy/openscq30/features/autoconnect/AutoConnectStartTest.kt::presenceObservationIsSkippedBeforeAndroid12",
-        "test:android/app/src/test/java/com/oppzippy/openscq30/features/autoconnect/AutoConnectSystemEventRoutingTest.kt::thePresenceReconcileCanReopenTheSelectedPilotProfile"
+        "test:android/app/src/test/java/com/oppzippy/openscq30/features/soundcoredevice/service/DeviceServiceConnectionsTest.kt::coldPresenceStartsTheServiceAndClosesExactlyOnce"
       ]
     },
     {
@@ -11452,7 +11453,7 @@
       "status": "verified",
       "evidence": [
         "test:android/app/src/test/java/com/oppzippy/openscq30/features/migration/MigratedProfileStoreTest.kt::aMigratedSlotKeepsItsProfileAndPresetAndAppliesToTheVirtualA3954",
-        "test:android/app/src/test/java/com/oppzippy/openscq30/features/soundcoredevice/ModularConnectionSelectionTest.kt::pairingStorageDrivesClosedModeTargetSelectionAndUnpairingRemovesOnlyThatDevice"
+        "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularCatalogEndToEndTest.kt::savedDevicesCatalogSharesTheLegacyDatabaseThroughTheGeneratedBinding"
       ]
     },
     {
