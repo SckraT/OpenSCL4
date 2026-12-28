@@ -21,6 +21,7 @@ on:
       - docs/model-parity-android*.json
       - docs/model-parity-1.2.json
       - docs/model-parity-surfaces.json
+      - docs/model-parity-provenance.json
       - docs/evidence/**
       - .github/actions/install-android-build-tools/**
       - .github/workflows/test-android.yml
