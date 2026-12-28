@@ -28,11 +28,6 @@ REGISTRY_PATH = ROOT / "docs/model-parity-1.2.json"
 SHARED_PATH = ROOT / "docs/model-parity-surfaces.json"
 BASELINE_PATH = ROOT / "docs/model-parity-android-baseline.json"
 FIXTURES_PATH = ROOT / "docs/model-parity-android-fixtures.json"
-TEST_REF = (
-    "test:android/app/src/test/java/com/oppzippy/openscq30/ui/"
-    "DeviceSettingsWriteTest.kt::"
-    "appliedSettingClearsPendingOnlyAfterTheConfirmedStateIsVisible"
-)
 
 SPEC = importlib.util.spec_from_file_location("model_parity_android", SCRIPT)
 android = importlib.util.module_from_spec(SPEC)
@@ -2551,9 +2546,8 @@ class InvalidDocumentTest(unittest.TestCase):
             "resolved capabilityGap needs test: or run: evidence", self.errors()
         )
         entry["evidence"] = [
-            "test:android/app/src/test/java/com/oppzippy/openscq30/ui/"
-            "DeviceSettingsWriteTest.kt::"
-            "appliedSettingClearsPendingOnlyAfterTheConfirmedStateIsVisible"
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/"
+            "ModularSettingsWriterTest.kt::aWriteUsesTheDisplayedTokenAndRevisionAndWaitsForItsTypedResult"
         ]
         self.assertEqual([], self.gate.validate())
 
