@@ -388,6 +388,8 @@ class OpenSCQ30RootViewModel @Inject constructor(
         .map { slots -> List(2) { slots.getOrNull(it) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), listOf(null, null))
 
+    fun refreshNotification() = modularPilotSurfacePresenter.refresh()
+
     fun setModularFeaturedSettingSlot(index: Int, settingId: String?) {
         val model = modularSlotModel() ?: return
         viewModelScope.launch {

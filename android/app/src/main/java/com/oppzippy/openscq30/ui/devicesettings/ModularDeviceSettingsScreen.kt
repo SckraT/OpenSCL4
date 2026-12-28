@@ -265,6 +265,7 @@ fun ModularDeviceSettingsScreen(
      * loop may keep polling. The manual [onRefreshPeers] stays the only path that shows a typed result.
      */
     onAutomaticRefreshPeers: suspend (ModularPilotState) -> Boolean = { true },
+    onNotificationPermissionGranted: () -> Unit = {},
     featuredSettingSlots: List<String?> = emptyList(),
     quickPresetSlots: List<String?> = emptyList(),
     onFeaturedSettingSlotChange: (Int, String?) -> Unit = { _, _ -> },
@@ -714,6 +715,7 @@ fun ModularDeviceSettingsScreen(
                     }
                     composable(MODULAR_NOTIFICATIONS) {
                         StatusNotificationScreen(
+                            onNotificationPermissionGranted = onNotificationPermissionGranted,
                             settingIds = settings.map { it.first },
                             featuredSettingSlots = featuredSettingSlots,
                             onFeaturedSettingSlotChange = onFeaturedSettingSlotChange,

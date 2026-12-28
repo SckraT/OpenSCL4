@@ -593,16 +593,15 @@ class ModularSystemSurfacesTest {
     @Test
     fun anOsEventOpensTheSessionAndEverySurfaceWithoutAScreen() = runTest {
         val bridges = FakeModularSessions()
-        val service = ModularDeviceService(StandardTestDispatcher(testScheduler), bridges)
+        val service = ModularDeviceService(StandardTestDispatcher(testScheduler), bridges, { mockk<com.oppzippy.openscq30.lib.bindings.AndroidRfcommConnector>() })
         val coordinator = AutoConnectCoordinator(
             isAutoConnectEnabled = { true },
             session = service,
             scope = backgroundScope,
             targetResolver = ModularTargetResolver(
-                savedDevices = { listOf(PairedDevice(ADDRESS, "SoundcoreA3954", true)) },
-                discovery = RfcommServiceDiscoverySource { RfcommServiceDiscovery.Unavailable },
+                savedDevices = { listOf(PairedDevice(ADDRESS, "SoundcoreA3954", false)) },
+                discovery = RfcommServiceDiscoverySource { RfcommServiceDiscovery.Discovered(listOf(java.util.UUID.fromString("0cf12d31-fac3-4553-bd80-d6832e7d1202"))) },
             ),
-            closedMode = { true },
         )
         val sink = RecordingSurfaceSink()
         val presenter = testPresenter(coordinator, backgroundScope, sink)
@@ -614,10 +613,11 @@ class ModularSystemSurfacesTest {
         val screenConsumer = backgroundScope.launch {
             coordinator.pilotState.collect { observed += it }
         }
-        coordinator.requestSessionSystemEvent(ADDRESS)
+        coordinator.requestSavedDeviceOpen(ADDRESS, fromSystemEvent = true)
         runCurrent()
         assertEquals(1, bridges.created.size)
-        assertEquals(1, bridges.last().openDemoCount)
+        assertEquals(1, bridges.last().openRealCount)
+        assertEquals(0, bridges.last().openDemoCount)
         bridges.last().emitReady()
         runCurrent()
 
