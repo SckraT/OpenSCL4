@@ -14643,11 +14643,14 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             0, overwritten.revision,
             "overwriting bumps the record revision"
         );
-        assert_preset_mark(&window, Some(TrayPresetState::MatchesCurrent));
+        assert!(overwritten.enabled, "the replacement is still applicable");
+        // The replacement captures position 8 with manual strength still excluded. Applying only the mode
+        // selects the default position 7, so the replacement does not match the confirmed position.
+        assert_preset_mark(&window, Some(TrayPresetState::NotApplied));
 
         let frames_before = ledger.frames().len();
         press_stale_retry(&window, &ledger, frames_before);
-        assert_preset_mark(&window, Some(TrayPresetState::MatchesCurrent));
+        assert_preset_mark(&window, Some(TrayPresetState::NotApplied));
         assert_eq!(1, opener.opens(), "the stale retry opened no session");
         super::stop();
     }
