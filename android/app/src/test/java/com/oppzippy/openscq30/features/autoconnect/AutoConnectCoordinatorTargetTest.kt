@@ -215,7 +215,7 @@ class AutoConnectCoordinatorTargetTest {
         val fixture = fixture(listOf(realA3954()))
 
         fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
-        fixture.coordinator.requestSessionSystemEvent(ADDRESS)
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS, fromSystemEvent = true)
         fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
         runCurrent()
         assertEquals(1, fixture.bridges.created.size)
@@ -226,17 +226,17 @@ class AutoConnectCoordinatorTargetTest {
         assertTrue(writable(fixture.coordinator))
 
         fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
-        fixture.coordinator.requestSessionSystemEvent(ADDRESS)
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS, fromSystemEvent = true)
         runCurrent()
         assertEquals("coinciding requests of an active device open nothing", 1, fixture.bridges.created.size)
         assertTrue(writable(fixture.coordinator))
     }
 
     @Test
-    fun aPresenceEventOpensTheSavedDeviceOfClosedModeWithoutAManualOpen() = runTest {
+    fun aPresenceEventOpensTheSavedDeviceWithoutAManualOpen() = runTest {
         val fixture = fixture(listOf(realA3954()))
 
-        fixture.coordinator.requestSessionSystemEvent(ADDRESS)
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS, fromSystemEvent = true)
         runCurrent()
 
         assertEquals(1, fixture.bridges.created.size)
@@ -525,7 +525,7 @@ class AutoConnectCoordinatorTargetTest {
     fun aPresenceEventDoesNotStartASessionWhenAutoConnectIsOff() = runTest {
         val fixture = fixture(listOf(realA3954()), autoConnect = { false })
 
-        fixture.coordinator.requestSessionSystemEvent(ADDRESS)
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS, fromSystemEvent = true)
         runCurrent()
 
         assertTrue(fixture.bridges.created.isEmpty())
@@ -1009,7 +1009,7 @@ class AutoConnectCoordinatorTargetTest {
         coordinator.requestSessionOpen()
         coordinator.requestSessionReopen()
         coordinator.requestSavedDeviceOpen(ADDRESS)
-        coordinator.requestSessionSystemEvent(ADDRESS)
+        coordinator.requestSavedDeviceOpen(ADDRESS, fromSystemEvent = true)
         advanceTimeBy(WINDOW)
         runCurrent()
         assertEquals("no opening or retry while audio is disconnected", 1, fixture.bridges.created.size)
@@ -1017,7 +1017,7 @@ class AutoConnectCoordinatorTargetTest {
         val waitingRevision = coordinator.pilotState.value.sequence
         monitor.signals.value = linked
         coordinator.requestSessionReopen(expectedRevision = waitingRevision, fromPhoneLinkReturn = true)
-        coordinator.requestSessionSystemEvent(ADDRESS)
+        coordinator.requestSavedDeviceOpen(ADDRESS, fromSystemEvent = true)
         runCurrent()
         assertEquals(2, fixture.bridges.created.size)
         assertFalse("old confirmed values cannot enable writes", writable(coordinator))
@@ -1162,7 +1162,7 @@ class AutoConnectCoordinatorTargetTest {
         runCurrent()
         coordinator.disconnectSession()
         monitor.signals.value = linked
-        coordinator.requestSessionSystemEvent(ADDRESS)
+        coordinator.requestSavedDeviceOpen(ADDRESS, fromSystemEvent = true)
         coordinator.requestSavedDeviceOpen(ADDRESS, fromSystemEvent = true)
         advanceTimeBy(WINDOW)
         runCurrent()
@@ -1255,7 +1255,6 @@ class AutoConnectCoordinatorTargetTest {
         devices: List<PairedDevice>,
         discovery: FixedDiscovery = FixedDiscovery(RfcommServiceDiscovery.Discovered(listOf(SERVICE_UUID))),
         autoConnect: () -> Boolean = { true },
-        closedMode: () -> Boolean = { true },
         connector: AndroidRfcommConnector = FakeConnector(),
         phoneLinkMonitor: FakePhoneLinkMonitor? = null,
         localSourceName: (() -> String?)? = null,
@@ -1272,7 +1271,6 @@ class AutoConnectCoordinatorTargetTest {
             session = service,
             scope = backgroundScope,
             targetResolver = ModularTargetResolver({ devices }, discovery),
-            closedMode = closedMode,
             phoneLinkSignals = phoneLinkMonitor?.snapshot,
         )
         return Fixture(bridges, service, coordinator, discovery)

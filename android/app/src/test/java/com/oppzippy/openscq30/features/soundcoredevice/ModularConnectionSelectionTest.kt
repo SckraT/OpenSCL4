@@ -4,10 +4,8 @@ import com.oppzippy.openscq30.features.modular.ModularSessionTarget
 import com.oppzippy.openscq30.lib.bindings.ModularIoStage
 import com.oppzippy.openscq30.lib.bindings.ModularSessionFailure
 import com.oppzippy.openscq30.lib.bindings.ModularTransportFailure
-import com.oppzippy.openscq30.lib.bindings.newSessionWithInMemoryDb
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
 import java.util.UUID
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -15,71 +13,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The backend, the physical target and the RFCOMM service UUID are chosen before a socket is opened.
+ * The physical target and its RFCOMM service UUID are chosen before a socket is opened.
  *
  * The UUIDs are the recorded Soundcore service IDs of the shared core: the D1202 and D1202C public
  * codes share one driver and are selected only by the vendor UUID the device reports, never by the
  * saved model code or the device name.
  */
 class ModularConnectionSelectionTest {
-    @Test
-    fun closedModeOffKeepsTheLegacyBackendForRealAndDemoDevices() {
-        assertEquals(
-            ConnectionBackend.LEGACY,
-            selectConnectionBackend(closedMode = false, savedDevice = PairedDevice(ADDRESS, "SoundcoreA3954", false)),
-        )
-        assertEquals(
-            ConnectionBackend.LEGACY,
-            selectConnectionBackend(closedMode = false, savedDevice = PairedDevice(ADDRESS, "SoundcoreA3954", true)),
-        )
-    }
-
-    @Test
-    fun pairingStorageDrivesClosedModeTargetSelectionAndUnpairingRemovesOnlyThatDevice() = runBlocking {
-        newSessionWithInMemoryDb().use { session ->
-            val model = "SoundcoreA3954"
-            val demo = session.listDemoDevices(model).single()
-            session.pair(PairedDevice(demo.macAddress, model, true))
-
-            val saved = session.pairedDevices().single()
-            assertEquals(demo.macAddress, saved.macAddress)
-            assertEquals("SoundcoreA3954", saved.model)
-            assertTrue(saved.isDemo)
-            assertEquals(
-                ConnectionBackend.MODULAR_DEMO,
-                selectConnectionBackend(closedMode = true, savedDevice = saved),
-            )
-
-            val resolver = ModularTargetResolver(
-                { session.pairedDevices() },
-                { error("the explicit demo target must not read a Bluetooth UUID") },
-            )
-            assertEquals(
-                ModularTargetResolution.Selected(ModularSessionTarget.DemoA3954),
-                resolver.resolve(demo.macAddress),
-            )
-
-            session.unpair(demo.macAddress)
-            assertTrue("unpairing removes the saved record", session.pairedDevices().isEmpty())
-            assertTrue(
-                "the removed device no longer resolves",
-                resolver.resolve(demo.macAddress) is ModularTargetResolution.Failed,
-            )
-        }
-    }
-
-    @Test
-    fun closedModeSelectsModularRealForARealRecordAndModularDemoForADemoRecord() {
-        assertEquals(
-            ConnectionBackend.MODULAR_REAL,
-            selectConnectionBackend(closedMode = true, savedDevice = PairedDevice(ADDRESS, "SoundcoreA3954", false)),
-        )
-        assertEquals(
-            ConnectionBackend.MODULAR_DEMO,
-            selectConnectionBackend(closedMode = true, savedDevice = PairedDevice(ADDRESS, "SoundcoreA3954", true)),
-        )
-    }
-
     @Test
     fun aRealRecordResolvesToItsOwnRfcommTargetWithTheVendorServiceUuid() = runTest {
         val device = PairedDevice(ADDRESS, "SoundcoreA3954", false)
@@ -106,7 +46,7 @@ class ModularConnectionSelectionTest {
     }
 
     @Test
-    fun aDemoRecordOfAnotherModelIsRefusedInsteadOfOpeningTheA3954OrLegacyPath() = runTest {
+    fun aDemoRecordOfAnotherModelCannotOpenTheA3954() = runTest {
         val resolver = ModularTargetResolver(
             { listOf(PairedDevice(ADDRESS, "SoundcoreA3062", true)) },
             { error("a refused demo record must not open a socket") },

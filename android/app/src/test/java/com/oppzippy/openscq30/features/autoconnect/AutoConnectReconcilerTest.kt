@@ -16,14 +16,14 @@ class AutoConnectReconcilerTest {
     private val bluetooth = FakeBluetoothProfiles()
     private val dispatched = mutableListOf<String>()
 
-    private fun coordinator() = AutoConnectCoordinator(
+    private fun coordinator() = AutoConnectEventRouter(
         isAutoConnectEnabled = { true },
         associatedAddresses = { listOf(liberty) },
         savedDevices = { listOf(PairedDevice(liberty, "model", false)) },
         connect = { dispatched.add(it) },
     )
 
-    private fun TestScope.reconciler(coordinator: AutoConnectCoordinator = coordinator()) = AutoConnectReconciler(
+    private fun TestScope.reconciler(coordinator: AutoConnectEventRouter = coordinator()) = AutoConnectReconciler(
         bluetooth = bluetooth,
         coordinator = coordinator,
         scope = this,

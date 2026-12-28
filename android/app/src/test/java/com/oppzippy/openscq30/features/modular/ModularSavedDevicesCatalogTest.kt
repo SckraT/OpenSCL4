@@ -2,7 +2,6 @@ package com.oppzippy.openscq30.features.modular
 
 import android.content.Context
 import com.oppzippy.openscq30.R
-import com.oppzippy.openscq30.features.preferences.Preferences
 import com.oppzippy.openscq30.features.soundcoredevice.ModularTargetResolution
 import com.oppzippy.openscq30.features.soundcoredevice.ModularTargetResolver
 import com.oppzippy.openscq30.features.soundcoredevice.RfcommServiceDiscovery
@@ -10,15 +9,11 @@ import com.oppzippy.openscq30.features.soundcoredevice.RfcommServiceDiscoverySou
 import com.oppzippy.openscq30.lib.bindings.ModularConnectionVariant
 import com.oppzippy.openscq30.lib.bindings.ModularDiscovery
 import com.oppzippy.openscq30.lib.bindings.ModularDiscoverySnapshot
-import com.oppzippy.openscq30.lib.bindings.OpenScq30Session
 import com.oppzippy.openscq30.lib.wrapper.ConnectionDescriptor
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
-import dagger.Lazy as DaggerLazy
-import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import java.util.UUID
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -29,7 +24,7 @@ import org.junit.Test
  * The saved-device catalog and add-device discovery seams of #492.
  *
  * These JVM checks replace the UniFFI bridge with controlled fakes: they pin the
- * closed-mode branch, the missing/unsupported database behavior, the refusal
+ * missing/unsupported database behavior, the refusal
  * vocabulary and that no refusal substitutes a virtual demonstration device. The
  * real generated bindings are exercised by ModularCatalogEndToEndTest.
  */
@@ -66,23 +61,6 @@ class ModularSavedDevicesCatalogTest {
         }
     }
 
-    private class CountingCatalog(private val devices: List<PairedDevice> = emptyList()) : SavedDevicesCatalog {
-        val calls = mutableListOf<String>()
-
-        override suspend fun list(): List<PairedDevice> {
-            calls += "list"
-            return devices
-        }
-
-        override suspend fun pair(device: PairedDevice) {
-            calls += "pair"
-        }
-
-        override suspend fun unpair(macAddress: String) {
-            calls += "unpair"
-        }
-    }
-
     private class FakeDiscoveryBridge(
         var variants: List<DiscoveryVariant> = emptyList(),
         var failure: DiscoveryException? = null,
@@ -98,15 +76,6 @@ class ModularSavedDevicesCatalogTest {
 
         override fun cancel() {
             cancels++
-        }
-    }
-
-    private class ThrowingLazy : DaggerLazy<OpenScq30Session> {
-        var calls = 0
-
-        override fun get(): OpenScq30Session {
-            calls++
-            error("the legacy session must not be created")
         }
     }
 
@@ -158,61 +127,6 @@ class ModularSavedDevicesCatalogTest {
         }
         assertEquals(SavedDevicesFailure.UNMIGRATED_SCHEMA, error?.failure)
         assertEquals(listOf("initialize"), bridge.calls)
-    }
-
-    @Test
-    fun closedModeUsesOnlyTheModularCatalogAndNeverTheLegacySession() = runTest {
-        val modular = CountingCatalog(listOf(PairedDevice(ADDRESS, "SoundcoreA3954", false)))
-        val legacy = CountingCatalog(listOf(PairedDevice(OTHER_ADDRESS, "SoundcoreA3954", false)))
-        val legacySession = ThrowingLazy()
-        val catalog = DeviceCatalog(
-            isModular = { true },
-            modular = modular,
-            legacy = LegacySavedDevicesCatalog(legacySession),
-        )
-
-        assertEquals(ADDRESS, catalog.list().single().macAddress)
-        catalog.pair(PairedDevice(ADDRESS, "SoundcoreA3954", false))
-        catalog.unpair(ADDRESS)
-
-        assertEquals(listOf("list", "pair", "unpair"), modular.calls)
-        assertTrue(legacy.calls.isEmpty())
-        assertEquals(0, legacySession.calls)
-    }
-
-    @Test
-    fun closedModeOffKeepsTheUnchangedLegacyPath() = runTest {
-        val modular = CountingCatalog()
-        val legacy = CountingCatalog(listOf(PairedDevice(OTHER_ADDRESS, "SoundcoreA3954", false)))
-        val catalog = DeviceCatalog(
-            isModular = { false },
-            modular = modular,
-            legacy = legacy,
-        )
-
-        assertEquals(OTHER_ADDRESS, catalog.list().single().macAddress)
-        catalog.pair(PairedDevice(OTHER_ADDRESS, "SoundcoreA3954", false))
-        catalog.unpair(OTHER_ADDRESS)
-
-        assertEquals(listOf("list", "pair", "unpair"), legacy.calls)
-        assertTrue(modular.calls.isEmpty())
-    }
-
-    @Test
-    fun legacyCatalogReadsTheLegacySessionOnlyWhenCalled() = runTest {
-        val device = PairedDevice(ADDRESS, "SoundcoreA3954", false)
-        val session = mockk<OpenScq30Session>()
-        coEvery { session.pairedDevices() } returns listOf(device)
-        var created = 0
-        val catalog = LegacySavedDevicesCatalog(
-            DaggerLazy {
-                created++
-                session
-            },
-        )
-
-        assertEquals(listOf(device), catalog.list())
-        assertEquals(1, created)
     }
 
     @Test
@@ -279,62 +193,11 @@ class ModularSavedDevicesCatalogTest {
     }
 
     @Test
-    fun appDiscoveryUsesModularDiscoveryInClosedModeAndLegacyOnlyWhenOff() = runTest {
-        val variant = DiscoveryVariant(
-            address = ADDRESS,
-            name = "Soundcore Liberty 4 Pro",
-            serviceUuid = UUID.fromString("0cf12d31-fac3-4553-bd80-d6832e7b3954"),
-            selectedModel = "SoundcoreA3954",
-            ambiguousModels = emptyList(),
-            isSuggested = true,
-        )
-        val session = mockk<OpenScq30Session>()
-        coEvery { session.listDemoDevices(any()) } returns listOf(
-            ConnectionDescriptor("Legacy Demo", DEMO_ADDRESS),
-        )
-        var modularMode = true
-        var created = 0
-        val discovery = AppDeviceSelectionDiscovery(
-            isModular = { modularMode },
-            modular = ModularDeviceSelectionDiscovery(
-                bridge = FakeDiscoveryBridge(variants = listOf(variant)),
-                demoDescriptor = { null },
-                unknownName = { "Unknown" },
-                ioDispatcher = Dispatchers.Unconfined,
-            ),
-            legacySession = DaggerLazy {
-                created++
-                session
-            },
-            application = mockk(relaxed = true),
-        )
-        val scope = CoroutineScope(Dispatchers.Unconfined)
-
-        assertEquals(
-            listOf(ConnectionDescriptor("Soundcore Liberty 4 Pro", ADDRESS)),
-            discovery.listDevices("SoundcoreA3954", isDemoMode = false, scope = scope),
-        )
-        assertEquals(0, created)
-
-        modularMode = false
-        assertEquals(
-            listOf(ConnectionDescriptor("Legacy Demo", DEMO_ADDRESS)),
-            discovery.listDevices("SoundcoreA3954", isDemoMode = true, scope = scope),
-        )
-        assertEquals(1, created)
-    }
-
-    @Test
-    fun catalogBackedResolverReResolvesTheCurrentServiceUuidWithoutTheLegacySession() = runTest {
+    fun catalogBackedResolverReResolvesTheCurrentServiceUuid() = runTest {
         val bridge = FakeSavedDevicesBridge(
             mutableListOf(PairedDevice(ADDRESS, "SoundcoreD1202C", false)),
         )
-        val legacySession = ThrowingLazy()
-        val catalog = DeviceCatalog(
-            isModular = { true },
-            modular = ModularSavedDevicesCatalog(bridge, Dispatchers.Unconfined),
-            legacy = LegacySavedDevicesCatalog(legacySession),
-        )
+        val catalog = ModularSavedDevicesCatalog(bridge, Dispatchers.Unconfined)
         var reported = listOf(D1202C_SERVICE)
         val requested = mutableListOf<String>()
         val discovery = object : RfcommServiceDiscoverySource {
@@ -354,11 +217,9 @@ class ModularSavedDevicesCatalogTest {
             ModularSessionTarget.Rfcomm
         assertEquals(D1202_SERVICE, refreshed.serviceUuid)
         assertEquals(listOf(ADDRESS.lowercase(), ADDRESS.lowercase()), requested)
-        assertEquals(0, legacySession.calls)
 
         bridge.devices.clear()
         assertTrue(resolver.resolve(ADDRESS) is ModularTargetResolution.Failed)
-        assertEquals(0, legacySession.calls)
     }
 
     @Test
@@ -366,8 +227,6 @@ class ModularSavedDevicesCatalogTest {
         var localizedUnknown = "Unknown"
         val context = mockk<Context>(relaxed = true)
         every { context.getString(R.string.unknown) } answers { localizedUnknown }
-        val preferences = mockk<Preferences>(relaxed = true)
-        every { preferences.modularSession } returns true
         val variant = ModularConnectionVariant(
             address = ADDRESS,
             name = "",
@@ -383,20 +242,17 @@ class ModularSavedDevicesCatalogTest {
         every { discovery.validate(snapshot) } returns Unit
         val selection = ModularCatalogModule.provideDeviceSelectionDiscovery(
             context = context,
-            preferences = preferences,
             discovery = discovery,
-            session = DaggerLazy { error("the legacy session must not be created") },
         )
-        val scope = CoroutineScope(Dispatchers.Unconfined)
 
         assertEquals(
             listOf(ConnectionDescriptor("Unknown", ADDRESS)),
-            selection.listDevices("SoundcoreA3954", isDemoMode = false, scope = scope),
+            selection.listDevices("SoundcoreA3954", isDemoMode = false),
         )
         localizedUnknown = "Неизвестно"
         assertEquals(
             listOf(ConnectionDescriptor("Неизвестно", ADDRESS)),
-            selection.listDevices("SoundcoreA3954", isDemoMode = false, scope = scope),
+            selection.listDevices("SoundcoreA3954", isDemoMode = false),
         )
     }
 

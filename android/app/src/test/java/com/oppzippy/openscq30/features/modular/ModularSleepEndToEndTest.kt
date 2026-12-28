@@ -155,7 +155,6 @@ class ModularSleepEndToEndTest {
             session = service,
             scope = scope,
             targetResolver = resolver,
-            closedMode = { true },
         )
         try {
             coordinator.requestSavedDeviceOpen(ADDRESS)

@@ -5,7 +5,6 @@ import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
 import com.oppzippy.openscq30.features.phonelink.FakePhoneLinkMonitor
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkMonitorCore
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkSignals
-import com.oppzippy.openscq30.features.soundcoredevice.service.LegacySurfaceOwnership
 import com.oppzippy.openscq30.lib.bindings.ModularAvailability
 import com.oppzippy.openscq30.lib.bindings.ModularAvailabilityReason
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
@@ -162,7 +161,7 @@ class ModularPilotSurfaceTest {
     @Test
     fun theInactiveWidgetStateCarriesNoDeviceIdentifier() {
         val inactive = ModularPilotSurface.Inactive.toWidgetState(revision = ModularPilotSurfaceRevision(1L, null))
-        assertEquals(SettingWidgetState.Disconnected(pairedDevices = emptyList()), inactive)
+        assertEquals(SettingWidgetState.Disconnected, inactive)
         val json = Json.encodeToString<SettingWidgetState>(inactive)
         assertFalse(
             "the inactive widget state must not carry a Bluetooth address: $json",
@@ -391,33 +390,6 @@ class ModularPilotSurfaceTest {
     }
 
     @Test
-    fun anOwnerChangeOnTheSameRevisionIsRepublished() = runBlocking {
-        val delivered = mutableListOf<Pair<ModularPilotSurface, Long>>()
-        var failNext = true
-        val sink = object : ModularPilotSurfaceSink {
-            override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision): Boolean {
-                if (failNext) {
-                    failNext = false
-                    error("the system surface is temporarily unavailable")
-                }
-                delivered += surface to revision.sequence
-                return true
-            }
-
-            override suspend fun resetStaleSurfaces() = Unit
-        }
-        val presenter = testPresenterWithSink(sink)
-        val current = state(sequence = 6L, mode = ModularSoundMode.NORMAL)
-        presenter.present(current, legacyActive = true)
-        presenter.present(current, legacyActive = false)
-
-        awaitSink { delivered.isNotEmpty() }
-        val (surface, sequence) = delivered.single()
-        assertEquals(6L, sequence)
-        assertTrue("the latest legacy-owner state is retried: $surface", surface is ModularPilotSurface.Ready)
-    }
-
-    @Test
     fun aFailedDeliveryDoesNotAdvanceTheDeliveredSequence() = runBlocking {
         var failNext = true
         val delivered = mutableListOf<Long>()
@@ -445,104 +417,6 @@ class ModularPilotSurfaceTest {
         presenter.present(state(sequence = 2L))
         awaitSink { delivered.contains(2L) }
         assertFalse("the rejected revision must not be delivered after a newer one", delivered.contains(1L))
-    }
-
-    @Test
-    fun aFailedOwnerReleaseOnTheDeliveredRevisionIsRetried() = runBlocking {
-        val delivered = mutableListOf<Pair<ModularPilotSurface, Long>>()
-        var failNext = false
-        val sink = object : ModularPilotSurfaceSink {
-            override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision): Boolean {
-                if (failNext) {
-                    failNext = false
-                    error("the system surface is temporarily unavailable")
-                }
-                delivered += surface to revision.sequence
-                return true
-            }
-
-            override suspend fun resetStaleSurfaces() = Unit
-        }
-        val presenter = testPresenterWithSink(sink)
-        val current = state(sequence = 6L, mode = ModularSoundMode.NORMAL)
-        presenter.present(current, legacyActive = true)
-        assertEquals(ModularPilotSurface.Suppressed, delivered.single().first)
-
-        // The revision is already delivered as Suppressed; the first modular publication after the legacy
-        // service stopped fails and must not be dropped by the delivered sequence.
-        failNext = true
-        presenter.present(current, legacyActive = false)
-
-        awaitSink { delivered.size == 2 }
-        assertEquals(listOf(6L, 6L), delivered.map { it.second })
-        assertTrue(
-            "the retry must use the released legacy owner: $delivered",
-            delivered.last().first is ModularPilotSurface.Ready,
-        )
-    }
-
-    @Test
-    fun theRetryUsesTheLatestOwnerOfTheSameRevision() = runBlocking {
-        val delivered = mutableListOf<Pair<ModularPilotSurface, Long>>()
-        var failures = 2
-        val sink = object : ModularPilotSurfaceSink {
-            override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision): Boolean {
-                if (failures > 0) {
-                    failures -= 1
-                    error("the system surface is temporarily unavailable")
-                }
-                delivered += surface to revision.sequence
-                return true
-            }
-
-            override suspend fun resetStaleSurfaces() = Unit
-        }
-        val presenter = testPresenterWithSink(sink)
-        val current = state(sequence = 6L, mode = ModularSoundMode.NORMAL)
-        presenter.present(current, legacyActive = true)
-        presenter.present(current, legacyActive = false)
-
-        awaitSink { delivered.isNotEmpty() }
-        assertEquals(6L, delivered.single().second)
-        assertTrue(
-            "the pending pair must use the latest owner: $delivered",
-            delivered.single().first is ModularPilotSurface.Ready,
-        )
-    }
-
-    @OptIn(ExperimentalCoroutinesApi::class)
-    @Test
-    fun aLegacyRestartInvalidatesThePendingModularPublication() = runTest {
-        val delivered = mutableListOf<ModularPilotSurface>()
-        var failNext = false
-        val sink = object : ModularPilotSurfaceSink {
-            override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision): Boolean {
-                if (failNext) {
-                    failNext = false
-                    error("the system surface is temporarily unavailable")
-                }
-                delivered += surface
-                return true
-            }
-
-            override suspend fun resetStaleSurfaces() = Unit
-        }
-        val presenter = ModularPilotSurfacePresenter(
-            coordinator = coordinator,
-            sink = sink,
-            scope = backgroundScope,
-            logger = { _, _ -> },
-            retryDelayMillis = 10L,
-        )
-        val current = state(sequence = 6L)
-        presenter.present(current, legacyActive = true)
-
-        failNext = true
-        presenter.present(current, legacyActive = false)
-        presenter.present(current, legacyActive = true)
-        advanceTimeBy(11L)
-
-        assertEquals(listOf(ModularPilotSurface.Suppressed, ModularPilotSurface.Suppressed), delivered)
     }
 
     @Test
@@ -623,22 +497,6 @@ class ModularPilotSurfaceTest {
     }
 
     @Test
-    fun theLegacyServiceSuppressesTheModularSurfacesAndReleasesThemAgain() = runBlocking {
-        val sink = RecordingSurfaceSink()
-        val presenter = testPresenter(coordinator, scope, sink)
-        val current = state(sequence = 3L, mode = ModularSoundMode.NORMAL)
-
-        presenter.present(current, legacyActive = true)
-        assertEquals(ModularPilotSurface.Suppressed, sink.surfaces.single())
-
-        // The same revision is presented again once the legacy service stops; the sequence alone does not
-        // hide the transition.
-        presenter.present(current, legacyActive = false)
-        assertEquals(2, sink.surfaces.size)
-        assertTrue(sink.surfaces.last() is ModularPilotSurface.Ready)
-    }
-
-    @Test
     fun thePresenterClearsStaleModularSurfacesBeforeTheFirstRevision() = runBlocking {
         val sink = RecordingSurfaceSink()
         val presenter = testPresenter(coordinator, scope, sink)
@@ -651,7 +509,6 @@ class ModularPilotSurfaceTest {
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun widgetConfigurationUsesTheCurrentRevisionWithoutAnotherSessionUpdate() = runTest {
-        val ownership = LegacySurfaceOwnership()
         val ready = state(sequence = 4L)
         val readyCoordinator = mockk<AutoConnectCoordinator> {
             every { pilotState } returns MutableStateFlow(ready)
@@ -661,7 +518,6 @@ class ModularPilotSurfaceTest {
             coordinator = readyCoordinator,
             sink = sink,
             scope = backgroundScope,
-            legacyOwnership = ownership.state,
         )
         presenter.ensureStarted()
         runCurrent()
@@ -671,16 +527,11 @@ class ModularPilotSurfaceTest {
             widgetStates += surface.toWidgetState(revision)
             true
         }
-        var legacyPublications = 0
-        presenter.initializeWidget(publish) { legacyPublications++ }
+        var disconnectedPublications = 0
+        presenter.initializeWidget(publish) { disconnectedPublications++ }
         assertEquals(4L, (widgetStates.single() as SettingWidgetState.Modular).sequence)
         assertEquals(listOf(4L), sink.sequences)
-        assertEquals(0, legacyPublications)
-
-        ownership.acquire()
-        presenter.initializeWidget(publish) { legacyPublications++ }
-        assertEquals(1, widgetStates.size)
-        assertEquals(1, legacyPublications)
+        assertEquals(0, disconnectedPublications)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -721,7 +572,7 @@ class ModularPilotSurfaceTest {
                     delivered += revision.sequence
                     true
                 },
-                publishLegacy = { error("the pilot owns the widget") },
+                publishDisconnected = { error("the pilot owns the widget") },
             )
         }
         runCurrent()
@@ -781,14 +632,14 @@ class ModularPilotSurfaceTest {
         val sink = RecordingSurfaceSink()
         val presenter = testPresenter(readyCoordinator, backgroundScope, sink)
         val rendered = mutableListOf<String>()
-        val publishLegacy: suspend () -> Unit = { rendered += "Disconnected" }
+        val publishDisconnected: suspend () -> Unit = { rendered += "Disconnected" }
 
         // DataStore rejected the transaction before the widget had any persisted state.
         assertEquals(
             false,
             presenter.initializeWidget(
                 publish = { _, _ -> throw IOException("the widget state could not be saved") },
-                publishLegacy = publishLegacy,
+                publishDisconnected = publishDisconnected,
             ),
         )
         states.value = state(sequence = 2L, closedView(revision = 2uL).toPilotView())
@@ -800,74 +651,10 @@ class ModularPilotSurfaceTest {
             true,
             presenter.initializeWidget(
                 publish = { _, _ -> error("the pilot is inactive") },
-                publishLegacy = publishLegacy,
+                publishDisconnected = publishDisconnected,
             ),
         )
         assertEquals(listOf("Disconnected"), rendered)
-    }
-
-    @OptIn(ExperimentalCoroutinesApi::class)
-    @Test
-    fun aWholeLegacyHandoverBetweenCollectorTurnsRepublishesTheSameRevision() = runTest {
-        val ownership = LegacySurfaceOwnership()
-        val sink = RecordingSurfaceSink()
-        val ready = state(sequence = 4L)
-        val readyCoordinator = mockk<AutoConnectCoordinator> {
-            every { pilotState } returns MutableStateFlow(ready)
-        }
-        val presenter = ModularPilotSurfacePresenter(
-            coordinator = readyCoordinator,
-            sink = sink,
-            scope = backgroundScope,
-            legacyOwnership = ownership.state,
-        )
-        presenter.ensureStarted()
-        runCurrent()
-        assertEquals(listOf(4L), sink.sequences)
-
-        ownership.acquire()
-        ownership.releaseAfter { }
-        runCurrent()
-
-        assertEquals(listOf(4L, 4L), sink.sequences)
-        assertTrue(sink.surfaces.all { it is ModularPilotSurface.Ready })
-    }
-
-    @OptIn(ExperimentalCoroutinesApi::class)
-    @Test
-    fun theSurfacesStaySuppressedUntilTheLastLegacyWidgetCleanupFinishes() = runTest {
-        val ownership = LegacySurfaceOwnership()
-        val sink = RecordingSurfaceSink()
-        val presenter = ModularPilotSurfacePresenter(
-            coordinator = AutoConnectCoordinator(
-                session = service,
-                isAutoConnectEnabled = { true },
-                scope = backgroundScope,
-            ),
-            sink = sink,
-            scope = backgroundScope,
-            legacyOwnership = ownership.state,
-        )
-        ownership.acquire()
-        presenter.ensureStarted()
-        runCurrent()
-
-        val finishFirstCleanup = CompletableDeferred<Unit>()
-        val firstStop = backgroundScope.async {
-            ownership.releaseAfter { finishFirstCleanup.await() }
-        }
-        advanceTimeBy(1_000L)
-        assertEquals(listOf(ModularPilotSurface.Suppressed), sink.surfaces)
-
-        ownership.acquire()
-        finishFirstCleanup.complete(Unit)
-        firstStop.await()
-        runCurrent()
-        assertEquals(listOf(ModularPilotSurface.Suppressed), sink.surfaces)
-
-        ownership.releaseAfter { }
-        runCurrent()
-        assertEquals(listOf(ModularPilotSurface.Suppressed, ModularPilotSurface.Inactive), sink.surfaces)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

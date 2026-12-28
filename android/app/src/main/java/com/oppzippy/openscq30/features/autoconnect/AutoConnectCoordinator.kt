@@ -131,13 +131,9 @@ class AutoConnectCoordinator internal constructor(
     fun requestSavedDeviceOpen(macAddress: String, expectedRevision: Long? = null, fromSystemEvent: Boolean = false) =
         pilot.requestSavedOpen(canonicalMacAddress(macAddress), expectedRevision, fromSystemEvent)
 
-    /**
-     * Whether a saved-device open with this origin would pass the coordinator's admission checks now:
-     * an OS event needs the autoconnect switch and an idle or lost phase. A manual selection needs
-     * only an available target link.
-     */
-    internal fun canOpenSavedDevice(macAddress: String, fromSystemEvent: Boolean): Boolean =
-        pilot.canOpenSavedDevice(canonicalMacAddress(macAddress), fromSystemEvent)
+    /** Lets the service claim ownership only when its saved-device request reaches the session queue. */
+    internal fun requestServiceStart(macAddress: String, fromSystemEvent: Boolean, confirm: (Boolean) -> Boolean) =
+        pilot.requestSavedOpen(canonicalMacAddress(macAddress), fromSystemEvent = fromSystemEvent, confirm = confirm)
 
     /** A profile loss must not start another DeviceService for the same real device. */
     internal fun systemOpenBlockedByAudio(macAddress: String): Boolean =
@@ -224,6 +220,7 @@ class AutoConnectCoordinator internal constructor(
         private var audioRecoveryCampaign = false
         private var observedAudioLossEpoch = 0L
         private var campaignTarget: CampaignTarget = CampaignTarget.DemoA3954
+        private var campaignRequiresRfcomm = false
 
         /** Opaque identity of the current campaign target; published with every state revision. */
         private var targetKey = 0L
@@ -275,8 +272,13 @@ class AutoConnectCoordinator internal constructor(
         fun activeTargetAddress(): String? = ((resolvedTarget ?: retrySnapshotTarget) as? ModularSessionTarget.Rfcomm)
             ?.macAddress
 
-        fun requestSavedOpen(macAddress: String, expectedRevision: Long? = null, fromSystemEvent: Boolean = false) {
-            events.trySend(Event.SavedDeviceOpen(macAddress, expectedRevision, fromSystemEvent))
+        fun requestSavedOpen(
+            macAddress: String,
+            expectedRevision: Long? = null,
+            fromSystemEvent: Boolean = false,
+            confirm: ((Boolean) -> Boolean)? = null,
+        ) {
+            events.trySend(Event.SavedDeviceOpen(macAddress, expectedRevision, fromSystemEvent, confirm))
         }
 
         suspend fun disconnect(
@@ -313,7 +315,7 @@ class AutoConnectCoordinator internal constructor(
                     if (event.expectedRevision != null && event.expectedRevision != pilotSequence()) {
                         return
                     }
-                    onSavedDeviceOpen(event.macAddress, event.fromSystemEvent)
+                    onSavedDeviceOpen(event)
                 }
 
                 is Event.Reopen -> {
@@ -367,8 +369,7 @@ class AutoConnectCoordinator internal constructor(
 
         private fun canStart(): Boolean = phase == Phase.Idle || phase == Phase.Lost
 
-        /** The admission rule of a saved-device open; see [AutoConnectCoordinator.canOpenSavedDevice]. */
-        fun canOpenSavedDevice(macAddress: String, fromSystemEvent: Boolean): Boolean {
+        private fun canOpenSavedDevice(macAddress: String, fromSystemEvent: Boolean): Boolean {
             if (fromSystemEvent) {
                 return isAutoConnectEnabled() && canStart() && !systemOpenBlockedByAudio(macAddress)
             }
@@ -465,9 +466,10 @@ class AutoConnectCoordinator internal constructor(
          * target is kept for the whole campaign: a record that disappears meanwhile cannot turn the
          * selected demo into a real target.
          */
-        private fun onSavedDeviceOpen(macAddress: String, fromSystemEvent: Boolean = false) {
-            // Recheck the autoconnect switch and the phase when the event reaches the queue.
-            if (!canOpenSavedDevice(macAddress, fromSystemEvent)) return
+        private fun onSavedDeviceOpen(event: Event.SavedDeviceOpen) {
+            val (macAddress, _, fromSystemEvent, confirm) = event
+            val allowed = canOpenSavedDevice(macAddress, fromSystemEvent)
+            if (confirm?.invoke(allowed) == false || !allowed) return
             val target = CampaignTarget.SavedDevice(macAddress)
             if (target == campaignTarget && isInProgress()) {
                 if (phase == Phase.AudioPaused || pauseIfAudioDisconnected()) return
@@ -501,7 +503,7 @@ class AutoConnectCoordinator internal constructor(
                 startResolvedCampaign(target, immediate.target)
                 return
             }
-            beginPendingResolution(target)
+            beginPendingResolution(target, requireRfcomm = fromSystemEvent)
         }
 
         private fun immediateResolution(target: CampaignTarget): ModularTargetResolution? = when (target) {
@@ -524,6 +526,7 @@ class AutoConnectCoordinator internal constructor(
         private fun beginPendingResolution(
             target: CampaignTarget,
             resumeRfcomm: PendingRfcommSelection? = null,
+            requireRfcomm: Boolean = resumeRfcomm != null || (target == campaignTarget && campaignRequiresRfcomm),
         ) {
             val previousTarget = (resolvedTarget ?: retrySnapshotTarget).takeIf { target == campaignTarget }
             val previousFailure = (_view.value.connection as? ModularConnection.Reconnecting)?.failure ?: lastFailure
@@ -532,6 +535,7 @@ class AutoConnectCoordinator internal constructor(
                 clearConfirmedTarget()
             }
             campaignTarget = target
+            campaignRequiresRfcomm = requireRfcomm
             resolvedTarget = null
             pendingRfcommSelection = resumeRfcomm
             retrySnapshotTarget = previousTarget?.takeIf { lastConfirmed != null }
@@ -549,7 +553,7 @@ class AutoConnectCoordinator internal constructor(
             lastFailure = null
             publishRecovering(previousFailure ?: ModularSessionFailure.Closed)
             val attempt = nextEpoch()
-            startPendingResolution(attempt, target, requireRfcomm = resumeRfcomm != null)
+            startPendingResolution(attempt, target, requireRfcomm)
             startWindow(attempt)
         }
 
@@ -594,6 +598,7 @@ class AutoConnectCoordinator internal constructor(
 
         private fun onRfcommSelected(event: Event.RfcommSelected) {
             if (event.attempt != epoch || phase != Phase.Opening) return
+            campaignRequiresRfcomm = true
             pendingRfcommSelection = event.selection
             if (pauseIfAudioDisconnected()) onAudioProfilesChanged()
         }
@@ -1337,6 +1342,7 @@ class AutoConnectCoordinator internal constructor(
                 val macAddress: String,
                 val expectedRevision: Long?,
                 val fromSystemEvent: Boolean,
+                val confirm: ((Boolean) -> Boolean)?,
             ) : Event
             data class Reopen(val expectedRevision: Long?, val fromPhoneLinkReturn: Boolean) : Event
             data object SessionChanged : Event

@@ -7,7 +7,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class AutoConnectCoordinatorTest {
+class AutoConnectEventRouterTest {
     private val liberty = "F4:9D:8A:7C:99:06"
     private val q30 = "AC:12:2F:C8:6E:08"
     private val dispatched = mutableListOf<String>()
@@ -16,7 +16,7 @@ class AutoConnectCoordinatorTest {
         autoConnect: Boolean = true,
         associated: List<String> = listOf("AA:BB:CC:DD:EE:FF"),
         saved: List<PairedDevice> = listOf(PairedDevice("AA:BB:CC:DD:EE:FF", "model", false)),
-    ) = AutoConnectCoordinator(
+    ) = AutoConnectEventRouter(
         isAutoConnectEnabled = { autoConnect },
         associatedAddresses = { associated },
         savedDevices = { saved },
@@ -88,7 +88,7 @@ class AutoConnectCoordinatorTest {
     @Test
     fun reconcileStopsWhenAutoConnectIsDisabledWhileLoadingDevices() = runTest {
         var autoConnect = true
-        val coordinator = AutoConnectCoordinator(
+        val coordinator = AutoConnectEventRouter(
             isAutoConnectEnabled = { autoConnect },
             associatedAddresses = { listOf("AA:BB:CC:DD:EE:FF") },
             savedDevices = {
@@ -107,7 +107,7 @@ class AutoConnectCoordinatorTest {
     fun aLaterReportConnectsDevicesThatAFailedConnectLeftUnconnected() = runTest {
         val saved = listOf(liberty, q30).map { PairedDevice(it, "model", false) }
         var connectFails = true
-        val coordinator = AutoConnectCoordinator(
+        val coordinator = AutoConnectEventRouter(
             isAutoConnectEnabled = { true },
             associatedAddresses = { listOf(liberty, q30) },
             savedDevices = { saved },

@@ -97,7 +97,6 @@ class ModularLinkLossRecoveryTest {
                 { listOf(PairedDevice(ADDRESS, "SoundcoreD1202", false)) },
                 discovery,
             ),
-            closedMode = { true },
         )
         // Every revision the service publishes is recorded, so the snapshot the loss has to carry is the
         // last one the session published. The second revision of the lost session is published below

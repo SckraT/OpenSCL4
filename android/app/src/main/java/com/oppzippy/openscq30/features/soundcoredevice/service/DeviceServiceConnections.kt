@@ -34,22 +34,33 @@ internal class DeviceServiceConnections(private val modular: AutoConnectCoordina
         val request = synchronized(lock) {
             if (stopped) return
             val previous = pending
+            if (fromSystemEvent && previous?.fromSystemEvent == false) return
             if (previous?.address == address) {
+                if (fromSystemEvent || !previous.fromSystemEvent) return
                 // A manual selection wins over an OS event for the same target.
-                if (!fromSystemEvent) previous.fromSystemEvent = false
-                return
+                if (!previous.submitted) {
+                    previous.fromSystemEvent = false
+                    return
+                }
             }
             selection = nextSelection.incrementAndGet()
             Selection(address, fromSystemEvent).also { pending = it }
         }
         scope.launch {
-            synchronized(lock) {
-                if (pending !== request) return@synchronized
-                pending = null
-                if (!modular.canOpenSavedDevice(address, request.fromSystemEvent)) return@synchronized
-                sessionRequested = true
-                _modularTargetAddress.value = address
-                modular.requestSavedDeviceOpen(address, fromSystemEvent = request.fromSystemEvent)
+            val systemStart = synchronized(lock) {
+                if (pending !== request) return@launch
+                request.submitted = true
+                request.fromSystemEvent
+            }
+            modular.requestServiceStart(address, systemStart) { allowed ->
+                synchronized(lock) {
+                    if (pending !== request) return@synchronized false
+                    pending = null
+                    if (!allowed) return@synchronized false
+                    sessionRequested = true
+                    _modularTargetAddress.value = address
+                    true
+                }
             }
         }
     }
@@ -90,7 +101,9 @@ internal class DeviceServiceConnections(private val modular: AutoConnectCoordina
         }
     }
 
-    private class Selection(val address: String, var fromSystemEvent: Boolean)
+    private class Selection(val address: String, var fromSystemEvent: Boolean) {
+        var submitted = false
+    }
 
     private companion object {
         val nextSelection = AtomicLong()
