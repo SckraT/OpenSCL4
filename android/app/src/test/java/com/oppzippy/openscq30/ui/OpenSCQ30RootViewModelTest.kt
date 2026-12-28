@@ -27,6 +27,7 @@ import com.oppzippy.openscq30.features.modular.ModularPilotSurfacePresenter
 import com.oppzippy.openscq30.features.modular.ModularPilotTransportFailure
 import com.oppzippy.openscq30.features.modular.ModularPilotView
 import com.oppzippy.openscq30.features.modular.ModularPilotWriteOutcome
+import com.oppzippy.openscq30.features.modular.ModularSavedTarget
 import com.oppzippy.openscq30.features.modular.ModularSessionToken
 import com.oppzippy.openscq30.features.modular.StoredQuickPresetsState
 import com.oppzippy.openscq30.features.modular.snapshot
@@ -320,6 +321,7 @@ class OpenSCQ30RootViewModelTest {
         modularState.value = stateOf(
             sequence = 1,
             connection = ModularPilotConnection.Connecting,
+            savedTargetAddress = mac,
         )
         assertNull("the old target must not be shown under a new selection", viewModel.modularScreenState.value)
 
@@ -382,19 +384,19 @@ class OpenSCQ30RootViewModelTest {
         viewModel.selectDevice(second)
         assertNull("the old device must disappear as soon as the target changes", viewModel.modularScreenState.value)
 
-        modularTarget.value = second
-        assertNull(
-            "the old revision must wait for a fresh revision of the new target",
-            viewModel.modularScreenState.value,
-        )
-
+        // The coordinator can publish the new campaign before the bound address is delivered.
         modularState.value = stateOf(
             sequence = 2,
             revision = 0,
             connection = ModularPilotConnection.Connecting,
             token = null,
             targetKey = 2,
+            savedTargetAddress = second,
         )
+        assertNull(viewModel.modularScreenState.value)
+        assertEquals(second, viewModel.connectingAddress.value)
+
+        modularTarget.value = second
         assertEquals(second, viewModel.modularScreenState.value?.address)
         assertNull(viewModel.modularScreenState.value?.pilotState?.snapshot())
 
@@ -428,6 +430,7 @@ class OpenSCQ30RootViewModelTest {
             targetKey = 1,
         )
         val oldCard = requireNotNull(viewModel.modularScreenState.value)
+        assertFalse(oldCard.pilotState.toString().contains(first, ignoreCase = true))
 
         viewModel.selectDevice(second)
         viewModel.selectDevice(second)
@@ -465,6 +468,11 @@ class OpenSCQ30RootViewModelTest {
         assertNull(viewModel.modularScreenState.value)
         assertEquals(first, viewModel.connectingAddress.value)
 
+        // The address returns to the first device while the last confirmed state is still for the second.
+        modularTarget.value = first
+        assertNull(viewModel.modularScreenState.value)
+        assertEquals(first, viewModel.connectingAddress.value)
+
         modularState.value = stateOf(
             sequence = 3,
             connection = ModularPilotConnection.Failed(
@@ -473,13 +481,24 @@ class OpenSCQ30RootViewModelTest {
             ),
             token = 10,
             targetKey = 2,
+            savedTargetAddress = second,
         )
         assertNull(viewModel.modularScreenState.value)
         assertEquals(first, viewModel.connectingAddress.value)
 
-        modularTarget.value = first
         modularState.value = stateOf(
             sequence = 4,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3062")),
+            token = 10,
+            targetKey = 2,
+            savedTargetAddress = null,
+        )
+        assertNull("an unattributed snapshot cannot belong to the selected card", viewModel.modularScreenState.value)
+        assertEquals(first, viewModel.connectingAddress.value)
+
+        modularState.value = stateOf(
+            sequence = 5,
             revision = 1,
             connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
             token = 11,
@@ -517,6 +536,7 @@ class OpenSCQ30RootViewModelTest {
             connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
             token = 9,
             targetKey = 1,
+            savedTargetAddress = first,
         )
         assertNull(viewModel.modularScreenState.value)
         assertEquals(second, viewModel.connectingAddress.value)
@@ -529,6 +549,7 @@ class OpenSCQ30RootViewModelTest {
             ),
             token = 9,
             targetKey = 1,
+            savedTargetAddress = first,
         )
         assertNull(viewModel.modularScreenState.value)
         assertEquals(
@@ -1037,13 +1058,10 @@ class OpenSCQ30RootViewModelTest {
             revision = 3,
             connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
             token = 9,
+            savedTargetAddress = activeMac,
         )
 
-        assertEquals(
-            "the bound state still names the saved target",
-            savedMac,
-            viewModel.modularScreenState.value?.address,
-        )
+        assertNull("the bound address cannot claim a different campaign", viewModel.modularScreenState.value)
         val live = requireNotNull(viewModel.modularLiveSessionState.value)
         assertEquals(activeMac, live.address)
         val listSession = requireNotNull(viewModel.modularListSessionState.value)
@@ -1341,6 +1359,7 @@ class OpenSCQ30RootViewModelTest {
                 lastConfirmed = null,
             ),
             token = null,
+            savedTargetAddress = mac,
         )
 
         assertNull("the card leaves Connecting when the coordinator window expires", viewModel.connectingAddress.value)
@@ -1495,11 +1514,13 @@ class OpenSCQ30RootViewModelTest {
         token: Long? = null,
         targetKey: Long = 1,
         generation: Long = 1,
+        savedTargetAddress: String? = modularTarget.value ?: modularCoordinator.activeTargetAddress(),
     ) = ModularPilotState(
         sequence = sequence,
         view = ModularPilotView(revision = revision, generation = generation, connection = connection),
         sessionToken = token?.let(::ModularSessionToken),
         targetKey = targetKey,
+        savedTarget = savedTargetAddress?.let(::ModularSavedTarget),
     )
 
     @Test

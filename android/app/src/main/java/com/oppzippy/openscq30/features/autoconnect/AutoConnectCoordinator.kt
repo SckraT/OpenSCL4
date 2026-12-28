@@ -2,6 +2,7 @@ package com.oppzippy.openscq30.features.autoconnect
 
 import com.oppzippy.openscq30.features.modular.ModularDeviceService
 import com.oppzippy.openscq30.features.modular.ModularPilotState
+import com.oppzippy.openscq30.features.modular.ModularSavedTarget
 import com.oppzippy.openscq30.features.modular.ModularSessionDiagnostics
 import com.oppzippy.openscq30.features.modular.ModularSessionLifecycleTimeoutException
 import com.oppzippy.openscq30.features.modular.ModularSessionTarget
@@ -1297,6 +1298,7 @@ class AutoConnectCoordinator internal constructor(
                 currentToken,
                 targetKey = targetKey,
                 awaitingAudioProfile = phase == Phase.AudioPaused,
+                savedTarget = (campaignTarget as? CampaignTarget.SavedDevice)?.identity,
             )
         }
 
@@ -1398,6 +1400,8 @@ class AutoConnectCoordinator internal constructor(
             data object DemoA3954 : CampaignTarget
 
             data class SavedDevice(val macAddress: String) : CampaignTarget {
+                val identity = ModularSavedTarget(macAddress)
+
                 override fun toString(): String = "SavedDevice"
             }
         }
