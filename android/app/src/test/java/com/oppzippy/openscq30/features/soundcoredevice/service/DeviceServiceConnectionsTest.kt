@@ -4,6 +4,10 @@ import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectEventRouter
 import com.oppzippy.openscq30.features.modular.FakeModularSessions
 import com.oppzippy.openscq30.features.modular.ModularDeviceService
+import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
+import com.oppzippy.openscq30.features.phonelink.FakePhoneLinkMonitor
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkSignals
+import com.oppzippy.openscq30.features.phonelink.canonicalMacAddress
 import com.oppzippy.openscq30.features.soundcoredevice.ModularTargetResolver
 import com.oppzippy.openscq30.features.soundcoredevice.RfcommServiceDiscovery
 import com.oppzippy.openscq30.features.soundcoredevice.RfcommServiceDiscoverySource
@@ -168,8 +172,8 @@ class DeviceServiceConnectionsTest {
     }
 
     @Test
-    fun theCurrentSurfaceStopFinishesTheServiceWithoutAnotherCoordinatorDisconnect() = runTest {
-        val fixture = fixture(listOf(realA3954()))
+    fun theSurfaceStopRetriesAfterTheCoordinatorRefusesTheNewerStart() = runTest {
+        val fixture = fixture(listOf(realA3954()), autoConnect = { false })
         fixture.connections.select(ADDRESS)
         runCurrent()
         fixture.bridges.last().emitReady()
@@ -178,10 +182,23 @@ class DeviceServiceConnectionsTest {
         fixture.coordinator.disconnectSession()
         val closedSequence = fixture.coordinator.pilotState.value.sequence
 
-        // Android can already have a newer undelivered start and reject stopSelfResult.
-        assertFalse(fixture.connections.stopAfterSurfaceDisconnect(serviceSelection, closedSequence) { false })
+        // Android already knows about the newer start ID before delivering it to the service.
+        var startDelivered = false
+        var stopAttempts = 0
+        assertFalse(
+            fixture.connections.stopAfterSurfaceDisconnect(serviceSelection, closedSequence) {
+                stopAttempts++
+                startDelivered
+            },
+        )
+        assertEquals(1, stopAttempts)
         assertEquals(serviceSelection, fixture.connections.modularSelectionForSurfaceDisconnect())
-        assertTrue(fixture.connections.stopAfterSurfaceDisconnect(serviceSelection, closedSequence) { true })
+
+        startDelivered = true
+        fixture.connections.select(ADDRESS, fromSystemEvent = true)
+        runCurrent()
+
+        assertEquals(2, stopAttempts)
         fixture.connections.stop()
         runCurrent()
 
@@ -189,6 +206,68 @@ class DeviceServiceConnectionsTest {
         assertNull(fixture.connections.modularTargetAddress.value)
         assertEquals(closedSequence, fixture.coordinator.pilotState.value.sequence)
         assertEquals(1, fixture.bridges.last().closeCount)
+    }
+
+    @Test
+    fun aNewerAdmittedStartSupersedesTheDeferredSurfaceStop() = runTest {
+        val fixture = fixture(listOf(realA3954(), realA3954(OTHER_ADDRESS)))
+        fixture.connections.select(ADDRESS)
+        runCurrent()
+        fixture.bridges.last().emitReady()
+        runCurrent()
+        val previousSelection = requireNotNull(fixture.connections.modularSelectionForSurfaceDisconnect())
+        fixture.coordinator.disconnectSession()
+        val closedSequence = fixture.coordinator.pilotState.value.sequence
+
+        var attempts = 0
+        assertFalse(
+            fixture.connections.stopAfterSurfaceDisconnect(previousSelection, closedSequence) {
+                attempts++
+                false
+            },
+        )
+        fixture.connections.select(OTHER_ADDRESS, fromSystemEvent = true)
+        runCurrent()
+        fixture.bridges.last().emitReady()
+        runCurrent()
+
+        assertEquals(1, attempts)
+        assertEquals(2, fixture.bridges.created.size)
+        assertEquals(OTHER_ADDRESS.lowercase(), fixture.connections.modularTargetAddress.value)
+        assertTrue(fixture.coordinator.sessionView.value.connection is ModularConnection.Ready)
+    }
+
+    @Test
+    fun aRefusedManualStartDuringAudioLossRetriesTheDeferredSurfaceStop() = runTest {
+        val address = canonicalMacAddress(ADDRESS)
+        val linked = PhoneLinkSignals(BluetoothAccess.Ready, profileAddresses = setOf(address))
+        val monitor = FakePhoneLinkMonitor(linked)
+        val fixture = fixture(listOf(realA3954()), phoneLinkMonitor = monitor)
+        fixture.connections.select(ADDRESS)
+        runCurrent()
+        fixture.bridges.last().emitReady()
+        runCurrent()
+        val previousSelection = requireNotNull(fixture.connections.modularSelectionForSurfaceDisconnect())
+        monitor.signals.value = linked.copy(profileAddresses = emptySet(), audioDisconnectedAddresses = setOf(address))
+        runCurrent()
+        fixture.coordinator.disconnectSession()
+        val closedSequence = fixture.coordinator.pilotState.value.sequence
+
+        var attempts = 0
+        assertFalse(
+            fixture.connections.stopAfterSurfaceDisconnect(previousSelection, closedSequence) {
+                attempts += 1
+                attempts > 1
+            },
+        )
+        fixture.connections.select(ADDRESS)
+        assertEquals(previousSelection, fixture.connections.modularSelectionForSurfaceDisconnect())
+        runCurrent()
+
+        assertEquals(2, attempts)
+        assertEquals(1, fixture.bridges.created.size)
+        assertEquals(closedSequence, fixture.coordinator.pilotState.value.sequence)
+        assertNull(fixture.connections.modularSelectionForSurfaceDisconnect())
     }
 
     @Test
@@ -425,6 +504,7 @@ class DeviceServiceConnectionsTest {
         discovery: RfcommServiceDiscoverySource = RecordingDiscovery(),
         autoConnect: () -> Boolean = { true },
         serviceScope: CoroutineScope = backgroundScope,
+        phoneLinkMonitor: FakePhoneLinkMonitor? = null,
     ): Fixture {
         val bridges = FakeModularSessions()
         val service = ModularDeviceService(
@@ -437,6 +517,7 @@ class DeviceServiceConnectionsTest {
             session = service,
             scope = backgroundScope,
             targetResolver = ModularTargetResolver({ devices }, discovery),
+            phoneLinkSignals = phoneLinkMonitor?.snapshot,
         )
         return Fixture(bridges, service, coordinator, DeviceServiceConnections(coordinator, serviceScope))
     }

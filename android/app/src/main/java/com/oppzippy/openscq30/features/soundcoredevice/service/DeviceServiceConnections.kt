@@ -47,12 +47,10 @@ internal class DeviceServiceConnections(
                     previous.stopIfRefused = stopIfRefused
                     if (!fromSystemEvent) {
                         previous.fromSystemEvent = false
-                        deferredSurfaceStop = null
                     }
                     return
                 }
             }
-            if (!fromSystemEvent) deferredSurfaceStop = null
             latestSelection = nextSelection.incrementAndGet()
             Selection(latestSelection, address, fromSystemEvent, stopIfRefused).also { pending = it }
         }
@@ -85,7 +83,7 @@ internal class DeviceServiceConnections(
                 if (stopped || latestSelection != request.id || pending != null) return@synchronized
                 deferredSurfaceStop?.let { close ->
                     deferredSurfaceStop = null
-                    stopAfterSurfaceDisconnect(close.selection, close.sequence, close.stopService)
+                    finishSurfaceStop(close)
                 }
                 if (!stopped && sessionSelection == null && request.stopIfRefused()) stopped = true
             }
@@ -94,7 +92,7 @@ internal class DeviceServiceConnections(
 
     /** Captures the service's ownership before a surface asks the coordinator to close its session. */
     fun modularSelectionForSurfaceDisconnect(): Long? = synchronized(lock) {
-        sessionSelection.takeIf { !stopped && pending?.fromSystemEvent != false }
+        sessionSelection.takeIf { !stopped }
     }
 
     /** Accepts a delivered stop only while the same selection and coordinator close still own it. */
@@ -103,22 +101,24 @@ internal class DeviceServiceConnections(
         closedSequence: Long,
         stopService: () -> Boolean,
     ): Boolean = synchronized(lock) {
-        if (stopped || sessionSelection != expectedSelection) return false
+        finishSurfaceStop(SurfaceStop(expectedSelection, closedSequence, stopService))
+    }
+
+    /** The caller holds [lock]. Only a newer admitted selection can replace this closed owner. */
+    private fun finishSurfaceStop(close: SurfaceStop): Boolean {
+        if (stopped || sessionSelection != close.selection) return false
         val state = modular.pilotState.value
-        if (state.sequence != closedSequence || state.view.connection !is ModularPilotConnection.Closed) return false
-        val request = pending
-        if (request != null) {
-            // A manual selection wins. A system start can still be refused by the coordinator.
-            if (request.fromSystemEvent) {
-                deferredSurfaceStop = SurfaceStop(expectedSelection, closedSequence, stopService)
-            }
+        if (state.sequence != close.sequence || state.view.connection !is ModularPilotConnection.Closed) return false
+        if (pending != null || !close.stopService()) {
+            // Android can already have a newer start ID before delivering its onStartCommand.
+            deferredSurfaceStop = close
             return false
         }
-        if (!stopService()) return false
+        deferredSurfaceStop = null
         stopped = true
         // The coordinator already released this session.
         sessionSelection = null
-        true
+        return true
     }
 
     /** Drops pending starts and returns after the coordinator releases this service's session. */
