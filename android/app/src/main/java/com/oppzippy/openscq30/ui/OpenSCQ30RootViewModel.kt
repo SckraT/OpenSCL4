@@ -463,7 +463,9 @@ class OpenSCQ30RootViewModel @Inject constructor(
             modularCoordinator.pilotState.collect { state ->
                 lastObservedModularState = state
                 val selection = modularSelectionState.value
+                val boundAddress = deviceServiceConnection.modularTargetAddressFlow.value
                 if (selection != null && state.targetKey > selection.startTargetKey &&
+                    (boundAddress == null || sameModularTarget(boundAddress, selection.address)) &&
                     (
                         state.view.connection is ModularPilotConnection.Failed ||
                             state.view.connection is ModularPilotConnection.Closed
@@ -484,12 +486,15 @@ class OpenSCQ30RootViewModel @Inject constructor(
     }
 
     fun selectDevice(macAddress: String) {
-        if (sameModularTarget(pendingSelectionAddress.value, macAddress)) return
+        val pendingAddress = pendingSelectionAddress.value
+        if (sameModularTarget(pendingAddress, macAddress)) return
         val current = modularCoordinator.pilotState.value
         val targetAddress = deviceServiceConnection.modularTargetAddressFlow.value
         val sameTarget = targetAddress?.equals(macAddress, ignoreCase = true) == true
 
-        if (sameTarget && current.view.connection !is ModularPilotConnection.Closed) {
+        // The binding can still report this target while a different service start is in flight.
+        // Send a new start to supersede the pending request before adopting the bound target.
+        if (pendingAddress == null && sameTarget && current.view.connection !is ModularPilotConnection.Closed) {
             if (current.awaitingAudioProfile || current.view.connection !is ModularPilotConnection.Failed) {
                 // The service already owns this target (screen re-entry, Activity recreation): adopt the
                 // confirmed session instead of asking the coordinator to open a second one.
@@ -983,7 +988,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
     }
 
     fun setModularPeerAction(displayed: ModularPilotState, peer: ModularPilotPeer, action: ModularPilotPeerAction) {
-        if (modularPhoneLinkBlocked()) return
+        if (displayed != modularScreenState.value?.pilotState || modularPhoneLinkBlocked()) return
         modularWriter.submitPeerAction(
             displayed,
             peer.id,
@@ -1040,7 +1045,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
 
     internal fun retryModularConnection(displayed: ModularDeviceScreenState) {
         val state = displayed.pilotState
-        if (state.awaitingAudioProfile) return
+        if (displayed != modularScreenState.value || state.awaitingAudioProfile) return
         if (modularCoordinator.pilotState.value.sequence != state.sequence) return
         val view = state.view
         val connection = view.connection

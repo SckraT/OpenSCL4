@@ -16,6 +16,8 @@ import com.oppzippy.openscq30.features.modular.ModularPilotConnection
 import com.oppzippy.openscq30.features.modular.ModularPilotFailure
 import com.oppzippy.openscq30.features.modular.ModularPilotIoStage
 import com.oppzippy.openscq30.features.modular.ModularPilotOperationError
+import com.oppzippy.openscq30.features.modular.ModularPilotPeer
+import com.oppzippy.openscq30.features.modular.ModularPilotPeerAction
 import com.oppzippy.openscq30.features.modular.ModularPilotPresetStopReason
 import com.oppzippy.openscq30.features.modular.ModularPilotReadOnlyReason
 import com.oppzippy.openscq30.features.modular.ModularPilotRejection
@@ -409,6 +411,83 @@ class OpenSCQ30RootViewModelTest {
             3L,
             viewModel.modularScreenState.value?.pilotState?.sequence,
         )
+    }
+
+    @Test
+    fun selectingTheBoundDeviceSupersedesAnUndeliveredStartForAnotherDevice() {
+        val first = "AA:BB:CC:DD:EE:FF"
+        val second = "11:22:33:44:55:66"
+        viewModel.selectDevice(first)
+        attachService()
+        modularTarget.value = first
+        modularState.value = stateOf(
+            sequence = 1,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+            targetKey = 1,
+        )
+        val oldCard = requireNotNull(viewModel.modularScreenState.value)
+
+        viewModel.selectDevice(second)
+        viewModel.selectDevice(second)
+        assertEquals(second, viewModel.connectingAddress.value)
+        assertNull(viewModel.modularScreenState.value)
+        verify(exactly = 1) { intent.putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, second) }
+
+        viewModel.retryModularConnection(oldCard)
+        viewModel.setModularPeerAction(
+            oldCard.pilotState,
+            ModularPilotPeer(1, connected = false),
+            ModularPilotPeerAction.FORGET,
+        )
+        verify(exactly = 0) { modularCoordinator.requestSessionOpen(any()) }
+        coVerify(exactly = 0) { modularService.writePeer(any(), any(), any(), any()) }
+
+        // The binding still reports the first device. Returning to it must submit a superseding start.
+        viewModel.selectDevice(first)
+        viewModel.selectDevice(first.lowercase())
+        assertEquals(first, viewModel.connectingAddress.value)
+        assertNull(viewModel.modularScreenState.value)
+        verify(exactly = 2) { intent.putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, first) }
+        verify(exactly = 3) { application.startForegroundService(any()) }
+        verify(exactly = 1) { application.bindService(any(), any(), any<Int>()) }
+
+        // The second request can already have reached the service by the time the new start arrives.
+        modularTarget.value = second
+        modularState.value = stateOf(
+            sequence = 2,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3062")),
+            token = 10,
+            targetKey = 2,
+        )
+        assertNull(viewModel.modularScreenState.value)
+        assertEquals(first, viewModel.connectingAddress.value)
+
+        modularState.value = stateOf(
+            sequence = 3,
+            connection = ModularPilotConnection.Failed(
+                failure = ModularPilotFailure.Timeout(ModularPilotIoStage.RECEIVE),
+                lastConfirmed = readySnapshot("A3062"),
+            ),
+            token = 10,
+            targetKey = 2,
+        )
+        assertNull(viewModel.modularScreenState.value)
+        assertEquals(first, viewModel.connectingAddress.value)
+
+        modularTarget.value = first
+        modularState.value = stateOf(
+            sequence = 4,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 11,
+            targetKey = 3,
+        )
+        assertEquals(first, viewModel.modularScreenState.value?.address)
+        assertEquals(ModularSessionToken(11), viewModel.modularScreenState.value?.pilotState?.sessionToken)
+        assertNull(viewModel.connectingAddress.value)
     }
 
     @Test
