@@ -275,6 +275,9 @@ impl SessionCommand {
             Self::ForgetPeer { .. } if !capabilities.dual_connections_peer_forget => {
                 Err(ModelError::InvalidDualConnectionsPeer)
             }
+            Self::RefreshPeers if !capabilities.dual_connections_peer_read => {
+                Err(ModelError::InvalidDualConnectionsPeer)
+            }
             Self::ConnectPeer { .. } | Self::DisconnectPeer { .. }
                 if !capabilities.dual_connections_peer_connect =>
             {
@@ -385,6 +388,7 @@ impl SessionCommand {
             | Self::SetLimitHighVolumeRefreshRate(_)
             | Self::SetWearingDetection(_)
             | Self::SetDualConnections(_)
+            | Self::RefreshPeers
             | Self::ForgetPeer { .. }
             | Self::SetLdac(_)
             | Self::SetAutoPlayPause(_)

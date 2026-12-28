@@ -114,11 +114,15 @@ pub struct SessionView {
     /// The remembered multipoint peers read for this connection, when the model
     /// reports them.
     ///
-    /// Entries carry their connection state and opaque identity, in device
-    /// order; the addresses and names never leave the parser. The list is
-    /// dropped when a confirmed state cannot have peers, and a confirmed
-    /// multipoint toggle drops or re-reads it.
+    /// Entries carry their connection state, opaque identity and any sanitized
+    /// display label, in device order (ADR-0006). Addresses and raw name bytes
+    /// stay internal, and diagnostic peer-list captures keep only metadata.
+    /// The list is dropped when a confirmed state cannot have peers, and a
+    /// confirmed multipoint toggle drops or re-reads it.
     pub peers: Option<Arc<[DualConnectionsPeer]>>,
+    /// An incomplete peer read may still deliver pages on this connection.
+    /// The pages carry no request ID, so a new read is safe on a new link.
+    pub peer_read_requires_reconnect: bool,
 }
 
 pub struct QueuedCommand {
@@ -270,12 +274,16 @@ pub struct PeerSync {
 pub enum PeerSyncCompletion {
     /// The read follows a confirmed state that enabled multipoint.
     Startup,
+    /// An explicit refresh re-reads the list and reports the confirmed state.
+    Refresh(CommandId),
     /// A confirmed dual-connections write refreshes the list before reporting.
     Toggle(CommandId),
     /// A forget action verifies its removal by re-reading the list.
     Forget {
         /// The accepted forget command.
         id: CommandId,
+        /// The identity the forget command addressed.
+        peer: PeerId,
         /// Position the submitted peer occupied when the frame was sent.
         position: usize,
         /// The identities the removal would leave, in device order.
@@ -323,6 +331,8 @@ pub enum PeerActionStart {
 pub enum PeerActionKind {
     /// Removal confirmed by the identities the re-read list keeps.
     Forget {
+        /// The identity the forget command addressed.
+        peer: PeerId,
         /// Position the submitted peer occupied when the frame was sent.
         position: usize,
         /// The identities the removal would leave, in device order.

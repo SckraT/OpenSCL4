@@ -1,5 +1,8 @@
 package com.oppzippy.openscq30.features.modular
 
+import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkControlGate
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkMonitorCore
 import com.oppzippy.openscq30.lib.bindings.ModularSoundMode
 import com.oppzippy.openscq30.lib.wrapper.Value
 import java.util.concurrent.atomic.AtomicInteger
@@ -27,6 +30,7 @@ import org.junit.Test
 class ModularSettingsWriterTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     private val confirmed = snapshot(ModularSoundMode.NOISE_CANCELING, 11)
+    private val address = "AA:BB:CC:DD:EE:01"
     private var nextSequence = 1L
     private var nextRevision = 10L
 
@@ -602,6 +606,38 @@ class ModularSettingsWriterTest {
     }
 
     @Test
+    fun aFailedPeerRefreshShowsItsTypedFailureAndAStaleRaceIsIgnored() = runBlocking {
+        val state = MutableStateFlow(readyState())
+        val displayed = state.value
+        val writer = ModularSettingsWriter(
+            scope = scope,
+            sessionState = state,
+            write = { _, _, _, _ -> error("a source refresh must not call the setting writer") },
+        )
+
+        writer.submitPeerRefresh(displayed) { _, _ ->
+            ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_REVISION)
+        }
+        repeat(3) { kotlinx.coroutines.yield() }
+        assertNull("a raced refresh leaves the next confirmed snapshot to report the state", writer.feedback.value)
+        assertTrue(writer.pendingWrites.value.isEmpty())
+
+        val failed = ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.PeerListUnavailable)
+        var call: Pair<Long, ModularSessionToken?>? = null
+        writer.submitPeerRefresh(displayed) { revision, session ->
+            call = revision to session
+            failed
+        }
+        val feedback = withTimeout(5_000) { writer.feedback.first { it != null } }!!
+
+        assertEquals(displayed.view.revision to displayed.sessionToken, call)
+        assertEquals("dualConnectionsDevices", feedback.settingId)
+        assertEquals(failed, feedback.outcome)
+        assertNull(feedback.failure)
+        assertTrue(writer.pendingWrites.value.isEmpty())
+    }
+
+    @Test
     fun aD1301AlarmActionIsBoundToTheDisplayedSessionAndConfirmedResult() = runBlocking {
         val state = MutableStateFlow(readyState())
         val displayed = state.value
@@ -632,6 +668,347 @@ class ModularSettingsWriterTest {
         assertEquals(ModularPilotWriteOutcome.Applied(confirmed), feedback.outcome)
         assertNull(feedback.failure)
         assertTrue(writer.pendingWrites.value.isEmpty())
+    }
+
+    @Test
+    fun aBlockedPhoneLinkSubmitsNoWriteAndShowsNoSuccess() = runBlocking {
+        val state = MutableStateFlow(readyState())
+        var calls = 0
+        val writer = ModularSettingsWriter(
+            scope = scope,
+            sessionState = state,
+            write = { _, _, _, _ ->
+                calls++
+                error("a blocked phone link must not reach the session")
+            },
+            isPhoneLinkBlocked = { true },
+        )
+
+        writer.submit(state.value, listOf("ambientSoundMode" to Value.StringValue("Normal")))
+
+        assertEquals(0, calls)
+        assertTrue(writer.pendingWrites.value.isEmpty())
+        assertNull(writer.feedback.value)
+    }
+
+    @Test
+    fun aWriteReturningAfterThePhoneLinkIsLostIsReportedUnconfirmedNeverApplied() = runBlocking {
+        val state = MutableStateFlow(readyState())
+        val displayed = state.value
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<ModularPilotWriteOutcome>()
+        var blocked = false
+        val writer = ModularSettingsWriter(
+            scope = scope,
+            sessionState = state,
+            write = { _, _, _, _ ->
+                entered.complete(Unit)
+                release.await()
+            },
+            isPhoneLinkBlocked = { blocked },
+        )
+
+        writer.submit(displayed, listOf("ambientSoundMode" to Value.StringValue("Normal")))
+        withTimeout(5_000) { entered.await() }
+        blocked = true
+        val changed = snapshot(ModularSoundMode.NORMAL, 6).toPilotSnapshot()
+        release.complete(ModularPilotWriteOutcome.Applied(changed))
+        val feedback = withTimeout(5_000) { writer.feedback.first { it != null } }!!
+
+        assertEquals(
+            ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.Unconfirmed),
+            feedback.outcome,
+        )
+        assertTrue(writer.pendingWrites.value.isEmpty())
+    }
+
+    @Test
+    fun anOrdinaryWriteReturningAfterAnAclDisconnectIsReportedUnconfirmedNeverApplied() = runBlocking {
+        val core = linkedCore(address)
+        val gate = PhoneLinkControlGate()
+        val state = MutableStateFlow(readyState())
+        fun blocked(): Boolean = gate.update(
+            core.snapshot.value,
+            address,
+            liveSession = true,
+            sessionToken = state.value.sessionToken,
+            ready = true,
+        ).blocked
+        val displayed = state.value
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<ModularPilotWriteOutcome>()
+        var calls = 0
+        val writer = ModularSettingsWriter(
+            scope = scope,
+            sessionState = state,
+            write = { _, _, _, _ ->
+                calls += 1
+                entered.complete(Unit)
+                release.await()
+            },
+            isPhoneLinkBlocked = { blocked() },
+        )
+        assertFalse("the linked phone admits the write", blocked())
+        writer.submit(displayed, listOf("ambientSoundMode" to Value.StringValue("Normal")))
+        withTimeout(5_000) { entered.await() }
+
+        // The physical link drops while the command is already with the session.
+        core.onAclDisconnected(address)
+        assertTrue("the explicit ACL disconnect blocks new writes", blocked())
+        val changed = snapshot(ModularSoundMode.NORMAL, 6).toPilotSnapshot()
+        release.complete(ModularPilotWriteOutcome.Applied(changed))
+        val feedback = withTimeout(5_000) { writer.feedback.first { it != null } }!!
+
+        assertEquals(
+            ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.Unconfirmed),
+            feedback.outcome,
+        )
+        assertTrue(writer.pendingWrites.value.isEmpty())
+
+        // A new write is not sent while the link stays blocked.
+        writer.submit(displayed, listOf("ambientSoundMode" to Value.StringValue("Normal")))
+        assertEquals("no new command after the confirmed disconnect", 1, calls)
+    }
+
+    @Test
+    fun aLiveEqualizerDuringAnAclDisconnectIsNotSentAndShowsNoStaleResult() = runBlocking {
+        val core = linkedCore(address)
+        val gate = PhoneLinkControlGate()
+        val state = MutableStateFlow(readyState())
+        fun blocked(): Boolean = gate.update(
+            core.snapshot.value,
+            address,
+            liveSession = true,
+            sessionToken = state.value.sessionToken,
+            ready = true,
+        ).blocked
+        val displayed = state.value
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<ModularPilotLiveEqualizerOutcome>()
+        var liveCalls = 0
+        val writer = ModularSettingsWriter(
+            scope = scope,
+            sessionState = state,
+            write = { _, _, _, _ -> error("a catalog write is not expected") },
+            writeLiveEqualizer = { _, _, _ ->
+                liveCalls += 1
+                entered.complete(Unit)
+                release.await()
+            },
+            isPhoneLinkBlocked = { blocked() },
+        )
+        assertFalse("the linked phone admits the live publication", blocked())
+        writer.submitLiveEqualizer(displayed, listOf(10, 20))
+        withTimeout(5_000) { entered.await() }
+
+        core.onAclDisconnected(address)
+        assertTrue("the explicit ACL disconnect blocks live EQ", blocked())
+        release.complete(ModularPilotLiveEqualizerOutcome.Rejected(ModularPilotRejection.NOT_READY))
+        withTimeout(5_000) { writer.pendingWrites.first { it.isEmpty() } }
+
+        assertNull("a result crossing the phone-link loss must not be shown", writer.feedback.value)
+        writer.submitLiveEqualizer(displayed, listOf(10, 20))
+        assertEquals("no new live EQ is published while the link is blocked", 1, liveCalls)
+
+        // Returning to the old Ready session keeps writes blocked.
+        core.onAclConnected(address)
+        assertTrue("the former Ready waits for a fresh synchronization", blocked())
+        writer.submitLiveEqualizer(displayed, listOf(10, 20))
+        assertEquals("the stale Ready accepts no live EQ", 1, liveCalls)
+    }
+
+    private fun linkedCore(address: String): PhoneLinkMonitorCore = PhoneLinkMonitorCore().also { core ->
+        core.applyScan(BluetoothAccess.Ready, setOf(address))
+        core.onAclConnected(address)
+    }
+
+    @Test
+    fun anAutomaticRefreshKeepsPollingAndStaysSilent() = runBlocking {
+        val state = MutableStateFlow(readyState())
+        val displayed = state.value
+        val confirmed = requireNotNull(displayed.snapshot())
+        var call: Pair<Long, ModularSessionToken?>? = null
+        val writer = ModularSettingsWriter(
+            scope = scope,
+            sessionState = state,
+            write = { _, _, _, _ -> error("a source refresh must not call the setting writer") },
+        )
+
+        val keepPolling = writer.refreshPeersForLoop(displayed) { revision, session ->
+            call = revision to session
+            ModularPilotWriteOutcome.Applied(confirmed)
+        }
+
+        assertTrue(keepPolling)
+        assertEquals(displayed.view.revision to displayed.sessionToken, call)
+        assertNull("an automatic read never shows a result on the card", writer.feedback.value)
+        assertTrue(writer.pendingWrites.value.isEmpty())
+    }
+
+    @Test
+    fun anUnsuccessfulAutomaticRefreshStopsPollingWithoutFeedback() = runBlocking {
+        val state = MutableStateFlow(readyState())
+        val displayed = state.value
+        val failed = ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.PeerListUnavailable)
+        val writer = ModularSettingsWriter(
+            scope = scope,
+            sessionState = state,
+            write = { _, _, _, _ -> error("a source refresh must not call the setting writer") },
+        )
+
+        val keepPolling = writer.refreshPeersForLoop(displayed) { _, _ -> failed }
+
+        assertFalse("a read that did not answer must not be retried on its own", keepPolling)
+        assertNull("an automatic read never shows a result on the card", writer.feedback.value)
+        assertTrue(writer.pendingWrites.value.isEmpty())
+    }
+
+    @Test
+    fun aPeerReadRequiringReconnectDisablesCommandsUntilANewConnection() = runBlocking {
+        val initial = readyState()
+        val blocked = initial.copy(view = initial.view.copy(peerReadRequiresReconnect = true))
+        val state = MutableStateFlow(blocked)
+        val writer = ModularSettingsWriter(
+            scope = scope,
+            sessionState = state,
+            write = { _, _, _, _ -> error("source operations must not call the setting writer") },
+        )
+        val applied = ModularPilotWriteOutcome.Applied(requireNotNull(blocked.snapshot()))
+        val calls = mutableListOf<String>()
+
+        for (action in ModularPilotPeerAction.entries) {
+            writer.submitPeerAction(blocked, 43L, action) { _, _, _, _ ->
+                calls += action.name
+                applied
+            }
+        }
+        writer.submitPeerRefresh(blocked) { _, _ ->
+            calls += "manual refresh"
+            applied
+        }
+        val keepPolling = writer.refreshPeersForLoop(blocked) { _, _ ->
+            calls += "automatic refresh"
+            applied
+        }
+        assertFalse(keepPolling)
+        assertTrue(calls.isEmpty())
+        assertTrue(writer.pendingWrites.value.isEmpty())
+
+        val recovered = readyState(generation = 2L)
+        state.value = recovered
+        val recoveredKeepPolling = writer.refreshPeersForLoop(recovered) { _, _ ->
+            calls += "automatic refresh"
+            applied
+        }
+        assertTrue(recoveredKeepPolling)
+        assertEquals(listOf("automatic refresh"), calls)
+    }
+
+    @Test
+    fun aRacedAutomaticRefreshKeepsPolling() = runBlocking {
+        val state = MutableStateFlow(readyState())
+        val displayed = state.value
+        val writer = ModularSettingsWriter(
+            scope = scope,
+            sessionState = state,
+            write = { _, _, _, _ -> error("a source refresh must not call the setting writer") },
+        )
+
+        assertTrue(
+            writer.refreshPeersForLoop(displayed) { _, _ ->
+                ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_REVISION)
+            },
+        )
+        assertTrue(
+            writer.refreshPeersForLoop(displayed) { _, _ ->
+                ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_SESSION)
+            },
+        )
+        assertNull(writer.feedback.value)
+    }
+
+    @Test
+    fun anAutomaticRefreshIsSkippedWhileAWriteOwnsTheSession() = runBlocking {
+        val state = MutableStateFlow(readyState())
+        val displayed = state.value
+        val confirmed = requireNotNull(displayed.snapshot())
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<ModularPilotWriteOutcome>()
+        var refreshes = 0
+        val writer = ModularSettingsWriter(
+            scope = scope,
+            sessionState = state,
+            write = { _, _, _, _ ->
+                entered.complete(Unit)
+                release.await()
+            },
+        )
+
+        writer.submit(displayed, listOf("ambientSoundMode" to Value.StringValue("Normal")))
+        withTimeout(5_000) { entered.await() }
+
+        val keepPolling = writer.refreshPeersForLoop(displayed) { _, _ ->
+            refreshes += 1
+            ModularPilotWriteOutcome.Applied(confirmed)
+        }
+
+        assertTrue("a skipped tick keeps the loop polling", keepPolling)
+        assertEquals("the automatic read must not wait behind the write", 0, refreshes)
+        assertNull(writer.feedback.value)
+
+        release.complete(ModularPilotWriteOutcome.Applied(confirmed))
+        val feedback = withTimeout(5_000) { writer.feedback.first { it != null } }!!
+        assertEquals("ambientSoundMode", feedback.settingId)
+    }
+
+    @Test
+    fun anAutomaticRefreshIsSkippedWhileAManualRefreshOwnsTheSession() = runBlocking {
+        val state = MutableStateFlow(readyState())
+        val displayed = state.value
+        val confirmed = requireNotNull(displayed.snapshot())
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<ModularPilotWriteOutcome>()
+        var automaticReads = 0
+        val writer = ModularSettingsWriter(
+            scope = scope,
+            sessionState = state,
+            write = { _, _, _, _ -> error("a source refresh must not call the setting writer") },
+        )
+
+        writer.submitPeerRefresh(displayed) { _, _ ->
+            entered.complete(Unit)
+            release.await()
+        }
+        withTimeout(5_000) { entered.await() }
+
+        val keepPolling = writer.refreshPeersForLoop(displayed) { _, _ ->
+            automaticReads += 1
+            ModularPilotWriteOutcome.Applied(confirmed)
+        }
+
+        assertTrue("a skipped tick keeps the loop polling", keepPolling)
+        assertEquals("the automatic read must not wait behind the manual refresh", 0, automaticReads)
+
+        release.complete(ModularPilotWriteOutcome.Applied(confirmed))
+        repeat(3) { kotlinx.coroutines.yield() }
+    }
+
+    @Test
+    fun anAutomaticRefreshThatThrowsStopsPollingWithoutFeedback() = runBlocking {
+        val state = MutableStateFlow(readyState())
+        val displayed = state.value
+        val writer = ModularSettingsWriter(
+            scope = scope,
+            sessionState = state,
+            write = { _, _, _, _ -> error("a source refresh must not call the setting writer") },
+        )
+
+        val keepPolling = writer.refreshPeersForLoop(displayed) { _, _ ->
+            throw IllegalStateException("the source list read failed")
+        }
+
+        assertFalse("a read that failed must not be retried on its own", keepPolling)
+        assertNull(writer.feedback.value)
     }
 
     private data class WriteArgs(

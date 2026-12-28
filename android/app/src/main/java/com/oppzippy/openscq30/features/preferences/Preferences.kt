@@ -58,10 +58,10 @@ class Preferences @Inject constructor(@ApplicationContext context: Context) {
         set = { preferences.edit { putBoolean(PREFERENCE_AUTO_CONNECT, it) } },
     )
 
-    // The explicit closed-mode opt-in: saved devices connect through the modular session instead of
-    // the legacy path. Off by default until #278 switches the release default.
+    // New installs and upgrades without a stored choice use the modular session.
+    // Keep an explicit choice across restarts during the acceptance period.
     private val modularSessionPreference = Preference(
-        get = { preferences.getBoolean(PREFERENCE_MODULAR_SESSION, false) },
+        get = { preferences.getBoolean(PREFERENCE_MODULAR_SESSION, true) },
         set = { preferences.edit { putBoolean(PREFERENCE_MODULAR_SESSION, it) } },
     )
     private val themePreference = Preference(

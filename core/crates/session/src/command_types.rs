@@ -307,6 +307,15 @@ pub enum SessionCommand {
     /// write. A model whose legacy registration has no surround-sound module is
     /// rejected before any frame.
     SetSurroundSound(bool),
+    /// Re-read the remembered multipoint source list without changing the
+    /// device.
+    ///
+    /// The previous confirmed list stays published while the read is in
+    /// flight; a complete fresh page set replaces it and advances the view
+    /// revision. A model without the peer-list contract is rejected before any
+    /// frame, and a ready device whose multipoint is disabled reports the list
+    /// unavailable without sending `0B 01`.
+    RefreshPeers,
     /// Forget the remembered peer with this opaque identity.
     ///
     /// The identity comes from the confirmed list published in

@@ -41,7 +41,12 @@ import java.math.BigDecimal
  * The bridge already returns typed values; this mapping only turns the binding shapes into the small
  * vocabulary the Compose screen displays, with signed numbers and stable names.
  */
-data class ModularPilotView(val revision: Long, val generation: Long, val connection: ModularPilotConnection)
+data class ModularPilotView(
+    val revision: Long,
+    val generation: Long,
+    val connection: ModularPilotConnection,
+    val peerReadRequiresReconnect: Boolean = false,
+)
 
 /**
  * One published pilot revision with a monotonically increasing surface sequence.
@@ -121,7 +126,19 @@ data class ModularPilotEqualizer(
 data class ModularPilotToggle(val enabled: Boolean, val availability: ModularPilotAvailability)
 
 /** One remembered multipoint source, identified only by the bridge's opaque token. */
-data class ModularPilotPeer(val id: Long, val connected: Boolean)
+data class ModularPilotPeer(
+    val id: Long,
+    val connected: Boolean,
+    /** True when this source matched this phone, false when confirmed not to, null when unresolved. */
+    val controlsThisDevice: Boolean? = false,
+    val sourceName: String? = null,
+) {
+    override fun toString(): String {
+        val renderedSourceName = sourceName?.let { "<redacted-source-name>" } ?: "null"
+        return "ModularPilotPeer(id=$id, connected=$connected, " +
+            "controlsThisDevice=$controlsThisDevice, sourceName=$renderedSourceName)"
+    }
+}
 
 /** The actions a remembered source supports without exposing a position or address. */
 enum class ModularPilotPeerAction {
@@ -328,6 +345,18 @@ sealed interface ModularPilotCommandFailure {
 
     data class ConfirmationInterrupted(val failure: ModularPilotFailure) : ModularPilotCommandFailure
 
+    /** The remembered-source list changed or the selected source is no longer listed. */
+    data object PeerListChanged : ModularPilotCommandFailure
+
+    /** The fresh source list did not confirm removing the selected source. */
+    data object PeerListMismatch : ModularPilotCommandFailure
+
+    /** The remembered-source list could not be read or is unsupported. */
+    data object PeerListUnavailable : ModularPilotCommandFailure
+
+    /** A standalone equalizer write did not match the device read-back. */
+    data object EqualizerMismatch : ModularPilotCommandFailure
+
     data object Unconfirmed : ModularPilotCommandFailure
 
     /** The session refused this write before sending it because an earlier acknowledgement is ambiguous. */
@@ -398,6 +427,7 @@ internal fun ModularSessionView.toPilotView(): ModularPilotView = ModularPilotVi
     revision = revision.toLong(),
     generation = generation.toLong(),
     connection = connection.toPilotConnection(),
+    peerReadRequiresReconnect = peerReadRequiresReconnect,
 )
 
 internal fun ModularSnapshot.toPilotSnapshot(): ModularPilotSnapshot = ModularPilotSnapshot(
@@ -443,6 +473,8 @@ internal fun ModularCatalogEntry.toPilotCatalogEntry(): ModularPilotCatalogEntry
 internal fun ModularPeer.toPilotPeer(): ModularPilotPeer = ModularPilotPeer(
     id = id.toLong(),
     connected = connected,
+    controlsThisDevice = controlsThisDevice,
+    sourceName = sourceName,
 )
 
 internal fun ModularPilotPeerAction.toBinding(): ModularPeerAction = when (this) {
@@ -605,6 +637,24 @@ internal fun ModularModeCycle.toPilotCycle(): ModularPilotCycle = ModularPilotCy
     restored = restored.toPilotWriteOutcome(),
 )
 
+/**
+ * Downgrades a write that may have reached the device across the phone-link loss.
+ *
+ * While the live phone-link gate blocks control, a confirmed or accepted result cannot be presented
+ * as applied; the tile, the writer and the surface action receiver share this one mapping.
+ */
+internal fun ModularPilotWriteOutcome.unconfirmedOnPhoneLinkBlock(blocked: Boolean): ModularPilotWriteOutcome {
+    if (!blocked) return this
+    return when (this) {
+        is ModularPilotWriteOutcome.Applied,
+        is ModularPilotWriteOutcome.AlreadyInState,
+        is ModularPilotWriteOutcome.Accepted,
+        -> ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.Unconfirmed)
+
+        else -> this
+    }
+}
+
 internal fun ModularWriteResult.toPilotWriteOutcome(): ModularPilotWriteOutcome = when (this) {
     is ModularWriteResult.Applied -> ModularPilotWriteOutcome.Applied(snapshot.toPilotSnapshot())
 
@@ -677,6 +727,14 @@ internal fun ModularCommandFailure.toPilotCommandFailure(): ModularPilotCommandF
 
     is ModularCommandFailure.ConfirmationInterrupted ->
         ModularPilotCommandFailure.ConfirmationInterrupted(failure.toPilotFailure())
+
+    is ModularCommandFailure.PeerListChanged -> ModularPilotCommandFailure.PeerListChanged
+
+    is ModularCommandFailure.PeerListMismatch -> ModularPilotCommandFailure.PeerListMismatch
+
+    is ModularCommandFailure.PeerListUnavailable -> ModularPilotCommandFailure.PeerListUnavailable
+
+    is ModularCommandFailure.EqualizerMismatch -> ModularPilotCommandFailure.EqualizerMismatch
 
     is ModularCommandFailure.Unconfirmed -> ModularPilotCommandFailure.Unconfirmed
 

@@ -1581,7 +1581,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_pre_read_timeout_is_a_read_error_before_any_peer_write() {
         let mut plan = ReplayPlan::new();
-        // The initial 0B 01 remains unanswered. No connect frame may follow.
+        // The connect pre-read remains unanswered. No connect frame may follow.
         plan.exchanges
             .push_back((request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]), None));
         let handle = start(plan.exchanges);
@@ -1607,18 +1607,16 @@ mod tests {
             Some(vec![true, false]),
             "a failed pre-read keeps the last confirmed peer list"
         );
-        // The surviving list still resolves the identity; the abandoned list
-        // read makes the retried action fail on the read, not because the list
-        // disappeared.
+        // The surviving list still resolves the identity, but the unanswered
+        // read prevents sending another read or a connect on this generation.
+        assert!(handle.subscribe().borrow().peer_read_requires_reconnect);
         assert_eq!(
             handle
                 .dispatch(SessionCommand::ConnectPeer { id: second })
-                .expect("the survived list resolves the peer identity")
+                .expect("the retained list still resolves the peer identity")
                 .wait()
                 .await,
-            Err(CommandError::ReadTimeout(SessionError::Timeout(
-                IoStage::Receive
-            )))
+            Err(CommandError::PeerListUnavailable)
         );
         assert_eq!(peer_flags(&handle), Some(vec![true, false]));
         handle.close().await.expect("release the link");

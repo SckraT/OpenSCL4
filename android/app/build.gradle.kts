@@ -181,6 +181,8 @@ dependencies {
     // UI Tests
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
     // Optional - Integration with activities
     implementation(libs.androidx.activity.compose)
     // Optional - Integration with ViewModels
@@ -268,8 +270,12 @@ val robolectricTest = tasks.register<Test>("testX86_64DebugUnitTestRobolectric")
     filter {
         includeTestsMatching("*MigratedRoomQuickPresetSlotTest")
         includeTestsMatching("*ClosedModeSystemSurfacesRobolectricTest")
+        includeTestsMatching("*LdacTileServicePhoneLinkTest")
         includeTestsMatching("*ModularA3028A3029RobolectricTest")
         includeTestsMatching("*ModularA3951SubmodesRobolectricTest")
+        includeTestsMatching("*DeviceServiceTaskRemovalTest")
+        includeTestsMatching("*DeviceServiceForegroundNotificationTest")
+        includeTestsMatching("*ModularOverviewSystemBatteryRobolectricTest")
     }
 }
 
@@ -284,8 +290,12 @@ afterEvaluate {
         filter {
             excludeTestsMatching("*MigratedRoomQuickPresetSlotTest")
             excludeTestsMatching("*ClosedModeSystemSurfacesRobolectricTest")
+            excludeTestsMatching("*LdacTileServicePhoneLinkTest")
             excludeTestsMatching("*ModularA3028A3029RobolectricTest")
             excludeTestsMatching("*ModularA3951SubmodesRobolectricTest")
+            excludeTestsMatching("*DeviceServiceTaskRemovalTest")
+            excludeTestsMatching("*DeviceServiceForegroundNotificationTest")
+            excludeTestsMatching("*ModularOverviewSystemBatteryRobolectricTest")
         }
     }
 }

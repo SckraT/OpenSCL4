@@ -1,7 +1,9 @@
 package com.oppzippy.openscq30.features.soundcoredevice.service
 
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
+import com.oppzippy.openscq30.features.modular.ModularPilotConnection
 import com.oppzippy.openscq30.features.phonelink.canonicalMacAddress
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,7 +42,7 @@ internal class DeviceServiceConnections(
     private val transitions = Mutex()
 
     /** Bumped by every selection, presence request, disconnect and stop; awaited work compares it. */
-    private var selection = 0L
+    private var selection = nextSelection.incrementAndGet()
 
     /** Set by [stop]: a destroyed service never starts another connection. */
     private var stopped = false
@@ -56,6 +58,7 @@ internal class DeviceServiceConnections(
     private var pendingMacAddress: String? = null
     private var pendingFromSystemEvent = false
     private var pendingManualRequested = false
+    private var handoverInProgress = false
 
     /** True once this service selected the closed mode; the legacy surfaces and disconnect cleanup follow it. */
     @Volatile
@@ -98,7 +101,8 @@ internal class DeviceServiceConnections(
                 }
                 return
             }
-            ++selection
+            selection = nextSelection.incrementAndGet()
+            handoverInProgress = true
             if (closed) {
                 pendingMacAddress = address
                 pendingFromSystemEvent = fromSystemEvent
@@ -113,8 +117,12 @@ internal class DeviceServiceConnections(
         if (!closed) {
             if (!modularUsed) {
                 // The default legacy path connects synchronously, exactly as before the closed mode.
-                onLegacySurfacesAcquired()
-                legacy.connect(macAddress)
+                try {
+                    onLegacySurfacesAcquired()
+                    legacy.connect(macAddress)
+                } finally {
+                    finishPending(request)
+                }
                 return
             }
             scope.launch { switchToLegacy(macAddress, request) }
@@ -142,7 +150,8 @@ internal class DeviceServiceConnections(
                 pendingFromSystemEvent = true
                 return true
             }
-            ++selection
+            selection = nextSelection.incrementAndGet()
+            handoverInProgress = true
             pendingMacAddress = address
             pendingFromSystemEvent = true
             pendingManualRequested = false
@@ -161,7 +170,8 @@ internal class DeviceServiceConnections(
      */
     suspend fun disconnect() {
         synchronized(lock) {
-            ++selection
+            selection = nextSelection.incrementAndGet()
+            handoverInProgress = false
             pendingMacAddress = null
             pendingFromSystemEvent = false
             pendingManualRequested = false
@@ -169,11 +179,33 @@ internal class DeviceServiceConnections(
         transitions.withLock { releaseAllLocked() }
     }
 
+    /** Captures the service's ownership before a surface asks the coordinator to close its session. */
+    fun modularSelectionForSurfaceDisconnect(): Long? = synchronized(lock) {
+        selection.takeIf { !stopped && modularActive && !handoverInProgress }
+    }
+
+    /** Accepts a delivered stop only while the same selection and coordinator close still own it. */
+    fun stopAfterSurfaceDisconnect(
+        expectedSelection: Long,
+        closedSequence: Long,
+        stopService: () -> Boolean,
+    ): Boolean = synchronized(lock) {
+        if (stopped || !modularActive || selection != expectedSelection || handoverInProgress) return false
+        val state = modular.pilotState.value
+        if (state.sequence != closedSequence || state.view.connection !is ModularPilotConnection.Closed) return false
+        if (!stopService()) return false
+        stopped = true
+        // The coordinator already released this session. Destruction must not send another disconnect.
+        modularSessionOpen = false
+        true
+    }
+
     /** Ends the service's connections for good: like [disconnect], and later requests are dropped. */
     suspend fun stop() {
         synchronized(lock) {
             stopped = true
-            ++selection
+            selection = nextSelection.incrementAndGet()
+            handoverInProgress = false
             pendingMacAddress = null
             pendingFromSystemEvent = false
             pendingManualRequested = false
@@ -204,18 +236,22 @@ internal class DeviceServiceConnections(
 
     private suspend fun switchToLegacy(macAddress: String, request: Long) {
         transitions.withLock {
-            if (!isCurrent(request)) return
-            // Do not start a legacy socket over a legacy connection that failed to release.
-            if (!releaseLegacySafely()) return
-            if (modularSessionOpen) {
-                modular.disconnectSession()
-                modularSessionOpen = false
+            try {
+                if (!isCurrent(request)) return
+                // Do not start a legacy socket over a legacy connection that failed to release.
+                if (!releaseLegacySafely()) return
+                if (modularSessionOpen) {
+                    modular.disconnectSession()
+                    modularSessionOpen = false
+                }
+                modularActive = false
+                _modularTargetAddress.value = null
+                if (!isCurrent(request)) return
+                onLegacySurfacesAcquired()
+                legacy.connect(macAddress)
+            } finally {
+                finishPending(request)
             }
-            modularActive = false
-            _modularTargetAddress.value = null
-            if (!isCurrent(request)) return
-            onLegacySurfacesAcquired()
-            legacy.connect(macAddress)
         }
     }
 
@@ -274,11 +310,16 @@ internal class DeviceServiceConnections(
     private fun finishPending(request: Long) {
         synchronized(lock) {
             if (selection == request) {
+                handoverInProgress = false
                 pendingMacAddress = null
                 pendingFromSystemEvent = false
                 pendingManualRequested = false
             }
         }
+    }
+
+    private companion object {
+        val nextSelection = AtomicLong()
     }
 }
 
@@ -293,4 +334,5 @@ internal fun connectionConnected(
     modularOwnsConnection: Boolean,
     modularReady: Boolean,
     legacyConnected: Boolean,
-): Boolean = if (modularOwnsConnection) modularReady else legacyConnected
+    phoneLinkBlocked: Boolean = false,
+): Boolean = !phoneLinkBlocked && if (modularOwnsConnection) modularReady else legacyConnected

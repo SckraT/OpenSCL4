@@ -286,6 +286,104 @@ class DeviceServiceConnectionsTest {
     }
 
     @Test
+    fun aDelayedSurfaceStopCannotCancelANewerServiceSelectionBeforeItReachesTheCoordinator() = runTest {
+        val fixture = fixture(listOf(realA3954(), realA3954(OTHER_ADDRESS)), closedMode = { true })
+        fixture.connections.select(ADDRESS)
+        runCurrent()
+        fixture.bridges.last().emitReady()
+        runCurrent()
+        val serviceSelection = requireNotNull(fixture.connections.modularSelectionForSurfaceDisconnect())
+        fixture.coordinator.disconnectSession()
+        val closedSequence = fixture.coordinator.pilotState.value.sequence
+        assertEquals(ModularConnection.Closed, fixture.coordinator.sessionView.value.connection)
+
+        // Android has already delivered the new start, but the coordinator has yet to see it.
+        fixture.connections.select(OTHER_ADDRESS)
+        assertEquals(closedSequence, fixture.coordinator.pilotState.value.sequence)
+        var stops = 0
+        assertFalse(
+            fixture.connections.stopAfterSurfaceDisconnect(serviceSelection, closedSequence) {
+                stops += 1
+                true
+            },
+        )
+        assertEquals(0, stops)
+        runCurrent()
+        fixture.bridges.last().emitReady()
+        runCurrent()
+        assertEquals(OTHER_ADDRESS, fixture.connections.modularTargetAddress.value)
+        assertTrue(fixture.coordinator.sessionView.value.connection is ModularConnection.Ready)
+    }
+
+    @Test
+    fun theCurrentSurfaceStopFinishesTheServiceWithoutAnotherCoordinatorDisconnect() = runTest {
+        val fixture = fixture(listOf(realA3954()), closedMode = { true })
+        fixture.connections.select(ADDRESS)
+        runCurrent()
+        fixture.bridges.last().emitReady()
+        runCurrent()
+        val serviceSelection = requireNotNull(fixture.connections.modularSelectionForSurfaceDisconnect())
+        fixture.coordinator.disconnectSession()
+        val closedSequence = fixture.coordinator.pilotState.value.sequence
+
+        // Android can already have a newer undelivered start and reject stopSelfResult.
+        assertFalse(fixture.connections.stopAfterSurfaceDisconnect(serviceSelection, closedSequence) { false })
+        assertEquals(serviceSelection, fixture.connections.modularSelectionForSurfaceDisconnect())
+        assertTrue(fixture.connections.stopAfterSurfaceDisconnect(serviceSelection, closedSequence) { true })
+        fixture.connections.stop()
+        runCurrent()
+
+        assertNull(fixture.connections.modularSelectionForSurfaceDisconnect())
+        assertNull(fixture.connections.modularTargetAddress.value)
+        assertEquals(closedSequence, fixture.coordinator.pilotState.value.sequence)
+        assertEquals(1, fixture.bridges.last().closeCount)
+    }
+
+    @Test
+    fun aSurfaceDisconnectCannotTakeAStopTokenWhileANewerHandoverHasClaimedItsRequest() = runTest {
+        val handover = CompletableDeferred<Unit>()
+        var holdHandover = false
+        val fixture = fixture(
+            listOf(realA3954(), realA3954(OTHER_ADDRESS)),
+            closedMode = { true },
+            onLegacySurfacesReleased = { if (holdHandover) handover.await() },
+        )
+        fixture.connections.select(ADDRESS)
+        runCurrent()
+        fixture.bridges.last().emitReady()
+        runCurrent()
+        assertTrue(fixture.connections.modularSelectionForSurfaceDisconnect() != null)
+
+        holdHandover = true
+        fixture.connections.select(OTHER_ADDRESS)
+        runCurrent()
+        assertEquals(ADDRESS, fixture.connections.modularTargetAddress.value)
+        assertNull(fixture.connections.modularSelectionForSurfaceDisconnect())
+
+        handover.complete(Unit)
+        runCurrent()
+        assertEquals(OTHER_ADDRESS, fixture.connections.modularTargetAddress.value)
+        assertTrue(fixture.connections.modularSelectionForSurfaceDisconnect() != null)
+    }
+
+    @Test
+    fun aRejectedPresenceHandoverStillLetsTheSurfaceStopTheCurrentSession() = runTest {
+        val fixture = fixture(listOf(realA3954()), closedMode = { true }, autoConnect = { false })
+        fixture.connections.select(ADDRESS)
+        runCurrent()
+        fixture.bridges.last().emitReady()
+        runCurrent()
+
+        assertTrue(fixture.connections.submitPresenceOpen(ADDRESS))
+        runCurrent()
+        assertEquals(1, fixture.bridges.created.size)
+        val serviceSelection = requireNotNull(fixture.connections.modularSelectionForSurfaceDisconnect())
+        fixture.coordinator.disconnectSession()
+        val closedSequence = fixture.coordinator.pilotState.value.sequence
+        assertTrue(fixture.connections.stopAfterSurfaceDisconnect(serviceSelection, closedSequence) { true })
+    }
+
+    @Test
     fun stoppingWhileAnAttemptIsInFlightReleasesTheSessionAndItsSubscription() = runTest {
         val fixture = fixture(listOf(realA3954()), closedMode = { true })
         fixture.connections.select(ADDRESS)
@@ -557,6 +655,14 @@ class DeviceServiceConnectionsTest {
         assertTrue(connectionConnected(modularOwnsConnection = true, modularReady = true, legacyConnected = false))
         assertFalse(connectionConnected(modularOwnsConnection = false, modularReady = true, legacyConnected = false))
         assertTrue(connectionConnected(modularOwnsConnection = false, modularReady = false, legacyConnected = true))
+        assertFalse(
+            connectionConnected(
+                modularOwnsConnection = true,
+                modularReady = true,
+                legacyConnected = false,
+                phoneLinkBlocked = true,
+            ),
+        )
 
         fixture.connections.disconnect()
         runCurrent()
@@ -1204,7 +1310,7 @@ class DeviceServiceConnectionsTest {
         autoConnect: () -> Boolean = { true },
         releaseFailures: MutableList<Exception>? = null,
         legacyOverride: DeviceConnectionController? = null,
-        onLegacySurfacesReleased: (() -> Unit)? = null,
+        onLegacySurfacesReleased: (suspend () -> Unit)? = null,
     ): Fixture {
         val bridges = FakeModularSessions()
         val service = ModularDeviceService(

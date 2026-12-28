@@ -1,6 +1,10 @@
 package com.oppzippy.openscq30.features.modular
 
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
+import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
+import com.oppzippy.openscq30.features.phonelink.FakePhoneLinkMonitor
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkMonitorCore
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkSignals
 import com.oppzippy.openscq30.features.soundcoredevice.service.LegacySurfaceOwnership
 import com.oppzippy.openscq30.lib.bindings.ModularAvailability
 import com.oppzippy.openscq30.lib.bindings.ModularAvailabilityReason
@@ -866,6 +870,201 @@ class ModularPilotSurfaceTest {
         assertEquals(listOf(ModularPilotSurface.Suppressed, ModularPilotSurface.Inactive), sink.surfaces)
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun aPhoneLinkLossMakesReadySurfacesReadOnlyUntilANewReadySession() = runTest {
+        val sink = RecordingSurfaceSink()
+        val monitor = FakePhoneLinkMonitor(
+            PhoneLinkSignals(BluetoothAccess.Ready, profileAddresses = setOf("AA:BB:CC:DD:EE:FF")),
+        )
+        val ready = MutableStateFlow(phoneLinkReady(sequence = 4L, token = 1L))
+        val coordinator = mockk<AutoConnectCoordinator> {
+            every { pilotState } returns ready
+            every { activeTargetAddress() } returns "AA:BB:CC:DD:EE:FF"
+        }
+        val presenter = ModularPilotSurfacePresenter(
+            coordinator = coordinator,
+            sink = sink,
+            scope = backgroundScope,
+            logger = { _, _ -> },
+            retryDelayMillis = 10L,
+            phoneLinkMonitor = monitor,
+        )
+        presenter.ensureStarted()
+        runCurrent()
+        assertTrue((sink.surfaces.last() as ModularPilotSurface.Ready).writable)
+
+        monitor.signals.value = PhoneLinkSignals(BluetoothAccess.Off)
+        runCurrent()
+        assertFalse((sink.surfaces.last() as ModularPilotSurface.Ready).writable)
+
+        monitor.signals.value = PhoneLinkSignals(
+            BluetoothAccess.Ready,
+            profileAddresses = setOf("AA:BB:CC:DD:EE:FF"),
+        )
+        runCurrent()
+        assertFalse(
+            "the pre-loss Ready revision stays read-only",
+            (sink.surfaces.last() as ModularPilotSurface.Ready).writable,
+        )
+
+        ready.value = phoneLinkReady(sequence = 5L, token = 2L)
+        runCurrent()
+        assertTrue(
+            "a new Ready session clears the block",
+            (sink.surfaces.last() as ModularPilotSurface.Ready).writable,
+        )
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun anAclDisconnectMakesEveryReadySurfaceReadOnlyUntilANewReadySession() = runTest {
+        val sink = RecordingSurfaceSink()
+        val core = PhoneLinkMonitorCore().apply {
+            applyScan(BluetoothAccess.Ready, setOf("AA:BB:CC:DD:EE:FF"))
+            onAclConnected("AA:BB:CC:DD:EE:FF")
+        }
+        val monitor = FakePhoneLinkMonitor(core.snapshot.value)
+        val ready = MutableStateFlow(phoneLinkReady(sequence = 4L, token = 1L))
+        val coordinator = mockk<AutoConnectCoordinator> {
+            every { pilotState } returns ready
+            every { activeTargetAddress() } returns "AA:BB:CC:DD:EE:FF"
+        }
+        val presenter = ModularPilotSurfacePresenter(
+            coordinator = coordinator,
+            sink = sink,
+            scope = backgroundScope,
+            logger = { _, _ -> },
+            retryDelayMillis = 10L,
+            phoneLinkMonitor = monitor,
+        )
+        presenter.ensureStarted()
+        runCurrent()
+        assertTrue((sink.surfaces.last() as ModularPilotSurface.Ready).writable)
+
+        // The RFCOMM socket has not reported EOF yet: only the physical event says the link is gone.
+        core.onAclDisconnected("AA:BB:CC:DD:EE:FF")
+        monitor.signals.value = core.snapshot.value
+        runCurrent()
+        assertFalse(
+            "the explicit ACL disconnect makes the ready surface read-only",
+            (sink.surfaces.last() as ModularPilotSurface.Ready).writable,
+        )
+
+        // The link returns, but the former Ready revision is not a fresh synchronization.
+        core.applyScan(BluetoothAccess.Ready, setOf("AA:BB:CC:DD:EE:FF"))
+        monitor.signals.value = core.snapshot.value
+        runCurrent()
+        assertFalse(
+            "the pre-loss Ready revision stays read-only",
+            (sink.surfaces.last() as ModularPilotSurface.Ready).writable,
+        )
+
+        ready.value = phoneLinkReady(sequence = 5L, token = 1L)
+        runCurrent()
+        assertFalse(
+            "a local revision from the former session stays read-only",
+            (sink.surfaces.last() as ModularPilotSurface.Ready).writable,
+        )
+
+        ready.value = phoneLinkReady(sequence = 6L, token = 2L)
+        runCurrent()
+        assertTrue(
+            "a new Ready session clears the block",
+            (sink.surfaces.last() as ModularPilotSurface.Ready).writable,
+        )
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun anUnpublishedAclDisconnectBlocksTheSurfaceGateAndStillAllowsDisconnectAndRetry() = runTest {
+        val address = "synthetic-surface-target"
+        val sink = RecordingSurfaceSink()
+        val core = PhoneLinkMonitorCore().apply {
+            applyScan(BluetoothAccess.Ready, setOf(address))
+            onAclConnected(address)
+        }
+        val monitor = FakePhoneLinkMonitor(core.snapshot.value)
+        val ready = MutableStateFlow(phoneLinkReady(sequence = 4L, token = 1L))
+        val coordinator = mockk<AutoConnectCoordinator> {
+            every { pilotState } returns ready
+            every { activeTargetAddress() } returns address
+        }
+        val presenter = ModularPilotSurfacePresenter(
+            coordinator = coordinator,
+            sink = sink,
+            scope = backgroundScope,
+            logger = { _, _ -> },
+            retryDelayMillis = 10L,
+            phoneLinkMonitor = monitor,
+        )
+        presenter.ensureStarted()
+        runCurrent()
+        assertFalse(presenter.isControlBlocked())
+        assertTrue((sink.surfaces.last() as ModularPilotSurface.Ready).writable)
+
+        // The monitor publishes the physical disconnect; the presenter has not republished the surface.
+        core.onAclDisconnected(address)
+        monitor.signals.value = core.snapshot.value
+        assertTrue("the live gate sees the loss before the surface is republished", presenter.isControlBlocked())
+        assertTrue(
+            "the previously published surface is still writable",
+            (sink.surfaces.last() as ModularPilotSurface.Ready).writable,
+        )
+
+        var writes = 0
+        var disconnects = 0
+        var retries = 0
+        val handler = ModularPilotActionHandler(
+            currentSequence = { ready.value.sequence },
+            currentViewRevision = { ready.value.view.revision },
+            currentSessionGeneration = { ready.value.sessionToken?.generation },
+            processId = ModularPilotProcess.id,
+            disconnect = { disconnects += 1 },
+            retry = { retries += 1 },
+            quickPreset = { writes += 1 },
+            setSetting = { writes += 1 },
+            writesBlocked = { presenter.isControlBlocked() },
+            timeoutMillis = 1_000L,
+        )
+        fun request(action: ModularPilotAction) = ModularPilotActionRequest(
+            action = action,
+            sequence = ready.value.sequence,
+            processId = ModularPilotProcess.id,
+        )
+        assertEquals(
+            ModularPilotActionHandler.Result.Ignored(ModularPilotActionHandler.Reason.PHONE_LINK),
+            handler.handle(request(ModularPilotAction.SET_SETTING)),
+        )
+        assertEquals(
+            ModularPilotActionHandler.Result.Ignored(ModularPilotActionHandler.Reason.PHONE_LINK),
+            handler.handle(request(ModularPilotAction.QUICK_PRESET)),
+        )
+        assertEquals("a blocked phone link sends no write or preset action", 0, writes)
+        assertEquals(
+            ModularPilotActionHandler.Result.Accepted,
+            handler.handle(request(ModularPilotAction.DISCONNECT)),
+        )
+        assertEquals(
+            ModularPilotActionHandler.Result.Accepted,
+            handler.handle(request(ModularPilotAction.RETRY)),
+        )
+        assertEquals(1, disconnects)
+        assertEquals(1, retries)
+
+        // The link returns and a new Ready session admits a write again.
+        core.onAclConnected(address)
+        monitor.signals.value = core.snapshot.value
+        ready.value = phoneLinkReady(sequence = 5L, token = 2L)
+        runCurrent()
+        assertFalse(presenter.isControlBlocked())
+        assertEquals(
+            ModularPilotActionHandler.Result.Accepted,
+            handler.handle(request(ModularPilotAction.SET_SETTING)),
+        )
+        assertEquals(1, writes)
+    }
+
     private suspend fun awaitSink(predicate: () -> Boolean) = withTimeout(5.seconds) {
         while (!predicate()) {
             delay(5)
@@ -885,6 +1084,12 @@ class ModularPilotSurfaceTest {
 
     private fun state(sequence: Long, mode: ModularSoundMode = ModularSoundMode.NOISE_CANCELING): ModularPilotState =
         ModularPilotState(sequence, view(revision = sequence, mode = mode))
+
+    private fun phoneLinkReady(sequence: Long, token: Long) = ModularPilotState(
+        sequence = sequence,
+        view = view(revision = sequence, generation = token),
+        sessionToken = ModularSessionToken(token),
+    )
 
     private fun view(
         revision: Long,

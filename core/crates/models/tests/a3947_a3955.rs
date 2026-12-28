@@ -9,9 +9,9 @@ mod tests {
         A3947_GAMING_MODE_COMMAND, A3947_SOUND_MODE_FIELDS, A3955_AMBIENT_SOUND_MODE_CYCLE,
         A3955_EQUALIZER_BANDS, A3955_EQUALIZER_PRESET, A3955_SOUND_MODE_FIELDS,
         AUTO_POWER_OFF_DURATION_COUNT, AmbientSoundModeCycle, AmbientSoundModeCycleState,
-        AutoPowerOff, EqualizerSetting, ExtendedSoundModeSetting, GAMING_MODE_COMMAND,
-        IMMERSIVE_EXPERIENCE_COMMAND, ImmersiveExperience, ModelDriver, ModelError, SoundMode,
-        TransparencyMode, registry,
+        AutoPowerOff, EqualizerRightChannel, EqualizerSetting, ExtendedSoundModeSetting,
+        GAMING_MODE_COMMAND, IMMERSIVE_EXPERIENCE_COMMAND, ImmersiveExperience, ModelDriver,
+        ModelError, SoundMode, TransparencyMode, registry,
     };
 
     /// The masked `01 01` state responses from `core/data`. Each fixture is a
@@ -357,11 +357,12 @@ mod tests {
         }
     }
 
-    /// Regression: the review found that a read-back which changes only the
-    /// first equalizer channel was treated as a confirmed stereo write. Both
-    /// reported channels must carry the requested curve.
+    /// The measured states report only the first equalizer channel: their
+    /// second block starts with the absent marker (`FF`). A derived state that
+    /// patches only the first channel still reports no second channel, and a
+    /// second channel decodes only when its block carries the requested curve.
     #[test]
-    fn a_stereo_equalizer_write_needs_both_channels() {
+    fn the_second_equalizer_channel_decodes_only_from_its_block() {
         for (frame, model, write, preset, bands, curve) in [
             (
                 A3947_STATE,
@@ -385,10 +386,10 @@ mod tests {
                 .expect("measured state");
             assert!(
                 !(state.equalizer_left == Some(curve) && state.equalizer_right == Some(curve)),
-                "{model:?} confirmed a curve the measured state does not report"
+                "{model:?} decoded both channels from the measured state"
             );
 
-            // Updating only the first channel is not a confirmed stereo write.
+            // Patching only the first channel keeps the second block absent.
             let mut first_channel = body(frame).to_vec();
             first_channel[preset].copy_from_slice(&write[0..2]);
             first_channel[bands.start..bands.start + 10].copy_from_slice(&write[4..14]);
@@ -398,10 +399,10 @@ mod tests {
             assert_eq!(state.equalizer_left, Some(curve), "{model:?}");
             assert!(
                 !(state.equalizer_left == Some(curve) && state.equalizer_right == Some(curve)),
-                "{model:?} confirmed a one-channel update"
+                "{model:?} decoded a second channel after a first-channel patch"
             );
 
-            // Both channels carrying the requested curve confirm it.
+            // A present second block decodes the requested curve.
             let mut both_channels = first_channel;
             both_channels[bands.start + 10..bands.end].copy_from_slice(&write[14..24]);
             let state = model
@@ -413,6 +414,41 @@ mod tests {
                 "{model:?}"
             );
         }
+    }
+
+    /// Regression: A3947 and A3955 stay in `Optional` as a deliberate
+    /// extension of the #506 exception list. Their measured states report the
+    /// second block as the absent marker (`FF`), so a fresh read-back cannot
+    /// confirm the right channel for them. The whole optional set is pinned so
+    /// a future change to the category list fails here explicitly.
+    #[test]
+    fn a3947_and_a3955_keep_the_optional_right_channel_contract() {
+        for model in [ModelDriver::A3947, ModelDriver::A3955] {
+            assert_eq!(
+                model.equalizer_right_channel(),
+                EqualizerRightChannel::Optional,
+                "{model:?}"
+            );
+        }
+        let optional: Vec<ModelDriver> = registry::DRIVERS
+            .into_iter()
+            .filter(|model| model.equalizer_right_channel() == EqualizerRightChannel::Optional)
+            .collect();
+        assert_eq!(
+            optional,
+            vec![
+                ModelDriver::A3936,
+                ModelDriver::A3947,
+                ModelDriver::A3952,
+                ModelDriver::A3953,
+                ModelDriver::A3954,
+                ModelDriver::A3955,
+                ModelDriver::A3957,
+                ModelDriver::A3968,
+                ModelDriver::D1202,
+                ModelDriver::D1202C,
+            ]
+        );
     }
 
     /// §7: an unrecognized status byte is unknown, not a confirmed `false`.

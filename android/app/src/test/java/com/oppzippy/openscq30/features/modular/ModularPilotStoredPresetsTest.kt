@@ -1,6 +1,7 @@
 package com.oppzippy.openscq30.features.modular
 
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
+import com.oppzippy.openscq30.features.phonelink.FakePhoneLinkMonitor
 import com.oppzippy.openscq30.test.MainDispatcherRule
 import java.io.IOException
 import kotlin.time.Duration.Companion.seconds
@@ -255,7 +256,7 @@ class ModularPilotStoredPresetsTest {
         }
 
     private fun viewModel(storedPresets: StoredQuickPresetLibrary): ModularPilotViewModel =
-        ModularPilotViewModel(service, coordinator, storedPresets)
+        ModularPilotViewModel(service, coordinator, storedPresets, FakePhoneLinkMonitor())
 
     private suspend fun awaitReady(viewModel: ModularPilotViewModel) {
         withTimeout(30.seconds) {

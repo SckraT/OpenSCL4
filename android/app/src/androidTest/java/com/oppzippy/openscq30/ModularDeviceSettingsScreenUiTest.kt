@@ -2,15 +2,20 @@ package com.oppzippy.openscq30
 
 import android.Manifest
 import android.content.res.Configuration
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
@@ -27,6 +32,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -38,6 +44,8 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.test.rule.GrantPermissionRule
 import com.oppzippy.openscq30.features.modular.ModularPilotAvailability
 import com.oppzippy.openscq30.features.modular.ModularPilotAvailabilityReason
@@ -262,6 +270,374 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
     }
 
     @Test
+    fun anIncompleteSourceReadShowsReconnectEvenWithoutAConfirmedList() {
+        val source = ModularPilotPeer(id = 21L, connected = true)
+        val snapshot = a3062Snapshot("Normal", peers = listOf(source))
+        val initial = readyState(snapshot)
+        var current by mutableStateOf(
+            initial.copy(
+                view = initial.view.copy(
+                    connection = ModularPilotConnection.Ready(snapshot.copy(peers = null)),
+                    peerReadRequiresReconnect = true,
+                ),
+            ),
+        )
+        var retries = 0
+        composeRule.setContent {
+            OpenSCQ30Theme(dynamicColor = false) {
+                ModularDeviceSettingsScreen(
+                    pilotState = current,
+                    pendingWrites = emptyMap(),
+                    writeFeedback = null,
+                    onBack = {},
+                    onRetry = { retries++ },
+                    onDisconnect = {},
+                    setSettingValues = {},
+                )
+            }
+        }
+        composeRule.onNode(hasText(getString(R.string.sound_overview_connections)) and hasClickAction())
+            .performClick()
+        waitFor(hasTestTag("modular_sources_reconnect"))
+        composeRule.onNodeWithTag("modular_sources_refresh").assertDoesNotExist()
+        composeRule.onNodeWithTag("modular_sources_reconnect").performScrollTo().performClick()
+        composeRule.runOnIdle {
+            assertEquals(1, retries)
+            current = initial.copy(
+                sequence = initial.sequence + 1,
+                view = initial.view.copy(
+                    revision = initial.view.revision + 1,
+                    generation = initial.view.generation + 1,
+                ),
+            )
+        }
+        waitFor(hasTestTag("modular_sources_refresh"))
+        composeRule.onNodeWithTag("modular_sources_reconnect").assertDoesNotExist()
+        composeRule.onNodeWithTag("modular_source_disconnect_21").assertIsEnabled()
+        composeRule.onNodeWithTag("modular_source_forget_21").assertIsEnabled()
+    }
+
+    @Test
+    fun aReconnectingSessionExplainsTheInterruptedControlAndOffersReconnect() {
+        var current by mutableStateOf(readyState(a3062Snapshot("Normal")))
+        var retries = 0
+        composeRule.setContent {
+            OpenSCQ30Theme(dynamicColor = false) {
+                ModularDeviceSettingsScreen(
+                    pilotState = current,
+                    pendingWrites = emptyMap(),
+                    writeFeedback = null,
+                    onBack = {},
+                    onRetry = { retries++ },
+                    onDisconnect = {},
+                    setSettingValues = {},
+                )
+            }
+        }
+        composeRule.runOnIdle {
+            current = current.copy(
+                sequence = current.sequence + 1,
+                view = current.view.copy(
+                    revision = current.view.revision + 1,
+                    connection = ModularPilotConnection.Reconnecting(
+                        requireReadySnapshot(current),
+                        disconnectedFailure(),
+                    ),
+                ),
+            )
+        }
+        waitFor(hasTestTag("modular_reconnecting_banner"))
+        composeRule.onNodeWithTag("modular_reconnecting_detail").assertTextEquals(
+            getString(R.string.modular_reconnecting_detail),
+        )
+        composeRule.onNodeWithTag("modular_reconnecting_reason").assertExists()
+        composeRule.onNodeWithTag("modular_reconnecting_cause").assertTextEquals(
+            getString(R.string.modular_pilot_failure_disconnected),
+        )
+        composeRule.onNodeWithTag("modular_reconnecting_reconnect").assertExists()
+        assertEquals(
+            "the reconnecting banner offers exactly one reconnect button",
+            1,
+            composeRule.onAllNodesWithTag("modular_reconnecting_retry").fetchSemanticsNodes().size,
+        )
+        composeRule.onNodeWithTag("modular_reconnecting_retry").performClick()
+        assertEquals(1, retries)
+    }
+
+    @Test
+    fun namedSourcesIdentifyThisPhoneAndWarnBeforeTheControllingSourceIsDisconnected() {
+        val phone = ModularPilotPeer(
+            id = 21L,
+            connected = true,
+            controlsThisDevice = true,
+            sourceName = "Pixel 8 Pro",
+        )
+        val desktop = ModularPilotPeer(
+            id = 22L,
+            connected = true,
+            controlsThisDevice = false,
+            sourceName = "Desktop",
+        )
+        var current by mutableStateOf(readyState(a3062Snapshot("Normal", peers = listOf(phone, desktop))))
+        val actions = mutableListOf<Pair<ModularPilotPeer, ModularPilotPeerAction>>()
+        var retries = 0
+        composeRule.setContent {
+            OpenSCQ30Theme(dynamicColor = false) {
+                ModularDeviceSettingsScreen(
+                    pilotState = current,
+                    pendingWrites = emptyMap(),
+                    writeFeedback = null,
+                    onBack = {},
+                    onRetry = { retries++ },
+                    onDisconnect = {},
+                    setSettingValues = {},
+                    onPeerAction = { _, peer, action -> actions += peer to action },
+                )
+            }
+        }
+        composeRule.onNode(hasText(getString(R.string.sound_overview_connections)) and hasClickAction())
+            .performClick()
+        waitFor(hasTestTag("modular_source_21"))
+
+        composeRule.onNodeWithText("Pixel 8 Pro").assertExists()
+        composeRule.onNodeWithText("Desktop").assertExists()
+        composeRule.onNodeWithTag("modular_source_controls_21").assertTextEquals(
+            getString(R.string.modular_source_controls_this_device),
+        )
+        composeRule.onNodeWithTag("modular_source_controls_22").assertDoesNotExist()
+        composeRule.onNodeWithTag("modular_source_current_control_hint").assertExists()
+        composeRule.onNodeWithTag("modular_source_forget_21").assertIsEnabled()
+        composeRule.onNodeWithTag("modular_source_forget_22").assertIsEnabled()
+
+        // Disconnecting an ordinary second source does not interrupt control and needs no warning.
+        composeRule.onNodeWithTag("modular_source_disconnect_22").performClick()
+        assertEquals(listOf(desktop to ModularPilotPeerAction.DISCONNECT), actions)
+
+        // Cancelling the current source's warning sends nothing; confirming sends exactly its token.
+        composeRule.onNodeWithTag("modular_source_disconnect_21").performClick()
+        waitFor(hasTestTag("modular_source_confirm_disconnect_current_21"))
+        composeRule.onNodeWithText(getString(R.string.cancel)).performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, actions.size)
+        composeRule.onNodeWithTag("modular_source_disconnect_21").performClick()
+        waitFor(hasTestTag("modular_source_confirm_disconnect_current_21"))
+        composeRule.onNodeWithTag("modular_source_confirm_disconnect_current_21").performClick()
+        composeRule.waitForIdle()
+        assertEquals(
+            listOf(desktop to ModularPilotPeerAction.DISCONNECT, phone to ModularPilotPeerAction.DISCONNECT),
+            actions,
+        )
+    }
+
+    @Test
+    fun unresolvedControlIdentityWarnsBeforeDisconnectingASource() {
+        val active = ModularPilotPeer(
+            id = 23L,
+            connected = true,
+            controlsThisDevice = null,
+            sourceName = "Pixel 9",
+        )
+        val state = readyState(a3062Snapshot("Normal", peers = listOf(active)))
+        val actions = mutableListOf<Pair<ModularPilotPeer, ModularPilotPeerAction>>()
+        composeRule.setContent {
+            OpenSCQ30Theme(dynamicColor = false) {
+                ModularDeviceSettingsScreen(
+                    pilotState = state,
+                    pendingWrites = emptyMap(),
+                    writeFeedback = null,
+                    onBack = {},
+                    onRetry = {},
+                    onDisconnect = {},
+                    setSettingValues = {},
+                    onPeerAction = { _, peer, action -> actions += peer to action },
+                )
+            }
+        }
+        composeRule.onNode(hasText(getString(R.string.sound_overview_connections)) and hasClickAction())
+            .performClick()
+        waitFor(hasTestTag("modular_source_23"))
+
+        composeRule.onNodeWithTag("modular_source_disconnect_23").performClick()
+        waitFor(hasText(getString(R.string.modular_source_disconnect_unresolved_title)))
+        composeRule.onNodeWithText(getString(R.string.modular_source_disconnect_unresolved_text)).assertExists()
+        composeRule.onNodeWithText(getString(R.string.cancel)).performClick()
+        composeRule.waitForIdle()
+        assertEquals(emptyList<Pair<ModularPilotPeer, ModularPilotPeerAction>>(), actions)
+
+        composeRule.onNodeWithTag("modular_source_disconnect_23").performClick()
+        waitFor(hasTestTag("modular_source_confirm_disconnect_current_23"))
+        composeRule.onNodeWithTag("modular_source_confirm_disconnect_current_23").performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf(active to ModularPilotPeerAction.DISCONNECT), actions)
+    }
+
+    @Test
+    fun duplicateActiveSourcesNeverBothShowThisPhone() {
+        val first = ModularPilotPeer(
+            id = 41L,
+            connected = true,
+            controlsThisDevice = true,
+            sourceName = "SamePhone",
+        )
+        val second = ModularPilotPeer(
+            id = 42L,
+            connected = true,
+            controlsThisDevice = true,
+            sourceName = "SamePhone",
+        )
+        val state = readyState(a3062Snapshot("Normal", peers = listOf(first, second)))
+        val actions = mutableListOf<Pair<ModularPilotPeer, ModularPilotPeerAction>>()
+        composeRule.setContent {
+            OpenSCQ30Theme(dynamicColor = false) {
+                ModularDeviceSettingsScreen(
+                    pilotState = state,
+                    pendingWrites = emptyMap(),
+                    writeFeedback = null,
+                    onBack = {},
+                    onRetry = {},
+                    onDisconnect = {},
+                    setSettingValues = {},
+                    onPeerAction = { _, peer, action -> actions += peer to action },
+                )
+            }
+        }
+        composeRule.onNode(hasText(getString(R.string.sound_overview_connections)) and hasClickAction())
+            .performClick()
+        waitFor(hasTestTag("modular_source_41"))
+
+        assertTrue(
+            "duplicate active claims never both render as the controlling phone",
+            composeRule.onAllNodesWithText(getString(R.string.modular_source_this_phone))
+                .fetchSemanticsNodes().isEmpty(),
+        )
+        composeRule.onNodeWithText(getString(R.string.modular_source_label, 1)).assertExists()
+        composeRule.onNodeWithText(getString(R.string.modular_source_label, 2)).assertExists()
+        composeRule.onNodeWithTag("modular_source_controls_41").assertDoesNotExist()
+        composeRule.onNodeWithTag("modular_source_controls_42").assertDoesNotExist()
+
+        // The ambiguous rows warn before Disconnect instead of trusting either claim.
+        composeRule.onNodeWithTag("modular_source_disconnect_41").performClick()
+        waitFor(hasText(getString(R.string.modular_source_disconnect_unresolved_title)))
+        composeRule.onNodeWithText(getString(R.string.cancel)).performClick()
+        composeRule.waitForIdle()
+        assertEquals(emptyList<Pair<ModularPilotPeer, ModularPilotPeerAction>>(), actions)
+    }
+
+    @Test
+    fun fallbackOrdinalsStayWithTheirTokensAcrossLeavingAndReturning() {
+        val first = ModularPilotPeer(id = 61L, connected = true, sourceName = "Same")
+        val second = ModularPilotPeer(id = 62L, connected = false, sourceName = "Same")
+        var current by mutableStateOf(readyState(a3062Snapshot("Normal", peers = listOf(first, second))))
+        composeRule.setContent {
+            OpenSCQ30Theme(dynamicColor = false) {
+                ModularDeviceSettingsScreen(
+                    pilotState = current,
+                    pendingWrites = emptyMap(),
+                    writeFeedback = null,
+                    onBack = {},
+                    onRetry = {},
+                    onDisconnect = {},
+                    setSettingValues = {},
+                )
+            }
+        }
+        fun assertFallbackButton(id: Long, ordinal: Int) {
+            val expected = "${getString(R.string.modular_source_forget)}, " +
+                getString(R.string.modular_source_label, ordinal)
+            composeRule.onNode(
+                hasTestTag("modular_source_forget_$id") and hasContentDescription(expected),
+            ).assertExists()
+        }
+
+        composeRule.onNode(hasText(getString(R.string.sound_overview_connections)) and hasClickAction())
+            .performClick()
+        waitFor(hasTestTag("modular_source_61"))
+        assertFallbackButton(61L, 1)
+        assertFallbackButton(62L, 2)
+
+        composeRule.onNodeWithContentDescription(getString(R.string.back)).performClick()
+        waitFor(hasText(getString(R.string.sound_overview_connections)) and hasClickAction())
+        composeRule.waitForIdle()
+        // Reorder the confirmed list while the Connections destination is out of composition.
+        composeRule.runOnIdle {
+            current = current.copy(
+                sequence = current.sequence + 1,
+                view = current.view.copy(
+                    revision = current.view.revision + 1,
+                    connection = ModularPilotConnection.Ready(
+                        a3062Snapshot("Normal", peers = listOf(second, first)),
+                    ),
+                ),
+            )
+        }
+        composeRule.onNode(hasText(getString(R.string.sound_overview_connections)) and hasClickAction())
+            .performClick()
+        waitFor(hasTestTag("modular_source_61"))
+        assertFallbackButton(61L, 1)
+        assertFallbackButton(62L, 2)
+    }
+
+    @Test
+    fun changingTheSourceListInvalidatesAnOpenDisconnectWarning() {
+        val active = ModularPilotPeer(
+            id = 31L,
+            connected = true,
+            controlsThisDevice = null,
+            sourceName = "Pixel 9",
+        )
+        val added = ModularPilotPeer(
+            id = 32L,
+            connected = true,
+            controlsThisDevice = false,
+            sourceName = "Desktop",
+        )
+        var current by mutableStateOf(readyState(a3062Snapshot("Normal", peers = listOf(active))))
+        val actions = mutableListOf<Pair<ModularPilotPeer, ModularPilotPeerAction>>()
+        composeRule.setContent {
+            OpenSCQ30Theme(dynamicColor = false) {
+                ModularDeviceSettingsScreen(
+                    pilotState = current,
+                    pendingWrites = emptyMap(),
+                    writeFeedback = null,
+                    onBack = {},
+                    onRetry = {},
+                    onDisconnect = {},
+                    setSettingValues = {},
+                    onPeerAction = { _, peer, action -> actions += peer to action },
+                )
+            }
+        }
+        composeRule.onNode(hasText(getString(R.string.sound_overview_connections)) and hasClickAction())
+            .performClick()
+        waitFor(hasTestTag("modular_source_31"))
+        composeRule.onNodeWithTag("modular_source_disconnect_31").performClick()
+        waitFor(hasTestTag("modular_source_confirm_disconnect_current_31"))
+
+        // The confirmed list changes while the warning is open: the old action is invalidated.
+        composeRule.runOnIdle {
+            current = current.copy(
+                sequence = current.sequence + 1,
+                view = current.view.copy(
+                    revision = current.view.revision + 1,
+                    connection = ModularPilotConnection.Ready(
+                        a3062Snapshot("Normal", peers = listOf(active, added)),
+                    ),
+                ),
+            )
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("modular_source_confirm_disconnect_current_31").assertDoesNotExist()
+        assertEquals(emptyList<Pair<ModularPilotPeer, ModularPilotPeerAction>>(), actions)
+
+        // A fresh choice from the current list works again.
+        composeRule.onNodeWithTag("modular_source_disconnect_31").performClick()
+        waitFor(hasTestTag("modular_source_confirm_disconnect_current_31"))
+        composeRule.onNodeWithTag("modular_source_confirm_disconnect_current_31").performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf(active to ModularPilotPeerAction.DISCONNECT), actions)
+    }
+
+    @Test
     fun a3949ShowsNoForeignModeOrLdacAndKeepsItsCurveReadOnly() {
         show(readyState(a3949Snapshot()))
 
@@ -320,7 +696,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
             .performScrollTo().performClick()
         waitFor(hasTestTag("sound_setting_volumeAdjustments"))
         composeRule.onNodeWithText(getString(R.string.sound_profile_band_count, 8)).assertExists()
-        composeRule.onNodeWithTag("modular_eq_preset_Acoustic").assertExists().performClick()
+        composeRule.onNodeWithTag("modular_eq_preset_Acoustic").assertExists().performScrollTo().performClick()
         composeRule.waitUntil(uiTimeoutMillis()) { written.isNotEmpty() }
         assertEquals(
             listOf("presetEqualizerProfile" to Value.StringValue("Acoustic")),
@@ -348,6 +724,261 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
                 connection = ModularPilotConnection.Ready(a3954EqualizerSnapshot(firstBand = 60)),
             ),
         )
+    }
+
+    @Test
+    fun factoryEqualizerProfilesStayOnOneHorizontalRowAndRevealTheSelectedChip() {
+        val profiles = List(22) { "Preset$it" }
+        val localizedNames = List(22) { index ->
+            when (index) {
+                0 -> "Soundcore Signature with a deliberately long localized profile name"
+                21 -> "Последний длинный заводской профиль для проверки прокрутки"
+                else -> "Factory equalizer profile ${index + 1} with a long name"
+            }
+        }
+        fun snapshotsWithSelected(selected: String): ModularPilotSnapshot = a3954EqualizerSnapshot(
+            profiles = profiles,
+            localizedNames = localizedNames,
+            presetValue = selected,
+        )
+
+        var current by mutableStateOf(readyState(snapshotsWithSelected(profiles.last())))
+        val written = mutableListOf<List<Pair<String, Value>>>()
+        composeRule.setContent {
+            OpenSCQ30Theme(dynamicColor = false) {
+                ModularDeviceSettingsScreen(
+                    pilotState = current,
+                    pendingWrites = emptyMap(),
+                    writeFeedback = null,
+                    onBack = {},
+                    onRetry = {},
+                    onDisconnect = {},
+                    setSettingValues = { values -> written += values },
+                )
+            }
+        }
+        composeRule.onNode(hasText(getString(R.string.equalizer)) and hasClickAction())
+            .performScrollTo().performClick()
+        waitFor(hasTestTag("modular_eq_presets_row"))
+
+        // Entering with the last profile selected scrolls it into view instead of wrapping the chips.
+        composeRule.waitUntil(uiTimeoutMillis()) {
+            runCatching {
+                composeRule.onNodeWithTag("modular_eq_preset_${profiles.last()}").assertIsDisplayed()
+                assertSelectedPresetClearOfHorizontalEdgeFades(profiles.last())
+            }.isSuccess
+        }
+        composeRule.onNodeWithTag("modular_eq_preset_${profiles.last()}").assertIsSelected()
+        assertSelectedPresetClearOfHorizontalEdgeFades(profiles.last())
+        val row = composeRule.onNodeWithTag("modular_eq_presets_row").fetchSemanticsNode()
+        val chips = profiles.map {
+            composeRule.onNodeWithTag("modular_eq_preset_$it").fetchSemanticsNode()
+        }
+        val top = chips.first().positionInRoot.y
+        val height = chips.first().size.height
+        assertTrue(
+            "all factory profile chips share one row",
+            chips.all { it.positionInRoot.y == top && it.size.height == height },
+        )
+        assertEquals("the row is exactly one chip high", height, row.size.height)
+
+        // Changing the confirmed selection from outside the row reveals the newly selected middle and first chips.
+        composeRule.runOnIdle {
+            current = current.copy(
+                view = current.view.copy(
+                    revision = current.view.revision + 1,
+                    connection = ModularPilotConnection.Ready(snapshotsWithSelected(profiles[10])),
+                ),
+            )
+        }
+        composeRule.waitUntil(uiTimeoutMillis()) {
+            runCatching {
+                composeRule.onNodeWithTag("modular_eq_preset_${profiles[10]}").assertIsDisplayed()
+                assertSelectedPresetClearOfHorizontalEdgeFades(profiles[10])
+            }.isSuccess
+        }
+        composeRule.onNodeWithTag("modular_eq_preset_${profiles[10]}").assertIsSelected()
+        assertSelectedPresetClearOfHorizontalEdgeFades(profiles[10])
+
+        composeRule.runOnIdle {
+            current = current.copy(
+                view = current.view.copy(
+                    revision = current.view.revision + 1,
+                    connection = ModularPilotConnection.Ready(snapshotsWithSelected(profiles.first())),
+                ),
+            )
+        }
+        composeRule.waitUntil(uiTimeoutMillis()) {
+            runCatching {
+                composeRule.onNodeWithTag("modular_eq_preset_${profiles.first()}").assertIsDisplayed()
+                assertSelectedPresetClearOfHorizontalEdgeFades(profiles.first())
+            }.isSuccess
+        }
+        composeRule.onNodeWithTag("modular_eq_preset_${profiles.first()}").assertIsSelected()
+        assertSelectedPresetClearOfHorizontalEdgeFades(profiles.first())
+
+        composeRule.onNodeWithTag("modular_eq_preset_${profiles.last()}").performScrollTo().performClick()
+        composeRule.waitUntil(uiTimeoutMillis()) { written.size == 1 }
+        assertEquals(
+            listOf("presetEqualizerProfile" to Value.StringValue(profiles.last())),
+            written.single(),
+        )
+        composeRule.waitForIdle()
+        assertEquals("selecting a profile sends exactly one typed write", 1, written.size)
+        val scrolledChips = profiles.map {
+            composeRule.onNodeWithTag("modular_eq_preset_$it").fetchSemanticsNode()
+        }
+        assertTrue(
+            "horizontal scrolling keeps every chip on the same single row",
+            scrolledChips.all { it.positionInRoot.y == top && it.size.height == height },
+        )
+    }
+
+    @Test
+    fun factoryEqualizerProfilesRespectRtlEdgeFadesAndKeepSelectionClear() {
+        val profiles = List(22) { "Preset$it" }
+        val localizedNames = List(22) { index ->
+            if (index == 0) {
+                "Right to left start profile with a deliberately long localized name"
+            } else {
+                "Профиль эквалайзера ${index + 1} с длинным названием"
+            }
+        }
+        fun snapshotsWithSelected(selected: String): ModularPilotSnapshot = a3954EqualizerSnapshot(
+            profiles = profiles,
+            localizedNames = localizedNames,
+            presetValue = selected,
+        )
+
+        var current by mutableStateOf(readyState(snapshotsWithSelected(profiles.first())))
+        val written = mutableListOf<List<Pair<String, Value>>>()
+        composeRule.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                OpenSCQ30Theme(dynamicColor = false) {
+                    ModularDeviceSettingsScreen(
+                        pilotState = current,
+                        pendingWrites = emptyMap(),
+                        writeFeedback = null,
+                        onBack = {},
+                        onRetry = {},
+                        onDisconnect = {},
+                        setSettingValues = { values -> written += values },
+                    )
+                }
+            }
+        }
+        composeRule.onNode(hasText(getString(R.string.equalizer)) and hasClickAction())
+            .performScrollTo().performClick()
+        waitFor(hasTestTag("modular_eq_presets_row"))
+
+        composeRule.waitUntil(uiTimeoutMillis()) {
+            runCatching {
+                composeRule.onNodeWithTag("modular_eq_preset_${profiles.first()}").assertIsDisplayed()
+                assertSelectedPresetClearOfHorizontalEdgeFades(profiles.first())
+            }.isSuccess
+        }
+        composeRule.onNodeWithTag("modular_eq_preset_${profiles.first()}").assertIsSelected()
+        assertSelectedPresetClearOfHorizontalEdgeFades(profiles.first())
+        val chips = profiles.map {
+            composeRule.onNodeWithTag("modular_eq_preset_$it").fetchSemanticsNode()
+        }
+        val top = chips.first().positionInRoot.y
+        val height = chips.first().size.height
+        assertTrue(
+            "RTL factory profile chips share one row",
+            chips.all { it.positionInRoot.y == top && it.size.height == height },
+        )
+
+        composeRule.runOnIdle {
+            current = current.copy(
+                view = current.view.copy(
+                    revision = current.view.revision + 1,
+                    connection = ModularPilotConnection.Ready(snapshotsWithSelected(profiles.last())),
+                ),
+            )
+        }
+        composeRule.waitUntil(uiTimeoutMillis()) {
+            runCatching {
+                composeRule.onNodeWithTag("modular_eq_preset_${profiles.last()}").assertIsDisplayed()
+                assertSelectedPresetClearOfHorizontalEdgeFades(profiles.last())
+            }.isSuccess
+        }
+        composeRule.onNodeWithTag("modular_eq_preset_${profiles.last()}").assertIsSelected()
+        assertSelectedPresetClearOfHorizontalEdgeFades(profiles.last())
+
+        composeRule.onNodeWithTag("modular_eq_preset_${profiles.first()}").performScrollTo().performClick()
+        composeRule.waitUntil(uiTimeoutMillis()) { written.size == 1 }
+        assertEquals(
+            listOf("presetEqualizerProfile" to Value.StringValue(profiles.first())),
+            written.single(),
+        )
+        composeRule.waitForIdle()
+        assertEquals("an RTL profile click sends exactly one typed write", 1, written.size)
+        val scrolledChips = profiles.map {
+            composeRule.onNodeWithTag("modular_eq_preset_$it").fetchSemanticsNode()
+        }
+        assertTrue(
+            "RTL horizontal scrolling keeps every chip on the same single row",
+            scrolledChips.all { it.positionInRoot.y == top && it.size.height == height },
+        )
+    }
+
+    @Test
+    fun factoryEqualizerProfilesStayOneRowOnANarrowLargeFontLayout() {
+        val profiles = List(22) { "Preset$it" }
+        val localizedNames = List(22) { index ->
+            "Очень длинное локализованное название заводского профиля эквалайзера номер ${index + 1}"
+        }
+        var current by mutableStateOf(
+            readyState(
+                a3954EqualizerSnapshot(
+                    profiles = profiles,
+                    localizedNames = localizedNames,
+                    presetValue = profiles.last(),
+                ),
+            ),
+        )
+        val written = mutableListOf<List<Pair<String, Value>>>()
+        composeRule.setContent {
+            val base = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(base.density, 2f)) {
+                OpenSCQ30Theme(dynamicColor = false) {
+                    Box(Modifier.width(280.dp)) {
+                        ModularDeviceSettingsScreen(
+                            pilotState = current,
+                            pendingWrites = emptyMap(),
+                            writeFeedback = null,
+                            onBack = {},
+                            onRetry = {},
+                            onDisconnect = {},
+                            setSettingValues = { values -> written += values },
+                        )
+                    }
+                }
+            }
+        }
+        composeRule.onNode(hasText(getString(R.string.equalizer)) and hasClickAction())
+            .performScrollTo().performClick()
+        waitFor(hasTestTag("modular_eq_presets_row"))
+        composeRule.waitUntil(uiTimeoutMillis()) {
+            runCatching {
+                composeRule.onNodeWithTag("modular_eq_preset_${profiles.last()}").assertIsDisplayed()
+                assertSelectedPresetClearOfHorizontalEdgeFades(profiles.last())
+            }.isSuccess
+        }
+        composeRule.onNodeWithTag("modular_eq_preset_${profiles.last()}").assertIsSelected()
+        assertSelectedPresetClearOfHorizontalEdgeFades(profiles.last())
+        val row = composeRule.onNodeWithTag("modular_eq_presets_row").fetchSemanticsNode()
+        val chips = profiles.map {
+            composeRule.onNodeWithTag("modular_eq_preset_$it").fetchSemanticsNode()
+        }
+        val top = chips.first().positionInRoot.y
+        val height = chips.first().size.height
+        assertTrue(
+            "narrow large-font factory profile chips share one row",
+            chips.all { it.positionInRoot.y == top && it.size.height == height },
+        )
+        assertEquals("the narrow row is exactly one chip high", height, row.size.height)
     }
 
     @Test
@@ -745,6 +1376,9 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
             current = reconnecting
         }
         waitFor(hasText(getString(R.string.sound_overview_reconnecting)))
+        composeRule.onNodeWithTag("modular_reconnecting_cause")
+            .assertTextEquals(getString(R.string.modular_pilot_failure_disconnected))
+        composeRule.onNodeWithTag("modular_reconnecting_reconnect").assertExists()
         composeRule.onNode(hasText(translateSettingId("windNoiseSuppression")) and isToggleable())
             .assertIsNotEnabled().assertIsOn()
 
@@ -761,8 +1395,8 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
             sessionToken = current.sessionToken,
         )
         composeRule.runOnIdle { current = failed }
-        waitFor(hasText(getString(R.string.sound_overview_retry)))
-        composeRule.onNodeWithText(getString(R.string.sound_overview_retry)).performClick()
+        waitFor(hasText(getString(R.string.modular_pilot_reconnect)))
+        composeRule.onNodeWithText(getString(R.string.modular_pilot_reconnect)).performClick()
         assertEquals(1, retries)
         composeRule.onNode(hasText(translateSettingId("windNoiseSuppression")) and isToggleable())
             .assertIsNotEnabled().assertIsOn()
@@ -1676,6 +2310,30 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         }
     }
 
+    @Test
+    fun aBlockedPhoneLinkRendersTheBlockedBannerAndStaleValuesNotice() {
+        composeRule.setContent {
+            OpenSCQ30Theme(dynamicColor = false) {
+                ModularDeviceSettingsScreen(
+                    pilotState = readyState(a3954Snapshot()),
+                    phoneLinkBlocked = true,
+                    phoneLinkSyncing = false,
+                    pendingWrites = emptyMap(),
+                    writeFeedback = null,
+                    onBack = {},
+                    onRetry = {},
+                    onDisconnect = {},
+                    setSettingValues = {},
+                )
+            }
+        }
+
+        waitFor(hasTestTag("modular_phone_link_blocked"))
+        composeRule.onNodeWithTag("modular_phone_link_blocked").assertExists()
+        composeRule.onNodeWithText(getString(R.string.modular_phone_link_not_linked)).assertExists()
+        composeRule.onNodeWithText(getString(R.string.modular_phone_link_stale_values)).assertExists()
+    }
+
     private fun show(state: ModularPilotState, feedback: ModularSettingWriteFeedback? = null) {
         composeRule.setContent {
             OpenSCQ30Theme(dynamicColor = false) {
@@ -1845,12 +2503,29 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         )
     }
 
+    private fun assertSelectedPresetClearOfHorizontalEdgeFades(option: String) {
+        val container = composeRule.onNodeWithTag("sound_setting_presetEqualizerProfile").fetchSemanticsNode()
+        val chip = composeRule.onNodeWithTag("modular_eq_preset_$option").fetchSemanticsNode()
+        val fadePx = 20f * composeRule.activity.resources.displayMetrics.density
+        val start = container.positionInRoot.x
+        val end = start + container.size.width
+        assertTrue(
+            "selected factory profile $option stays clear of the start edge fade",
+            chip.positionInRoot.x >= start + fadePx - 1f,
+        )
+        assertTrue(
+            "selected factory profile $option stays clear of the end edge fade",
+            chip.positionInRoot.x + chip.size.width <= end - fadePx + 1f,
+        )
+    }
+
     private fun a3954EqualizerSnapshot(
         firstBand: Short = 0,
         localizedNames: List<String> = listOf("Soundcore Signature", "Acoustic"),
+        profiles: List<String> = listOf("SoundcoreSignature", "Acoustic"),
+        presetValue: String = profiles.first(),
     ): ModularPilotSnapshot {
         val bands = listOf<UShort>(100u, 200u, 400u, 800u, 1600u, 3200u, 6400u, 12800u)
-        val profiles = listOf("SoundcoreSignature", "Acoustic")
         return snapshot(
             model = "A3954",
             firmware = "04.29",
@@ -1869,11 +2544,14 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
                             max = 134.toShort(),
                         ),
                         select = Select(profiles, localizedNames),
-                        presets = listOf(
-                            List(8) { 0.toShort() },
-                            listOf(40, 10, 20, 20, 40, 40, 40, 20),
-                        ),
-                        value = "SoundcoreSignature",
+                        presets = profiles.indices.map { index ->
+                            if (index == 0) {
+                                List(8) { 0.toShort() }
+                            } else {
+                                listOf(40, 10, 20, 20, 40, 40, 40, 20)
+                            }
+                        },
+                        value = presetValue,
                     ),
                     availability = ModularPilotAvailability.Available,
                 ),

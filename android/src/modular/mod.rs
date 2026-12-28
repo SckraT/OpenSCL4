@@ -10,8 +10,11 @@
 //! remembered source tokens — with the write admission the shared core derives
 //! from the same confirmed state. The adapter only translates those core values
 //! into boundary records; it keeps no client-side copy of a capability or
-//! availability rule. Addresses, serial numbers and peer names never cross this
-//! boundary.
+//! availability rule. Addresses and serial numbers never cross this boundary.
+//! A sanitized, bounded display label from a remembered peer record crosses
+//! only as `ModularPeer.source_name` for the Android source list; it is never an
+//! identity. The Rust `Debug` forms redact it; the Android UI must not log the
+//! DTO or snapshot carrying it, and errors and diagnostics never include it.
 
 mod catalog;
 #[cfg(test)]

@@ -6,7 +6,7 @@ use crate::{
 };
 
 const BATTERY: usize = 0;
-const BATTERY_SCALE: u8 = 10;
+pub const BATTERY_SCALE: u8 = 10;
 const BATTERY_OFFSET: u8 = 1;
 const FIRMWARE: std::ops::Range<usize> = 2..7;
 pub const SERIAL: std::ops::Range<usize> = 7..23;

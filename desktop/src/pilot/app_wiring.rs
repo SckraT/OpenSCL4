@@ -1667,6 +1667,7 @@ mod tests {
             connection,
             last_confirmed,
             peers: None,
+            peer_read_requires_reconnect: false,
         }
     }
 
@@ -6570,6 +6571,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             },
             last_confirmed: Some(confirmed),
             peers: None,
+            peer_read_requires_reconnect: false,
         };
         with_backend(|backend| {
             backend.on_event(Event::ViewChanged {
@@ -6590,6 +6592,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             connection: ConnectionState::Closed,
             last_confirmed: Some(confirmed),
             peers: None,
+            peer_read_requires_reconnect: false,
         };
         with_backend(|backend| {
             backend.on_event(Event::ViewChanged {
@@ -6614,6 +6617,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             connection: ConnectionState::Failed(SessionError::Closed),
             last_confirmed: Some(confirmed),
             peers: None,
+            peer_read_requires_reconnect: false,
         };
         with_backend(|backend| {
             backend.on_event(Event::ViewChanged {
@@ -6672,6 +6676,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             connection: ConnectionState::Ready(refreshed),
             last_confirmed: Some(refreshed),
             peers: None,
+            peer_read_requires_reconnect: false,
         };
         with_backend(|backend| {
             backend.on_event(Event::ViewChanged {
@@ -6756,6 +6761,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                     connection: ConnectionState::Ready(late),
                     last_confirmed: Some(late),
                     peers: None,
+                    peer_read_requires_reconnect: false,
                 }),
             });
         });
@@ -6783,6 +6789,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                     connection: ConnectionState::Ready(fresh),
                     last_confirmed: Some(fresh),
                     peers: None,
+                    peer_read_requires_reconnect: false,
                 }),
             });
         });
@@ -6799,6 +6806,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                     connection: ConnectionState::Ready(old),
                     last_confirmed: Some(old),
                     peers: None,
+                    peer_read_requires_reconnect: false,
                 }),
             });
         });
@@ -6860,6 +6868,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             },
             last_confirmed: Some(confirmed),
             peers: None,
+            peer_read_requires_reconnect: false,
         };
         with_backend(|backend| {
             backend.on_event(Event::ViewChanged {
@@ -6890,6 +6899,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             connection: ConnectionState::Ready(confirmed),
             last_confirmed: Some(confirmed),
             peers: None,
+            peer_read_requires_reconnect: false,
         };
         with_backend(|backend| {
             backend.on_event(Event::ViewChanged {
@@ -6969,6 +6979,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             connection: ConnectionState::Connecting,
             last_confirmed: Some(confirmed),
             peers: None,
+            peer_read_requires_reconnect: false,
         };
         with_backend(|backend| {
             backend.on_event(Event::ViewChanged {
@@ -7768,6 +7779,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                     connection: ConnectionState::Ready(confirmed),
                     last_confirmed: Some(confirmed),
                     peers: None,
+                    peer_read_requires_reconnect: false,
                 }),
             });
         });
@@ -9019,6 +9031,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             connection: ConnectionState::Ready(confirmed),
             last_confirmed: Some(confirmed),
             peers: None,
+            peer_read_requires_reconnect: false,
         };
         with_backend(|backend| {
             backend.on_event(Event::ViewChanged {
@@ -9064,6 +9077,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             connection: ConnectionState::Closed,
             last_confirmed: Some(confirmed),
             peers: None,
+            peer_read_requires_reconnect: false,
         };
         with_backend(|backend| {
             backend.on_event(Event::ViewChanged {
@@ -9095,6 +9109,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             connection: ConnectionState::Ready(confirmed),
             last_confirmed: Some(confirmed),
             peers: None,
+            peer_read_requires_reconnect: false,
         };
         with_backend(|backend| {
             backend.on_event(Event::ViewChanged {
@@ -9145,6 +9160,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             },
             last_confirmed: Some(confirmed),
             peers: None,
+            peer_read_requires_reconnect: false,
         };
         with_backend(|backend| {
             backend.on_event(Event::ViewChanged {
@@ -9406,6 +9422,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             connection: ConnectionState::Ready(confirmed),
             last_confirmed: Some(confirmed),
             peers: None,
+            peer_read_requires_reconnect: false,
         };
         with_backend(|backend| backend.publish(&stale));
         let row = setting_row(&window, Page::Effects, "ldac").expect("the LDAC row");
@@ -9671,6 +9688,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                     connection: ConnectionState::Ready(late),
                     last_confirmed: Some(late),
                     peers: None,
+                    peer_read_requires_reconnect: false,
                 }),
             });
         });
@@ -9927,6 +9945,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             connection: ConnectionState::Ready(late),
             last_confirmed: Some(late),
             peers: None,
+            peer_read_requires_reconnect: false,
         };
         with_backend(|backend| {
             backend.on_event(Event::ViewChanged {

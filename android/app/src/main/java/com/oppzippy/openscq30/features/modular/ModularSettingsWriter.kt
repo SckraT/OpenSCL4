@@ -46,6 +46,7 @@ internal class ModularSettingsWriter(
         revision: Long,
         sessionToken: ModularSessionToken,
     ) -> ModularPilotLiveEqualizerOutcome = { _, _, _ -> ModularPilotLiveEqualizerOutcome.Queued },
+    private val isPhoneLinkBlocked: () -> Boolean = { false },
 ) {
     private val _pendingWrites = MutableStateFlow<Map<String, PendingSettingWrite>>(emptyMap())
     val pendingWrites: StateFlow<Map<String, PendingSettingWrite>> = _pendingWrites.asStateFlow()
@@ -102,7 +103,7 @@ internal class ModularSettingsWriter(
      * so the screen cannot re-enable the controls while waiting for the fresh revision between two steps.
      */
     fun submit(displayed: ModularPilotState, values: List<Pair<String, Value>>) {
-        if (values.isEmpty()) return
+        if (values.isEmpty() || isPhoneLinkBlocked()) return
         val startEpoch = synchronized(lock) {
             if (batchActive) return
             batchActive = true
@@ -151,6 +152,7 @@ internal class ModularSettingsWriter(
             sessionToken: ModularSessionToken,
         ) -> ModularPilotWriteOutcome,
     ) {
+        if (isPhoneLinkBlocked() || displayed.view.peerReadRequiresReconnect) return
         val startEpoch = synchronized(lock) {
             if (batchActive) return
             batchActive = true
@@ -204,9 +206,10 @@ internal class ModularSettingsWriter(
                     return@launch
                 }
                 if (!isStale(startEpoch)) {
+                    val guarded = guardOutcome(outcome)
                     _feedback.value = ModularSettingWriteFeedback(
                         settingId = PEER_SETTING_ID,
-                        outcome = outcome,
+                        outcome = guarded,
                     )
                 }
             } finally {
@@ -222,6 +225,129 @@ internal class ModularSettingsWriter(
         }
     }
 
+    /**
+     * Refreshes the remembered-source list of the displayed snapshot.
+     *
+     * The refresh is bound to the displayed session token and revision and serialized with the
+     * other writes. A refresh is read-only, so no pending marker is shown; its typed outcome is
+     * reported through the same feedback as a setting write so a refusal or failed read is visible
+     * instead of being swallowed. A stale revision or replaced session is a harmless race and is
+     * left to the next confirmed snapshot.
+     */
+    fun submitPeerRefresh(
+        displayed: ModularPilotState,
+        refresh: suspend (revision: Long, sessionToken: ModularSessionToken) -> ModularPilotWriteOutcome,
+    ) {
+        if (displayed.view.peerReadRequiresReconnect) return
+        val startEpoch = synchronized(lock) { epoch }
+        scope.launch {
+            val token = displayed.sessionToken ?: return@launch
+            val outcome = try {
+                operations.withLock {
+                    if (isStale(startEpoch)) return@launch
+                    refresh(displayed.view.revision, token)
+                }
+            } catch (_: ModularSessionReplacedException) {
+                ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_SESSION)
+            } catch (_: ModularSessionNotOpenException) {
+                ModularPilotWriteOutcome.Rejected(ModularPilotRejection.CLOSED)
+            } catch (failure: ModularServiceException) {
+                if (!isStale(startEpoch)) {
+                    _feedback.value = ModularSettingWriteFeedback(
+                        settingId = PEER_SETTING_ID,
+                        failure = failure.toPilotOperationError(),
+                    )
+                }
+                return@launch
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (_: Throwable) {
+                if (!isStale(startEpoch)) {
+                    _feedback.value = ModularSettingWriteFeedback(
+                        settingId = PEER_SETTING_ID,
+                        failure = ModularPilotOperationError.RUNTIME_UNAVAILABLE,
+                    )
+                }
+                return@launch
+            }
+            if (isStale(startEpoch)) return@launch
+            when (outcome) {
+                is ModularPilotWriteOutcome.Failed,
+                ModularPilotWriteOutcome.UnsupportedOutcome,
+                -> _feedback.value = ModularSettingWriteFeedback(
+                    settingId = PEER_SETTING_ID,
+                    outcome = outcome,
+                )
+
+                is ModularPilotWriteOutcome.Rejected -> {
+                    if (outcome.reason != ModularPilotRejection.STALE_REVISION &&
+                        outcome.reason != ModularPilotRejection.STALE_SESSION
+                    ) {
+                        _feedback.value = ModularSettingWriteFeedback(
+                            settingId = PEER_SETTING_ID,
+                            outcome = outcome,
+                        )
+                    }
+                }
+
+                else -> Unit
+            }
+        }
+    }
+
+    /**
+     * Re-reads the remembered-source list for the automatic loop of the Sources screen.
+     *
+     * Unlike [submitPeerRefresh] this read does not publish command feedback. If reconnecting is
+     * needed to read the list again, the session view reports that independently of this command. It
+     * never waits behind this writer's own operations: a setting batch, a source action or another
+     * refresh leaves the session alone for this tick. The service and the session still serialize
+     * every command, so a read that expires in the session queue is an unsuccessful read. The
+     * returned flag tells the loop whether it may keep polling: an unsuccessful read stops it until
+     * the user asks for a refresh, so a device that cannot answer does not occupy the session on
+     * every interval.
+     */
+    suspend fun refreshPeersForLoop(
+        displayed: ModularPilotState,
+        refresh: suspend (revision: Long, sessionToken: ModularSessionToken) -> ModularPilotWriteOutcome,
+    ): Boolean {
+        if (displayed.view.peerReadRequiresReconnect) return false
+        val startEpoch = synchronized(lock) { epoch }
+        val token = displayed.sessionToken ?: return true
+        if (synchronized(lock) { batchActive } || _pendingWrites.value.isNotEmpty()) return true
+        if (refusalReason(displayed.view.connection, token) != null) return true
+        if (!operations.tryLock()) return true
+        try {
+            if (isStale(startEpoch)) return true
+            val outcome = try {
+                refresh(displayed.view.revision, token)
+            } catch (_: ModularSessionReplacedException) {
+                ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_SESSION)
+            } catch (_: ModularSessionNotOpenException) {
+                ModularPilotWriteOutcome.Rejected(ModularPilotRejection.CLOSED)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Throwable) {
+                return false
+            }
+            if (isStale(startEpoch)) return true
+            return when (outcome) {
+                is ModularPilotWriteOutcome.Applied,
+                is ModularPilotWriteOutcome.AlreadyInState,
+                is ModularPilotWriteOutcome.Accepted,
+                -> true
+
+                is ModularPilotWriteOutcome.Rejected ->
+                    outcome.reason == ModularPilotRejection.STALE_REVISION ||
+                        outcome.reason == ModularPilotRejection.STALE_SESSION
+
+                else -> false
+            }
+        } finally {
+            operations.unlock()
+        }
+    }
+
     private suspend fun writeValues(
         displayed: ModularPilotState,
         values: List<Pair<String, Value>>,
@@ -229,7 +355,7 @@ internal class ModularSettingsWriter(
     ) {
         var current = displayed
         for ((index, pair) in values.withIndex()) {
-            if (isStale(startEpoch)) return
+            if (isStale(startEpoch) || isPhoneLinkBlocked()) return
             val (settingId, value) = pair
             refusalReason(current.view.connection, current.sessionToken)?.let { reason ->
                 publishFeedback(
@@ -269,7 +395,9 @@ internal class ModularSettingsWriter(
                 return
             }
             if (isStale(startEpoch)) return
-            _feedback.value = ModularSettingWriteFeedback(settingId = settingId, outcome = outcome)
+            val guarded = guardOutcome(outcome)
+            _feedback.value = ModularSettingWriteFeedback(settingId = settingId, outcome = guarded)
+            if (guarded !== outcome) return
             if (index == values.lastIndex) return
 
             val expected = successSnapshot(outcome) ?: return
@@ -288,7 +416,7 @@ internal class ModularSettingsWriter(
      * shown through the same feedback as a catalog write; a result of a replaced session is dropped.
      */
     fun submitLiveEqualizer(displayed: ModularPilotState, values: List<Short>) {
-        if (values.isEmpty()) return
+        if (values.isEmpty() || isPhoneLinkBlocked()) return
         val token = displayed.sessionToken ?: return
         val revision = displayed.view.revision
         val startEpoch = synchronized(lock) {
@@ -298,7 +426,7 @@ internal class ModularSettingsWriter(
         scope.launch {
             val outcome = try {
                 operations.withLock {
-                    if (isStale(startEpoch) || synchronized(lock) { batchActive }) {
+                    if (isStale(startEpoch) || isPhoneLinkBlocked() || synchronized(lock) { batchActive }) {
                         return@withLock null
                     }
                     writeLiveEqualizer(Value.I16VecValue(values), revision, token)
@@ -328,6 +456,7 @@ internal class ModularSettingsWriter(
             }
             if (outcome == null) return@launch
             if (isStale(startEpoch)) return@launch
+            if (isPhoneLinkBlocked()) return@launch
             if (outcome is ModularPilotLiveEqualizerOutcome.Rejected) {
                 _feedback.value = ModularSettingWriteFeedback(
                     settingId = VOLUME_ADJUSTMENTS,
@@ -342,6 +471,14 @@ internal class ModularSettingsWriter(
             _feedback.value = feedback
         }
     }
+
+    /**
+     * A write that completed across the phone's Bluetooth link loss may have
+     * reached a still-open RFCOMM socket, but its result cannot be presented as
+     * applied while Android no longer reports the phone link to the device.
+     */
+    private fun guardOutcome(outcome: ModularPilotWriteOutcome): ModularPilotWriteOutcome =
+        outcome.unconfirmedOnPhoneLinkBlock(isPhoneLinkBlocked())
 
     private suspend fun awaitFreshState(
         token: ModularSessionToken,

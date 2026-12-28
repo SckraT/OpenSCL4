@@ -34,6 +34,9 @@ internal class FakeStoredQuickPresetLibrary(
     var nextWriteResult: ModularWriteResult? = null
     var writeFailure: Exception? = null
 
+    /** Replaces the immediate result of save, toggle and delete with a suspending action. */
+    var writeHandler: (suspend () -> ModularWriteResult)? = null
+
     /** The expected revision of every application, in order. */
     val appliedRevisions = mutableListOf<Long>()
 
@@ -101,6 +104,7 @@ internal class FakeStoredQuickPresetLibrary(
     ): ModularWriteResult {
         writeFailure?.let { throw it }
         saved += name
+        writeHandler?.let { return it() }
         return nextWriteResult ?: ModularWriteResult.Applied(snapshot())
     }
 
@@ -115,6 +119,7 @@ internal class FakeStoredQuickPresetLibrary(
     ): ModularWriteResult {
         writeFailure?.let { throw it }
         toggled += Triple(name, settingId, enabled)
+        writeHandler?.let { return it() }
         return nextWriteResult ?: ModularWriteResult.Applied(snapshot())
     }
 
@@ -127,6 +132,7 @@ internal class FakeStoredQuickPresetLibrary(
     ): ModularWriteResult {
         writeFailure?.let { throw it }
         deleted += name
+        writeHandler?.let { return it() }
         return nextWriteResult ?: ModularWriteResult.Applied(snapshot())
     }
 

@@ -64,7 +64,7 @@ const BUTTON_ORDER: [(Button, Gesture); crate::BUTTON_COUNT] = [
 const BATTERY_LEVELS: std::ops::Range<usize> = 2..4;
 const SOUND_MODE: usize = A3031_SOUND_MODE_FIELDS.start;
 const SOUND_MODE_CONTROLS: std::ops::Range<usize> = 37..40;
-const BATTERY_SCALE: u8 = 5;
+pub const BATTERY_SCALE: u8 = 5;
 /// Number of bands carried by each of the two channel blocks.
 const EQUALIZER_BANDS_PER_CHANNEL: usize = 8;
 /// Length of the `02 81` body: the preset and both channel blocks.

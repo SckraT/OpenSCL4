@@ -543,6 +543,38 @@ mod tests {
         );
     }
 
+    /// A battery read keeps the percentage the CLI printed before the raw fractions were exposed.
+    #[test]
+    fn a_battery_read_keeps_the_human_readable_percentage() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), A3954);
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--get",
+                "batteryLevelLeft",
+            ],
+        );
+        assert!(
+            output.status.success(),
+            "the battery read failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            stdout.contains("batteryLevelLeft\t96%"),
+            "the CLI keeps the percentage: {stdout}"
+        );
+        assert!(
+            !stdout.contains("96/100"),
+            "the raw fraction stays internal: {stdout}"
+        );
+    }
+
     /// The comfort and power settings of the matrix write through the one session and are
     /// confirmed by a fresh read, not echoed back.
     #[test]

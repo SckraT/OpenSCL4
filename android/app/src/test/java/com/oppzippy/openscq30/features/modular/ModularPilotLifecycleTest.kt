@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
+import com.oppzippy.openscq30.features.phonelink.FakePhoneLinkMonitor
 import com.oppzippy.openscq30.test.MainDispatcherRule
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
@@ -98,7 +99,7 @@ class ModularPilotLifecycleTest {
         val factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                ModularPilotViewModel(service, coordinator, FakeStoredQuickPresetLibrary()) as T
+                ModularPilotViewModel(service, coordinator, FakeStoredQuickPresetLibrary(), FakePhoneLinkMonitor()) as T
         }
         return ViewModelProvider(store, factory).get(ModularPilotViewModel::class.java)
     }

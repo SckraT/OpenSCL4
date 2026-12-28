@@ -2371,7 +2371,12 @@ fn a_preset_read_back_mismatch_keeps_the_confirmed_snapshot_and_stop_reason() {
                 mode: super::types::ModularSoundMode::Normal,
                 position: 6,
             }),
-            equalizer: None,
+            // A multi-field quick preset: single equalizer catalog writes no
+            // longer use the stopped-preset failure.
+            equalizer: Some(super::types::ModularEqualizerWrite {
+                preset_id: 0xfefe,
+                gains_tenths: vec![0; 10],
+            }),
         })
         .expect("the mismatching preset returns its typed result");
     let ModularWriteResult::Failed {

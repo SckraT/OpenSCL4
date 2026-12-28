@@ -27,9 +27,11 @@ import com.oppzippy.openscq30.lib.bindings.ModularStoredPresetApply
 import com.oppzippy.openscq30.lib.bindings.ModularToggleSetting
 import com.oppzippy.openscq30.lib.bindings.ModularTransportFailure
 import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.locks.ReentrantLock
 
 /** One catalog write submitted to the fake bridge. */
 internal data class SettingWriteCall(
@@ -111,6 +113,7 @@ internal class FakeModularSessionBridge(
     val ldacWrites = mutableListOf<Boolean>()
     val settingWrites = mutableListOf<SettingWriteCall>()
     val peerWrites = mutableListOf<PeerWriteCall>()
+    val peerRefreshes = mutableListOf<Pair<ULong, ULong>>()
 
     /** Live equalizer publications the screen submitted, in order. */
     val liveEqualizerWrites = mutableListOf<SettingWriteCall>()
@@ -145,6 +148,9 @@ internal class FakeModularSessionBridge(
     /** The connectors passed with those real targets. */
     val openRealConnectors = mutableListOf<AndroidRfcommConnector>()
 
+    /** The connector whose session is open, closed by [closeSession] like the production drop guard. */
+    private var activeConnector: AndroidRfcommConnector? = null
+
     /** Overrides the next settings write result; the write still records the request. */
     var nextWriteResult: ModularWriteResult? = null
 
@@ -161,6 +167,11 @@ internal class FakeModularSessionBridge(
     private var closeStarted = false
     private var openFailure: Exception? = null
     private var closeFailure: ModularSessionFailure? = null
+    private var openGateArmed = false
+    private var openEntered = Semaphore(0)
+    private var openPermits = Semaphore(0)
+    private val destroyedLatch = CountDownLatch(1)
+    private val subscribedLatch = CountDownLatch(1)
 
     /** Makes the next open call fail with [failure]; the service still reports no session. */
     fun failOpenWith(failure: Exception) {
@@ -190,6 +201,30 @@ internal class FakeModularSessionBridge(
     fun releaseCycles(permits: Int) {
         cyclePermits.release(permits)
     }
+
+    /** Gates the open on a permit released by [releaseOpen]. */
+    fun armOpenGate() {
+        openGateArmed = true
+        openEntered = Semaphore(0)
+        openPermits = Semaphore(0)
+    }
+
+    /** Waits until a gated open entered the bridge. */
+    fun awaitOpenEntered(timeoutMillis: Long = 10_000): Boolean =
+        openEntered.tryAcquire(timeoutMillis, TimeUnit.MILLISECONDS)
+
+    /** Releases the gated open. */
+    fun releaseOpen() {
+        openPermits.release()
+    }
+
+    /** Waits until the bridge was destroyed. */
+    fun awaitDestroyed(timeoutMillis: Long = 10_000): Boolean =
+        destroyedLatch.await(timeoutMillis, TimeUnit.MILLISECONDS)
+
+    /** Waits until the bridge registered its listener. */
+    fun awaitSubscribed(timeoutMillis: Long = 10_000): Boolean =
+        subscribedLatch.await(timeoutMillis, TimeUnit.MILLISECONDS)
 
     /** Gates the close on a permit released by [releaseClose]. */
     fun armCloseGate() {
@@ -243,6 +278,7 @@ internal class FakeModularSessionBridge(
         events?.add("openDemo")
         openCount++
         openDemoCount++
+        awaitOpenGate()
         openFailure?.let { throw it }
         current = connectingView(1uL, generation.toULong())
     }
@@ -253,8 +289,17 @@ internal class FakeModularSessionBridge(
         openRealCount++
         openRealTargets += target
         openRealConnectors += connector
+        awaitOpenGate()
         openFailure?.let { throw it }
+        activeConnector = connector
         current = connectingView(1uL, generation.toULong())
+    }
+
+    private fun awaitOpenGate() {
+        if (openGateArmed) {
+            openEntered.release()
+            openPermits.acquire()
+        }
     }
 
     override fun currentView(): ModularSessionView = current
@@ -266,6 +311,7 @@ internal class FakeModularSessionBridge(
         this.listener = listener
         // The production bridge delivers the cached revision before returning.
         listener.onView(current)
+        subscribedLatch.countDown()
         return FakeRegistration(this)
     }
 
@@ -431,6 +477,12 @@ internal class FakeModularSessionBridge(
         return nextWriteResult ?: ModularWriteResult.Rejected(ModularRejection.STALE_REVISION)
     }
 
+    override fun refreshPeers(sessionToken: ULong, revision: ULong): ModularWriteResult {
+        peerRefreshes += sessionToken to revision
+        awaitWriteGate()
+        return nextWriteResult ?: ModularWriteResult.Rejected(ModularRejection.STALE_REVISION)
+    }
+
     private fun awaitWriteGate() {
         if (writeGateArmed) {
             writeEntered.release()
@@ -453,6 +505,9 @@ internal class FakeModularSessionBridge(
             closeEntered.release()
             closePermits.acquire()
         }
+        // The real Rust bridge drops its transport on close, which calls the connector's closeSocket.
+        activeConnector?.closeSocket()
+        activeConnector = null
         val failure = closeFailure
         val confirmed = lastConfirmedSnapshot()
         current = if (failure == null) {
@@ -470,6 +525,7 @@ internal class FakeModularSessionBridge(
     override fun destroy() {
         events?.add("destroy")
         destroyed = true
+        destroyedLatch.countDown()
     }
 
     private fun readyMode(): ModularSoundMode {
@@ -630,6 +686,8 @@ internal class FakeModularSessions(
     val events = mutableListOf<String>()
     private var nextOpenFailure: Exception? = null
     private var nextModelIndex = 0
+    private val createdLock = ReentrantLock()
+    private val createdCondition = createdLock.newCondition()
 
     override fun invoke(): ModularSessionBridge = FakeModularSessionBridge(
         model = models.getOrNull(nextModelIndex) ?: "A3954",
@@ -637,11 +695,33 @@ internal class FakeModularSessions(
     ).also { bridge ->
         nextModelIndex += 1
         bridge.events = events
-        created += bridge
+        createdLock.lock()
+        try {
+            created += bridge
+            createdCondition.signalAll()
+        } finally {
+            createdLock.unlock()
+        }
         nextOpenFailure?.let { failure ->
             bridge.failOpenWith(failure)
             nextOpenFailure = null
         }
+    }
+
+    /** Waits until [count] bridges were created, without polling or yielding the test thread. */
+    fun awaitCreated(count: Int, timeoutMillis: Long = 10_000): Boolean {
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
+        createdLock.lock()
+        try {
+            while (created.size < count) {
+                val remaining = deadline - System.nanoTime()
+                if (remaining <= 0L) return created.size >= count
+                createdCondition.awaitNanos(remaining)
+            }
+        } finally {
+            createdLock.unlock()
+        }
+        return true
     }
 
     fun last(): FakeModularSessionBridge = created.last()

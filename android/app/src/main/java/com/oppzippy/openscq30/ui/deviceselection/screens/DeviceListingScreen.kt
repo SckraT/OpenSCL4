@@ -215,13 +215,16 @@ private fun FeaturedDeviceCard(
     onTap: () -> Unit,
     onUnpair: () -> Unit,
 ) {
-    val controlling = row.control == AppControl.Controlling
+    val failed = row.failureSummaryRes != null
+    val controlling = row.control == AppControl.Controlling && !failed
     val active = activeDevice?.takeIf {
-        it.macAddress.equals(row.device.macAddress, ignoreCase = true) && it.state == ActiveDeviceState.Connected
+        it.macAddress.equals(row.device.macAddress, ignoreCase = true)
     }
     val showBatteries = controlling || row.device.isDemo
     val state = when {
         row.device.isDemo -> null
+        failed -> ActiveDeviceState.Failed
+        row.readOnlySummaryRes != null -> ActiveDeviceState.ReadOnly
         row.control == AppControl.Controlling -> ActiveDeviceState.Connected
         row.control == AppControl.Connecting -> ActiveDeviceState.Connecting
         else -> null
@@ -235,10 +238,11 @@ private fun FeaturedDeviceCard(
         oneEarbudBadge = showBatteries && active?.oneEarbudOnly == true,
         linkBadge = row.linkBadge.takeUnless { row.device.isDemo },
         controlBadge = row.controlBadge.takeUnless { row.device.isDemo },
-        hint = if (!controlling && !row.device.isDemo) {
-            stringResource(R.string.sound_device_not_connected_hint)
-        } else {
-            null
+        hint = when {
+            row.failureSummaryRes != null -> stringResource(row.failureSummaryRes)
+            row.readOnlySummaryRes != null -> stringResource(row.readOnlySummaryRes)
+            !controlling && !row.device.isDemo -> stringResource(R.string.sound_device_not_connected_hint)
+            else -> null
         },
         onClick = if (row.tapAction != TapAction.None) onTap else null,
         topEnd = { DeviceMenu(row.device, onUnpair) },
@@ -252,6 +256,7 @@ private fun FeaturedDeviceCard(
                 stringResource(
                     when (row.tapAction) {
                         TapAction.Open -> R.string.sound_open_device
+                        TapAction.Retry -> R.string.sound_device_retry
                         TapAction.None -> R.string.sound_device_connecting
                         TapAction.Connect, TapAction.ResolveBluetoothAccess -> R.string.sound_device_connect
                     },

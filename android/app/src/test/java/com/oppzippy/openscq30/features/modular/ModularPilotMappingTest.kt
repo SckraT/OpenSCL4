@@ -208,19 +208,50 @@ class ModularPilotMappingTest {
     }
 
     @Test
-    fun sourcesKeepOnlyTheirOpaqueTokenAndConnectedFlag() {
+    fun sourcesKeepTheirOpaqueTokenConnectedFlagAndCurrentMarker() {
         val ready = ModularSessionView(
             sessionToken = 1uL,
             revision = 11uL,
             generation = 1uL,
             connection = ModularConnection.Ready(
-                snapshot(peers = listOf(ModularPeer(7uL, true), ModularPeer(9uL, false))),
+                snapshot(
+                    peers = listOf(
+                        ModularPeer(7uL, true, true, "My Phone"),
+                        ModularPeer(9uL, false, false, null),
+                    ),
+                ),
             ),
         ).toPilotView().connection as ModularPilotConnection.Ready
 
         assertEquals(
-            listOf(ModularPilotPeer(id = 7L, connected = true), ModularPilotPeer(id = 9L, connected = false)),
+            listOf(
+                ModularPilotPeer(
+                    id = 7L,
+                    connected = true,
+                    controlsThisDevice = true,
+                    sourceName = "My Phone",
+                ),
+                ModularPilotPeer(
+                    id = 9L,
+                    connected = false,
+                    controlsThisDevice = false,
+                    sourceName = null,
+                ),
+            ),
             ready.snapshot.peers,
+        )
+
+        val unresolved = ModularSessionView(
+            sessionToken = 1uL,
+            revision = 14uL,
+            generation = 1uL,
+            connection = ModularConnection.Ready(
+                snapshot(peers = listOf(ModularPeer(10uL, true, null, "Phone"))),
+            ),
+        ).toPilotView().connection as ModularPilotConnection.Ready
+        assertEquals(
+            listOf(ModularPilotPeer(id = 10L, connected = true, controlsThisDevice = null, sourceName = "Phone")),
+            unresolved.snapshot.peers,
         )
 
         val withoutList = ModularSessionView(
@@ -241,10 +272,57 @@ class ModularPilotMappingTest {
     }
 
     @Test
+    fun sourceReadRecoverySurvivesMappingAndClearsWithTheNewRevision() {
+        val initial = ModularSessionView(
+            sessionToken = 1uL,
+            revision = 1uL,
+            generation = 1uL,
+            connection = ModularConnection.Ready(snapshot(peers = null)),
+        )
+        val blocked = initial.copy(revision = 2uL, peerReadRequiresReconnect = true)
+        val recovered = initial.copy(revision = 3uL, generation = 2uL)
+
+        assertFalse(initial.toPilotView().peerReadRequiresReconnect)
+        assertTrue(blocked.toPilotView().peerReadRequiresReconnect)
+        assertFalse(recovered.toPilotView().peerReadRequiresReconnect)
+    }
+
+    @Test
+    fun peerToStringRedactsTheDisplayLabel() {
+        val peer = ModularPilotPeer(
+            id = 1L,
+            connected = true,
+            controlsThisDevice = null,
+            sourceName = "Pixel 8 Pro",
+        )
+
+        val rendered = peer.toString()
+
+        assertFalse("the display label stays out of Kotlin toString", rendered.contains("Pixel"))
+        assertTrue(rendered.contains("ModularPilotPeer"))
+    }
+
+    @Test
     fun sourceActionsMapToTheBoundaryVocabulary() {
         assertEquals(ModularPeerAction.FORGET, ModularPilotPeerAction.FORGET.toBinding())
         assertEquals(ModularPeerAction.CONNECT, ModularPilotPeerAction.CONNECT.toBinding())
         assertEquals(ModularPeerAction.DISCONNECT, ModularPilotPeerAction.DISCONNECT.toBinding())
+    }
+
+    @Test
+    fun peerListFailuresKeepTheirOwnTypes() {
+        assertEquals(
+            ModularPilotCommandFailure.PeerListChanged,
+            ModularCommandFailure.PeerListChanged.toPilotCommandFailure(),
+        )
+        assertEquals(
+            ModularPilotCommandFailure.PeerListMismatch,
+            ModularCommandFailure.PeerListMismatch.toPilotCommandFailure(),
+        )
+        assertEquals(
+            ModularPilotCommandFailure.PeerListUnavailable,
+            ModularCommandFailure.PeerListUnavailable.toPilotCommandFailure(),
+        )
     }
 
     @Test
@@ -266,6 +344,20 @@ class ModularPilotMappingTest {
         )
         assertNotEquals(
             "an ambiguity refusal is not the generic unconfirmed-write message",
+            R.string.modular_pilot_write_unconfirmed,
+            failure.summaryRes(),
+        )
+    }
+
+    @Test
+    fun anEqualizerReadBackMismatchIsNotAStoppedPreset() {
+        val failure = ModularCommandFailure.EqualizerMismatch.toPilotCommandFailure()
+        assertEquals(ModularPilotCommandFailure.EqualizerMismatch, failure)
+        assertEquals(
+            R.string.modular_equalizer_read_back_mismatch,
+            failure.summaryRes(),
+        )
+        assertNotEquals(
             R.string.modular_pilot_write_unconfirmed,
             failure.summaryRes(),
         )

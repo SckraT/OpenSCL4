@@ -33,6 +33,7 @@ impl SessionMachine {
                 connection: ConnectionState::Connecting,
                 last_confirmed: None,
                 peers: None,
+                peer_read_requires_reconnect: false,
             },
             reconnect_policy,
             model_hint: None,
@@ -53,7 +54,6 @@ impl SessionMachine {
             ldac: None,
             peer_list: None,
             peer_sync: None,
-            peer_read_abandoned: false,
             peer_action: None,
             ambiguous_ack_commands: Vec::new(),
         }
@@ -108,6 +108,7 @@ impl SessionMachine {
 
     pub fn open(&mut self, now: Duration) -> Effect {
         self.view.generation += 1;
+        self.view.peer_read_requires_reconnect = false;
         // Firmware and LDAC evidence belong to one connection.
         self.identity_firmware = None;
         self.ldac = None;
@@ -135,7 +136,6 @@ impl SessionMachine {
 
         let effect = match input {
             Input::Opened => {
-                self.peer_read_abandoned = false;
                 // A new connection cannot receive the acknowledgement of a
                 // request sent on the previous one.
                 self.ambiguous_ack_commands.clear();
@@ -373,6 +373,17 @@ impl SessionMachine {
             if command.command.unavailable(device) {
                 return Effect::Complete(command.id, Err(CommandError::Unavailable));
             }
+            if self.view.peer_read_requires_reconnect
+                && matches!(
+                    command.command,
+                    SessionCommand::RefreshPeers
+                        | SessionCommand::ForgetPeer { .. }
+                        | SessionCommand::ConnectPeer { .. }
+                        | SessionCommand::DisconnectPeer { .. }
+                )
+            {
+                return Effect::Complete(command.id, Err(CommandError::PeerListUnavailable));
+            }
             if let SessionCommand::ForgetPeer { id } = command.command {
                 return self.begin_peer_action(
                     now,
@@ -381,6 +392,18 @@ impl SessionMachine {
                     id,
                     device,
                 );
+            }
+            if command.command == SessionCommand::RefreshPeers {
+                if device.dual_connections_enabled() == Some(true) {
+                    return self.begin_peer_sync(
+                        now,
+                        device.model,
+                        device,
+                        PeerSyncCompletion::Refresh(command.id),
+                        now + MULTI_RESPONSE_TIMEOUT,
+                    );
+                }
+                return Effect::Complete(command.id, Err(CommandError::PeerListUnavailable));
             }
             if let SessionCommand::ConnectPeer { id } = command.command {
                 return self.begin_peer_action(
@@ -695,6 +718,9 @@ impl SessionMachine {
                         return Effect::Complete(command.id, Ok(CommandOutcome::Applied(device)));
                     }
                 },
+                SessionCommand::RefreshPeers => {
+                    unreachable!("refresh peers is resolved before a write")
+                }
             };
             self.active = Some(ActiveWrite {
                 id: Some(command.id),
@@ -868,7 +894,11 @@ impl SessionMachine {
             // re-read and the removal is confirmed from it instead.
             self.reply_deadline = None;
             return match action.kind {
-                PeerActionKind::Forget { position, expected } => {
+                PeerActionKind::Forget {
+                    peer,
+                    position,
+                    expected,
+                } => {
                     if let ConnectionState::Ready(state) = self.view.connection {
                         return self.begin_peer_sync(
                             now,
@@ -876,6 +906,7 @@ impl SessionMachine {
                             state,
                             PeerSyncCompletion::Forget {
                                 id: action.id,
+                                peer,
                                 position,
                                 expected,
                             },
@@ -919,7 +950,7 @@ impl SessionMachine {
                 } = sync;
                 return self.begin_peer_sync(now, model, state, completion, deadline);
             }
-            self.peer_read_abandoned |= !complete;
+            self.view.peer_read_requires_reconnect |= !complete;
             return self.finish_peer_sync_timeout(now, sync.state, sync.completion);
         }
         if let Some(probe) = self.active_probe.take() {

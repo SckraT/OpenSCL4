@@ -105,9 +105,6 @@ pub struct SessionMachine {
     pub peer_list: Option<DualConnectionsPeers>,
     /// Peer-list synchronization in progress after a confirmed state.
     pub peer_sync: Option<PeerSync>,
-    /// An incomplete list can still arrive on this link. Its pages carry no
-    /// request ID, so a new read is safe only on a new link.
-    pub peer_read_abandoned: bool,
     /// A forget command whose device response is still awaited.
     pub peer_action: Option<PeerAction>,
     /// Wire commands whose empty acknowledgement was left outstanding by a
@@ -158,12 +155,17 @@ pub fn retryable(error: SessionError) -> bool {
 /// confirmed before it stay observable; a live-equalizer write has no
 /// submitter and never reaches this mapping.
 pub fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
+    // Any remaining fields mean the command came from a quick preset. The
+    // mode fields keep the preset stop result even when they were its only
+    // enabled field; the equalizer uses it only after an earlier field was
+    // already confirmed, so a single curve write reports its own mismatch.
+    let preset_write = write.confirmed_preset.is_some() || write.preset.is_some();
     match write.target {
         WriteTarget::SoundMode(requested) | WriteTarget::SoundModeStrength(requested) => {
             let Some(observed) = state.sound_mode_setting() else {
                 return CommandError::Model(ModelError::InvalidSoundModeWrite);
             };
-            if write.preset.is_some() {
+            if preset_write {
                 CommandError::PresetMismatch {
                     field: PresetFieldMismatch::SoundMode {
                         requested,
@@ -190,7 +192,7 @@ pub fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
             let Some(observed) = state.sound_mode else {
                 return CommandError::Model(ModelError::InvalidSoundModeWrite);
             };
-            if write.preset.is_some() {
+            if preset_write {
                 CommandError::PresetMismatch {
                     field: PresetFieldMismatch::AmbientMode {
                         requested,
@@ -226,21 +228,28 @@ pub fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
             }
         }
         WriteTarget::Equalizer(requested) => {
-            let field = if state.model.equalizer_is_stereo() {
-                PresetFieldMismatch::StereoEqualizer {
-                    requested,
-                    observed_left: state.equalizer_left,
-                    observed_right: state.equalizer_right,
-                }
-            } else {
-                PresetFieldMismatch::Equalizer {
-                    requested,
-                    observed: state.equalizer,
-                }
-            };
-            CommandError::PresetMismatch {
-                field,
-                confirmed: Box::new(state),
+            if write.confirmed_preset.is_some() {
+                let field = if state.model.equalizer_is_stereo() {
+                    PresetFieldMismatch::StereoEqualizer {
+                        requested,
+                        observed_left: state.equalizer_left,
+                        observed_right: state.equalizer_right,
+                    }
+                } else {
+                    PresetFieldMismatch::Equalizer {
+                        requested,
+                        observed: state.equalizer,
+                    }
+                };
+                return CommandError::PresetMismatch {
+                    field,
+                    confirmed: Box::new(state),
+                };
+            }
+            CommandError::EqualizerMismatch {
+                requested,
+                observed_left: state.equalizer_left,
+                observed_right: state.equalizer_right,
             }
         }
         WriteTarget::A3909CustomPreset(_) => CommandError::Model(ModelError::InvalidEqualizerWrite),
@@ -1484,6 +1493,7 @@ mod tests {
             machine.peer_action = Some(PeerAction {
                 id,
                 kind: PeerActionKind::Forget {
+                    peer: synthetic_peer_id(),
                     position: 0,
                     expected: Vec::new(),
                 },
@@ -1514,6 +1524,7 @@ mod tests {
             machine.peer_action = Some(PeerAction {
                 id,
                 kind: PeerActionKind::Forget {
+                    peer: synthetic_peer_id(),
                     position: 0,
                     expected: Vec::new(),
                 },
@@ -1549,6 +1560,7 @@ mod tests {
             machine.peer_action = Some(PeerAction {
                 id,
                 kind: PeerActionKind::Forget {
+                    peer: synthetic_peer_id(),
                     position: 0,
                     expected: Vec::new(),
                 },
@@ -1597,6 +1609,7 @@ mod tests {
         machine.peer_action = Some(PeerAction {
             id: peer_id,
             kind: PeerActionKind::Forget {
+                peer: synthetic_peer_id(),
                 position: 0,
                 expected: Vec::new(),
             },

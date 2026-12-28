@@ -22,6 +22,7 @@ object DeviceListPresenter {
             profileAddresses = phoneLink.profileAddresses,
             aclAddresses = phoneLink.aclAddresses,
             controlledAddress = appControl.macAddress.takeIf { appControl.phase == AppControl.Controlling },
+            disconnectedAddresses = phoneLink.disconnectedAddresses,
         )
         val featuredDevice = featuredMacAddress
             ?.let { pinned -> devices.firstOrNull { sameMacAddress(it.macAddress, pinned) } }
@@ -52,15 +53,23 @@ object DeviceListPresenter {
         }
 
         val control = appControl.phaseOf(device.macAddress)
+        val failureSummaryRes = appControl.failureSummaryRes?.takeIf { control == AppControl.Controlling }
+        val readOnlySummaryRes = appControl.readOnlySummaryRes?.takeIf { control == AppControl.Controlling }
         val link = links.linkOf(device.macAddress)
         return DeviceRowState(
             device = device,
             link = link,
             control = control,
-            status = statusOf(control, link),
+            status = if (readOnlySummaryRes != null) DeviceRowStatus.ReadOnly else statusOf(control, link),
             linkBadge = linkBadgeOf(link, control),
-            controlBadge = controlBadgeOf(control),
-            tapAction = tapActionOf(control, links.access),
+            controlBadge = if (readOnlySummaryRes != null) {
+                ControlBadge.ReadOnly
+            } else {
+                controlBadgeOf(control, failureSummaryRes != null)
+            },
+            tapAction = tapActionOf(control, links.access, failureSummaryRes != null),
+            failureSummaryRes = failureSummaryRes,
+            readOnlySummaryRes = readOnlySummaryRes,
         )
     }
 
@@ -79,13 +88,15 @@ object DeviceListPresenter {
         else -> LinkBadge.Unknown
     }
 
-    private fun controlBadgeOf(control: AppControl): ControlBadge = when (control) {
-        AppControl.Controlling -> ControlBadge.Active
-        AppControl.Connecting -> ControlBadge.Connecting
-        AppControl.NotControlling -> ControlBadge.Unavailable
+    private fun controlBadgeOf(control: AppControl, failed: Boolean): ControlBadge = when {
+        failed -> ControlBadge.Unavailable
+        control == AppControl.Controlling -> ControlBadge.Active
+        control == AppControl.Connecting -> ControlBadge.Connecting
+        else -> ControlBadge.Unavailable
     }
 
-    private fun tapActionOf(control: AppControl, access: BluetoothAccess): TapAction = when {
+    private fun tapActionOf(control: AppControl, access: BluetoothAccess, failed: Boolean): TapAction = when {
+        control == AppControl.Controlling && failed -> TapAction.Retry
         control == AppControl.Controlling -> TapAction.Open
         control == AppControl.Connecting -> TapAction.None
         access != BluetoothAccess.Ready -> TapAction.ResolveBluetoothAccess

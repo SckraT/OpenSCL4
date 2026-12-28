@@ -11,6 +11,8 @@ import com.oppzippy.openscq30.features.modular.ModularPilotConnection
 import com.oppzippy.openscq30.features.modular.ModularPilotState
 import com.oppzippy.openscq30.features.modular.ModularPilotSurfacePresenter
 import com.oppzippy.openscq30.features.modular.ModularPilotView
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkMonitor
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkSignals
 import com.oppzippy.openscq30.features.preferences.Preferences
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
 import com.oppzippy.openscq30.lib.bindings.OpenScq30Session
@@ -60,6 +62,7 @@ class DeviceSettingsManagerTest {
             intentFactory = intentFactory,
             application = application,
             preferences = preferences(),
+            phoneLinkMonitor = phoneLinkMonitor(),
             modularDeviceService = mockk<ModularDeviceService>(relaxed = true),
             modularCoordinator = coordinator(),
             modularPilotSurfacePresenter = mockk<ModularPilotSurfacePresenter>(relaxed = true),
@@ -89,6 +92,7 @@ class DeviceSettingsManagerTest {
             intentFactory = intentFactory,
             application = application,
             preferences = preferences(),
+            phoneLinkMonitor = phoneLinkMonitor(),
             modularDeviceService = mockk<ModularDeviceService>(relaxed = true),
             modularCoordinator = coordinator(),
             modularPilotSurfacePresenter = mockk<ModularPilotSurfacePresenter>(relaxed = true),
@@ -104,6 +108,10 @@ class DeviceSettingsManagerTest {
     private fun preferences(): Preferences = mockk<Preferences>(relaxed = true).also { preferences ->
         every { preferences.modularSessionFlow } returns MutableStateFlow(false)
         every { preferences.modularSession } returns false
+    }
+
+    private fun phoneLinkMonitor(): PhoneLinkMonitor = mockk<PhoneLinkMonitor>(relaxed = true).also {
+        every { it.snapshot } returns MutableStateFlow(PhoneLinkSignals())
     }
 
     private fun coordinator(): AutoConnectCoordinator = mockk<AutoConnectCoordinator>(relaxed = true).also {

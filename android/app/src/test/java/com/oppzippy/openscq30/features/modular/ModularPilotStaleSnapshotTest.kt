@@ -1,6 +1,7 @@
 package com.oppzippy.openscq30.features.modular
 
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
+import com.oppzippy.openscq30.features.phonelink.FakePhoneLinkMonitor
 import com.oppzippy.openscq30.lib.bindings.ModularSoundMode
 import com.oppzippy.openscq30.test.MainDispatcherRule
 import io.mockk.every
@@ -64,7 +65,8 @@ class ModularPilotStaleSnapshotTest {
         val display = MutableStateFlow(coordinator.pilotState.value)
         val delayedCoordinator = mockk<AutoConnectCoordinator>(relaxed = true)
         every { delayedCoordinator.pilotState } returns display
-        val viewModel = ModularPilotViewModel(service, delayedCoordinator, FakeStoredQuickPresetLibrary())
+        val viewModel =
+            ModularPilotViewModel(service, delayedCoordinator, FakeStoredQuickPresetLibrary(), FakePhoneLinkMonitor())
         pumpUntil { viewModel.uiState.value.canChangeMode }
         val displayedA = viewModel.uiState.value
         val tokenA = requireNotNull(displayedA.sessionToken)
@@ -108,7 +110,8 @@ class ModularPilotStaleSnapshotTest {
         every { mockedCoordinator.pilotState } returns MutableStateFlow(
             ModularPilotState(sequence = 5L, view = readyView, sessionToken = null),
         )
-        val viewModel = ModularPilotViewModel(service, mockedCoordinator, FakeStoredQuickPresetLibrary())
+        val viewModel =
+            ModularPilotViewModel(service, mockedCoordinator, FakeStoredQuickPresetLibrary(), FakePhoneLinkMonitor())
         pumpUntil { viewModel.uiState.value.canChangeMode }
         val option = requireNotNull(viewModel.uiState.value.snapshot?.modeOptions?.firstOrNull())
 

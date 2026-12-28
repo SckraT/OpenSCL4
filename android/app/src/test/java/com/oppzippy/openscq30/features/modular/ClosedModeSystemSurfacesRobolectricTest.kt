@@ -85,16 +85,22 @@ class ClosedModeSystemSurfacesRobolectricTest {
                 // Robolectric can also route a component-targeted broadcast by action.
                 // Android only resolves runtime receivers when the component is absent.
                 assertEquals(null, intent.component)
+                assertEquals(11L, intent.getLongExtra(DeviceService.INTENT_EXTRA_CLOSED_SEQUENCE, 0L))
+                assertEquals(12L, intent.getLongExtra(DeviceService.INTENT_EXTRA_MODULAR_SELECTION, 0L))
                 deliveries++
             }
         }
         application.registerReceiver(
             receiver,
-            IntentFilter(DeviceService.ACTION_DISCONNECT),
+            IntentFilter(DeviceService.ACTION_MODULAR_SURFACE_DISCONNECT),
             Context.RECEIVER_NOT_EXPORTED,
         )
         try {
-            ModularPilotActionReceiver().stopClosedModeService(application)
+            ModularPilotActionReceiver().stopClosedModeService(
+                application,
+                closedSequence = 11L,
+                serviceSelection = 12L,
+            )
             shadowOf(Looper.getMainLooper()).idle()
             assertEquals(1, deliveries)
         } finally {
@@ -250,11 +256,11 @@ class ClosedModeSystemSurfacesRobolectricTest {
             listOf(
                 WidgetSetting.Information(
                     "batteryLevelLeft",
-                    Setting.InformationSetting("20%", "20%"),
+                    Setting.InformationSetting("1/5", "20%"),
                 ),
                 WidgetSetting.Information(
                     "batteryLevelRight",
-                    Setting.InformationSetting("80%", "80%"),
+                    Setting.InformationSetting("4/5", "80%"),
                 ),
                 tws,
             ),
@@ -266,7 +272,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
             listOf(
                 WidgetSetting.Information(
                     "batteryLevelRight",
-                    Setting.InformationSetting("100%", "100%"),
+                    Setting.InformationSetting("5/5", "100%"),
                 ),
                 tws,
             ),
@@ -277,7 +283,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
             capturedRows.none { row ->
                 row is WidgetSetting.Information &&
                     row.settingId.startsWith("batteryLevel") &&
-                    (row.setting as Setting.InformationSetting).value == "0%"
+                    (row.setting as Setting.InformationSetting).translatedValue == "0%"
             },
         )
     }
@@ -586,6 +592,18 @@ class ClosedModeSystemSurfacesRobolectricTest {
             ),
             resolution,
         )
+    }
+
+    @Test
+    fun modularSessionDefaultsOnAndRespectsAnExplicitOptOutAfterRestart() {
+        val prefs = Preferences(context)
+        assertTrue(prefs.modularSession)
+        assertTrue(prefs.modularSessionFlow.value)
+
+        prefs.modularSession = false
+        val reopened = Preferences(context)
+        assertFalse(reopened.modularSession)
+        assertFalse(reopened.modularSessionFlow.value)
     }
 
     @Test
@@ -1000,7 +1018,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
         val rightIndex = entries.indexOfFirst { it.settingId == "batteryLevelRight" }
         assertTrue("the A3909 fixture carries its right battery row", rightIndex >= 0)
         entries[rightIndex] = entries[rightIndex].copy(
-            setting = Setting.InformationSetting("80%", "80%"),
+            setting = Setting.InformationSetting("4/5", "80%"),
         )
         entries.add(
             rightIndex,
@@ -1008,7 +1026,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
                 settingId = "batteryLevelLeft",
                 category = "deviceInformation",
                 kind = ModularPilotSettingKind.INFORMATION,
-                setting = Setting.InformationSetting("20%", "20%"),
+                setting = Setting.InformationSetting("1/5", "20%"),
                 availability = ModularPilotAvailability.Available,
             ),
         )

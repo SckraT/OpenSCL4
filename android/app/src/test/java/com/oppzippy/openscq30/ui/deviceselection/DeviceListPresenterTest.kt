@@ -1,11 +1,13 @@
 package com.oppzippy.openscq30.ui.deviceselection
 
+import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
 import com.oppzippy.openscq30.features.phonelink.PhoneBluetoothLink
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkSignals
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -57,6 +59,26 @@ class DeviceListPresenterTest {
     }
 
     @Test
+    fun aConfirmedDisconnectOfTheControlledDeviceShowsItsLinkNotLinked() {
+        val row = present(
+            access = BluetoothAccess.Ready,
+            profile = setOf(liberty.macAddress),
+            acl = setOf(liberty.macAddress),
+            disconnected = setOf(liberty.macAddress),
+            control = AppControl.Controlling,
+            controlMac = liberty.macAddress,
+            lastUsed = liberty.macAddress,
+            featuredMac = liberty.macAddress,
+        ).featured!!
+
+        assertEquals(PhoneBluetoothLink.NotLinked, row.link)
+        assertEquals(LinkBadge.NotLinked, row.linkBadge)
+        assertEquals(DeviceRowStatus.Connected, row.status)
+        assertEquals(ControlBadge.Active, row.controlBadge)
+        assertEquals(TapAction.Open, row.tapAction)
+    }
+
+    @Test
     fun aLinkedRowWithoutControlShowsTheDivergence() {
         val row = present(
             profile = setOf(liberty.macAddress),
@@ -104,6 +126,29 @@ class DeviceListPresenterTest {
         assertEquals(AppControl.NotControlling, other.control)
         assertEquals(DeviceRowStatus.LinkedWithoutControl, other.status)
         assertEquals(TapAction.Connect, other.tapAction)
+    }
+
+    @Test
+    fun aFailedSessionShowsItsCauseAndOffersRetry() {
+        val failure = R.string.modular_pilot_failure_timeout
+        val state = present(
+            devices = listOf(liberty, q30),
+            control = AppControl.Controlling,
+            controlMac = liberty.macAddress,
+            failureSummaryRes = failure,
+            lastUsed = liberty.macAddress,
+        )
+        val row = state.featured!!
+        assertEquals(liberty, row.device)
+        assertEquals(AppControl.Controlling, row.control)
+        assertEquals(failure, row.failureSummaryRes)
+        assertEquals(ControlBadge.Unavailable, row.controlBadge)
+        assertEquals(TapAction.Retry, row.tapAction)
+
+        val other = state.others.single()
+        assertEquals(q30, other.device)
+        assertNull("another device never inherits the failed session cause", other.failureSummaryRes)
+        assertNotEquals(TapAction.Retry, other.tapAction)
     }
 
     @Test
@@ -251,14 +296,27 @@ class DeviceListPresenterTest {
         devices: List<PairedDevice> = savedDevices,
         profile: Set<String> = emptySet(),
         acl: Set<String> = emptySet(),
+        disconnected: Set<String> = emptySet(),
         access: BluetoothAccess = BluetoothAccess.Ready,
         control: AppControl = AppControl.NotControlling,
         controlMac: String? = null,
         lastUsed: String? = null,
+        featuredMac: String? = null,
+        failureSummaryRes: Int? = null,
     ): DeviceListState = DeviceListPresenter.present(
         devices = devices,
-        phoneLink = PhoneLinkSignals(access = access, profileAddresses = profile, aclAddresses = acl),
-        appControl = AppControlSnapshot(macAddress = controlMac, phase = control),
+        phoneLink = PhoneLinkSignals(
+            access = access,
+            profileAddresses = profile,
+            aclAddresses = acl,
+            disconnectedAddresses = disconnected,
+        ),
+        appControl = AppControlSnapshot(
+            macAddress = controlMac,
+            phase = control,
+            failureSummaryRes = failureSummaryRes,
+        ),
         lastDeviceMacAddress = lastUsed,
+        featuredMacAddress = featuredMac,
     )
 }

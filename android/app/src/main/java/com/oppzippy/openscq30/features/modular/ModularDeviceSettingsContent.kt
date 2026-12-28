@@ -103,3 +103,37 @@ private fun ModularPilotAvailabilityReason.toAvailabilityReason(): AvailabilityR
     ModularPilotAvailabilityReason.WRITE_NOT_ADMITTED,
     -> AvailabilityReason.NO_DEVICE_STATE
 }
+
+/**
+ * Values that belong to the Bluetooth link instead of a setting the device can hold.
+ *
+ * While the phone-link gate blocks control, the screen still shows the rest of the last confirmed
+ * read-only catalog, but battery, charging and firmware readings are not current and must not be
+ * presented as confirmed values.
+ */
+private val PHONE_LINK_DEPENDENT_INFORMATION_SETTING_IDS = setOf(
+    "firmwareVersion",
+    "firmwareVersionLeft",
+    "firmwareVersionRight",
+    "caseFirmwareVersion",
+    "batteryLevel",
+    "batteryLevelLeft",
+    "batteryLevelRight",
+    "caseBatteryLevel",
+    "isCharging",
+    "isChargingLeft",
+    "isChargingRight",
+)
+
+internal fun ModularDeviceSettingsContent.withoutPhoneLinkDependentValues(): ModularDeviceSettingsContent {
+    val filteredSettings = settings.filterNot { it.first in PHONE_LINK_DEPENDENT_INFORMATION_SETTING_IDS }
+    return copy(
+        firmware = null,
+        settings = filteredSettings,
+        byCategory = byCategory.mapValues { (_, rows) ->
+            rows.filterNot { it.first in PHONE_LINK_DEPENDENT_INFORMATION_SETTING_IDS }
+        }.filterValues { it.isNotEmpty() },
+        availability = availability.filterKeys { it !in PHONE_LINK_DEPENDENT_INFORMATION_SETTING_IDS },
+        controls = controls.filterKeys { it !in PHONE_LINK_DEPENDENT_INFORMATION_SETTING_IDS },
+    )
+}

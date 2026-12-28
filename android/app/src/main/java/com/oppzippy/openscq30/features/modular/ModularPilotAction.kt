@@ -150,6 +150,8 @@ internal class ModularPilotActionHandler(
     private val currentViewRevision: (() -> Long)? = null,
     /** The generation of the session that currently owns the displayed state, when known. */
     private val currentSessionGeneration: (() -> Long?)? = null,
+    /** Whether the phone-link gate of the displayed surfaces forbids write and preset actions now. */
+    private val writesBlocked: (suspend () -> Boolean)? = null,
     private val timeoutMillis: Long = ACTION_BUDGET_MILLIS,
 ) {
     sealed interface Result {
@@ -169,6 +171,9 @@ internal class ModularPilotActionHandler(
 
         /** The request names another session generation than the one that owns the state. */
         STALE_SESSION,
+
+        /** The phone link is gone or needs a fresh synchronization before a write may run. */
+        PHONE_LINK,
     }
 
     suspend fun handle(request: ModularPilotActionRequest): Result {
@@ -188,14 +193,27 @@ internal class ModularPilotActionHandler(
         ) {
             return Result.Ignored(Reason.STALE_SESSION)
         }
+        // The phone-link check runs inside the same broadcast budget as the action itself: a slow gate
+        // read (for example a presenter lock held during a surface publication) must not keep the
+        // receiver alive past its budget.
+        val isWrite = request.action == ModularPilotAction.QUICK_PRESET ||
+            request.action == ModularPilotAction.SET_SETTING
+        var blocked = false
         val completed = withTimeoutOrNull(timeoutMillis) {
-            when (request.action) {
-                ModularPilotAction.DISCONNECT -> disconnect(request)
-                ModularPilotAction.RETRY -> retry(request)
-                ModularPilotAction.QUICK_PRESET -> quickPreset(request)
-                ModularPilotAction.SET_SETTING -> setSetting(request)
+            if (isWrite && writesBlocked?.invoke() == true) {
+                blocked = true
+            } else {
+                when (request.action) {
+                    ModularPilotAction.DISCONNECT -> disconnect(request)
+                    ModularPilotAction.RETRY -> retry(request)
+                    ModularPilotAction.QUICK_PRESET -> quickPreset(request)
+                    ModularPilotAction.SET_SETTING -> setSetting(request)
+                }
             }
             true
+        }
+        if (blocked) {
+            return Result.Ignored(Reason.PHONE_LINK)
         }
         return if (completed == true) Result.Accepted else Result.TimedOut
     }

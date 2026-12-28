@@ -23,6 +23,9 @@ import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
  * `openDemo`/`openReal` entry points.
  */
 internal interface ModularSessionBridge {
+    /** Sets the local adapter name used only to mark the controlling source row. */
+    fun setLocalSourceName(name: String?) {}
+
     /** Opens the explicitly selected virtual A3954 demo session. */
     fun openDemo()
 
@@ -76,6 +79,8 @@ internal interface ModularSessionBridge {
 
     fun writePeer(sessionToken: ULong, revision: ULong, peerId: ULong, action: ModularPeerAction): ModularWriteResult
 
+    fun refreshPeers(sessionToken: ULong, revision: ULong): ModularWriteResult
+
     fun closeSession()
 
     fun destroy()
@@ -90,6 +95,8 @@ internal interface ModularSessionRegistration {
 
 /** Production bridge over the generated UniFFI session service. */
 internal class UniFfiModularSessionBridge(private val service: ModularSessionService) : ModularSessionBridge {
+    override fun setLocalSourceName(name: String?) = service.setLocalSourceName(name)
+
     override fun openDemo() = service.openDemo()
 
     override fun openReal(target: ModularRfcommTarget, connector: AndroidRfcommConnector) =
@@ -163,6 +170,9 @@ internal class UniFfiModularSessionBridge(private val service: ModularSessionSer
         peerId: ULong,
         action: ModularPeerAction,
     ): ModularWriteResult = service.writePeer(sessionToken, revision, peerId, action)
+
+    override fun refreshPeers(sessionToken: ULong, revision: ULong): ModularWriteResult =
+        service.refreshPeers(sessionToken, revision)
 
     override fun closeSession() = service.closeSession()
 
