@@ -87,7 +87,7 @@ import org.junit.Test
 /**
  * Compose tests of the existing map screen driven by the shared modular catalog.
  *
- * They render the same [ModularDeviceSettingsScreen] the closed-mode standard flow uses and vary only the
+ * They render the same [ModularDeviceSettingsScreen] the standard flow uses and vary only the
  * service snapshot it would publish. The A3062 and A3949 catalogs are hand-built snapshots shaped after
  * the ids, categories and mode options confirmed by the Rust `catalog_tests` on their virtual transports.
  * These tests cover UI behavior on that shape, not a live production open for those two models. Exhaustive

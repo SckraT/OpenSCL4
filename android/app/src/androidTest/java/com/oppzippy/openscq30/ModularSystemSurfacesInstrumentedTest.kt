@@ -36,7 +36,6 @@ import com.oppzippy.openscq30.features.modular.snapshot
 import com.oppzippy.openscq30.features.modular.summaryRes
 import com.oppzippy.openscq30.features.modular.toSurface
 import com.oppzippy.openscq30.features.preferences.SoundModesView
-import com.oppzippy.openscq30.features.soundcoredevice.service.ConnectionStatus
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
 import com.oppzippy.openscq30.features.statusnotification.storage.FeaturedSettingSlot
 import com.oppzippy.openscq30.features.statusnotification.storage.FeaturedSettingSlotDao
@@ -45,7 +44,6 @@ import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
 import com.oppzippy.openscq30.lib.bindings.translateDeviceModel
 import com.oppzippy.openscq30.lib.bindings.translateSettingId
 import com.oppzippy.openscq30.lib.bindings.translateValue
-import com.oppzippy.openscq30.lib.wrapper.PairedDevice
 import com.oppzippy.openscq30.lib.wrapper.Setting
 import com.oppzippy.openscq30.lib.wrapper.Value
 import com.oppzippy.openscq30.lib.wrapper.toValue
@@ -74,7 +72,7 @@ import org.junit.Rule
 import org.junit.Test
 
 /**
- * System surfaces (#430) on the emulator: the closed-mode foreground notification, its action
+ * System surfaces (#430) on the emulator: the foreground notification, its action
  * contract, the Glance widget state/configuration, the LDAC tile state and the lifecycle of the
  * foreground service. The assertions run against the real Android service and the virtual A3954
  * demo of the shared modular session; no transport failure is injected here (Reconnecting/ReadOnly
@@ -105,38 +103,29 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
     )
 
     @After
-    fun restoreLegacyDefault() {
+    fun stopDeviceServiceAfterTest() {
         val activity = composeRule.activity
         val viewModel = ViewModelProvider(activity)[OpenSCQ30RootViewModel::class.java]
-        composeRule.runOnIdle {
-            viewModel.stopDeviceService()
-            activity.preferences.modularSession = false
-        }
-        await("the closed-mode service and session stop after the test") {
+        composeRule.runOnIdle { viewModel.stopDeviceService() }
+        await("the service and session stop after the test") {
             !DeviceService.isRunning.value && !modularEntryPoint().modularDeviceService().isOpen
         }
-        composeRule.runOnIdle { activity.preferences.modularSession = false }
     }
 
     @Test
-    fun closedModeForegroundNotificationUsesTheSharedSnapshotAndOnePublisher() {
+    fun foregroundNotificationUsesTheSharedSnapshotAndOnePublisher() {
         val connected = connectReady()
         val snapshot = requireNotNull(connected.state.snapshot())
         val address = connected.viewModel.modularScreenState.value?.address
-            ?: error("the closed-mode selection has no saved address")
+            ?: error("the selection has no saved address")
         assertTrue(DeviceService.isRunning.value)
         assertTrue(connected.service.isOpen)
 
         val title = getString(R.string.modular_pilot_notification_connected, "A3954")
-        val notification = awaitDeviceNotification("the closed-mode device notification") {
+        val notification = awaitDeviceNotification("the device notification") {
             notificationTitle(it) == title
         }
         val postTimeBefore = deviceNotificationPostTime(title)
-        assertNotEquals(
-            "the legacy builder must not publish in closed mode",
-            "Awaiting Connection",
-            notificationTitle(notification),
-        )
         val text = notificationText(notification)
         val modeLine = getString(
             R.string.modular_pilot_notification_mode,
@@ -219,7 +208,7 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
         val connected = connectReady()
         val title = getString(R.string.modular_pilot_notification_connected, "A3954")
         val address = connected.viewModel.modularScreenState.value?.address
-            ?: error("the closed-mode selection has no saved address")
+            ?: error("the selection has no saved address")
         val initial = connected.state
         val initialNotification = awaitDeviceNotification("initial notification for the action test") {
             notificationTitle(it) == title
@@ -407,13 +396,8 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
             assertFalse("the widget state must not carry the saved address", storedJson.contains(address))
             assertFalse("the widget state must not carry a serial number", storedJson.contains("DEMO0000000"))
 
-            // The configuration screen's source is the same modular snapshot, not a legacy connection.
-            val source = widgetConfigurationSource(
-                ConnectionStatus.Disconnected,
-                connected.coordinator.pilotState.value,
-                legacyOwnsSurfaces = false,
-            )
-            assertNotNull("the configuration source is available in closed mode", source)
+            val source = widgetConfigurationSource(connected.coordinator.pilotState.value)
+            assertNotNull("the configuration source is available", source)
             assertEquals(slotModel, source?.modelKey)
             val configuredIds = source?.categories.orEmpty().flatMap { it.second }.toSet()
             assertTrue("ambientSoundMode", "ambientSoundMode" in configuredIds)
@@ -458,41 +442,6 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
                 updateAppWidgetState(context, glanceId) { preferences ->
                     preferences.remove(SettingWidget.STATE_KEY)
                     preferences.remove(SettingWidget.settingIdsKey(slotModel))
-                }
-            }
-        }
-    }
-
-    @Test
-    fun closedToLegacyHandoverKeepsTheLiveServiceBoundAndShowsTheLegacyConnection() {
-        val connected = connectReady()
-        val activity = composeRule.activity
-        val viewModel = connected.viewModel
-        val secondModel = "SoundcoreA3062"
-        val secondAddress = runBlocking { activity.session.listDemoDevices(secondModel).first().macAddress }
-        runBlocking {
-            if (activity.session.pairedDevices().none { it.macAddress.equals(secondAddress, ignoreCase = true) }) {
-                activity.session.pair(PairedDevice(secondAddress, secondModel, true))
-            }
-        }
-        try {
-            composeRule.runOnIdle { activity.preferences.modularSession = false }
-
-            // The same live DeviceService releases the modular session and then connects the legacy path.
-            composeRule.runOnIdle { viewModel.selectDevice(secondAddress) }
-
-            await("the legacy connection takes over the same service") {
-                val status = viewModel.connectionStatusFlow.value
-                status is ConnectionStatus.Connected && status.macAddress == secondAddress
-            }
-            await("the modular session is released") { !connected.service.isOpen }
-            await("the legacy settings manager is visible") { viewModel.deviceSettingsManager.value != null }
-            assertTrue("the handover must not stop the live service", DeviceService.isRunning.value)
-            assertNull("the modular screen is released", viewModel.modularScreenState.value)
-        } finally {
-            runBlocking {
-                if (activity.session.pairedDevices().any { it.macAddress.equals(secondAddress, ignoreCase = true) }) {
-                    activity.session.unpair(secondAddress)
                 }
             }
         }
@@ -717,14 +666,14 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
     }
 
     @Test
-    fun closedModeSessionSurvivesBackgroundAndActivityRecreationWithOneNotification() {
+    fun sessionSurvivesBackgroundAndActivityRecreationWithOneNotification() {
         val connected = connectReady()
         val initial = connected.state
         val initialToken = requireNotNull(initial.sessionToken)
         val service = connected.service
         val subscriptions = service.subscriptionCount
         val title = getString(R.string.modular_pilot_notification_connected, "A3954")
-        awaitDeviceNotification("the closed-mode notification before background") {
+        awaitDeviceNotification("the notification before background") {
             notificationTitle(it) == title
         }
 
@@ -773,7 +722,7 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
         ViewModelProvider(composeRule.activity)[OpenSCQ30RootViewModel::class.java]
 
     private fun connectReady(): Connected {
-        enableClosedMode()
+        selectSoundModeTiles()
         val entry = modularEntryPoint()
         val service = entry.modularDeviceService()
         val presenter = entry.presenter()
@@ -792,15 +741,10 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
         )
     }
 
-    private fun enableClosedMode() {
+    private fun selectSoundModeTiles() {
         waitForNode(hasText(getString(R.string.sound_my_devices)))
         composeRule.runOnIdle {
-            composeRule.activity.preferences.modularSession = true
             composeRule.activity.preferences.soundModesView = SoundModesView.Tiles
-        }
-        composeRule.waitUntil(uiTimeoutMillis()) {
-            composeRule.activity.preferences.modularSession &&
-                composeRule.activity.preferences.soundModesView == SoundModesView.Tiles
         }
     }
 

@@ -24,6 +24,7 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import com.oppzippy.openscq30.actions.addAndConnectToDemoDevice
+import com.oppzippy.openscq30.features.preferences.SoundModesView
 import com.oppzippy.openscq30.lib.bindings.translateDeviceModel
 import com.oppzippy.openscq30.lib.bindings.translateSettingId
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -43,14 +44,15 @@ class NotificationTest : OpenSCQ30RootTestBase() {
 
     private lateinit var uiDevice: UiDevice
 
-    private val notificationTitle = By.text("Connected to ${translateDeviceModel("SoundcoreA3028")}")
+    private val notificationTitle get() = By.text(getString(R.string.modular_pilot_notification_connected, "A3954"))
     private val notification: UiObject2
         get() {
             return uiDevice.findObject(notificationTitle).parent.parent.parent!!
         }
 
     private fun connectDemo() {
-        addAndConnectToDemoDevice(composeRule, translateDeviceModel("SoundcoreA3028"))
+        composeRule.runOnIdle { composeRule.activity.preferences.soundModesView = SoundModesView.Tiles }
+        addAndConnectToDemoDevice(composeRule, translateDeviceModel("SoundcoreA3954"))
         composeRule.waitUntil(uiTimeoutMillis(10_000)) {
             composeRule.onAllNodesWithContentDescription(getString(R.string.sound_overview_device_actions))
                 .fetchSemanticsNodes().isNotEmpty()
@@ -110,17 +112,21 @@ class NotificationTest : OpenSCQ30RootTestBase() {
     @Test
     fun quickPresetButtonsWork() {
         connectDemo()
-        composeRule.onNodeWithText("Noise Canceling").performScrollTo().performClick().assertIsSelected()
+        composeRule.onNodeWithText("Noise Canceling").performScrollTo().performClick()
+        waitForNode(hasText("Noise Canceling") and isSelected())
         // Capture the current ambient sound mode and enable it in the preset editor.
-        composeRule.onNode(hasText(getString(R.string.quick_presets)) and hasClickAction()).performClick()
+        composeRule.onNodeWithContentDescription(getString(R.string.sound_overview_device_actions)).performClick()
+        composeRule.onNodeWithText(getString(R.string.quick_presets)).performClick()
         composeRule.onNodeWithText(getString(R.string.sound_preset_create)).performClick()
         composeRule.onNodeWithText(getString(R.string.name)).performTextInput("My Preset 1")
         composeRule.onNodeWithText(getString(R.string.create)).performClick()
+        waitForNode(hasText(getString(R.string.sound_preset_edit)))
         composeRule.onNodeWithText(getString(R.string.sound_preset_edit)).performClick()
         composeRule.onNodeWithText(translateSettingId("ambientSoundMode"))
             .performScrollTo().assertIsOff().performClick()
         // the switch follows the saved preset, which is read back after the library stores the change
         waitForNode(hasText(translateSettingId("ambientSoundMode")) and isOn())
+        composeRule.onNodeWithContentDescription(getString(R.string.back)).performClick()
         composeRule.onNodeWithContentDescription(getString(R.string.back)).performClick()
         // Assign that preset to the real notification's first quick-preset slot.
         composeRule.onNode(hasText(getString(R.string.settings)) and hasClickAction()).performClick()
@@ -133,7 +139,8 @@ class NotificationTest : OpenSCQ30RootTestBase() {
         composeRule.onNodeWithText("My Preset 1").performClick()
         composeRule.onNodeWithContentDescription(getString(R.string.back)).performClick()
         composeRule.onNode(hasText(getString(R.string.sound_overview_device)) and hasClickAction()).performClick()
-        composeRule.onNodeWithText("Normal").performScrollTo().performClick().assertIsSelected()
+        composeRule.onNodeWithText("Normal").performScrollTo().performClick()
+        waitForNode(hasText("Normal") and isSelected())
         composeRule.onNodeWithText("Noise Canceling").assertIsNotSelected()
         composeRule.waitForIdle()
 

@@ -42,12 +42,11 @@ import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.components.SingletonComponent
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The closed-mode standard flow on the emulator with the real Android service and the virtual A3954.
+ * The standard flow with the real Android service and the virtual A3954.
  *
  * The service owns the one session; the screen is only its consumer. A mode cycle, Activity recreation,
  * a configuration rotation, a stop/start of the Activity, a confirmed update published while stopped and
@@ -59,20 +58,16 @@ class ModularDeviceScreenLifecycleTest : OpenSCQ30RootTestBase() {
     private val modelName get() = translateDeviceModel("SoundcoreA3954")
 
     @After
-    fun restoreLegacyDefault() {
+    fun stopDeviceServiceAfterTest() {
         val activity = composeRule.activity
         val viewModel = ViewModelProvider(activity)[OpenSCQ30RootViewModel::class.java]
-        composeRule.runOnIdle {
-            viewModel.stopDeviceService()
-            activity.preferences.modularSession = false
-        }
+        composeRule.runOnIdle { viewModel.stopDeviceService() }
         composeRule.waitUntil(uiTimeoutMillis()) { !DeviceService.isRunning.value && !modularService().isOpen }
-        composeRule.runOnIdle { activity.preferences.modularSession = false }
     }
 
     @Test
     fun a3954ModeCycleRotationRecreationAndBackgroundKeepOneSessionAndRestoreTheOriginalMode() {
-        enableClosedMode()
+        selectSoundModeTiles()
         val service = modularService()
         val subscriptionsBefore = service.subscriptionCount
         addAndConnectToDemoDevice(composeRule, modelName)
@@ -82,10 +77,6 @@ class ModularDeviceScreenLifecycleTest : OpenSCQ30RootTestBase() {
             "one connection opens one listener registration",
             subscriptionsBefore + 1,
             service.subscriptionCount,
-        )
-        assertNull(
-            "the closed mode must not create a legacy DeviceSettingsManager",
-            rootViewModel.deviceSettingsManager.value,
         )
         waitForNode(hasText(getString(R.string.sound_overview_customize)))
         waitForNode(hasText(getString(R.string.sound_overview_firmware, "").trim(), substring = true))
@@ -193,7 +184,7 @@ class ModularDeviceScreenLifecycleTest : OpenSCQ30RootTestBase() {
 
     @Test
     fun aConfirmedModeChangePublishedWhileStoppedAppearsOnResumeWithoutANewSubscription() {
-        enableClosedMode()
+        selectSoundModeTiles()
         val service = modularService()
         val subscriptionsBefore = service.subscriptionCount
         addAndConnectToDemoDevice(composeRule, modelName)
@@ -248,7 +239,7 @@ class ModularDeviceScreenLifecycleTest : OpenSCQ30RootTestBase() {
 
     @Test
     fun a3954EqualizerPresetLiveBandAndModeChangeStayConfirmedOnOneSession() {
-        enableClosedMode()
+        selectSoundModeTiles()
         val service = modularService()
         val subscriptionsBefore = service.subscriptionCount
         addAndConnectToDemoDevice(composeRule, modelName)
@@ -329,15 +320,10 @@ class ModularDeviceScreenLifecycleTest : OpenSCQ30RootTestBase() {
         assertEquals(subscriptionsBefore + 1, service.subscriptionCount)
     }
 
-    private fun enableClosedMode() {
+    private fun selectSoundModeTiles() {
         waitForNode(hasText(getString(R.string.sound_my_devices)))
         composeRule.runOnIdle {
-            composeRule.activity.preferences.modularSession = true
             composeRule.activity.preferences.soundModesView = SoundModesView.Tiles
-        }
-        composeRule.waitUntil(uiTimeoutMillis()) {
-            composeRule.activity.preferences.modularSession &&
-                composeRule.activity.preferences.soundModesView == SoundModesView.Tiles
         }
     }
 

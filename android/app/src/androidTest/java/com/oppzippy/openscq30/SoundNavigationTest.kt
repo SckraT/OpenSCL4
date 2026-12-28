@@ -30,8 +30,11 @@ import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.ViewModelProvider
 import com.oppzippy.openscq30.actions.addAndConnectToDemoDevice
 import com.oppzippy.openscq30.actions.awaitListItem
-import com.oppzippy.openscq30.features.soundcoredevice.service.ConnectionStatus
-import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceConnectionManager
+import com.oppzippy.openscq30.actions.savedDevicesCatalog
+import com.oppzippy.openscq30.features.modular.ModularPilotConnection
+import com.oppzippy.openscq30.features.modular.ModularSessionToken
+import com.oppzippy.openscq30.features.modular.snapshot
+import com.oppzippy.openscq30.features.modular.toDeviceSettingsContent
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
 import com.oppzippy.openscq30.lib.bindings.translateCategoryId
 import com.oppzippy.openscq30.lib.bindings.translateDeviceModel
@@ -44,7 +47,7 @@ import dagger.hilt.android.testing.HiltAndroidTest
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertSame
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -85,7 +88,7 @@ class SoundNavigationTest : OpenSCQ30RootTestBase() {
 
         pressBack()
         waitForNavigation(R.string.sound_overview_device)
-        assertSame(originalConnection, connectedDevice())
+        assertEquals(originalConnection, connectedDevice())
 
         pressBack()
         waitForNode(hasText(getString(R.string.sound_my_devices)))
@@ -115,7 +118,7 @@ class SoundNavigationTest : OpenSCQ30RootTestBase() {
 
     @Test
     fun spatialAudioModeCanOnlyBeChangedWhileSpatialAudioIsOn() {
-        val device = connectLiberty4Pro().device
+        connectLiberty4Pro()
         composeRule.onNodeWithText(getString(R.string.sound_overview_all_settings)).performScrollTo().performClick()
         val effects = hasText(getString(R.string.sound_overview_effects)) and hasClickAction()
         waitForNode(effects)
@@ -124,7 +127,7 @@ class SoundNavigationTest : OpenSCQ30RootTestBase() {
 
         val spatial = hasText(translateSettingId("spatialAudio")) and isToggleable()
         val musicLabel = requireNotNull(
-            (device.setting("spatialAudioMode") as Setting.SelectSetting).setting.localizedOption("Music"),
+            (confirmedSetting("spatialAudioMode") as Setting.SelectSetting).setting.localizedOption("Music"),
         )
         val music = hasText(musicLabel) and isSelectable()
         waitForNode(spatial)
@@ -153,7 +156,7 @@ class SoundNavigationTest : OpenSCQ30RootTestBase() {
         openDisconnectConfirmation()
         composeRule.onNode(hasText(getString(R.string.disconnect)) and hasAnyAncestor(isDialog())).performClick()
         composeRule.waitUntil(uiTimeoutMillis()) {
-            rootViewModel.connectionStatusFlow.value == ConnectionStatus.Disconnected && !DeviceService.isRunning.value
+            rootViewModel.modularScreenState.value == null && !DeviceService.isRunning.value
         }
         waitForNode(hasText(getString(R.string.sound_my_devices)))
         awaitListItem(composeRule, savedCard)
@@ -169,7 +172,7 @@ class SoundNavigationTest : OpenSCQ30RootTestBase() {
         selectNavigation(R.string.sound_overview_device)
 
         openComfort()
-        val initialWearingDetection = wearingDetection()
+        val initialWearingDetection = requireNotNull(wearingDetection())
         wearingDetectionRow().performScrollTo().performClick()
         waitForWearingDetection(!initialWearingDetection)
         if (initialWearingDetection) wearingDetectionRow().assertIsOff() else wearingDetectionRow().assertIsOn()
@@ -177,42 +180,52 @@ class SoundNavigationTest : OpenSCQ30RootTestBase() {
         pressBack()
 
         // The native test database can survive an instrumentation rerun. Remove only this test's preset.
-        val deviceSettings = requireNotNull(rootViewModel.deviceSettingsManager.value)
-        composeRule.runOnIdle { deviceSettings.deleteQuickPreset(presetName) }
-        composeRule.waitUntil(uiTimeoutMillis()) {
-            deviceSettings.quickPresetsFlow.value.none { it.name == presetName }
+        composeRule.runOnIdle {
+            if (rootViewModel.modularStoredPresets.value.presets.any { it.name == presetName }) {
+                rootViewModel.deleteModularStoredPreset(presetName)
+            }
         }
-        selectNavigation(R.string.quick_presets)
+        composeRule.waitUntil(uiTimeoutMillis()) {
+            rootViewModel.modularStoredPresets.value.presets.none { it.name == presetName }
+        }
+        openQuickPresets()
         composeRule.onNode(hasScrollAction())
             .performScrollToNode(hasText(getString(R.string.sound_preset_create)))
         composeRule.onNodeWithText(getString(R.string.sound_preset_create)).performClick()
         composeRule.onNodeWithText(getString(R.string.name)).performTextInput(presetName)
         composeRule.onNode(hasText(getString(R.string.create)) and hasAnyAncestor(isDialog())).performClick()
-        composeRule.waitUntil(uiTimeoutMillis()) { deviceSettings.quickPresetsFlow.value.any { it.name == presetName } }
+        composeRule.waitUntil(uiTimeoutMillis()) {
+            rootViewModel.modularStoredPresets.value.presets.any {
+                it.name ==
+                    presetName
+            }
+        }
         presetButton(R.string.sound_preset_edit).performScrollTo().performClick()
 
         val wearingLabel = translateSettingId("wearingDetection")
         composeRule.onNodeWithTag("sound_preset_editor").performScrollToNode(hasText(wearingLabel))
         composeRule.onNode(hasText(wearingLabel) and isToggleable()).assertIsOff().performClick()
         composeRule.waitUntil(uiTimeoutMillis()) {
-            deviceSettings.quickPresetsFlow.value.find { it.name == presetName }?.fields
+            rootViewModel.modularStoredPresets.value.presets.find { it.name == presetName }?.fields
                 ?.any { it.settingId == "wearingDetection" && it.isEnabled } == true
         }
         pressBack()
         // the device has the new preset values, but only a preset applied from the list counts as applied
         presetButton(R.string.sound_preset_apply).assertIsEnabled()
 
-        selectNavigation(R.string.sound_overview_device)
+        pressBack()
+        waitForNavigation(R.string.sound_overview_device)
         openComfort()
         wearingDetectionRow().performScrollTo().performClick()
         waitForWearingDetection(!savedWearingDetection)
         pressBack()
-        selectNavigation(R.string.quick_presets)
+        openQuickPresets()
         presetButton(R.string.sound_preset_apply).assertIsEnabled().performClick()
         waitForWearingDetection(savedWearingDetection, waitForRow = false)
         presetButton(R.string.sound_preset_applied).assertIsNotEnabled()
 
-        selectNavigation(R.string.sound_overview_device)
+        pressBack()
+        waitForNavigation(R.string.sound_overview_device)
         openComfort()
         assertEquals(savedWearingDetection, wearingDetection())
         if (savedWearingDetection) wearingDetectionRow().assertIsOn() else wearingDetectionRow().assertIsOff()
@@ -221,9 +234,9 @@ class SoundNavigationTest : OpenSCQ30RootTestBase() {
     @Test
     fun removingTheConnectedDeviceStopsControlAndRemovesItsSavedCard() {
         connectLiberty4Pro()
-        val savedDevice = runBlocking {
-            composeRule.activity.session.pairedDevices().first { it.model == "SoundcoreA3954" && it.isDemo }
-        }
+        val catalog = savedDevicesCatalog(composeRule.activity)
+        val address = requireNotNull(rootViewModel.modularScreenState.value?.address)
+        val savedDevice = runBlocking { catalog.list().first { it.macAddress == address } }
         try {
             pressBack()
             waitForNode(hasText(getString(R.string.sound_my_devices)))
@@ -233,10 +246,10 @@ class SoundNavigationTest : OpenSCQ30RootTestBase() {
             composeRule.onNodeWithText(getString(R.string.unpair_device)).performClick()
             composeRule.onNode(hasText(getString(R.string.unpair)) and hasAnyAncestor(isDialog())).performClick()
             composeRule.waitUntil(uiTimeoutMillis()) { !DeviceService.isRunning.value }
-            assertEquals(ConnectionStatus.Disconnected, rootViewModel.connectionStatusFlow.value)
+            assertNull(rootViewModel.modularScreenState.value)
             assertTrue(
                 runBlocking {
-                    composeRule.activity.session.pairedDevices().none { it.macAddress == savedDevice.macAddress }
+                    catalog.list().none { it.macAddress == savedDevice.macAddress }
                 },
             )
             composeRule.waitUntil(uiTimeoutMillis()) {
@@ -245,23 +258,34 @@ class SoundNavigationTest : OpenSCQ30RootTestBase() {
             composeRule.onNodeWithText(cardName).assertDoesNotExist()
         } finally {
             // Restore the existing fixture for other tests and manual demo validation.
-            runBlocking { composeRule.activity.session.pair(savedDevice) }
+            runBlocking { catalog.pair(savedDevice) }
         }
     }
 
-    private fun connectLiberty4Pro(): DeviceConnectionManager {
+    private fun connectLiberty4Pro(): ModularSessionToken {
         waitForNode(hasText(getString(R.string.sound_my_devices)))
         addAndConnectToDemoDevice(composeRule, modelName)
         composeRule.waitUntil(uiTimeoutMillis()) {
-            rootViewModel.connectionStatusFlow.value is ConnectionStatus.Connected &&
-                rootViewModel.deviceSettingsManager.value != null
+            rootViewModel.modularScreenState.value?.pilotState?.view?.connection is ModularPilotConnection.Ready
         }
         waitForNavigation(R.string.sound_overview_device)
+        composeRule.waitUntil(uiTimeoutMillis()) {
+            rootViewModel.modularStoredPresets.value.model == "A3954"
+        }
         return connectedDevice()
     }
 
-    private fun connectedDevice(): DeviceConnectionManager =
-        (rootViewModel.connectionStatusFlow.value as ConnectionStatus.Connected).deviceManager
+    private fun connectedDevice(): ModularSessionToken =
+        requireNotNull(rootViewModel.modularScreenState.value?.pilotState?.sessionToken)
+
+    private fun confirmedSetting(id: String): Setting? = rootViewModel.modularScreenState.value?.pilotState?.snapshot()
+        ?.toDeviceSettingsContent()?.settings?.firstOrNull { it.first == id }?.second
+
+    private fun openQuickPresets() {
+        composeRule.onNodeWithContentDescription(getString(R.string.sound_overview_device_actions)).performClick()
+        composeRule.onNodeWithText(getString(R.string.quick_presets)).performClick()
+        waitForNode(hasText(getString(R.string.sound_preset_heading)))
+    }
 
     private fun openDisconnectConfirmation() {
         composeRule.onNodeWithContentDescription(getString(R.string.sound_overview_device_actions)).performClick()
@@ -275,8 +299,7 @@ class SoundNavigationTest : OpenSCQ30RootTestBase() {
         waitForNode(hasText(getString(R.string.sound_device_comfort_headline)))
     }
 
-    private fun wearingDetection(): Boolean =
-        (connectedDevice().device.setting("wearingDetection") as Setting.ToggleSetting).value
+    private fun wearingDetection(): Boolean? = (confirmedSetting("wearingDetection") as? Setting.ToggleSetting)?.value
 
     private fun wearingDetectionRow() =
         composeRule.onNode(hasText(translateSettingId("wearingDetection")) and isToggleable())

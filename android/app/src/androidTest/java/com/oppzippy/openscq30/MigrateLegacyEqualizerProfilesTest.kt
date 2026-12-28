@@ -5,16 +5,21 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.lifecycle.ViewModelProvider
 import com.oppzippy.openscq30.actions.addAndConnectToDemoDevice
 import com.oppzippy.openscq30.features.equalizer.storage.LegacyEqualizerProfile
 import com.oppzippy.openscq30.features.equalizer.storage.LegacyEqualizerProfileDao
+import com.oppzippy.openscq30.features.modular.snapshot
 import com.oppzippy.openscq30.lib.bindings.translateDeviceModel
+import com.oppzippy.openscq30.ui.OpenSCQ30RootViewModel
 import dagger.hilt.android.testing.HiltAndroidTest
 import javax.inject.Inject
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Test
 
 @HiltAndroidTest
@@ -37,17 +42,19 @@ class MigrateLegacyEqualizerProfilesTest : OpenSCQ30RootTestBase() {
                 80,
             ),
         )
-        addAndConnectToDemoDevice(composeRule, translateDeviceModel("SoundcoreA3028"))
+        addAndConnectToDemoDevice(composeRule, translateDeviceModel("SoundcoreA3954"))
 
         composeRule.waitUntil(uiTimeoutMillis(10_000)) {
             composeRule.onAllNodesWithContentDescription(getString(R.string.sound_overview_device_actions))
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        // the equalizer page offers to move the old profile over
-        composeRule.waitUntil(uiTimeoutMillis()) {
-            composeRule.onAllNodes(hasText(getString(R.string.equalizer))).fetchSemanticsNodes().isNotEmpty()
+        val root = composeRule.runOnIdle {
+            ViewModelProvider(composeRule.activity)[OpenSCQ30RootViewModel::class.java]
         }
-        composeRule.onNodeWithText(getString(R.string.equalizer)).performScrollTo().performClick()
+        fun currentGains() = root.modularScreenState.value?.pilotState?.snapshot()?.equalizer?.gainsTenths
+        val initialGains = requireNotNull(currentGains())
+        composeRule.onNodeWithContentDescription(getString(R.string.sound_overview_device_actions)).performClick()
+        composeRule.onNodeWithText(getString(R.string.sound_profile_saved_profiles)).performClick()
         val found = composeRule.activity.resources.getQuantityString(R.plurals.sound_profile_legacy_found, 1, 1)
         composeRule.waitUntil(uiTimeoutMillis()) {
             composeRule.onAllNodes(hasText(found)).fetchSemanticsNodes().isNotEmpty()
@@ -60,12 +67,16 @@ class MigrateLegacyEqualizerProfilesTest : OpenSCQ30RootTestBase() {
             ).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText(found).assertDoesNotExist()
+        assertEquals(initialGains, currentGains())
         composeRule.onNodeWithText("Test Legacy Profile").performScrollTo().performClick()
         composeRule.waitUntil(uiTimeoutMillis()) {
             composeRule.onAllNodes(
                 hasContentDescription(getString(R.string.in_effect)),
             ).fetchSemanticsNodes().isNotEmpty()
         }
+        assertEquals(listOf(10, -20, 30, 40, 50, 60, 70, 80), currentGains()?.take(8))
+        composeRule.onNodeWithContentDescription(getString(R.string.back)).performClick()
+        composeRule.onNodeWithText(getString(R.string.equalizer)).performScrollTo().performClick()
         composeRule.onNodeWithText(getString(R.string.sound_profile_enter_values)).performScrollTo().performClick()
         composeRule.onNode(hasText(getString(R.string.hz, 100)) and hasSetTextAction()).assertTextContains("1")
         composeRule.onNode(hasText(getString(R.string.hz, 200)) and hasSetTextAction()).assertTextContains("-2")
