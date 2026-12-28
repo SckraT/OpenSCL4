@@ -214,6 +214,7 @@
     <string name="modular_peer_list_changed">The source list changed: the selected source is no longer in the confirmed list. Refresh the sources and try again.</string>
     <string name="modular_peer_list_mismatch">The source list did not confirm removing the selected source. Refresh the sources and try again.</string>
     <string name="modular_peer_list_unavailable">The source list is unavailable. Refresh the sources and try again.</string>
+    <string name="modular_peer_read_requires_reconnect">The headphones did not send the full source list. Reconnect to refresh the list and manage sources.</string>
     <string name="modular_source_current_control_hint">Controls are performed from this phone. Do not disconnect its source by mistake.</string>
     <string name="modular_source_controls_this_device">Controls now: this phone</string>
     <string name="modular_source_this_phone">This phone</string>

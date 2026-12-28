@@ -270,6 +270,54 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
     }
 
     @Test
+    fun anIncompleteSourceReadShowsReconnectEvenWithoutAConfirmedList() {
+        val source = ModularPilotPeer(id = 21L, connected = true)
+        val snapshot = a3062Snapshot("Normal", peers = listOf(source))
+        val initial = readyState(snapshot)
+        var current by mutableStateOf(
+            initial.copy(
+                view = initial.view.copy(
+                    connection = ModularPilotConnection.Ready(snapshot.copy(peers = null)),
+                    peerReadRequiresReconnect = true,
+                ),
+            ),
+        )
+        var retries = 0
+        composeRule.setContent {
+            OpenSCQ30Theme(dynamicColor = false) {
+                ModularDeviceSettingsScreen(
+                    pilotState = current,
+                    pendingWrites = emptyMap(),
+                    writeFeedback = null,
+                    onBack = {},
+                    onRetry = { retries++ },
+                    onDisconnect = {},
+                    setSettingValues = {},
+                )
+            }
+        }
+        composeRule.onNode(hasText(getString(R.string.sound_overview_connections)) and hasClickAction())
+            .performClick()
+        waitFor(hasTestTag("modular_sources_reconnect"))
+        composeRule.onNodeWithTag("modular_sources_refresh").assertDoesNotExist()
+        composeRule.onNodeWithTag("modular_sources_reconnect").performScrollTo().performClick()
+        composeRule.runOnIdle {
+            assertEquals(1, retries)
+            current = initial.copy(
+                sequence = initial.sequence + 1,
+                view = initial.view.copy(
+                    revision = initial.view.revision + 1,
+                    generation = initial.view.generation + 1,
+                ),
+            )
+        }
+        waitFor(hasTestTag("modular_sources_refresh"))
+        composeRule.onNodeWithTag("modular_sources_reconnect").assertDoesNotExist()
+        composeRule.onNodeWithTag("modular_source_disconnect_21").assertIsEnabled()
+        composeRule.onNodeWithTag("modular_source_forget_21").assertIsEnabled()
+    }
+
+    @Test
     fun aReconnectingSessionExplainsTheInterruptedControlAndOffersReconnect() {
         var current by mutableStateOf(readyState(a3062Snapshot("Normal")))
         var retries = 0

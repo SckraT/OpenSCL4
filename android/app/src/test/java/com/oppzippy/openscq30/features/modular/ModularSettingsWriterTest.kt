@@ -854,6 +854,47 @@ class ModularSettingsWriterTest {
     }
 
     @Test
+    fun aPeerReadRequiringReconnectDisablesCommandsUntilANewConnection() = runBlocking {
+        val initial = readyState()
+        val blocked = initial.copy(view = initial.view.copy(peerReadRequiresReconnect = true))
+        val state = MutableStateFlow(blocked)
+        val writer = ModularSettingsWriter(
+            scope = scope,
+            sessionState = state,
+            write = { _, _, _, _ -> error("source operations must not call the setting writer") },
+        )
+        val applied = ModularPilotWriteOutcome.Applied(requireNotNull(blocked.snapshot()))
+        val calls = mutableListOf<String>()
+
+        for (action in ModularPilotPeerAction.entries) {
+            writer.submitPeerAction(blocked, 43L, action) { _, _, _, _ ->
+                calls += action.name
+                applied
+            }
+        }
+        writer.submitPeerRefresh(blocked) { _, _ ->
+            calls += "manual refresh"
+            applied
+        }
+        val keepPolling = writer.refreshPeersForLoop(blocked) { _, _ ->
+            calls += "automatic refresh"
+            applied
+        }
+        assertFalse(keepPolling)
+        assertTrue(calls.isEmpty())
+        assertTrue(writer.pendingWrites.value.isEmpty())
+
+        val recovered = readyState(generation = 2L)
+        state.value = recovered
+        val recoveredKeepPolling = writer.refreshPeersForLoop(recovered) { _, _ ->
+            calls += "automatic refresh"
+            applied
+        }
+        assertTrue(recoveredKeepPolling)
+        assertEquals(listOf("automatic refresh"), calls)
+    }
+
+    @Test
     fun aRacedAutomaticRefreshKeepsPolling() = runBlocking {
         val state = MutableStateFlow(readyState())
         val displayed = state.value

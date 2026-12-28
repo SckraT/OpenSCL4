@@ -1,5 +1,6 @@
 package com.oppzippy.openscq30.features.phonelink
 
+import com.oppzippy.openscq30.features.modular.ModularPilotConnection
 import com.oppzippy.openscq30.features.modular.ModularSessionToken
 
 /** The phone-link gate result for one published modular state. */
@@ -14,14 +15,32 @@ internal data class PhoneLinkFreshness(val blocked: Boolean, val needsFreshSync:
 internal data class PhoneLinkConfirmedIdentity(val sessionToken: ModularSessionToken?, val revision: Long)
 
 /**
- * The confirmed identity and surface sequence of the last phone-link reopen request.
+ * The session revision observed when the phone link returned.
  *
  * While the gate still needs a fresh synchronization, a republished confirmed snapshot keeps the
  * identity and advances the sequence, so the owner requests the reopen again for the new sequence; a
  * changed identity means the coordinator already publishes a fresh state and the request is not
- * repeated.
+ * repeated. If the coordinator is already recovering, its attempt covers the returned link and
+ * owns the remaining window.
  */
 internal data class PhoneLinkReopenRequest(val identity: PhoneLinkConfirmedIdentity, val sequence: Long)
+
+internal fun PhoneLinkReopenRequest?.onPhoneLinkReturn(
+    connection: ModularPilotConnection,
+    identity: PhoneLinkConfirmedIdentity,
+    sequence: Long,
+    requestReopen: () -> Unit,
+): PhoneLinkReopenRequest {
+    val republishedReady = connection is ModularPilotConnection.Ready &&
+        this != null && this.identity == identity && this.sequence != sequence
+    val needsAttempt = this == null &&
+        (connection is ModularPilotConnection.Ready || connection is ModularPilotConnection.Failed)
+    if (needsAttempt || republishedReady) {
+        requestReopen()
+        return PhoneLinkReopenRequest(identity, sequence)
+    }
+    return this ?: PhoneLinkReopenRequest(identity, sequence)
+}
 
 /**
  * One live phone-link gate reading together with the Bluetooth access it observed.

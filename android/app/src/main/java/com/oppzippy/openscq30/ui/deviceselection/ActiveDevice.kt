@@ -18,6 +18,7 @@ import com.oppzippy.openscq30.ui.sound.isOnlyOneEarbudConnected
 enum class ActiveDeviceState {
     Connecting,
     Connected,
+    ReadOnly,
     Failed,
 }
 
@@ -32,6 +33,7 @@ data class ActiveDevice(
     val oneEarbudOnly: Boolean = false,
     /** The typed cause a failed session reports to the list; null while the session is healthy. */
     @StringRes val failureSummaryRes: Int? = null,
+    @StringRes val readOnlySummaryRes: Int? = null,
 )
 
 /** The app-control axis for the device list, derived from the active device screen state. */
@@ -42,12 +44,13 @@ fun ActiveDevice?.toAppControlSnapshot(): AppControlSnapshot = if (this == null)
         macAddress = macAddress,
         phase = state.toAppControlPhase(),
         failureSummaryRes = failureSummaryRes,
+        readOnlySummaryRes = readOnlySummaryRes,
     )
 }
 
 internal fun ActiveDeviceState.toAppControlPhase(): AppControl = when (this) {
     ActiveDeviceState.Connecting -> AppControl.Connecting
-    ActiveDeviceState.Connected, ActiveDeviceState.Failed -> AppControl.Controlling
+    ActiveDeviceState.Connected, ActiveDeviceState.ReadOnly, ActiveDeviceState.Failed -> AppControl.Controlling
 }
 
 /** The confirmed settings of a modular session: the same list the device screen reads. */
@@ -69,12 +72,10 @@ internal fun modularListActiveDevice(
     return when (val connection = state.view.connection) {
         is ModularPilotConnection.Ready -> controlledActiveDevice(address, state, showOneEarbudBadge)
 
-        // A read-only session is open: the device screen shows it, so the list must not offer to connect it.
-        is ModularPilotConnection.ReadOnly -> if (connection.lastConfirmed != null) {
-            controlledActiveDevice(address, state, showOneEarbudBadge)
-        } else {
-            ActiveDevice(address, ActiveDeviceState.Connecting)
-        }
+        is ModularPilotConnection.ReadOnly -> controlledActiveDevice(address, state, showOneEarbudBadge).copy(
+            state = ActiveDeviceState.ReadOnly,
+            readOnlySummaryRes = connection.reason.summaryRes(),
+        )
 
         is ModularPilotConnection.Connecting,
         is ModularPilotConnection.Reconnecting,

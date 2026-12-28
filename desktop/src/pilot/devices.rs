@@ -824,6 +824,7 @@ mod tests {
             connection,
             last_confirmed: None,
             peers: None,
+            peer_read_requires_reconnect: false,
         };
 
         assert_eq!(None, confirmed_model(&view(ConnectionState::Connecting)));

@@ -160,6 +160,7 @@
     <string name="modular_peer_list_changed">Список источников изменился: выбранного источника больше нет в подтверждённом списке. Обновите источники и повторите действие.</string>
     <string name="modular_peer_list_mismatch">Список источников не подтвердил удаление выбранного источника. Обновите источники и повторите действие.</string>
     <string name="modular_peer_list_unavailable">Список источников недоступен. Обновите источники и повторите действие.</string>
+    <string name="modular_peer_read_requires_reconnect">Наушники не передали полный список источников. Переподключитесь, чтобы обновить список и управлять источниками.</string>
     <string name="modular_source_current_control_hint">Управление выполняется с этого телефона. Не отключайте его источник случайно.</string>
     <string name="modular_source_controls_this_device">Управление сейчас: этот телефон</string>
     <string name="modular_source_this_phone">Этот телефон</string>

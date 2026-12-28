@@ -287,6 +287,39 @@ class AutoConnectCoordinatorTargetTest {
     }
 
     @Test
+    fun anExplicitRetryKeepsTheSameTargetsReadOnlySnapshotUntilTimeoutButNeverTransfersIt() = runTest {
+        val fixture = fixture(listOf(realA3954(), realA3954(OTHER_ADDRESS)))
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+        fixture.bridges.last().emitReady()
+        runCurrent()
+        val confirmed = (fixture.coordinator.sessionView.value.connection as ModularConnection.Ready).snapshot
+
+        fixture.bridges.emitFailure()
+        runCurrent()
+        fixture.coordinator.requestSessionReopen(expectedRevision = fixture.coordinator.pilotState.value.sequence)
+        runCurrent()
+
+        val retrying = fixture.coordinator.sessionView.value.connection as? ModularConnection.Reconnecting
+        assertEquals(confirmed, retrying?.lastConfirmed)
+        assertFalse(writable(fixture.coordinator))
+
+        advanceTimeBy(WINDOW)
+        runCurrent()
+        val failed = fixture.coordinator.sessionView.value.connection as ModularConnection.Failed
+        assertEquals(confirmed, failed.lastConfirmed)
+        assertTrue(failed.failure is ModularSessionFailure.Timeout)
+        assertFalse(writable(fixture.coordinator))
+
+        fixture.coordinator.requestSavedDeviceOpen(OTHER_ADDRESS)
+        runCurrent()
+        assertTrue(fixture.coordinator.sessionView.value.connection is ModularConnection.Connecting)
+        advanceTimeBy(WINDOW)
+        runCurrent()
+        assertNull((fixture.coordinator.sessionView.value.connection as ModularConnection.Failed).lastConfirmed)
+    }
+
+    @Test
     fun aStaleReopenRequestIsDroppedBeforeItCanReplaceTheSession() = runTest {
         val fixture = fixture(listOf(realA3954()))
         fixture.coordinator.requestSavedDeviceOpen(ADDRESS)

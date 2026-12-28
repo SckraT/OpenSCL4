@@ -1013,14 +1013,14 @@ class OpenSCQ30RootViewModel @Inject constructor(
         val attempt = ++presetFeedbackAttempt
         viewModelScope.launch {
             val feedback = try {
-                val result = write(screen, model, token)
-                // A store write that completed across the phone-link loss may have reached the
-                // still-open session, but its result cannot be presented as applied while the
-                // live gate blocks control. The downgraded outcome also skips slot cleanup,
-                // surface refresh and list reload, so no success side effect is published.
-                val outcome = result.toPilotWriteOutcome().unconfirmedOnPhoneLinkBlock(modularPhoneLinkBlocked())
+                val appliedToStore = write(screen, model, token).toPilotWriteOutcome()
+                val outcome = appliedToStore.unconfirmedOnPhoneLinkBlock(modularPhoneLinkBlocked())
                 var cleanupFailed = false
-                if (outcome is ModularPilotWriteOutcome.Applied) {
+                // A confirmed store deletion invalidates its slots even if the link went away before
+                // the callback. The gate still controls what feedback the screen can show.
+                if (outcome is ModularPilotWriteOutcome.Applied ||
+                    (delete && appliedToStore is ModularPilotWriteOutcome.Applied)
+                ) {
                     if (delete) {
                         try {
                             clearQuickPresetSlots(quickPresetSlotDao, model, name)
@@ -1156,17 +1156,26 @@ class OpenSCQ30RootViewModel @Inject constructor(
     fun retryConnection() {
         val modular = modularScreenState.value
         if (modular != null) {
-            if (modular.pilotState.view.connection is ModularPilotConnection.Reconnecting) {
-                // Retrying while an automatic attempt is still running must replace that attempt
-                // with a fresh synchronization instead of joining the old one.
-                modularCoordinator.requestSessionReopen(expectedRevision = modular.pilotState.sequence)
-            } else {
-                modularCoordinator.requestSessionOpen(expectedRevision = modular.pilotState.sequence)
-            }
+            retryModularConnection(modular)
             return
         }
         lastSelectedMacAddress?.let { macAddress ->
             if (preferences.modularSession) selectModularDevice(macAddress) else selectDevice(macAddress)
+        }
+    }
+
+    internal fun retryModularConnection(displayed: ModularDeviceScreenState) {
+        val state = displayed.pilotState
+        if (modularCoordinator.pilotState.value.sequence != state.sequence) return
+        val view = state.view
+        val connection = view.connection
+        if (connection is ModularPilotConnection.Reconnecting || connection is ModularPilotConnection.ReadOnly ||
+            (connection is ModularPilotConnection.Ready && view.peerReadRequiresReconnect)
+        ) {
+            // These states still own a session or attempt. Retry starts fresh synchronization.
+            modularCoordinator.requestSessionReopen(expectedRevision = state.sequence)
+        } else {
+            modularCoordinator.requestSessionOpen(expectedRevision = state.sequence)
         }
     }
 

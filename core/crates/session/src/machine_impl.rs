@@ -33,6 +33,7 @@ impl SessionMachine {
                 connection: ConnectionState::Connecting,
                 last_confirmed: None,
                 peers: None,
+                peer_read_requires_reconnect: false,
             },
             reconnect_policy,
             model_hint: None,
@@ -53,7 +54,6 @@ impl SessionMachine {
             ldac: None,
             peer_list: None,
             peer_sync: None,
-            peer_read_abandoned: false,
             peer_action: None,
             ambiguous_ack_commands: Vec::new(),
         }
@@ -108,6 +108,7 @@ impl SessionMachine {
 
     pub fn open(&mut self, now: Duration) -> Effect {
         self.view.generation += 1;
+        self.view.peer_read_requires_reconnect = false;
         // Firmware and LDAC evidence belong to one connection.
         self.identity_firmware = None;
         self.ldac = None;
@@ -135,7 +136,6 @@ impl SessionMachine {
 
         let effect = match input {
             Input::Opened => {
-                self.peer_read_abandoned = false;
                 // A new connection cannot receive the acknowledgement of a
                 // request sent on the previous one.
                 self.ambiguous_ack_commands.clear();
@@ -372,6 +372,17 @@ impl SessionMachine {
             }
             if command.command.unavailable(device) {
                 return Effect::Complete(command.id, Err(CommandError::Unavailable));
+            }
+            if self.view.peer_read_requires_reconnect
+                && matches!(
+                    command.command,
+                    SessionCommand::RefreshPeers
+                        | SessionCommand::ForgetPeer { .. }
+                        | SessionCommand::ConnectPeer { .. }
+                        | SessionCommand::DisconnectPeer { .. }
+                )
+            {
+                return Effect::Complete(command.id, Err(CommandError::PeerListUnavailable));
             }
             if let SessionCommand::ForgetPeer { id } = command.command {
                 return self.begin_peer_action(
@@ -939,7 +950,7 @@ impl SessionMachine {
                 } = sync;
                 return self.begin_peer_sync(now, model, state, completion, deadline);
             }
-            self.peer_read_abandoned |= !complete;
+            self.view.peer_read_requires_reconnect |= !complete;
             return self.finish_peer_sync_timeout(now, sync.state, sync.completion);
         }
         if let Some(probe) = self.active_probe.take() {

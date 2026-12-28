@@ -290,7 +290,7 @@ internal fun DeviceScreen(
                 pendingWrites = modularPendingWrites,
                 writeFeedback = modularWriteFeedback,
                 onBack = onShowDeviceList,
-                onRetry = { viewModel.retryConnection() },
+                onRetry = { viewModel.retryModularConnection(modularScreen) },
                 onDisconnect = disconnect,
                 setSettingValues = { viewModel.setModularSettingValues(it) },
                 setLiveEqualizer = { viewModel.setModularLiveEqualizer(it) },
@@ -383,7 +383,9 @@ private fun activeDeviceForModular(
 ): ActiveDevice? {
     val address = session.address ?: requestedMacAddress
     val activeDevice = modularListActiveDevice(address, session.pilotState, showOneEarbudBadge) ?: return null
-    if (activeDevice.state != ActiveDeviceState.Connected) return activeDevice
+    val hasCurrentValues = activeDevice.state == ActiveDeviceState.Connected ||
+        (activeDevice.state == ActiveDeviceState.ReadOnly && session.pilotState.snapshot() != null)
+    if (!hasCurrentValues) return activeDevice
     val settings = remember(session.pilotState) { session.pilotState.modularListSettings() }
     val shape = remember(settings) { batteryShape(settings) }
     val systemPercent = rememberSystemBatteryPercent(

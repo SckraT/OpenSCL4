@@ -54,16 +54,22 @@ object DeviceListPresenter {
 
         val control = appControl.phaseOf(device.macAddress)
         val failureSummaryRes = appControl.failureSummaryRes?.takeIf { control == AppControl.Controlling }
+        val readOnlySummaryRes = appControl.readOnlySummaryRes?.takeIf { control == AppControl.Controlling }
         val link = links.linkOf(device.macAddress)
         return DeviceRowState(
             device = device,
             link = link,
             control = control,
-            status = statusOf(control, link),
+            status = if (readOnlySummaryRes != null) DeviceRowStatus.ReadOnly else statusOf(control, link),
             linkBadge = linkBadgeOf(link, control),
-            controlBadge = controlBadgeOf(control, failureSummaryRes != null),
+            controlBadge = if (readOnlySummaryRes != null) {
+                ControlBadge.ReadOnly
+            } else {
+                controlBadgeOf(control, failureSummaryRes != null)
+            },
             tapAction = tapActionOf(control, links.access, failureSummaryRes != null),
             failureSummaryRes = failureSummaryRes,
+            readOnlySummaryRes = readOnlySummaryRes,
         )
     }
 

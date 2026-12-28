@@ -10,6 +10,7 @@ object DeviceListLabels {
     fun rowStatus(status: DeviceRowStatus): Int = when (status) {
         DeviceRowStatus.Connected -> R.string.connected
         DeviceRowStatus.Connecting -> R.string.sound_device_connecting
+        DeviceRowStatus.ReadOnly -> R.string.modular_pilot_status_read_only
         DeviceRowStatus.LinkedWithoutControl -> R.string.sound_device_row_linked_without_control
         DeviceRowStatus.NotConnected -> R.string.sound_device_not_connected
         DeviceRowStatus.BluetoothUnknown -> R.string.sound_device_row_bluetooth_unknown
@@ -28,6 +29,7 @@ object DeviceListLabels {
     fun controlBadge(badge: ControlBadge): Int = when (badge) {
         ControlBadge.Active -> R.string.sound_device_control_active
         ControlBadge.Connecting -> R.string.sound_device_connecting
+        ControlBadge.ReadOnly -> R.string.modular_pilot_status_read_only
         ControlBadge.Unavailable -> R.string.sound_device_control_unavailable
     }
 

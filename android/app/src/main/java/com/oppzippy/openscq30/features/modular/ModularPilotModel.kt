@@ -41,7 +41,12 @@ import java.math.BigDecimal
  * The bridge already returns typed values; this mapping only turns the binding shapes into the small
  * vocabulary the Compose screen displays, with signed numbers and stable names.
  */
-data class ModularPilotView(val revision: Long, val generation: Long, val connection: ModularPilotConnection)
+data class ModularPilotView(
+    val revision: Long,
+    val generation: Long,
+    val connection: ModularPilotConnection,
+    val peerReadRequiresReconnect: Boolean = false,
+)
 
 /**
  * One published pilot revision with a monotonically increasing surface sequence.
@@ -422,6 +427,7 @@ internal fun ModularSessionView.toPilotView(): ModularPilotView = ModularPilotVi
     revision = revision.toLong(),
     generation = generation.toLong(),
     connection = connection.toPilotConnection(),
+    peerReadRequiresReconnect = peerReadRequiresReconnect,
 )
 
 internal fun ModularSnapshot.toPilotSnapshot(): ModularPilotSnapshot = ModularPilotSnapshot(

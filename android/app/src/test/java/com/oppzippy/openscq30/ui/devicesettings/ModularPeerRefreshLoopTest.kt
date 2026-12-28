@@ -188,6 +188,19 @@ class ModularPeerRefreshLoopTest {
     }
 
     @Test
+    fun aPeerReadRequiringReconnectDisablesPollingEvenWhenTheListIsStillVisible() {
+        assertNull(
+            modularPeerRefreshLoop(
+                onSourcesRoute = true,
+                readOnly = false,
+                peersAvailable = true,
+                sessionToken = token,
+                peerReadRequiresReconnect = true,
+            ),
+        )
+    }
+
+    @Test
     fun theIntervalLeavesRoomForOneFullSessionRead() {
         assertTrue(
             "one peer-list read has a five-second session deadline, so the interval stays above it",

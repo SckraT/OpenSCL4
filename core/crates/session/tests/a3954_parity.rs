@@ -2462,6 +2462,80 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn peer_operations_are_refused_after_a_peer_list_timeout() {
+        let initial = with_extra_peer(&peer_pages(&[PEERS_PAGE_1, PEERS_PAGE_2]));
+        let handle = SessionRunner::start(
+            DelayedReplay(VecDeque::from([
+                (
+                    request(IDENTITY_COMMAND, &[]),
+                    Some(vec![(Duration::ZERO, identity())]),
+                ),
+                (
+                    request(STATE_COMMAND, &[]),
+                    Some(vec![(Duration::ZERO, inbound(&multipoint_body()))]),
+                ),
+                (
+                    request(PEERS_COMMAND, &[]),
+                    Some(vec![(Duration::ZERO, initial)]),
+                ),
+                (
+                    request(PEERS_COMMAND, &[]),
+                    Some(vec![
+                        (Duration::ZERO, Bytes::from_static(PEERS_PAGE_1)),
+                        (Duration::from_secs(8), Bytes::from_static(PEERS_PAGE_2)),
+                    ]),
+                ),
+            ])),
+            target(),
+        );
+        ready(&handle).await;
+        let before = peer_ids(&handle);
+        assert_eq!(before.len(), 5);
+        let id = before[1];
+        assert!(!handle.subscribe().borrow().peer_read_requires_reconnect);
+
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::RefreshPeers)
+                    .expect("queue the refresh")
+            )
+            .await,
+            Err(CommandError::ReadTimeout(SessionError::Timeout(
+                openscl4_session::IoStage::Receive,
+            ))),
+        );
+        let view = handle.subscribe().borrow().clone();
+        assert!(view.peer_read_requires_reconnect);
+        for command in [
+            SessionCommand::ForgetPeer { id },
+            SessionCommand::ConnectPeer { id },
+            SessionCommand::DisconnectPeer { id },
+            SessionCommand::RefreshPeers,
+        ] {
+            assert_eq!(
+                wait(
+                    handle
+                        .dispatch(command)
+                        .expect("admit the command for execution")
+                )
+                .await,
+                Err(CommandError::PeerListUnavailable),
+                "the session refuses the command before transmitting any frame",
+            );
+        }
+        tokio::time::sleep(Duration::from_secs(8)).await;
+        assert_eq!(
+            peer_ids(&handle),
+            before,
+            "a late page cannot replace the confirmed list"
+        );
+        assert_eq!(handle.subscribe().borrow().revision, view.revision);
+        assert!(handle.subscribe().borrow().peer_read_requires_reconnect);
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn forget_is_confirmed_when_a_new_source_appeared_during_the_action() {
         let initial = peer_pages(&[PEERS_PAGE_1, PEERS_PAGE_2]);
         let fresh = with_extra_peer(&peer_pages(&[PEERS_AFTER_FORGET]));

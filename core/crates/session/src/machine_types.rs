@@ -119,6 +119,9 @@ pub struct SessionView {
     /// dropped when a confirmed state cannot have peers, and a confirmed
     /// multipoint toggle drops or re-reads it.
     pub peers: Option<Arc<[DualConnectionsPeer]>>,
+    /// An incomplete peer read may still deliver pages on this connection.
+    /// The pages carry no request ID, so a new read is safe on a new link.
+    pub peer_read_requires_reconnect: bool,
 }
 
 pub struct QueuedCommand {

@@ -281,6 +281,70 @@ class ModularPilotPhoneLinkTest {
         assertTrue(viewModel.uiState.value.isWritable)
     }
 
+    @Test
+    fun aLinkReturningAfterTheRecoveryWindowStartsOneFreshAttempt() = runTest(testDispatcher) {
+        every { coordinator.pilotState } returns state
+        every { coordinator.activeTargetAddress() } returns address
+        val core = linkedCore()
+        val monitor = FakePhoneLinkMonitor(core.snapshot.value)
+        val viewModel = viewModel(monitor)
+        pumpUntil { viewModel.uiState.value.sequence == 5L }
+
+        core.applyScan(BluetoothAccess.Off, emptySet())
+        monitor.signals.value = core.snapshot.value
+        pumpUntil { viewModel.uiState.value.phoneLinkBlocked }
+        val failure = ModularPilotFailure.Timeout(ModularPilotIoStage.CONNECT)
+        val failed = ModularPilotConnection.Failed(failure, viewModel.uiState.value.snapshot)
+        state.value = state.value.copy(sequence = 6L, view = state.value.view.copy(revision = 2L, connection = failed))
+        pumpUntil { viewModel.uiState.value.sequence == 6L }
+        verify(exactly = 0) { coordinator.requestSessionReopen(any()) }
+
+        core.applyScan(BluetoothAccess.Ready, setOf(address))
+        core.onAclConnected(address)
+        monitor.signals.value = core.snapshot.value
+        pumpUntil { viewModel.uiState.value.phoneLinkSyncing }
+        verify(exactly = 1) { coordinator.requestSessionReopen(expectedRevision = 6L) }
+        assertFalse(viewModel.uiState.value.isWritable)
+
+        state.value = state.value.copy(sequence = 7L, view = state.value.view.copy(revision = 3L))
+        pumpUntil { viewModel.uiState.value.sequence == 7L }
+        verify(exactly = 1) { coordinator.requestSessionReopen(any()) }
+        assertTrue(viewModel.uiState.value.canRetry)
+    }
+
+    @Test
+    fun aLinkReturningDuringRecoveryLeavesThatWindowAndItsFailureInPlace() = runTest(testDispatcher) {
+        every { coordinator.pilotState } returns state
+        every { coordinator.activeTargetAddress() } returns address
+        val core = linkedCore()
+        val monitor = FakePhoneLinkMonitor(core.snapshot.value)
+        val viewModel = viewModel(monitor)
+        pumpUntil { viewModel.uiState.value.sequence == 5L }
+        val confirmed = requireNotNull(viewModel.uiState.value.snapshot)
+
+        core.applyScan(BluetoothAccess.Off, emptySet())
+        monitor.signals.value = core.snapshot.value
+        val failure = ModularPilotFailure.Timeout(ModularPilotIoStage.CONNECT)
+        val recovering = ModularPilotConnection.Reconnecting(confirmed, failure)
+        state.value = state.value.copy(
+            sequence = 6L,
+            view = state.value.view.copy(revision = 2L, connection = recovering),
+        )
+        pumpUntil { viewModel.uiState.value.sequence == 6L && viewModel.uiState.value.phoneLinkBlocked }
+
+        core.applyScan(BluetoothAccess.Ready, setOf(address))
+        core.onAclConnected(address)
+        monitor.signals.value = core.snapshot.value
+        pumpUntil { viewModel.uiState.value.phoneLinkSyncing }
+        verify(exactly = 0) { coordinator.requestSessionReopen(any()) }
+
+        val failed = ModularPilotConnection.Failed(failure, confirmed)
+        state.value = state.value.copy(sequence = 7L, view = state.value.view.copy(revision = 3L, connection = failed))
+        pumpUntil { viewModel.uiState.value.sequence == 7L && viewModel.uiState.value.canRetry }
+        verify(exactly = 0) { coordinator.requestSessionReopen(any()) }
+        assertFalse(viewModel.uiState.value.isWritable)
+    }
+
     private fun viewModel(monitor: FakePhoneLinkMonitor): ModularPilotViewModel =
         ModularPilotViewModel(service, coordinator, FakeStoredQuickPresetLibrary(), monitor)
 

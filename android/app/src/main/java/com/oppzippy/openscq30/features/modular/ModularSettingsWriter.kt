@@ -152,7 +152,7 @@ internal class ModularSettingsWriter(
             sessionToken: ModularSessionToken,
         ) -> ModularPilotWriteOutcome,
     ) {
-        if (isPhoneLinkBlocked()) return
+        if (isPhoneLinkBlocked() || displayed.view.peerReadRequiresReconnect) return
         val startEpoch = synchronized(lock) {
             if (batchActive) return
             batchActive = true
@@ -238,6 +238,7 @@ internal class ModularSettingsWriter(
         displayed: ModularPilotState,
         refresh: suspend (revision: Long, sessionToken: ModularSessionToken) -> ModularPilotWriteOutcome,
     ) {
+        if (displayed.view.peerReadRequiresReconnect) return
         val startEpoch = synchronized(lock) { epoch }
         scope.launch {
             val token = displayed.sessionToken ?: return@launch
@@ -297,8 +298,8 @@ internal class ModularSettingsWriter(
     /**
      * Re-reads the remembered-source list for the automatic loop of the Sources screen.
      *
-     * Unlike [submitPeerRefresh] this read is silent: it never publishes feedback, so a device that
-     * answers the state read but not the source list cannot keep an error card on the screen. It
+     * Unlike [submitPeerRefresh] this read does not publish command feedback. If reconnecting is
+     * needed to read the list again, the session view reports that independently of this command. It
      * never waits behind this writer's own operations: a setting batch, a source action or another
      * refresh leaves the session alone for this tick. The service and the session still serialize
      * every command, so a read that expires in the session queue is an unsuccessful read. The
@@ -310,6 +311,7 @@ internal class ModularSettingsWriter(
         displayed: ModularPilotState,
         refresh: suspend (revision: Long, sessionToken: ModularSessionToken) -> ModularPilotWriteOutcome,
     ): Boolean {
+        if (displayed.view.peerReadRequiresReconnect) return false
         val startEpoch = synchronized(lock) { epoch }
         val token = displayed.sessionToken ?: return true
         if (synchronized(lock) { batchActive } || _pendingWrites.value.isNotEmpty()) return true

@@ -1555,6 +1555,7 @@ mod tests {
             connection,
             last_confirmed,
             peers: None,
+            peer_read_requires_reconnect: false,
         }
     }
 
@@ -6457,6 +6458,7 @@ mod tests {
             },
             last_confirmed: Some(confirmed),
             peers: None,
+            peer_read_requires_reconnect: false,
         };
         with_backend(|backend| {
             backend.on_event(Event::ViewChanged {
@@ -6477,6 +6479,7 @@ mod tests {
             connection: ConnectionState::Closed,
             last_confirmed: Some(confirmed),
             peers: None,
+            peer_read_requires_reconnect: false,
         };
         with_backend(|backend| {
             backend.on_event(Event::ViewChanged {
@@ -6501,6 +6504,7 @@ mod tests {
             connection: ConnectionState::Failed(SessionError::Closed),
             last_confirmed: Some(confirmed),
             peers: None,
+            peer_read_requires_reconnect: false,
         };
         with_backend(|backend| {
             backend.on_event(Event::ViewChanged {
@@ -6559,6 +6563,7 @@ mod tests {
             connection: ConnectionState::Ready(refreshed),
             last_confirmed: Some(refreshed),
             peers: None,
+            peer_read_requires_reconnect: false,
         };
         with_backend(|backend| {
             backend.on_event(Event::ViewChanged {
@@ -6643,6 +6648,7 @@ mod tests {
                     connection: ConnectionState::Ready(late),
                     last_confirmed: Some(late),
                     peers: None,
+                    peer_read_requires_reconnect: false,
                 }),
             });
         });
@@ -6670,6 +6676,7 @@ mod tests {
                     connection: ConnectionState::Ready(fresh),
                     last_confirmed: Some(fresh),
                     peers: None,
+                    peer_read_requires_reconnect: false,
                 }),
             });
         });
@@ -6686,6 +6693,7 @@ mod tests {
                     connection: ConnectionState::Ready(old),
                     last_confirmed: Some(old),
                     peers: None,
+                    peer_read_requires_reconnect: false,
                 }),
             });
         });
@@ -6747,6 +6755,7 @@ mod tests {
             },
             last_confirmed: Some(confirmed),
             peers: None,
+            peer_read_requires_reconnect: false,
         };
         with_backend(|backend| {
             backend.on_event(Event::ViewChanged {
@@ -6777,6 +6786,7 @@ mod tests {
             connection: ConnectionState::Ready(confirmed),
             last_confirmed: Some(confirmed),
             peers: None,
+            peer_read_requires_reconnect: false,
         };
         with_backend(|backend| {
             backend.on_event(Event::ViewChanged {
@@ -6856,6 +6866,7 @@ mod tests {
             connection: ConnectionState::Connecting,
             last_confirmed: Some(confirmed),
             peers: None,
+            peer_read_requires_reconnect: false,
         };
         with_backend(|backend| {
             backend.on_event(Event::ViewChanged {
@@ -7655,6 +7666,7 @@ mod tests {
                     connection: ConnectionState::Ready(confirmed),
                     last_confirmed: Some(confirmed),
                     peers: None,
+                    peer_read_requires_reconnect: false,
                 }),
             });
         });
@@ -8906,6 +8918,7 @@ mod tests {
             connection: ConnectionState::Ready(confirmed),
             last_confirmed: Some(confirmed),
             peers: None,
+            peer_read_requires_reconnect: false,
         };
         with_backend(|backend| {
             backend.on_event(Event::ViewChanged {
@@ -8951,6 +8964,7 @@ mod tests {
             connection: ConnectionState::Closed,
             last_confirmed: Some(confirmed),
             peers: None,
+            peer_read_requires_reconnect: false,
         };
         with_backend(|backend| {
             backend.on_event(Event::ViewChanged {
@@ -8982,6 +8996,7 @@ mod tests {
             connection: ConnectionState::Ready(confirmed),
             last_confirmed: Some(confirmed),
             peers: None,
+            peer_read_requires_reconnect: false,
         };
         with_backend(|backend| {
             backend.on_event(Event::ViewChanged {
@@ -9032,6 +9047,7 @@ mod tests {
             },
             last_confirmed: Some(confirmed),
             peers: None,
+            peer_read_requires_reconnect: false,
         };
         with_backend(|backend| {
             backend.on_event(Event::ViewChanged {
@@ -9293,6 +9309,7 @@ mod tests {
             connection: ConnectionState::Ready(confirmed),
             last_confirmed: Some(confirmed),
             peers: None,
+            peer_read_requires_reconnect: false,
         };
         with_backend(|backend| backend.publish(&stale));
         let row = setting_row(&window, Page::Effects, "ldac").expect("the LDAC row");
@@ -9558,6 +9575,7 @@ mod tests {
                     connection: ConnectionState::Ready(late),
                     last_confirmed: Some(late),
                     peers: None,
+                    peer_read_requires_reconnect: false,
                 }),
             });
         });
@@ -9814,6 +9832,7 @@ mod tests {
             connection: ConnectionState::Ready(late),
             last_confirmed: Some(late),
             peers: None,
+            peer_read_requires_reconnect: false,
         };
         with_backend(|backend| {
             backend.on_event(Event::ViewChanged {

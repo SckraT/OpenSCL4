@@ -538,8 +538,8 @@ impl fmt::Debug for DualConnectionsPeers {
 /// count, the current page index starting at one and zero or more records. A
 /// record whose length byte claims more name bytes than remain is clamped the
 /// same way as the legacy parser, which accepts the short padding real devices
-/// send. Any other deviation is rejected rather than reported as a confirmed
-/// page.
+/// send. The clamped bytes only yield a display name if trailing zero padding
+/// shows the name was complete. Any other layout deviation is rejected.
 pub fn decode_dual_connections_page(body: &[u8]) -> Result<DualConnectionsPage, ModelError> {
     let (total, index, mut records) = match body {
         [total, index, rest @ ..] => (*total, *index, rest),
@@ -568,8 +568,12 @@ pub fn decode_dual_connections_page(body: &[u8]) -> Result<DualConnectionsPage, 
             .map_err(|_| ModelError::InvalidDualConnectionsPage)?;
         let declared_name_length = length - PEER_RECORD_HEADER;
         let name_length = declared_name_length.min(records.len() - PEER_RECORD_HEADER);
-        let source_name =
-            PeerSourceName::parse(&records[PEER_RECORD_HEADER..PEER_RECORD_HEADER + name_length]);
+        let name = &records[PEER_RECORD_HEADER..PEER_RECORD_HEADER + name_length];
+        let source_name = if name_length == declared_name_length || name.ends_with(b"\0") {
+            PeerSourceName::parse(name)
+        } else {
+            None
+        };
         records = &records[PEER_RECORD_HEADER + name_length..];
         peers.push(PeerRecord {
             connected,
@@ -657,7 +661,9 @@ fn contains_mac_identifier(name: &str) -> bool {
         let mut index = start;
         loop {
             let group_start = index;
-            while index < bytes.len() && bytes[index].is_ascii_hexdigit() {
+            // The address can end immediately before a hex letter in a suffix.
+            while digits < MAC_HEX_DIGITS && index < bytes.len() && bytes[index].is_ascii_hexdigit()
+            {
                 if bytes[index].is_ascii_alphabetic() {
                     has_hex_letter = true;
                 }
@@ -686,8 +692,22 @@ fn contains_mac_identifier(name: &str) -> bool {
             continue;
         }
         let separated = match groups.as_slice() {
-            [first, second] => first + second == MAC_HEX_DIGITS,
-            [2, 2, 2, 2, 2, 2] | [4, 4, 4] => true,
+            [first, second]
+                if &bytes[start + first..index - second] == b" "
+                    && name[..start]
+                        .chars()
+                        .next_back()
+                        .is_some_and(char::is_alphanumeric) =>
+            {
+                // A word's trailing hex letters can borrow digits from a separate numeric name.
+                let last_token = bytes[index - second..]
+                    .split(|byte| !byte.is_ascii_alphanumeric())
+                    .next();
+                !last_token.is_some_and(|token| {
+                    token.len() >= MAC_HEX_DIGITS && token.iter().all(u8::is_ascii_digit)
+                })
+            }
+            [_, _] | [2, 2, 2, 2, 2, 2] | [4, 4, 4] => true,
             _ => false,
         };
         if separated {
@@ -1138,6 +1158,11 @@ mod tests {
             ("Phone AA : - BB : - CC : - DD : - EE : - FF", None),
             ("Phone A1B2::C3D4::E5F6", None),
             ("Phone AA:BB::CC:DD:EE:FF", None),
+            ("AA:BB:CC:DD:EE:FFbuds", None),
+            ("Audio A1B2::C3D4::E5F6dock", None),
+            ("A1B2C3-D4E5F6case", None),
+            ("AA:BB:CC:DD:EE:123456789012", None),
+            ("A1B2C3-123456789012", None),
             ("3944TEST00000000", None),
             ("A3954DEMO0000000", None),
             ("Phone 3944TEST00000000", None),
@@ -1156,6 +1181,8 @@ mod tests {
             ("Office PC", Some("Office PC")),
             ("123456789012", Some("123456789012")),
             ("Order 123456789012", Some("Order 123456789012")),
+            ("Phone 123456789012", Some("Phone 123456789012")),
+            ("Surface 1234567890123", Some("Surface 1234567890123")),
             ("A3954MyPhoneName", Some("A3954MyPhoneName")),
             ("A3954Pixel8ProMax", Some("A3954Pixel8ProMax")),
             ("A3954Phone2024", Some("A3954Phone2024")),
@@ -1235,6 +1262,7 @@ mod tests {
         let page = decode_dual_connections_page(&body).expect("short padding");
         assert_eq!(page.len(), 2);
         assert!(!page.peers()[1].connected);
+        assert_eq!(page.peers()[1].source_name(), Some("Phone model"));
 
         // A record is rejected when its length byte leaves no room for the
         // header even though the remaining bytes would fit it.
@@ -1243,6 +1271,31 @@ mod tests {
         assert_eq!(
             decode_dual_connections_page(&truncated),
             Err(ModelError::InvalidDualConnectionsPage)
+        );
+    }
+
+    #[test]
+    fn a_truncated_name_prefix_does_not_identify_either_connected_source() {
+        let body = [
+            &[1, 1, 14, 1, 1, 2, 3, 4, 5, 6][..],
+            b"Tablet",
+            &[20, 1, 2, 3, 4, 5, 6, 7],
+            b"Phone",
+        ]
+        .concat();
+        let peers = decode_dual_connections_page(&body)
+            .expect("an incomplete name leaves the record usable")
+            .peers();
+        assert_eq!(peers.len(), 2);
+        assert!(peers.iter().all(|peer| peer.connected));
+        assert_eq!(peers[0].source_name(), Some("Tablet"));
+        assert_eq!(peers[1].source_name(), None);
+        assert_eq!(
+            source_control_identities(&peers, Some("Phone")),
+            vec![
+                SourceControlIdentity::Unknown,
+                SourceControlIdentity::Unknown
+            ],
         );
     }
 

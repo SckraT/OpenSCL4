@@ -29,11 +29,13 @@ import com.oppzippy.openscq30.features.modular.ModularPilotSurfacePresenter
 import com.oppzippy.openscq30.features.modular.ModularPilotSurfaceRevision
 import com.oppzippy.openscq30.features.modular.SavedDevicesCatalog
 import com.oppzippy.openscq30.features.modular.toSurface
+import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkConfirmedIdentity
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkControlGate
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkFreshness
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkReopenRequest
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkSignals
+import com.oppzippy.openscq30.features.phonelink.onPhoneLinkReturn
 import com.oppzippy.openscq30.features.preferences.Preferences
 import com.oppzippy.openscq30.features.quicksettings.LdacTileService
 import com.oppzippy.openscq30.features.soundcoredevice.connectionBackends
@@ -50,6 +52,7 @@ import com.oppzippy.openscq30.lib.wrapper.Value
 import com.oppzippy.openscq30.widget.SettingWidget
 import dagger.Lazy as DaggerLazy
 import dagger.hilt.android.AndroidEntryPoint
+import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
@@ -91,6 +94,10 @@ class DeviceService : LifecycleService() {
 
         const val ACTION_QUICK_PRESET = BuildConfig.APPLICATION_ID + ".broadcast.QuickPreset"
         const val ACTION_DISCONNECT = BuildConfig.APPLICATION_ID + ".broadcast.Disconnect"
+        internal const val ACTION_MODULAR_SURFACE_DISCONNECT =
+            BuildConfig.APPLICATION_ID + ".broadcast.ModularSurfaceDisconnect"
+        internal const val INTENT_EXTRA_CLOSED_SEQUENCE = "closedSequence"
+        internal const val INTENT_EXTRA_MODULAR_SELECTION = "modularSelection"
         const val ACTION_RETRY = BuildConfig.APPLICATION_ID + ".broadcast.Retry"
         const val ACTION_SEND_NOTIFICATION = BuildConfig.APPLICATION_ID + ".broadcast.SendNotification"
         const val ACTION_SET_SETTING_VALUE = BuildConfig.APPLICATION_ID + ".broadcast.SetSettingValue"
@@ -100,6 +107,7 @@ class DeviceService : LifecycleService() {
 
         private val ACTIONS = listOf(
             ACTION_DISCONNECT,
+            ACTION_MODULAR_SURFACE_DISCONNECT,
             ACTION_QUICK_PRESET,
             ACTION_RETRY,
             ACTION_SEND_NOTIFICATION,
@@ -110,6 +118,11 @@ class DeviceService : LifecycleService() {
         const val INTENT_EXTRA_PRESET_SLOT_INDEX = "com.oppzippy.openscq30.presetNumber"
         const val INTENT_EXTRA_SETTING_ID = "com.oppzippy.openscq30.settingId"
         const val INTENT_EXTRA_SETTING_VALUE = "com.oppzippy.openscq30.settingValue"
+
+        private val activeConnections = AtomicReference<DeviceServiceConnections?>(null)
+
+        internal fun modularSelectionForSurfaceDisconnect(): Long? =
+            activeConnections.get()?.modularSelectionForSurfaceDisconnect()
 
         private val _isRunning = MutableStateFlow(false)
         val isRunning = _isRunning.asStateFlow()
@@ -214,6 +227,7 @@ class DeviceService : LifecycleService() {
         },
     )
     val connectionStatusFlow: MutableStateFlow<ConnectionStatus> = connectionController.connectionStatusFlow
+    private var lastStartId: Int? = null
     private var lostRetentionJob: Job? = null
     private val phoneLinkGate = PhoneLinkControlGate()
     private var phoneLinkReopen: PhoneLinkReopenRequest? = null
@@ -264,6 +278,14 @@ class DeviceService : LifecycleService() {
                     _isRunning.value = false
                     connectionsScope.launch { connections.disconnect() }
                     stopSelf()
+                }
+
+                ACTION_MODULAR_SURFACE_DISCONNECT -> {
+                    val selection = intent.getLongExtra(INTENT_EXTRA_MODULAR_SELECTION, 0L)
+                    val sequence = intent.getLongExtra(INTENT_EXTRA_CLOSED_SEQUENCE, 0L)
+                    if (connections.stopAfterSurfaceDisconnect(selection, sequence, ::stopCurrentStart)) {
+                        _isRunning.value = false
+                    }
                 }
 
                 ACTION_RETRY -> {
@@ -525,14 +547,17 @@ class DeviceService : LifecycleService() {
                 val ready = state.view.connection is ModularPilotConnection.Ready
                 val identity = PhoneLinkConfirmedIdentity(state.sessionToken, state.view.revision)
                 val freshness = phoneLinkFreshness(state, phoneLink)
-                val physicallyBlocked = freshness.blocked && !freshness.needsFreshSync
+                val physicallyBlocked = freshness.blocked && !freshness.needsFreshSync &&
+                    phoneLink.access != BluetoothAccess.Unknown
                 if (!modularActive || !freshness.blocked || physicallyBlocked) {
                     phoneLinkReopen = null
                 }
                 if (modularActive && freshness.needsFreshSync) {
-                    val last = phoneLinkReopen
-                    if (last == null || (last.identity == identity && last.sequence != state.sequence)) {
-                        phoneLinkReopen = PhoneLinkReopenRequest(identity, state.sequence)
+                    phoneLinkReopen = phoneLinkReopen.onPhoneLinkReturn(
+                        state.view.connection,
+                        identity,
+                        state.sequence,
+                    ) {
                         modularCoordinator.requestSessionReopen(expectedRevision = state.sequence)
                     }
                 }
@@ -545,11 +570,13 @@ class DeviceService : LifecycleService() {
             }.collect { _isConnected.value = it }
         }
         phoneLinkMonitor.start()
+        activeConnections.set(connections)
         _isRunning.value = true
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
+        lastStartId = startId
 
         val notification = if (usesModularSurfaces()) modularForegroundNotification() else buildNotification()
         startForeground(NOTIFICATION_ID, notification)
@@ -571,6 +598,14 @@ class DeviceService : LifecycleService() {
         return START_NOT_STICKY
     }
 
+    private fun stopCurrentStart(): Boolean {
+        val startId = lastStartId
+        if (startId != null) return stopSelfResult(startId)
+        // A service created only by binding has no start ID. Publishing the stop lets its client unbind.
+        stopSelf()
+        return true
+    }
+
     /** Releases the legacy shared surfaces before the modular session takes them over. */
     private suspend fun releaseLegacySurfaces() {
         if (!legacySurfacesOwned) return
@@ -587,6 +622,7 @@ class DeviceService : LifecycleService() {
 
     override fun onDestroy() {
         super.onDestroy()
+        activeConnections.compareAndSet(connections, null)
         Log.i(TAG, "stopping service")
         phoneLinkMonitor.stop()
         unregisterReceiver(broadcastReceiver)

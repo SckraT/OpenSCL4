@@ -85,16 +85,22 @@ class ClosedModeSystemSurfacesRobolectricTest {
                 // Robolectric can also route a component-targeted broadcast by action.
                 // Android only resolves runtime receivers when the component is absent.
                 assertEquals(null, intent.component)
+                assertEquals(11L, intent.getLongExtra(DeviceService.INTENT_EXTRA_CLOSED_SEQUENCE, 0L))
+                assertEquals(12L, intent.getLongExtra(DeviceService.INTENT_EXTRA_MODULAR_SELECTION, 0L))
                 deliveries++
             }
         }
         application.registerReceiver(
             receiver,
-            IntentFilter(DeviceService.ACTION_DISCONNECT),
+            IntentFilter(DeviceService.ACTION_MODULAR_SURFACE_DISCONNECT),
             Context.RECEIVER_NOT_EXPORTED,
         )
         try {
-            ModularPilotActionReceiver().stopClosedModeService(application)
+            ModularPilotActionReceiver().stopClosedModeService(
+                application,
+                closedSequence = 11L,
+                serviceSelection = 12L,
+            )
             shadowOf(Looper.getMainLooper()).idle()
             assertEquals(1, deliveries)
         } finally {

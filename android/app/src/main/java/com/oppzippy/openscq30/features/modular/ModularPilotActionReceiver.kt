@@ -212,8 +212,9 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
             processId = ModularPilotProcess.id,
             writesBlocked = { presenter.isControlBlocked() },
             disconnect = { action ->
-                disconnectSurfaceSession(coordinator, action) {
-                    if (DeviceService.isRunning.value) stopClosedModeService(context)
+                val selection = DeviceService.modularSelectionForSurfaceDisconnect()
+                disconnectSurfaceSession(coordinator, action) { closedSequence ->
+                    if (selection != null) stopClosedModeService(context, closedSequence, selection)
                 }
             },
             retry = { action -> coordinator.requestSessionOpen(expectedRevision = action.sequence) },
@@ -259,14 +260,16 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
     }
 
     /**
-     * Stops the closed-mode foreground service after a surface Disconnect, the same way the screen's
-     * explicit disconnect does. A standalone pilot session has no device service, so nothing is stopped.
+     * The runtime receiver rechecks the closed revision and service selection when the broadcast arrives.
      */
-    internal fun stopClosedModeService(context: Context) {
+    internal fun stopClosedModeService(context: Context, closedSequence: Long, serviceSelection: Long) {
         val application = context.applicationContext
-        // The runtime receiver publishes isRunning=false so a bound screen can unbind.
-        application.sendBroadcast(Intent(DeviceService.ACTION_DISCONNECT).setPackage(application.packageName))
-        application.stopService(Intent(application, DeviceService::class.java))
+        application.sendBroadcast(
+            Intent(DeviceService.ACTION_MODULAR_SURFACE_DISCONNECT)
+                .setPackage(application.packageName)
+                .putExtra(DeviceService.INTENT_EXTRA_CLOSED_SEQUENCE, closedSequence)
+                .putExtra(DeviceService.INTENT_EXTRA_MODULAR_SELECTION, serviceSelection),
+        )
     }
 
     private fun showToast(context: Context, message: Int) {
@@ -288,16 +291,17 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
 internal suspend fun disconnectSurfaceSession(
     coordinator: AutoConnectCoordinator,
     request: ModularPilotActionRequest,
-    stopClosedModeService: suspend () -> Unit,
+    stopClosedModeService: suspend (closedSequence: Long) -> Unit,
 ): DisconnectOutcome {
     val outcome = coordinator.disconnectSession(
         expectedSession = request.sessionGeneration?.let(::ModularSessionToken),
         expectedRevision = request.sequence,
     )
-    if (outcome == DisconnectOutcome.DISCONNECTED) {
-        stopClosedModeService()
-    }
-    return outcome
+    if (outcome != DisconnectOutcome.DISCONNECTED) return outcome
+    val state = coordinator.pilotState.value
+    if (state.view.connection !is ModularPilotConnection.Closed) return DisconnectOutcome.STALE_REVISION
+    stopClosedModeService(state.sequence)
+    return DisconnectOutcome.DISCONNECTED
 }
 
 /**

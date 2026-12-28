@@ -4,11 +4,14 @@ import com.oppzippy.openscq30.features.modular.DISCONNECTED_FAILURE
 import com.oppzippy.openscq30.features.modular.FakeModularSessionBridge
 import com.oppzippy.openscq30.features.modular.FakeModularSessions
 import com.oppzippy.openscq30.features.modular.ModularDeviceService
+import com.oppzippy.openscq30.features.modular.ModularPilotAction
+import com.oppzippy.openscq30.features.modular.ModularPilotActionRequest
 import com.oppzippy.openscq30.features.modular.ModularPilotUiState
 import com.oppzippy.openscq30.features.modular.ModularPublishedSession
 import com.oppzippy.openscq30.features.modular.ModularSessionToken
 import com.oppzippy.openscq30.features.modular.closedView
 import com.oppzippy.openscq30.features.modular.connectingView
+import com.oppzippy.openscq30.features.modular.disconnectSurfaceSession
 import com.oppzippy.openscq30.features.modular.failedView
 import com.oppzippy.openscq30.features.modular.readyView
 import com.oppzippy.openscq30.features.modular.snapshot
@@ -717,6 +720,68 @@ class AutoConnectCoordinatorHangGuardTest {
     }
 
     @Test
+    fun aSurfaceDisconnectReleasingAnOldSocketCannotStopAReplacementDeviceService() = runTest {
+        val published = MutableStateFlow(ModularPublishedSession(closedView(0uL), null))
+        val closeEntered = CompletableDeferred<Unit>()
+        val closeReleased = CompletableDeferred<Unit>()
+        val service = mockk<ModularDeviceService>()
+        every { service.sessionView } returns MutableStateFlow(closedView(0uL))
+        every { service.publishedSession } returns published
+        every { service.isOpen } answers { published.value.token != null }
+        var opens = 0L
+        coEvery { service.openSession(any()) } coAnswers {
+            opens += 1
+            published.value = ModularPublishedSession(
+                readyView(1uL, generation = opens.toULong()),
+                ModularSessionToken(opens),
+            )
+        }
+        coEvery { service.closeSession(any()) } coAnswers {
+            closeEntered.complete(Unit)
+            closeReleased.await()
+            published.value = ModularPublishedSession(closedView(2uL), null)
+        }
+        val coordinator = AutoConnectCoordinator(
+            isAutoConnectEnabled = { true },
+            session = service,
+            scope = backgroundScope,
+            targetResolver = ModularTargetResolver(
+                { listOf(realA3954(ADDRESS), realA3954(OTHER_ADDRESS)) },
+                FixedDiscovery(),
+            ),
+            closedMode = { true },
+        )
+        coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+        val shown = coordinator.pilotState.value
+        val tokenA = requireNotNull(shown.sessionToken)
+        val request = ModularPilotActionRequest(
+            action = ModularPilotAction.DISCONNECT,
+            sequence = shown.sequence,
+            processId = "process",
+            sessionGeneration = tokenA.generation,
+            viewRevision = shown.view.revision,
+        )
+        var stops = 0
+        val disconnect = backgroundScope.async { disconnectSurfaceSession(coordinator, request) { stops += 1 } }
+        runCurrent()
+        assertTrue(closeEntered.isCompleted)
+        assertTrue(disconnect.isActive)
+
+        coordinator.requestSavedDeviceOpen(OTHER_ADDRESS)
+        runCurrent()
+        assertEquals(OTHER_ADDRESS.lowercase(), coordinator.activeTargetAddress())
+        assertEquals("the replacement waits for the old socket", 1L, opens)
+
+        closeReleased.complete(Unit)
+        runCurrent()
+        assertEquals(DisconnectOutcome.STALE_REVISION, disconnect.await())
+        assertEquals("the old action cannot stop the replacement service", 0, stops)
+        assertEquals(2L, opens)
+        assertTrue(writable(coordinator))
+    }
+
+    @Test
     fun twoConsecutiveDisconnectsKeepTheGuardAndIgnoreALateReady() = runTest {
         val published = MutableStateFlow(
             ModularPublishedSession(readyView(1uL), ModularSessionToken(1)),
@@ -755,7 +820,7 @@ class AutoConnectCoordinatorHangGuardTest {
 
         firstClose.complete(Unit)
         runCurrent()
-        assertEquals(DisconnectOutcome.DISCONNECTED, first.await())
+        assertEquals(DisconnectOutcome.STALE_REVISION, first.await())
         assertEquals("the second release reached the bridge", 2, closeCalls)
         assertTrue("the second disconnect is still releasing", second.isActive)
 
@@ -773,7 +838,7 @@ class AutoConnectCoordinatorHangGuardTest {
 
         secondClose.complete(Unit)
         runCurrent()
-        assertEquals(DisconnectOutcome.DISCONNECTED, second.await())
+        assertEquals(DisconnectOutcome.STALE_SESSION, second.await())
         assertTrue(coordinator.sessionView.value.connection is ModularConnection.Ready)
     }
 

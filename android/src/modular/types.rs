@@ -301,6 +301,9 @@ pub struct ModularSessionView {
     pub generation: u64,
     /// Current connection state.
     pub connection: ModularConnection,
+    /// An incomplete read made source operations unavailable until reconnecting.
+    #[uniffi(default = false)]
+    pub peer_read_requires_reconnect: bool,
 }
 
 /// Why a session is read-only: its identity or measured state was not recognized.
@@ -1206,6 +1209,7 @@ pub fn view_from_session_with_readout_failure_and_peers(
         revision,
         generation: view.generation,
         connection,
+        peer_read_requires_reconnect: view.peer_read_requires_reconnect,
     }
 }
 

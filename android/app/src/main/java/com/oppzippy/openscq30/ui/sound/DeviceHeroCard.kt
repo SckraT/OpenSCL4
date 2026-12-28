@@ -188,6 +188,7 @@ internal fun DeviceStatusPill(state: ActiveDeviceState?, isDemo: Boolean = false
         isDemo && state == null -> R.string.demo
         state == ActiveDeviceState.Connected -> R.string.connected
         state == ActiveDeviceState.Connecting -> R.string.sound_device_connecting
+        state == ActiveDeviceState.ReadOnly -> R.string.modular_pilot_status_read_only
         else -> R.string.sound_device_not_connected
     }
     DeviceBadge(state = state, text = stringResource(text))
@@ -247,7 +248,7 @@ private fun DeviceBadge(state: ActiveDeviceState?, text: String) {
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
             )
 
-            ActiveDeviceState.Failed, null -> EmptyDot()
+            ActiveDeviceState.ReadOnly, ActiveDeviceState.Failed, null -> EmptyDot()
         }
         Text(text, style = MaterialTheme.typography.labelMedium)
     }
@@ -272,7 +273,7 @@ private fun ControlDot(badge: ControlBadge) {
             color = MaterialTheme.colorScheme.onSecondaryContainer,
         )
 
-        ControlBadge.Unavailable -> EmptyDot()
+        ControlBadge.ReadOnly, ControlBadge.Unavailable -> EmptyDot()
     }
 }
 

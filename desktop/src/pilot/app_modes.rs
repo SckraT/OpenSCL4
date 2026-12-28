@@ -1544,6 +1544,7 @@ mod tests {
             connection,
             last_confirmed,
             peers: None,
+            peer_read_requires_reconnect: false,
         }
     }
 

@@ -71,12 +71,22 @@ internal fun pilotConnectionStatusRes(
     phoneLinkBlocked: Boolean,
     phoneLinkSyncing: Boolean,
 ): Int = when {
+    phoneLinkSyncing && connection.isSettledAfterPhoneLinkReturn() -> connection.statusRes()
     phoneLinkBlocked && phoneLinkSyncing -> R.string.modular_pilot_status_reconnecting
     phoneLinkBlocked -> R.string.sound_device_not_connected
     else -> connection.statusRes()
 }
 
-/** The device list keeps no connected row or battery while the phone-link gate blocks control. */
+internal fun showPhoneLinkBanner(
+    connection: ModularPilotConnection,
+    phoneLinkBlocked: Boolean,
+    phoneLinkSyncing: Boolean,
+): Boolean = phoneLinkBlocked && !(phoneLinkSyncing && connection.isSettledAfterPhoneLinkReturn())
+
+private fun ModularPilotConnection.isSettledAfterPhoneLinkReturn(): Boolean =
+    this is ModularPilotConnection.Failed || this is ModularPilotConnection.ReadOnly
+
+/** A finished recovery keeps its cause and action, while the gate suppresses stale device readings. */
 internal fun phoneLinkGatedActiveDevice(
     address: String?,
     phoneLinkBlocked: Boolean,
@@ -84,7 +94,14 @@ internal fun phoneLinkGatedActiveDevice(
     connected: ActiveDevice?,
 ): ActiveDevice? = when {
     address == null -> null
+
+    phoneLinkBlocked && phoneLinkSyncing && connected != null &&
+        (connected.state == ActiveDeviceState.Failed || connected.state == ActiveDeviceState.ReadOnly) ->
+        connected.copy(batteries = emptyList(), oneEarbudOnly = false)
+
     phoneLinkBlocked && phoneLinkSyncing -> ActiveDevice(address, ActiveDeviceState.Connecting)
+
     phoneLinkBlocked -> null
+
     else -> connected
 }

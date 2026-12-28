@@ -61,6 +61,7 @@ import com.oppzippy.openscq30.features.modular.formatGainTenths
 import com.oppzippy.openscq30.features.modular.summaryRes
 import com.oppzippy.openscq30.ui.pilotConnectionStatusRes
 import com.oppzippy.openscq30.ui.pilotSnapshotPresentation
+import com.oppzippy.openscq30.ui.showPhoneLinkBanner
 
 /**
  * Pilot screen of the modular session.
@@ -112,7 +113,7 @@ fun ModularPilotScreen(
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            if (state.phoneLinkBlocked) {
+            if (showPhoneLinkBanner(state.view.connection, state.phoneLinkBlocked, state.phoneLinkSyncing)) {
                 item { PhoneLinkBanner(syncing = state.phoneLinkSyncing) }
             }
             item { StatusCard(state) }

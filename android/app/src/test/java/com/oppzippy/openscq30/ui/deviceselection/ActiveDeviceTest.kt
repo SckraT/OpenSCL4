@@ -186,20 +186,25 @@ class ActiveDeviceTest {
         assertEquals(
             ActiveDevice(
                 liberty.macAddress,
-                ActiveDeviceState.Connected,
+                ActiveDeviceState.ReadOnly,
                 listOf(
                     DeviceBattery(R.string.sound_overview_left, "77%", 0.77f),
                     DeviceBattery(R.string.sound_overview_right, "66%", 0.66f),
                 ),
+                readOnlySummaryRes = ModularPilotReadOnlyReason.UNKNOWN_IDENTITY.summaryRes(),
             ),
             modularListActiveDevice(liberty.macAddress, state, showOneEarbudBadge = true),
         )
     }
 
     @Test
-    fun aReadOnlySessionWithoutConfirmedStateAndAPoweringOffSessionAreConnecting() {
+    fun aReadOnlySessionWithoutConfirmedStateShowsItsCauseAndAPoweringOffSessionIsConnecting() {
         assertEquals(
-            ActiveDevice(liberty.macAddress, ActiveDeviceState.Connecting),
+            ActiveDevice(
+                liberty.macAddress,
+                ActiveDeviceState.ReadOnly,
+                readOnlySummaryRes = ModularPilotReadOnlyReason.UNKNOWN_IDENTITY.summaryRes(),
+            ),
             modularListActiveDevice(
                 liberty.macAddress,
                 modularState(

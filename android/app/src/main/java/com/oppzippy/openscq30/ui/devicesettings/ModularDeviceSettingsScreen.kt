@@ -97,6 +97,7 @@ import com.oppzippy.openscq30.ui.devicesettings.screens.StatusNotificationScreen
 import com.oppzippy.openscq30.ui.displayedStoredPresetAction
 import com.oppzippy.openscq30.ui.settings.SettingsPage
 import com.oppzippy.openscq30.ui.settings.soundModesViewApplies
+import com.oppzippy.openscq30.ui.showPhoneLinkBanner
 import com.oppzippy.openscq30.ui.sound.BOTH_EARBUDS_SETTING_IDS
 import com.oppzippy.openscq30.ui.sound.LocalPendingSettingWrites
 import com.oppzippy.openscq30.ui.sound.LocalSettingAvailability
@@ -178,16 +179,17 @@ internal data class ModularPeerRefreshLoop(val intervalMillis: Long, val session
  * Resolves the automatic peer-list refresh loop for the displayed state, or null when it must not run.
  *
  * The loop runs only while the Sources route is open, the displayed connection is writable, the
- * confirmed snapshot publishes a source list, and a session owns the displayed state. The caller keeps
- * the loop inside its own effect, so leaving the screen or losing any of these conditions cancels it.
+ * confirmed snapshot publishes a source list, a session owns the displayed state and source reads
+ * are safe on its connection. Leaving the screen or losing any of these conditions cancels the loop.
  */
 internal fun modularPeerRefreshLoop(
     onSourcesRoute: Boolean,
     readOnly: Boolean,
     peersAvailable: Boolean,
     sessionToken: ModularSessionToken?,
+    peerReadRequiresReconnect: Boolean = false,
 ): ModularPeerRefreshLoop? {
-    if (!onSourcesRoute || readOnly || !peersAvailable || sessionToken == null) return null
+    if (!onSourcesRoute || readOnly || !peersAvailable || sessionToken == null || peerReadRequiresReconnect) return null
     return ModularPeerRefreshLoop(MODULAR_PEER_REFRESH_INTERVAL_MS, sessionToken)
 }
 
@@ -332,18 +334,20 @@ fun ModularDeviceSettingsScreen(
         ?.let { id -> SettingGroup.entries.firstOrNull { it.id == id } }
     val readOnly = connection !is ModularPilotConnection.Ready || phoneLinkBlocked
     val peersAvailable = content.peers != null
+    val peerReadRequiresReconnect = pilotState.view.peerReadRequiresReconnect
     val peerRefreshLoop = modularPeerRefreshLoop(
         onSourcesRoute = route == MODULAR_CONNECTIONS,
         readOnly = readOnly,
         peersAvailable = peersAvailable,
         sessionToken = pilotState.sessionToken,
+        peerReadRequiresReconnect = peerReadRequiresReconnect,
     )
     val latestPilotState by rememberUpdatedState(pilotState)
     val latestPendingWrites by rememberUpdatedState(pendingWrites)
     val currentAutomaticRefresh by rememberUpdatedState(onAutomaticRefreshPeers)
     val manualRefreshes = remember { MutableStateFlow(0L) }
     var automaticReadStartedAt by remember { mutableStateOf(0L) }
-    LaunchedEffect(peerRefreshLoop) {
+    LaunchedEffect(peerRefreshLoop, pilotState.view.generation) {
         val interval = peerRefreshLoop?.intervalMillis ?: return@LaunchedEffect
         modularPeerRefreshLoopBody(
             intervalMillis = interval,
@@ -531,14 +535,14 @@ fun ModularDeviceSettingsScreen(
         },
     ) { padding ->
         Column(Modifier.padding(padding)) {
-            if (phoneLinkBlocked) {
+            if (showPhoneLinkBanner(connection, phoneLinkBlocked, phoneLinkSyncing)) {
                 if (phoneLinkSyncing) ModularPhoneLinkSyncingBanner() else ModularPhoneLinkBanner()
             }
             (connection as? ModularPilotConnection.Reconnecting)?.let {
                 ModularReconnectingBanner(it.failure, onRetry)
             }
             lost?.let { ModularLostBanner(it.failure, onRetry) }
-            readOnlyConnection?.let { ModularReadOnlyBanner(it.reason) }
+            readOnlyConnection?.let { ModularReadOnlyBanner(it.reason, onRetry) }
             snapshot.profileStoreFailure?.let { ModularProfileStoreFailureBanner(it) }
             if (pendingWrites.isNotEmpty()) ModularWritePendingBanner()
             writeFeedback?.let { ModularWriteFeedbackCard(it) }
@@ -618,12 +622,16 @@ fun ModularDeviceSettingsScreen(
                     }
                     composable(MODULAR_CONNECTIONS) {
                         SoundConnectionsPage(connectionSettings, writeIfWritable) {
+                            val canManageSources = !readOnly && pendingWrites.isEmpty() && !peerReadRequiresReconnect
+                            if (peerReadRequiresReconnect && connection is ModularPilotConnection.Ready) {
+                                ModularPeerReconnectNotice(enabled = !readOnly, onRetry = onRetry)
+                            }
                             ModularPeerSources(
                                 peers = content.peers,
                                 labelMemory = sourceLabelMemory,
-                                enabled = !readOnly && pendingWrites.isEmpty(),
+                                enabled = canManageSources,
                                 onAction = { peer, action -> onPeerAction(pilotState, peer, action) },
-                                onRefresh = if (!readOnly && pendingWrites.isEmpty()) {
+                                onRefresh = if (canManageSources) {
                                     {
                                         onRefreshPeers(pilotState)
                                         manualRefreshes.update { it + 1 }
@@ -959,6 +967,25 @@ private fun modularStoredPresetResultText(result: ModularPilotStoredPresetResult
 }
 
 @Composable
+private fun ModularPeerReconnectNotice(enabled: Boolean, onRetry: () -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { liveRegion = LiveRegionMode.Polite },
+    ) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Text(stringResource(R.string.modular_peer_read_requires_reconnect))
+            TextButton(
+                onClick = onRetry,
+                enabled = enabled,
+                modifier = Modifier.testTag("modular_sources_reconnect"),
+            ) { Text(stringResource(R.string.modular_pilot_reconnect)) }
+        }
+    }
+}
+
+@Composable
 private fun ModularReconnectingBanner(failure: ModularPilotFailure, onRetry: () -> Unit) {
     Surface(
         color = MaterialTheme.colorScheme.secondaryContainer,
@@ -1057,7 +1084,7 @@ private fun ModularLostBanner(failure: ModularPilotFailure, onRetry: () -> Unit)
 }
 
 @Composable
-private fun ModularReadOnlyBanner(reason: ModularPilotReadOnlyReason) {
+private fun ModularReadOnlyBanner(reason: ModularPilotReadOnlyReason, onRetry: () -> Unit) {
     Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
         Column(
             Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -1073,6 +1100,7 @@ private fun ModularReadOnlyBanner(reason: ModularPilotReadOnlyReason) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
             )
+            TextButton(onClick = onRetry) { Text(stringResource(R.string.sound_overview_retry)) }
         }
     }
 }

@@ -272,6 +272,22 @@ class ModularPilotMappingTest {
     }
 
     @Test
+    fun sourceReadRecoverySurvivesMappingAndClearsWithTheNewRevision() {
+        val initial = ModularSessionView(
+            sessionToken = 1uL,
+            revision = 1uL,
+            generation = 1uL,
+            connection = ModularConnection.Ready(snapshot(peers = null)),
+        )
+        val blocked = initial.copy(revision = 2uL, peerReadRequiresReconnect = true)
+        val recovered = initial.copy(revision = 3uL, generation = 2uL)
+
+        assertFalse(initial.toPilotView().peerReadRequiresReconnect)
+        assertTrue(blocked.toPilotView().peerReadRequiresReconnect)
+        assertFalse(recovered.toPilotView().peerReadRequiresReconnect)
+    }
+
+    @Test
     fun peerToStringRedactsTheDisplayLabel() {
         val peer = ModularPilotPeer(
             id = 1L,

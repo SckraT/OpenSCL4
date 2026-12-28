@@ -424,6 +424,7 @@ fn closed_view() -> ModularSessionView {
         revision: 0,
         generation: 0,
         connection: ModularConnection::Closed,
+        peer_read_requires_reconnect: false,
     }
 }
 
@@ -434,6 +435,7 @@ fn opening_view(session_token: u64) -> ModularSessionView {
         revision: 0,
         generation: 0,
         connection: ModularConnection::Connecting,
+        peer_read_requires_reconnect: false,
     }
 }
 
@@ -2302,6 +2304,7 @@ fn publish_local_revision(inner: &Inner, epoch: u64) -> Option<super::types::Mod
             revision: next_revision,
             generation: state.view.generation,
             connection,
+            peer_read_requires_reconnect: state.view.peer_read_requires_reconnect,
         };
         state.view = mapped.clone();
         let listener = state
@@ -2599,6 +2602,7 @@ mod tests {
             connection: ConnectionState::Ready(state),
             last_confirmed: Some(state),
             peers: None,
+            peer_read_requires_reconnect: false,
         };
         let view = view_from_session(&ready, 7, 5, &readout);
         ServiceState {
@@ -2645,6 +2649,7 @@ mod tests {
             },
             last_confirmed: Some(state),
             peers: None,
+            peer_read_requires_reconnect: false,
         };
 
         let (mapped, snapshot) =
@@ -2695,6 +2700,7 @@ mod tests {
             // retained its last confirmed state on the view.
             last_confirmed: None,
             peers: None,
+            peer_read_requires_reconnect: false,
         };
 
         let (mapped, snapshot) =

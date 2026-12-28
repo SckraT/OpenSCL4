@@ -218,12 +218,13 @@ private fun FeaturedDeviceCard(
     val failed = row.failureSummaryRes != null
     val controlling = row.control == AppControl.Controlling && !failed
     val active = activeDevice?.takeIf {
-        it.macAddress.equals(row.device.macAddress, ignoreCase = true) && it.state == ActiveDeviceState.Connected
+        it.macAddress.equals(row.device.macAddress, ignoreCase = true)
     }
     val showBatteries = controlling || row.device.isDemo
     val state = when {
         row.device.isDemo -> null
         failed -> ActiveDeviceState.Failed
+        row.readOnlySummaryRes != null -> ActiveDeviceState.ReadOnly
         row.control == AppControl.Controlling -> ActiveDeviceState.Connected
         row.control == AppControl.Connecting -> ActiveDeviceState.Connecting
         else -> null
@@ -239,6 +240,7 @@ private fun FeaturedDeviceCard(
         controlBadge = row.controlBadge.takeUnless { row.device.isDemo },
         hint = when {
             row.failureSummaryRes != null -> stringResource(row.failureSummaryRes)
+            row.readOnlySummaryRes != null -> stringResource(row.readOnlySummaryRes)
             !controlling && !row.device.isDemo -> stringResource(R.string.sound_device_not_connected_hint)
             else -> null
         },

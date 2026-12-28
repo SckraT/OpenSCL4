@@ -5768,6 +5768,47 @@ fn a3062_manual_refresh_reads_the_source_list_and_rejects_a_stale_revision() {
 }
 
 #[test]
+fn a3062_peer_read_recovery_is_published_until_a_fresh_connection() {
+    let (service, frames) = open_recorded(
+        DropInboundCommand {
+            inner: VirtualA3062,
+            command: PEERS_READ,
+        },
+        model_target(),
+    );
+    let blocked = wait_for_ready(&service);
+    assert!(blocked.peer_read_requires_reconnect);
+    assert!(snapshot_of(&blocked).peers.is_none());
+
+    assert_eq!(
+        service
+            .refresh_peers(blocked.session_token, blocked.revision)
+            .expect("a blocked refresh returns a typed result"),
+        ModularWriteResult::Failed {
+            failure: ModularCommandFailure::PeerListUnavailable,
+        }
+    );
+    assert_eq!(frames.with_command(PEERS_READ).len(), 1);
+
+    service
+        .close_session()
+        .expect("close the blocked connection");
+    service
+        .open_with(VirtualA3062, model_target())
+        .expect("open a clean connection");
+    let ready = wait_for_ready(&service);
+    assert_ne!(ready.session_token, blocked.session_token);
+    assert!(!ready.peer_read_requires_reconnect);
+    assert!(snapshot_of(&ready).peers.is_some());
+    expect_applied(
+        service
+            .refresh_peers(ready.session_token, ready.revision)
+            .expect("the fresh connection accepts source reads"),
+    );
+    service.close_session().expect("close the clean connection");
+}
+
+#[test]
 fn d1301_targeted_timer_and_alarm_rows_arrive_on_the_confirmed_revision() {
     let (service, frames) = open_recorded(VirtualD1301, model_target());
     let ready = wait_for_ready(&service);

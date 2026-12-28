@@ -202,7 +202,9 @@ registration's latest snapshot before publishing `Ready`. After a timeout, Retry
 waits for the expired open only within a bounded join; an open that has not returned by
 then is abandoned, publishes no session and releases the socket it opened when it
 finally returns. Explicit disconnect clears the connection, and queued revisions
-cannot restart it. An attempt can continue after the bridge releases a socket and
+cannot restart it. If the user selects another device while the old socket is closing,
+the old Disconnect result cannot stop the service that now owns the new selection.
+An attempt can continue after the bridge releases a socket and
 reports its typed failure.
 
 An allowed ACL or profile event, including a companion-presence reconcile,
@@ -297,11 +299,18 @@ back to legacy before another legacy connection starts. With
 loss of an active session starts the 30-second recovery without another ACL event
 even when autoconnect is off; writes stay unavailable until a fresh synchronization,
 an explicit disconnect cancels pending attempts, and the last confirmed snapshot with
-the typed cause and Retry remains shown. `DeviceService` exposes the shared
+the typed cause and Retry remains shown. Retrying recovery for the same target keeps
+that snapshot visible and read-only through the next attempt and its timeout.
+Selecting a different target clears it. The device list shows a terminal failure and
+Retry even when the phone link has returned and writes still await fresh data.
+A settled `ReadOnly` session without a snapshot opens its reason screen. Retrying
+there starts a new attempt to identify the device.
+`DeviceService` exposes the shared
 `ModularPilotState` flow for the standard screen (#424), keeps the session when the
 screen is left, and releases the subscription, the command queue and the socket when
-the service stops. No address, serial number or source name reaches a log, error or
-screen: the autoconnect, receiver, battery and legacy RFCOMM log lines use the
+the service stops. Addresses and serial numbers stay out of logs, errors and the UI.
+The Sources screen alone can display sanitized source names under
+[ADR-0006](adr/0006-multipoint-source-labels.md). The autoconnect, receiver, battery and legacy RFCOMM log lines use the
 redacted address placeholder, and the legacy Connecting notification shows the
 generic connecting state instead of the address.
 
@@ -605,6 +614,14 @@ session drops its private peer list on link loss. Token entries exist only for p
 current confirmed list; forgotten peers are pruned on list updates, a confirmed multipoint-off
 state and an explicit close/reopen clear them, and a transient Ready revision awaiting a
 refreshed list while multipoint stays enabled keeps the tokens and last confirmed projection.
+
+An incomplete source-list response sets `peer_read_requires_reconnect` for the current link.
+The pages have no request ID, so a delayed page could otherwise satisfy a later read.
+The Sources screen stops polling, disables source actions and offers reconnection.
+The session refuses Refresh, Connect, Disconnect and Forget before transmission.
+Other settings remain available. A new link clears the flag and reads its own list.
+A request that expired in the queue before transmission leaves the link usable.
+
 The A3954 spatial profile change while spatial is disabled is the session's two-step
 enable/fresh-read/disable sequence, confirmed with the retained disabled profile. The Rust
 `catalog_tests` cover these paths, the real-binding JVM `ModularCatalogTest` covers source
@@ -672,7 +689,10 @@ does not prevent reading records with representable versions.
 
 On the standard screen the latest action owns the feedback. Dismissing a card targets its action
 number, so an old callback cannot hide a later identical result. A completed store write still refreshes
-the library and notification. The refreshed list reconciles the applied mark by name and record
+the current library and notification. After a successful local deletion, the app clears the
+original model's slots for that name even if the phone link drops before the callback.
+This keeps a new preset with the same name from inheriting the deleted preset's shortcuts.
+The refreshed list reconciles the applied mark by name and record
 version, so a delayed delete cannot clear a newly applied version with the same name. Leaving Ready
 retires pending applications even if the last confirmed snapshot, token and generation remain visible.
 

@@ -4,10 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.features.autoconnect.DisconnectOutcome
+import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkConfirmedIdentity
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkControlGate
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkMonitor
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkReopenRequest
+import com.oppzippy.openscq30.features.phonelink.onPhoneLinkReturn
 import com.oppzippy.openscq30.lib.bindings.ModularProfileStoreException
 import com.oppzippy.openscq30.lib.bindings.ModularServiceException
 import com.oppzippy.openscq30.lib.bindings.ModularSoundModeSetting
@@ -170,13 +172,17 @@ class ModularPilotViewModel @Inject constructor(
                         identity = identity,
                         ready = ready,
                     )
-                    if (!freshness.blocked || !freshness.needsFreshSync) {
+                    val physicallyBlocked = freshness.blocked && !freshness.needsFreshSync &&
+                        signals.access != BluetoothAccess.Unknown
+                    if (!freshness.blocked || physicallyBlocked) {
                         phoneLinkReopen = null
                     }
                     if (freshness.needsFreshSync) {
-                        val last = phoneLinkReopen
-                        if (last == null || (last.identity == identity && last.sequence != state.sequence)) {
-                            phoneLinkReopen = PhoneLinkReopenRequest(identity, state.sequence)
+                        phoneLinkReopen = phoneLinkReopen.onPhoneLinkReturn(
+                            state.view.connection,
+                            identity,
+                            state.sequence,
+                        ) {
                             coordinator.requestSessionReopen(expectedRevision = state.sequence)
                         }
                     }

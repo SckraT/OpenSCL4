@@ -105,9 +105,6 @@ pub struct SessionMachine {
     pub peer_list: Option<DualConnectionsPeers>,
     /// Peer-list synchronization in progress after a confirmed state.
     pub peer_sync: Option<PeerSync>,
-    /// An incomplete list can still arrive on this link. Its pages carry no
-    /// request ID, so a new read is safe only on a new link.
-    pub peer_read_abandoned: bool,
     /// A forget command whose device response is still awaited.
     pub peer_action: Option<PeerAction>,
     /// Wire commands whose empty acknowledgement was left outstanding by a
