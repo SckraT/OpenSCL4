@@ -9,7 +9,7 @@ use openscq30_lib::{
     settings::SettingId,
 };
 
-use crate::{device::SettingIdValuePair, serializable};
+use crate::serializable;
 
 fn settings(values: HashMap<String, serializable::Setting>) -> client::SettingMap {
     values
@@ -231,6 +231,12 @@ pub fn client_sound_mode_scale_value(
     values: HashMap<String, serializable::Setting>,
 ) -> Option<i32> {
     sound_mode::sound_mode_scale_value(&settings(values))
+}
+
+#[derive(uniffi::Record)]
+pub struct SettingIdValuePair {
+    pub(crate) setting: serializable::SettingId,
+    pub(crate) value: serializable::Value,
 }
 
 #[uniffi::export]

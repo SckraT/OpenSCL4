@@ -10,9 +10,9 @@ import com.oppzippy.openscq30.features.modular.StoredQuickPresetNames
 import com.oppzippy.openscq30.features.statusnotification.storage.QuickPresetSlot
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
 import com.oppzippy.openscq30.lib.bindings.ModularLegacyMergeOutcome
+import com.oppzippy.openscq30.lib.bindings.ModularSavedDevices
 import com.oppzippy.openscq30.lib.bindings.ModularServiceException
 import com.oppzippy.openscq30.lib.bindings.mergeLegacyProfileStore
-import com.oppzippy.openscq30.lib.bindings.newSession
 import com.oppzippy.openscq30.lib.bindings.storedQuickPresetNames
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
 import io.mockk.every
@@ -37,7 +37,7 @@ import org.junit.rules.TemporaryFolder
 /**
  * End-to-end update scenario of the Android pilot on the virtual A3954.
  *
- * A 1.x test database (never user data) is created through the 1.x session API,
+ * A synthetic 1.x database is copied into the app data directory,
  * migrated through the exported UniFFI bridge, resolved by a Room quick-preset
  * slot and applied through the modular session. The 1.x source stays intact for
  * the saved devices and the manual profile import.
@@ -101,10 +101,10 @@ class MigratedProfileStoreTest {
 
         // The saved device stays in the 1.x database and the database stays
         // writable for the manual profile import path.
-        newSession(paths.source).use { legacy ->
-            assertEquals(listOf(fixture.device), legacy.pairedDevices())
-            legacy.pair(PairedDevice("00:00:00:00:00:01", "SoundcoreA3028", true))
-            assertEquals(2, legacy.pairedDevices().size)
+        ModularSavedDevices(paths.source).use { savedDevices ->
+            assertEquals(listOf(fixture.device), savedDevices.list())
+            savedDevices.add(PairedDevice("00:00:00:00:00:01", "SoundcoreA3028", true))
+            assertEquals(2, savedDevices.list().size)
         }
         assertEquals(
             "a later successful start does not import the edited source again",

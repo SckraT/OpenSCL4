@@ -1,10 +1,8 @@
 //! UniFFI bridge over the shared saved-device catalog.
 //!
-//! The legacy Android client and the modular path share one SQLite database
-//! (`openscq30_lib.sqlite`) in the same schema. This object exposes the
-//! shared `SavedDevicesStore` operations without creating `OpenSCQ30Session`,
-//! a driver or a transport: reads never create or migrate the database, and
-//! the first `add` or `initialize` of an existing older database migrates it.
+//! The catalog opens the existing Android database (`openscq30_lib.sqlite`).
+//! Reads never create or migrate the database. The first `add` or `initialize`
+//! of an existing older database migrates it.
 //! Errors carry no address, serialized record or raw message, so Kotlin may
 //! map and log them.
 //!

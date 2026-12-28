@@ -1,12 +1,12 @@
 package com.oppzippy.openscq30.features.modular
 
+import com.oppzippy.openscq30.features.migration.LegacyProfileFixture
 import com.oppzippy.openscq30.lib.bindings.ModularDiscoveredDevice
 import com.oppzippy.openscq30.lib.bindings.ModularDiscovery
 import com.oppzippy.openscq30.lib.bindings.ModularDiscoveryException
 import com.oppzippy.openscq30.lib.bindings.ModularDiscoverySource
 import com.oppzippy.openscq30.lib.bindings.ModularSavedDevices
 import com.oppzippy.openscq30.lib.bindings.modularDemoDescriptor
-import com.oppzippy.openscq30.lib.bindings.newSession
 import com.oppzippy.openscq30.lib.wrapper.ConnectionDescriptor
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
 import java.io.File
@@ -46,30 +46,27 @@ class ModularCatalogEndToEndTest {
         val directory = Files.createTempDirectory("openscl4-492-catalog-").toFile()
         val path = File(directory, "openscq30_lib.sqlite").path
         try {
-            val catalog = ModularSavedDevicesCatalog(
-                UniFfiSavedDevicesBridge(ModularSavedDevices(path)),
-                Dispatchers.IO,
-            )
-            assertTrue(catalog.list().isEmpty())
-            assertFalse("a read must not create the database", File(path).exists())
+            ModularSavedDevices(path).use { binding ->
+                val catalog = ModularSavedDevicesCatalog(UniFfiSavedDevicesBridge(binding), Dispatchers.IO)
+                assertTrue(catalog.list().isEmpty())
+                assertFalse("a read must not create the database", File(path).exists())
 
-            // The shared binding serializes the MAC address in the canonical uppercase form of MacAddr6.
-            val saved = PairedDevice(ADDRESS_A3954, "SoundcoreA3954", false)
-            catalog.pair(saved)
-            assertTrue(File(path).exists())
-            assertEquals(listOf(saved), catalog.list())
+                val fixture = LegacyProfileFixture.create(path)
+                assertEquals(listOf(fixture.device), catalog.list())
 
-            newSession(path).use { legacy ->
-                assertEquals(listOf(saved), legacy.pairedDevices())
-                val other = PairedDevice(ADDRESS_P31I, "SoundcoreD1202C", false)
-                legacy.pair(other)
-                assertEquals(setOf(saved, other), catalog.list().toSet())
-                catalog.unpair(ADDRESS_A3954)
-                assertEquals(listOf(other), legacy.pairedDevices())
-                catalog.unpair(ADDRESS_P31I)
-                assertTrue(legacy.pairedDevices().isEmpty())
+                val saved = PairedDevice(ADDRESS_P31I, "SoundcoreD1202C", false)
+                catalog.pair(saved)
+                assertEquals(setOf(fixture.device, saved), catalog.list().toSet())
+                catalog.unpair(fixture.device.macAddress)
             }
-            assertTrue(catalog.list().isEmpty())
+
+            // Reopening the database sees the updated records in the same file.
+            ModularSavedDevices(path).use { binding ->
+                val catalog = ModularSavedDevicesCatalog(UniFfiSavedDevicesBridge(binding), Dispatchers.IO)
+                assertEquals(listOf(PairedDevice(ADDRESS_P31I, "SoundcoreD1202C", false)), catalog.list())
+                catalog.unpair(ADDRESS_P31I)
+                assertTrue(catalog.list().isEmpty())
+            }
         } finally {
             directory.deleteRecursively()
         }

@@ -1,12 +1,6 @@
-#![allow(clippy::inherent_to_string)]
-
-mod api;
 mod client;
-pub mod connection;
-mod device;
 pub mod i18n;
 mod modular;
-pub mod quick_presets;
 pub mod serializable;
 
 use i18n_embed::unic_langid::LanguageIdentifier;
@@ -43,31 +37,6 @@ pub fn init_native_i18n(languages: Vec<serializable::LanguageIdentifier>) {
         tracing::error!("initializing i18n with no languages");
     }
     openscq30_lib::i18n::init(&languages);
-}
-
-#[derive(thiserror::Error, Debug, uniffi::Error)]
-#[uniffi(flat_error)]
-pub enum OpenSCQ30Error {
-    #[error("JsonError: {0:?}")]
-    JsonError(#[from] serde_json::Error),
-    #[error("DeviceError: {0:?}")]
-    DeviceError(#[from] openscq30_lib::device::Error),
-    #[error("StorageError: {0:?}")]
-    StorageError(#[from] openscq30_lib::storage::Error),
-}
-
-#[derive(uniffi::Error, thiserror::Error, Debug)]
-pub enum AndroidError {
-    #[error("{0}")]
-    Other(String),
-    #[error("bluetooth permission denied")]
-    PermissionDenied,
-    #[error("device is not paired")]
-    Unpaired,
-    #[error("bluetooth adapter unavailable")]
-    BluetoothAdapterUnavailable,
-    #[error("connection timed out")]
-    TimedOut,
 }
 
 #[uniffi::export]

@@ -3,7 +3,7 @@ package com.oppzippy.openscq30.features.migration
 import com.oppzippy.openscq30.features.modular.MigratedStoredQuickPresets
 import com.oppzippy.openscq30.features.modular.StoredQuickPresetFailure
 import com.oppzippy.openscq30.features.modular.StoredQuickPresetNames
-import com.oppzippy.openscq30.lib.bindings.newSession
+import com.oppzippy.openscq30.lib.bindings.ModularSavedDevices
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
@@ -32,10 +32,10 @@ class LegacyProfileMigrationBridgeTest {
         marker = File(root, "profiles-migration.json").path,
     )
 
-    /** Creates the 1.x test database with the 1.x session API. */
-    private suspend fun createLegacyDatabase(paths: LegacyProfilePaths) {
-        // Opening the 1.x session creates its schema and runs its own migrations.
-        newSession(paths.source).use { }
+    /** Creates an empty database with the shared SQLite schema. */
+    private fun createLegacyDatabase(paths: LegacyProfilePaths) {
+        check(File(paths.source).createNewFile())
+        ModularSavedDevices(paths.source).use { it.initialize() }
     }
 
     @Test(timeout = 30_000)
