@@ -30,7 +30,6 @@ import com.oppzippy.openscq30.features.modular.ModularPilotSurfaceRevision
 import com.oppzippy.openscq30.features.modular.SavedDevicesCatalog
 import com.oppzippy.openscq30.features.modular.toSurface
 import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
-import com.oppzippy.openscq30.features.phonelink.PhoneLinkConfirmedIdentity
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkControlGate
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkFreshness
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkReopenRequest
@@ -545,7 +544,6 @@ class DeviceService : LifecycleService() {
             ) { status, state, phoneLink ->
                 val modularActive = connections.modularActive
                 val ready = state.view.connection is ModularPilotConnection.Ready
-                val identity = PhoneLinkConfirmedIdentity(state.sessionToken, state.view.revision)
                 val freshness = phoneLinkFreshness(state, phoneLink)
                 val physicallyBlocked = freshness.blocked && !freshness.needsFreshSync &&
                     phoneLink.access != BluetoothAccess.Unknown
@@ -555,7 +553,6 @@ class DeviceService : LifecycleService() {
                 if (modularActive && freshness.needsFreshSync) {
                     phoneLinkReopen = phoneLinkReopen.onPhoneLinkReturn(
                         state.view.connection,
-                        identity,
                         state.sequence,
                     ) {
                         modularCoordinator.requestSessionReopen(expectedRevision = state.sequence)
@@ -728,7 +725,7 @@ class DeviceService : LifecycleService() {
             signals = phoneLink,
             address = modularCoordinator.activeTargetAddress(),
             liveSession = ready,
-            identity = PhoneLinkConfirmedIdentity(state.sessionToken, state.view.revision),
+            sessionToken = state.sessionToken,
             ready = ready,
         )
     }
@@ -738,8 +735,8 @@ class DeviceService : LifecycleService() {
      *
      * It asks [phoneLinkFreshness] rather than the raw monitor snapshot, so the surface handed to the
      * notification builder is read-only in the same returned-link window (`blocked` + `needsFreshSync`) as
-     * the presenter, the root view model and the pilot screen until a fresh confirmed state replaces the one
-     * seen before the loss. The shared builder offers quick-preset slots only on a writable Ready surface,
+     * the presenter, the root view model and the pilot screen until a new session is Ready.
+     * The shared builder offers quick-preset slots only on a writable Ready surface,
      * so they are dropped from the built notification there; the default empty content carries no slots.
      */
     internal fun modularForegroundSurface(state: ModularPilotState): ModularPilotSurface = state.view.toSurface().let {

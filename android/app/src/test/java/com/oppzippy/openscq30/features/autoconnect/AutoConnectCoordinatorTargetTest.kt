@@ -17,11 +17,14 @@ import com.oppzippy.openscq30.lib.bindings.ModularIoStage
 import com.oppzippy.openscq30.lib.bindings.ModularRfcommService
 import com.oppzippy.openscq30.lib.bindings.ModularRfcommTarget
 import com.oppzippy.openscq30.lib.bindings.ModularSessionFailure
+import com.oppzippy.openscq30.lib.bindings.ModularSnapshot
+import com.oppzippy.openscq30.lib.bindings.ModularSoundMode
 import com.oppzippy.openscq30.lib.bindings.ModularTransportFailure
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
 import java.util.UUID
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -317,6 +320,141 @@ class AutoConnectCoordinatorTargetTest {
         advanceTimeBy(WINDOW)
         runCurrent()
         assertNull((fixture.coordinator.sessionView.value.connection as ModularConnection.Failed).lastConfirmed)
+    }
+
+    @Test
+    fun aSavedDeviceRetryKeepsTheReadOnlySnapshotDuringDiscoveryAndItsTimeout() = runTest {
+        var discoveryBlocked = false
+        val fixture = fixture(
+            listOf(realA3954()),
+            discovery = FixedDiscovery {
+                if (discoveryBlocked) awaitCancellation()
+                RfcommServiceDiscovery.Discovered(listOf(SERVICE_UUID))
+            },
+        )
+        val confirmed = confirmSavedDeviceThenFail(fixture)
+
+        discoveryBlocked = true
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+
+        val retrying = fixture.coordinator.sessionView.value.connection as? ModularConnection.Reconnecting
+        assertEquals(confirmed, retrying?.lastConfirmed)
+        assertFalse(writable(fixture.coordinator))
+        assertEquals(1, fixture.bridges.created.size)
+
+        advanceTimeBy(WINDOW)
+        runCurrent()
+        val failed = fixture.coordinator.sessionView.value.connection as ModularConnection.Failed
+        assertTrue(failed.failure is ModularSessionFailure.Timeout)
+        assertEquals(confirmed, failed.lastConfirmed)
+        assertFalse(writable(fixture.coordinator))
+    }
+
+    @Test
+    fun aSavedDeviceRetryKeepsTheReadOnlySnapshotAfterDiscoveryRefuses() = runTest {
+        var reported: RfcommServiceDiscovery = RfcommServiceDiscovery.Discovered(listOf(SERVICE_UUID))
+        val fixture = fixture(listOf(realA3954()), discovery = FixedDiscovery { reported })
+        val confirmed = confirmSavedDeviceThenFail(fixture)
+
+        reported = RfcommServiceDiscovery.Unavailable
+        repeat(2) {
+            fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+            runCurrent()
+
+            val failed = fixture.coordinator.sessionView.value.connection as ModularConnection.Failed
+            assertEquals(
+                ModularSessionFailure.Transport(ModularIoStage.CONNECT, ModularTransportFailure.UNAVAILABLE),
+                failed.failure,
+            )
+            assertEquals(confirmed, failed.lastConfirmed)
+            assertFalse(writable(fixture.coordinator))
+            assertEquals(1, fixture.bridges.created.size)
+        }
+
+        reported = RfcommServiceDiscovery.Discovered(listOf(SERVICE_UUID))
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+        val retrying = fixture.coordinator.sessionView.value.connection as? ModularConnection.Reconnecting
+        assertEquals(confirmed, retrying?.lastConfirmed)
+        assertFalse(writable(fixture.coordinator))
+
+        fixture.bridges.last().emitReady()
+        runCurrent()
+        assertTrue(writable(fixture.coordinator))
+    }
+
+    @Test
+    fun aSavedDeviceRetryDropsTheSnapshotIfTheServiceAtTheSameAddressChanges() = runTest {
+        var reported: RfcommServiceDiscovery = RfcommServiceDiscovery.Discovered(listOf(D1202_UUID))
+        val fixture = fixture(listOf(realA3954()), discovery = FixedDiscovery { reported })
+        confirmSavedDeviceThenFail(fixture)
+
+        reported = RfcommServiceDiscovery.Unavailable
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+
+        reported = RfcommServiceDiscovery.Discovered(listOf(D1202C_UUID))
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+
+        assertEquals(D1202C_UUID, fixture.bridges.last().openRealTargets.single().serviceUuid)
+        assertEquals(ModularConnection.Connecting, fixture.coordinator.sessionView.value.connection)
+        assertFalse(writable(fixture.coordinator))
+    }
+
+    @Test
+    fun aSavedDeviceRetryDropsTheRealSnapshotIfTheSameAddressBecomesADemo() = runTest {
+        var reported: RfcommServiceDiscovery = RfcommServiceDiscovery.Discovered(listOf(SERVICE_UUID))
+        val devices = mutableListOf(realA3954())
+        val fixture = fixture(devices, discovery = FixedDiscovery { reported })
+        confirmSavedDeviceThenFail(fixture)
+
+        reported = RfcommServiceDiscovery.Unavailable
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+
+        devices[0] = PairedDevice(ADDRESS, "SoundcoreA3954", true)
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+
+        assertEquals(1, fixture.bridges.last().openDemoCount)
+        assertEquals(0, fixture.bridges.last().openRealCount)
+        assertNull(fixture.coordinator.activeTargetAddress())
+        assertEquals(ModularConnection.Connecting, fixture.coordinator.sessionView.value.connection)
+        assertFalse(writable(fixture.coordinator))
+    }
+
+    @Test
+    fun aSavedDeviceRetryKeepsTheSnapshotOfTheServiceConfirmedByAutomaticRecovery() = runTest {
+        var reported = listOf(D1202_UUID)
+        val fixture = fixture(
+            listOf(realA3954()),
+            discovery = FixedDiscovery { RfcommServiceDiscovery.Discovered(reported) },
+        )
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+        fixture.bridges.last().emitReady()
+        runCurrent()
+
+        reported = listOf(D1202C_UUID)
+        fixture.bridges.emitFailure()
+        runCurrent()
+        val recovered = fixture.bridges.last()
+        assertEquals(D1202C_UUID, recovered.openRealTargets.single().serviceUuid)
+        recovered.emitReady(mode = ModularSoundMode.NORMAL)
+        runCurrent()
+        val confirmed = (fixture.coordinator.sessionView.value.connection as ModularConnection.Ready).snapshot
+        recovered.emit(failedView(recovered.current.revision + 1uL, ACCESS_DENIED, lastConfirmed = confirmed))
+        runCurrent()
+
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+
+        assertEquals(D1202C_UUID, fixture.bridges.last().openRealTargets.single().serviceUuid)
+        val retrying = fixture.coordinator.sessionView.value.connection as? ModularConnection.Reconnecting
+        assertEquals(confirmed, retrying?.lastConfirmed)
+        assertFalse(writable(fixture.coordinator))
     }
 
     @Test
@@ -885,6 +1023,21 @@ class AutoConnectCoordinatorTargetTest {
 
     private fun realA3954(address: String = ADDRESS) = PairedDevice(address, "SoundcoreA3954", false)
 
+    private fun TestScope.confirmSavedDeviceThenFail(fixture: Fixture): ModularSnapshot {
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+        val bridge = fixture.bridges.last()
+        bridge.emitReady()
+        runCurrent()
+        val confirmed = (fixture.coordinator.sessionView.value.connection as ModularConnection.Ready).snapshot
+
+        bridge.emit(failedView(bridge.current.revision + 1uL, ACCESS_DENIED, lastConfirmed = confirmed))
+        runCurrent()
+        val failed = fixture.coordinator.sessionView.value.connection as ModularConnection.Failed
+        assertEquals(confirmed, failed.lastConfirmed)
+        return confirmed
+    }
+
     private fun TestScope.fixture(
         devices: List<PairedDevice>,
         discovery: FixedDiscovery = FixedDiscovery(RfcommServiceDiscovery.Discovered(listOf(SERVICE_UUID))),
@@ -922,7 +1075,7 @@ class AutoConnectCoordinatorTargetTest {
         val discovery: FixedDiscovery,
     )
 
-    private class FixedDiscovery(private val result: (String) -> RfcommServiceDiscovery) :
+    private class FixedDiscovery(private val result: suspend (String) -> RfcommServiceDiscovery) :
         RfcommServiceDiscoverySource {
         val requested = mutableListOf<String>()
 

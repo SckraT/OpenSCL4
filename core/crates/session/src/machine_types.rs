@@ -114,10 +114,11 @@ pub struct SessionView {
     /// The remembered multipoint peers read for this connection, when the model
     /// reports them.
     ///
-    /// Entries carry their connection state and opaque identity, in device
-    /// order; the addresses and names never leave the parser. The list is
-    /// dropped when a confirmed state cannot have peers, and a confirmed
-    /// multipoint toggle drops or re-reads it.
+    /// Entries carry their connection state, opaque identity and any sanitized
+    /// display label, in device order (ADR-0006). Addresses and raw name bytes
+    /// stay internal, and diagnostic peer-list captures keep only metadata.
+    /// The list is dropped when a confirmed state cannot have peers, and a
+    /// confirmed multipoint toggle drops or re-reads it.
     pub peers: Option<Arc<[DualConnectionsPeer]>>,
     /// An incomplete peer read may still deliver pages on this connection.
     /// The pages carry no request ID, so a new read is safe on a new link.

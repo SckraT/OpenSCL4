@@ -35,11 +35,9 @@ import com.oppzippy.openscq30.features.modular.ModularPilotPeerAction
 /**
  * Remembered multipoint sources of the confirmed snapshot.
  *
- * Rows show the sanitized display label the device reported (or a localized fallback) and the confirmed
- * active/remembered state. A name, address or position is never an identity: every action submits the
- * opaque token of the row the user saw, and the service binds that token to the displayed revision.
- * Duplicate, blank, malformed and oversized labels fall back without using the name to address a peer.
- * The list itself is never edited optimistically.
+ * Rows show a sanitized display label or a localized fallback and the confirmed active/remembered state.
+ * Actions address peers by an unambiguous opaque token bound by the service to the displayed revision.
+ * Duplicate, blank, malformed and oversized labels fall back. The list is updated from confirmed snapshots.
  */
 internal sealed interface ModularSourceLabel {
     data class Name(val text: String) : ModularSourceLabel
@@ -58,7 +56,10 @@ internal sealed interface ModularSourceLabel {
 internal data class ModularSourcePresentation(
     val labels: Map<Long, ModularSourceLabel>,
     val controlsThisDevice: Map<Long, Boolean?>,
-)
+    val ambiguousPeerIds: Set<Long>,
+) {
+    fun canActOn(peerId: Long): Boolean = peerId in labels && peerId !in ambiguousPeerIds
+}
 
 internal class ModularSourceLabelMemory {
     private val fallbackOrdinals = mutableMapOf<Long, Int>()
@@ -67,14 +68,14 @@ internal class ModularSourceLabelMemory {
 
     fun presentation(peers: List<ModularPilotPeer>): ModularSourcePresentation {
         // The control marker is decided once per confirmed list by the shared Rust rule (ADR-0006).
-        // The DTO publishes at most one true claim. Kotlin does not recompute the bridge's identity
-        // rule; it only defends against a violation of that invariant by presenting the list as
-        // unresolved, so a malformed DTO can never render two controlling phones or skip a warning.
+        // Defend against malformed DTOs with multiple controlling claims or repeated opaque identities.
         val ambiguousControls = peers.count { peer -> peer.controlsThisDevice == true } > 1
+        val ambiguousPeerIds = peers.groupingBy { it.id }.eachCount().filterValues { it > 1 }.keys
         val controls: Map<Long, Boolean?> = peers.associate { peer ->
-            peer.id to if (ambiguousControls) null else peer.controlsThisDevice
+            peer.id to if (ambiguousControls || peer.id in ambiguousPeerIds) null else peer.controlsThisDevice
         }
-        val availableNames = peers.associate { peer -> peer.id to usableSourceName(peer.sourceName) }
+        val availableNames = peers.filter { it.id !in ambiguousPeerIds }
+            .associate { peer -> peer.id to usableSourceName(peer.sourceName) }
         val counts = availableNames.values.filterNotNull().groupingBy { it.lowercase() }.eachCount()
         val labels = peers.associate { peer ->
             val uniqueName = availableNames[peer.id]?.takeIf { counts.getValue(it.lowercase()) == 1 }
@@ -84,7 +85,7 @@ internal class ModularSourceLabelMemory {
                 else -> ModularSourceLabel.Fallback(fallbackOrdinal(peer.id))
             }
         }
-        return ModularSourcePresentation(labels, controls)
+        return ModularSourcePresentation(labels, controls, ambiguousPeerIds)
     }
 
     private fun fallbackOrdinal(id: Long): Int =
@@ -99,7 +100,7 @@ internal class ModularSourceLabelMemory {
  */
 internal data class ModularSourceSelection(val peerId: Long, val peers: List<ModularPilotPeer>) {
     fun currentPeer(peers: List<ModularPilotPeer>): ModularPilotPeer? =
-        if (peers == this.peers) peers.firstOrNull { it.id == peerId } else null
+        if (peers == this.peers) peers.singleOrNull { it.id == peerId } else null
 }
 
 /**
@@ -250,8 +251,9 @@ internal fun ModularPeerSources(
                 modifier = Modifier.testTag("modular_sources_empty"),
             )
         }
-        peers.forEach { peer ->
-            key(peer.id) {
+        peers.forEachIndexed { index, peer ->
+            key(peer.id, index.takeIf { peer.id in presentation.ambiguousPeerIds }) {
+                val actionsEnabled = enabled && presentation.canActOn(peer.id)
                 val sourceLabel = when (val label = labels.getValue(peer.id)) {
                     is ModularSourceLabel.Name -> label.text
 
@@ -313,10 +315,10 @@ internal fun ModularPeerSources(
                                     label = stringResource(R.string.modular_source_disconnect),
                                     tag = "modular_source_disconnect_${peer.id}",
                                     describedLabel = sourceLabel,
-                                    enabled = enabled,
+                                    enabled = actionsEnabled,
                                     outlined = true,
                                 ) {
-                                    if (enabled) {
+                                    if (actionsEnabled) {
                                         if (controlsThisDevice[peer.id] != false) {
                                             disconnectSelection = ModularSourceSelection(peer.id, peers)
                                         } else {
@@ -329,18 +331,20 @@ internal fun ModularPeerSources(
                                     label = stringResource(R.string.modular_source_connect),
                                     tag = "modular_source_connect_${peer.id}",
                                     describedLabel = sourceLabel,
-                                    enabled = enabled,
+                                    enabled = actionsEnabled,
                                     outlined = true,
-                                ) { onAction(peer, ModularPilotPeerAction.CONNECT) }
+                                ) {
+                                    if (actionsEnabled) onAction(peer, ModularPilotPeerAction.CONNECT)
+                                }
                             }
                             PeerActionButton(
                                 label = stringResource(R.string.modular_source_forget),
                                 tag = "modular_source_forget_${peer.id}",
                                 describedLabel = sourceLabel,
-                                enabled = enabled,
+                                enabled = actionsEnabled,
                                 outlined = false,
                                 onClick = {
-                                    if (enabled) forgetSelection = ModularSourceSelection(peer.id, peers)
+                                    if (actionsEnabled) forgetSelection = ModularSourceSelection(peer.id, peers)
                                 },
                             )
                         }

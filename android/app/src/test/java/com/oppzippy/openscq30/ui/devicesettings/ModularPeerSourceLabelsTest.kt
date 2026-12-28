@@ -2,6 +2,7 @@ package com.oppzippy.openscq30.ui.devicesettings
 
 import com.oppzippy.openscq30.features.modular.ModularPilotPeer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
@@ -79,6 +80,21 @@ class ModularPeerSourceLabelsTest {
             presentation,
             memory.presentation(listOf(second, foreign, first)),
         )
+    }
+
+    @Test
+    fun aDuplicateTokenUsesAnUnresolvedFallbackAndCannotSelectEitherSource() {
+        val memory = ModularSourceLabelMemory()
+        val phone = ModularPilotPeer(id = 7L, connected = true, controlsThisDevice = true, sourceName = "Phone")
+        val old = ModularPilotPeer(id = 7L, connected = false, controlsThisDevice = false, sourceName = "Old")
+
+        listOf(listOf(phone, old), listOf(old, phone)).forEach { peers ->
+            val presentation = memory.presentation(peers)
+            assertEquals(mapOf(phone.id to null), presentation.controlsThisDevice)
+            assertEquals(ModularSourceLabel.Fallback(1), presentation.labels[phone.id])
+            assertFalse(presentation.canActOn(phone.id))
+            assertEquals(null, ModularSourceSelection(phone.id, peers).currentPeer(peers))
+        }
     }
 
     @Test

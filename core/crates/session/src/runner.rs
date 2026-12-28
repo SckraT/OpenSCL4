@@ -102,11 +102,10 @@ impl SessionHandle {
     /// The list is read during synchronization when the model supports the
     /// legacy read and its state enables multipoint, dropped when a confirmed
     /// state cannot have peers, and re-read after a confirmed toggle enables
-    /// multipoint. Entries carry their connection state and the opaque
-    /// [`crate::PeerId`] of the same snapshot, in device order; peer names are
-    /// dropped while parsing and this accessor never publishes peer addresses
-    /// or names. The id, not the position, is what
-    /// [`SessionCommand::ForgetPeer`] accepts: it keeps addressing the same
+    /// multipoint. Entries carry their connection state, the opaque
+    /// [`crate::PeerId`] of the same snapshot and any sanitized display label
+    /// (ADR-0006), in device order. [`SessionCommand::ForgetPeer`] addresses an
+    /// entry by its id: it keeps addressing the same
     /// remembered device when the list shifts, and an id the confirmed list no
     /// longer holds is rejected before a frame. The value is read from the same
     /// session snapshot as [`Self::subscribe`]: it is exactly the `peers` field
@@ -116,9 +115,9 @@ impl SessionHandle {
     /// the internal, doc-hidden `peer-frame-internals` hook that this crate
     /// enables. That hook is an integration seam, not a barrier: Cargo unifies
     /// features, so a crate that depends on both `openscl4-models` and this
-    /// crate compiles it too. The guarantee is that no published value, `Debug`
-    /// form, log or diagnostic export formats an address. `None` means the list
-    /// is unavailable.
+    /// crate compiles it too. Addresses stay internal to the peer values, and
+    /// `Debug`, logs and diagnostic exports omit addresses and labels.
+    /// `None` means the list is unavailable.
     pub fn dual_connections_peers(&self) -> Option<Arc<[DualConnectionsPeer]>> {
         self.view.borrow().peers.clone()
     }

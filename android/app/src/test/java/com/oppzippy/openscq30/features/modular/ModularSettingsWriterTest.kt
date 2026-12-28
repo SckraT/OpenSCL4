@@ -726,9 +726,14 @@ class ModularSettingsWriterTest {
     fun anOrdinaryWriteReturningAfterAnAclDisconnectIsReportedUnconfirmedNeverApplied() = runBlocking {
         val core = linkedCore(address)
         val gate = PhoneLinkControlGate()
-        fun blocked(): Boolean =
-            gate.update(core.snapshot.value, address, liveSession = true, identity = 4L, ready = true).blocked
         val state = MutableStateFlow(readyState())
+        fun blocked(): Boolean = gate.update(
+            core.snapshot.value,
+            address,
+            liveSession = true,
+            sessionToken = state.value.sessionToken,
+            ready = true,
+        ).blocked
         val displayed = state.value
         val entered = CompletableDeferred<Unit>()
         val release = CompletableDeferred<ModularPilotWriteOutcome>()
@@ -769,9 +774,14 @@ class ModularSettingsWriterTest {
     fun aLiveEqualizerDuringAnAclDisconnectIsNotSentAndShowsNoStaleResult() = runBlocking {
         val core = linkedCore(address)
         val gate = PhoneLinkControlGate()
-        fun blocked(): Boolean =
-            gate.update(core.snapshot.value, address, liveSession = true, identity = 4L, ready = true).blocked
         val state = MutableStateFlow(readyState())
+        fun blocked(): Boolean = gate.update(
+            core.snapshot.value,
+            address,
+            liveSession = true,
+            sessionToken = state.value.sessionToken,
+            ready = true,
+        ).blocked
         val displayed = state.value
         val entered = CompletableDeferred<Unit>()
         val release = CompletableDeferred<ModularPilotLiveEqualizerOutcome>()
@@ -800,7 +810,7 @@ class ModularSettingsWriterTest {
         writer.submitLiveEqualizer(displayed, listOf(10, 20))
         assertEquals("no new live EQ is published while the link is blocked", 1, liveCalls)
 
-        // Returning to the old Ready identity is still not a fresh synchronization.
+        // Returning to the old Ready session keeps writes blocked.
         core.onAclConnected(address)
         assertTrue("the former Ready waits for a fresh synchronization", blocked())
         writer.submitLiveEqualizer(displayed, listOf(10, 20))

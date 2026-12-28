@@ -872,12 +872,12 @@ class ModularPilotSurfaceTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun aPhoneLinkLossMakesReadySurfacesReadOnlyUntilAFreshReadyRevision() = runTest {
+    fun aPhoneLinkLossMakesReadySurfacesReadOnlyUntilANewReadySession() = runTest {
         val sink = RecordingSurfaceSink()
         val monitor = FakePhoneLinkMonitor(
             PhoneLinkSignals(BluetoothAccess.Ready, profileAddresses = setOf("AA:BB:CC:DD:EE:FF")),
         )
-        val ready = MutableStateFlow(state(sequence = 4L))
+        val ready = MutableStateFlow(phoneLinkReady(sequence = 4L, token = 1L))
         val coordinator = mockk<AutoConnectCoordinator> {
             every { pilotState } returns ready
             every { activeTargetAddress() } returns "AA:BB:CC:DD:EE:FF"
@@ -908,24 +908,24 @@ class ModularPilotSurfaceTest {
             (sink.surfaces.last() as ModularPilotSurface.Ready).writable,
         )
 
-        ready.value = state(sequence = 5L)
+        ready.value = phoneLinkReady(sequence = 5L, token = 2L)
         runCurrent()
         assertTrue(
-            "a fresh Ready revision clears the block",
+            "a new Ready session clears the block",
             (sink.surfaces.last() as ModularPilotSurface.Ready).writable,
         )
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun anAclDisconnectMakesEveryReadySurfaceReadOnlyUntilAFreshReadyRevision() = runTest {
+    fun anAclDisconnectMakesEveryReadySurfaceReadOnlyUntilANewReadySession() = runTest {
         val sink = RecordingSurfaceSink()
         val core = PhoneLinkMonitorCore().apply {
             applyScan(BluetoothAccess.Ready, setOf("AA:BB:CC:DD:EE:FF"))
             onAclConnected("AA:BB:CC:DD:EE:FF")
         }
         val monitor = FakePhoneLinkMonitor(core.snapshot.value)
-        val ready = MutableStateFlow(state(sequence = 4L))
+        val ready = MutableStateFlow(phoneLinkReady(sequence = 4L, token = 1L))
         val coordinator = mockk<AutoConnectCoordinator> {
             every { pilotState } returns ready
             every { activeTargetAddress() } returns "AA:BB:CC:DD:EE:FF"
@@ -960,10 +960,17 @@ class ModularPilotSurfaceTest {
             (sink.surfaces.last() as ModularPilotSurface.Ready).writable,
         )
 
-        ready.value = state(sequence = 5L)
+        ready.value = phoneLinkReady(sequence = 5L, token = 1L)
+        runCurrent()
+        assertFalse(
+            "a local revision from the former session stays read-only",
+            (sink.surfaces.last() as ModularPilotSurface.Ready).writable,
+        )
+
+        ready.value = phoneLinkReady(sequence = 6L, token = 2L)
         runCurrent()
         assertTrue(
-            "a fresh Ready revision clears the block",
+            "a new Ready session clears the block",
             (sink.surfaces.last() as ModularPilotSurface.Ready).writable,
         )
     }
@@ -978,7 +985,7 @@ class ModularPilotSurfaceTest {
             onAclConnected(address)
         }
         val monitor = FakePhoneLinkMonitor(core.snapshot.value)
-        val ready = MutableStateFlow(state(sequence = 4L))
+        val ready = MutableStateFlow(phoneLinkReady(sequence = 4L, token = 1L))
         val coordinator = mockk<AutoConnectCoordinator> {
             every { pilotState } returns ready
             every { activeTargetAddress() } returns address
@@ -1045,10 +1052,10 @@ class ModularPilotSurfaceTest {
         assertEquals(1, disconnects)
         assertEquals(1, retries)
 
-        // The link returns and a fresh Ready revision clears the gate and admits a write again.
+        // The link returns and a new Ready session admits a write again.
         core.onAclConnected(address)
         monitor.signals.value = core.snapshot.value
-        ready.value = state(sequence = 5L)
+        ready.value = phoneLinkReady(sequence = 5L, token = 2L)
         runCurrent()
         assertFalse(presenter.isControlBlocked())
         assertEquals(
@@ -1077,6 +1084,12 @@ class ModularPilotSurfaceTest {
 
     private fun state(sequence: Long, mode: ModularSoundMode = ModularSoundMode.NOISE_CANCELING): ModularPilotState =
         ModularPilotState(sequence, view(revision = sequence, mode = mode))
+
+    private fun phoneLinkReady(sequence: Long, token: Long) = ModularPilotState(
+        sequence = sequence,
+        view = view(revision = sequence, generation = token),
+        sessionToken = ModularSessionToken(token),
+    )
 
     private fun view(
         revision: Long,

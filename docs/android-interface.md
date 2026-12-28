@@ -303,6 +303,11 @@ the typed cause and Retry remains shown. Retrying recovery for the same target k
 that snapshot visible and read-only through the next attempt and its timeout.
 Selecting a different target clears it. The device list shows a terminal failure and
 Retry even when the phone link has returned and writes still await fresh data.
+After Android reports the Bluetooth link lost and it returns, control remains read-only
+until a new session token reaches `Ready`. Republishing data from the previous session
+keeps writes blocked. If such a publication advances the surface sequence, the owner
+requests a reopen for the latest sequence. An in-progress recovery keeps its existing
+time limit and offers Retry if it fails.
 A settled `ReadOnly` session without a snapshot opens its reason screen. Retrying
 there starts a new attempt to identify the device.
 `DeviceService` exposes the shared

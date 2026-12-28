@@ -32,7 +32,6 @@ import com.oppzippy.openscq30.features.modular.snapshot as fakeSnapshot
 import com.oppzippy.openscq30.features.modular.summaryRes
 import com.oppzippy.openscq30.features.modular.toPilotSnapshot
 import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
-import com.oppzippy.openscq30.features.phonelink.PhoneLinkConfirmedIdentity
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkControlGate
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkMonitor
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkSignals
@@ -899,10 +898,7 @@ class OpenSCQ30RootViewModelTest {
             signals = phoneLinkSignals.value,
             address = mac,
             liveSession = true,
-            identity = PhoneLinkConfirmedIdentity(
-                modularState.value.sessionToken,
-                modularState.value.view.revision,
-            ),
+            sessionToken = modularState.value.sessionToken,
             ready = true,
         ).blocked
 
@@ -943,8 +939,17 @@ class OpenSCQ30RootViewModelTest {
             connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
             token = 9,
         )
-        assertTrue("a fresh confirmed identity clears the root gate", !viewModel.phoneLinkBlockedState.value)
-        assertTrue("a fresh confirmed identity clears every owner gate", !otherOwnerBlocked())
+        assertTrue("a local revision stays blocked on the root gate", viewModel.phoneLinkBlockedState.value)
+        assertTrue("a local revision stays blocked on the other owner gate", otherOwnerBlocked())
+
+        modularState.value = stateOf(
+            sequence = 5,
+            revision = 1,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 10,
+        )
+        assertTrue("a new Ready session clears the root gate", !viewModel.phoneLinkBlockedState.value)
+        assertTrue("a new Ready session clears the other owner gate", !otherOwnerBlocked())
         store.clear()
     }
 
@@ -1554,7 +1559,7 @@ class OpenSCQ30RootViewModelTest {
             assertEquals(failure.summaryRes(), failedList.featured?.failureSummaryRes)
             assertEquals(TapAction.Retry, failedList.featured?.tapAction)
 
-            // Only a freshly confirmed Ready identity clears the gate.
+            // A new Ready session clears the gate.
             modularState.value = stateOf(
                 sequence = 4,
                 revision = 3,

@@ -174,7 +174,7 @@ class ModularPilotPhoneLinkTest {
         testDispatcher.scheduler.advanceUntilIdle()
         verify(exactly = 1) { coordinator.requestSessionReopen(any()) }
 
-        // Only a freshly confirmed Ready revision clears the gate.
+        // A new Ready session clears the gate.
         state.value = readyState(sequence = 6L, token = ModularSessionToken(2L))
         pumpUntil { !viewModel.uiState.value.phoneLinkBlocked && !viewModel.uiState.value.phoneLinkSyncing }
         verify(exactly = 1) { coordinator.requestSessionReopen(any()) }
@@ -246,11 +246,11 @@ class ModularPilotPhoneLinkTest {
 
         viewModel.changeMode(option)
         pumpUntil { writes == 1 }
-        assertEquals("the live gate agrees with the fresh confirmed identity", 1, writes)
+        assertEquals("the live gate admits the write to the new Ready session", 1, writes)
     }
 
     @Test
-    fun aRepublishedConfirmedSnapshotUnderANewSequenceRequestsTheReopenAgain() = runTest(testDispatcher) {
+    fun aRepublishedSnapshotAndALocalRevisionBothRetryReopenAndKeepWritesBlocked() = runTest(testDispatcher) {
         every { coordinator.pilotState } returns state
         every { coordinator.activeTargetAddress() } returns address
         val core = linkedCore()
@@ -274,10 +274,19 @@ class ModularPilotPhoneLinkTest {
         assertTrue("the republished snapshot still needs a fresh sync", viewModel.uiState.value.phoneLinkSyncing)
         verify(exactly = 1) { coordinator.requestSessionReopen(expectedRevision = 6L) }
 
+        // A delayed profile observation and a local-only publication keep the same session token.
+        core.onProfileDevices(profile = 1, addresses = setOf(address))
+        monitor.signals.value = core.snapshot.value
+        state.value = state.value.copy(sequence = 7L, view = state.value.view.copy(revision = 2L))
+        pumpUntil { viewModel.uiState.value.sequence == 7L }
+        assertTrue("the local revision leaves the phone-link gate blocked", viewModel.uiState.value.phoneLinkBlocked)
+        assertFalse("the local revision leaves writes disabled", viewModel.uiState.value.isWritable)
+        verify(exactly = 1) { coordinator.requestSessionReopen(expectedRevision = 7L) }
+
         // A fresh confirmed snapshot of another session clears the block without another request.
-        state.value = readyState(sequence = 7L, token = ModularSessionToken(2L))
+        state.value = readyState(sequence = 8L, token = ModularSessionToken(2L))
         pumpUntil { !viewModel.uiState.value.phoneLinkBlocked && !viewModel.uiState.value.phoneLinkSyncing }
-        verify(exactly = 2) { coordinator.requestSessionReopen(any()) }
+        verify(exactly = 3) { coordinator.requestSessionReopen(any()) }
         assertTrue(viewModel.uiState.value.isWritable)
     }
 

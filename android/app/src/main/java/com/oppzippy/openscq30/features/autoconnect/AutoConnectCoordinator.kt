@@ -357,6 +357,9 @@ class AutoConnectCoordinator private constructor(
         /** The target resolved for [campaignTarget]; attempts of the campaign never reselect it. */
         private var resolvedTarget: ModularSessionTarget? = null
 
+        /** The read-only snapshot's target while a saved selection awaits successful resolution. */
+        private var retrySnapshotTarget: ModularSessionTarget? = null
+
         /** Set by an explicit disconnect and cleared by any manual or system attempt request. */
         @Volatile
         private var explicitlyDisconnected = false
@@ -383,7 +386,8 @@ class AutoConnectCoordinator private constructor(
             events.trySend(Event.Reopen(expectedRevision))
         }
 
-        fun activeTargetAddress(): String? = (resolvedTarget as? ModularSessionTarget.Rfcomm)?.macAddress
+        fun activeTargetAddress(): String? = ((resolvedTarget ?: retrySnapshotTarget) as? ModularSessionTarget.Rfcomm)
+            ?.macAddress
 
         fun requestSavedOpen(macAddress: String, expectedRevision: Long? = null, fromSystemEvent: Boolean = false) {
             events.trySend(Event.SavedDeviceOpen(macAddress, expectedRevision, fromSystemEvent))
@@ -523,8 +527,6 @@ class AutoConnectCoordinator private constructor(
                     clearProfileBinding()
                     beginPendingResolution(
                         target = target,
-                        previousResolved = null,
-                        origin = ResolutionOrigin.Manual,
                         lookupProfile = true,
                     )
                 }
@@ -571,8 +573,6 @@ class AutoConnectCoordinator private constructor(
             when (immediate) {
                 null -> beginPendingResolution(
                     target = target,
-                    previousResolved = null,
-                    origin = ResolutionOrigin.Reopen,
                     lookupProfile = false,
                 )
 
@@ -635,13 +635,7 @@ class AutoConnectCoordinator private constructor(
                 startResolvedCampaign(target, immediate.target)
                 return
             }
-            val previousResolved = resolvedTarget?.takeIf { target == campaignTarget }
-            beginPendingResolution(
-                target = target,
-                previousResolved = previousResolved,
-                origin = ResolutionOrigin.Saved,
-                lookupProfile = false,
-            )
+            beginPendingResolution(target, lookupProfile = false)
         }
 
         private fun onSystemOpen(address: String) {
@@ -676,7 +670,7 @@ class AutoConnectCoordinator private constructor(
          *
          * The catalog read and the binder calls of the Android discovery are bounded by the attempt
          * deadline, so a resolver that never returns cannot leave the attempt without its window or hold
-         * the queue. The queue publishes Connecting and starts the window before this call begins.
+         * the queue. The queue publishes the pending connection and starts the window before this call begins.
          */
         private suspend fun resolveSavedTarget(saved: CampaignTarget.SavedDevice): ModularTargetResolution {
             val resolver = targetResolver ?: return ModularTargetResolution.Failed(TARGET_UNAVAILABLE)
@@ -684,38 +678,32 @@ class AutoConnectCoordinator private constructor(
                 ?: ModularTargetResolution.Failed(TIMEOUT_FAILURE)
         }
 
-        private fun beginPendingResolution(
-            target: CampaignTarget,
-            previousResolved: ModularSessionTarget?,
-            origin: ResolutionOrigin,
-            lookupProfile: Boolean,
-        ) {
-            val wasInProgress = isInProgress()
-            val sameTarget = target == campaignTarget
-            if (wasInProgress) {
-                releaseForSwitch()
-            } else if (!sameTarget || previousResolved == null) {
+        private fun beginPendingResolution(target: CampaignTarget, lookupProfile: Boolean) {
+            val previousTarget = (resolvedTarget ?: retrySnapshotTarget).takeIf { target == campaignTarget }
+            val previousFailure = (_view.value.connection as? ModularConnection.Reconnecting)?.failure ?: lastFailure
+            if (isInProgress()) releaseAttempt()
+            if (previousTarget == null) {
                 clearConfirmedTarget()
             }
             campaignTarget = target
-            resolvedTarget = previousResolved
+            resolvedTarget = null
+            retrySnapshotTarget = previousTarget?.takeIf { lastConfirmed != null }
+            currentToken = null
             targetKey += 1
             disconnectInProgress = false
             explicitlyDisconnected = false
             phase = Phase.Opening
             retryIndex = 0
             lastFailure = null
-            publish(ModularConnection.Connecting)
+            publishRecovering(previousFailure ?: ModularSessionFailure.Closed)
             val attempt = nextEpoch()
-            startPendingResolution(attempt, target, previousResolved, origin, lookupProfile)
+            startPendingResolution(attempt, target, lookupProfile)
             startWindow(attempt)
         }
 
         private fun startPendingResolution(
             attempt: Long,
             target: CampaignTarget,
-            previousResolved: ModularSessionTarget?,
-            origin: ResolutionOrigin,
             lookupProfile: Boolean,
         ) {
             val saved = target as? CampaignTarget.SavedDevice
@@ -725,8 +713,6 @@ class AutoConnectCoordinator private constructor(
                         attempt = attempt,
                         target = target,
                         resolution = ModularTargetResolution.Failed(TARGET_UNAVAILABLE),
-                        previousResolved = previousResolved,
-                        origin = origin,
                         lookupProfile = lookupProfile,
                     ),
                 )
@@ -740,8 +726,6 @@ class AutoConnectCoordinator private constructor(
                         attempt = attempt,
                         target = target,
                         resolution = resolution,
-                        previousResolved = previousResolved,
-                        origin = origin,
                         lookupProfile = lookupProfile,
                     ),
                 )
@@ -754,24 +738,18 @@ class AutoConnectCoordinator private constructor(
             if (event.target != campaignTarget) return
             resolutionJob = null
             when (val resolution = event.resolution) {
-                is ModularTargetResolution.Failed -> {
-                    resolvedTarget = null
-                    clearConfirmedTarget()
-                    lose(resolution.failure)
-                }
+                is ModularTargetResolution.Failed -> lose(resolution.failure)
 
                 is ModularTargetResolution.Selected -> {
-                    val reused = event.previousResolved != null && resolution.target == event.previousResolved
-                    if (event.previousResolved != null && !reused) {
-                        clearConfirmedTarget()
-                    }
+                    val targetChanged = retrySnapshotTarget != null && resolution.target != retrySnapshotTarget
                     resolvedTarget = resolution.target
-                    val refresh = when (event.origin) {
-                        ResolutionOrigin.Manual -> false
-                        ResolutionOrigin.Saved -> reused && resolution.target is ModularSessionTarget.Rfcomm
-                        ResolutionOrigin.Reopen -> resolution.target is ModularSessionTarget.Rfcomm
+                    retrySnapshotTarget = null
+                    if (targetChanged) {
+                        clearConfirmedTarget()
+                        publish(ModularConnection.Connecting)
                     }
-                    startAttempt(event.attempt, refreshRealTarget = refresh)
+                    // This attempt opens the target just checked against the snapshot's owner.
+                    startAttempt(event.attempt)
                     if (event.lookupProfile) {
                         launchProfileLookup()
                     }
@@ -825,6 +803,7 @@ class AutoConnectCoordinator private constructor(
 
         private fun clearConfirmedTarget() {
             lastConfirmed = null
+            retrySnapshotTarget = null
             lastFailure = null
             currentToken = null
             explicitlyDisconnected = false
@@ -972,12 +951,12 @@ class AutoConnectCoordinator private constructor(
             if (attempt != epoch) return
             if (phase != Phase.Opening && phase != Phase.Recovering) return
             when (outcome) {
-                AttemptOutcome.Settled -> onSettled()
+                is AttemptOutcome.Settled -> onSettled(outcome.target)
                 is AttemptOutcome.Failed -> onAttemptFailed(outcome.failure)
             }
         }
 
-        private fun onSettled() {
+        private fun onSettled(target: ModularSessionTarget) {
             // Ready can be followed by a loss before the completion reaches this queue. The published pair
             // is read atomically, so the settled view is never paired with a session that replaced it.
             val published = service.publishedSession.value
@@ -985,6 +964,10 @@ class AutoConnectCoordinator private constructor(
             if (published.token == null) {
                 onAttemptFailed(TIMEOUT_FAILURE)
                 return
+            }
+            if (resolvedTarget != target) {
+                clearConfirmedTarget()
+                resolvedTarget = target
             }
             when (val connection = view.connection) {
                 is ModularConnection.Ready -> activate(view, connection.snapshot, published.token)
@@ -1113,6 +1096,7 @@ class AutoConnectCoordinator private constructor(
             explicitlyDisconnected = true
             lastFailure = null
             lastConfirmed = null
+            retrySnapshotTarget = null
             resolvedTarget = null
             currentToken = null
             publish(ModularConnection.Closed)
@@ -1233,7 +1217,7 @@ class AutoConnectCoordinator private constructor(
                     ModularSessionDiagnostics.attemptTimedOut(attempt)
                     AttemptOutcome.Failed(TIMEOUT_FAILURE)
                 } else {
-                    AttemptOutcome.Settled
+                    AttemptOutcome.Settled(target)
                 }
             } catch (cancellation: CancellationException) {
                 throw cancellation
@@ -1389,8 +1373,6 @@ class AutoConnectCoordinator private constructor(
                 val attempt: Long,
                 val target: CampaignTarget,
                 val resolution: ModularTargetResolution,
-                val previousResolved: ModularSessionTarget?,
-                val origin: ResolutionOrigin,
                 val lookupProfile: Boolean,
             ) : Event
         }
@@ -1402,14 +1384,8 @@ class AutoConnectCoordinator private constructor(
             var acceptedEpoch: Long? = null
         }
 
-        private enum class ResolutionOrigin {
-            Manual,
-            Saved,
-            Reopen,
-        }
-
         private sealed interface AttemptOutcome {
-            data object Settled : AttemptOutcome
+            data class Settled(val target: ModularSessionTarget) : AttemptOutcome
 
             data class Failed(val failure: ModularSessionFailure) : AttemptOutcome
         }

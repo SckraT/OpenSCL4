@@ -119,12 +119,16 @@ class DeviceServiceForegroundNotificationTest {
         )
 
         // The monitor publishes an explicit physical loss, then the returned link. The coordinator
-        // still shows the pre-loss Ready revision, so the owner's gate is blocked + needsFreshSync.
+        // still shows the pre-loss session, so the owner's gate is blocked + needsFreshSync.
         phoneLinkMonitor.signals.value = linkedSignals(disconnected = setOf(address))
         shadowOf(Looper.getMainLooper()).idle()
         phoneLinkMonitor.signals.value = linkedSignals()
         shadowOf(Looper.getMainLooper()).idle()
         assertFalse("the returned link waits for a fresh synchronization", DeviceService.isConnected.value)
+
+        state.value = state.value.copy(sequence = 8L, view = state.value.view.copy(revision = 4L))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse("a local revision does not restore the connected status", DeviceService.isConnected.value)
 
         deviceService.onStartCommand(intent, 0, 1)
         shadowOf(Looper.getMainLooper()).idle()
@@ -157,6 +161,15 @@ class DeviceServiceForegroundNotificationTest {
             listOf(disconnectAction),
             notificationActionTitles(ModularDeviceNotification.build(context, whileWaiting, revision, content)),
         )
+
+        state.value = ModularPilotState(
+            sequence = 9L,
+            view = readyView(revision = 1uL, generation = 2uL).toPilotView(),
+            sessionToken = ModularSessionToken(2L),
+        )
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue("a new Ready session restores the connected status", DeviceService.isConnected.value)
+        assertTrue((deviceService.modularForegroundSurface(state.value) as ModularPilotSurface.Ready).writable)
     }
 
     private fun notificationActionTitles(notification: Notification?): List<String> {

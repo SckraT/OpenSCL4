@@ -32,7 +32,6 @@ import com.oppzippy.openscq30.features.modular.toPilotLiveEqualizerOutcome
 import com.oppzippy.openscq30.features.modular.toPilotOperationError
 import com.oppzippy.openscq30.features.modular.toPilotWriteOutcome
 import com.oppzippy.openscq30.features.modular.unconfirmedOnPhoneLinkBlock
-import com.oppzippy.openscq30.features.phonelink.PhoneLinkConfirmedIdentity
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkControlGate
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkMonitor
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkSignals
@@ -671,10 +670,9 @@ class OpenSCQ30RootViewModel @Inject constructor(
 
     /**
      * A lost phone link invalidates the currently displayed Ready session too.
-     * After the link returns, only a Ready snapshot of another confirmed identity (another
-     * session or another confirmed revision) clears the block.
+     * After the link returns, a newly synchronized session must be Ready to clear the block.
      *
-     * The gate reads the same shared pilot state and uses the same confirmed snapshot identity as
+     * The gate reads the same shared pilot state and uses the same session token as
      * the service, pilot view model and surface presenter, so every owner derives its block from one
      * fact rather than from an owner-specific marker.
      */
@@ -686,7 +684,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
             signals = signals,
             address = modularCoordinator.activeTargetAddress(),
             liveSession = ready,
-            identity = PhoneLinkConfirmedIdentity(pilot.sessionToken, pilot.view.revision),
+            sessionToken = pilot.sessionToken,
             ready = ready,
         )
         _phoneLinkBlockedState.value = freshness.blocked

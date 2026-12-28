@@ -216,12 +216,6 @@ pub struct ModularEqualizerWrite {
     pub gains_tenths: Vec<i32>,
 }
 
-/// Confirmed device state of the current connection.
-///
-/// Only the model and firmware identify the device; addresses, serials and peer
-/// names never cross this boundary. Settings carry the values the shared core
-/// reports together with the write admission the core derives from the same
-/// confirmed state, so a client never keeps its own copy of the rules.
 /// Why the local profile store read-out is unavailable, when the store exists but cannot be read.
 ///
 /// A missing store is the empty library of a fresh install, not a failure.
@@ -237,6 +231,12 @@ pub enum ModularProfileStoreFailure {
     InvalidData,
 }
 
+/// Confirmed device state of the current connection.
+///
+/// The device's public identity consists of its model and firmware. Addresses
+/// and serials stay inside the bridge. Multipoint peers can carry sanitized
+/// UI display labels under ADR-0006; diagnostics omit those labels. Setting
+/// values and their write admission come from the same confirmed state.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ModularSnapshot {
     /// Public model code, for example `A3954`.
@@ -267,10 +267,10 @@ pub struct ModularSnapshot {
     ///
     /// `None` distinguishes an unavailable list (the model does not read
     /// peers, multipoint is off, or a complete list is not confirmed) from a
-    /// confirmed empty list. Entries carry only an opaque service token and
-    /// the active flag; names and addresses never cross this boundary. A
-    /// snapshot carried only by a command outcome leaves this `None`; the
-    /// published session view of the confirmed revision carries the list.
+    /// confirmed empty list. Entries carry an opaque service token, active and
+    /// control flags, and an optional sanitized display label. A snapshot carried
+    /// only by a command outcome leaves this `None`; the published session view
+    /// of the confirmed revision carries the list.
     pub peers: Option<Vec<ModularPeer>>,
     /// The state-backed rows of the shared settings catalog for this confirmed
     /// snapshot.

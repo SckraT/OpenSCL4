@@ -6,52 +6,60 @@ import org.junit.Test
 
 class PhoneLinkFreshnessGateTest {
     @Test
-    fun aReadySnapshotSeenWhileTheLinkWasGoneNeedsANewIdentityAfterItReturns() {
+    fun aReadySnapshotSeenWhileTheLinkWasGoneNeedsANewSessionAfterItReturns() {
         val gate = PhoneLinkFreshnessGate()
+        val former = ModularSessionToken(1L)
+        val replacement = ModularSessionToken(2L)
 
-        assertEquals(PhoneLinkFreshness(blocked = false, needsFreshSync = false), gate.update(false, ready(4), true))
-        assertEquals(PhoneLinkFreshness(blocked = true, needsFreshSync = false), gate.update(true, ready(4), true))
-        assertEquals(PhoneLinkFreshness(blocked = true, needsFreshSync = true), gate.update(false, ready(4), true))
-        assertEquals(PhoneLinkFreshness(blocked = true, needsFreshSync = true), gate.update(false, ready(5), false))
-        assertEquals(PhoneLinkFreshness(blocked = false, needsFreshSync = false), gate.update(false, ready(6), true))
-        assertEquals(PhoneLinkFreshness(blocked = false, needsFreshSync = false), gate.update(false, ready(7), true))
+        assertEquals(PhoneLinkFreshness(blocked = false, needsFreshSync = false), gate.update(false, former, true))
+        assertEquals(PhoneLinkFreshness(blocked = true, needsFreshSync = false), gate.update(true, former, true))
+        assertEquals(PhoneLinkFreshness(blocked = true, needsFreshSync = true), gate.update(false, former, true))
+        assertEquals(PhoneLinkFreshness(blocked = true, needsFreshSync = true), gate.update(false, replacement, false))
+        assertEquals(PhoneLinkFreshness(blocked = false, needsFreshSync = false), gate.update(false, replacement, true))
     }
 
     @Test
     fun aReconnectThatFinishesWhileStillBlockedDoesNotCountAsFreshAfterReturn() {
         val gate = PhoneLinkFreshnessGate()
-        gate.update(true, ready(10), true)
-        gate.update(true, ready(11), false)
-        gate.update(true, ready(12), true)
+        val former = ModularSessionToken(1L)
+        val whileDisconnected = ModularSessionToken(2L)
+        val afterReturn = ModularSessionToken(3L)
+        gate.update(true, former, true)
+        gate.update(true, null, false)
+        gate.update(true, whileDisconnected, true)
 
-        assertEquals(PhoneLinkFreshness(blocked = true, needsFreshSync = true), gate.update(false, ready(12), true))
-        assertEquals(PhoneLinkFreshness(blocked = false, needsFreshSync = false), gate.update(false, ready(13), true))
+        assertEquals(
+            PhoneLinkFreshness(blocked = true, needsFreshSync = true),
+            gate.update(false, whileDisconnected, true),
+        )
+        assertEquals(PhoneLinkFreshness(blocked = false, needsFreshSync = false), gate.update(false, afterReturn, true))
     }
 
     @Test
-    fun aRepublishedConfirmedSnapshotKeepsTheBlockUntilItsIdentityChanges() {
+    fun anIntermediateStateWithoutATokenKeepsTheLastKnownSessionStaleAcrossLoss() {
         val gate = PhoneLinkFreshnessGate()
-        val session = ModularSessionToken(1L)
-        val confirmed = PhoneLinkConfirmedIdentity(session, revision = 4L)
+        val former = ModularSessionToken(1L)
 
-        assertEquals(PhoneLinkFreshness(blocked = false, needsFreshSync = false), gate.update(false, confirmed, true))
-        assertEquals(PhoneLinkFreshness(blocked = true, needsFreshSync = false), gate.update(true, confirmed, true))
+        assertEquals(PhoneLinkFreshness(blocked = false, needsFreshSync = false), gate.update(false, former, true))
+        assertEquals(PhoneLinkFreshness(blocked = true, needsFreshSync = false), gate.update(true, null, false))
+        assertEquals(PhoneLinkFreshness(blocked = true, needsFreshSync = true), gate.update(false, null, false))
+        assertEquals(PhoneLinkFreshness(blocked = true, needsFreshSync = true), gate.update(false, former, true))
         assertEquals(
-            "a republished snapshot carries the same confirmed identity",
-            PhoneLinkFreshness(blocked = true, needsFreshSync = true),
-            gate.update(false, PhoneLinkConfirmedIdentity(session, revision = 4L), true),
-        )
-        val renewed = PhoneLinkConfirmedIdentity(session, revision = 5L)
-        assertEquals(
-            "a newer confirmed revision is another identity",
             PhoneLinkFreshness(blocked = false, needsFreshSync = false),
-            gate.update(false, renewed, true),
+            gate.update(false, ModularSessionToken(2L), true),
         )
-        assertEquals(PhoneLinkFreshness(blocked = true, needsFreshSync = false), gate.update(true, renewed, true))
+    }
+
+    @Test
+    fun theFirstReadySessionAfterReturnRestoresControlWhenThereWasNoPreviousToken() {
+        val gate = PhoneLinkFreshnessGate()
+
+        assertEquals(PhoneLinkFreshness(blocked = true, needsFreshSync = false), gate.update(true, null, false))
+        assertEquals(PhoneLinkFreshness(blocked = true, needsFreshSync = true), gate.update(false, null, false))
+        assertEquals(PhoneLinkFreshness(blocked = true, needsFreshSync = true), gate.update(false, null, true))
         assertEquals(
-            "a snapshot of another session is another identity",
             PhoneLinkFreshness(blocked = false, needsFreshSync = false),
-            gate.update(false, PhoneLinkConfirmedIdentity(ModularSessionToken(2L), revision = 5L), true),
+            gate.update(false, ModularSessionToken(1L), true),
         )
     }
 
@@ -60,10 +68,12 @@ class PhoneLinkFreshnessGateTest {
         val liberty = "F4:9D:8A:7C:99:06"
         val linked = PhoneLinkSignals(BluetoothAccess.Ready, setOf(liberty))
         val gate = PhoneLinkControlGate()
+        val former = ModularSessionToken(1L)
+        val replacement = ModularSessionToken(2L)
 
         assertEquals(
             PhoneLinkFreshness(blocked = false, needsFreshSync = false),
-            gate.update(linked, liberty, liveSession = true, identity = ready(4), ready = true),
+            gate.update(linked, liberty, liveSession = true, sessionToken = former, ready = true),
         )
         assertEquals(
             PhoneLinkFreshness(blocked = true, needsFreshSync = false),
@@ -71,21 +81,21 @@ class PhoneLinkFreshnessGateTest {
                 PhoneLinkSignals(BluetoothAccess.Off),
                 liberty,
                 liveSession = true,
-                identity = ready(4),
+                sessionToken = former,
                 ready = true,
             ),
         )
         assertEquals(
             PhoneLinkFreshness(blocked = true, needsFreshSync = true),
-            gate.update(linked, liberty, liveSession = true, identity = ready(4), ready = true),
+            gate.update(linked, liberty, liveSession = true, sessionToken = former, ready = true),
         )
         assertEquals(
             PhoneLinkFreshness(blocked = true, needsFreshSync = true),
-            gate.update(linked, liberty, liveSession = true, identity = ready(5), ready = false),
+            gate.update(linked, liberty, liveSession = false, sessionToken = replacement, ready = false),
         )
         assertEquals(
             PhoneLinkFreshness(blocked = false, needsFreshSync = false),
-            gate.update(linked, liberty, liveSession = true, identity = ready(6), ready = true),
+            gate.update(linked, liberty, liveSession = true, sessionToken = replacement, ready = true),
         )
     }
 
@@ -93,25 +103,26 @@ class PhoneLinkFreshnessGateTest {
     fun aNullScopeKeepsTheStaleMarkerOfTheSameAddress() {
         val gate = PhoneLinkFreshnessGate()
         val address = "synthetic-phone-target"
+        val former = ModularSessionToken(1L)
 
         assertEquals(
             PhoneLinkFreshness(blocked = true, needsFreshSync = false),
-            gate.update(true, ready(4), true, address),
+            gate.update(true, former, true, address),
         )
         assertEquals(
             "a state without a controlled target is not gated",
             PhoneLinkFreshness(blocked = false, needsFreshSync = false),
-            gate.update(false, ready(4), true, scope = null),
+            gate.update(false, null, false, scope = null),
         )
         assertEquals(
-            "the same address returns with the old Ready revision still stale",
+            "the old Ready session of the same address stays stale",
             PhoneLinkFreshness(blocked = true, needsFreshSync = true),
-            gate.update(false, ready(4), true, address),
+            gate.update(false, former, true, address),
         )
         assertEquals(
-            "only a fresh identity clears the stale marker",
+            "a new Ready session clears the stale marker",
             PhoneLinkFreshness(blocked = false, needsFreshSync = false),
-            gate.update(false, ready(5), true, address),
+            gate.update(false, ModularSessionToken(2L), true, address),
         )
     }
 
@@ -126,12 +137,9 @@ class PhoneLinkFreshnessGateTest {
                 PhoneLinkSignals(BluetoothAccess.Ready),
                 liberty,
                 liveSession = true,
-                identity = ready(1),
+                sessionToken = ModularSessionToken(1L),
                 ready = true,
             ),
         )
     }
-
-    private fun ready(revision: Long, token: Long = 1L) =
-        PhoneLinkConfirmedIdentity(ModularSessionToken(token), revision)
 }

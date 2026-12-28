@@ -5,7 +5,6 @@ import androidx.lifecycle.viewModelScope
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.features.autoconnect.DisconnectOutcome
 import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
-import com.oppzippy.openscq30.features.phonelink.PhoneLinkConfirmedIdentity
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkControlGate
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkMonitor
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkReopenRequest
@@ -164,12 +163,11 @@ class ModularPilotViewModel @Inject constructor(
             combine(coordinator.pilotState, phoneLinkMonitor.snapshot) { state, signals -> state to signals }
                 .collect { (state, signals) ->
                     val ready = state.view.connection is ModularPilotConnection.Ready
-                    val identity = PhoneLinkConfirmedIdentity(state.sessionToken, state.view.revision)
                     val freshness = phoneLinkGate.update(
                         signals = signals,
                         address = coordinator.activeTargetAddress(),
                         liveSession = ready,
-                        identity = identity,
+                        sessionToken = state.sessionToken,
                         ready = ready,
                     )
                     val physicallyBlocked = freshness.blocked && !freshness.needsFreshSync &&
@@ -180,7 +178,6 @@ class ModularPilotViewModel @Inject constructor(
                     if (freshness.needsFreshSync) {
                         phoneLinkReopen = phoneLinkReopen.onPhoneLinkReturn(
                             state.view.connection,
-                            identity,
                             state.sequence,
                         ) {
                             coordinator.requestSessionReopen(expectedRevision = state.sequence)
@@ -578,9 +575,8 @@ class ModularPilotViewModel @Inject constructor(
 
     /**
      * The live phone-link gate for the displayed state; it sees a loss that the collector has not
-     * published to [ModularPilotUiState.phoneLinkBlocked] yet. It reads the coordinator's shared state and
-     * confirmed snapshot identity like the service, root view model and surface presenter, so every owner
-     * derives the same answer rather than a sequence this screen has not published yet.
+     * published to [ModularPilotUiState.phoneLinkBlocked] yet. It uses the coordinator's current session
+     * token, as do the service, root view model and surface presenter.
      */
     private fun phoneLinkBlockedNow(): Boolean {
         val state = coordinator.pilotState.value
@@ -589,7 +585,7 @@ class ModularPilotViewModel @Inject constructor(
             signals = phoneLinkMonitor.snapshot.value,
             address = coordinator.activeTargetAddress(),
             liveSession = ready,
-            identity = PhoneLinkConfirmedIdentity(state.sessionToken, state.view.revision),
+            sessionToken = state.sessionToken,
             ready = ready,
         ).blocked
     }
