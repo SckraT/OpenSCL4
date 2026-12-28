@@ -4,9 +4,14 @@ import com.oppzippy.openscq30.features.modular.DISCONNECTED_FAILURE
 import com.oppzippy.openscq30.features.modular.FakeModularSessions
 import com.oppzippy.openscq30.features.modular.ModularDeviceService
 import com.oppzippy.openscq30.features.modular.ModularPilotUiState
+import com.oppzippy.openscq30.features.modular.ModularSessionNotOpenException
 import com.oppzippy.openscq30.features.modular.failedView
 import com.oppzippy.openscq30.features.modular.snapshot
 import com.oppzippy.openscq30.features.modular.toPilotView
+import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
+import com.oppzippy.openscq30.features.phonelink.FakePhoneLinkMonitor
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkSignals
+import com.oppzippy.openscq30.features.phonelink.canonicalMacAddress
 import com.oppzippy.openscq30.features.soundcoredevice.ModularTargetResolver
 import com.oppzippy.openscq30.features.soundcoredevice.RfcommServiceDiscovery
 import com.oppzippy.openscq30.features.soundcoredevice.RfcommServiceDiscoverySource
@@ -22,8 +27,11 @@ import com.oppzippy.openscq30.lib.bindings.ModularSoundMode
 import com.oppzippy.openscq30.lib.bindings.ModularTransportFailure
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
 import java.util.UUID
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -964,6 +972,211 @@ class AutoConnectCoordinatorTargetTest {
     }
 
     @Test
+    fun lastAudioProfileLossPausesRfcommUntilAudioReturnsAndAReopenedSessionSynchronizes() = runTest {
+        val address = canonicalMacAddress(ADDRESS)
+        val linked = PhoneLinkSignals(
+            access = BluetoothAccess.Ready,
+            profileAddresses = setOf(address),
+            aclAddresses = setOf(address),
+        )
+        val monitor = FakePhoneLinkMonitor(linked)
+        val fixture = fixture(listOf(realA3954()), phoneLinkMonitor = monitor)
+        val coordinator = fixture.coordinator
+        coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+        val first = fixture.bridges.last()
+        first.emitReady()
+        runCurrent()
+        val previousToken = coordinator.pilotState.value.sessionToken
+        val confirmed = (coordinator.sessionView.value.connection as ModularConnection.Ready).snapshot
+
+        // Android Settings disconnects both audio profiles. No ACL or RFCOMM loss is reported.
+        monitor.signals.value = linked.copy(profileAddresses = emptySet(), audioDisconnectedAddresses = setOf(address))
+        runCurrent()
+
+        val paused = coordinator.sessionView.value.connection as? ModularConnection.Reconnecting
+        assertEquals(confirmed, paused?.lastConfirmed)
+        assertFalse(writable(coordinator))
+        assertTrue("short profile transitions keep the old socket briefly", fixture.service.isOpen)
+        advanceTimeBy(1_500.milliseconds)
+        runCurrent()
+
+        val waiting = coordinator.sessionView.value.connection as? ModularConnection.Failed
+        assertEquals(DISCONNECTED_FAILURE, waiting?.failure)
+        assertEquals(confirmed, waiting?.lastConfirmed)
+        assertFalse(fixture.service.isOpen)
+        assertEquals(1, first.closeCount)
+        coordinator.requestSessionOpen()
+        coordinator.requestSessionReopen()
+        coordinator.requestSavedDeviceOpen(ADDRESS)
+        coordinator.requestSessionSystemEvent(ADDRESS)
+        advanceTimeBy(WINDOW)
+        runCurrent()
+        assertEquals("no opening or retry while audio is disconnected", 1, fixture.bridges.created.size)
+
+        val waitingRevision = coordinator.pilotState.value.sequence
+        monitor.signals.value = linked
+        coordinator.requestSessionReopen(expectedRevision = waitingRevision, fromPhoneLinkReturn = true)
+        coordinator.requestSessionSystemEvent(ADDRESS)
+        runCurrent()
+        assertEquals(2, fixture.bridges.created.size)
+        assertFalse("old confirmed values cannot enable writes", writable(coordinator))
+        first.emitReady()
+        runCurrent()
+        assertFalse("a late revision of the released session cannot enable writes", writable(coordinator))
+
+        fixture.bridges.last().emitReady()
+        runCurrent()
+        assertTrue(writable(coordinator))
+        assertTrue(previousToken != coordinator.pilotState.value.sessionToken)
+    }
+
+    @Test
+    fun coalescedAudioLossAndReturnStillReplaceTheReadySessionOnce() = runTest {
+        val address = canonicalMacAddress(ADDRESS)
+        val linked = PhoneLinkSignals(BluetoothAccess.Ready, profileAddresses = setOf(address))
+        val monitor = FakePhoneLinkMonitor(linked)
+        val fixture = fixture(listOf(realA3954()), phoneLinkMonitor = monitor)
+        val coordinator = fixture.coordinator
+        coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+        val first = fixture.bridges.last()
+        first.emitReady()
+        runCurrent()
+        val previousToken = coordinator.pilotState.value.sessionToken
+
+        // A codec transition can finish before the StateFlow collector gets another turn.
+        val disconnected = linked.copy(
+            profileAddresses = emptySet(),
+            audioDisconnectedAddresses = setOf(address),
+            audioLossEpochs = mapOf(address to 1L),
+        )
+        monitor.signals.value = disconnected
+        monitor.signals.value = linked.copy(audioLossEpochs = disconnected.audioLossEpochs)
+        runCurrent()
+
+        assertEquals(2, fixture.bridges.created.size)
+        assertEquals(1, first.closeCount)
+        assertFalse(writable(coordinator))
+        fixture.bridges.last().emitReady()
+        runCurrent()
+        advanceTimeBy(1_500.milliseconds)
+        runCurrent()
+        assertEquals("the cancelled grace timer cannot open or close another session", 2, fixture.bridges.created.size)
+        assertTrue(writable(coordinator))
+        assertTrue(previousToken != coordinator.pilotState.value.sessionToken)
+    }
+
+    @Test
+    fun aWriteAlreadyWaitingForTheServiceDispatcherCannotUseTheSocketDuringGrace() = runTest {
+        val address = canonicalMacAddress(ADDRESS)
+        val linked = PhoneLinkSignals(BluetoothAccess.Ready, profileAddresses = setOf(address))
+        val monitor = FakePhoneLinkMonitor(linked)
+        val fixture = fixture(listOf(realA3954()), phoneLinkMonitor = monitor)
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+        val first = fixture.bridges.last()
+        first.emitReady()
+        runCurrent()
+        val token = requireNotNull(fixture.coordinator.pilotState.value.sessionToken)
+
+        val write = backgroundScope.async(start = CoroutineStart.UNDISPATCHED) {
+            runCatching { fixture.service.setLdac(true, token) }
+        }
+        assertFalse(write.isCompleted)
+        monitor.signals.value = linked.copy(profileAddresses = emptySet(), audioDisconnectedAddresses = setOf(address))
+        runCurrent()
+
+        assertTrue("the old socket still exists within grace", fixture.service.isOpen)
+        assertTrue("the queued action never reaches the native bridge", first.ldacWrites.isEmpty())
+        assertTrue(write.await().exceptionOrNull() is ModularSessionNotOpenException)
+    }
+
+    @Test
+    fun audioLossDuringLocalAdapterNameReadDoesNotOpenTheNativeSocket() = runTest {
+        val address = canonicalMacAddress(ADDRESS)
+        val linked = PhoneLinkSignals(BluetoothAccess.Ready, profileAddresses = setOf(address))
+        val monitor = FakePhoneLinkMonitor(linked)
+        val fixture = fixture(
+            listOf(realA3954()),
+            phoneLinkMonitor = monitor,
+            localSourceName = {
+                monitor.signals.value = linked.copy(
+                    profileAddresses = emptySet(),
+                    audioDisconnectedAddresses = setOf(address),
+                )
+                null
+            },
+        )
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+
+        val abandoned = fixture.bridges.last()
+        assertEquals(0, abandoned.openRealCount)
+        assertTrue(abandoned.destroyed)
+        assertFalse(fixture.service.isOpen)
+    }
+
+    @Test
+    fun audioLossWhileResolvingARealDevicesUuidWaitsForReturnAndRestartsDiscovery() = runTest {
+        val address = canonicalMacAddress(ADDRESS)
+        val linked = PhoneLinkSignals(BluetoothAccess.Ready, profileAddresses = setOf(address))
+        val monitor = FakePhoneLinkMonitor(linked)
+        var discoveryAttempts = 0
+        val discovery = FixedDiscovery {
+            discoveryAttempts += 1
+            if (discoveryAttempts == 1) awaitCancellation()
+            RfcommServiceDiscovery.Discovered(listOf(SERVICE_UUID))
+        }
+        val fixture = fixture(listOf(realA3954()), discovery = discovery, phoneLinkMonitor = monitor)
+        fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+        assertEquals(1, discoveryAttempts)
+
+        monitor.signals.value = linked.copy(profileAddresses = emptySet(), audioDisconnectedAddresses = setOf(address))
+        advanceTimeBy(WINDOW)
+        runCurrent()
+        assertTrue(fixture.bridges.created.isEmpty())
+        assertEquals(1, discoveryAttempts)
+
+        monitor.signals.value = linked
+        runCurrent()
+        assertEquals(2, discoveryAttempts)
+        assertEquals(1, fixture.bridges.last().openRealCount)
+    }
+
+    @Test
+    fun explicitDisconnectWhileAudioIsPausedWinsAgainstItsReturnAndTheSystemEvent() = runTest {
+        val address = canonicalMacAddress(ADDRESS)
+        val linked = PhoneLinkSignals(BluetoothAccess.Ready, profileAddresses = setOf(address))
+        val monitor = FakePhoneLinkMonitor(linked)
+        val fixture = fixture(listOf(realA3954()), phoneLinkMonitor = monitor)
+        val coordinator = fixture.coordinator
+        coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+        val first = fixture.bridges.last()
+        first.emitReady()
+        runCurrent()
+
+        monitor.signals.value = linked.copy(profileAddresses = emptySet(), audioDisconnectedAddresses = setOf(address))
+        runCurrent()
+        coordinator.disconnectSession()
+        monitor.signals.value = linked
+        coordinator.requestSessionSystemEvent(ADDRESS)
+        coordinator.requestSavedDeviceOpen(ADDRESS, fromSystemEvent = true)
+        advanceTimeBy(WINDOW)
+        runCurrent()
+
+        assertEquals(ModularConnection.Closed, coordinator.sessionView.value.connection)
+        assertEquals(1, first.closeCount)
+        assertEquals(1, fixture.bridges.created.size)
+
+        coordinator.requestSavedDeviceOpen(ADDRESS)
+        runCurrent()
+        assertEquals("the user can select the device again once audio returns", 2, fixture.bridges.created.size)
+    }
+
+    @Test
     fun failSelectionClearsTheActiveTargetAddressAndReleasesThePreviousSession() = runTest {
         val fixture = fixture(listOf(realA3954()))
         fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
@@ -1044,12 +1257,15 @@ class AutoConnectCoordinatorTargetTest {
         autoConnect: () -> Boolean = { true },
         closedMode: () -> Boolean = { true },
         connector: AndroidRfcommConnector = FakeConnector(),
+        phoneLinkMonitor: FakePhoneLinkMonitor? = null,
+        localSourceName: (() -> String?)? = null,
     ): Fixture {
         val bridges = FakeModularSessions()
         val service = ModularDeviceService(
             StandardTestDispatcher(testScheduler),
             bridges,
             { connector },
+            localSourceName = localSourceName,
         )
         val coordinator = AutoConnectCoordinator(
             isAutoConnectEnabled = autoConnect,
@@ -1057,6 +1273,7 @@ class AutoConnectCoordinatorTargetTest {
             scope = backgroundScope,
             targetResolver = ModularTargetResolver({ devices }, discovery),
             closedMode = closedMode,
+            phoneLinkSignals = phoneLinkMonitor?.snapshot,
         )
         return Fixture(bridges, service, coordinator, discovery)
     }

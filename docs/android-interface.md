@@ -296,7 +296,7 @@ shared surfaces and ownership flag move to the modular presenter only after the
 coordinator's admission checks pass. A failed legacy release also aborts a switch
 back to legacy before another legacy connection starts. With
 `ReconnectPolicy::External` the
-loss of an active session starts the 30-second recovery without another ACL event
+unexpected socket loss starts the 30-second recovery without another ACL event
 even when autoconnect is off; writes stay unavailable until a fresh synchronization,
 an explicit disconnect cancels pending attempts, and the last confirmed snapshot with
 the typed cause and Retry remains shown. Retrying recovery for the same target keeps
@@ -308,6 +308,15 @@ until a new session token reaches `Ready`. Republishing data from the previous s
 keeps writes blocked. If such a publication advances the surface sequence, the owner
 requests a reopen for the latest sequence. An in-progress recovery keeps its existing
 time limit and offers Retry if it fails.
+
+An [explicit audio disconnect](android-connection-spec.md#modular-android-policy-510)
+pauses this recovery. When Android disconnects the last A2DP or headset profile for the
+selected device, disable control immediately even if the old RFCOMM socket still works.
+Keep the last confirmed settings visible with the connection reason. Suppress Connect
+and Retry while waiting for audio. An empty profile scan alone never starts this pause.
+When audio returns for the same target, the coordinator opens a fresh session once.
+Only its synchronized state can restore control.
+
 A settled `ReadOnly` session without a snapshot opens its reason screen. Retrying
 there starts a new attempt to identify the device.
 `DeviceService` exposes the shared

@@ -282,7 +282,7 @@ fun ModularDeviceSettingsScreen(
     val connection = pilotState.view.connection
     val snapshot = connection.confirmedSnapshot()
     if (snapshot == null) {
-        ModularConnectionStateScreen(connection, onBack, onRetry)
+        ModularConnectionStateScreen(connection, pilotState.awaitingAudioProfile, onBack, onRetry)
         return
     }
     // The action carries the record this composition displayed: the identity is resolved from the list
@@ -535,13 +535,17 @@ fun ModularDeviceSettingsScreen(
         },
     ) { padding ->
         Column(Modifier.padding(padding)) {
-            if (showPhoneLinkBanner(connection, phoneLinkBlocked, phoneLinkSyncing)) {
-                if (phoneLinkSyncing) ModularPhoneLinkSyncingBanner() else ModularPhoneLinkBanner()
+            if (pilotState.awaitingAudioProfile) {
+                ModularPhoneLinkBanner()
+            } else {
+                if (showPhoneLinkBanner(connection, phoneLinkBlocked, phoneLinkSyncing)) {
+                    if (phoneLinkSyncing) ModularPhoneLinkSyncingBanner() else ModularPhoneLinkBanner()
+                }
+                (connection as? ModularPilotConnection.Reconnecting)?.let {
+                    ModularReconnectingBanner(it.failure, onRetry)
+                }
+                lost?.let { ModularLostBanner(it.failure, onRetry) }
             }
-            (connection as? ModularPilotConnection.Reconnecting)?.let {
-                ModularReconnectingBanner(it.failure, onRetry)
-            }
-            lost?.let { ModularLostBanner(it.failure, onRetry) }
             readOnlyConnection?.let { ModularReadOnlyBanner(it.reason, onRetry) }
             snapshot.profileStoreFailure?.let { ModularProfileStoreFailureBanner(it) }
             if (pendingWrites.isNotEmpty()) ModularWritePendingBanner()
@@ -1106,10 +1110,17 @@ private fun ModularReadOnlyBanner(reason: ModularPilotReadOnlyReason, onRetry: (
 }
 
 @Composable
-private fun ModularConnectionStateScreen(connection: ModularPilotConnection, onBack: () -> Unit, onRetry: () -> Unit) {
-    val connecting = connection is ModularPilotConnection.Connecting ||
-        connection is ModularPilotConnection.Reconnecting ||
-        connection is ModularPilotConnection.PoweringOff
+private fun ModularConnectionStateScreen(
+    connection: ModularPilotConnection,
+    awaitingAudioProfile: Boolean,
+    onBack: () -> Unit,
+    onRetry: () -> Unit,
+) {
+    val connecting = !awaitingAudioProfile && (
+        connection is ModularPilotConnection.Connecting ||
+            connection is ModularPilotConnection.Reconnecting ||
+            connection is ModularPilotConnection.PoweringOff
+        )
     val readOnly = connection as? ModularPilotConnection.ReadOnly
     val failed = connection as? ModularPilotConnection.Failed
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -1157,6 +1168,7 @@ private fun ModularConnectionStateScreen(connection: ModularPilotConnection, onB
                 textAlign = TextAlign.Center,
             )
             val detail = when {
+                awaitingAudioProfile -> stringResource(R.string.modular_phone_link_not_linked)
                 connecting -> stringResource(R.string.sound_overview_connecting_hint)
                 readOnly != null -> stringResource(readOnly.reason.summaryRes())
                 failed != null -> stringResource(failed.failure.summaryRes())
@@ -1175,7 +1187,7 @@ private fun ModularConnectionStateScreen(connection: ModularPilotConnection, onB
                     )
                 }
             }
-            if (!connecting) {
+            if (!connecting && !awaitingAudioProfile) {
                 Button(onClick = onRetry) { Text(stringResource(R.string.sound_overview_retry)) }
             }
             TextButton(onClick = onBack) { Text(stringResource(R.string.sound_overview_devices)) }

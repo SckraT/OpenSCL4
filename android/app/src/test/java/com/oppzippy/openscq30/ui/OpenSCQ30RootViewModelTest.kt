@@ -848,7 +848,7 @@ class OpenSCQ30RootViewModelTest {
 
         viewModel.retryModularConnection(shown)
 
-        verify(exactly = 0) { modularCoordinator.requestSessionReopen(any()) }
+        verify(exactly = 0) { modularCoordinator.requestSessionReopen(any(), any()) }
     }
 
     @Test

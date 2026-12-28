@@ -136,6 +136,26 @@ class PhoneLinkReducerTest {
         )
     }
 
+    @Test
+    fun aConfirmedAudioDisconnectOverridesObservedLinksAndActiveControlWhenBluetoothIsReady() {
+        val signals = PhoneLinkSignals(
+            access = BluetoothAccess.Ready,
+            profileAddresses = setOf(liberty),
+            aclAddresses = setOf(liberty, q30),
+            audioDisconnectedAddresses = setOf(liberty.lowercase()),
+        )
+        val links = PhoneLinkReducer.reduce(
+            access = signals.access,
+            profileAddresses = signals.profileAddresses,
+            aclAddresses = signals.aclAddresses,
+            controlledAddress = liberty,
+            audioDisconnectedAddresses = signals.audioDisconnectedAddresses,
+        )
+
+        assertEquals(PhoneBluetoothLink.NotLinked, links.linkOf(liberty))
+        assertEquals(PhoneBluetoothLink.Linked, links.linkOf(q30))
+    }
+
     private fun reduce(
         access: BluetoothAccess = BluetoothAccess.Ready,
         profile: Set<String>,

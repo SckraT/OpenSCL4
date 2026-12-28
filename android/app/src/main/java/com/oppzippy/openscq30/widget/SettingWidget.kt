@@ -158,6 +158,7 @@ internal sealed class SettingWidgetState {
         val viewRevision: Long = 0L,
         /** The settings configured for this widget, read from the catalog of the same revision. */
         val rows: List<WidgetSetting> = emptyList(),
+        val canRetry: Boolean = true,
     ) : SettingWidgetState()
 }
 
@@ -659,7 +660,7 @@ private fun ModularContent(context: Context, state: SettingWidgetState.Modular) 
         }
         Spacer(GlanceModifier.height(6.dp))
         Row(modifier = GlanceModifier.fillMaxWidth()) {
-            if (state.connection == MODULAR_CONNECTION_LOST) {
+            if (state.connection == MODULAR_CONNECTION_LOST && state.canRetry) {
                 Button(
                     text = context.getString(R.string.sound_overview_retry),
                     onClick = actionSendBroadcast(
@@ -795,6 +796,7 @@ internal fun ModularPilotSurface.toWidgetState(
         sessionTokenGeneration = revision.sessionToken?.generation,
         failureCode = failure.failureCode(),
         viewRevision = revision.viewRevision,
+        canRetry = canRetry,
     )
 
     is ModularPilotSurface.Inactive,

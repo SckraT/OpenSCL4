@@ -1,5 +1,6 @@
 package com.oppzippy.openscq30.features.phonelink
 
+import android.bluetooth.BluetoothProfile
 import com.oppzippy.openscq30.features.modular.ModularSessionToken
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -138,6 +139,72 @@ class PhoneLinkFreshnessGateTest {
                 liberty,
                 liveSession = true,
                 sessionToken = ModularSessionToken(1L),
+                ready = true,
+            ),
+        )
+    }
+
+    @Test
+    fun coalescedAudioLossAndReturnStillRequireANewSessionToken() {
+        val address = "02:00:00:00:00:01"
+        val previous = ModularSessionToken(1L)
+        val replacement = ModularSessionToken(2L)
+        val waitingGate = PhoneLinkControlGate()
+        val caughtUpGate = PhoneLinkControlGate()
+        val core = PhoneLinkMonitorCore()
+        core.applyScan(BluetoothAccess.Ready, emptySet())
+        core.onAudioProfileConnected(BluetoothProfile.A2DP, address)
+        for (gate in listOf(waitingGate, caughtUpGate)) {
+            assertEquals(
+                PhoneLinkFreshness(blocked = false, needsFreshSync = false),
+                gate.update(core.snapshot.value, address, liveSession = true, sessionToken = previous, ready = true),
+            )
+        }
+
+        core.onAudioProfileDisconnected(BluetoothProfile.A2DP, address, previouslyConnected = true)
+        core.onAudioProfileConnected(BluetoothProfile.A2DP, address)
+        val returned = core.snapshot.value
+
+        assertEquals(
+            PhoneLinkFreshness(blocked = true, needsFreshSync = true),
+            waitingGate.update(returned, address, liveSession = true, sessionToken = previous, ready = true),
+        )
+        assertEquals(
+            PhoneLinkFreshness(blocked = false, needsFreshSync = false),
+            waitingGate.update(returned, address, liveSession = true, sessionToken = replacement, ready = true),
+        )
+        assertEquals(
+            PhoneLinkFreshness(blocked = false, needsFreshSync = false),
+            caughtUpGate.update(returned, address, liveSession = true, sessionToken = replacement, ready = true),
+        )
+    }
+
+    @Test
+    fun aNewTargetBaselinesItsPastLossesAndStillBlocksAnOngoingLoss() {
+        val first = "02:00:00:00:00:01"
+        val second = "02:00:00:00:00:0A"
+        val gate = PhoneLinkControlGate()
+        val core = PhoneLinkMonitorCore()
+        core.applyScan(BluetoothAccess.Ready, setOf(first))
+        core.onAudioProfileDisconnected(BluetoothProfile.A2DP, second, previouslyConnected = true)
+        core.onAudioProfileConnected(BluetoothProfile.A2DP, second)
+
+        val former = ModularSessionToken(1L)
+        val selected = ModularSessionToken(2L)
+        gate.update(core.snapshot.value, first, liveSession = true, sessionToken = former, ready = true)
+        assertEquals(
+            PhoneLinkFreshness(blocked = false, needsFreshSync = false),
+            gate.update(core.snapshot.value, second, liveSession = true, sessionToken = selected, ready = true),
+        )
+
+        core.onAudioProfileDisconnected(BluetoothProfile.A2DP, second, previouslyConnected = true)
+        assertEquals(
+            PhoneLinkFreshness(blocked = true, needsFreshSync = false),
+            PhoneLinkControlGate().update(
+                core.snapshot.value,
+                second,
+                liveSession = true,
+                sessionToken = selected,
                 ready = true,
             ),
         )

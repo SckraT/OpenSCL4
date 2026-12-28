@@ -176,6 +176,7 @@ class AutoConnectService : LifecycleService() {
     }
 
     private fun startDeviceService(macAddress: String) {
+        if (preferences.modularSession && sessionCoordinator.systemOpenBlockedByAudio(macAddress)) return
         Log.d(TAG, "auto connecting to ${redactedMacAddress(macAddress)}")
         val serviceIntent = Intent(this, DeviceService::class.java)
         serviceIntent.putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, macAddress)

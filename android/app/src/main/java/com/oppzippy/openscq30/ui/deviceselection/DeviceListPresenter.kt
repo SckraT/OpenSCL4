@@ -23,14 +23,16 @@ object DeviceListPresenter {
             aclAddresses = phoneLink.aclAddresses,
             controlledAddress = appControl.macAddress.takeIf { appControl.phase == AppControl.Controlling },
             disconnectedAddresses = phoneLink.disconnectedAddresses,
+            audioDisconnectedAddresses = phoneLink.audioDisconnectedAddresses,
         )
         val featuredDevice = featuredMacAddress
             ?.let { pinned -> devices.firstOrNull { sameMacAddress(it.macAddress, pinned) } }
             ?: featuredDevice(devices, links, appControl, lastDeviceMacAddress)
         return DeviceListState(
             access = links.access,
-            featured = featuredDevice?.let { rowState(it, links, appControl) },
-            others = devices.filterNot { it == featuredDevice }.map { rowState(it, links, appControl) },
+            featured = featuredDevice?.let { rowState(it, links, appControl, phoneLink.audioDisconnectedAddresses) },
+            others = devices.filterNot { it == featuredDevice }
+                .map { rowState(it, links, appControl, phoneLink.audioDisconnectedAddresses) },
             isLoading = isLoading,
         )
     }
@@ -39,6 +41,7 @@ object DeviceListPresenter {
         device: PairedDevice,
         links: PhoneLinkSnapshot,
         appControl: AppControlSnapshot,
+        audioDisconnectedAddresses: Set<String>,
     ): DeviceRowState {
         if (device.isDemo) {
             return DeviceRowState(
@@ -52,7 +55,8 @@ object DeviceListPresenter {
             )
         }
 
-        val control = appControl.phaseOf(device.macAddress)
+        val audioDisconnected = canonicalMacAddress(device.macAddress) in audioDisconnectedAddresses
+        val control = if (audioDisconnected) AppControl.NotControlling else appControl.phaseOf(device.macAddress)
         val failureSummaryRes = appControl.failureSummaryRes?.takeIf { control == AppControl.Controlling }
         val readOnlySummaryRes = appControl.readOnlySummaryRes?.takeIf { control == AppControl.Controlling }
         val link = links.linkOf(device.macAddress)
@@ -67,7 +71,11 @@ object DeviceListPresenter {
             } else {
                 controlBadgeOf(control, failureSummaryRes != null)
             },
-            tapAction = tapActionOf(control, links.access, failureSummaryRes != null),
+            tapAction = if (audioDisconnected && links.access == BluetoothAccess.Ready) {
+                TapAction.None
+            } else {
+                tapActionOf(control, links.access, failureSummaryRes != null)
+            },
             failureSummaryRes = failureSummaryRes,
             readOnlySummaryRes = readOnlySummaryRes,
         )

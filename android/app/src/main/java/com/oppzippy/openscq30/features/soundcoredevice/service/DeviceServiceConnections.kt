@@ -225,7 +225,7 @@ internal class DeviceServiceConnections(
                 val fromSystemEvent = claimCurrentRequest(request) ?: return
                 // A system-originated open must pass the coordinator's admission checks before the
                 // shared surfaces and the ownership flag move to the modular presenter.
-                if (!modular.canOpenSavedDevice(fromSystemEvent)) return
+                if (!modular.canOpenSavedDevice(macAddress, fromSystemEvent)) return
                 takeModularOwnership(macAddress)
                 modular.requestSavedDeviceOpen(macAddress, fromSystemEvent = fromSystemEvent)
             } finally {

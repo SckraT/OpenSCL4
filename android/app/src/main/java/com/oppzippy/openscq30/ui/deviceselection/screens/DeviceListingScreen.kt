@@ -247,21 +247,23 @@ private fun FeaturedDeviceCard(
         onClick = if (row.tapAction != TapAction.None) onTap else null,
         topEnd = { DeviceMenu(row.device, onUnpair) },
     ) {
-        Button(
-            onClick = onTap,
-            enabled = row.tapAction != TapAction.None,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-        ) {
-            Text(
-                stringResource(
-                    when (row.tapAction) {
-                        TapAction.Open -> R.string.sound_open_device
-                        TapAction.Retry -> R.string.sound_device_retry
-                        TapAction.None -> R.string.sound_device_connecting
-                        TapAction.Connect, TapAction.ResolveBluetoothAccess -> R.string.sound_device_connect
-                    },
-                ),
-            )
+        if (row.tapAction != TapAction.None || row.control == AppControl.Connecting) {
+            Button(
+                onClick = onTap,
+                enabled = row.tapAction != TapAction.None,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+            ) {
+                Text(
+                    stringResource(
+                        when (row.tapAction) {
+                            TapAction.Open -> R.string.sound_open_device
+                            TapAction.Retry -> R.string.sound_device_retry
+                            TapAction.None -> R.string.sound_device_connecting
+                            TapAction.Connect, TapAction.ResolveBluetoothAccess -> R.string.sound_device_connect
+                        },
+                    ),
+                )
+            }
         }
     }
 }

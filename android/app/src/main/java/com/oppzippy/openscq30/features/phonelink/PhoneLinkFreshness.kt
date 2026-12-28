@@ -46,6 +46,7 @@ internal data class PhoneLinkGateReading(val freshness: PhoneLinkFreshness, val 
 internal class PhoneLinkFreshnessGate {
     private var lastSessionToken: ModularSessionToken? = null
     private var targetScope: String? = null
+    private var lastAudioLossEpoch: Long? = null
     private var awaitingFreshSession = false
 
     @Synchronized
@@ -55,6 +56,7 @@ internal class PhoneLinkFreshnessGate {
         ready: Boolean,
         scope: String? = null,
         observed: Boolean = true,
+        audioLossEpoch: Long = 0L,
     ): PhoneLinkFreshness {
         if (scope != targetScope) {
             if (scope == null) {
@@ -64,7 +66,11 @@ internal class PhoneLinkFreshnessGate {
             reset()
             targetScope = scope
         }
-        if (physicallyBlocked) {
+        // The first reading establishes a baseline for this target. Later epochs can expose a loss
+        // even when the monitor has already confirmed the return.
+        val audioWasLost = lastAudioLossEpoch?.let { audioLossEpoch > it } == true
+        lastAudioLossEpoch = maxOf(lastAudioLossEpoch ?: 0L, audioLossEpoch)
+        if (physicallyBlocked || audioWasLost) {
             awaitingFreshSession = true
         }
         if (!awaitingFreshSession || physicallyBlocked || !observed) {
@@ -83,6 +89,7 @@ internal class PhoneLinkFreshnessGate {
     fun reset() {
         lastSessionToken = null
         targetScope = null
+        lastAudioLossEpoch = null
         awaitingFreshSession = false
     }
 }
@@ -109,12 +116,14 @@ internal class PhoneLinkControlGate {
         ready: Boolean,
     ): PhoneLinkFreshness {
         val physicallyBlocked = phoneLinkBlocksControl(signals, address, liveSession)
+        val scope = address?.let(::canonicalMacAddress)
         val freshness = freshness.update(
             physicallyBlocked = physicallyBlocked,
             sessionToken = sessionToken,
             ready = ready,
-            scope = address?.let(::canonicalMacAddress),
+            scope = scope,
             observed = signals.access == BluetoothAccess.Ready,
+            audioLossEpoch = scope?.let(signals.audioLossEpochs::get) ?: 0L,
         )
         PhoneLinkGateDiagnostics.observe(
             PhoneLinkGateObservation(

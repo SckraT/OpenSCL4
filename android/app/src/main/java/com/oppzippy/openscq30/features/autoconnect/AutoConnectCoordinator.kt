@@ -9,6 +9,8 @@ import com.oppzippy.openscq30.features.modular.ModularSessionToken
 import com.oppzippy.openscq30.features.modular.SessionStageObservation
 import com.oppzippy.openscq30.features.modular.toPilotView
 import com.oppzippy.openscq30.features.modular.toStageObservation
+import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
+import com.oppzippy.openscq30.features.phonelink.PhoneLinkSignals
 import com.oppzippy.openscq30.features.phonelink.canonicalMacAddress
 import com.oppzippy.openscq30.features.soundcoredevice.ModularTargetResolution
 import com.oppzippy.openscq30.features.soundcoredevice.ModularTargetResolver
@@ -21,6 +23,7 @@ import com.oppzippy.openscq30.lib.bindings.ModularSnapshot
 import com.oppzippy.openscq30.lib.bindings.ModularTransportFailure
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -115,6 +118,7 @@ class AutoConnectCoordinator private constructor(
         targetResolver: ModularTargetResolver? = null,
         closedMode: () -> Boolean = { false },
         submitPresenceOpen: ((String) -> Unit)? = null,
+        phoneLinkSignals: StateFlow<PhoneLinkSignals>? = null,
     ) : this(
         isAutoConnectEnabled = isAutoConnectEnabled,
         associatedAddresses = { emptyList() },
@@ -131,6 +135,7 @@ class AutoConnectCoordinator private constructor(
             targetResolver = targetResolver,
             closedMode = closedMode,
             submitPresenceOpen = submitPresenceOpen,
+            phoneLinkSignals = phoneLinkSignals,
         ),
     )
 
@@ -205,8 +210,8 @@ class AutoConnectCoordinator private constructor(
      * before a fresh one opens so the surfaces and controls receive a newly confirmed snapshot
      * instead of the pre-loss Ready.
      */
-    fun requestSessionReopen(expectedRevision: Long? = null) {
-        pilot?.requestReopen(expectedRevision)
+    fun requestSessionReopen(expectedRevision: Long? = null, fromPhoneLinkReturn: Boolean = false) {
+        pilot?.requestReopen(expectedRevision, fromPhoneLinkReturn)
     }
 
     /** The real saved RFCOMM address of the active campaign, or null for the virtual demo / no campaign. */
@@ -232,8 +237,12 @@ class AutoConnectCoordinator private constructor(
      * The service handover asks before it moves the shared surfaces and the ownership flag to modular,
      * so a request the coordinator would refuse leaves them with the legacy presenter.
      */
-    internal fun canOpenSavedDevice(fromSystemEvent: Boolean): Boolean =
-        pilot?.canOpenSavedDevice(fromSystemEvent) ?: false
+    internal fun canOpenSavedDevice(macAddress: String, fromSystemEvent: Boolean): Boolean =
+        pilot?.canOpenSavedDevice(canonicalMacAddress(macAddress), fromSystemEvent) ?: false
+
+    /** A profile loss must not start another DeviceService for the same real device. */
+    internal fun systemOpenBlockedByAudio(macAddress: String): Boolean =
+        pilot?.systemOpenBlockedByAudio(canonicalMacAddress(macAddress)) ?: false
 
     /**
      * An allowed OS Bluetooth or companion-presence event that asks for the pilot's session.
@@ -304,6 +313,7 @@ class AutoConnectCoordinator private constructor(
         private val targetResolver: ModularTargetResolver?,
         private val closedMode: () -> Boolean,
         private val submitPresenceOpen: ((String) -> Unit)?,
+        private val phoneLinkSignals: StateFlow<PhoneLinkSignals>?,
     ) {
         private val events = Channel<Event>(Channel.UNLIMITED)
         private val _view = MutableStateFlow(service.sessionView.value)
@@ -349,6 +359,9 @@ class AutoConnectCoordinator private constructor(
         private var selectedAddress: String? = null
         private var retryJob: Job? = null
         private var windowJob: Job? = null
+        private var audioGraceJob: Job? = null
+        private var audioRecoveryCampaign = false
+        private var observedAudioLossEpoch = 0L
         private var campaignTarget: CampaignTarget = CampaignTarget.DemoA3954
 
         /** Opaque identity of the current campaign target; published with every state revision. */
@@ -357,6 +370,9 @@ class AutoConnectCoordinator private constructor(
         /** The target resolved for [campaignTarget]; attempts of the campaign never reselect it. */
         private var resolvedTarget: ModularSessionTarget? = null
 
+        /** The saved record already selected RFCOMM while its UUID discovery is pending. */
+        private var pendingRfcommSelection: PendingRfcommSelection? = null
+
         /** The read-only snapshot's target while a saved selection awaits successful resolution. */
         private var retrySnapshotTarget: ModularSessionTarget? = null
 
@@ -364,12 +380,21 @@ class AutoConnectCoordinator private constructor(
         @Volatile
         private var explicitlyDisconnected = false
 
+        /** The return of this audio link must not undo an explicit disconnect during the pause or recovery. */
+        @Volatile
+        private var explicitlyDisconnectedAudioAddress: String? = null
+
         /** True while an explicit disconnect is releasing the session; revisions of that session are ignored. */
         private var disconnectInProgress = false
 
         init {
             scope.launch {
                 service.publishedSession.collect { events.send(Event.SessionChanged) }
+            }
+            if (phoneLinkSignals != null) {
+                scope.launch {
+                    phoneLinkSignals.collect { events.send(Event.AudioProfilesChanged) }
+                }
             }
             scope.launch {
                 for (event in events) {
@@ -382,8 +407,8 @@ class AutoConnectCoordinator private constructor(
             events.trySend(Event.ManualOpen(expectedRevision))
         }
 
-        fun requestReopen(expectedRevision: Long? = null) {
-            events.trySend(Event.Reopen(expectedRevision))
+        fun requestReopen(expectedRevision: Long?, fromPhoneLinkReturn: Boolean) {
+            events.trySend(Event.Reopen(expectedRevision, fromPhoneLinkReturn))
         }
 
         fun activeTargetAddress(): String? = ((resolvedTarget ?: retrySnapshotTarget) as? ModularSessionTarget.Rfcomm)
@@ -440,7 +465,7 @@ class AutoConnectCoordinator private constructor(
                     if (event.expectedRevision != null && event.expectedRevision != pilotSequence()) {
                         return
                     }
-                    onReopen()
+                    onReopen(event.fromPhoneLinkReturn)
                 }
 
                 is Event.ProfileResolved -> {
@@ -450,6 +475,10 @@ class AutoConnectCoordinator private constructor(
                 }
 
                 Event.SessionChanged -> onSessionChanged()
+
+                Event.AudioProfilesChanged -> onAudioProfilesChanged()
+
+                is Event.AudioGraceExpired -> onAudioGraceExpired(event.attempt)
 
                 is Event.AttemptFinished -> onAttemptFinished(event.attempt, event.outcome)
 
@@ -477,6 +506,8 @@ class AutoConnectCoordinator private constructor(
 
                 is Event.DisconnectReleased -> onDisconnectReleased(event.done, event.attempt, event.released)
 
+                is Event.RfcommSelected -> onRfcommSelected(event)
+
                 is Event.TargetResolved -> onTargetResolved(event)
             }
         }
@@ -488,14 +519,24 @@ class AutoConnectCoordinator private constructor(
         private fun canStart(): Boolean = phase == Phase.Idle || phase == Phase.Lost
 
         /** The admission rule of a saved-device open; see [AutoConnectCoordinator.canOpenSavedDevice]. */
-        fun canOpenSavedDevice(fromSystemEvent: Boolean): Boolean {
+        fun canOpenSavedDevice(macAddress: String, fromSystemEvent: Boolean): Boolean {
             if (!closedMode()) return false
-            if (fromSystemEvent && (!isAutoConnectEnabled() || !canStart())) return false
-            return true
+            if (fromSystemEvent) {
+                return isAutoConnectEnabled() && canStart() && !systemOpenBlockedByAudio(macAddress)
+            }
+            return !explicitSelectionBlockedByAudio(macAddress)
         }
 
-        private fun isInProgress(): Boolean =
-            phase == Phase.Opening || phase == Phase.Recovering || phase == Phase.Active
+        fun systemOpenBlockedByAudio(macAddress: String): Boolean =
+            explicitlyDisconnectedAudioAddress == macAddress || isAudioDisconnected(macAddress)
+
+        private fun explicitSelectionBlockedByAudio(macAddress: String): Boolean =
+            explicitlyDisconnectedAudioAddress == macAddress && isAudioDisconnected(macAddress)
+
+        private fun isInProgress(): Boolean = when (phase) {
+            Phase.Opening, Phase.Recovering, Phase.Active, Phase.AudioPaused -> true
+            Phase.Idle, Phase.Lost -> false
+        }
 
         /**
          * A manual request from the pilot screen reopens the target the coordinator owns (the virtual A3954
@@ -503,6 +544,7 @@ class AutoConnectCoordinator private constructor(
          * window or an explicit disconnect starts the same target again.
          */
         private fun onPilotManualOpen() {
+            if (phase == Phase.AudioPaused || pauseIfAudioDisconnected()) return
             if (isInProgress()) {
                 // A duplicate manual open joins the running attempt and republishes its current state.
                 // An active session that is not settled has no attempt of its own; a manual request
@@ -516,6 +558,7 @@ class AutoConnectCoordinator private constructor(
                 return
             }
             val target = campaignTarget
+            if (target is CampaignTarget.SavedDevice && explicitSelectionBlockedByAudio(target.macAddress)) return
             val known = resolvedTarget
             val immediate = if (known != null) {
                 ModularTargetResolution.Selected(known)
@@ -561,8 +604,10 @@ class AutoConnectCoordinator private constructor(
          * again. The closed-mode setting and an explicit disconnect still win; an idle coordinator
          * has no live session to refresh.
          */
-        private fun onReopen() {
+        private fun onReopen(fromPhoneLinkReturn: Boolean) {
             if (!closedMode() || explicitlyDisconnected || phase == Phase.Idle) return
+            if (phase == Phase.AudioPaused || pauseIfAudioDisconnected()) return
+            if (fromPhoneLinkReturn && audioRecoveryCampaign) return
             val target = campaignTarget
             val known = resolvedTarget
             val immediate = if (known != null) {
@@ -602,9 +647,10 @@ class AutoConnectCoordinator private constructor(
         private fun onSavedDeviceOpen(macAddress: String, fromSystemEvent: Boolean = false) {
             // Re-read after the awaited handover: queued OS events and the closed-mode switch can change
             // while the legacy connection is released, and the request must not open a session then.
-            if (!canOpenSavedDevice(fromSystemEvent)) return
+            if (!canOpenSavedDevice(macAddress, fromSystemEvent)) return
             val target = CampaignTarget.SavedDevice(macAddress)
             if (target == campaignTarget && isInProgress()) {
+                if (phase == Phase.AudioPaused || pauseIfAudioDisconnected()) return
                 // A duplicate OS event joins the attempt already running. A manual
                 // reopen from a new Activity/ViewModel while the session is active
                 // republishes the current state under a fresh campaign key and surface
@@ -641,6 +687,7 @@ class AutoConnectCoordinator private constructor(
         private fun onSystemOpen(address: String) {
             if (!canStart() || !isAutoConnectEnabled()) return
             if (closedMode()) {
+                if (systemOpenBlockedByAudio(address)) return
                 // In the app, AutoConnectService also starts DeviceService for this address.
                 // A cold start must wait for that intent: opening before registration would
                 // leave the service without ownership of the session it must later close.
@@ -672,13 +719,11 @@ class AutoConnectCoordinator private constructor(
          * deadline, so a resolver that never returns cannot leave the attempt without its window or hold
          * the queue. The queue publishes the pending connection and starts the window before this call begins.
          */
-        private suspend fun resolveSavedTarget(saved: CampaignTarget.SavedDevice): ModularTargetResolution {
-            val resolver = targetResolver ?: return ModularTargetResolution.Failed(TARGET_UNAVAILABLE)
-            return withTimeoutOrNull(attemptTimeout) { resolver.resolve(saved.macAddress) }
-                ?: ModularTargetResolution.Failed(TIMEOUT_FAILURE)
-        }
-
-        private fun beginPendingResolution(target: CampaignTarget, lookupProfile: Boolean) {
+        private fun beginPendingResolution(
+            target: CampaignTarget,
+            lookupProfile: Boolean,
+            resumeRfcomm: PendingRfcommSelection? = null,
+        ) {
             val previousTarget = (resolvedTarget ?: retrySnapshotTarget).takeIf { target == campaignTarget }
             val previousFailure = (_view.value.connection as? ModularConnection.Reconnecting)?.failure ?: lastFailure
             if (isInProgress()) releaseAttempt()
@@ -687,21 +732,32 @@ class AutoConnectCoordinator private constructor(
             }
             campaignTarget = target
             resolvedTarget = null
+            pendingRfcommSelection = resumeRfcomm
             retrySnapshotTarget = previousTarget?.takeIf { lastConfirmed != null }
             currentToken = null
             targetKey += 1
             disconnectInProgress = false
             explicitlyDisconnected = false
+            explicitlyDisconnectedAudioAddress = null
+            audioRecoveryCampaign = resumeRfcomm != null
+            observedAudioLossEpoch = (target as? CampaignTarget.SavedDevice)?.let { audioLossEpoch(it.macAddress) }
+                ?: 0L
             phase = Phase.Opening
+            if (pauseIfAudioDisconnected()) return
             retryIndex = 0
             lastFailure = null
             publishRecovering(previousFailure ?: ModularSessionFailure.Closed)
             val attempt = nextEpoch()
-            startPendingResolution(attempt, target, lookupProfile)
+            startPendingResolution(attempt, target, lookupProfile, requireRfcomm = resumeRfcomm != null)
             startWindow(attempt)
         }
 
-        private fun startPendingResolution(attempt: Long, target: CampaignTarget, lookupProfile: Boolean) {
+        private fun startPendingResolution(
+            attempt: Long,
+            target: CampaignTarget,
+            lookupProfile: Boolean,
+            requireRfcomm: Boolean,
+        ) {
             val saved = target as? CampaignTarget.SavedDevice
             if (saved == null) {
                 events.trySend(
@@ -716,7 +772,17 @@ class AutoConnectCoordinator private constructor(
             }
             resolutionJob?.cancel()
             resolutionJob = scope.launch {
-                val resolution = resolveSavedTarget(saved)
+                val resolver = targetResolver
+                val resolution = if (resolver == null) {
+                    ModularTargetResolution.Failed(TARGET_UNAVAILABLE)
+                } else {
+                    withTimeoutOrNull(attemptTimeout) {
+                        resolver.resolve(saved.macAddress, requireRfcomm = requireRfcomm) { address ->
+                            val selection = PendingRfcommSelection(address, lookupProfile)
+                            events.trySend(Event.RfcommSelected(attempt, selection))
+                        }
+                    } ?: ModularTargetResolution.Failed(TIMEOUT_FAILURE)
+                }
                 events.send(
                     Event.TargetResolved(
                         attempt = attempt,
@@ -728,10 +794,17 @@ class AutoConnectCoordinator private constructor(
             }
         }
 
+        private fun onRfcommSelected(event: Event.RfcommSelected) {
+            if (event.attempt != epoch || phase != Phase.Opening) return
+            pendingRfcommSelection = event.selection
+            if (pauseIfAudioDisconnected()) onAudioProfilesChanged()
+        }
+
         private fun onTargetResolved(event: Event.TargetResolved) {
             if (event.attempt != epoch) return
             if (phase != Phase.Opening) return
             if (event.target != campaignTarget) return
+            if (pauseIfAudioDisconnected()) return
             resolutionJob = null
             when (val resolution = event.resolution) {
                 is ModularTargetResolution.Failed -> lose(resolution.failure)
@@ -739,11 +812,13 @@ class AutoConnectCoordinator private constructor(
                 is ModularTargetResolution.Selected -> {
                     val targetChanged = retrySnapshotTarget != null && resolution.target != retrySnapshotTarget
                     resolvedTarget = resolution.target
+                    pendingRfcommSelection = null
                     retrySnapshotTarget = null
                     if (targetChanged) {
                         clearConfirmedTarget()
                         publish(ModularConnection.Connecting)
                     }
+                    if (pauseIfAudioDisconnected()) return
                     // This attempt opens the target just checked against the snapshot's owner.
                     startAttempt(event.attempt)
                     if (event.lookupProfile) {
@@ -794,15 +869,18 @@ class AutoConnectCoordinator private constructor(
             campaignTarget = target
             resolvedTarget = null
             targetKey += 1
+            audioRecoveryCampaign = false
             lose(failure)
         }
 
         private fun clearConfirmedTarget() {
             lastConfirmed = null
             retrySnapshotTarget = null
+            pendingRfcommSelection = null
             lastFailure = null
             currentToken = null
             explicitlyDisconnected = false
+            explicitlyDisconnectedAudioAddress = null
         }
 
         private fun clearProfileBinding() {
@@ -812,16 +890,27 @@ class AutoConnectCoordinator private constructor(
             selectedAddress = null
         }
 
-        private fun beginCampaign(target: CampaignTarget, resolved: ModularSessionTarget, refreshRealTarget: Boolean) {
+        private fun beginCampaign(
+            target: CampaignTarget,
+            resolved: ModularSessionTarget,
+            refreshRealTarget: Boolean,
+            fromAudioProfileReturn: Boolean = false,
+        ) {
             resolutionJob?.cancel()
             resolutionJob = null
+            cancelAudioGrace()
             targetKey += 1
             disconnectInProgress = false
             campaignTarget = target
             resolvedTarget = resolved
+            pendingRfcommSelection = null
             // A manual or system request is the explicit way out of the disconnected state.
             explicitlyDisconnected = false
+            explicitlyDisconnectedAudioAddress = null
+            audioRecoveryCampaign = fromAudioProfileReturn
+            observedAudioLossEpoch = profileGatedAddress()?.let(::audioLossEpoch) ?: 0L
             phase = Phase.Opening
+            if (pauseIfAudioDisconnected()) return
             retryIndex = 0
             val previousFailure = (_view.value.connection as? ModularConnection.Reconnecting)?.failure ?: lastFailure
             lastFailure = null
@@ -847,6 +936,7 @@ class AutoConnectCoordinator private constructor(
 
         private fun releaseAttempt() {
             nextEpoch()
+            cancelAudioGrace()
             resolutionJob?.cancel()
             resolutionJob = null
             retryJob?.cancel()
@@ -862,6 +952,89 @@ class AutoConnectCoordinator private constructor(
                 joinBounded(inFlight)
                 releaseForStop()
             }
+        }
+
+        private fun isAudioDisconnected(macAddress: String): Boolean =
+            phoneLinkSignals?.value?.audioDisconnectedAddresses?.contains(macAddress) == true
+
+        private fun profileGatedAddress(): String? =
+            (resolvedTarget as? ModularSessionTarget.Rfcomm)?.macAddress ?: pendingRfcommSelection?.macAddress
+
+        private fun audioLossEpoch(address: String): Long = phoneLinkSignals?.value?.audioLossEpochs?.get(address) ?: 0L
+
+        private fun attemptBlockedByAudio(address: String, lossBaseline: Long): Boolean {
+            val signals = phoneLinkSignals?.value ?: return false
+            val lossEpoch = signals.audioLossEpochs[address] ?: 0L
+            return address in signals.audioDisconnectedAddresses || lossEpoch > lossBaseline
+        }
+
+        private fun pauseIfAudioDisconnected(): Boolean {
+            val address = profileGatedAddress() ?: return false
+            if (phase == Phase.Idle) return false
+            val signals = phoneLinkSignals?.value ?: return false
+            val lossEpoch = signals.audioLossEpochs[address] ?: 0L
+            if (address !in signals.audioDisconnectedAddresses && lossEpoch <= observedAudioLossEpoch) {
+                return false
+            }
+            // Both the loss and return may have happened while StateFlow was waiting to deliver a snapshot.
+            observedAudioLossEpoch = maxOf(observedAudioLossEpoch, lossEpoch)
+            if (phase != Phase.AudioPaused) pauseForAudioLoss()
+            return true
+        }
+
+        private fun onAudioProfilesChanged() {
+            pauseIfAudioDisconnected()
+            if (phase != Phase.AudioPaused || !closedMode()) return
+            val address = profileGatedAddress() ?: return
+            val signals = phoneLinkSignals?.value ?: return
+            // End the pause only when an audio profile is actually observed. ACL may never have gone away.
+            if (signals.access != BluetoothAccess.Ready || address !in signals.profileAddresses ||
+                address in signals.audioDisconnectedAddresses
+            ) {
+                return
+            }
+            if (audioGraceJob != null) releaseAttempt()
+            currentToken = null
+            val pending = pendingRfcommSelection
+            if (pending != null) {
+                beginPendingResolution(campaignTarget, pending.lookupProfile, resumeRfcomm = pending)
+            } else {
+                val target = resolvedTarget as? ModularSessionTarget.Rfcomm ?: return
+                beginCampaign(campaignTarget, target, refreshRealTarget = true, fromAudioProfileReturn = true)
+            }
+        }
+
+        private fun pauseForAudioLoss() {
+            // Keep a settled socket briefly for codec transitions. A pending open or retry is cancelled at once.
+            val holdSocket = phase == Phase.Active && service.isOpen
+            phase = Phase.AudioPaused
+            lastFailure = AUDIO_LINK_DISCONNECTED
+            if (holdSocket) {
+                val attempt = nextEpoch()
+                audioGraceJob = scope.launch {
+                    delay(AUDIO_DISCONNECT_GRACE)
+                    events.send(Event.AudioGraceExpired(attempt))
+                }
+                publishRecovering(AUDIO_LINK_DISCONNECTED)
+            } else {
+                finishAudioPause()
+            }
+        }
+
+        private fun onAudioGraceExpired(attempt: Long) {
+            if (attempt != epoch || phase != Phase.AudioPaused) return
+            onAudioProfilesChanged()
+            if (attempt == epoch && phase == Phase.AudioPaused) finishAudioPause()
+        }
+
+        private fun finishAudioPause() {
+            releaseAttempt()
+            publish(ModularConnection.Failed(AUDIO_LINK_DISCONNECTED, lastConfirmed))
+        }
+
+        private fun cancelAudioGrace() {
+            audioGraceJob?.cancel()
+            audioGraceJob = null
         }
 
         private fun beginRecovery(failed: ModularSessionView) {
@@ -898,6 +1071,7 @@ class AutoConnectCoordinator private constructor(
         }
 
         private fun onSessionChanged() {
+            if (pauseIfAudioDisconnected()) return
             // The published pair carries the view and the session that owns it atomically; a queued
             // notification of a released registration therefore cannot pair an old view with a new token.
             val published = service.publishedSession.value
@@ -910,7 +1084,7 @@ class AutoConnectCoordinator private constructor(
             when (phase) {
                 // While an attempt runs, the attempt observes the settled revision itself. Revisions of the
                 // closing previous session would otherwise start a second recovery.
-                Phase.Opening, Phase.Recovering, Phase.Lost -> Unit
+                Phase.Opening, Phase.Recovering, Phase.Lost, Phase.AudioPaused -> Unit
 
                 Phase.Idle -> {
                     // A session being released by an explicit disconnect must not be adopted again from
@@ -946,9 +1120,16 @@ class AutoConnectCoordinator private constructor(
         private fun onAttemptFinished(attempt: Long, outcome: AttemptOutcome) {
             if (attempt != epoch) return
             if (phase != Phase.Opening && phase != Phase.Recovering) return
+            if (pauseIfAudioDisconnected()) return
             when (outcome) {
                 is AttemptOutcome.Settled -> onSettled(outcome.target)
+
                 is AttemptOutcome.Failed -> onAttemptFailed(outcome.failure)
+
+                AttemptOutcome.BlockedByAudio -> {
+                    pauseForAudioLoss()
+                    onAudioProfilesChanged()
+                }
             }
         }
 
@@ -994,6 +1175,7 @@ class AutoConnectCoordinator private constructor(
         private fun activate(view: ModularSessionView, confirmed: ModularSnapshot?, token: ModularSessionToken?) {
             phase = Phase.Active
             explicitlyDisconnected = false
+            audioRecoveryCampaign = false
             if (confirmed != null) {
                 lastConfirmed = confirmed
             }
@@ -1024,11 +1206,13 @@ class AutoConnectCoordinator private constructor(
 
         private fun onRetryDue(attempt: Long) {
             if (attempt != epoch || phase != Phase.Recovering) return
+            if (pauseIfAudioDisconnected()) return
             startAttempt(attempt, refreshRealTarget = true)
         }
 
         private fun onWindowExpired(attempt: Long) {
             if (attempt != epoch) return
+            if (pauseIfAudioDisconnected()) return
             if (phase == Phase.Active) {
                 val connection = _view.value.connection
                 if (connection is ModularConnection.Connecting || connection is ModularConnection.Reconnecting) {
@@ -1045,6 +1229,7 @@ class AutoConnectCoordinator private constructor(
         private fun lose(failure: ModularSessionFailure) {
             phase = Phase.Lost
             lastFailure = failure
+            pendingRfcommSelection = null
             resolutionJob?.cancel()
             resolutionJob = null
             retryJob?.cancel()
@@ -1070,10 +1255,17 @@ class AutoConnectCoordinator private constructor(
         }
 
         private fun onDisconnect(request: PendingDisconnect, expectedSession: ModularSessionToken?) {
+            val address = profileGatedAddress()
+            val awaitingAudio = phase == Phase.AudioPaused || audioRecoveryCampaign
+            if (address != null && (awaitingAudio || attemptBlockedByAudio(address, observedAudioLossEpoch))) {
+                explicitlyDisconnectedAudioAddress = address
+            }
             // The new epoch rejects every outcome of an attempt that is still finishing.
             val attempt = nextEpoch()
             phase = Phase.Idle
             disconnectInProgress = true
+            cancelAudioGrace()
+            audioRecoveryCampaign = false
             resolutionJob?.cancel()
             resolutionJob = null
             clearProfileBinding()
@@ -1094,6 +1286,7 @@ class AutoConnectCoordinator private constructor(
             lastConfirmed = null
             retrySnapshotTarget = null
             resolvedTarget = null
+            pendingRfcommSelection = null
             currentToken = null
             publish(ModularConnection.Closed)
             request.acceptedEpoch = attempt
@@ -1148,11 +1341,12 @@ class AutoConnectCoordinator private constructor(
         private fun startAttempt(attempt: Long, refreshRealTarget: Boolean = false) {
             val previousAttempt = attemptJob
             val cleanup = cleanupJob
+            val audioLossBaseline = observedAudioLossEpoch
             attemptJob = scope.launch {
                 joinBounded(previousAttempt)
                 joinBounded(cleanup)
                 ModularSessionDiagnostics.attemptStarted(attempt)
-                events.send(Event.AttemptFinished(attempt, runAttempt(attempt, refreshRealTarget)))
+                events.send(Event.AttemptFinished(attempt, runAttempt(attempt, refreshRealTarget, audioLossBaseline)))
             }
         }
 
@@ -1185,7 +1379,11 @@ class AutoConnectCoordinator private constructor(
          * kept for a failure of the attempt itself, so the original disconnect cause is never replaced by
          * the generic connect cause.
          */
-        private suspend fun runAttempt(attempt: Long, refreshRealTarget: Boolean): AttemptOutcome {
+        private suspend fun runAttempt(
+            attempt: Long,
+            refreshRealTarget: Boolean,
+            audioLossBaseline: Long,
+        ): AttemptOutcome {
             var releaseFailure: ModularSessionFailure? = null
             return try {
                 releaseFailure = releasePreviousSession()
@@ -1203,7 +1401,12 @@ class AutoConnectCoordinator private constructor(
                 } else {
                     base
                 }
-                service.openSession(target)
+                val opened = service.openSessionIfAllowed(target) {
+                    val blocked = target is ModularSessionTarget.Rfcomm &&
+                        attemptBlockedByAudio(target.macAddress, audioLossBaseline)
+                    epoch == attempt && !blocked
+                }
+                if (!opened) return AttemptOutcome.BlockedByAudio
                 val settled = withTimeoutOrNull(attemptTimeout) {
                     // The published pair is atomic: the attempt never observes a settled view before the
                     // session token that owns it has been published.
@@ -1305,6 +1508,7 @@ class AutoConnectCoordinator private constructor(
                 view.toPilotView(),
                 currentToken,
                 targetKey = targetKey,
+                awaitingAudioProfile = phase == Phase.AudioPaused,
             )
         }
 
@@ -1349,8 +1553,10 @@ class AutoConnectCoordinator private constructor(
             ) : Event
             data class SystemOpen(val address: String) : Event
             data class ProfileResolved(val lookupId: Long, val address: String?) : Event
-            data class Reopen(val expectedRevision: Long?) : Event
+            data class Reopen(val expectedRevision: Long?, val fromPhoneLinkReturn: Boolean) : Event
             data object SessionChanged : Event
+            data object AudioProfilesChanged : Event
+            data class AudioGraceExpired(val attempt: Long) : Event
             data class AttemptFinished(val attempt: Long, val outcome: AttemptOutcome) : Event
             data class RetryDue(val attempt: Long) : Event
             data class WindowExpired(val attempt: Long) : Event
@@ -1371,7 +1577,11 @@ class AutoConnectCoordinator private constructor(
                 val resolution: ModularTargetResolution,
                 val lookupProfile: Boolean,
             ) : Event
+
+            data class RfcommSelected(val attempt: Long, val selection: PendingRfcommSelection) : Event
         }
+
+        private data class PendingRfcommSelection(val macAddress: String, val lookupProfile: Boolean)
 
         private class PendingDisconnect {
             val result = CompletableDeferred<DisconnectOutcome>()
@@ -1384,6 +1594,8 @@ class AutoConnectCoordinator private constructor(
             data class Settled(val target: ModularSessionTarget) : AttemptOutcome
 
             data class Failed(val failure: ModularSessionFailure) : AttemptOutcome
+
+            data object BlockedByAudio : AttemptOutcome
         }
 
         private enum class Phase {
@@ -1391,6 +1603,7 @@ class AutoConnectCoordinator private constructor(
             Opening,
             Active,
             Recovering,
+            AudioPaused,
             Lost,
         }
 
@@ -1422,6 +1635,14 @@ class AutoConnectCoordinator private constructor(
 
         /** Bound for joining the cleanup chain before a later attempt or disconnect proceeds. */
         val CLEANUP_WAIT = 5.seconds
+
+        /** A ceiling for the old socket when a codec transition briefly drops both audio profiles. */
+        val AUDIO_DISCONNECT_GRACE = 1_500.milliseconds
+
+        val AUDIO_LINK_DISCONNECTED = ModularSessionFailure.Transport(
+            stage = ModularIoStage.RECEIVE,
+            failure = ModularTransportFailure.DISCONNECTED,
+        )
 
         val CONNECT_FAILURE = ModularSessionFailure.Transport(
             stage = ModularIoStage.CONNECT,

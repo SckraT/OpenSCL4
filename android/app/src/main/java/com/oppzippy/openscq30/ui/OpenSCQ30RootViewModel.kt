@@ -604,7 +604,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
 
         if (sameTarget && current.view.connection !is ModularPilotConnection.Closed) {
             closeLegacySettings()
-            if (current.view.connection !is ModularPilotConnection.Failed) {
+            if (current.awaitingAudioProfile || current.view.connection !is ModularPilotConnection.Failed) {
                 // The service already owns this target (screen re-entry, Activity recreation): adopt the
                 // confirmed session instead of asking the coordinator to open a second one.
                 modularSelectionState.value = ModularSelection(macAddress, current.sequence - 1, current.targetKey - 1)
@@ -1164,6 +1164,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
 
     internal fun retryModularConnection(displayed: ModularDeviceScreenState) {
         val state = displayed.pilotState
+        if (state.awaitingAudioProfile) return
         if (modularCoordinator.pilotState.value.sequence != state.sequence) return
         val view = state.view
         val connection = view.connection
