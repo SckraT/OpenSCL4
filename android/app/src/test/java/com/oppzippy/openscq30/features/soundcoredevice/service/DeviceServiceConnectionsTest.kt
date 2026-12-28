@@ -193,7 +193,8 @@ class DeviceServiceConnectionsTest {
 
     @Test
     fun aPendingDuplicateSystemStartKeepsTheActiveSelectionAvailableForSurfaceDisconnect() = runTest {
-        val fixture = fixture(listOf(realA3954()))
+        val serviceScope = CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler))
+        val fixture = fixture(listOf(realA3954()), serviceScope = serviceScope)
         fixture.connections.select(ADDRESS)
         runCurrent()
         fixture.bridges.last().emitReady()
