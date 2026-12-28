@@ -17,7 +17,10 @@ import kotlinx.coroutines.sync.withLock
  * opening, recovery and release of the session. A pending service start can be superseded before
  * it reaches that queue, and a late surface disconnect cannot stop a newer service start.
  */
-internal class DeviceServiceConnections(private val modular: AutoConnectCoordinator, private val scope: CoroutineScope) {
+internal class DeviceServiceConnections(
+    private val modular: AutoConnectCoordinator,
+    private val scope: CoroutineScope,
+) {
     private val lock = Any()
     private val closing = Mutex()
     private var selection = nextSelection.incrementAndGet()

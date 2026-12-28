@@ -16,7 +16,7 @@ Protected consumer paths (Rust sources and their Cargo manifests):
                              library also contains needed shared modules, so
                              the crate as a whole is never forbidden
   * desktop/src/pilot/**     Desktop modular pilot (Slint closed pilot)
-  * android/src/modular/**   Android/UniFFI modular adapter
+  * android/src/**           Android/UniFFI adapter
   * cli/**                   CLI, including its tests
 
 Every protected area and every required protected manifest must exist; each
@@ -221,7 +221,7 @@ PROTECTED_AREAS = (
     "transports/",
     "lib/src/client/",
     "desktop/src/pilot/",
-    "android/src/modular/",
+    "android/src/",
     "cli/",
 )
 

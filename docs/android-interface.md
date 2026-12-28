@@ -79,9 +79,7 @@ the same model. The notification and the widget offer explicit Disconnect and
 Retry actions that go through the modular action receiver to the same coordinator
 that owns opening and reconnecting; the resulting typed state is published
 through the shared flow and updates every surface. The notification reuses the
-device service channel and notification id and is not ongoing; while the legacy
-device service runs it owns the device notification, widget state and tile value,
-and the modular surfaces stay suppressed until it stops. Revisions are ordered by
+device service channel and notification id. Revisions are ordered by
 the coordinator's monotonic surface sequence rather than by the per-connection
 generation, so a replaced session that restarts its generation from one is still
 the newest revision and a delayed revision or write result is dropped. The
@@ -90,8 +88,8 @@ confirmed-state predicates and typed errors; the pilot offers no writable
 transparency position because the core names none. The quick-preset action
 captures the confirmed fields and applies them through `ApplyQuickPreset`; named
 quick presets with stored slots remain the existing storage path and the 1.x
-migration (#274). The notification is built by the pilot itself because the legacy builder belongs to the legacy foreground service and its connection model, and the modular pilot has no foreground service before #276/#278; it reuses the same channel and id. At process start the presenter publishes the inactive surface, so a Ready widget state cached by the previous process cannot survive without a live session. A notification or widget action carries the surface revision and the process identity it was built for; an action of a replaced session or of a previous process is ignored, and a slow action ends at the broadcast budget. Reopening the pilot screen after a typed loss does not start another attempt; Retry remains the explicit action. The settings projection keeps the model's measured band count in the quick preset while the session's shared equalizer setting is padded to ten bands by the core rule. Each action carries the session token and surface revision of the snapshot it was built from: a write decided from snapshot A is refused when session B replaced it, a disconnect or retry of a replaced revision is ignored even when it was already queued, and a displayed snapshot without a session is a typed refusal. The legacy service retains the shared surfaces until its final widget write completes, including when a replacement service starts during cleanup. A failed or skipped publication keeps the latest pending revision and retries it; the selection of the pending pair, its owner and the delivery share one lock, so a late retry cannot publish over a newer revision. Cancelling a recovery attempt releases the socket the attempt opened, and an explicit Disconnect is preserved when the screen is re-entered, with Connect remaining the explicit way out. A process start clears only a stale modular widget state so the legacy widget keeps its paired-device list. The LDAC tile submits the typed setting write through the
-service while a modular session is open and keeps the legacy path otherwise.
+migration (#274). At process start a persisted Ready widget cannot authorize a write.
+The presenter publishes the inactive surface until a session supplies a fresh revision.
 
 ### Closed mode: one service state for Compose, notification, widget and tile (#430)
 
@@ -114,32 +112,15 @@ snapshot keeps the last confirmed values without write controls, and a recoverin
 configured rows from the last confirmed catalog as read-only. `INFORMATION` rows are always values
 without controls (`WidgetSetting.Information`); unavailable or read-only actions are blocked.
 
-In the closed mode the `DeviceService` foreground notification is built from the same projection and
-the legacy `NotificationBuilder`/`sendNotification` path is suppressed, so the two publishers no
-longer race for the same notification id; starting the service reconstructs the notification and
-re-delivers the current revision via `ModularPilotSurfacePresenter.refresh()` without a new
-subscription. The widget configuration screen reads the same `ModularSnapshot.catalog` while the
-modular surfaces own the session (and keeps the legacy device when the legacy service owns them);
-the stored `settingIdsKey(model)` and notification slots are unchanged. An explicit Disconnect from
-the notification or widget closes the session through the coordinator (`DisconnectOutcome`:
-`DISCONNECTED`, `STALE_REVISION` or `STALE_SESSION`) and stops the closed-mode service only after
-this exact revision/session was released; a stale Disconnect leaves the newer session and service
-untouched. The screen releases its binding only when `DeviceService` reports that it is no longer
-running: a `Closed` revision from the live service's switch back to legacy (with
-`modularSession=false`) keeps the surface bound and follows the legacy connection, while
-`DeviceService` publishes `isRunning=false` on `ACTION_DISCONNECT` before `stopSelf()` so an
-explicit surface Disconnect still releases the binding and lets the bound-only service finish
-`onDestroy`. The channel label is the shared `modular_pilot_notification_channel` resource.
-
-On the emulator (`Pixel_8_Pro`, x86_64, API 37) `ModularSystemSurfacesInstrumentedTest` covers the
-closed-mode foreground notification, its `PendingIntent` actions and refusal of a stale
-sequence/viewRevision/session token, the Glance widget state/configuration source and
-revision-bound writes, the LDAC tile state and write, and the background/recreation lifecycle; the
-the strengthened tests passed after the P2 unbind fix (49/49, including the live closed→legacy handover test).
-Host-JVM Robolectric checks cover the closed-mode notification builder/channel, the
-POST_NOTIFICATIONS gate of BOOT_COMPLETED/MY_PACKAGE_REPLACED starts and the BLUETOOTH_CONNECT
-refusal without simulator fallback. Real RFCOMM loss, real process/system restarts, live permission
-revocation and manual SystemUI clicks remain for #276/#431.
+The foreground service republishes the current notification through
+`ModularPilotSurfacePresenter.refresh()` on start and when notification permission is granted.
+The widget reads configuration from the active catalog. Its existing per-model
+`settingIdsKey`, compact layout and notification slots survive updates. When disconnected
+it reads saved devices from the catalog, without storing addresses in the display cache.
+Incompatible 1.x cache entries open as disconnected. They do not change configuration.
+A Disconnect action closes only its own session. The service rechecks the selection and
+closed sequence before stopping, so a delayed result cannot stop a newer selection.
+The screen releases its binding when the service reports it has stopped.
 
 The 1.x profile import runs at application start through the shared
 `merge_legacy_profiles` function: the source database is read-only, its snapshot
@@ -170,13 +151,11 @@ retained 1.x database keeps the saved devices and the manual equalizer-profile
 import, and the widget, tile and preference files are untouched.
 
 A quick preset retains the confirmed position of a supported sound mode, including
-an ANC position below the maximum. Each new legacy ownership cycle also advances
-the ownership generation so a brief takeover still triggers modular republication.
-Adding or reconfiguring a widget seeds it from the current pilot revision while
-the pilot owns the surfaces. Manual configuration returns success after Glance
+an ANC position below the maximum. Adding or reconfiguring a widget seeds it from the
+current revision. Manual configuration returns success after Glance
 accepts the first update. Pinning from the app uses the launcher's widget ID to
 schedule the same initialization through WorkManager. A retry rereads the
-current state, including the legacy state when the pilot has since closed. The
+current state, including a disconnect since the first attempt. The
 collector and retry loop read the current revision after taking the publication
 lock so they cannot roll back a freshly configured widget. The widget keeps a refresh
 pending until Glance accepts it, including when a retry finds the state already
@@ -208,13 +187,8 @@ An attempt can continue after the bridge releases a socket and
 reports its typed failure.
 
 An allowed ACL or profile event, including a companion-presence reconcile,
-continues to start the legacy device service. The modular pilot only accepts
-events for the single saved, non-demo A3954 associated with its manual launch.
-The virtual session opens on manual request while the saved-profile lookup
-runs separately. The coordinator rechecks the autoconnect toggle when it
-consumes an OS request. Explicit disconnect clears the binding and cancels the
-lookup. A delayed result cannot restore a previous binding. The modular
-transport's only virtual entry point is the explicit `ModularSessionService.openDemo()`.
+starts the device service. The coordinator rechecks autoconnect when processing
+a system request. A manual selection does not require autoconnect.
 The real entry point `ModularSessionService.openReal(target, connector)` takes the
 selected paired device address and the RFCOMM service UUID that the caller (#422)
 chooses from `BluetoothDevice.uuids`. Kotlin's `AndroidRfcommConnector` connects the
@@ -225,11 +199,7 @@ the bounded Rust queue of `AndroidRfcommLink` from an I/O thread. The provider
 compares that metadata with the requested target (catching a connector that opened
 another target; the UUID comparison is not an independent observation), hands the
 socket to `LinkTx`/`LinkRx` and maps platform failures onto the typed transport
-results; a failed real target never falls back to the virtual A3954 or the legacy
-path. Selecting that target from the standard `DeviceService` is
-[#422](https://github.com/SckraT/OpenSCL4/issues/422); the release default stays
-unchanged until [#278](https://github.com/SckraT/OpenSCL4/issues/278), and hardware
-acceptance remains [#276](https://github.com/SckraT/OpenSCL4/issues/276).
+results. Real devices never fall back to a virtual session.
 
 The real RFCOMM bridge tests drive the exported service with a scripted connector
 and with the virtual A3954 behind a connector that feeds chunks like the Android
@@ -241,73 +211,16 @@ fresh state sync. Kotlin JVM tests cover the socket connector with mocked Blueto
 devices and a blocking fake socket, including the real generated bindings, typed
 failures and the absence of a demo fallback.
 
-The standard `DeviceService` reaches the same session in the explicit closed mode
-("Modular session (closed pilot)" in Settings, off by default until #278). It chooses
-its backend before opening a socket: without closed mode the legacy path is unchanged,
-and in closed mode the saved record decides between the real RFCOMM target and the
-explicit virtual A3954 demo. The real target is resolved from the saved address and
-the RFCOMM service UUID of `BluetoothDevice.uuids` — the Soundcore vendor service when
-present, otherwise the serial-port profile — so D1202 and D1202C are selected by the
-reported UUID, never by the saved model or the device name. When both recorded
-D1202-family service UUIDs are present, the selector still opens the real discovered
-family service and marks the target `ambiguousModel`; the Rust RFCOMM target opens and
-validates that real socket service while leaving the session's model hint empty, so
-the shared Rust identity rule reports `AmbiguousModel` and keeps the session read-only
-with no catalog or write. This works without an SPP or unrelated vendor service in
-discovery; the pinned service is passed only to the platform socket path and is not a
-model hint. A demonstration record of
-another model is refused instead of opening the A3954 simulator or the legacy path,
-and a missing or unreadable saved record, a denied permission or an unavailable
-device is a typed cause before any socket opens. Only a saved record is a
-closed-mode target: a presence event for an associated address without a saved
-record ends in the typed `DEVICE_NOT_FOUND` and opens nothing. The selected backend
-and device address are kept for the campaign, so a record that changes meanwhile
-cannot turn a demo selection into a real target. A recovery or retry attempt of a
-real RFCOMM target re-reads the current discovered service UUID and never reuses the
-UUID of the previous connection; the demo target reads no Bluetooth UUID. Manual
-selections from the device list, presence events and the session's
-typed RFCOMM loss all enter the one `AutoConnectCoordinator` queue: coinciding
-requests share one attempt, selecting another device releases the previous
-subscription, queue and socket before the next target opens, and a late revision or
-outcome of the replaced session is ignored. Before a closed-mode selection opens
-anything it cancels a legacy connection attempt and waits for its native cleanup
-(including a `Connecting` attempt that has no manager yet); a selection superseded
-during that wait opens no socket, and switching back to legacy waits for the
-modular release first. The same handover is used by a presence/SystemOpen request: the coordinator hands
-it through the process-wide legacy-connection gate to the running service, which
-releases the legacy connection in the same selection generation and transition
-slot as a manual selection. Disconnect, a stop or another selection during that
-wait invalidates the pending presence request before it can take ownership or open
-anything; after the wait the closed mode and autoconnect switches are re-read, so
-turning either off prevents the open, and a failed legacy release is reported
-without opening the modular session. The shared surfaces move to the modular
-presenter only after the release succeeded. On cold start, the app waits for the matching
-`DeviceService` start intent so the service takes ownership before opening the
-session. Only a standalone coordinator without a service handover opens the
-target directly. A presence event
-and the DeviceService start it triggers for the same device are one pending
-request: the start carries a system-event origin through the service intent and
-coalesces with the pending presence (or upgrades a pending start of the same
-device), so the autoconnect and idle-state checks still apply after the release.
-A manual selection of that pending device marks the request as manual: the
-autoconnect switch gates OS events only, so a manual request still opens while
-autoconnect is off. The origin is claimed atomically before ownership, and the
-shared surfaces and ownership flag move to the modular presenter only after the
-coordinator's admission checks pass. A failed legacy release also aborts a switch
-back to legacy before another legacy connection starts. With
-`ReconnectPolicy::External` the
-unexpected socket loss starts the 30-second recovery without another ACL event
-even when autoconnect is off; writes stay unavailable until a fresh synchronization,
-an explicit disconnect cancels pending attempts, and the last confirmed snapshot with
-the typed cause and Retry remains shown. Retrying recovery for the same target keeps
-that snapshot visible and read-only through the next attempt and its timeout.
-Selecting a different target clears it. The device list shows a terminal failure and
-Retry even when the phone link has returned and writes still await fresh data.
-After Android reports the Bluetooth link lost and it returns, control remains read-only
-until a new session token reaches `Ready`. Republishing data from the previous session
-keeps writes blocked. If such a publication advances the surface sequence, the owner
-requests a reopen for the latest sequence. An in-progress recovery keeps its existing
-time limit and offers Retry if it fails.
+The standard `DeviceService` uses one modular session on new installations and upgrades.
+The retired `modularSession` key is ignored whether absent, true or false. The saved
+device record supplies the target. An explicit demo record can open a virtual device.
+A missing real record, denied permission or RFCOMM failure yields a typed failure.
+The Room schema, stored profiles, quick presets and Android permissions are unchanged.
+
+`DeviceServiceConnections` associates the service with a target only if its selection
+is still current when the coordinator admits the open. The coordinator serializes
+selection, recovery and release. A replaced session cannot publish into the new one.
+Rust uses `ReconnectPolicy::External` so only Android schedules retries.
 
 An [explicit audio disconnect](android-connection-spec.md#modular-android-policy-510)
 pauses this recovery. When Android disconnects the last A2DP or headset profile for the
@@ -324,22 +237,14 @@ there starts a new attempt to identify the device.
 screen is left, and releases the subscription, the command queue and the socket when
 the service stops. Addresses and serial numbers stay out of logs, errors and the UI.
 The Sources screen alone can display sanitized source names under
-[ADR-0006](adr/0006-multipoint-source-labels.md). The autoconnect, receiver, battery and legacy RFCOMM log lines use the
-redacted address placeholder, and the legacy Connecting notification shows the
-generic connecting state instead of the address.
-
-The connection handover tests run over the real `DeviceConnectionController`, the
-coordinator, `ModularDeviceService` and the counting fake bridge: the legacy→modular
-wait, superseded selections, release of the subscription, queue and socket on
-disconnect/stop, and the absence of a legacy fallback. Discovery tests cover the
-permission, adapter, bonded-device and UUID causes of the Android target source.
+[ADR-0006](adr/0006-multipoint-source-labels.md). JVM tests cover service ownership,
+superseded selections, subscription, queue and socket release, permission failures
+and saved-device discovery. Instrumented tests need a separate device run.
 
 ## Closed-mode standard screen
 
-In the closed mode a normal saved-device selection opens the existing device card and pages in
-`DeviceSettingsScreen`'s destination, backed by `DeviceService.modularPilotState` through
-`DeviceServiceConnection`. The legacy `connectionStatusFlow` is not used to present that session: in
-the closed mode it can remain `AwaitingConnection` while the modular service is connected. The
+A saved-device selection opens the standard device card backed by
+`DeviceService.modularPilotState` through `DeviceServiceConnection`. The
 service's in-process target address (`DeviceService.modularTargetAddress`) identifies which saved
 record owns the session. Each coordinator publication also carries an opaque `targetKey`, published
 atomically with the view, session token and sequence and advanced when the coordinator begins a
@@ -395,7 +300,6 @@ value only disables the controls and shows the pending marker and banner; the co
 wording is reserved for a snapshot that is not from a Ready connection. An A3949 curve stays read-only
 with its shared reason; the A3116 page shows its nine whole-decibel bands and the A3909 page its eight
 bands in whole decibels -12..12.
-The default backend remains legacy until #278.
 The D1301 catalog also contains its confirmed targeted timer and alarm rows from the service's
 `Readout`: Sleep groups `autoSwitchOnceAsleep`, `autoStopTimer` and `autoStopTimerDuration`
 (1..240 minutes), and Alarms lists `createAlarm` and the records of the confirmed list with
@@ -680,9 +584,9 @@ The stock path's capability inventory is recorded separately in the
 read/write/notification/widget rows and the system actions and storages, with
 `docs/model-parity-android.json` as the machine-readable manifest and
 `scripts/model_parity_android.py --check` (A0) / `--check --strict` (A6, #431)
-as the gate. At ROOT_SHA the stock screens used the legacy `OpenScq30Session`; with #424 the
-closed-mode standard screen consumes the shared catalog and session, while the default path still
-uses the legacy backend. On the A6 revision the strict gate is **accepted**: 194 rows are verified
+as the gate. At ROOT_SHA the stock screens used the legacy `OpenScq30Session`; since #528 the
+standard screen always consumes the shared catalog and session.
+On the A6 revision the strict gate is **accepted**: 194 rows are verified
 (160 model rows and 34 application rows), no row is a gap or a row-level exception, and all 82
 shared-surface capability gaps are resolved. The only Android exception is capability-scoped
 AEXC-001 for serialNumber/caseSerialNumber under OD-001 #138 privacy (123 capability-level entries);

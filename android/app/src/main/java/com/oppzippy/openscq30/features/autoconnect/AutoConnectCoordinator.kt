@@ -557,11 +557,7 @@ class AutoConnectCoordinator internal constructor(
             startWindow(attempt)
         }
 
-        private fun startPendingResolution(
-            attempt: Long,
-            target: CampaignTarget,
-            requireRfcomm: Boolean,
-        ) {
+        private fun startPendingResolution(attempt: Long, target: CampaignTarget, requireRfcomm: Boolean) {
             val saved = target as? CampaignTarget.SavedDevice
             if (saved == null) {
                 events.trySend(

@@ -67,13 +67,9 @@ sealed interface ModularPilotSurface {
 internal val ModularPilotSurface.deviceLabel: String?
     get() = when (this) {
         is ModularPilotSurface.Connecting -> deviceLabel
-
         is ModularPilotSurface.Ready -> deviceLabel
-
         is ModularPilotSurface.Reconnecting -> deviceLabel
-
         is ModularPilotSurface.Lost -> deviceLabel
-
         is ModularPilotSurface.Inactive -> null
     }
 

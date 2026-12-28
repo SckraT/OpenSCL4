@@ -611,7 +611,8 @@ class ClosedModeSystemSurfacesRobolectricTest {
             val reloaded = Preferences(context)
             assertTrue(reloaded.autoConnect)
             val coordinator = mockk<AutoConnectCoordinator>(relaxed = true)
-            every { coordinator.requestServiceStart(address, false, any()) } answers { thirdArg<(Boolean) -> Boolean>()(true) }
+            every { coordinator.requestServiceStart(address, false, any()) } answers
+                { thirdArg<(Boolean) -> Boolean>()(true) }
             val connections = DeviceServiceConnections(coordinator, this)
             connections.select(requireNotNull(reloaded.lastDeviceMacAddress))
             advanceUntilIdle()

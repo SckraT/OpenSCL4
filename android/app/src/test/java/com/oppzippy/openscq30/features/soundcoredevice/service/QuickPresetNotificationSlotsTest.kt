@@ -17,7 +17,8 @@ class QuickPresetNotificationSlotsTest {
 
     @Test
     fun bothSlotsKeepTheirRecordRevisions() {
-        val slots = versionedQuickPresetNotificationSlots(listOf("first", "second"), mapOf("first" to 3L, "second" to 7L))
+        val slots =
+            versionedQuickPresetNotificationSlots(listOf("first", "second"), mapOf("first" to 3L, "second" to 7L))
 
         assertEquals(
             listOf(

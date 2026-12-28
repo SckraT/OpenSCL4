@@ -96,10 +96,7 @@ class ModularPilotSurfacePresenter internal constructor(
 
     private val readPilotState = { coordinator.pilotState.value }
 
-    private data class PendingRevision(
-        val sequence: Long,
-        val readState: () -> ModularPilotState,
-    )
+    private data class PendingRevision(val sequence: Long, val readState: () -> ModularPilotState)
 
     /** Starts observing the shared flow once for the whole process; later callers are no-ops. */
     fun ensureStarted() {
