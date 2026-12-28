@@ -889,7 +889,7 @@ class ValidDocumentTest(unittest.TestCase):
         for call_site in self.gate.data["callSites"]:
             with self.subTest(call_site=call_site["id"]):
                 self.assertIsNone(
-                    self.gate._resolve_reference(call_site["ref"]),
+                    self.gate._resolve_baseline_reference(call_site["ref"]),
                     call_site["ref"],
                 )
 
@@ -3371,6 +3371,19 @@ class DriverTest(unittest.TestCase):
         self.assertEqual(2, result.returncode, result.stdout + result.stderr)
         self.assertIn("structural error", result.stderr)
         self.assertIn("A3004: missing required model operation(s): write-settings", result.stderr)
+
+    def test_a6_strict_copy_rejects_a_baseline_source_reused_as_live_evidence(self):
+        def use_legacy_source_as_evidence(data):
+            row = data["models"][0]["rows"][0]
+            historical = next(ref for ref in row["legacy"] if "DeviceSettingsManager.kt" in ref)
+            row["evidence"].append(historical)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.make_root(directory, mutate=use_legacy_source_as_evidence)
+            self.assertFalse((root / ".git").exists())
+            result = self.run_script("--root", str(root), "--check", "--strict")
+        self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+        self.assertIn("DeviceSettingsManager.kt does not exist", result.stderr)
 
     def test_a6_strict_copy_rejects_a_bad_test_reference(self):
         def break_test_reference(data):

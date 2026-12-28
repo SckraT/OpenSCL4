@@ -42,8 +42,11 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import os
 import re
+import subprocess
 import sys
+from functools import lru_cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1169,6 +1172,10 @@ def validate_handoff(payload, root: Path = ROOT) -> list[str]:
 PROVENANCE_RELATIVE = "docs/model-parity-provenance.json"
 PROVENANCE_SCHEMA_VERSION = 1
 HISTORICAL_SOURCE_PREFIX = "lib/src/devices/"
+ANDROID_SOURCE_PREFIX = "android/app/src/main/java/com/oppzippy/openscq30/"
+ANDROID_BASELINE_CITATION = re.compile(
+    r"\.callSites\[\d+\]\.ref|\.(?:models\[\d+\]\.rows|application)\[\d+\]\.legacy\[\d+\]"
+)
 PROVENANCE_TEST_PREFIXES = ("core/", "lib/", "android/", "cli/", "transports/")
 PROVENANCE_TEXT_SUFFIXES = (".json", ".md", ".txt")
 PROVENANCE_COMPLETE_SHA = re.compile(r"^[0-9a-f]{40}$")
@@ -1234,6 +1241,111 @@ def _safe_repository_path(path_text, prefix: str | None = None) -> bool:
     if prefix is not None and not path_text.startswith(prefix):
         return False
     return True
+
+
+def historical_android_source_reference(reference: str) -> tuple[str, str] | None:
+    """Identify Kotlin source citations in the legacy rows and call-site inventory."""
+    prefix = "source:android/app/src/main/"
+    if not reference.startswith(prefix):
+        return None
+    path, _, anchor = reference.removeprefix("source:").partition("::")
+    return path, anchor
+
+
+def android_excerpt_sha256(revision: str, path: str, anchor: str, excerpt: str) -> str:
+    """Bind the minimal excerpt to its exact historical location."""
+    return hashlib.sha256("\0".join((revision, path, anchor, excerpt)).encode("utf-8")).hexdigest()
+
+
+@lru_cache(maxsize=32)
+def _git_has_revision(root: Path, revision: str) -> bool:
+    if not (root / ".git").exists():
+        return False
+    try:
+        result = _read_git_object(root, revision + "^{commit}", "cat-file", "-t")
+    except FileNotFoundError:
+        return False
+    return result.returncode == 0
+
+
+def _read_git_object(root: Path, spec: str, *command: str):
+    return subprocess.run(
+        ["git", "--no-replace-objects", "-C", str(root), *command, spec],
+        env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
+        encoding="utf-8",
+        capture_output=True,
+        check=False,
+    )
+
+
+@lru_cache(maxsize=128)
+def _git_source_lines(root: Path, revision: str, path: str) -> frozenset[str]:
+    result = _read_git_object(root, f"{revision}:{path}", "cat-file", "blob")
+    if result.returncode != 0:
+        return frozenset()
+    return frozenset(line.strip() for line in result.stdout.splitlines())
+
+
+def validate_historical_android_sources(
+    archive, root: Path, source_revision: str
+) -> tuple[set[tuple[str, str]], list[str]]:
+    """Return exact legacy citations backed by the local archive.
+
+    When the original commit is present, also verify each archived line against
+    its blob. Shallow checkouts and source archives consume the same committed
+    excerpts and revision-bound digests, without consulting the network.
+    """
+    if not isinstance(archive, dict) or set(archive) != {"revision", "files"}:
+        return set(), ["androidSources must contain revision and files"]
+    revision = archive["revision"]
+    if (
+        not isinstance(revision, str)
+        or not PROVENANCE_COMPLETE_SHA.fullmatch(revision)
+        or revision != source_revision
+    ):
+        return set(), ["androidSources revision must equal the full Android sourceRevision"]
+    files = archive["files"]
+    if not isinstance(files, dict) or not files:
+        return set(), ["androidSources.files must be a non-empty object"]
+    checked = set()
+    errors = []
+    verify_git = _git_has_revision(root, revision)
+    for path, anchors in files.items():
+        if not _safe_repository_path(path, ANDROID_SOURCE_PREFIX) or not path.endswith(".kt"):
+            errors.append(f"androidSources has an invalid Kotlin path {path!r}")
+            continue
+        if not isinstance(anchors, dict) or not anchors:
+            errors.append(f"androidSources {path} needs at least one anchor")
+            continue
+        lines = _git_source_lines(root, revision, path) if verify_git else None
+        for anchor, entry in anchors.items():
+            label = f"androidSources {path}::{anchor}"
+            if not isinstance(entry, dict) or set(entry) != {"excerpt", "sha256"}:
+                errors.append(f"{label} must contain excerpt and sha256")
+                continue
+            excerpt = entry["excerpt"]
+            if (
+                len(anchor) < 6
+                or anchor != anchor.strip()
+                or not isinstance(excerpt, str)
+                or excerpt != excerpt.strip()
+                or not 1 <= len(excerpt) <= 400
+                or any(char in excerpt for char in "\0\r\n")
+                or anchor not in excerpt
+            ):
+                errors.append(f"{label} needs an exact anchor on a single historical source line")
+                continue
+            if entry["sha256"] != android_excerpt_sha256(revision, path, anchor, excerpt):
+                errors.append(f"{label} historical source digest mismatch")
+                continue
+            if lines is not None and excerpt not in lines:
+                errors.append(f"{label} excerpt is not in the file at {revision}")
+                continue
+            before = len(errors)
+            _check_no_private_literals(errors, {"excerpt": excerpt})
+            if len(errors) == before:
+                checked.add((path, anchor))
+    return checked, errors
 
 
 def oracle_sha256(root: Path, relative: str) -> str:
@@ -1802,7 +1914,9 @@ def validate_provenance_data(data, root: Path = ROOT) -> list[str]:
     errors: list[str] = []
     if not isinstance(data, dict):
         return ["provenance ledger must be a JSON object"]
-    allowed_top = {"schemaVersion", "legacyRevision", "description", "sourceTypes", "sources", "evidence"}
+    allowed_top = {
+        "schemaVersion", "legacyRevision", "description", "sourceTypes", "sources", "evidence", "androidSources"
+    }
     unexpected = sorted(set(data) - allowed_top)
     if unexpected:
         errors.append(f"provenance ledger has unexpected field(s) {unexpected}")
@@ -1834,6 +1948,20 @@ def validate_provenance_data(data, root: Path = ROOT) -> list[str]:
         evidence = []
 
     gate = _provenance_gate(root)
+    android_sources, android_errors = validate_historical_android_sources(
+        data.get("androidSources"), root, gate.data.get("sourceRevision")
+    )
+    errors.extend(android_errors)
+    expected_android_sources = {
+        citation
+        for location, value in _walk_strings(gate.data)
+        if ANDROID_BASELINE_CITATION.fullmatch(location)
+        and (citation := historical_android_source_reference(value)) is not None
+    }
+    for path, anchor in sorted(expected_android_sources - android_sources):
+        errors.append(f"androidSources does not cover the historical reference {path}::{anchor}")
+    for path, anchor in sorted(android_sources - expected_android_sources):
+        errors.append(f"androidSources has an unreferenced entry {path}::{anchor}")
     seen_pairs: set[tuple] = set()
     source_entries: list[dict] = []
     for index, entry in enumerate(sources):

@@ -158,6 +158,19 @@ class ProvenanceRegistryTest(ProvenanceCase):
         self.assertEqual(ledger_paths, set(summary["union"]))
         self.assertGreaterEqual(summary["referenceCount"], len(summary["union"]))
 
+    def test_historical_android_excerpt_with_a_forged_digest_still_fails_with_git_history(self):
+        data = ledger_data()
+        archive = data["androidSources"]
+        revision = archive["revision"]
+        if not contract._git_has_revision(ROOT, revision):
+            self.skipTest("the historical commit is unavailable in this source checkout")
+        path, anchors = next(iter(archive["files"].items()))
+        anchor, entry = next(iter(anchors.items()))
+        entry["excerpt"] += " /* altered after sourceRevision */"
+        entry["sha256"] = contract.android_excerpt_sha256(revision, path, anchor, entry["excerpt"])
+
+        self.assert_error(contract.validate_provenance_data(data, ROOT), f"excerpt is not in the file at {revision}")
+
     def test_inventory_deduplicates_consumer_references(self):
         summary, errors = contract.historical_reference_inventory(ROOT)
         self.assertEqual([], errors)
@@ -720,6 +733,71 @@ class IsolatedTreeProvenanceTest(ProvenanceCase):
         self.assertTrue(legacy_references)
         for reference in legacy_references[:5]:
             self.assertIsNone(gate._resolve_reference(reference), reference)
+
+    def test_android_baseline_resolves_removed_and_rewritten_sources_in_an_archive(self):
+        root = self.isolated_copy()
+        self.assertFalse((root / ".git").exists())
+        gate = android.AndroidGate(root)
+        call_sites = {site["id"]: site["ref"] for site in gate.data["callSites"]}
+        deleted = call_sites["device-settings-read"]
+        rewritten = call_sites["notification-action"]
+        for reference in (deleted, rewritten):
+            self.assertIsNone(gate._resolve_baseline_reference(reference))
+            self.assertIn("does not exist", gate._resolve_reference(reference))
+
+        rewritten_path, _ = contract.historical_android_source_reference(rewritten)
+        target = root / rewritten_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("class DeviceService { fun newFunction() {} }\n", encoding="utf-8")
+        self.assertIsNone(gate._resolve_baseline_reference(rewritten))
+        self.assertIn("does not contain 'ACTION_QUICK_PRESET'", gate._resolve_reference(rewritten))
+
+    def test_android_baseline_rejects_an_unrecorded_anchor_even_if_the_live_file_has_it(self):
+        root = self.isolated_copy()
+        gate = android.AndroidGate(root)
+        reference = next(site["ref"] for site in gate.data["callSites"] if site["id"] == "notification-action")
+        path, anchor = contract.historical_android_source_reference(reference)
+        target = root / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        fake_anchor = anchor[:-1]
+        target.write_text(f"private const val {fake_anchor} = 1\n", encoding="utf-8")
+        partial = f"source:{path}::{fake_anchor}"
+
+        self.assertIsNone(gate._resolve_reference(partial))
+        self.assertIn("not covered", gate._resolve_baseline_reference(partial))
+        self.assertIn("not covered", gate._resolve_baseline_reference(f"source:{path}"))
+
+    def test_android_source_archive_rejects_mismatched_revision_and_modified_excerpt(self):
+        root = self.isolated_copy()
+        data = ledger_data(root)
+        archive = data["androidSources"]
+        path = next(iter(archive["files"]))
+        anchor = next(iter(archive["files"][path]))
+        gate = android.AndroidGate(root)
+        reference = f"source:{path}::{anchor}"
+
+        archive["revision"] = "0" * 40
+        write_json(root / LEDGER_RELATIVE, data)
+        self.assert_error(gate.validate(), "androidSources revision must equal the full Android sourceRevision")
+        self.assertIn("not covered", gate._resolve_baseline_reference(reference))
+
+        archive["revision"] = gate.data["sourceRevision"]
+        archive["files"][path][anchor]["excerpt"] += " /* modified */"
+        write_json(root / LEDGER_RELATIVE, data)
+        self.assert_error(gate.validate(), "historical source digest mismatch")
+        self.assertIn("not covered", gate._resolve_baseline_reference(reference))
+
+    def test_android_source_archive_rejects_a_removed_attestation(self):
+        root = self.isolated_copy()
+        gate = android.AndroidGate(root)
+        reference = next(site["ref"] for site in gate.data["callSites"] if site["id"] == "notification-action")
+        path, anchor = contract.historical_android_source_reference(reference)
+        ledger = ledger_data(root)
+        del ledger["androidSources"]["files"][path][anchor]
+        write_json(root / LEDGER_RELATIVE, ledger)
+
+        self.assert_error(gate.validate(), f"historical Android source {path}::{anchor}@")
+        self.assert_error(contract.validate_provenance(root), f"does not cover the historical reference {path}::{anchor}")
 
     def test_isolated_missing_ledger_fails_instead_of_accepting_absence(self):
         root = self.isolated_copy()

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "legacyRevision": "7e90bb787a6f7a4f925f1c10a98f48f4b5006413",
-  "description": "Committed, offline provenance for historical parity sources and oracles (issue #487). Each source entry preserves the full commit SHA, original path, symbol, minimal non-executable excerpt and hash, transformations, authorship, masking and a verifiable link to a live test plus an independent fixture or doc oracle. Evidence entries classify sanitized captures, reconstructions, synthetic replies and legacy references; no executable copy of the legacy protocol is stored.",
+  "description": "Committed, offline provenance for historical parity sources and oracles (issue #487). Each source entry preserves the full commit SHA, original path, symbol, minimal non-executable excerpt and hash, transformations, authorship, masking and a verifiable link to a live test plus an independent fixture or doc oracle. Evidence entries classify sanitized captures, reconstructions, synthetic replies and legacy references; no executable copy of the legacy protocol is stored. The androidSources section records exact excerpts for historical Android call sites and row anchors at sourceRevision. These excerpts are separate from live test evidence.",
   "sourceTypes": {
     "legacy_source": "A reference to a preserved legacy protocol source path and symbol at a recorded commit; the ledger stores no executable legacy code.",
     "sanitized_capture": "A recorded example or captured state whose identifiers were replaced with synthetic values and whose checksum was recomputed.",
@@ -18581,5 +18581,364 @@
       "authorship": "Inherited OpenSCQ30/SoundcoreNext legacy fixture or example; OpenSCL4 masking/adaptation is recorded in origin and masking; attribution retained in LICENSE.txt and docs/history/upstream.md.",
       "masking": "Peer addresses (02 11 22 33 44 55, 02 11 22 33 44 66, 02 11 22 33 44 77, 02 11 22 33 44 88) and names (Synthetic Peer One through Synthetic Peer Four) are synthetic placeholders; no real device or peer identifier is published. The model parser publishes only each peer's connection flag and drops every name; the session keeps the address inside the opaque page for the outbound command, and the diagnostic export masks that address."
     }
-  ]
+  ],
+  "androidSources": {
+    "revision": "6ffbed9c3f25a13d8ee49e5377dcf43092dd2192",
+    "files": {
+      "android/app/src/main/java/com/oppzippy/openscq30/OpenSCQ30Application.kt": {
+        "legacyProfileMigration.start()": {
+          "excerpt": "legacyProfileMigration.start()",
+          "sha256": "353eb7cad7da1d1410fdd049127bdd46e90245dca4776eaa5683585c89854227"
+        }
+      },
+      "android/app/src/main/java/com/oppzippy/openscq30/features/autoconnect/AutoConnectPresence.kt": {
+        "startObservingDevicePresence": {
+          "excerpt": "observeCompanionPresence(addresses) { address -> manager.startObservingDevicePresence(address) }",
+          "sha256": "d7f513658d6f978d052ca60e2353d748145bcc9151560be9240aac7077f9abb5"
+        }
+      },
+      "android/app/src/main/java/com/oppzippy/openscq30/features/autoconnect/AutoConnectReconciler.kt": {
+        "internal class AutoConnectReconciler": {
+          "excerpt": "internal class AutoConnectReconciler(",
+          "sha256": "30636291b674927d8318bdca3597d343803456ff4864f0e5d518d19f3691710e"
+        }
+      },
+      "android/app/src/main/java/com/oppzippy/openscq30/features/autoconnect/AutoConnectService.kt": {
+        "class AutoConnectService": {
+          "excerpt": "class AutoConnectService : LifecycleService() {",
+          "sha256": "dad65e8fb0226b3e53b052caf1c43420752e6dc841ce0826bb046f1ed72779a9"
+        }
+      },
+      "android/app/src/main/java/com/oppzippy/openscq30/features/autoconnect/CompanionPresenceService.kt": {
+        "class CompanionPresenceService": {
+          "excerpt": "class CompanionPresenceService : CompanionDeviceService() {",
+          "sha256": "ab2c9b382188f7dd42fcf662259460f62c046cb765f3ac40391e2506186bf50b"
+        }
+      },
+      "android/app/src/main/java/com/oppzippy/openscq30/features/equalizer/storage/LegacyEqualizerProfileDao.kt": {
+        "abstract class LegacyEqualizerProfileDao": {
+          "excerpt": "abstract class LegacyEqualizerProfileDao {",
+          "sha256": "a22e5c624869b078d58fb85161892637052a0fd22a32f034865170dd1e916821"
+        }
+      },
+      "android/app/src/main/java/com/oppzippy/openscq30/features/migration/LegacyProfileMigration.kt": {
+        "backup = File(dataDir, BACKUP).path": {
+          "excerpt": "backup = File(dataDir, BACKUP).path,",
+          "sha256": "4bd4f8d6163f73db0bfd874c6b3f54c49239cd994c9826930babd5a5baf302ab"
+        },
+        "fun start()": {
+          "excerpt": "fun start() {",
+          "sha256": "cca8bdd14ecc13ff6b9c2ab7e21d676034665510edd97922c9fc1d3702d728ed"
+        },
+        "private const val BACKUP = \"legacy-profiles.sqlite\"": {
+          "excerpt": "private const val BACKUP = \"legacy-profiles.sqlite\"",
+          "sha256": "bc553c62e56617eba9060d87408f704c6cb2df5495ce418718d12116a3a0a3c4"
+        }
+      },
+      "android/app/src/main/java/com/oppzippy/openscq30/features/preferences/Preferences.kt": {
+        "PREFERENCE_AUTO_CONNECT": {
+          "excerpt": "PREFERENCE_AUTO_CONNECT to autoConnectPreference,",
+          "sha256": "49d7478cf4e2aff21d1c2818b27021a1ce7beb5a87f783b769439a66758cab1f"
+        },
+        "PREFERENCE_EARBUDS_COLOR": {
+          "excerpt": "remove(PREFERENCE_EARBUDS_COLOR)",
+          "sha256": "4bcdde5cd8646475e9185936a0a091995456ca2a455b875e78c1155914312965"
+        },
+        "PREFERENCE_LAST_DEVICE": {
+          "excerpt": "PREFERENCE_LAST_DEVICE to lastDevicePreference,",
+          "sha256": "66c0c7bd4f0adcd6ea9a6e7e0d56a12bbaa555b26c7fe1c37e7c7b34d6111c76"
+        },
+        "PREFERENCE_ONE_EARBUD_BADGE": {
+          "excerpt": "PREFERENCE_ONE_EARBUD_BADGE to oneEarbudBadgePreference,",
+          "sha256": "d76765dc30b439db3fc33bc5a1ad00c055e434e23fba808c34759f77810b30f6"
+        },
+        "getSharedPreferences(\"preferences\"": {
+          "excerpt": "private val preferences = context.getSharedPreferences(\"preferences\", Context.MODE_PRIVATE)",
+          "sha256": "d977386c01653806c2ebd1c61e4938736b8def4fd404050d6a265185b3fa23fb"
+        }
+      },
+      "android/app/src/main/java/com/oppzippy/openscq30/features/quicksettings/LdacTileService.kt": {
+        "DeviceService.ldacState": {
+          "excerpt": "DeviceService.ldacState,",
+          "sha256": "d7c47c6c2ad8feeb95fa71b881afa1054204ac06a490f531dc57c74bda98a8d5"
+        },
+        "class LdacTileService": {
+          "excerpt": "class LdacTileService : TileService() {",
+          "sha256": "79b1b678a1d3d543d92aed5249529911ccf4d9a643a7ea473bbb3d2dd645ea37"
+        },
+        "override fun onClick()": {
+          "excerpt": "override fun onClick() {",
+          "sha256": "54353de353ddba799d6a7e245c06dec79f912de591f0caf7ce7df3d7501a4335"
+        }
+      },
+      "android/app/src/main/java/com/oppzippy/openscq30/features/soundcoredevice/ConnectionBackends.kt": {
+        "AndroidRfcommConnectionBackendImpl": {
+          "excerpt": "private const val TAG = \"AndroidRfcommConnectionBackendImpl\"",
+          "sha256": "c897d605b64aa2770d9ba8276a6ac233deb2cad73c5e4d72a6f3b77dd70a04a4"
+        }
+      },
+      "android/app/src/main/java/com/oppzippy/openscq30/features/soundcoredevice/service/DeviceConnectionController.kt": {
+        "fun retryIfLostFor": {
+          "excerpt": "fun retryIfLostFor(macAddress: String) {",
+          "sha256": "f97c8d5f7eeb6f3dda82478125f32418d4d18947ddbf6925dab8b24191adbc3c"
+        },
+        "override fun close()": {
+          "excerpt": "override fun close() {",
+          "sha256": "6352443827500496cc873492d979d524c54cb88faa3e701954c67a29422451c1"
+        }
+      },
+      "android/app/src/main/java/com/oppzippy/openscq30/features/soundcoredevice/service/DeviceService.kt": {
+        "ACTION_DISCONNECT": {
+          "excerpt": "ACTION_DISCONNECT,",
+          "sha256": "e5cf2b285734cbaebb4ebff60a91af0c914cd12941466f5b72ca9bad23cf3971"
+        },
+        "ACTION_QUICK_PRESET": {
+          "excerpt": "ACTION_QUICK_PRESET,",
+          "sha256": "7af42919dbe74b1d5fcbfe6b40b3e094632b55fcdf171184eaf01fcd086c3858"
+        },
+        "ACTION_SET_SETTING_VALUE": {
+          "excerpt": "ACTION_SET_SETTING_VALUE,",
+          "sha256": "5a472c8b02058d19aded18766eac971608a60acc43df5eba2c64204010368e63"
+        },
+        "LOST_RETENTION_MILLIS": {
+          "excerpt": "delay(LOST_RETENTION_MILLIS)",
+          "sha256": "624a65bc2f0c57f66c0b4240857254ae9048ef4126498ba5af7d419c7c8cc823"
+        },
+        "_ldacState.value = withContext": {
+          "excerpt": "_ldacState.value = withContext(Dispatchers.Default) {",
+          "sha256": "a0810b522df8978a333126376ab850a6e3ed152ecda29eec7b8e2c23152a7053"
+        },
+        "class DeviceService": {
+          "excerpt": "class DeviceService : LifecycleService() {",
+          "sha256": "250de308343cd28ebe23c003606a52aa5c6fc3048b614df685fa5007466baf3e"
+        },
+        "device.setSettingValues(": {
+          "excerpt": "val outcomes = device.setSettingValues(",
+          "sha256": "cb25d95e92eb3863e34906b33167c8bc28355ed59ee35e4bbbb4def4a7a3f8a0"
+        },
+        "featuredSettingIds": {
+          "excerpt": "featuredSettingIds = featuredSettingIds.value,",
+          "sha256": "f9d66b7fe6a789538659c466f574e813803b285aa05fad0e61d9080645a9f05e"
+        },
+        "featuredSettingIds = connectionStatusFlow.flatMapLatest": {
+          "excerpt": "private var featuredSettingIds = connectionStatusFlow.flatMapLatest { connectionStatus ->",
+          "sha256": "1e97d90cb1f1339b5a23760e9e4f91066f2ed89bb270e9202b14139de482abf1"
+        },
+        "linkReceiver": {
+          "excerpt": "linkReceiver,",
+          "sha256": "6dfb88bac35606ea7e5d46c0ea2c9f5fedafde9a87916e15219636b5c691e6ca"
+        },
+        "quickPresetHandler.activate(device, presetName)": {
+          "excerpt": "quickPresetHandler.activate(device, presetName)",
+          "sha256": "3168a584113d46e7f6567d111bcb94bb071120f98548c2b06fce81125c94c837"
+        },
+        "val connectionController = DeviceConnectionController(": {
+          "excerpt": "private val connectionController = DeviceConnectionController(",
+          "sha256": "3a583bd013d065965ec1d9f7658f075b71abbaa7fd400e84fb3838aa08dbae76"
+        }
+      },
+      "android/app/src/main/java/com/oppzippy/openscq30/features/soundcoredevice/service/NotificationBuilder.kt": {
+        "class NotificationBuilder": {
+          "excerpt": "class NotificationBuilder @Inject constructor(private val context: Service) {",
+          "sha256": "778e34266dc68496e320b782c36bb879dfbc9744055ec246bf4620713ef8e78f"
+        },
+        "device?.setting(settingId)": {
+          "excerpt": "device?.setting(settingId)?.let { setting -> Pair(settingId, setting) }",
+          "sha256": "939e11e3a46bccaf945d9ebcbd69d71d4c59c231a9f26b383266a8eb8963a76b"
+        },
+        "featuredSettingIds.filterNotNull()": {
+          "excerpt": "featuredSettingIds.filterNotNull()",
+          "sha256": "49cef854bf63d938afb4ef51b8a99704f9c47f8270832eea4b5a4bf18b737e12"
+        }
+      },
+      "android/app/src/main/java/com/oppzippy/openscq30/features/whatsnew/WhatsNewStore.kt": {
+        "getSharedPreferences(\"whats-new\"": {
+          "excerpt": "private val preferences = context.getSharedPreferences(\"whats-new\", Context.MODE_PRIVATE)",
+          "sha256": "0b4de5fe3b9befd4932b06a1c6225b4a216f3eea9cea02667e971eaaefc060a5"
+        },
+        "version2BreakingChangesMessageShown": {
+          "excerpt": "private val _version2BreakingChangesMessageShown =",
+          "sha256": "4f65036de8ec1d6fa0c84450ee9fdbc945d7f78bf357736777ea348d04eb1cb3"
+        }
+      },
+      "android/app/src/main/java/com/oppzippy/openscq30/lib/hilt/OpenSCQ30SessionModule.kt": {
+        "openscq30_lib.sqlite": {
+          "excerpt": "return runBlocking { newSession(dataDir.resolve(\"openscq30_lib.sqlite\").pathString) }",
+          "sha256": "5307bb3179081521ceacdab71aead3f845f9c46326dfa7345c842d96aa2b6911"
+        }
+      },
+      "android/app/src/main/java/com/oppzippy/openscq30/room/AppDatabase.kt": {
+        "@Database(": {
+          "excerpt": "@Database(",
+          "sha256": "4fea2eb12c8ff0d7f9a06b76d496b793244ae9ecae43a5e26d3ce3a5879afd3a"
+        },
+        "LegacyEqualizerProfile": {
+          "excerpt": "LegacyEqualizerProfile::class,",
+          "sha256": "504658cedd7972d3e9113a5ee5a08c143455a46f4b9755d6bb98c376434b7ba3"
+        }
+      },
+      "android/app/src/main/java/com/oppzippy/openscq30/ui/DeviceSettingsManager.kt": {
+        "class DeviceSettingsManager": {
+          "excerpt": "class DeviceSettingsManager(",
+          "sha256": "c10b06a9800c958c112459b710891400ff715a8813aa2b820fb9e99997008dd3"
+        },
+        "fun activateQuickPreset": {
+          "excerpt": "fun activateQuickPreset(name: String) {",
+          "sha256": "39eb3c8c9f22cbdb7a3939ff8a8764f79da1dce85b68e44a7217abd6a0e3487a"
+        },
+        "fun createQuickPreset": {
+          "excerpt": "fun createQuickPreset(name: String) {",
+          "sha256": "cdc494a85b871247b414107d343f8f319cd4df69acd9af4093858d6dcb7af995"
+        },
+        "fun deleteQuickPreset": {
+          "excerpt": "fun deleteQuickPreset(name: String) {",
+          "sha256": "20493f2a6474a85e275d542feabc4e3f1e24a6babcd3fe6fe171224964097650"
+        },
+        "fun migrateLegacyEqualizerProfiles": {
+          "excerpt": "fun migrateLegacyEqualizerProfiles(legacyEqualizerProfiles: List<LegacyEqualizerProfile>) {",
+          "sha256": "18a482c4ac506e42dab63e31adbee8a68778408e1502cb71261409f9ea1e71e3"
+        },
+        "fun setFeaturedSettingSlot": {
+          "excerpt": "fun setFeaturedSettingSlot(index: Int, settingId: String?) {",
+          "sha256": "2e1c989dc219260d738576426a5607df1a72e165fe20077547b1ce5b7807f1dd"
+        },
+        "fun setQuickPresetSlot": {
+          "excerpt": "fun setQuickPresetSlot(index: Int, name: String?) {",
+          "sha256": "8f1d7d53386f8b1dee1cd6b0236ca5c7701145dcd442e9f2c264c74ebf353020"
+        },
+        "fun toggleQuickPresetSetting": {
+          "excerpt": "fun toggleQuickPresetSetting(name: String, settingId: String, enabled: Boolean) {",
+          "sha256": "21a0f8d7939c7f7f68aa8160e2596b022dd2b602966495108258be4c82ec5280"
+        },
+        "settingsByCategoryFlow": {
+          "excerpt": "val settingsByCategoryFlow: StateFlow<List<SettingCategory>?> = deviceManager.watchForChangeNotification.map {",
+          "sha256": "de31b192042379ff540d3152b69d74238195386cabd2407543d5ee3fb663a212"
+        },
+        "writeSettings": {
+          "excerpt": "writeSettings(settingValues)",
+          "sha256": "b9cc800c153d96a7625b3c63b337a56039c515424a2fbcdd905964a5a8f1bdbc"
+        }
+      },
+      "android/app/src/main/java/com/oppzippy/openscq30/ui/OpenSCQ30Root.kt": {
+        "onQuickPresetLoadCurrentSettings = { settingsManager.createQuickPreset(it) }": {
+          "excerpt": "onQuickPresetLoadCurrentSettings = { settingsManager.createQuickPreset(it) },",
+          "sha256": "00e6b7780ff3025a26e065153f1a914d2c2eee8f0fe51fa3d994df2c7ea1cee8"
+        }
+      },
+      "android/app/src/main/java/com/oppzippy/openscq30/ui/OpenSCQ30RootViewModel.kt": {
+        "fun onDeviceUnpaired": {
+          "excerpt": "fun onDeviceUnpaired(macAddress: String) {",
+          "sha256": "bd7722b0f444bec8ae6ef7f5dc314ba5c47b9a65fdd6777b83df187f95b163ae"
+        }
+      },
+      "android/app/src/main/java/com/oppzippy/openscq30/ui/deviceselection/DeviceSelectionViewModel.kt": {
+        "class DeviceSelectionViewModel": {
+          "excerpt": "class DeviceSelectionViewModel @Inject constructor(",
+          "sha256": "df47d0212326e535f75358c088f269d52ee41c7d52c88873d1544b0abedfa257"
+        }
+      },
+      "android/app/src/main/java/com/oppzippy/openscq30/ui/devicesettings/DeviceSettingsScreen.kt": {
+        "setSettingValueForResult(\"importCustomEqualizerProfiles\", it.toValue())": {
+          "excerpt": "setSettingValueForResult(\"importCustomEqualizerProfiles\", it.toValue())",
+          "sha256": "867bf7d61f8e36560967701b10229fb261d0d3ad9b6fb2cbd707f37bf2793579"
+        }
+      },
+      "android/app/src/main/java/com/oppzippy/openscq30/ui/devicesettings/screens/MigrateLegacyEqualizerProfilesScreen.kt": {
+        "MigrateLegacyEqualizerProfilesScreen": {
+          "excerpt": "fun MigrateLegacyEqualizerProfilesScreen(",
+          "sha256": "95249833669219d7dd65dc438f02ad38c004fabe1131a9f6143b6b581f74a1ba"
+        }
+      },
+      "android/app/src/main/java/com/oppzippy/openscq30/ui/devicesettings/screens/StatusNotificationScreen.kt": {
+        "quickPresetSlots": {
+          "excerpt": "quickPresetSlots: List<String?>,",
+          "sha256": "5e3028a9cfe834d2ea7ad9e536ba98cbc4f50b2c70abd2c4d56c355b2d2a3588"
+        },
+        "settingIds": {
+          "excerpt": "settingIds = settingIds,",
+          "sha256": "a7bfd6bff9b8eadc88cbaa23b976f441c9fc4cfb1c48ad89a176816f83f45634"
+        }
+      },
+      "android/app/src/main/java/com/oppzippy/openscq30/ui/sound/SettingGroup.kt": {
+        "clientGroupSettings": {
+          "excerpt": "for (group in clientGroupSettings(categories)) {",
+          "sha256": "7de783df46d848926a6313f3fd379c3793e83cf5037b50e6ba008f6ce223f43f"
+        },
+        "groupSettings": {
+          "excerpt": "internal fun groupSettings(",
+          "sha256": "25d13bdee6354de8bf711bcd80af0cd67b969ef83ae78ab8341240dbe6e33b43"
+        }
+      },
+      "android/app/src/main/java/com/oppzippy/openscq30/ui/sound/SoundEqualizerPage.kt": {
+        "fun SoundEqualizerPage": {
+          "excerpt": "fun SoundEqualizerPage(",
+          "sha256": "bfadf9f2cf5160cd6ac7773d98261c417d9956e0243be09e6c7b15270f32a558"
+        }
+      },
+      "android/app/src/main/java/com/oppzippy/openscq30/ui/sound/SoundEqualizerProfiles.kt": {
+        "ProfileTransferSection": {
+          "excerpt": "internal fun ProfileTransferSection(",
+          "sha256": "943f3864d980fac2a7b90d863795217730436d5bcd5d0f1c677425eb35b47c78"
+        },
+        "fun shareProfiles": {
+          "excerpt": "internal fun shareProfiles(context: Context, profiles: List<TransferProfile>) {",
+          "sha256": "a356d920a919d0d57ca210c1e90fb6247b77c7616dfc90ab655b95accd89561a"
+        },
+        "private fun writeText": {
+          "excerpt": "private fun writeText(context: Context, uri: Uri, text: String): Boolean = try {",
+          "sha256": "472ec9ea4dcef4bddd3228f62bbc82ff2b4979ba34f0d88815e3bf785c6b7442"
+        }
+      },
+      "android/app/src/main/java/com/oppzippy/openscq30/ui/sound/SoundSettingEditor.kt": {
+        "fun SoundSettingEditor": {
+          "excerpt": "fun SoundSettingEditor(",
+          "sha256": "48ab1d607b7b240ba8e75ea6b96c0fc173347955594daef557b996849ffec85c"
+        }
+      },
+      "android/app/src/main/java/com/oppzippy/openscq30/widget/SettingWidget.kt": {
+        "actionSetSettingValue": {
+          "excerpt": "onClick = actionSetSettingValue(context, settingId, true.toValue()),",
+          "sha256": "33e6e316b380bba55d1b9bbdc4fa4422f5146b797300f80978bf7f05db6ab8d2"
+        },
+        "class SettingWidget": {
+          "excerpt": "class SettingWidget : GlanceAppWidget() {",
+          "sha256": "1f9fe865bed2440d4d87c7bdd5dbe994e610a44464498f72544a4e39ee13e0c3"
+        },
+        "fun settingIdsKey": {
+          "excerpt": "fun settingIdsKey(deviceModel: String): Preferences.Key<Set<String>> =",
+          "sha256": "1006ee614f64dbe53897df050812daf5b64eb086b8cb62dffc3c533139bb7ef2"
+        },
+        "internal fun widgetSettings": {
+          "excerpt": "internal fun widgetSettings(selectedIds: Collection<String>, snapshot: Map<String, Setting>): List<WidgetSetting> {",
+          "sha256": "38e10e83cc21b909e1b8394ccda779d864c2fd7457039be031f95f210f0487a0"
+        },
+        "private fun ShowSetting": {
+          "excerpt": "private fun ShowSetting(context: Context, settingId: String, setting: Setting, isCompactLayout: Boolean) {",
+          "sha256": "56f2cedbf56673dcddcc305011820447ea8d2ee22a7afba66e87cc3562b76410"
+        },
+        "settingIdsKey": {
+          "excerpt": "val settingIds = preferences[settingIdsKey(device.model())]",
+          "sha256": "756312d7d893c2188f6551bbbfded4729d884f0ba482b0a8f649489bff8a597f"
+        },
+        "updateAppWidgetState": {
+          "excerpt": "updateAppWidgetState(context, glanceId) { preferences ->",
+          "sha256": "dff10c63a4420fcdc183fdd954db933fc8e7251a94546ba0bb41e3aec45f962e"
+        },
+        "updateConnectionStatus": {
+          "excerpt": "suspend fun updateConnectionStatus(",
+          "sha256": "d87a2e5fa83f9cbd03129c7d21e3b2cdaba3f37d8f06973690ac0c4a094a933b"
+        },
+        "updateState": {
+          "excerpt": "internal suspend fun updateState(context: Context, state: SettingWidgetState): Boolean {",
+          "sha256": "a2b6029266183eb7c083e54e0dad3f048431df045e316374ac004f1ceecdba4d"
+        }
+      },
+      "android/app/src/main/java/com/oppzippy/openscq30/widget/SettingWidgetConfigurationActivity.kt": {
+        "setSettingIdEnabled": {
+          "excerpt": "setSettingIdEnabled(",
+          "sha256": "d41f3b8fd087285193876c66a2901d2e6cb611d09e1074951f20010fbd2f3409"
+        }
+      }
+    }
+  }
 }
