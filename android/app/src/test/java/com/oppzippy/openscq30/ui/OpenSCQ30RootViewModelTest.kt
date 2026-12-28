@@ -850,10 +850,24 @@ class OpenSCQ30RootViewModelTest {
     }
 
     @Test
+    fun aServiceForAnotherTargetCannotSatisfyAPendingSelection() {
+        viewModel.selectDevice("11:22:33:44:55:66")
+        attachService()
+        modularTarget.value = "AA:BB:CC:DD:EE:FF"
+        modularState.value = stateOf(
+            sequence = 4,
+            revision = 3,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+        )
+
+        assertNull(viewModel.modularScreenState.value)
+    }
+
+    @Test
     fun forgettingTheAdoptedModularTargetWithoutASelectionStopsTheService() {
-        val selectedElsewhere = "11:22:33:44:55:66"
         val activeModular = "AA:BB:CC:DD:EE:FF"
-        viewModel.selectDevice(selectedElsewhere)
+        serviceRunning.value = true
         attachService()
         modularTarget.value = activeModular
         modularState.value = stateOf(
@@ -866,6 +880,7 @@ class OpenSCQ30RootViewModelTest {
         // the service flow still attach the active session to the forgotten saved record.
         assertEquals(activeModular, viewModel.modularScreenState.value?.address)
 
+        verify(exactly = 0) { application.startForegroundService(any()) }
         viewModel.onDeviceUnpaired(activeModular)
 
         verify(exactly = 1) { application.sendBroadcast(disconnectIntent) }

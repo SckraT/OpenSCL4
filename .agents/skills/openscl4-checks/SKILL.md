@@ -48,7 +48,7 @@ Use the pinned Android toolchain. From `android/` use `./gradlew` on Linux or `.
 
 ```sh
 ./gradlew :app:generate-uniffi-bindings-debug-x86_64
-./gradlew :buildSrc:test :app:testX86_64DebugUnitTest
+./gradlew :buildSrc:test :app:testX86_64DebugUnitTest :app:compileX86_64DebugAndroidTestKotlin
 ./gradlew :app:assembleX86_64Debug
 ./gradlew :app:connectedX86_64DebugAndroidTest
 ```
