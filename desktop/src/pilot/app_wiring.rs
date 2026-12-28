@@ -16400,9 +16400,16 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                 }],
             })
             .expect("the test profile store writes");
-        let mode = || {
+        let shows_mode = |window: &AppWindow, expected: &str| {
+            let app = window.global::<AppState>();
+            let window_mode = usize::try_from(app.get_mode_index())
+                .ok()
+                .and_then(|index| app.get_modes().row_data(index));
             let view = tray_panel_view();
-            view.mode_index.map(|index| view.modes[index].key.clone())
+            window_mode.is_some_and(|mode| mode.value.as_str() == expected)
+                && view
+                    .mode_index
+                    .is_some_and(|index| view.modes[index].key == expected)
         };
         let start = |window: &AppWindow| {
             let opener = Arc::new(RecordingOpener::new());
@@ -16419,15 +16426,23 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             let actions = window.global::<Actions>();
             actions.invoke_connect("2".into());
             wait(window, &events, "the A3062 confirms Normal", |window| {
-                window.global::<AppState>().get_device_code() == "A3062"
-                    && mode().as_deref() == Some("Normal")
+                let app = window.global::<AppState>();
+                app.get_connection() == ConnectionView::Connected
+                    && app.get_device_code() == "A3062"
+                    && shows_mode(window, "Normal")
             });
             actions.invoke_eq_apply(PROFILE.into());
             wait(
                 window,
                 &events,
                 "the A3062 confirms the profile curve",
-                |window| window.global::<AppState>().get_eq_name() == PROFILE,
+                |window| {
+                    window.global::<AppState>().get_eq_name() == PROFILE
+                        && tray_panel_view()
+                            .presets
+                            .iter()
+                            .any(|preset| preset.name == PRESET && preset.enabled)
+                },
             );
             (events, ledger)
         };
@@ -16469,24 +16484,68 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let window = reopened_window();
         let (events, ledger) = start(&window);
         assert_preset_mark(&window, Some(TrayPresetState::MatchesCurrent));
+        let mode_writes = ledger.mode_frames().len();
+        let eq_writes = ledger.equalizer_frames();
         assert!(choose_tray_mode("Transparency"));
-        wait(&window, &events, "only the A3062 mode changes", |_| {
-            mode().as_deref() == Some("Transparency") && tray_panel_view().pending_mode.is_none()
-        });
+
+        // The confirmation can reach the UI ahead of the session watcher's event. Keep that event queued
+        // to exercise the exact interval when the window already shows Transparency and can capture a preset.
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        let mut queued = Vec::new();
+        let finished = loop {
+            let event = events
+                .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+                .expect("the real A3062 mode command reports its typed completion");
+            if matches!(&event, Event::TrayModeFinished { key, .. } if key == "Transparency") {
+                break event;
+            }
+            queued.push(event);
+        };
+        assert!(
+            shows_mode(&window, "Normal"),
+            "the watcher has not changed either surface"
+        );
+        dispatch(finished);
+        assert!(shows_mode(&window, "Transparency"));
+        assert!(tray_panel_view().pending_mode.is_none());
         assert_eq!(PROFILE, window.global::<AppState>().get_eq_name().as_str());
+        assert_preset_mark(&window, Some(TrayPresetState::NotApplied));
+        assert_eq!(mode_writes + 1, ledger.mode_frames().len());
+        assert_eq!(eq_writes, ledger.equalizer_frames());
+
+        let actions = window.global::<Actions>();
+        let immediate = "Сразу после смены режима";
+        actions.invoke_preset_create(immediate.into(), false);
+        actions.invoke_preset_edit("".into());
+        let saved_now = ProfileStore::new(&path)
+            .load()
+            .expect("the preset store reads before the watcher's event")
+            .expect("the stored library exists");
+        let captured_mode = saved_now
+            .quick_preset("A3062", immediate)
+            .expect("the new preset is saved immediately")
+            .fields
+            .iter()
+            .find(|field| field.setting_id == "ambientSoundMode" && field.is_enabled);
+        assert_eq!(
+            captured_mode.map(|field| &field.value),
+            Some(&PresetValue::String("Transparency".into())),
+            "a save before the watcher event captures the mode already confirmed in the window"
+        );
+
+        for event in queued {
+            dispatch(event);
+        }
+        assert!(shows_mode(&window, "Transparency"));
         assert_preset_mark(&window, Some(TrayPresetState::NotApplied));
 
         let mode_writes = ledger.mode_frames().len();
-        window
-            .global::<Actions>()
-            .invoke_apply_preset(PRESET.into());
+        actions.invoke_apply_preset(PRESET.into());
         wait(
             &window,
             &events,
             "the A3062 applies the saved Normal mode",
-            |window| {
-                mode().as_deref() == Some("Normal") && preset_card_status(window, PRESET) == Some(2)
-            },
+            |window| shows_mode(window, "Normal") && preset_card_status(window, PRESET) == Some(2),
         );
         assert_preset_mark(&window, Some(TrayPresetState::AppliedLast));
         assert_eq!(mode_writes + 1, ledger.mode_frames().len());

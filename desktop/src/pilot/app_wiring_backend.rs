@@ -69,6 +69,17 @@ impl Backend {
         }
     }
 
+    /// The session publishes its snapshot before resolving a typed result. Its watcher may deliver the event
+    /// later, so publish the snapshot already available from the session, subject to the same watermark.
+    fn publish_latest_snapshot(&mut self) {
+        if let Some(handle) = self.session.handle() {
+            let view = handle.subscribe().borrow().clone();
+            if self.accept_snapshot(&view) {
+                self.publish(&view);
+            }
+        }
+    }
+
     /// Publishes the catalog and opens the first entry.
     pub(super) fn begin(&mut self) {
         let Some(window) = self.window() else {
@@ -195,12 +206,8 @@ impl Backend {
                     // for modes, preset cards and edits before enabling Retry.
                     if generation == self.generation
                         && crate::pilot::commands::confirmed_state(&report.end).is_some()
-                        && let Some(handle) = self.session.handle()
                     {
-                        let view = handle.subscribe().borrow().clone();
-                        if self.accept_snapshot(&view) {
-                            self.publish(&view);
-                        }
+                        self.publish_latest_snapshot();
                     }
                     self.library.apply_report(&window, report);
                     self.resume_deferred_mode_retry();
@@ -273,17 +280,12 @@ impl Backend {
                 if epoch == self.epoch && generation == self.generation {
                     self.observe_revision(generation, revision);
                     tracing::debug!("the tray mode command for {key} finished");
-                    if let Some(window) = self.window() {
-                        // Republish the page from the state the completion settled. When its confirmed
-                        // outcome is newer than the shown snapshot, publish those values through the same
-                        // confirmed path too, so the window and tray show them before the snapshot arrives.
-                        if let Some(confirmed) = self.modes.tray_finished(&window, generation) {
-                            let color = self.preferences.color();
-                            self.devices.confirmed = Some(confirmed);
-                            publish_confirmed(&window, &confirmed, color);
-                            self.devices.publish(&window, color);
-                            self.publish_overview();
-                        }
+                    if let Some(window) = self.window()
+                        && self.modes.tray_finished(&window, generation).is_some()
+                    {
+                        // The mode page has a new confirmation. Publish it through the same snapshot path so
+                        // the tray, preset marks and new saves all see the same confirmed state.
+                        self.publish_latest_snapshot();
                     }
                 }
             }
