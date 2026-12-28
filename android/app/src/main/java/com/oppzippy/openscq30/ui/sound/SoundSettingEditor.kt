@@ -62,7 +62,6 @@ import androidx.core.content.getSystemService
 import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.lib.bindings.AvailabilityReason
 import com.oppzippy.openscq30.lib.bindings.ClientSettingControl
-import com.oppzippy.openscq30.lib.bindings.WriteOutcome
 import com.oppzippy.openscq30.lib.bindings.translateSettingId
 import com.oppzippy.openscq30.lib.wrapper.MultiSelectWithRemoveCommandInner
 import com.oppzippy.openscq30.lib.wrapper.Range
@@ -83,17 +82,8 @@ import java.time.format.FormatStyle
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
-/**
- * Sets a setting and waits for the result, for settings whose editors have to keep what the user entered if setting it
- * fails, such as importing. Editors fall back to a fire and forget change when nothing provides this.
- */
-val LocalSettingValueSetter = staticCompositionLocalOf<(suspend (String, Value) -> Result<Unit>)?> { null }
-
 /** Writes that the device has not confirmed yet. The controls show the requested value, disabled, until they arrive. */
 val LocalPendingSettingWrites = staticCompositionLocalOf<Map<String, PendingSettingWrite>> { emptyMap() }
-
-/** The last outcome of a write per setting, when it was not applied. */
-val LocalSettingWriteErrors = staticCompositionLocalOf<Map<String, WriteOutcome>> { emptyMap() }
 
 /** While the connection is recovering, controls show the last known values but cannot change them. */
 val LocalSettingsReadOnly = staticCompositionLocalOf { false }
@@ -237,14 +227,9 @@ fun SoundSettingEditor(
                 }
 
                 is Setting.ImportStringSetting -> {
-                    val setValue = LocalSettingValueSetter.current
                     SoundImportSetting(name, setting.confirmationMessage, enabled) { text ->
-                        if (setValue != null) {
-                            setValue(settingId, text.toValue())
-                        } else {
-                            onChange(text.toValue())
-                            Result.success(Unit)
-                        }
+                        onChange(text.toValue())
+                        Result.success(Unit)
                     }
                 }
 
@@ -314,14 +299,6 @@ fun SoundSettingEditor(
         if (pending != null) {
             LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 20.dp))
         }
-        LocalSettingWriteErrors.current[settingId]?.let { outcome ->
-            Text(
-                writeErrorText(outcome),
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(horizontal = 20.dp),
-            )
-        }
     }
 }
 
@@ -329,29 +306,6 @@ internal fun selectValue(requested: Value?, confirmed: String?): String? = when 
     is Value.StringValue -> requested.value
     is Value.OptionalStringValue -> requested.value
     else -> confirmed
-}
-
-@Composable
-internal fun writeErrorText(outcome: WriteOutcome): String = when (outcome) {
-    is WriteOutcome.Rejected -> stringResource(R.string.setting_write_rejected)
-
-    WriteOutcome.TimedOut -> stringResource(R.string.setting_write_timed_out)
-
-    WriteOutcome.Disconnected -> stringResource(R.string.setting_write_disconnected)
-
-    is WriteOutcome.UnsupportedInState -> when (outcome.reason) {
-        AvailabilityReason.REQUIRES_BOTH_EARBUDS ->
-            stringResource(R.string.setting_write_unsupported_requires_both_earbuds)
-
-        AvailabilityReason.NO_READ_BACK -> stringResource(R.string.setting_write_unsupported_no_read_back)
-
-        AvailabilityReason.NO_DEVICE_STATE -> stringResource(R.string.setting_availability_no_device_state)
-
-        AvailabilityReason.MODEL_WITHOUT_WRITE ->
-            stringResource(R.string.setting_availability_model_without_write)
-    }
-
-    is WriteOutcome.Applied -> ""
 }
 
 @Composable

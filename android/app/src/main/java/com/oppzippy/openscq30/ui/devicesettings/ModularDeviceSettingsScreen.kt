@@ -102,7 +102,6 @@ import com.oppzippy.openscq30.ui.sound.BOTH_EARBUDS_SETTING_IDS
 import com.oppzippy.openscq30.ui.sound.LocalPendingSettingWrites
 import com.oppzippy.openscq30.ui.sound.LocalSettingAvailability
 import com.oppzippy.openscq30.ui.sound.LocalSettingControls
-import com.oppzippy.openscq30.ui.sound.LocalSettingWriteErrors
 import com.oppzippy.openscq30.ui.sound.LocalSettingsReadOnly
 import com.oppzippy.openscq30.ui.sound.ModularEqualizerPage
 import com.oppzippy.openscq30.ui.sound.ModularProfilesPage
@@ -555,7 +554,6 @@ fun ModularDeviceSettingsScreen(
             }
             CompositionLocalProvider(
                 LocalPendingSettingWrites provides pendingWrites,
-                LocalSettingWriteErrors provides emptyMap(),
                 LocalSettingsReadOnly provides (readOnly || pendingWrites.isNotEmpty()),
                 LocalSettingAvailability provides content.availability,
                 LocalSettingControls provides content.controls,

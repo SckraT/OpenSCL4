@@ -20,7 +20,6 @@ import com.oppzippy.openscq30.features.modular.SavedDevicesCatalogException
 import com.oppzippy.openscq30.features.phonelink.AndroidPhoneLinkMonitor
 import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
 import com.oppzippy.openscq30.features.preferences.Preferences
-import com.oppzippy.openscq30.lib.bindings.OpenScq30Exception
 import com.oppzippy.openscq30.lib.wrapper.ConnectionDescriptor
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
 import com.oppzippy.openscq30.ui.utils.ToastHandler
@@ -121,7 +120,7 @@ class DeviceSelectionViewModel @Inject constructor(
             // TODO instead make this a global event of some sort that can be subscribed to
             pairedDevices.collectLatest { devices ->
                 if (devices != null) {
-                    widget.updatePairedDevices(application, devices)
+                    widget.updatePairedDevices(application)
                 }
             }
         }
@@ -140,9 +139,6 @@ class DeviceSelectionViewModel @Inject constructor(
                 throw cancellation
             } catch (ex: SavedDevicesCatalogException) {
                 Log.e(TAG, "error pairing with ${pairedDevice.model}: ${ex.failure}")
-                toastHandler.add(R.string.error_pairing, Toast.LENGTH_SHORT)
-            } catch (ex: OpenScq30Exception) {
-                Log.e(TAG, "error pairing with ${pairedDevice.model}", ex)
                 toastHandler.add(R.string.error_pairing, Toast.LENGTH_SHORT)
             }
         }
@@ -165,10 +161,6 @@ class DeviceSelectionViewModel @Inject constructor(
                 throw cancellation
             } catch (ex: SavedDevicesCatalogException) {
                 Log.e(TAG, "error pairing with ${pairedDevice.model}: ${ex.failure}")
-                toastHandler.add(R.string.error_pairing, Toast.LENGTH_SHORT)
-                return@launch
-            } catch (ex: OpenScq30Exception) {
-                Log.e(TAG, "error pairing with ${pairedDevice.model}", ex)
                 toastHandler.add(R.string.error_pairing, Toast.LENGTH_SHORT)
                 return@launch
             }
@@ -240,10 +232,6 @@ class DeviceSelectionViewModel @Inject constructor(
                 Log.e(TAG, "error unpairing ${pairedDevice.model}: ${ex.failure}")
                 toastHandler.add(R.string.error_pairing, Toast.LENGTH_SHORT)
                 return@launch
-            } catch (ex: OpenScq30Exception) {
-                Log.e(TAG, "error unpairing ${pairedDevice.model}", ex)
-                toastHandler.add(R.string.error_pairing, Toast.LENGTH_SHORT)
-                return@launch
             }
             // Unpair before removing the association, since if something goes wrong, it's less broken to still be
             // associated but not be paired with openscq30_lib rather than the other way around. The other way around would
@@ -273,13 +261,10 @@ class DeviceSelectionViewModel @Inject constructor(
             } catch (ex: SavedDevicesCatalogException) {
                 Log.w(TAG, "error reading paired devices: ${ex.failure}")
                 emptyList()
-            } catch (ex: OpenScq30Exception) {
-                Log.w(TAG, "error reading paired devices", ex)
-                emptyList()
             }
         }
     }
 
     suspend fun listDevices(model: String, isDemoMode: Boolean): List<ConnectionDescriptor> =
-        deviceDiscovery.listDevices(model, isDemoMode, viewModelScope)
+        deviceDiscovery.listDevices(model, isDemoMode)
 }

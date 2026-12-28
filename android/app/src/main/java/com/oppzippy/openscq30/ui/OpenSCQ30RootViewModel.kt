@@ -35,10 +35,7 @@ import com.oppzippy.openscq30.features.modular.unconfirmedOnPhoneLinkBlock
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkControlGate
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkMonitor
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkSignals
-import com.oppzippy.openscq30.features.preferences.Preferences
-import com.oppzippy.openscq30.features.soundcoredevice.service.ConnectionStatus
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
-import com.oppzippy.openscq30.features.soundcoredevice.service.isSameSession
 import com.oppzippy.openscq30.features.statusnotification.storage.FeaturedSettingSlot
 import com.oppzippy.openscq30.features.statusnotification.storage.FeaturedSettingSlotDao
 import com.oppzippy.openscq30.features.statusnotification.storage.QuickPresetSlot
@@ -46,11 +43,9 @@ import com.oppzippy.openscq30.features.statusnotification.storage.QuickPresetSlo
 import com.oppzippy.openscq30.features.whatsnew.Version2BreakingChangesMessage
 import com.oppzippy.openscq30.lib.bindings.ModularServiceException
 import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
-import com.oppzippy.openscq30.lib.bindings.OpenScq30Session
 import com.oppzippy.openscq30.lib.wrapper.QuickPreset
 import com.oppzippy.openscq30.lib.wrapper.Value
 import com.oppzippy.openscq30.ui.utils.ToastHandler
-import dagger.Lazy as DaggerLazy
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -66,7 +61,6 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 
 /**
@@ -194,13 +188,11 @@ internal fun ModularStoredPresetsUiState.admitsStoredPresetTarget(target: Modula
 
 @HiltViewModel
 class OpenSCQ30RootViewModel @Inject constructor(
-    private val session: DaggerLazy<OpenScq30Session>,
     private val application: Application,
     private val intentFactory: IntentFactory,
     private val quickPresetSlotDao: QuickPresetSlotDao,
     private val featuredSettingSlotDao: FeaturedSettingSlotDao,
     private val legacyEqualizerProfileDao: LegacyEqualizerProfileDao,
-    private val preferences: Preferences,
     private val phoneLinkMonitor: PhoneLinkMonitor,
     private val modularDeviceService: ModularDeviceService,
     private val modularCoordinator: AutoConnectCoordinator,
@@ -211,14 +203,9 @@ class OpenSCQ30RootViewModel @Inject constructor(
 ) : AndroidViewModel(application) {
     private var isDeviceServiceBound = false
     private var lastSelectedMacAddress: String? = null
-    private var pendingMacAddress: String? = null
+    private val pendingSelectionAddress = MutableStateFlow<String?>(null)
+    val connectingAddress: StateFlow<String?> = pendingSelectionAddress.asStateFlow()
     private val deviceServiceConnection = DeviceServiceConnection { unbindDeviceService() }
-    private val visibleConnectionStatusFlow = MutableStateFlow<ConnectionStatus>(ConnectionStatus.Disconnected)
-    val connectionStatusFlow = visibleConnectionStatusFlow.asStateFlow()
-
-    var deviceSettingsManager = MutableStateFlow<DeviceSettingsManager?>(null)
-        private set
-
     private val modularSelectionState = MutableStateFlow<ModularSelection?>(null)
     private val modularTargetPresentationState = MutableStateFlow<TargetPresentation?>(null)
     private var sawModularTarget = false
@@ -283,7 +270,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
         legacyEqualizerProfileDao.all().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /**
-     * The closed-mode session of the bound service for the selected saved target.
+     * The modular session of the bound service for the selected saved target.
      *
      * The screen only sees a state whose target is the service's current target and whose campaign
      * [ModularPilotState.targetKey] and sequence are newer than the values captured for that target. The
@@ -381,7 +368,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
         modularScreenState.value?.pilotState?.view?.connection?.confirmedSnapshot()?.model
             ?.let(::legacyDeviceModelKey)
 
-    /** Featured-setting slots of the displayed closed-mode model, in the same Room rows the notification uses. */
+    /** Featured-setting slots of the displayed model, in the same Room rows the notification uses. */
     val modularFeaturedSettingSlots: StateFlow<List<String?>> = modularScreenState
         .map { it?.pilotState?.view?.connection?.confirmedSnapshot()?.model?.let(::legacyDeviceModelKey) }
         .distinctUntilChanged()
@@ -391,7 +378,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
         .map { slots -> List(2) { slots.getOrNull(it) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), listOf(null, null))
 
-    /** Quick-preset slots of the displayed closed-mode model, in the same Room rows the notification uses. */
+    /** Quick-preset slots of the displayed model, in the same Room rows the notification uses. */
     val modularQuickPresetSlots: StateFlow<List<String?>> = modularScreenState
         .map { it?.pilotState?.view?.connection?.confirmedSnapshot()?.model?.let(::legacyDeviceModelKey) }
         .distinctUntilChanged()
@@ -449,44 +436,6 @@ class OpenSCQ30RootViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
-            deviceServiceConnection.connectionStatusFlow.collect {
-                if (modularSelectionState.value != null) {
-                    // The closed-mode handover releases a previous legacy connection, which reports
-                    // Disconnected while the modular session is about to open. That release must not unbind
-                    // the service or clear the new modular selection.
-                    updateVisibleConnectionStatus()
-                    return@collect
-                }
-                when (it) {
-                    is ConnectionStatus.Connecting -> {
-                        rememberConnectionAddress(it.macAddress)
-                    }
-
-                    is ConnectionStatus.Connected -> {
-                        rememberConnectionAddress(it.macAddress)
-                    }
-
-                    is ConnectionStatus.Recovering -> {
-                        rememberConnectionAddress(it.macAddress)
-                    }
-
-                    is ConnectionStatus.Lost -> {
-                        rememberConnectionAddress(it.macAddress)
-                    }
-
-                    ConnectionStatus.Disconnected -> {
-                        pendingMacAddress = null
-                        unbindDeviceService()
-                    }
-
-                    ConnectionStatus.AwaitingConnection -> Unit
-                }
-                updateVisibleConnectionStatus()
-                keepOrReplaceSettingsManager(it)
-            }
-        }
-
-        viewModelScope.launch {
             deviceServiceConnection.modularTargetAddressFlow.collect { address ->
                 if (address == null) {
                     modularTargetPresentationState.value = null
@@ -511,114 +460,46 @@ class OpenSCQ30RootViewModel @Inject constructor(
         viewModelScope.launch {
             modularCoordinator.pilotState.collect { state ->
                 lastObservedModularState = state
-                // A Closed revision is not by itself a service stop: switching the preference off while a
-                // session is active releases the modular session on the same running service, which then
-                // connects legacy (#424). A real stop is observed through DeviceService.isRunning below.
-                // A settled coordinator failure or close must not leave the synthetic pending Connecting
-                // of an unbound closed-mode selection on the card forever.
-                val connection = state.view.connection
-                if (modularSelectionState.value != null &&
-                    (connection is ModularPilotConnection.Failed || connection is ModularPilotConnection.Closed)
+                val selection = modularSelectionState.value
+                if (selection != null && state.targetKey > selection.startTargetKey &&
+                    (
+                        state.view.connection is ModularPilotConnection.Failed ||
+                            state.view.connection is ModularPilotConnection.Closed
+                        )
                 ) {
-                    pendingMacAddress = null
-                    updateVisibleConnectionStatus()
+                    pendingSelectionAddress.value = null
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            modularScreenState.collect { screen ->
+                if (screen != null && sameModularTarget(screen.address, pendingSelectionAddress.value)) {
+                    pendingSelectionAddress.value = null
                 }
             }
         }
     }
 
-    /**
-     * Recovering and lost keep the device object, so the settings and the current screen must survive. Only
-     * an explicit close or a different device replaces or clears the settings manager.
-     */
-    private fun keepOrReplaceSettingsManager(status: ConnectionStatus) {
-        val manager = status.deviceManager
-        if (manager == null) {
-            deviceSettingsManager.value?.close()
-            deviceSettingsManager.value = null
-        } else if (deviceSettingsManager.value?.deviceManager !== manager) {
-            deviceSettingsManager.value?.close()
-            deviceSettingsManager.value = DeviceSettingsManager(
-                session = session.get(),
-                deviceManager = manager,
-                parent = viewModelScope.coroutineContext.job,
-                quickPresetSlotDao = quickPresetSlotDao,
-                featuredSettingSlotDao = featuredSettingSlotDao,
-                legacyEqualizerProfileDao = legacyEqualizerProfileDao,
-                toastHandler = toastHandler,
-            )
-        }
-    }
-
-    private fun rememberConnectionAddress(macAddress: String?) {
-        // An existing binding can report its old connection before the next start intent is handled.
-        if (pendingMacAddress == null || macAddress == null ||
-            pendingMacAddress.equals(macAddress, ignoreCase = true)
-        ) {
-            lastSelectedMacAddress = macAddress ?: lastSelectedMacAddress
-            pendingMacAddress = null
-        }
-    }
-
-    private fun updateVisibleConnectionStatus() {
-        visibleConnectionStatusFlow.value = pendingMacAddress?.let { ConnectionStatus.Connecting(it) }
-            ?: deviceServiceConnection.connectionStatusFlow.value
-    }
-
     fun selectDevice(macAddress: String) {
-        if (preferences.modularSession) {
-            selectModularDevice(macAddress)
-            return
-        }
-        modularSelectionState.value = null
-        modularTargetPresentationState.value = null
-        modularWriter.resetForNewSelection()
-        val current = connectionStatusFlow.value
-        // A lost session may be retried; a recovering one already has a retry in flight.
-        if ((pendingMacAddress == null && current.isSameSession(macAddress)) ||
-            pendingMacAddress.equals(macAddress, ignoreCase = true)
-        ) {
-            return
-        }
-        lastSelectedMacAddress = macAddress
-        pendingMacAddress = macAddress
-        updateVisibleConnectionStatus()
-        val intent = intentFactory(application, DeviceService::class.java)
-        intent.putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, macAddress)
-        try {
-            application.startForegroundService(intent)
-        } catch (ex: SecurityException) {
-            handleServiceStartFailure(ex)
-            return
-        } catch (ex: IllegalStateException) {
-            handleServiceStartFailure(ex)
-            return
-        }
-        bindDeviceService()
-    }
-
-    private fun selectModularDevice(macAddress: String) {
+        if (sameModularTarget(pendingSelectionAddress.value, macAddress)) return
         val current = modularCoordinator.pilotState.value
         val targetAddress = deviceServiceConnection.modularTargetAddressFlow.value
         val sameTarget = targetAddress?.equals(macAddress, ignoreCase = true) == true
 
         if (sameTarget && current.view.connection !is ModularPilotConnection.Closed) {
-            closeLegacySettings()
             if (current.awaitingAudioProfile || current.view.connection !is ModularPilotConnection.Failed) {
                 // The service already owns this target (screen re-entry, Activity recreation): adopt the
                 // confirmed session instead of asking the coordinator to open a second one.
                 modularSelectionState.value = ModularSelection(macAddress, current.sequence - 1, current.targetKey - 1)
                 lastSelectedMacAddress = macAddress
-                pendingMacAddress = macAddress
-                updateVisibleConnectionStatus()
                 bindDeviceService()
                 return
             }
             modularSelectionState.value = ModularSelection(macAddress, current.sequence, current.targetKey)
             modularWriter.resetForNewSelection()
             lastSelectedMacAddress = macAddress
-            pendingMacAddress = macAddress
-            updateVisibleConnectionStatus()
+            pendingSelectionAddress.value = macAddress
             bindDeviceService()
             // A lost or terminal session retries the campaign the coordinator already resolved for this target.
             modularCoordinator.requestSessionOpen(expectedRevision = current.sequence)
@@ -627,10 +508,8 @@ class OpenSCQ30RootViewModel @Inject constructor(
 
         modularSelectionState.value = ModularSelection(macAddress, current.sequence, current.targetKey)
         modularWriter.resetForNewSelection()
-        closeLegacySettings()
         lastSelectedMacAddress = macAddress
-        pendingMacAddress = macAddress
-        updateVisibleConnectionStatus()
+        pendingSelectionAddress.value = macAddress
         val intent = intentFactory(application, DeviceService::class.java)
         intent.putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, macAddress)
         try {
@@ -643,11 +522,6 @@ class OpenSCQ30RootViewModel @Inject constructor(
             return
         }
         bindDeviceService()
-    }
-
-    private fun closeLegacySettings() {
-        deviceSettingsManager.value?.close()
-        deviceSettingsManager.value = null
     }
 
     fun setModularSettingValues(settingValues: List<Pair<String, Value>>) {
@@ -1139,11 +1013,9 @@ class OpenSCQ30RootViewModel @Inject constructor(
     }
 
     fun onDeviceUnpaired(macAddress: String) {
-        val activeAddress = connectionStatusFlow.value.macAddress
         val activeModularAddress = modularScreenState.value?.address
             ?: deviceServiceConnection.modularTargetAddressFlow.value
-        if (activeAddress.equals(macAddress, ignoreCase = true) ||
-            modularSelectionState.value?.address.equals(macAddress, ignoreCase = true) ||
+        if (modularSelectionState.value?.address.equals(macAddress, ignoreCase = true) ||
             activeModularAddress.equals(macAddress, ignoreCase = true)
         ) {
             stopDeviceService()
@@ -1157,9 +1029,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
             retryModularConnection(modular)
             return
         }
-        lastSelectedMacAddress?.let { macAddress ->
-            if (preferences.modularSession) selectModularDevice(macAddress) else selectDevice(macAddress)
-        }
+        lastSelectedMacAddress?.let(::selectDevice)
     }
 
     internal fun retryModularConnection(displayed: ModularDeviceScreenState) {
@@ -1179,10 +1049,9 @@ class OpenSCQ30RootViewModel @Inject constructor(
     }
 
     private fun handleServiceStartFailure(ex: Exception) {
-        pendingMacAddress = null
+        pendingSelectionAddress.value = null
         modularSelectionState.value = null
         modularWriter.resetForNewSelection()
-        updateVisibleConnectionStatus()
         Log.e(TAG, "failed to start service", ex)
     }
 
@@ -1194,17 +1063,15 @@ class OpenSCQ30RootViewModel @Inject constructor(
                 deviceServiceConnection,
                 0,
             )
-            if (!isDeviceServiceBound) pendingMacAddress = null
-            updateVisibleConnectionStatus()
+            if (!isDeviceServiceBound) pendingSelectionAddress.value = null
         } catch (ex: SecurityException) {
-            pendingMacAddress = null
-            updateVisibleConnectionStatus()
+            pendingSelectionAddress.value = null
             Log.e(TAG, "failed to bind service", ex)
         }
     }
 
     private fun unbindDeviceService() {
-        pendingMacAddress = null
+        pendingSelectionAddress.value = null
         modularSelectionState.value = null
         modularTargetPresentationState.value = null
         modularWriter.resetForNewSelection()
@@ -1213,19 +1080,16 @@ class OpenSCQ30RootViewModel @Inject constructor(
             application.unbindService(deviceServiceConnection)
         }
         deviceServiceConnection.close()
-        updateVisibleConnectionStatus()
     }
 
     override fun onCleared() {
         phoneLinkMonitor.stop()
         unbindDeviceService()
-        deviceSettingsManager.value?.close()
-        deviceSettingsManager.value = null
         super.onCleared()
     }
 
     fun stopDeviceService() {
-        pendingMacAddress = null
+        pendingSelectionAddress.value = null
         modularSelectionState.value = null
         modularTargetPresentationState.value = null
         modularWriter.resetForNewSelection()
