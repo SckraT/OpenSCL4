@@ -701,11 +701,7 @@ class AutoConnectCoordinator private constructor(
             startWindow(attempt)
         }
 
-        private fun startPendingResolution(
-            attempt: Long,
-            target: CampaignTarget,
-            lookupProfile: Boolean,
-        ) {
+        private fun startPendingResolution(attempt: Long, target: CampaignTarget, lookupProfile: Boolean) {
             val saved = target as? CampaignTarget.SavedDevice
             if (saved == null) {
                 events.trySend(
