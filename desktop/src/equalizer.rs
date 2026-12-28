@@ -2,24 +2,15 @@
 
 use std::borrow::Cow;
 
+use crate::{
+    EqBand, EqLine, curve,
+    model::equalizer::{format_equalizer_value, frequency},
+    overview,
+};
 use openscl4_models::{
     EQUALIZER_BANDS, EQUALIZER_MAX_GAIN, EQUALIZER_MIN_GAIN, EqualizerSetting, ModelDriver,
 };
-use openscq30_lib::settings::{Equalizer, Setting, SettingId, Value};
-
-use crate::{
-    EqBand, EqLine, EqProfile, ImportItem, ModeOption,
-    controller::DeviceSnapshot,
-    curve,
-    model::{
-        equalizer::{
-            ImportStatus, TransferProfile, device_values, format_equalizer_value, frequency,
-            parse_profiles, preview_import,
-        },
-        legacy::LegacyEqualizerProfile,
-    },
-    overview,
-};
+use openscq30_lib::settings::Equalizer;
 
 /// The legacy marker for user-defined equalizer gains, shared with the core driver and the CLI contract.
 ///
@@ -119,63 +110,6 @@ impl Numbers {
     /// A value as the number field shows it: "13,4", "-1,5", "0".
     pub fn field(self, value: i16, fraction_digits: i16) -> String {
         self.decimal(&format_equalizer_value(value, fraction_digits))
-    }
-}
-
-/// The device's equalizer with its values and whether it can be changed.
-pub fn equalizer(snapshot: &DeviceSnapshot) -> Option<(&Equalizer, &[i16], bool)> {
-    match snapshot.settings.get(&SettingId::VolumeAdjustments) {
-        Some(Setting::Equalizer {
-            setting,
-            value,
-            read_only,
-        }) => Some((setting, value, *read_only)),
-        _ => None,
-    }
-}
-
-/// The values the page shows: the ones being dragged, or else the device's.
-pub fn shown_values<'a>(snapshot: &'a DeviceSnapshot, draft: Option<&'a [i16]>) -> &'a [i16] {
-    draft
-        .or_else(|| equalizer(snapshot).map(|(_, values, _)| values))
-        .unwrap_or_default()
-}
-
-/// The device's own profiles as chips, with the one in effect. Collapsed, only the first few show, and the one in
-/// effect if it is further down.
-pub fn presets(snapshot: &DeviceSnapshot, expanded: bool) -> (Vec<ModeOption>, String, usize) {
-    let (select, value) = match snapshot.settings.get(&SettingId::PresetEqualizerProfile) {
-        Some(
-            Setting::PresetEqualizerProfileSelect { select, value, .. }
-            | Setting::OptionalSelect {
-                setting: select,
-                value,
-            },
-        ) => (select, value.clone()),
-        Some(Setting::Select { setting, value }) => (setting, Some(value.clone())),
-        _ => return (Vec::new(), String::new(), 0),
-    };
-    let value = value.map(Cow::into_owned).unwrap_or_default();
-    let options: Vec<ModeOption> = select
-        .options
-        .iter()
-        .zip(&select.localized_options)
-        .enumerate()
-        .filter(|(index, (option, _))| preset_shown(*index, expanded, **option == value))
-        .map(|(_, (option, label))| ModeOption {
-            value: option.to_string().into(),
-            label: label.clone().into(),
-        })
-        .collect();
-    (options, value, select.options.len())
-}
-
-/// What choosing one of the device's profiles sends.
-pub fn preset_value(snapshot: &DeviceSnapshot, value: &str) -> Option<Value> {
-    let value = Cow::Owned(value.to_string());
-    match snapshot.settings.get(&SettingId::PresetEqualizerProfile)? {
-        Setting::Select { .. } => Some(Value::String(value)),
-        _ => Some(Value::OptionalString(Some(value))),
     }
 }
 
@@ -289,100 +223,6 @@ pub fn mini_curve(values: &[i16], equalizer: &Equalizer) -> String {
     overview::curve(&clamped, -span, span, 600.0, 100.0)
 }
 
-/// The names of the saved profiles, in the device's order.
-pub fn saved_names(snapshot: &DeviceSnapshot) -> Vec<String> {
-    match snapshot.settings.get(&SettingId::CustomEqualizerProfile) {
-        Some(Setting::ModifiableSelect { setting, .. }) => {
-            setting.options.iter().map(ToString::to_string).collect()
-        }
-        _ => Vec::new(),
-    }
-}
-
-/// The saved profiles with their values. The library only gives the values of the profiles selected for export, so
-/// the app keeps all of them selected there (see `export_selection`) and picks what to export itself.
-pub fn saved_profiles(snapshot: &DeviceSnapshot) -> Vec<TransferProfile> {
-    let exported = match snapshot
-        .settings
-        .get(&SettingId::ExportCustomEqualizerProfilesOutput)
-    {
-        Some(Setting::Information { value, .. }) => parse_profiles(value).unwrap_or_default(),
-        _ => Vec::new(),
-    };
-    saved_names(snapshot)
-        .into_iter()
-        .map(|name| {
-            exported
-                .iter()
-                .find(|p| p.name == name)
-                .cloned()
-                .unwrap_or(TransferProfile {
-                    name,
-                    volume_adjustments: Vec::new(),
-                })
-        })
-        .collect()
-}
-
-/// What selects every saved profile for export, when some are not.
-pub fn export_selection(snapshot: &DeviceSnapshot) -> Option<(SettingId, Value)> {
-    let Some(Setting::MultiSelect { setting, values }) = snapshot
-        .settings
-        .get(&SettingId::ExportCustomEqualizerProfiles)
-    else {
-        return None;
-    };
-    let all_selected = setting.options.iter().all(|o| values.contains(o));
-    (!all_selected).then(|| {
-        (
-            SettingId::ExportCustomEqualizerProfiles,
-            Value::StringVec(setting.options.clone()),
-        )
-    })
-}
-
-/// The saved profile in effect: the device plays none of its own profiles and its values are the saved ones.
-fn profile_in_effect(snapshot: &DeviceSnapshot) -> Option<String> {
-    let preset_chosen = matches!(
-        snapshot.settings.get(&SettingId::PresetEqualizerProfile),
-        Some(
-            Setting::PresetEqualizerProfileSelect { value: Some(_), .. }
-                | Setting::OptionalSelect { value: Some(_), .. }
-        )
-    );
-    match snapshot.settings.get(&SettingId::CustomEqualizerProfile) {
-        Some(Setting::ModifiableSelect {
-            value: Some(value), ..
-        }) if !preset_chosen => Some(value.to_string()),
-        _ => None,
-    }
-}
-
-pub fn profiles(
-    snapshot: &DeviceSnapshot,
-    saved: &[TransferProfile],
-    unchecked: &[String],
-) -> Vec<EqProfile> {
-    let in_effect = profile_in_effect(snapshot);
-    let equalizer = equalizer(snapshot).map(|(eq, _, _)| eq);
-    saved
-        .iter()
-        .map(|profile| {
-            let values = equalizer.map(|eq| device_values(profile, eq.fraction_digits));
-            EqProfile {
-                name: profile.name.clone().into(),
-                curve: match (equalizer, &values) {
-                    (Some(eq), Some(values)) => mini_curve(values, eq).into(),
-                    _ => Default::default(),
-                },
-                bands: profile.volume_adjustments.len() as i32,
-                in_effect: in_effect.as_deref() == Some(profile.name.as_str()),
-                export: !unchecked.contains(&profile.name),
-            }
-        })
-        .collect()
-}
-
 /// The saved profile a new one of this name replaces, ignoring case as the mockup does.
 pub fn existing_name<'a>(names: &'a [String], name: &str) -> Option<&'a str> {
     let name = name.to_lowercase();
@@ -390,79 +230,6 @@ pub fn existing_name<'a>(names: &'a [String], name: &str) -> Option<&'a str> {
         .iter()
         .find(|n| n.to_lowercase() == name)
         .map(String::as_str)
-}
-
-/// The old profiles this device can take: not moved yet, and with as many bands as it has, since the library turns
-/// down values for another number of bands.
-pub fn movable_legacy<'a>(
-    legacy: &'a [(String, LegacyEqualizerProfile)],
-    snapshot: &DeviceSnapshot,
-) -> Vec<&'a (String, LegacyEqualizerProfile)> {
-    let Some((eq, _, _)) = equalizer(snapshot) else {
-        return Vec::new();
-    };
-    if !snapshot
-        .settings
-        .contains_key(&SettingId::CustomEqualizerProfile)
-    {
-        return Vec::new();
-    }
-    let names = saved_names(snapshot);
-    let names: Vec<&str> = names.iter().map(String::as_str).collect();
-    crate::model::equalizer::unmigrated(legacy, &names)
-        .into_iter()
-        .filter(|(_, profile)| profile.volume_offsets.len() == eq.band_hz.len())
-        .collect()
-}
-
-/// The old profiles to move, drawn on this device's equalizer.
-pub fn legacy_items(
-    legacy: &[(String, LegacyEqualizerProfile)],
-    snapshot: &DeviceSnapshot,
-) -> Vec<EqProfile> {
-    let Some((eq, _, _)) = equalizer(snapshot) else {
-        return Vec::new();
-    };
-    movable_legacy(legacy, snapshot)
-        .into_iter()
-        .map(|(name, profile)| EqProfile {
-            name: name.clone().into(),
-            curve: mini_curve(&profile.volume_offsets, eq).into(),
-            bands: profile.volume_offsets.len() as i32,
-            in_effect: false,
-            export: false,
-        })
-        .collect()
-}
-
-/// What importing the text would do with each profile; None when it is not a profiles file.
-pub fn import_items(text: &str, snapshot: &DeviceSnapshot) -> Option<Vec<ImportItem>> {
-    let profiles = parse_profiles(text)?;
-    let names = saved_names(snapshot);
-    let names: Vec<&str> = names.iter().map(String::as_str).collect();
-    let equalizer = equalizer(snapshot).map(|(eq, _, _)| eq);
-    let statuses = preview_import(&profiles, &names, equalizer);
-    Some(
-        profiles
-            .iter()
-            .zip(statuses)
-            .map(|(profile, status)| ImportItem {
-                name: profile.name.clone().into(),
-                curve: equalizer
-                    .filter(|_| status.is_valid())
-                    .map(|eq| mini_curve(&device_values(profile, eq.fraction_digits), eq))
-                    .unwrap_or_default()
-                    .into(),
-                status: match status {
-                    ImportStatus::New => 0,
-                    ImportStatus::Replaces => 1,
-                    ImportStatus::WrongBandCount => 2,
-                    ImportStatus::OutOfRange => 3,
-                },
-                bands: profile.volume_adjustments.len() as i32,
-            })
-            .collect(),
-    )
 }
 
 #[cfg(test)]

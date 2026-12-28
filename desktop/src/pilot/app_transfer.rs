@@ -65,6 +65,16 @@ fn category_of(id: &str) -> Option<&'static str> {
     .then_some("equalizer")
 }
 
+pub(super) type ClipboardWriter = Arc<dyn Fn(&str) -> bool + Send + Sync>;
+
+pub(super) fn copy(window: &crate::AppWindow, writer: &ClipboardWriter, text: &str) {
+    if writer(text) {
+        super::app_preferences::toast(window, crate::ToastKind::Copied);
+    } else {
+        tracing::warn!("could not write to the clipboard");
+    }
+}
+
 /// The platform parts of the transfer panels: the file dialogs and the clipboard.
 ///
 /// A seam rather than direct calls, because the panels' state machine and the store round-trip are tested headlessly:
@@ -77,7 +87,7 @@ pub(super) struct Setup {
     /// The clipboard's text, if it holds any.
     pub(super) clipboard_text: Arc<dyn Fn() -> Option<String> + Send + Sync>,
     /// Replaces the clipboard's text.
-    pub(super) set_clipboard_text: Arc<dyn Fn(&str) + Send + Sync>,
+    pub(super) set_clipboard_text: ClipboardWriter,
 }
 
 impl Setup {
@@ -113,11 +123,9 @@ impl Setup {
                 clipboard.get_text().ok()
             }),
             set_clipboard_text: Arc::new(|text| {
-                if let Ok(mut clipboard) = arboard::Clipboard::new()
-                    && let Err(error) = clipboard.set_text(text.to_owned())
-                {
-                    tracing::warn!("could not copy the profiles: {error}");
-                }
+                arboard::Clipboard::new()
+                    .and_then(|mut clipboard| clipboard.set_text(text.to_owned()))
+                    .is_ok()
             }),
         }
     }

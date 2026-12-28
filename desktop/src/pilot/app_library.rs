@@ -17,7 +17,8 @@
 //! shown connection, the matching one is the shared client rule on the confirmed snapshot. A lost link keeps the
 //! saved entries listed; only the actions are withheld until the session synchronizes again.
 
-use std::{sync::Arc, time::Duration};
+use super::app_preferences::toast;
+use std::sync::Arc;
 
 use openscl4_models::{
     DeviceState, EQUALIZER_BANDS, EQUALIZER_MAX_GAIN, EQUALIZER_MIN_GAIN, EqualizerSetting,
@@ -87,6 +88,7 @@ pub(super) struct LibraryBinding {
     connection_ready: bool,
     /// The store contents; a failed first-start import leaves it unavailable, never empty-and-writable.
     library: profiles::Library,
+    config_profiles: Vec<(String, crate::model::legacy::LegacyEqualizerProfile)>,
     /// Why the library is unavailable, if it is.
     code: String,
     /// The confirmed model the saved entries belong to.
@@ -144,7 +146,11 @@ impl LibraryBinding {
         transfer: app_transfer::Setup,
         notice_clock: TrayNoticeClock,
     ) -> Self {
-        let profiles::Store { library, error } = store;
+        let profiles::Store {
+            library,
+            error,
+            config_profiles,
+        } = store;
         Self {
             session,
             runtime,
@@ -157,6 +163,7 @@ impl LibraryBinding {
             profile_ready: false,
             connection_ready: false,
             library,
+            config_profiles,
             code: error.map_or_else(String::new, |error| error.code()),
             model: None,
             confirmed: None,
@@ -304,6 +311,12 @@ impl LibraryBinding {
     fn current(&self) -> Current {
         Current {
             sound_mode: self.confirmed.and_then(DeviceState::sound_mode_setting),
+            ambient_sound_mode: self.confirmed.and_then(|state| {
+                state.sound_mode.filter(|&mode| {
+                    state.model.capabilities().ambient_sound_mode_write
+                        && state.model.supports_ambient_mode(mode)
+                })
+            }),
             equalizer: self
                 .confirmed
                 .and_then(|state| state.equalizer.or(state.equalizer_left)),
@@ -395,6 +408,55 @@ impl LibraryBinding {
         );
     }
 
+    /// Recheck both the selected model and saved names when a button is pressed.
+    /// The empty selection is the window's "move all" action.
+    fn movable_profiles(&self, model: ModelDriver, selected: &str) -> Vec<(String, Vec<i16>)> {
+        if self.config_profiles.is_empty() || !self.available() {
+            return Vec::new();
+        }
+        let Some(eq) = crate::equalizer::core_equalizer(model) else {
+            return Vec::new();
+        };
+        let mut names: Vec<_> = self
+            .library
+            .profiles(model)
+            .into_iter()
+            .map(|p| p.key.name.clone())
+            .collect();
+        let mut offered = Vec::new();
+        for (name, profile) in &self.config_profiles {
+            let Ok(name) = profiles::checked_name(name) else {
+                continue;
+            };
+            let gains = &profile.volume_offsets;
+            if gains.len() != eq.band_hz.len()
+                || gains.iter().any(|gain| !(eq.min..=eq.max).contains(gain))
+                || !can_move_curve(model, gains)
+                || crate::equalizer::existing_name(&names, name).is_some()
+            {
+                continue;
+            }
+            names.push(name.to_owned());
+            if selected.is_empty() || selected == name {
+                offered.push((name.to_owned(), gains.clone()));
+            }
+        }
+        offered
+    }
+
+    pub(super) fn migrate_profiles(&mut self, window: &AppWindow, selected: &str) {
+        let Some(model) = self.model else { return };
+        let Some(eq) = crate::equalizer::core_equalizer(model) else {
+            return;
+        };
+        let entries = self.movable_profiles(model, selected);
+        if entries.is_empty() {
+            return;
+        }
+        let profiles = app_transfer::exported_profiles(entries, &eq);
+        self.import_profiles(window, model, &profiles);
+    }
+
     /// Publishes the saved profiles onto the Equalizer page and the saved presets onto the presets page and the
     /// overview's preset block.
     pub(super) fn publish(&mut self, window: &AppWindow) {
@@ -407,7 +469,22 @@ impl LibraryBinding {
             .filter(|model| crate::equalizer::core_equalizer(*model).is_some());
         state.set_has_saved_profiles(ready && model.is_some());
         state.set_eq_export_count(0);
-        state.set_eq_legacy(ModelRc::new(VecModel::default()));
+        let offered = model
+            .map(|model| self.movable_profiles(model, ""))
+            .unwrap_or_default();
+        let rows = offered
+            .into_iter()
+            .map(|(name, gains)| EqProfile {
+                name: name.into(),
+                curve: curve_text(&gains),
+                bands: gains.len() as i32,
+                in_effect: false,
+                export: false,
+            })
+            .collect();
+        if let Some(rows) = crate::models::updated(&state.get_eq_legacy(), rows) {
+            state.set_eq_legacy(rows);
+        }
         state.set_preset_skipped(self.skipped);
         state.set_preset_partial(self.partial);
         state.set_preset_confirmed(
@@ -833,24 +910,26 @@ impl LibraryBinding {
         let Some(existing) = self.existing_preset(model, name) else {
             return;
         };
-        if existing {
-            if !replace {
-                let state = window.global::<AppState>();
-                state.set_preset_existing(name.into());
-                state.set_preset_create_problem(2);
-                return;
-            }
-            return self.save_preset(window, model, name);
-        }
-        self.save_preset(window, model, name);
-    }
-
-    fn save_preset(&mut self, window: &AppWindow, model: ModelDriver, name: &str) {
-        let result = self.library.save_preset(model, name, self.current());
         let state = window.global::<AppState>();
+        if existing && !replace {
+            state.set_preset_existing(name.into());
+            state.set_preset_create_problem(2);
+            return;
+        }
+
+        let current = self.current();
+        let result = if existing {
+            self.library.reload_preset(model, name, current)
+        } else {
+            self.library.save_preset(model, name, current)
+        };
         match result {
             Ok(()) => {
                 self.preset_changed(model, name);
+                // Open the new preset's editor so the user can adjust the fields included by default.
+                if !existing {
+                    self.editing = Some(name.to_owned());
+                }
                 state.set_creating_preset(false);
                 state.set_preset_create_problem(0);
                 self.publish(window);
@@ -998,8 +1077,11 @@ impl LibraryBinding {
         if profiles.is_empty() {
             return;
         }
-        (self.transfer.set_clipboard_text)(&app_transfer::export_text(&profiles));
-        toast(window, ToastKind::Copied);
+        app_transfer::copy(
+            window,
+            &self.transfer.set_clipboard_text,
+            &app_transfer::export_text(&profiles),
+        );
     }
 
     /// Marks the saved profiles the export panel's checkbox list selects.
@@ -1157,7 +1239,16 @@ impl LibraryBinding {
         let Some(model) = self.model else {
             return;
         };
-        match self.library.import_profiles(model, &preview.profiles) {
+        self.import_profiles(window, model, &preview.profiles);
+    }
+
+    fn import_profiles(
+        &mut self,
+        window: &AppWindow,
+        model: ModelDriver,
+        profiles: &[openscq30_lib::equalizer_profiles::TransferProfile],
+    ) {
+        match self.library.import_profiles(model, profiles) {
             Ok(count) => {
                 let count = i32::try_from(count).unwrap_or(i32::MAX);
                 self.set_note(window, TransferNote::Imported, count);
@@ -1345,21 +1436,6 @@ fn failed_subject(end: &End) -> Option<&'static str> {
     })
 }
 
-/// Shows one short message at the bottom of the window and clears it after a few seconds.
-fn toast(window: &AppWindow, kind: ToastKind) {
-    let state = window.global::<AppState>();
-    state.set_toast(kind);
-    let weak = window.as_weak();
-    slint::Timer::single_shot(Duration::from_secs(3), move || {
-        if let Some(window) = weak.upgrade() {
-            let state = window.global::<AppState>();
-            if state.get_toast() == kind {
-                state.set_toast(ToastKind::None);
-            }
-        }
-    });
-}
-
 /// The toast of a preset the session confirmed as applied, naming it.
 fn toast_preset_applied(window: &AppWindow, name: &str) {
     let state = window.global::<AppState>();
@@ -1402,6 +1478,12 @@ fn preset_writes_something(values: &QuickPresetValues) -> bool {
     values.sound_mode.is_some() || values.ambient_sound_mode.is_some() || values.equalizer.is_some()
 }
 
+/// The TOML banner offers to move a profile for use on this device. File
+/// import and export remain independent of the model's write support.
+fn can_move_curve(model: ModelDriver, gains: &[i16]) -> bool {
+    model.equalizer_is_writable(openscq30_lib::client::saved_presets::saved_curve(gains))
+}
+
 /// Whether the saved gains are the confirmed curve, padded to the stored band count.
 fn curve_matches(gains: &[i16], confirmed: Option<&EqualizerSetting>) -> bool {
     let Some(confirmed) = confirmed else {
@@ -1412,4 +1494,18 @@ fn curve_matches(gains: &[i16], confirmed: Option<&EqualizerSetting>) -> bool {
         *band = *gain;
     }
     padded == confirmed.volume_adjustments
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn toml_move_requires_a_curve_the_device_accepts() {
+        let fractional = [1, 0, 0, 0, 0, 0, 0, 0];
+        assert!(!can_move_curve(ModelDriver::A3949, &[0; 8]));
+        assert!(!can_move_curve(ModelDriver::A3909, &fractional));
+        assert!(can_move_curve(ModelDriver::A3909, &[10; 8]));
+        assert!(can_move_curve(ModelDriver::A3954, &fractional));
+    }
 }

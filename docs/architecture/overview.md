@@ -44,7 +44,7 @@ Follow [#420](https://github.com/SckraT/OpenSCL4/issues/420) and the [interface 
 
 ## Desktop and CLI
 
-Trace `openscl4 --desktop-pilot` through [pilot bindings](../../desktop/src/pilot/) into the existing [Slint UI](../../desktop/ui/). The default release controller is a separate path during migration. A tray action uses its window's backend, even while hidden. Keep native menus, placement and lifecycle platform-specific. Check [Windows tray scope](https://github.com/SckraT/OpenSCL4/issues/438) before changing Linux behavior.
+Trace both `openscl4` and its standalone `--desktop-pilot` alias through the same [session bindings](../../desktop/src/pilot/) into the existing [Slint UI](../../desktop/ui/). A tray action uses its window's backend, even while hidden. Keep native menus, placement and lifecycle platform-specific. Check [Windows tray scope](https://github.com/SckraT/OpenSCL4/issues/438) before changing Linux behavior.
 
 The [CLI](../../cli/src/) also consumes shared settings. Test public commands and virtual pilots independently. Check the other clients when a shared catalog entry, setting type or acceptance rule changes.
 

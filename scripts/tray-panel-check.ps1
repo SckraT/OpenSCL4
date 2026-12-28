@@ -13,9 +13,8 @@ param(
     [string]$FaultDir = ''
 )
 
-# Real Windows acceptance for the tray panel (#446). It starts the built `openscl4.exe` in the release path
-# (`OPENSCQ30_DEMO=A3954`, the legacy demo device) or in the modular path (`--desktop-pilot` with the W7 debug
-# responder through `OPENSCL4_PILOT_TEST_OPENER=virtual|virtual-one-earbud|virtual-fault`), creates a quick preset through the main window where the
+# Both launches use the modular window and debug virtual responder. Release exercises no arguments,
+# pilot checks the compatibility flag. The scenario creates a quick preset through the main window where the
 # model supports it, hides the main window into the notification area, and finds and clicks the real Windows tray
 # icon with Win32 mouse input. The panel is then read through UI Automation (states, accessible names, geometry),
 # driven with the real keyboard and mouse (Tab, Space, Enter, Escape, outside click, Open, Quit), and its native
@@ -53,9 +52,6 @@ if (-not $OutDir) {
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $OutDir = (Resolve-Path -LiteralPath $OutDir).Path
 if (-not $EndWith) { $EndWith = if ($Mode -eq 'release') { 'panel' } else { 'menu' } }
-if ($Mode -eq 'release' -and $Device -ne 'A3954') {
-    throw 'the release demo path is accepted on the A3954 demo device; use -Mode pilot for the A3062/A3949 virtual records'
-}
 if ($PilotOpener -eq 'virtual-one-earbud' -and ($Mode -ne 'pilot' -or $Device -ne 'A3949')) {
     throw '-PilotOpener virtual-one-earbud is the debug pilot one-earbud A3949 responder; use -Mode pilot -Device A3949'
 }
@@ -727,7 +723,8 @@ $labels = if ($Language -eq 'ru') {
         Noise = 'Шумоподавление'; Transparency = 'Прозрачность'; Normal = 'Обычный'; Airplane = 'Режим полёта'
         NoPresets = 'Пресетов пока нет'; Overview = 'Обзор'; MyDevices = 'Мои устройства'; CreatePreset = 'Создать пресет'
         Create = 'Создать'; Name = 'Название'; Apply = 'Применить'; SidebarQuickPresets = 'Быстрые пресеты'
-        Edit = 'Изменить'; Close = 'Закрыть'; AmbientModeField = 'Режим окружающего звука'
+        Done = 'Готово'; AmbientModeField = 'Режим окружающего звука'
+        PresetEditorDescription = 'Пресет применяет только отмеченные настройки. Изменения выбора сохраняются сразу.'
         Settings = 'Настройки'; Appearance = 'Внешний вид'; Effects = 'Звук и эффекты'
         LdacPageNote = 'Windows передаёт звук без LDAC'
         Unknown = 'Неизвестно'; OneEarbudBadge = '1 наушник'
@@ -741,7 +738,8 @@ $labels = if ($Language -eq 'ru') {
         Noise = 'Noise Canceling'; Transparency = 'Transparency'; Normal = 'Normal'; Airplane = 'Airplane Mode'
         NoPresets = 'No presets yet'; Overview = 'Overview'; MyDevices = 'My devices'; CreatePreset = 'Create preset'
         Create = 'Create'; Name = 'Name'; Apply = 'Apply'; SidebarQuickPresets = 'Quick presets'
-        Edit = 'Edit'; Close = 'Close'; AmbientModeField = 'Ambient Sound Mode'
+        Done = 'Done'; AmbientModeField = 'Ambient Sound Mode'
+        PresetEditorDescription = 'Only selected settings are applied with this preset. Changes to this selection are saved immediately.'
         Settings = 'Settings'; Appearance = 'Appearance'; Effects = 'Sound and effects'
         LdacPageNote = 'Windows plays sound without LDAC'
         Unknown = 'Unknown'; OneEarbudBadge = '1 earbud'
@@ -756,20 +754,8 @@ $a3949Batteries = if ($isOneEarbud) {
 } else {
     @("$($labels.Left): 100 %", "$($labels.Right): 80 %")
 }
-$profile = switch ("$Mode/$Device") {
-    'release/A3954' {
-        [pscustomobject]@{
-            DeviceName = 'Liberty 4 Pro'
-            Batteries = @("$($labels.Left): 0 %", "$($labels.Right): 0 %", "$($labels.Case): 10 %")
-            Modes = @($labels.Noise, $labels.Transparency, $labels.Normal, $labels.Airplane)
-            SelectedMode = $labels.Noise
-            AbsentModes = @()
-            HasModes = $true
-            PresetName = 'Tray 446'
-            CardCode = ''
-        }
-    }
-    'pilot/A3954' {
+$profile = switch ($Device) {
+    'A3954' {
         [pscustomobject]@{
             DeviceName = 'Liberty 4 Pro'
             Batteries = @("$($labels.Left): 96 %", "$($labels.Right): 98 %", "$($labels.Case): 100 %")
@@ -781,7 +767,7 @@ $profile = switch ("$Mode/$Device") {
             CardCode = ''
         }
     }
-    'pilot/A3062' {
+    'A3062' {
         [pscustomobject]@{
             DeviceName = 'Space One Pro'
             Batteries = @("$($labels.Battery): 30 %")
@@ -793,7 +779,7 @@ $profile = switch ("$Mode/$Device") {
             CardCode = 'A3062'
         }
     }
-    'pilot/A3949' {
+    'A3949' {
         [pscustomobject]@{
             DeviceName = 'P20i / P25i / R50i'
             Batteries = $a3949Batteries
@@ -1057,35 +1043,24 @@ $env:SLINT_BACKEND = 'winit-software'
 $pilotArgs = @()
 $faultDirectory = ''
 $script:faultOwnedDir = ''
-if ($Mode -eq 'release') {
-    $env:OPENSCQ30_DEMO = $Device
-    # W7's legacy controller logs its lifecycle at debug: session opened, transport released, session closed. Include
-    # the lib session target too so the one installed demo transport is recorded beside them. RUST_LOG is read by
-    # the release log writer; the release window itself is unchanged.
-    $env:RUST_LOG = 'openscq30_desktop::lifecycle=debug,openscq30_lib::api::connection::session=debug'
-    Remove-Item Env:OPENSCQ30_PAGE -ErrorAction SilentlyContinue
-    Remove-Item Env:OPENSCL4_PILOT_TEST_OPENER -ErrorAction SilentlyContinue
-    Remove-Item Env:OPENSCL4_PILOT_TEST_FAULT_DIR -ErrorAction SilentlyContinue
-} else {
-    Remove-Item Env:RUST_LOG -ErrorAction SilentlyContinue
-    Remove-Item Env:OPENSCQ30_DEMO -ErrorAction SilentlyContinue
-    $env:OPENSCL4_PILOT_TEST_OPENER = $PilotOpener
-    $pilotArgs = @('--desktop-pilot')
-    if ($PilotOpener -eq 'virtual-fault') {
-        if ($FaultDir) {
-            $faultDirectory = $FaultDir
-        } else {
-            $faultDirectory = Join-Path ([System.IO.Path]::GetTempPath()) ('openscl4-tray-446-fault-' + [guid]::NewGuid().ToString('n'))
-            $script:faultOwnedDir = $faultDirectory
-        }
-        New-Item -ItemType Directory -Force -Path $faultDirectory | Out-Null
-        Remove-Item -LiteralPath (Join-Path $faultDirectory 'drop') -ErrorAction SilentlyContinue
-        Remove-Item -LiteralPath (Join-Path $faultDirectory 'recover') -ErrorAction SilentlyContinue
-        $faultDirectory = (Resolve-Path -LiteralPath $faultDirectory).Path
-        $env:OPENSCL4_PILOT_TEST_FAULT_DIR = $faultDirectory
+Remove-Item Env:RUST_LOG -ErrorAction SilentlyContinue
+Remove-Item Env:OPENSCQ30_DEMO -ErrorAction SilentlyContinue
+$env:OPENSCL4_PILOT_TEST_OPENER = $PilotOpener
+$pilotArgs = @('--desktop-pilot')
+if ($PilotOpener -eq 'virtual-fault') {
+    if ($FaultDir) {
+        $faultDirectory = $FaultDir
     } else {
-        Remove-Item Env:OPENSCL4_PILOT_TEST_FAULT_DIR -ErrorAction SilentlyContinue
+        $faultDirectory = Join-Path ([System.IO.Path]::GetTempPath()) ('openscl4-tray-446-fault-' + [guid]::NewGuid().ToString('n'))
+        $script:faultOwnedDir = $faultDirectory
     }
+    New-Item -ItemType Directory -Force -Path $faultDirectory | Out-Null
+    Remove-Item -LiteralPath (Join-Path $faultDirectory 'drop') -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath (Join-Path $faultDirectory 'recover') -ErrorAction SilentlyContinue
+    $faultDirectory = (Resolve-Path -LiteralPath $faultDirectory).Path
+    $env:OPENSCL4_PILOT_TEST_FAULT_DIR = $faultDirectory
+} else {
+    Remove-Item Env:OPENSCL4_PILOT_TEST_FAULT_DIR -ErrorAction SilentlyContinue
 }
 $process = $null
 $script:appPid = [uint32]0
@@ -1135,7 +1110,7 @@ try {
     Add-Log "scenario: mode=$Mode device=$Device language=$Language theme=$Theme contentScale=$ContentScale endWith=$EndWith"
     Add-Log "exe: $(Split-Path -Leaf $ExePath)"
     if ($Mode -eq 'release') {
-        Add-Log 'launch: openscl4.exe (release window, legacy controller, OPENSCQ30_DEMO=<device>)'
+        Add-Log "launch: openscl4.exe (default window, responder through OPENSCL4_PILOT_TEST_OPENER=$PilotOpener)"
         $process = Start-Process -FilePath $ExePath -PassThru
     } else {
         Add-Log "launch: openscl4.exe --desktop-pilot (modular window, responder through OPENSCL4_PILOT_TEST_OPENER=$PilotOpener)"
@@ -1153,16 +1128,14 @@ try {
     Check 'the app connects its debug demo or virtual device without Bluetooth' ($connectedTree -match $readyPattern)
     Add-Log "main window tree after start:"
     foreach ($line in ($connectedTree -split "`n")) { Add-Log "  $line" }
-    if ($Mode -eq 'pilot') {
-        $startupDeadline = (Get-Date).AddSeconds(8)
-        do {
-            $startupEvents = @(Get-PilotLogEventsNow $configDirectory)
-            if ($startupEvents.Count -ge 1) { break }
-            Start-Sleep -Milliseconds 150
-        } while ((Get-Date) -lt $startupDeadline)
-        Add-Log ('pilot session events after startup: ' + ($startupEvents -join ','))
-        Check 'the pilot log records the initial A3954 session opened before any target switch' (($startupEvents -join ',') -eq 'opened')
-    }
+    $startupDeadline = (Get-Date).AddSeconds(8)
+    do {
+        $startupEvents = @(Get-PilotLogEventsNow $configDirectory)
+        if ($startupEvents.Count -ge 1) { break }
+        Start-Sleep -Milliseconds 150
+    } while ((Get-Date) -lt $startupDeadline)
+    Add-Log ('pilot session events after startup: ' + ($startupEvents -join ','))
+    Check 'the pilot log records the initial A3954 session opened before any target switch' (($startupEvents -join ',') -eq 'opened')
 
     if ($Device -ne 'A3954') {
         $showConnected = if ($Language -eq 'ru') { 'Подключено' } else { 'Connected' }
@@ -1172,16 +1145,14 @@ try {
         Check "the saved $Device virtual record can be connected through its card" $connectInvoked
         $cardOpened = Wait-CardAction $mainHwnd $profile.CardCode $openLabel 25
         Check "the saved $Device record is confirmed by its own model" $cardOpened
-        if ($Mode -eq 'pilot') {
-            $switchDeadline = (Get-Date).AddSeconds(10)
-            do {
-                $afterSwitchEvents = @(Get-PilotLogEventsNow $configDirectory)
-                if ($afterSwitchEvents.Count -ge 3) { break }
-                Start-Sleep -Milliseconds 150
-            } while ((Get-Date) -lt $switchDeadline)
-            Add-Log ('pilot session events after target switch: ' + ($afterSwitchEvents -join ','))
-            Check "the target switch closed the initial A3954 session before opening the saved $Device session" (($afterSwitchEvents -join ',') -eq 'opened,closed,opened')
-        }
+        $switchDeadline = (Get-Date).AddSeconds(10)
+        do {
+            $afterSwitchEvents = @(Get-PilotLogEventsNow $configDirectory)
+            if ($afterSwitchEvents.Count -ge 3) { break }
+            Start-Sleep -Milliseconds 150
+        } while ((Get-Date) -lt $switchDeadline)
+        Add-Log ('pilot session events after target switch: ' + ($afterSwitchEvents -join ','))
+        Check "the target switch closed the initial A3954 session before opening the saved $Device session" (($afterSwitchEvents -join ',') -eq 'opened,closed,opened')
         if ($isOneEarbud) {
             $overviewInvoked = Invoke-NamedPattern $mainHwnd $labels.Overview ([System.Windows.Automation.InvokePattern]::Pattern)
             if (-not $overviewInvoked) { $overviewInvoked = Click-NamedElement $mainHwnd $labels.Overview }
@@ -1212,8 +1183,9 @@ try {
         # measurable effect on the sound mode and the panel's preset mark.
         $quickPresetsInvoked = Invoke-NamedPattern $mainHwnd $labels.SidebarQuickPresets ([System.Windows.Automation.InvokePattern]::Pattern)
         if (-not $quickPresetsInvoked) { $quickPresetsInvoked = Click-NamedElement $mainHwnd $labels.SidebarQuickPresets }
-        $presetsPage = Wait-TreeMatch $mainHwnd ("Button name='" + [regex]::Escape($labels.CreatePreset) + "'") 20
-        Check 'the main window opens the Quick presets page' ($quickPresetsInvoked -and ($presetsPage -match ("Button name='" + [regex]::Escape($labels.CreatePreset) + "'")))
+        $createPresetPattern = '(?m)^' + [regex]::Escape("Button name='$($labels.CreatePreset)'") + ' '
+        $presetsPage = Wait-TreeMatch $mainHwnd $createPresetPattern 20
+        Check 'the main window opens the Quick presets page' ($quickPresetsInvoked -and ($presetsPage -match $createPresetPattern))
         $createOpened = Invoke-NamedPattern $mainHwnd $labels.CreatePreset ([System.Windows.Automation.InvokePattern]::Pattern)
         if (-not $createOpened) { $createOpened = Click-NamedElement $mainHwnd $labels.CreatePreset }
         $dialogTree = Wait-TreeMatch $mainHwnd ("Edit name='" + [regex]::Escape($labels.Name) + "'") 15
@@ -1229,19 +1201,21 @@ try {
         Check 'the preset name can be written into the dialog' $nameSet
         $createConfirmed = Invoke-NamedPattern $mainHwnd $labels.Create ([System.Windows.Automation.InvokePattern]::Pattern)
         if (-not $createConfirmed) { $createConfirmed = Click-NamedElement $mainHwnd $labels.Create }
-        $createdTree = Wait-TreeMatch $mainHwnd ([regex]::Escape($profile.PresetName)) 20
-        $script:presetCreated = $createConfirmed -and ($createdTree -match [regex]::Escape($profile.PresetName))
-        Check 'the quick preset is created and listed on the Quick presets page' $script:presetCreated
-        # The legacy SavePreset stores every captured field disabled; enable the Sound mode field in the editor so
-        # the preset has one confirmed setting to apply. The pilot library may already enable its fields.
-        $editInvoked = Invoke-NamedPattern $mainHwnd $labels.Edit ([System.Windows.Automation.InvokePattern]::Pattern)
-        if (-not $editInvoked) { $editInvoked = Click-NamedElement $mainHwnd $labels.Edit }
-        $editorTree = Wait-TreeMatch $mainHwnd 'CheckBox name=' 12
-        $fieldCheck = $null
-        if ($editorTree -match 'CheckBox name=') {
-            $fieldCheck = Find-UiaElement $mainHwnd { param($e) $e.Current.ControlType -eq [System.Windows.Automation.ControlType]::CheckBox -and $e.Current.Name -eq $labels.AmbientModeField }
-        }
-        Add-Log ("preset editor opened=$editInvoked checkboxes present=" + ($editorTree -match 'CheckBox name=') + " sound mode field found=$($null -ne $fieldCheck)")
+        # Creation opens the editor itself. The card behind it shares its title.
+        $editorDescriptionPattern = '(?m)^' + [regex]::Escape("Text name='$($labels.PresetEditorDescription)'") + ' '
+        $editorDonePattern = '(?m)^' + [regex]::Escape("Button name='$($labels.Done)'") + ' '
+        $editorOpened = Wait-Condition {
+            $tree = Get-UiaTree $mainHwnd
+            ($tree -match $editorDescriptionPattern) -and ($tree -match $editorDonePattern)
+        } 20
+        Check 'creating the quick preset opens its editor' ($createConfirmed -and $editorOpened)
+        if (-not $editorOpened) { throw 'the quick preset editor did not appear' }
+
+        # Ensure the saved Sound mode field participates in the tray scenario.
+        $soundModeFieldPattern = '(?m)^' + [regex]::Escape("CheckBox name='$($labels.AmbientModeField)'") + ' '
+        $editorTree = Wait-TreeMatch $mainHwnd $soundModeFieldPattern 12
+        $fieldCheck = Find-UiaElement $mainHwnd { param($e) $e.Current.ControlType -eq [System.Windows.Automation.ControlType]::CheckBox -and $e.Current.Name -eq $labels.AmbientModeField }
+        Add-Log "preset editor opened=$editorOpened sound mode field found=$($null -ne $fieldCheck)"
         Add-Log 'preset editor tree:'
         foreach ($line in ($editorTree -split "`n")) {
             if ($line -match 'CheckBox name=') { Add-Log "  $line" }
@@ -1274,11 +1248,19 @@ try {
             }
         }
         Check 'the quick preset editor enables the confirmed Sound mode field for the preset' $fieldEnabled
-        $closedEditor = Invoke-NamedPattern $mainHwnd $labels.Close ([System.Windows.Automation.InvokePattern]::Pattern)
-        if (-not $closedEditor) { $closedEditor = Click-NamedElement $mainHwnd $labels.Close }
-        if (-not $closedEditor) { [TrayNative]::Key(0x1B) }
-        $editorClosed = Wait-Condition { -not ((Get-UiaTree $mainHwnd) -match 'CheckBox name=') } 6 200
-        Add-Log "preset editor closed=$editorClosed"
+        $doneInvoked = Invoke-NamedPattern $mainHwnd $labels.Done ([System.Windows.Automation.InvokePattern]::Pattern)
+        if (-not $doneInvoked) { $doneInvoked = Click-NamedElement $mainHwnd $labels.Done }
+        $editorClosed = Wait-Condition {
+            $tree = Get-UiaTree $mainHwnd
+            ($tree -match $createPresetPattern) -and ($tree -notmatch $editorDescriptionPattern) -and ($tree -notmatch $editorDonePattern)
+        } 10
+        Check 'Done closes the quick preset editor' ($doneInvoked -and $editorClosed)
+        if (-not ($doneInvoked -and $editorClosed)) { throw 'Done did not close the quick preset editor' }
+
+        $presetCardPattern = '(?m)^' + [regex]::Escape("Text name='$($profile.PresetName)'") + ' '
+        $createdTree = Wait-TreeMatch $mainHwnd $presetCardPattern 20
+        $script:presetCreated = $createConfirmed -and ($createdTree -match $presetCardPattern)
+        Check 'the quick preset is created and listed on the Quick presets page' $script:presetCreated
         $presetShot = Save-WindowCapture 'preset-created' $mainHwnd
         $overviewInvoked = Invoke-NamedPattern $mainHwnd $labels.Overview ([System.Windows.Automation.InvokePattern]::Pattern)
         if (-not $overviewInvoked) { $overviewInvoked = Click-NamedElement $mainHwnd $labels.Overview }
@@ -1376,10 +1358,6 @@ try {
     }
     Check 'the panel has no LDAC entry on Windows' (-not $treeChecks.HasLdac)
     Check 'the panel accessibility tree carries no MAC-like address or drive path' (-not $treeChecks.HasMacOrDrivePath)
-    if ($Mode -eq 'release' -and $Device -eq 'A3954') {
-        $defaultAirplaneTilePattern = "(?m)^Button name='" + [regex]::Escape($labels.Airplane) + "' enabled=True[^\r\n]*toggle=(?!On)"
-        Check 'the default A3954 release panel shows the optional Airplane Mode tile' ($panelTree -match $defaultAirplaneTilePattern)
-    }
     if ($Device -ne 'A3954') {
         $oldCasePrefix = if ($Language -eq 'ru') { 'Кейс:' } else { 'Case:' }
         Check 'the panel after the target switch shows only the new target, without the previous A3954 name or case battery' (
@@ -1631,10 +1609,6 @@ try {
         Add-Log ('native menu evaluation: ' + (($menuEval.PSObject.Properties | Where-Object { $_.Name -notmatch 'Titles' } | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ' '))
         Check 'the native tray menu lists the confirmed device and connection word' $menuEval.DeviceStatus
         Check 'the native tray menu shows the confirmed battery line' $menuEval.BatteryLine
-        if ($Mode -eq 'release' -and $Device -eq 'A3954') {
-            $airplaneMenuEntries = @($menuEntries | Where-Object { $_.Enabled -and (($_.Title -replace '^✓\s*', '').Trim()) -eq $labels.Airplane })
-            Check 'the default A3954 release native menu offers the optional Airplane Mode entry' ($airplaneMenuEntries.Count -ge 1 -and $menuEval.ModesPresent -and $menuEval.AbsentModesAbsent)
-        }
         if ($Device -ne 'A3954') {
             $menuTitles = (@($menuEntries | ForEach-Object { $_.Title }) -join "`n")
             $oldCaseTitle = if ($Language -eq 'ru') { 'Кейс' } else { 'Case' }
@@ -1685,11 +1659,18 @@ try {
         if ($null -ne $openEntry) {
             [TrayNative]::Click([int](($openEntry.Left + $openEntry.Right) / 2), [int](($openEntry.Top + $openEntry.Bottom) / 2), $false)
             $menuRestored = Wait-Condition { $null -ne (Get-MainWindow $script:appPid $true) } 5 100
-            Start-Sleep -Milliseconds 500
+            Check 'a real click on the native menu Open OpenSCL4 item restores the hidden main window' $menuRestored
+            # The native menu relinquishes foreground asynchronously. Observe the actual
+            # transition without activating the window on the harness's behalf.
+            $focused = Wait-Condition {
+                $restored = Get-MainWindow $script:appPid $true
+                ($null -ne $restored) -and ([TrayNative]::Foreground() -eq $restored.Hwnd) -and ($null -eq (Get-PanelWindow $script:appPid $true))
+            } 5 100
+            Check 'the menu-closed main window is foreground and no panel stays open' $focused
             $mainWindow = Get-MainWindow $script:appPid $true
-            Check 'a real click on the native menu Open OpenSCL4 item restores the hidden main window' ($menuRestored -and ($null -ne $mainWindow))
-            Check 'the menu-closed main window is foreground and no panel stays open' (($null -ne $mainWindow) -and ([TrayNative]::Foreground() -eq $mainWindow.Hwnd) -and ($null -eq (Get-PanelWindow $script:appPid $true)))
-            $menuOpenShot = Save-WindowCapture 'main-after-menu-open' ([long]$mainWindow.Hwnd)
+            if ($null -ne $mainWindow) {
+                $menuOpenShot = Save-WindowCapture 'main-after-menu-open' ([long]$mainWindow.Hwnd)
+            }
         } else {
             Check 'a real click on the native menu Open OpenSCL4 item restores the hidden main window' $false
             [TrayNative]::Key(0x1B)
@@ -1814,9 +1795,6 @@ try {
                     Check 'enabling the Airplane Mode tray choice again restores the panel modes exactly as this path offers them' (
                         $restoredPanelEval.Modes -and $restoredPanelEval.AbsentModesAbsent -and $restoredPanelEval.Batteries -and
                         $restoredPanelEval.Presets -and $restoredPanelEval.OpenButton -and $restoredPanelEval.QuitButton)
-                    if ($Mode -eq 'release') {
-                        Check 'the release A3954 panel shows the Airplane Mode tile again after it is enabled' ($restoredPanelTree -match ("(?m)^Button name='" + [regex]::Escape($labels.Airplane) + "' enabled=True"))
-                    }
                     [TrayNative]::Key(0x1B)
                     $null = Wait-Condition { $null -eq (Get-PanelWindow $script:appPid $true) } 4 100
                 }
@@ -1957,26 +1935,17 @@ try {
     Add-Log "log file: logs/openscl4.log ($($logLines.Count) lines)"
     foreach ($line in $logLines) { Add-Log "  $line" }
     $events = @(Get-PilotSessionEvents -Lines $logLines)
-    if ($Mode -eq 'pilot') {
-        Add-Log ('session events: ' + ($events -join ','))
-        $expectedEvents = if ($Device -eq 'A3954') { 'opened,closed' } else { 'opened,closed,opened,closed' }
-        $alternates = ($events.Count -ge 2) -and ($events.Count % 2 -eq 0)
-        for ($eventIndex = 0; $eventIndex -lt $events.Count; $eventIndex++) {
-            $expectedWord = if ($eventIndex % 2 -eq 0) { 'opened' } else { 'closed' }
-            if ($events[$eventIndex] -ne $expectedWord) { $alternates = $false }
-        }
-        Check 'the pilot log records one session at a time, each opened session closed before the explicit exit' (($events -join ',') -eq $expectedEvents -and $alternates)
-        Check 'the pilot log shows the transport session was closed after the last user action' ($events.Count -ge 2 -and $events[-1] -eq 'closed')
-        Check 'the pilot log carries no MAC-like device address' (-not (($logLines -join "`n") -match '(?i)\b([0-9A-F]{2}[:-]){5}[0-9A-F]{2}\b'))
-    } else {
-        $transportLines = @($logLines | Where-Object { $_ -match 'installed a new transport' })
-        $releaseEvents = @(Get-ReleaseLifecycleEvents -Lines $logLines)
-        Add-Log ("installed transport lines: $($transportLines.Count)")
-        Add-Log ('release lifecycle events: ' + ($releaseEvents -join ','))
-        Check 'the release log records the app version and no error' (($logLines.Count -ge 1) -and (($logLines -join "`n") -match 'OpenSCL4 2\.') -and -not (($logLines -join "`n") -match '(?im)^\S+Z\s+ERROR\b'))
-        Check 'the release log records exactly one installed demo transport for the uninterrupted session' ($transportLines.Count -eq 1)
-        Check 'the release log records one session opened, the transport released and the session closed after the explicit Quit' (($releaseEvents -join ',') -eq 'opened,released,closed')
+    Add-Log ('session events: ' + ($events -join ','))
+    $expectedEvents = if ($Device -eq 'A3954') { 'opened,closed' } else { 'opened,closed,opened,closed' }
+    $alternates = ($events.Count -ge 2) -and ($events.Count % 2 -eq 0)
+    for ($eventIndex = 0; $eventIndex -lt $events.Count; $eventIndex++) {
+        $expectedWord = if ($eventIndex % 2 -eq 0) { 'opened' } else { 'closed' }
+        if ($events[$eventIndex] -ne $expectedWord) { $alternates = $false }
     }
+    Check 'the pilot log records one session at a time, each opened session closed before the explicit exit' (($events -join ',') -eq $expectedEvents -and $alternates)
+    Check 'the pilot log shows the transport session was closed after the last user action' ($events.Count -ge 2 -and $events[-1] -eq 'closed')
+    Check 'the pilot log carries no MAC-like device address' (-not (($logLines -join "`n") -match '(?i)\b([0-9A-F]{2}[:-]){5}[0-9A-F]{2}\b'))
+        Check 'the release log records the app version and no error' (($logLines.Count -ge 1) -and (($logLines -join "`n") -match 'OpenSCL4 2\.') -and -not (($logLines -join "`n") -match '(?im)^\S+Z\s+ERROR\b'))
     Add-Log "recovered from clipped first show: $($script:recoveredFromClippedFirstShow)"
 } catch {
     Add-Log "SCENARIO ERROR: $($_.Exception.Message)"

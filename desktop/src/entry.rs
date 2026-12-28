@@ -1,10 +1,9 @@
 //! The public `openscl4` command.
 //!
 //! A release build is a console program, so `cmd` and PowerShell wait for it and keep the command's exit code on
-//! `%ERRORLEVEL%` / `$LASTEXITCODE`. A start without arguments opens the release window and `--desktop-pilot` the
-//! same window on the modular session; those window starts hide and release the console before showing their window.
-//! Every other argument
-//! list runs the command line from `openscq30-cli`, including `--help`, `--version` and argument errors. The
+//! `%ERRORLEVEL%` / `$LASTEXITCODE`. Both a plain start and the compatibility flag `--desktop-pilot`
+//! open the modular Slint window and release the console. Every other argument list runs the command
+//! line from `openscq30-cli`, including help and argument errors. The
 //! headless `openscl4-cli` binary runs the same command line without this dispatch, so CI builds and runs it
 //! without a graphics dependency.
 
@@ -16,21 +15,16 @@ const PUBLIC_COMMAND: &str = "openscl4";
 /// What the public command starts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Launch {
-    /// No arguments: the release window.
-    Desktop,
-    /// `--desktop-pilot` as the only argument: the existing release window on the modular session.
-    DesktopPilot,
+    /// The standard Slint window using the modular session.
+    ModularDesktop,
     /// Any other argument list: the command line.
     CommandLine,
 }
 
 /// Selects the start from the arguments after the program name.
 ///
-/// An empty argument list is the release window (legacy controller, the default launch that #278 will switch), and
-/// `--desktop-pilot` is its own explicit mode on the modular session: it
-/// selects it only when it is the whole argument list. Any other argument list, help and argument errors included,
-/// belongs to the command line, so a command after `--desktop-pilot` is never hidden behind the pilot and
-/// `openscl4 --help` behaves exactly like the headless command line.
+/// Keep the pilot flag as a standalone alias. Mixed arguments must reach the CLI so that
+/// an invalid command reports its usual exit code instead of starting the window.
 fn launch_from<I, S>(arguments: I) -> Launch
 where
     I: IntoIterator<Item = S>,
@@ -38,10 +32,10 @@ where
 {
     let mut arguments = arguments.into_iter();
     let Some(first) = arguments.next() else {
-        return Launch::Desktop;
+        return Launch::ModularDesktop;
     };
     if first.as_ref() == "--desktop-pilot" && arguments.next().is_none() {
-        Launch::DesktopPilot
+        Launch::ModularDesktop
     } else {
         Launch::CommandLine
     }
@@ -51,8 +45,7 @@ where
 pub fn main_entry() -> ExitCode {
     let arguments: Vec<OsString> = std::env::args_os().skip(1).collect();
     match launch_from(&arguments) {
-        Launch::Desktop => window(crate::run),
-        Launch::DesktopPilot => window(crate::pilot::run),
+        Launch::ModularDesktop => window(crate::pilot::run),
         Launch::CommandLine => openscq30_cli::main_entry(PUBLIC_COMMAND, true),
     }
 }
@@ -113,13 +106,13 @@ mod tests {
     }
 
     #[test]
-    fn no_arguments_open_the_desktop_window() {
-        assert_eq!(Launch::Desktop, launch([]));
+    fn no_arguments_open_the_modular_window() {
+        assert_eq!(Launch::ModularDesktop, launch([]));
     }
 
     #[test]
-    fn the_closed_pilot_is_its_own_explicit_mode() {
-        assert_eq!(Launch::DesktopPilot, launch(["--desktop-pilot"]));
+    fn the_pilot_flag_is_a_standalone_alias() {
+        assert_eq!(Launch::ModularDesktop, launch(["--desktop-pilot"]));
         // The flag is not a modifier: it must not hide a command line, its help or its errors.
         assert_eq!(Launch::CommandLine, launch(["--pilot"]));
         assert_eq!(

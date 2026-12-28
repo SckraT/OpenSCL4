@@ -171,20 +171,20 @@ $lines = @(
         self.assertEqual(["opened", "closed"], result["Events"])
         self.assertEqual([], result["Empty"])
 
-    def test_release_lifecycle_events_parse_in_order(self):
+    def test_both_launches_share_modular_lifecycle_evidence(self):
         result = self.run_ps(
             """
 $lines = @(
-    '2026-12-16T17:48:21Z DEBUG openscq30_desktop::lifecycle: release session opened',
-    '2026-12-16T17:48:22Z DEBUG openscq30_lib::api::connection::session: installed a new transport generation=1',
-    '2026-12-16T17:48:59Z DEBUG openscq30_desktop::lifecycle: release transport released',
-    '2026-12-16T17:48:59Z DEBUG openscq30_desktop::lifecycle: release session closed',
-    '2026-12-16T17:48:59Z DEBUG openscq30_desktop: unrelated line'
+    'the pilot session opened',
+    'release session closed',
+    'the pilot session closed',
+    'the pilot session opened',
+    'the pilot session closed'
 )
-[pscustomobject]@{ Events = @(Get-ReleaseLifecycleEvents -Lines $lines) } | ConvertTo-Json -Compress
+[pscustomobject]@{ Events = @(Get-PilotSessionEvents -Lines $lines) } | ConvertTo-Json -Compress
 """
         )
-        self.assertEqual(result["Events"], ["opened", "released", "closed"])
+        self.assertEqual(result["Events"], ["opened", "closed", "opened", "closed"])
 
     def test_evidence_text_scrubs_known_machine_paths(self):
         result = self.run_ps(
@@ -442,7 +442,8 @@ $errors = $null
         self.assertIn("ValidateSet('virtual', 'virtual-one-earbud', 'virtual-fault')", source)
         self.assertIn("ValidateSet('tray', 'fault')", source)
         self.assertIn("OPENSCL4_PILOT_TEST_FAULT_DIR", source)
-        self.assertIn("Get-ReleaseLifecycleEvents", source)
+        self.assertNotIn("Get-ReleaseLifecycleEvents", source)
+        self.assertIn("$process = Start-Process -FilePath $ExePath -PassThru", source)
         self.assertIn("Set-Content -LiteralPath (Join-Path $faultDirectory 'drop')", source)
         self.assertIn("Set-Content -LiteralPath (Join-Path $faultDirectory 'recover')", source)
         self.assertIn("Set-TrayItemCheckBoxState", source)
@@ -455,7 +456,7 @@ $errors = $null
             "the one-earbud main window explains the unavailable equalizer/LDAC and that both earbuds are needed",
             "the panel after the target switch shows only the new target, without the previous A3954 name or case battery",
             "the native menu after the target switch shows only the new target, without the previous A3954 name or case battery",
-            "the release log records one session opened, the transport released and the session closed after the explicit Quit",
+            "the pilot log records one session at a time, each opened session closed before the explicit exit",
             "the open tray panel switches to Reconnecting after the drop",
             "the reconnecting panel keeps the three mode tiles visible but disables every one",
             "the disabled Normal click was delivered to the panel without leaving the Reconnecting state",
@@ -463,15 +464,15 @@ $errors = $null
             "recovery stays inside the one opened pilot session (no second opened or closed event)",
             "the pilot fault scenario keeps one session: opened once and closed once after the final Quit",
             "the fault log records exactly one requested link drop and one allowed reconnect",
-            "the default A3954 release panel shows the optional Airplane Mode tile",
-            "the default A3954 release native menu offers the optional Airplane Mode entry",
+            "the pilot log shows the transport session was closed after the last user action",
+            "the release log records the app version and no error",
             "the Settings page offers the tray-item choices for battery, sound mode, airplane mode and quick presets",
             "the Settings page publishes the optional Airplane Mode tray choice checked by default",
             "the optional Airplane Mode tray choice saves off without a restart",
             "with Airplane Mode off the panel keeps the other three modes, the confirmed selected Normal mode and its preset, and drops Airplane Mode",
             "with Airplane Mode off the native menu keeps the other three modes and its preset, and drops only Airplane Mode",
             "the optional Airplane Mode tray choice can be enabled again and saves true without restart",
-            "the release A3954 panel shows the Airplane Mode tile again after it is enabled",
+            "-AbsentModeLabels $profile.AbsentModes",
             "enabling the Airplane Mode tray choice again restores the panel modes exactly as this path offers them",
             "enabling the Airplane Mode tray choice again restores the native menu modes exactly as this path offers them",
         ):
