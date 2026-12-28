@@ -1,22 +1,13 @@
 //! The saved window presentation: theme, accent, content scale and overview card order.
 //!
 //! #273 keeps these in the release client's own `openscl4-config.toml`; the 1.x import never rewrites it
-//! (#139). The release window ([`crate::run`] -> [`crate::app`]) shows the saved values, and the closed
-//! Desktop pilot's combined AppWindow entry has to show the same ones instead of the defaults of a fresh
-//! window: the window is part of what an update from OpenSCL4 1.x preserves. Resolving and applying the saved
-//! values lives here once, so the entry points can share it instead of reading the file twice.
-//!
-//! The migration branch still opens its own `PilotWindow` stand; wiring this module into the combined
-//! `--desktop-pilot` AppWindow entry is integration-only (`codex/integration-1.3-desktop-review`, #293).
-
-use slint::{ComponentHandle, ModelRc, VecModel};
+//! during profile migration.
+use slint::ComponentHandle;
 
 use crate::{
-    AppState, AppWindow, Page, PaletteChoice, Theme,
+    AppWindow, PaletteChoice, Theme,
     config::{Accent, AppTheme, Settings},
-    controller::DeviceSnapshot,
-    model::overview::{OverviewLayout, OverviewPreset},
-    overview,
+    model::overview::OverviewLayout,
 };
 
 /// What the stored settings ask the window to show, resolved against the system theme once.
@@ -97,53 +88,17 @@ fn palette(accent: Accent) -> PaletteChoice {
     }
 }
 
-/// Fills the overview's card models in the saved order and visibility, so the window shows the user's card
-/// order and not the default one.
-pub fn apply_overview(
-    state: &AppState<'_>,
-    layout: &OverviewLayout,
-    snapshot: &DeviceSnapshot,
-    sound: &[Page],
-    device: &[Page],
-) {
-    state.set_overview_rows(ModelRc::new(VecModel::from(overview::rows(
-        layout, snapshot, sound, device,
-    ))));
-    state.set_layout_blocks(ModelRc::new(VecModel::from(overview::layout_blocks(
-        layout, snapshot, sound, device,
-    ))));
-    state.set_layout_preset(
-        layout
-            .preset()
-            .and_then(|preset| {
-                OverviewPreset::ALL
-                    .iter()
-                    .position(|known| *known == preset)
-            })
-            .map_or(-1, |index| index as i32),
-    );
-}
-
 #[cfg(test)]
 mod tests {
     use std::{fs, path::Path};
 
-    use macaddr::MacAddr6;
-    use openscq30_lib::{
-        DeviceModel,
-        client::SettingMap,
-        settings::{CategoryId, Equalizer, Setting, SettingId},
-    };
-    use slint::{
-        Model,
-        platform::{
-            Platform, PlatformError, WindowAdapter,
-            software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
-        },
+    use slint::platform::{
+        Platform, PlatformError, WindowAdapter,
+        software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
     };
 
     use super::*;
-    use crate::{BlockKind, config::Config, view};
+    use crate::config::Config;
 
     /// The saved settings a user who chose a dark, larger and accent-coloured window with a moved card keeps in
     /// `openscl4-config.toml`; the 1.x import is required not to rewrite it in `pilot::migration`.
@@ -178,43 +133,6 @@ mod tests {
         let path = config_dir.join("openscl4-config.toml");
         fs::write(&path, SAVED_SETTINGS).expect("write the saved settings");
         Config::load(path).settings
-    }
-
-    /// The confirmed Liberty 4 Pro settings the overview needs to show the equalizer and sound-mode cards.
-    fn snapshot() -> DeviceSnapshot {
-        DeviceSnapshot {
-            mac_address: MacAddr6::nil(),
-            model: DeviceModel::SoundcoreA3954,
-            is_demo: true,
-            categories: vec![
-                (CategoryId::Equalizer, vec![SettingId::VolumeAdjustments]),
-                (CategoryId::SoundModes, vec![SettingId::AmbientSoundMode]),
-            ],
-            settings: SettingMap::from([
-                (
-                    SettingId::AmbientSoundMode,
-                    Setting::Information {
-                        value: "normal".to_owned(),
-                        translated_value: "Normal".to_owned(),
-                    },
-                ),
-                (
-                    SettingId::VolumeAdjustments,
-                    Setting::Equalizer {
-                        setting: Equalizer {
-                            band_hz: vec![100].into(),
-                            fraction_digits: 1,
-                            min: -120,
-                            max: 134,
-                        },
-                        value: vec![0],
-                        read_only: false,
-                    },
-                ),
-            ]),
-            presets: Vec::new(),
-            last_applied_preset: None,
-        }
     }
 
     #[test]
@@ -289,48 +207,6 @@ mod tests {
             check(1.0);
             check(1.1);
             check(1.25);
-        });
-    }
-
-    #[test]
-    fn the_saved_card_order_reaches_the_overview_models() {
-        with_saved_presentation(|window, presentation| {
-            let snapshot = snapshot();
-            let (sound, device) = view::pages(&snapshot, false);
-            let state = window.global::<AppState>();
-            apply_overview(&state, presentation.layout(), &snapshot, &sound, &device);
-
-            let layout_blocks = state.get_layout_blocks();
-            let kinds: Vec<BlockKind> = layout_blocks.iter().map(|block| block.kind).collect();
-            assert_eq!(
-                vec![
-                    BlockKind::Equalizer,
-                    BlockKind::SoundMode,
-                    BlockKind::QuickPresets
-                ],
-                kinds,
-                "the saved order puts the equalizer before the sound mode and keeps the hidden card listed"
-            );
-            assert!(layout_blocks.row_data(0).expect("the block").visible);
-            assert!(layout_blocks.row_data(1).expect("the block").visible);
-            assert!(
-                !layout_blocks.row_data(2).expect("the block").visible,
-                "!quickPresets hides the quick-preset card"
-            );
-
-            let rows = state.get_overview_rows();
-            let first_row: Vec<BlockKind> = rows
-                .row_data(0)
-                .expect("the overview row")
-                .blocks
-                .iter()
-                .map(|block| block.kind)
-                .collect();
-            assert_eq!(
-                vec![BlockKind::Equalizer, BlockKind::SoundMode],
-                first_row,
-                "the drawn cards follow the saved order, not the default one"
-            );
         });
     }
 

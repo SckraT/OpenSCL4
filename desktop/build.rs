@@ -83,7 +83,7 @@ fn main() {
     }
 }
 
-/// The icon and version information of the exe, as gui/build.rs does it.
+/// The icon and version information of the Windows executable.
 #[cfg(windows)]
 fn windows() {
     use std::env;

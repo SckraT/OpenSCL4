@@ -65,6 +65,7 @@ pub(crate) use impl_from_source_error_with_location;
 /// assert_eq!(Subset::try_from(Superset::A), Superset::A);
 /// assert!(Subset::try_from(Superset::B).is_err());
 /// ```
+#[cfg(feature = "legacy-protocol")]
 macro_rules! enum_subset {
     (
         $superset_enum:ident,
@@ -100,4 +101,5 @@ macro_rules! enum_subset {
         }
     };
 }
+#[cfg(feature = "legacy-protocol")]
 pub(crate) use enum_subset;

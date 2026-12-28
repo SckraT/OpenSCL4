@@ -1,7 +1,7 @@
 //! The pilot's equalizer profiles and quick presets, kept in the versioned [`ProfileStore`].
 //!
-//! Only what the card shows is saved: the positioned sound mode and the equalizer curve. A stored quick
-//! preset uses the OpenSCL4 1.x field spelling (`ambientSoundMode`, `manualNoiseCanceling`,
+//! Only what the card shows is saved: the sound mode, its position when reported, and the equalizer curve.
+//! A stored quick preset uses the OpenSCL4 1.x field spelling (`ambientSoundMode`, `manualNoiseCanceling`,
 //! `manualTransparency`, `volumeAdjustments`). That is the spelling the first-start import of the 1.x
 //! profiles and presets (`super::migration`) writes, so a migrated preset is applied from this store
 //! without translating its fields again. A failed import leaves the library unavailable instead of
@@ -32,7 +32,7 @@ use openscq30_lib::{
         SettingMap,
         equalizer::TransferProfile,
         presets::{PresetStatus, preset_summary},
-        saved_presets::{quick_preset_values, saved_curve},
+        saved_presets::{quick_preset_values, saved_curve, stored_mode_name},
         sound_mode::{self, ambient_mode, scale_mode, sound_mode_scale_settings},
     },
     equalizer_profiles::{ProfileConstraints, validate_profile},
@@ -44,9 +44,10 @@ use openscq30_lib::{
 pub(super) use crate::equalizer::CUSTOM_PRESET_ID;
 
 /// The sound mode and curve the card currently confirms, which a new profile or preset saves.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub(super) struct Current {
     pub(super) sound_mode: Option<SoundModeSetting>,
+    pub(super) ambient_sound_mode: Option<SoundMode>,
     pub(super) equalizer: Option<EqualizerSetting>,
 }
 
@@ -102,6 +103,7 @@ impl From<ProfileStoreError> for LibraryError {
 /// into the audio binding, which publishes the error as the card's stable code.
 pub(super) struct Store {
     pub(super) library: Library,
+    pub(super) config_profiles: Vec<(String, crate::model::legacy::LegacyEqualizerProfile)>,
     pub(super) error: Option<LibraryError>,
 }
 
@@ -109,7 +111,11 @@ impl Store {
     /// Reads the store at `store`.
     pub(super) fn open(store: ProfileStore) -> Self {
         let (library, error) = Library::open(store);
-        Self { library, error }
+        Self {
+            library,
+            error,
+            config_profiles: Vec::new(),
+        }
     }
 
     /// The library after a failed first-start import: empty, read-only, and carrying the stable reason.
@@ -124,6 +130,7 @@ impl Store {
                 unreadable: true,
             },
             error: Some(LibraryError::Migration(code)),
+            config_profiles: Vec::new(),
         }
     }
 }
@@ -354,10 +361,9 @@ impl Library {
 
     /// Replaces the saved values of an existing preset with the confirmed settings, keeping its enabled fields.
     ///
-    /// The editor's "Load current settings" reads this: the fields the preset already has take the confirmed value
-    /// where the pilot can read one, every other stored field is left as it was (a setting that is unavailable right
-    /// now must not lose its saved value), and the enabled flags stay exactly as the user chose them. A field the
-    /// preset does not have yet is added disabled, so the choice of applied settings is still the user's.
+    /// The editor's "Load current settings" and the creation dialog's "Replace" both use this. Existing fields
+    /// take the confirmed value when available and keep their enabled flags. Unavailable fields keep their saved
+    /// values, and newly captured fields are added disabled.
     pub(super) fn reload_preset(
         &mut self,
         model: ModelDriver,
@@ -501,25 +507,37 @@ pub(super) fn checked_name(name: &str) -> Result<&str, LibraryError> {
     Ok(name)
 }
 
-/// The 1.x quick-preset fields of the current sound mode and curve, as the shared scale names them.
-fn fields_of(current: Current) -> Vec<QuickPresetField> {
-    let mut fields = Vec::new();
-    if let Some(setting) = current.sound_mode
-        && setting.mode != SoundMode::AirplaneMode
-    {
-        // the shared scale decides which mode and strength a position stands for
-        for (setting_id, value) in sound_mode_scale_settings(i32::from(setting.position)) {
-            let Some(value) = stored_value(value) else {
-                continue;
-            };
-            let setting_id: &'static str = setting_id.into();
-            fields.push(QuickPresetField {
-                setting_id: setting_id.to_owned(),
-                value,
-                is_enabled: true,
-            });
-        }
+/// Quick-preset fields use the shared scale for a positioned mode. A mode without a position has only its name.
+fn mode_fields(
+    positioned: Option<SoundModeSetting>,
+    ambient: Option<SoundMode>,
+) -> Option<Vec<(SettingId, Value)>> {
+    if let Some(setting) = positioned.filter(|setting| setting.mode != SoundMode::AirplaneMode) {
+        return Some(sound_mode_scale_settings(i32::from(setting.position)));
     }
+    let Some(mode) = ambient else {
+        return Some(Vec::new());
+    };
+    Some(vec![(
+        SettingId::AmbientSoundMode,
+        Value::String(Cow::Borrowed(stored_mode_name(mode)?)),
+    )])
+}
+
+/// The 1.x quick-preset fields of the current sound mode and curve.
+fn fields_of(current: Current) -> Vec<QuickPresetField> {
+    let mut fields = mode_fields(current.sound_mode, current.ambient_sound_mode)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|(setting_id, value)| {
+            let setting_id: &'static str = setting_id.into();
+            Some(QuickPresetField {
+                setting_id: setting_id.to_owned(),
+                value: stored_value(value)?,
+                is_enabled: true,
+            })
+        })
+        .collect::<Vec<_>>();
     if let Some(equalizer) = current.equalizer {
         fields.push(QuickPresetField {
             setting_id: "volumeAdjustments".to_owned(),
@@ -530,8 +548,7 @@ fn fields_of(current: Current) -> Vec<QuickPresetField> {
     fields
 }
 
-/// A value of the shared scale, in the stored 1.x representation. Only the value kinds the shared sound-mode
-/// scale returns are persisted here.
+/// A sound-mode value in the stored 1.x representation.
 fn stored_value(value: Value) -> Option<PresetValue> {
     Some(match value {
         Value::String(value) => PresetValue::String(value.into_owned()),
@@ -545,16 +562,15 @@ fn stored_value(value: Value) -> Option<PresetValue> {
 /// The session request as the shared preset rule sees it: only the mode and the curve the modular session
 /// applies, in the legacy client's types.
 fn shared_preset(values: QuickPresetValues) -> Option<SharedPreset> {
-    let mut fields = Vec::new();
-    if let Some(setting) = values.sound_mode {
-        for (setting_id, value) in sound_mode_scale_settings(i32::from(setting.position)) {
-            fields.push(SharedField {
-                setting_id,
-                value,
-                is_enabled: true,
-            });
-        }
-    }
+    // An unrepresentable requested mode cannot match even if the preset's curve does.
+    let mut fields = mode_fields(values.sound_mode, values.ambient_sound_mode)?
+        .into_iter()
+        .map(|(setting_id, value)| SharedField {
+            setting_id,
+            value,
+            is_enabled: true,
+        })
+        .collect::<Vec<_>>();
     if let Some(curve) = values.equalizer {
         fields.push(SharedField {
             setting_id: SettingId::VolumeAdjustments,
@@ -571,9 +587,16 @@ fn shared_preset(values: QuickPresetValues) -> Option<SharedPreset> {
 /// The confirmed mode and curve in the legacy setting map the shared preset rule reads.
 fn shared_settings(current: Current) -> SettingMap {
     let mut settings = SettingMap::new();
-    if let Some(setting) = current.sound_mode
-        && let Some((mode, strength)) = scale_mode(i32::from(setting.position))
-    {
+    let sound_mode = current
+        .sound_mode
+        .and_then(|setting| scale_mode(i32::from(setting.position)))
+        .or_else(|| {
+            current
+                .ambient_sound_mode
+                .and_then(stored_mode_name)
+                .map(|mode| (mode, None))
+        });
+    if let Some((mode, strength)) = sound_mode {
         settings.insert(
             SettingId::AmbientSoundMode,
             Setting::Select {
@@ -759,6 +782,7 @@ mod tests {
                 position: 9,
             }),
             equalizer: Some(saved_curve(&gains(60))),
+            ..Current::default()
         };
         library
             .save_preset(ModelDriver::A3954, "Работа", current)
@@ -795,12 +819,59 @@ mod tests {
     }
 
     #[test]
+    fn a_confirmed_ambient_mode_can_be_saved_without_a_curve_or_strength() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let mut library = library(&directory);
+        let model = ModelDriver::A3062;
+        let name = "Режим";
+        let current = Current {
+            ambient_sound_mode: Some(SoundMode::Transparency),
+            ..Current::default()
+        };
+        library
+            .save_preset(model, name, current)
+            .expect("save the confirmed ambient mode");
+
+        let reopened = Library::open(store(&directory)).0;
+        assert_eq!(
+            [field(
+                SettingId::AmbientSoundMode,
+                PresetValue::String("Transparency".into())
+            )],
+            reopened
+                .preset(model, name)
+                .expect("the preset exists")
+                .fields
+                .as_slice()
+        );
+        assert_eq!(
+            Some((
+                QuickPresetValues {
+                    ambient_sound_mode: Some(SoundMode::Transparency),
+                    ..QuickPresetValues::default()
+                },
+                0
+            )),
+            reopened.preset_apply(model, name)
+        );
+        assert!(reopened.preset_matches(model, name, current));
+        assert!(!reopened.preset_matches(model, name, Current::default()));
+        assert!(
+            fields_of(Current {
+                ambient_sound_mode: Some(SoundMode::AirplaneMode),
+                ..Current::default()
+            })
+            .is_empty()
+        );
+    }
+
+    #[test]
     fn a_preset_of_an_ack_only_model_keeps_only_the_curve() {
         let directory = tempfile::tempdir().expect("temporary directory");
         let mut library = library(&directory);
         let current = Current {
-            sound_mode: None,
             equalizer: Some(saved_curve(&gains(0))),
+            ..Current::default()
         };
         library
             .save_preset(ModelDriver::A3909, "Тихий", current)
@@ -824,6 +895,7 @@ mod tests {
                 position: 2,
             }),
             equalizer: Some(saved_curve(&gains(60))),
+            ..Current::default()
         });
         assert_eq!(fields[0].setting_id, "ambientSoundMode");
         assert_eq!(
@@ -856,7 +928,7 @@ mod tests {
                     mode: stored_mode(mode).expect("the scale only names selectable modes"),
                     position: u8::try_from(position).expect("the scale fits a byte"),
                 }),
-                equalizer: None,
+                ..Current::default()
             };
             let values = quick_preset_values(&fields_of(current), ModelDriver::A3954).0;
             let expected = current.sound_mode;
@@ -985,7 +1057,7 @@ mod tests {
                     mode: SoundMode::AirplaneMode,
                     position: 0,
                 }),
-                equalizer: None,
+                ..Current::default()
             })
             .iter()
             .filter(|field| field.setting_id == "ambientSoundMode")
@@ -1003,6 +1075,7 @@ mod tests {
                 position: 9,
             }),
             equalizer: Some(saved_curve(&gains(60))),
+            ..Current::default()
         };
         let fields = fields_of(current);
         let applied = shared_preset(quick_preset_values(&fields, ModelDriver::A3954).0)
@@ -1045,7 +1118,7 @@ mod tests {
         let path = directory.path().join("profiles.json");
         let (mut library, error) = {
             let store = Store::unavailable(store(&directory), "ProfileMigration(Sqlite)");
-            let Store { library, error } = store;
+            let Store { library, error, .. } = store;
             (library, error)
         };
         assert_eq!(
@@ -1123,7 +1196,7 @@ mod tests {
                 "",
                 Current {
                     sound_mode: Some(SoundModeSetting::NORMAL),
-                    equalizer: None,
+                    ..Current::default()
                 }
             ),
             Err(LibraryError::EmptyName)
@@ -1133,10 +1206,7 @@ mod tests {
     #[test]
     fn an_empty_current_state_has_nothing_to_save() {
         assert_eq!(
-            fields_of(Current {
-                sound_mode: None,
-                equalizer: None,
-            }),
+            fields_of(Current::default()),
             Vec::new(),
             "nothing confirmed means nothing to save"
         );
@@ -1144,10 +1214,7 @@ mod tests {
             library(&tempfile::tempdir().expect("temporary directory")).save_preset(
                 ModelDriver::A3954,
                 "Пусто",
-                Current {
-                    sound_mode: None,
-                    equalizer: None,
-                }
+                Current::default()
             ),
             Err(LibraryError::EmptyPreset)
         ));
@@ -1303,6 +1370,7 @@ mod tests {
                 position: 9,
             }),
             equalizer: Some(saved_curve(&gains(60))),
+            ..Current::default()
         };
         library
             .save_preset(ModelDriver::A3954, "Работа", before)
@@ -1320,6 +1388,7 @@ mod tests {
                 position: 8,
             }),
             equalizer: Some(saved_curve(&gains(-60))),
+            ..Current::default()
         };
         library
             .reload_preset(ModelDriver::A3954, "Работа", after)
@@ -1386,7 +1455,7 @@ mod tests {
                 "Нет",
                 Current {
                     sound_mode: Some(SoundModeSetting::NORMAL),
-                    equalizer: None,
+                    ..Current::default()
                 }
             ),
             Err(LibraryError::UnknownPreset)

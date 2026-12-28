@@ -1497,7 +1497,7 @@ class FixtureContractTest(unittest.TestCase):
                 "origin": "Reconstructed from the documented legacy ExtraFields layout; synthetic serial and recomputed checksum.",
                 "masking": "Serial replaced with the synthetic model-prefixed value; no MAC or source identifiers.",
                 "basis": [
-                    "source:lib/src/devices/soundcore/a3028.rs::example_state_update_packet",
+                    "source:lib/src/devices/soundcore/a3028/packets/state_update_packet.rs::ExtraFields",
                     "doc:core/data/README.md::A3028 and A3029 state reference",
                     "fixture:core/data/a3028-a3029-mode-reference.json::legacyRevision",
                 ],
@@ -3279,7 +3279,16 @@ class DriverTest(unittest.TestCase):
                 )
         docs = root / "docs"
         docs.mkdir()
+        # Historical source checks validate the ledger against all its
+        # consumers and oracles when lib/src/devices is absent.
+        (docs / "history").mkdir()
         for name in (
+            "model-parity-provenance.json",
+            "model-parity-android-legacy-demo.json",
+            "model-parity-android-fixtures.json",
+            "model-parity-android-baseline.json",
+            "device-development.md",
+            "history/upstream.md",
             "model-parity-android.json",
             "model-parity-1.2.json",
             "model-parity-surfaces.json",
@@ -3305,7 +3314,9 @@ class DriverTest(unittest.TestCase):
 
     def test_structural_error_exits_two_in_both_modes(self):
         def drop_model(data):
-            data["models"].pop()
+            # A3029 shares its historical sources with A3028. Removing the
+            # sole consumer of a source would invalidate the ledger first.
+            data["models"].remove(_model(data, "A3029"))
 
         with tempfile.TemporaryDirectory() as directory:
             root = self.make_root(directory, mutate=drop_model)

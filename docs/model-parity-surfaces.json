@@ -16,27 +16,23 @@
   },
   {
    "id": "app:profile-migration",
-   "release-desktop": {"status": "verified", "evidence": ["source:desktop/src/model/legacy.rs"]},
-   "desktop-pilot": {"status": "verified", "evidence": ["source:desktop/src/pilot/migration.rs::MARKER_FILE", "test:desktop/src/pilot/app_wiring.rs::a_migrated_preset_is_applied_on_the_virtual_a3954_through_the_appwindow"]}
+   "release-desktop": {"status": "verified", "evidence": ["source:desktop/src/pilot/migration.rs::MARKER_FILE", "test:desktop/src/pilot/app_wiring.rs::a_migrated_preset_is_applied_on_the_virtual_a3954_through_the_appwindow", "test:desktop/src/pilot/app_wiring.rs::config_toml_profiles_move_only_on_request_and_leave_the_device_and_sources_intact"]},
+   "desktop-pilot": {"status": "verified", "evidence": ["source:desktop/src/pilot/migration.rs::MARKER_FILE", "test:desktop/src/pilot/app_wiring.rs::a_migrated_preset_is_applied_on_the_virtual_a3954_through_the_appwindow", "test:desktop/src/pilot/app_wiring.rs::config_toml_profiles_move_only_on_request_and_leave_the_device_and_sources_intact"]}
   },
   {
    "id": "app:diagnostics-page",
-   "release-desktop": {
-    "status": "exception",
-    "exception": "EXC-006",
-    "evidence": ["doc:docs/development.md::The page and its sidebar entry exist only in the modular window", "test:desktop/src/pilot/app_diagnostics.rs::the_prefilled_issue_exists_only_after_a_report"]
-   },
+   "release-desktop": {"status": "verified", "evidence": ["source:desktop/src/pilot/app_diagnostics.rs", "test:desktop/src/pilot/app_diagnostics.rs::the_prefilled_issue_exists_only_after_a_report"]},
    "desktop-pilot": {"status": "verified", "evidence": ["source:desktop/src/pilot/app_diagnostics.rs", "test:desktop/src/pilot/app_diagnostics.rs::the_prefilled_issue_exists_only_after_a_report"]}
   },
   {
    "id": "app:device-identifier-privacy",
-   "release-desktop": {"status": "exception", "exception": "EXC-007", "evidence": ["doc:docs/development.md::no address, serial or Bluetooth name on a card"]},
+   "release-desktop": {"status": "verified", "evidence": ["doc:docs/development.md::no address, serial or Bluetooth name on a card", "test:desktop/src/pilot/app_wiring.rs::the_release_window_shows_confirmed_values_and_the_saved_record_path"]},
    "desktop-pilot": {"status": "verified", "evidence": ["doc:docs/development.md::no address, serial or Bluetooth name on a card", "test:desktop/src/pilot/app_wiring.rs::the_release_window_shows_confirmed_values_and_the_saved_record_path"]}
   },
   {
    "id": "app:overview-comfort-power-cards",
-   "release-desktop": {"status": "verified", "evidence": ["source:desktop/src/overview.rs::OverviewBlock::Comfort"]},
-   "desktop-pilot": {"status": "exception", "exception": "EXC-015", "evidence": ["source:desktop/src/pilot/app_wiring.rs::materialized by this backend", "source:desktop/src/pilot/app_wiring.rs::OverviewBlock::Comfort | OverviewBlock::Power => false"]}
+   "release-desktop": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_overview_shortcuts_follow_the_pages_the_pilot_fills", "test:desktop/src/pilot/app_wiring.rs::the_layout_editor_changes_the_card_it_lists"]},
+   "desktop-pilot": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_overview_shortcuts_follow_the_pages_the_pilot_fills", "test:desktop/src/pilot/app_wiring.rs::the_layout_editor_changes_the_card_it_lists"]}
   }
  ],
  "models": [

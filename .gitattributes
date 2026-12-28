@@ -1,2 +1,3 @@
 # Rust compares the generated Android catalog with this JVM fixture byte for byte.
 /android/app/src/test/resources/android-parity-snapshots.json text eol=lf
+/scripts/check-modular-clients.sh text eol=lf

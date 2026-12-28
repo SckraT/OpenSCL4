@@ -7,13 +7,15 @@ param(
     # lines report. Omitted, the files keep the language-first names the integration-1.3, #272 and #299 sets committed.
     [string]$EvidenceSet = '',
     # Runs the release window's keyboard-chain scenario (#346) instead of the pilot scenario: the default start
-    # (`openscl4.exe` with no arguments, the release path) opens on the Settings page of a demo Liberty 4 Pro, and the
+    # (`openscl4.exe` with no arguments, the release path) navigates to Settings on a virtual Liberty 4 Pro, and the
     # scenario checks that Tab reaches and Space acts on the shared Toggle, CheckRow, Segmented and Swatch controls,
     # that their accessibility state is published, and that a device page's shared Toggle joins the same chain. It
     # writes the same checks/UIA/screenshot evidence as the pilot scenario, under the release-window names: the
     # screenshots are already named `release-*`, and `-EvidenceSet` puts `-release` in the log names so both runs of
     # one set can share an output directory (<EvidenceSet>-release-app-check-<language>-{checks,uia}.txt).
     [switch]$ReleaseWindow,
+    # Run the no-argument Settings keyboard chain and sidebar only. Skip the multi-window layout matrix.
+    [switch]$ReleaseSettingsOnly,
     # Drives only the pilot window's Settings page (#354): the other entry path into the same window renders the same
     # shared Settings page through the modular backend (#358), so the segmented focus rings, their Space/Enter
     # activation and their geometry are checked on it as well. Evidence keeps the pilot naming: `<set>-app-check-
@@ -29,10 +31,10 @@ param(
 # import and export panels, and a quick preset created and applied on the existing Quick presets page - all in the
 # existing window, and the process exits with its session released.
 #
-# The saved-record path needs no Bluetooth: `OPENSCL4_PILOT_TEST_OPENER=virtual` makes the debug backend add one saved
-# record to the existing catalog and answer every entry with the virtual responder of the entry's own model (the saved
-# Liberty 4 Pro record answers as the Liberty 4 Pro). A release build ignores it. The Add dialog's platform discovery
-# is substituted the same way by `OPENSCL4_PILOT_TEST_DISCOVERY` (one synthetic paired device for the chosen model),
+# The saved-record path needs no Bluetooth: `OPENSCL4_PILOT_TEST_OPENER=virtual` makes the debug backend write its three saved
+# records into the app's saved-device store and answer every entry with the virtual responder of the entry's own model (the
+# saved Liberty 4 Pro record answers as the Liberty 4 Pro). A release build ignores it. The Add dialog's platform discovery is
+# substituted the same way by `OPENSCL4_PILOT_TEST_DISCOVERY` (one synthetic paired device for the chosen model),
 # so the existing dialog writes a real record through the release client's catalog path without Bluetooth; a value
 # that names a model code (here `A3005`) makes that model's discovery answer the typed not-found failure, so the
 # dialog's translated failure message is driven too (#319).
@@ -168,11 +170,9 @@ param(
 #      not reachable through UI Automation, so that phase's process is ended by the harness; the quit path and its
 #      session release are covered headlessly by the Rust tests.
 #
-# `-ReleaseWindow` drives the release window instead of the pilot (#346): the default start (`openscl4.exe` with no
-# arguments, `crate::run` and the legacy controller), with the debug-only `OPENSCQ30_DEMO=A3954` and
-# `OPENSCQ30_PAGE=settings` development seams giving it a connected demo device and the Settings page. The scenario
-# checks the release window's identity (no diagnostics page or its sidebar entry; the legacy Copy logs panel), the
-# SOUND and DEVICE sidebar order and opening Sound and effects and Quick presets from that sidebar (the same canon the
+# `-ReleaseWindow` checks the default launch without arguments on the virtual A3954. The modular
+# diagnostics page and Settings entry, SOUND and DEVICE sidebar order and keyboard controls use
+# the same backend as the compatibility flag. As in the
 # pilot run checks, #358), the
 # enabled, checked and toggled state the accessibility tree publishes for the appearance controls, Tab reaching the
 # Segmented choices, Swatch, Toggle and CheckRow controls with Space acting on each and the choice landing in
@@ -224,6 +224,11 @@ $ErrorActionPreference = 'Stop'
 # Shared postcondition helpers (#312): a deletion wait reports whether it really observed the condition and scans the
 # whole scrollable page instead of treating one viewport (or a timed-out wait) as proof of absence.
 . (Join-Path $PSScriptRoot 'uia-postconditions.ps1')
+if ($ReleaseSettingsOnly) {
+    $ReleaseWindow = $true
+    if (-not $EvidenceSet) { $EvidenceSet = 'settings-only' }
+}
+
 Add-Type -AssemblyName System.Drawing, UIAutomationClient, UIAutomationTypes
 Add-Type @'
 using System;
@@ -464,6 +469,30 @@ function Wait-Tree-Condition([scriptblock]$condition, [int]$timeoutSeconds = 20)
         Start-Sleep -Milliseconds 300
     }
     return $tree
+}
+# The card's name also appears as the editor title. Its description and Done button identify the editor itself.
+function Close-NewPresetEditor([string]$case = '') {
+    $description = if ($Language -eq 'ru') { 'Пресет применяет только отмеченные настройки. Изменения выбора сохраняются сразу.' } else { 'Only selected settings are applied with this preset. Changes to this selection are saved immediately.' }
+    $done = if ($Language -eq 'ru') { 'Готово' } else { 'Done' }
+    $createPreset = if ($Language -eq 'ru') { 'Создать пресет' } else { 'Create preset' }
+    $createPresetPattern = '(?m)^' + [regex]::Escape("Button name='$createPreset'") + '$'
+    $descriptionPattern = '(?m)^' + [regex]::Escape("Text name='$description'") + '$'
+    $donePattern = '(?m)^' + [regex]::Escape("Button name='$done'") + '$'
+    $editor = Wait-Tree-Confirmed -Condition {
+        param($tree)
+        ($tree -match $descriptionPattern) -and ($tree -match $donePattern)
+    } -TimeoutSeconds 20
+    Check "the preset editor opens after creating the preset$case" $editor.Confirmed
+    if (-not $editor.Confirmed) { throw "the preset editor did not appear$case" }
+
+    $doneInvoked = Invoke-Named (Name-Pattern $done)
+    $editorClosed = Wait-Tree-Confirmed -Condition {
+        param($tree)
+        ($tree -match $createPresetPattern) -and ($tree -notmatch $descriptionPattern) -and ($tree -notmatch $donePattern)
+    } -TimeoutSeconds 10
+    $closed = $doneInvoked -and $editorClosed.Confirmed
+    Check "the preset editor closes with Done after the preset is saved$case" $closed
+    if (-not $closed) { throw "Done did not close the preset editor$case" }
 }
 function Save-Screenshot([string]$name, [IntPtr]$windowHandle = [IntPtr]::Zero) {
     if ($windowHandle -eq [IntPtr]::Zero) { $windowHandle = $handle }
@@ -1424,9 +1453,14 @@ function Open-ConfirmDeleteDialog {
     return $dialog.Confirmed
 }
 
-# The release window's keyboard-chain scenario (#346). The window is the default start (`crate::run`, the legacy
-# controller), not the pilot backend; the debug-only development seams give it a connected demo Liberty 4 Pro and the
-# Settings page. It checks the release window's identity, the state the shared controls publish to assistive
+# The default launch navigates to each page through its real sidebar, including after a restart.
+function Open-ReleasePage([string]$Name) {
+    $null = Wait-Tree ([regex]::Escape("TabItem name='$Name'")) 30
+    Check "the default window can focus $Name" (Focus-Named (Name-Pattern $Name))
+    Press-Key 0x20
+}
+
+# Check the state the shared controls publish to assistive
 # technology, and that Tab reaches the shared Segmented, Swatch, Toggle and CheckRow controls with Space acting on
 # them, then starts the window once more on a device page and checks that its settings-row Toggle joins the chain, and
 # once more on the Sound mode page to check the shared section page's aside (#355).
@@ -1467,7 +1501,8 @@ function Invoke-ReleaseWindowScenario {
     $settingsConfig = Join-Path $configDirectory 'openscl4-config.toml'
     $releaseProcess = $process
 
-    # --- the release window's identity: the default start, not the pilot's window on the modular session ---
+    # Check the default entry through the modular window.
+    Open-ReleasePage $settingsName
     $tree = Wait-Tree ([regex]::Escape($appearance)) 30
     $null = Dump-Tree 'Release window: Settings page'
     Save-Screenshot 'release-settings'
@@ -1486,10 +1521,10 @@ function Invoke-ReleaseWindowScenario {
     # The full-page scan leaves the page at its lower end; the keyboard chain below starts again from the top.
     Scroll-Top
     $null = Wait-Tree ([regex]::Escape($appearance)) 10
-    Check 'the release window keeps the legacy diagnostics panel on Settings' (
-        ($tree -match [regex]::Escape("Button name='$copyLogs'")) -and
-        -not ($tree -match [regex]::Escape("Button name='$openDiagnostics'")))
-    Check 'the release window has no modular diagnostics page' (-not ($tree -match [regex]::Escape("TabItem name='$diagnosticsTitle'")))
+    Check 'the default Settings page links to modular diagnostics' (
+        ($releaseSettingsScan.Tree -match [regex]::Escape($openDiagnostics)) -and
+        -not ($releaseSettingsScan.Tree -match [regex]::Escape("Button name='$copyLogs'")))
+    Check 'the default window offers the modular diagnostics page' ($tree -match [regex]::Escape("TabItem name='$diagnosticsTitle'"))
     Check 'the demo device gives the page its device-dependent controls' (
         ($tree -match [regex]::Escape($badgeTitle)) -and ($tree -match [regex]::Escape($tilesName)))
 
@@ -1655,6 +1690,8 @@ function Invoke-ReleaseWindowScenario {
         ($releasePresetsTree -match [regex]::Escape($releasePresetsName)) -and ($releasePresetsTree -match [regex]::Escape($releaseCreatePreset)))
     Save-Screenshot 'release-quick-presets'
 
+    if ($ReleaseSettingsOnly) { return }
+
     # --- a device page: the shared Toggle in a settings row of the Comfort page ---
     if ($null -ne $releaseProcess -and -not $releaseProcess.HasExited) {
         $releaseProcess.Kill()
@@ -1666,7 +1703,7 @@ function Invoke-ReleaseWindowScenario {
     # --- the shared destructive confirmations (#312) on the release entry, in the audit's window/theme/scale matrix ---
     # Both window entries render the same AppWindow. The release entry starts with its debug demo Liberty 4 Pro as a
     # saved catalog record: My devices offers Forget, the Equalizer page's own Save profile dialog creates a profile
-    # and Quick presets' Create preset dialog creates a preset (the release editor then closes through its cross). Each
+    # and Quick presets' Create preset dialog creates a preset (the editor then closes with Done). Each
     # fresh process drives the three destructive confirmations: their title/description/buttons, the 520 px card,
     # Close and Cancel paths, focus and Tab order, Space/Enter and the page effect. The first run per language is the
     # functional 1280 x 820 / 100 % / light pass; the rest are the 800 x 600 matrix at 100/110/125 % in both themes
@@ -1683,7 +1720,6 @@ function Invoke-ReleaseWindowScenario {
     $confirmCreate = if ($Language -eq 'ru') { 'Создать' } else { 'Create' }
     $confirmProfilesHeading = if ($Language -eq 'ru') { 'Мои профили' } else { 'My profiles' }
     $confirmSaveProfileDescription = if ($Language -eq 'ru') { 'Сохраните текущие значения эквалайзера устройства для повторного использования.' } else { 'Save the current device equalizer values as a reusable profile.' }
-    $confirmPresetEditor = if ($Language -eq 'ru') { 'Пресет применяет только отмеченные настройки. Изменения выбора сохраняются сразу.' } else { 'Only selected settings are applied with this preset. Changes to this selection are saved immediately.' }
     $confirmProfileName = '312 profile'
     $confirmPresetName = '312 preset'
     $confirmMoreProfile = if ($Language -eq 'ru') { "Ещё для «$confirmProfileName»" } else { "More for `u{201C}$confirmProfileName`u{201D}" }
@@ -1692,7 +1728,10 @@ function Invoke-ReleaseWindowScenario {
     $confirmProfileDeleteDescription = if ($Language -eq 'ru') { "Вы уверены, что хотите удалить «$confirmProfileName»?" } else { "Are you sure you want to delete `u{201C}$confirmProfileName`u{201D}?" }
     $confirmPresetDeleteTitle = if ($Language -eq 'ru') { 'Удалить пресет?' } else { 'Delete preset?' }
     $confirmPresetDeleteDescription = if ($Language -eq 'ru') { "Удалить «$confirmPresetName»? Текущие настройки устройства сохранятся." } else { "Delete `u{201C}$confirmPresetName`u{201D}? Your current device settings will be kept." }
-    $confirmForgetTitle = if ($Language -eq 'ru') { 'Забыть Liberty 4 Pro?' } else { 'Forget Liberty 4 Pro?' }
+    # The first A3954 is the virtual device. Only the saved A3954 has a Forget action.
+    $confirmSavedDevice = 'Liberty 4 Pro · test'
+    $confirmSavedPattern = [regex]::Escape("Text name='$confirmSavedDevice'")
+    $confirmForgetTitle = if ($Language -eq 'ru') { "Забыть ${confirmSavedDevice}?" } else { "Forget ${confirmSavedDevice}?" }
     $confirmForgetDescription = if ($Language -eq 'ru') { 'Устройство пропадёт из списка вместе с его профилями и пресетами в приложении. Сопряжение в Windows сохранится.' } else { 'The device leaves this list together with its profiles and presets in the app. Its pairing with Windows stays.' }
     $confirmMyDevices = if ($Language -eq 'ru') { 'Мои устройства' } else { 'My devices' }
     $confirmEqName = if ($Language -eq 'ru') { 'Эквалайзер' } else { 'Equalizer' }
@@ -1736,7 +1775,6 @@ tray = false
 closeToTray = false
 "@ -Encoding utf8
         $env:OPENSCL4_CONFIG_DIR = $confirmConfig
-        $env:OPENSCQ30_PAGE = 'devices'
         Start-Sleep -Milliseconds 600
         $confirmProcess = Start-Process -FilePath $ExePath -PassThru
         $confirmHandle = [IntPtr]::Zero
@@ -1744,11 +1782,12 @@ closeToTray = false
             $confirmHandle = Initialize-AppWindow $confirmProcess.Id
             $handle = $confirmHandle
             $window = [System.Windows.Automation.AutomationElement]::FromHandle($confirmHandle)
+            Open-ReleasePage $confirmMyDevices
             $confirmDpi = [PilotApp]::GetDpiForWindow($confirmHandle) / 96.0
             $confirmForgetPattern = "Button name='" + [regex]::Escape($confirmForgetDevice) + "'"
             $confirmReady = Wait-Tree $confirmForgetPattern 30
-            Check "the release confirm run opens My devices with the demo record $confirmCase" (
-                ($confirmReady -match $confirmForgetPattern) -and ($confirmReady -match 'Liberty 4 Pro'))
+            Check "the release confirm run opens My devices with the saved A3954 record $confirmCase" (
+                ($confirmReady -match $confirmForgetPattern) -and ($confirmReady -match $confirmSavedPattern))
             [PilotApp]::SetWindowPos($confirmHandle, [IntPtr]::Zero, 20, 10, [int][Math]::Round($confirmRun.Width * $confirmDpi) + 16, [int][Math]::Round($confirmRun.Height * $confirmDpi) + 40, 0x0040) | Out-Null
             Start-Sleep -Milliseconds 900
             $null = Wait-Tree $confirmForgetPattern 15
@@ -1818,8 +1857,7 @@ closeToTray = false
             Check "Enter on the focused Delete profile action removes the profile $confirmCase" ($confirmProfileScan.Complete -and $confirmProfilePost.Passed)
             Check "the Delete profile confirmation leaves the empty My profiles state reachable $confirmCase" ($confirmProfileScan.Complete -and ($confirmProfileScan.Tree -match $confirmProfilePanelPattern) -and ($confirmProfileScan.Tree -match $confirmProfileEmptyPattern))
 
-            # Delete preset: create one through Quick presets' Create preset dialog (the release editor then closes
-            # through its cross), then its card menu's Delete.
+            # Delete preset: create one through Quick presets, finish its editor, then use its card menu's Delete.
             Check "the release sidebar opens Quick presets for the confirm run $confirmCase" (Invoke-Named "^$([regex]::Escape($confirmPresetsName))$")
             $confirmCreatePattern = "Button name='" + [regex]::Escape($confirmCreatePreset) + "'"
             $confirmPresetsReady = Wait-Tree $confirmCreatePattern 20
@@ -1828,10 +1866,7 @@ closeToTray = false
             $null = Wait-Tree ("Edit name='" + [regex]::Escape($confirmName) + "'") 15
             Check "the preset name can be written $confirmCase" (Set-Edit-Named-Text (Name-Pattern $confirmName) $confirmPresetName)
             Check "the Create preset dialog accepts the name $confirmCase" (Invoke-Named "^$([regex]::Escape($confirmCreate))$")
-            $confirmEditorTree = Wait-Tree ([regex]::Escape($confirmPresetEditor)) 20
-            Check "the release preset editor opens after creating the preset $confirmCase" ($confirmEditorTree -match [regex]::Escape($confirmPresetEditor))
-            Check "the preset editor can be closed after the preset is saved $confirmCase" (Invoke-Named "^$([regex]::Escape($confirmClose))$")
-            $null = Wait-Tree-Condition { param($tree) $tree -notmatch [regex]::Escape($confirmPresetEditor) } 10
+            Close-NewPresetEditor " $confirmCase"
             $confirmPresetTitlePattern = "Text name='" + [regex]::Escape($confirmPresetDeleteTitle) + "'"
             $confirmPresetMorePattern = "name='" + [regex]::Escape($confirmMorePreset) + "'"
             $confirmPresetTextPattern = "Text name='" + [regex]::Escape($confirmPresetName) + "'"
@@ -1884,13 +1919,13 @@ closeToTray = false
             Check "Enter on the focused Delete preset action removes the preset $confirmCase" ($confirmPresetScan.Complete -and $confirmPresetPost.Passed)
             Check "the Delete preset confirmation leaves the empty presets state reachable $confirmCase" ($confirmPresetScan.Complete -and ($confirmPresetScan.Tree -match $confirmPresetEmptyPattern))
 
-            # The Forget confirmation last: confirming it removes the demo record and releases its session.
+            # Forget the saved A3954 last. The active virtual device and the other saved cards stay.
             Check "the release sidebar opens My devices for the Forget confirmation $confirmCase" (Invoke-Named "^$([regex]::Escape($confirmMyDevices))$")
             $confirmDevicesReady = Wait-Tree $confirmForgetPattern 20
             Check "the release My devices card offers Forget $confirmCase" ($confirmDevicesReady -match $confirmForgetPattern)
             $confirmForgetTitlePattern = "Text name='" + [regex]::Escape($confirmForgetTitle) + "'"
             $confirmForgetDescriptionPattern = [regex]::Escape($confirmForgetDescription)
-            $confirmForgetOpened = Invoke-Named "^$([regex]::Escape($confirmForgetDevice))$"
+            $confirmForgetOpened = Invoke-Card-Action 'A3954' $confirmForgetDevice
             $confirmForgetDialog = Wait-Tree-Confirmed -Condition {
                 param($tree)
                 ($tree -match $confirmForgetTitlePattern) -and ($tree -match $confirmForgetDescriptionPattern)
@@ -1905,9 +1940,9 @@ closeToTray = false
                 $tree -notmatch $confirmForgetTitlePattern
             } -TimeoutSeconds 10
             Check "the Forget confirmation closes with its cross $confirmCase" ($confirmForgetCross -and $confirmForgetClosed.Confirmed)
-            $confirmForgetAfterClose = if ($confirmForgetClosed.Confirmed) { Wait-ScrolledTree $confirmForgetPattern 36 15 } else { $confirmForgetClosed.Tree }
-            Check "the closed Forget confirmation keeps the record $confirmCase" ($confirmForgetClosed.Confirmed -and ($confirmForgetAfterClose -match $confirmForgetPattern))
-            $confirmForgetReopenInvoked = Invoke-Named "^$([regex]::Escape($confirmForgetDevice))$"
+            $confirmForgetAfterClose = if ($confirmForgetClosed.Confirmed) { Wait-ScrolledTree $confirmSavedPattern 36 15 } else { $confirmForgetClosed.Tree }
+            Check "the closed Forget confirmation keeps the record $confirmCase" ($confirmForgetClosed.Confirmed -and ($confirmForgetAfterClose -match $confirmSavedPattern))
+            $confirmForgetReopenInvoked = Invoke-Card-Action 'A3954' $confirmForgetDevice
             $confirmForgetReopened = Wait-Tree-Confirmed -Condition {
                 param($tree)
                 ($tree -match $confirmForgetTitlePattern) -and ($tree -match $confirmForgetDescriptionPattern)
@@ -1920,9 +1955,9 @@ closeToTray = false
                 $tree -notmatch $confirmForgetTitlePattern
             } -TimeoutSeconds 10
             Check "the Forget confirmation can be cancelled $confirmCase" ($confirmForgetCancelInvoked -and $confirmForgetCancelled.Confirmed)
-            $confirmForgetAfterCancel = if ($confirmForgetCancelled.Confirmed) { Wait-ScrolledTree $confirmForgetPattern 36 15 } else { $confirmForgetCancelled.Tree }
-            Check "the cancelled Forget confirmation keeps the record $confirmCase" ($confirmForgetCancelled.Confirmed -and ($confirmForgetAfterCancel -match $confirmForgetPattern))
-            $confirmForgetActionInvoked = Invoke-Named "^$([regex]::Escape($confirmForgetDevice))$"
+            $confirmForgetAfterCancel = if ($confirmForgetCancelled.Confirmed) { Wait-ScrolledTree $confirmSavedPattern 36 15 } else { $confirmForgetCancelled.Tree }
+            Check "the cancelled Forget confirmation keeps the record $confirmCase" ($confirmForgetCancelled.Confirmed -and ($confirmForgetAfterCancel -match $confirmSavedPattern))
+            $confirmForgetActionInvoked = Invoke-Card-Action 'A3954' $confirmForgetDevice
             $confirmForgetReady = Wait-Tree-Confirmed -Condition {
                 param($tree)
                 ($tree -match $confirmForgetTitlePattern) -and ($tree -match $confirmForgetDescriptionPattern)
@@ -1951,8 +1986,13 @@ closeToTray = false
                 $confirmForgetScan = Read-FullPageTree -TopPattern $confirmDevicesPagePattern -BottomPattern $confirmDevicesBottomPattern
             }
             Check "the My devices page reopens after Forget $confirmCase" ($confirmForgotten.Confirmed -and $confirmForgetLeft -and ($confirmForgetReopenedTree -match $confirmDevicesPagePattern) -and $confirmForgetScan.Complete)
-            $confirmForgetPost = Test-DeletionPostcondition -Tree $confirmForgetScan.Tree -DialogPattern $confirmForgetTitlePattern -RequiredPatterns @($confirmDevicesPagePattern) -AbsentPatterns @($confirmForgetPattern, [regex]::Escape('SOUNDCORE · A3954'))
-            Check "Enter on the focused Forget action removes the demo record $confirmCase" ($confirmForgotten.Confirmed -and $confirmForgetScan.Complete -and $confirmForgetPost.Passed)
+            $confirmForgetPost = Test-DeletionPostcondition -Tree $confirmForgetScan.Tree -DialogPattern $confirmForgetTitlePattern -RequiredPatterns @(
+                $confirmDevicesPagePattern,
+                [regex]::Escape("Text name='Liberty 4 Pro'"),
+                [regex]::Escape("Text name='Space One Pro · test'"),
+                [regex]::Escape("Text name='P20i / P25i / R50i · test'")
+            ) -AbsentPatterns @($confirmSavedPattern)
+            Check "Enter on the focused Forget action removes the saved A3954 record $confirmCase" ($confirmForgotten.Confirmed -and $confirmForgetScan.Complete -and $confirmForgetPost.Passed)
 
             [PilotApp]::PostMessage($confirmHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
             $confirmClosed = $confirmProcess.WaitForExit(20000)
@@ -1977,13 +2017,13 @@ tray = false
 closeToTray = false
 "@ -Encoding utf8
     $env:OPENSCL4_CONFIG_DIR = $pageConfig
-    $env:OPENSCQ30_PAGE = 'comfort'
     $script:releasePageProcess = Start-Process -FilePath $ExePath -PassThru
     try {
         $handle = Initialize-AppWindow $script:releasePageProcess.Id
         $window = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
         $comfortPage = if ($Language -eq 'ru') { 'Комфорт' } else { 'Comfort' }
         $wearingTitle = if ($Language -eq 'ru') { 'Обнаружение наушника в ухе' } else { 'Wearing detection' }
+        Open-ReleasePage $comfortPage
         $pageTree = Wait-Tree ([regex]::Escape($wearingTitle)) 30
         $null = Dump-Tree 'Release window: Comfort device page'
         Check 'the release window opens a device settings page' ($pageTree -match [regex]::Escape($comfortPage))
@@ -2030,7 +2070,6 @@ closeToTray = false
     # moves the focus from one option rectangle to the next, so the ring wrapped by the headless test is the focused
     # option's own rectangle. One screenshot per scale and theme shows it around the option.
     # The device-page phase above leaves the development seam on the Comfort page; these runs start on Settings.
-    $env:OPENSCQ30_PAGE = 'settings'
     $ringRows = @(
         @{ Title = $themeTitle; Options = @($followSystem, $lightName, $darkName) },
         @{ Title = $contentScaleTitle; Options = @('100%', '110%', '125%') },
@@ -2057,6 +2096,7 @@ closeToTray = false
                 $ringHandle = Initialize-AppWindow $ringProcess.Id
                 $handle = $ringHandle
                 $window = [System.Windows.Automation.AutomationElement]::FromHandle($ringHandle)
+                Open-ReleasePage $settingsName
                 $ringDpi = [PilotApp]::GetDpiForWindow($ringHandle) / 96.0
                 # The demo session connects after the window opens and republishes the page, which drops a focus set
                 # before it: wait for the connected state and let that layout pass settle before reading geometry.
@@ -2110,12 +2150,12 @@ tray = false
 closeToTray = false
 "@ -Encoding utf8
     $env:OPENSCL4_CONFIG_DIR = $soundConfig
-    $env:OPENSCQ30_PAGE = 'modes'
     $script:releaseSoundProcess = Start-Process -FilePath $ExePath -PassThru
     try {
         $handle = Initialize-AppWindow $script:releaseSoundProcess.Id
         $window = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
         $soundMode = if ($Language -eq 'ru') { 'Режим звука' } else { 'Sound mode' }
+        Open-ReleasePage $soundMode
         $soundTitle = if ($Language -eq 'ru') { 'Выбранная сила сохраняется.' } else { 'Your strength is remembered.' }
         $soundExplanation = if ($Language -eq 'ru') { 'При возвращении к шумоподавлению' } else { 'Back in noise canceling' }
         $soundNoise = if ($Language -eq 'ru') { 'Уменьшает окружающий шум.' } else { 'Lowers the noise around you.' }
@@ -2256,12 +2296,7 @@ try {
     $env:OPENSCL4_CONFIG_DIR = $configDirectory
     $env:SLINT_BACKEND = 'winit-software'
     if ($ReleaseWindow) {
-        # The release window is the default start: no arguments runs the release path (`crate::run`, the legacy
-        # controller), not `--desktop-pilot`. The debug-only development seams (`desktop/src/app/mod.rs::dev`) give
-        # it a connected demo Liberty 4 Pro and the Settings page, as the window's own local captures do; a release
-        # build ignores them.
-        $env:OPENSCQ30_DEMO = 'A3954'
-        $env:OPENSCQ30_PAGE = 'settings'
+        $env:OPENSCL4_PILOT_TEST_OPENER = 'virtual'
         $process = Start-Process -FilePath $ExePath -PassThru
     } elseif ($PilotSettings) {
         # The focus-ring pass reads the app's own appearance settings, which need no device session: the window starts
@@ -3857,8 +3892,8 @@ overviewLayout = "quickPresets,soundMode,equalizer,controls,comfort,spatial,powe
             $null = Wait-Tree ([regex]::Escape($scaleWords.createDescription)) 20
             Check "the preset name can be written at 125 % in the $scaleTheme theme" (Set-Edit-Text $scalePresetName)
             Check "the create-preset dialog can be confirmed at 125 % in the $scaleTheme theme" (Invoke-Named "^$([regex]::Escape($scaleWords.create))$")
-            $scaleCreatedTree = Wait-Tree ([regex]::Escape($scaleWords.apply)) 20
-            Start-Sleep -Milliseconds 600
+            Close-NewPresetEditor " at 125 % in the $scaleTheme theme"
+            $scaleCreatedTree = Wait-Tree ([regex]::Escape("Button name='$($scaleWords.apply)'")) 20
             $scaleCardName = Find-Control $scalePresetName ([System.Windows.Automation.ControlType]::Text)
             Check "the created preset card is drawn at 125 % in the $scaleTheme theme" (($null -ne $scaleCardName) -and ($scaleCreatedTree -match [regex]::Escape($scalePresetName)))
             if ($null -ne $scaleCardName) {
@@ -4775,6 +4810,7 @@ overviewLayout = "soundMode,equalizer,quickPresets,controls,comfort,spatial,powe
         Check 'the create-preset dialog opens with its own words' ($createTree -match [regex]::Escape($words.createDescription))
         Check 'the preset name can be written into the dialog' (Set-Edit-Text $presetName)
         Check 'the create-preset dialog can be confirmed' (Invoke-Named "^$([regex]::Escape($words.create))$")
+        Close-NewPresetEditor
         $createdTree = Wait-Tree "Button name='$($words.apply)'" 20
         Save-Screenshot 'preset-created'
         Check 'the created preset is listed on the Quick presets page' ($createdTree -match [regex]::Escape($presetName))
@@ -5091,7 +5127,7 @@ finally {
     if ($process -and -not $process.HasExited) { $process.Kill(); $process.WaitForExit(5000) | Out-Null }
     # A phase that failed midway can leave its own process behind; only the harness's phases are ended here, never a
     # process another pilot started.
-    foreach ($name in @('savedProcess', 'modelsProcess', 'libraryProcess', 'trayProcess', 'second', 'heroProcess', 'gridProcess', 'devicesProcess', 'releasePageProcess', 'releaseSoundProcess', 'ringProcess', 'confirmProcess')) {
+    foreach ($name in @('savedProcess', 'modelsProcess', 'libraryProcess', 'trayProcess', 'second', 'heroProcess', 'gridProcess', 'scaleProcess', 'devicesProcess', 'releasePageProcess', 'releaseSoundProcess', 'ringProcess', 'confirmProcess')) {
         $extra = Get-Variable -Name $name -ValueOnly -ErrorAction SilentlyContinue
         if ($null -ne $extra -and -not $extra.HasExited) {
             $extra.Kill()

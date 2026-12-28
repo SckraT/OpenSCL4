@@ -9,6 +9,12 @@ Run the applicable checks from the repository root. The development guide descri
 
 ## 1. Narrow loop while editing
 
+### Client isolation
+
+For changes to shared client dependencies, legacy boundaries or their evidence, run `bash scripts/check-modular-clients.sh` from the repository root on Linux. The script checks **committed HEAD** in a temporary copy without `lib/src/devices/`. Use the [test-modular-clients job](../../../.github/workflows/test.yml) for Linux coverage from Windows. Check the submitted SHA and the regular platform jobs too.
+
+The standalone CLI, library and Desktop must pass separately without `legacy-protocol`. Run the Desktop suite under `dbus-run-session` on Linux. A workspace build merges Cargo features and can hide a regression. The forced legacy dependency must be detected. Follow the [transition steps](../../../docs/development.md#isolate-the-previous-protocol) when retiring the Android adapter and the temporary feature.
+
 ### Session and parity checks
 
 Use [testing standards](../../../docs/agents/testing-standards.md) to choose the evidence layer. When changing a write, cover fresh pre-read, no-frame refusal, own response, stale response, missing confirmation and the affected disconnect/retry paths. For ACK-only actions, suppress the second ACK and delay only the first one. Run the relevant model, session and bridge suites, including existing regressions for shared behavior.
@@ -188,6 +194,6 @@ Set `$exe` and `$evidence` to the actual paths before running. Record the source
 
 ## Traps
 
-- `cargo test --workspace` and `just test` also build the legacy `gui/` client. The CLI uses the modular session. Use the explicit release-client packages and test targets for the virtual pilots above.
+- For a headless CLI check, select `-p openscq30-cli`. Both `cargo test --workspace` and `just test` also build the Slint desktop client.
 - A green narrow loop does not cover `android/app/`: Kotlin-only changes need the Gradle unit tests, and instrumentation only covers them on a device or emulator.
 - The pinned toolchain (`.build-tool-versions`, `rust-toolchain.toml`) is part of the gate: reproduce CI with it rather than the newest system defaults.

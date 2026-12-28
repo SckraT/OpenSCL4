@@ -6,7 +6,7 @@
 //! ids) for all 40 public codes.  Regenerate it after an intentional legacy
 //! driver change with:
 //!
-//! `ANDROID_PARITY_WRITE_FIXTURE=1 cargo test --locked -p openscq30-lib --test android_parity_demo_catalog`
+//! `ANDROID_PARITY_WRITE_FIXTURE=1 cargo test --locked -p openscq30-lib --features legacy-protocol --test android_parity_demo_catalog`
 
 #[cfg(test)]
 mod tests {

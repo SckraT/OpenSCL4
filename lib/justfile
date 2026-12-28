@@ -1,8 +1,8 @@
 test:
-    cargo test --lib
+    cargo test --features legacy-protocol --lib
 
 test-cov:
-    cargo llvm-cov --lib --no-report
+    cargo llvm-cov --features legacy-protocol --lib --no-report
 
 alias fmt := format
 format:

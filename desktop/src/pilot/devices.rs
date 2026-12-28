@@ -281,6 +281,24 @@ impl Catalog {
         normalize_labels(&mut self.entries);
         self
     }
+
+    /// Drops the saved record of `mac` and renumbers the remaining cards, so a record written into the same store
+    /// again is offered once and every card keeps the handle its position gives it.
+    ///
+    /// The window's live list hands out the next handle as the number of cards it holds, so a gap a dropped record
+    /// left behind would let a later Add reuse a handle another card already names. This is the startup catalog,
+    /// before the window names any card by a handle; the live list keeps its own handles when a card leaves.
+    pub(super) fn without_saved(mut self, mac: RedactedMac) -> Self {
+        let octets = mac.octets();
+        self.entries
+            .retain(|entry| entry.saved_mac().map(|saved| saved.octets()) != Some(octets));
+        self.unavailable
+            .retain(|record| record.mac.octets() != octets);
+        for (id, entry) in self.entries.iter_mut().enumerate() {
+            entry.id = id;
+        }
+        self
+    }
 }
 
 /// Gives every saved entry the label its card shows: the model name while one record of it is in the catalog, and
@@ -329,7 +347,14 @@ pub(super) async fn load_startup(config_dir: &Path) -> (super::profiles::Store, 
             Err(error) => Err(error),
         };
     }
-    let library = super::open_library_with(config_dir, |_| imported);
+    let mut library = super::open_library_with(config_dir, |_| imported);
+    // The TOML predates the SQLite store. Only offer its profiles on explicit request.
+    if library.error.is_none() {
+        match crate::model::legacy::equalizer_profiles(config_dir).await {
+            Ok(profiles) => library.config_profiles = profiles,
+            Err(_) => tracing::warn!("could not read EQ profiles from config.toml"),
+        }
+    }
     let catalog = catalog_from_records(records);
     (library, catalog)
 }

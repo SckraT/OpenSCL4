@@ -1,12 +1,15 @@
 use std::borrow::Cow;
 
 pub use equalizer::*;
+#[cfg(feature = "legacy-protocol")]
 use openscq30_i18n::Translate;
 use openscq30_i18n_macros::Translate;
 pub use range::*;
 pub use select::*;
 use serde::{Deserialize, Serialize};
-use strum::{Display, EnumString, IntoEnumIterator, IntoStaticStr, VariantArray};
+#[cfg(feature = "legacy-protocol")]
+use strum::IntoEnumIterator;
+use strum::{Display, EnumString, IntoStaticStr, VariantArray};
 pub use value::*;
 
 use crate::i18n::fl;
@@ -390,6 +393,7 @@ impl Setting {
         self.read_back_form(requested).as_ref() == &Value::from(self.clone())
     }
 
+    #[cfg(feature = "legacy-protocol")]
     pub(crate) fn select_from_enum_all_variants<T>(value: T) -> Self
     where
         T: PartialEq + Into<&'static str> + IntoEnumIterator + Translate,
@@ -400,6 +404,7 @@ impl Setting {
         }
     }
 
+    #[cfg(feature = "legacy-protocol")]
     pub(crate) fn optional_select_from_enum_all_variants<T>(value: Option<T>) -> Self
     where
         T: PartialEq + Into<&'static str> + IntoEnumIterator + Translate,
@@ -410,6 +415,7 @@ impl Setting {
         }
     }
 
+    #[cfg(feature = "legacy-protocol")]
     pub(crate) fn select_from_enum<T>(variants: &[T], value: T) -> Self
     where
         for<'a> &'a T: PartialEq + Into<&'static str>,

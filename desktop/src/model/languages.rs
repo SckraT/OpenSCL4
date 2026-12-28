@@ -1,4 +1,4 @@
-//! The languages the app speaks: the ones the library and gui/ are translated to, each named in itself.
+//! Languages offered by the desktop client, each named in itself.
 
 use std::str::FromStr;
 

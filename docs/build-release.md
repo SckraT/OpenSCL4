@@ -1,6 +1,6 @@
 # Building and releasing OpenSCL4
 
-OpenSCL4 uses Compose on Android and Slint in `desktop/` on Windows and Linux. `gui/` is the older desktop implementation and is not a release target.
+OpenSCL4 uses Compose on Android and Slint in `desktop/` on Windows and Linux.
 
 This guide describes implemented release tooling and required gates, not a completed stable release. At the 2026-10-19 audit, local Android ARM64 and Windows x64 preview packages had been built, no GitHub releases were published, and Linux session/hardware QA remained open. See the [current platform status](../README.md#platform-status).
 

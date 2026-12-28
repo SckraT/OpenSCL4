@@ -1,8 +1,7 @@
-//! The closed pilot's release window: `--desktop-pilot` opens the existing `AppWindow` (pages, navigation,
-//! theme and components of `desktop/ui/app.slint`) and drives it from one modular session.
+//! The default desktop and its `--desktop-pilot` alias open the existing
+//! `AppWindow` with one modular session.
 //!
-//! The legacy controller in `src/app/` is not started, so no second connection is opened and the legacy release
-//! path is untouched. The window presents the same catalog the release clients present ([`devices::Catalog`]): the
+//! The window presents the saved and virtual devices in [`devices::Catalog`]:
 //! virtual Liberty 4 Pro used by the reproducible contract tests, then every saved record of the release client whose
 //! model the modular core implements (all forty registered codes, mapped through the shared registry). A saved record
 //! without a driver is a card that names its unavailability instead of disappearing. A card's Connect opens that
@@ -58,19 +57,22 @@
 //! The saved-record path runs without Bluetooth in debug builds through `OPENSCL4_PILOT_TEST_OPENER`: `virtual` (or
 //! any other value) answers every entry with the virtual responder of its own model (the Liberty 4 Pro, the Space
 //! One Pro, the P20i/P25i/R50i, the two P31i/R60i family codes and the D1301, A3876, A3953, A3955 and A3116
-//! families the settings pages cover) and adds the three saved records the UI Automation scenario drives (Liberty 4
-//! Pro · test, Space One Pro · test, P20i / P25i / R50i · test), so it can select each saved card and connect it
-//! without hardware. `virtual-one-earbud` makes the A3949 record answer with the one-earbud responder;
+//! families the settings pages cover) and writes the three saved records the UI Automation scenario drives
+//! (Liberty 4 Pro · test, Space One Pro · test, P20i / P25i / R50i · test) into the app's own saved-device store,
+//! so it can select, connect and forget each saved card without hardware. The opener requires an isolated
+//! configuration directory, which keeps the fixture records between launches. `virtual-one-earbud` makes the A3949 record
+//! answer with the one-earbud responder;
 //! `virtual-fault` makes the A3954 record controllable through the fault directory described on [`TestOpenerKind`].
 //! A model without a virtual responder is a typed refusal, never another model answering for it. A release build
 //! ignores the variable.
 //!
-//! The release default launch stays with #278; this module only provides the `--desktop-pilot` backend. The previous
+//! The default launch and its `--desktop-pilot` alias share this backend. The previous
 //! pilot window (`ui/pilot.slint`, behind `OPENSCL4_PILOT_WINDOW`) stays only as the comparison stand for its own
 //! tests.
 
-use std::{path::Path, sync::Arc, time::Duration};
+use std::{io::ErrorKind, path::Path, sync::Arc, time::Duration};
 
+use anyhow::{Context, ensure};
 use openscl4_models::{DeviceState, ModelDriver, SoundMode, SoundModeSetting};
 use openscl4_session::{ConnectionState, SessionError};
 use openscl4_transport::{RedactedMac, TransportError};
@@ -162,9 +164,109 @@ fn with_backend(f: impl FnOnce(&mut Backend)) {
     });
 }
 
+/// The debug-only UI Automation seam's saved records, in the order the scenario drives them: one per model whose
+/// page it opens, each with the seam's own label and a made-up address that reaches no window. The storage model is
+/// the record's own model, so a later start of the same configuration directory reads the same record back.
+fn test_seam_records() -> Vec<(DeviceEntry, DeviceModel)> {
+    vec![
+        (
+            DeviceEntry::saved_a3954(
+                "Liberty 4 Pro · test".to_owned(),
+                RedactedMac::from_octets([0, 0, 0, 0, 0, 1]),
+            ),
+            DeviceModel::SoundcoreA3954,
+        ),
+        (
+            DeviceEntry::saved(
+                ModelDriver::A3062,
+                "Space One Pro · test".to_owned(),
+                RedactedMac::from_octets([0, 0, 0, 0, 0, 2]),
+            ),
+            DeviceModel::SoundcoreA3062,
+        ),
+        (
+            DeviceEntry::saved(
+                ModelDriver::A3949,
+                "P20i / P25i / R50i · test".to_owned(),
+                RedactedMac::from_octets([0, 0, 0, 0, 0, 3]),
+            ),
+            DeviceModel::SoundcoreA3949,
+        ),
+    ]
+}
+
+/// Writes the debug-only seam's records into the app's own saved-device store and offers them next to the loaded
+/// catalog.
+///
+/// The records are real saved records: the saved-record scenario forgets one through the catalog, and the catalog
+/// removes a record from the store, so a record that only lived in memory could not be forgotten. A configuration
+/// directory that already holds them offers each of them once, under the seam's own labels. Other records keep
+/// their data and their catalog entries.
+fn seed_test_records(
+    runtime: &tokio::runtime::Runtime,
+    database: &Path,
+    library: &super::profiles::Store,
+    catalog: Catalog,
+) -> anyhow::Result<Catalog> {
+    ensure!(
+        library.error.is_none(),
+        "the test opener requires a successful profile import"
+    );
+    ensure!(
+        catalog.error_code().is_empty(),
+        "the test opener requires a readable saved-device catalog"
+    );
+    let store = runtime
+        .block_on(openscq30_lib::storage::OpenSCQ30Database::new_file(
+            database.into(),
+        ))
+        .context("the test opener could not open the isolated device database")?;
+    let mut catalog = catalog;
+    for (entry, model) in test_seam_records() {
+        let mac = entry
+            .saved_mac()
+            .expect("the seam's records are saved records");
+        let record = openscq30_lib::storage::PairedDevice {
+            mac_address: macaddr::MacAddr6::from(mac.octets()),
+            model,
+            is_demo: false,
+        };
+        match runtime
+            .block_on(store.fetch_paired_device(record.mac_address))
+            .context("the test opener could not read a saved record")?
+        {
+            Some(saved) if saved != record => continue,
+            Some(_) => (),
+            None => runtime
+                .block_on(store.insert_paired_device(record))
+                .context("the test opener could not insert a saved record")?,
+        }
+        catalog = catalog.without_saved(mac).with_saved(entry);
+    }
+    Ok(catalog)
+}
+
 /// Opens the existing release window on the modular session and runs it until the app leaves.
 pub(super) fn run() -> anyhow::Result<()> {
     let config_dir = crate::config_directory()?;
+    let test_opener = test_opener_kind();
+    let database = config_dir.join(devices::DATABASE_FILE);
+    if test_opener.is_some() {
+        // SQLite files must belong to this isolated directory before the import can open any of them.
+        for suffix in ["", "-journal", "-wal", "-shm"] {
+            let file = config_dir.join(format!("{}{suffix}", devices::DATABASE_FILE));
+            match std::fs::symlink_metadata(file) {
+                Ok(metadata) => ensure!(
+                    metadata.is_file(),
+                    "the test opener requires regular SQLite files in its configuration directory"
+                ),
+                Err(error) if error.kind() == ErrorKind::NotFound => (),
+                Err(error) => {
+                    return Err(error).context("the test opener could not check its SQLite files");
+                }
+            }
+        }
+    }
     let config = Config::load(config_dir.join("openscl4-config.toml"));
     let runtime = build_runtime()?;
     // Same startup order as the release window in `lib.rs::run`: window chrome and Linux scale before the window.
@@ -190,25 +292,11 @@ pub(super) fn run() -> anyhow::Result<()> {
     }) else {
         return Ok(());
     };
-    let test_opener = test_opener_kind();
     let opener: Arc<dyn SessionOpener> = if let Some(test_opener) = test_opener {
         // Debug-only UI Automation seam: a saved record opens through the virtual responder of its own model, so the
         // saved-record scenario needs no Bluetooth. The synthetic records make that path reachable in a fresh config
         // directory, one per model whose page the scenario drives.
-        catalog = catalog.with_saved(DeviceEntry::saved_a3954(
-            "Liberty 4 Pro · test".to_owned(),
-            RedactedMac::from_octets([0, 0, 0, 0, 0, 1]),
-        ));
-        for (index, model, label) in [
-            (2u8, ModelDriver::A3062, "Space One Pro · test"),
-            (3, ModelDriver::A3949, "P20i / P25i / R50i · test"),
-        ] {
-            catalog = catalog.with_saved(DeviceEntry::saved(
-                model,
-                label.to_owned(),
-                RedactedMac::from_octets([0, 0, 0, 0, 0, index]),
-            ));
-        }
+        catalog = seed_test_records(&runtime, &database, &library, catalog)?;
         match test_opener {
             TestOpenerKind::Virtual => Arc::new(lifecycle::VirtualOpener),
             TestOpenerKind::OneEarbud => Arc::new(lifecycle::VirtualOneEarbudOpener),
@@ -241,6 +329,17 @@ pub(super) fn run() -> anyhow::Result<()> {
         dispatch_to_ui(Event::TrayStatus(status));
     });
 
+    #[cfg(target_os = "linux")]
+    runtime.spawn(crate::linux_appearance::watch(|dark| {
+        let _ = slint::invoke_from_event_loop(move || {
+            with_backend(|backend| backend.system_theme_changed(dark));
+            // X11 may let Slint reset the native title bar after the portal report.
+            slint::Timer::single_shot(Duration::from_millis(500), || {
+                with_backend(Backend::refresh_appearance);
+            });
+        });
+    }));
+
     start(
         &window,
         runtime,
@@ -256,9 +355,7 @@ pub(super) fn run() -> anyhow::Result<()> {
             make_tray,
             library,
             transfer: app_transfer::Setup::platform(),
-            catalog: Arc::new(app_catalog::ModularCatalog::new(
-                config_dir.join(devices::DATABASE_FILE),
-            )),
+            catalog: Arc::new(app_catalog::ModularCatalog::new(database)),
             diagnostics: app_diagnostics::Setup {
                 chooser: Arc::new(app_diagnostics::choose_path),
             },
@@ -276,6 +373,21 @@ pub(super) fn run() -> anyhow::Result<()> {
 
     let result = (|| -> anyhow::Result<()> {
         window.show()?;
+        #[cfg(windows)]
+        {
+            use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
+            window.window().on_winit_window_event(|_, event| {
+                if matches!(event, WindowEvent::ThemeChanged(_)) {
+                    let _ = slint::invoke_from_event_loop(|| {
+                        with_backend(|backend| {
+                            backend
+                                .system_theme_changed(crate::window_chrome::system_prefers_dark());
+                        });
+                    });
+                }
+                EventResult::Propagate
+            });
+        }
         slint::run_event_loop()?;
         Ok(())
     })();
@@ -412,6 +524,7 @@ fn start(
         dispatch.clone(),
         banner.clone(),
     );
+    let clipboard = transfer.set_clipboard_text.clone();
     let library = LibraryBinding::new(
         library,
         session.clone(),
@@ -464,7 +577,7 @@ fn start(
         lifecycle,
     };
     BACKEND.with(|cell| *cell.borrow_mut() = Some(backend));
-    backend::install_actions(window);
+    backend::install_actions(window, clipboard);
     eq.install(window);
     with_backend(Backend::begin);
     Ok(())
@@ -1238,6 +1351,7 @@ fn block_supported(
     block: OverviewBlock,
     confirmed: Option<&DeviceState>,
     library_ready: bool,
+    wired: &[Page],
 ) -> bool {
     let Some(confirmed) = confirmed else {
         return false;
@@ -1260,10 +1374,7 @@ fn block_supported(
             capabilities.case_features_write && confirmed.case_features.is_some()
         }
         OverviewBlock::Spatial => capabilities.ldac_write && confirmed.ldac_enabled().is_some(),
-        // The Comfort and Power pages are filled from the shared catalog, but their overview cards are not
-        // materialized by this backend; the saved order keeps the cards out instead of presenting a summary with
-        // nothing behind it. The pages themselves open from the sidebar.
-        OverviewBlock::Comfort | OverviewBlock::Power => false,
+        OverviewBlock::Comfort | OverviewBlock::Power => wired.contains(&block_page(block)),
     }
 }
 
@@ -1275,6 +1386,7 @@ fn overview_rows(
     blocks: &[OverviewBlock],
     confirmed: Option<&DeviceState>,
     wired: &[Page],
+    settings: &SettingsBinding,
 ) -> Vec<OverviewRow> {
     let panel = |block: OverviewBlock| {
         matches!(
@@ -1285,7 +1397,8 @@ fn overview_rows(
     let mut rows: Vec<(bool, Vec<OverviewBlockData>)> = Vec::new();
     for block in blocks {
         let shortcut = !panel(*block);
-        let data = overview_summary(*block, confirmed, wired);
+        let mut data = overview_summary(*block, confirmed, wired);
+        settings.fill_shortcut(&mut data);
         match rows.last_mut() {
             Some((is_shortcut, items))
                 if *is_shortcut == shortcut && (shortcut || items.len() < 2) =>
@@ -1482,7 +1595,6 @@ mod tests {
         TrayBatterySlot, TrayPanelAction, TrayPanelBattery, TrayPanelNotice, TrayPanelNoticeOwner,
         TrayPanelRequest, TrayPanelView, TrayPresetState, TrayPresetStopReason,
     };
-    use crate::model::overview::OverviewLayout;
     use crate::pilot::banner::{self, RetryAction, tone_of_outcome};
     use crate::pilot::migration::fixture::{PRESET, PRESET_GAINS, PROFILE};
     use crate::pilot::test_fixtures::{a3949_state, a3954_state, state_from_fixture};
@@ -1794,7 +1906,7 @@ mod tests {
             open: Arc::new(|| None),
             save: Arc::new(|| None),
             clipboard_text: Arc::new(|| None),
-            set_clipboard_text: Arc::new(|_text| {}),
+            set_clipboard_text: Arc::new(|_text| false),
         }
     }
     /// The test seams of a backend started without a display: the event-loop end and the window presentation are
@@ -1977,6 +2089,8 @@ mod tests {
         }
         hold_window();
         let window = AppWindow::new().expect("the release window opens in tests");
+        // This fixture skips Preferences::start, so select the default scale explicitly.
+        window.global::<AppState>().set_app_mode_view(1);
         seed_state(&window, EarbudsColor::Silver);
         let state = a3954_state();
 
@@ -2748,10 +2862,9 @@ mod tests {
             "only the Windows pilot menu wiring offers its tray switches; Linux keeps the previous hidden choices"
         );
         // W7 wires the Windows pilot tray menu's sections to the session; Linux keeps its previous
-        // behaviour without optional menu composition switches. The tiles/scale choice still has no
-        // effect on this window.
+        // behaviour without optional menu composition switches.
         assert_eq!(windows_pilot, state.get_app_tray_items_available());
-        assert!(!state.get_app_mode_view_applies());
+        assert!(state.get_app_mode_view_applies());
         assert!(
             state.get_one_earbud_badge_applies(),
             "the confirmed A3954 is a pair of earbuds, so the badge choice applies"
@@ -2816,7 +2929,9 @@ mod tests {
             opener,
             TestSeams::default().setup_with_transfer(
                 TrayBinding::presence(false, false, true),
-                saved_config("language = \"en\"\noverviewLayout = \"quickPresets\"\n"),
+                saved_config(
+                    "language = \"en\"\noverviewLayout = \"quickPresets,comfort,power\"\n",
+                ),
                 library,
                 silent_transfer(),
                 app_diagnostics::Setup {
@@ -2852,6 +2967,15 @@ mod tests {
                 block.kind, block.page
             );
         }
+        let shortcut = |kind, page| {
+            blocks
+                .iter()
+                .find(|block| block.kind == kind && block.page == page && block.wired)
+                .unwrap_or_else(|| panic!("missing {kind:?} shortcut for {device_pages:?}"))
+        };
+        let comfort = shortcut(BlockKind::Comfort, Page::Comfort);
+        assert!(comfort.total > 0 && (0..=comfort.total).contains(&comfort.number));
+        assert!(!shortcut(BlockKind::Power, Page::Power).text.is_empty());
         let presets = blocks
             .iter()
             .find(|block| block.kind == BlockKind::QuickPresets)
@@ -2868,60 +2992,11 @@ mod tests {
         super::stop();
     }
 
-    /// The release window's own page lists for the measured Liberty 4 Pro, from its legacy session.
-    ///
-    /// The release backend publishes `view::pages` into the same sidebar models, so comparing the pilot's published
-    /// lists with this result compares the two windows' navigation, not two copies of an expectation (#358).
-    fn release_navigation() -> (Vec<Page>, Vec<Page>) {
-        use openscq30_lib::{DeviceModel, OpenSCQ30Session, storage::PairedDevice};
-
-        let model = DeviceModel::SoundcoreA3954;
-        let mac_address = model.demo_mac_address();
-        let paired = PairedDevice {
-            mac_address,
-            model,
-            is_demo: true,
-        };
-        let directory = tempfile::tempdir().expect("temporary configuration directory");
-        let by_category = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("the release runtime starts")
-            .block_on(async {
-                let session = OpenSCQ30Session::new(directory.path().join("release-demo.sqlite"))
-                    .await
-                    .expect("the release session opens its database");
-                session
-                    .pair(paired)
-                    .await
-                    .expect("the demo record is saved");
-                session
-                    .connect(mac_address)
-                    .await
-                    .expect("the demo device connects")
-                    .settings_by_category()
-            });
-        let snapshot = crate::controller::DeviceSnapshot {
-            mac_address,
-            model,
-            is_demo: true,
-            categories: by_category
-                .iter()
-                .map(|(category, settings)| (*category, settings.keys().copied().collect()))
-                .collect(),
-            settings: by_category.into_values().flatten().collect(),
-            presets: Vec::new(),
-            last_applied_preset: None,
-        };
-        crate::view::pages(&snapshot, false)
-    }
-
-    /// #358: the pilot and the release window present the same navigation for the same Liberty 4 Pro. The SOUND
-    /// section holds Sound mode, Equalizer, Sound and effects and Quick presets, and the DEVICE section holds the
-    /// rest, so one page is reachable in the same place through either entry. The release layout itself is pinned
-    /// here as the acceptance criterion's own list, not read back from the pilot.
+    /// SOUND and DEVICE for the A3954 demo, recorded from the release window
+    /// via release_navigation() at f058b716efb30bb132d1306fc4c917aa90b4d1bd (#358).
+    /// Keep these ordered lists independent of the modular page builder.
     #[test]
-    fn the_pilot_and_the_release_window_publish_the_same_liberty_4_pro_navigation() {
+    fn the_pilot_matches_the_recorded_liberty_4_pro_navigation() {
         let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test(&window, opener);
@@ -2930,16 +3005,7 @@ mod tests {
         let state = window.global::<AppState>();
         let pilot_sound: Vec<Page> = state.get_sound_pages().iter().collect();
         let pilot_device: Vec<Page> = state.get_device_pages().iter().collect();
-        let (release_sound, release_device) = release_navigation();
 
-        assert_eq!(
-            release_sound, pilot_sound,
-            "the pilot's SOUND section is the release window's"
-        );
-        assert_eq!(
-            release_device, pilot_device,
-            "the pilot's DEVICE section is the release window's"
-        );
         assert_eq!(
             vec![
                 Page::SoundModes,
@@ -3163,6 +3229,15 @@ mod tests {
         let state = window.global::<AppState>();
         assert_eq!(1, opener.opens());
 
+        // Portal reports follow the system choice, never overwrite a fixed choice,
+        // and remain current when the user switches back to the system theme.
+        with_backend(|backend| backend.system_theme_changed(true));
+        assert!(window.global::<crate::Theme>().get_dark());
+        actions.invoke_set_app_theme(1);
+        with_backend(|backend| backend.system_theme_changed(true));
+        assert!(!window.global::<crate::Theme>().get_dark());
+        actions.invoke_set_app_theme(0);
+        assert!(window.global::<crate::Theme>().get_dark());
         // The theme: chosen in the window, dark on the window at once and saved with the release client's file.
         actions.invoke_set_app_theme(2);
         assert!(window.global::<crate::Theme>().get_dark());
@@ -3178,6 +3253,30 @@ mod tests {
         actions.invoke_set_content_scale(2);
         assert_eq!(1.25, window.global::<crate::Theme>().get_content_scale());
         assert_eq!(2, state.get_app_content_scale());
+        assert!(state.get_mode_scale());
+        actions.invoke_set_mode_view(0);
+        assert!(!state.get_mode_scale());
+        assert_eq!(
+            crate::config::SoundModeView::Tiles,
+            Config::load(path.clone()).settings.sound_mode_view
+        );
+        let normal = state
+            .get_modes()
+            .iter()
+            .position(|option| option.value == "Normal")
+            .expect("Normal tile") as i32;
+        actions.invoke_set_option("ambientSoundMode".into(), normal);
+        wait(&window, &events, "confirmed Normal tile", |window| {
+            let state = window.global::<AppState>();
+            state.get_mode_index() == normal && state.get_scale_position() == 6
+        });
+        actions.invoke_set_mode_view(1);
+        assert!(state.get_mode_scale());
+        assert_eq!(6, state.get_scale_position());
+        assert_eq!(
+            crate::config::SoundModeView::Scale,
+            Config::load(path.clone()).settings.sound_mode_view
+        );
         // The device colour in pictures.
         actions.invoke_set_device_color(2);
         assert_eq!(2, state.get_app_device_color());
@@ -3336,21 +3435,20 @@ mod tests {
                 .map(|block| block.kind)
                 .collect()
         };
-        // The dialog's own cards: "Sound mode", "Equalizer", "Quick presets", "Controls", "Sound and effects",
-        // "Connections" and "Case". The Comfort and Power pages are filled from the shared catalog, but their
-        // overview cards are not materialized here, so the layout editor does not list them.
         assert_eq!(
             vec![
                 BlockKind::SoundMode,
                 BlockKind::Equalizer,
                 BlockKind::QuickPresets,
                 BlockKind::Controls,
+                BlockKind::Comfort,
                 BlockKind::Spatial,
+                BlockKind::Power,
                 BlockKind::Connections,
                 BlockKind::Case,
             ],
             listed(),
-            "the dialog lists only the cards the device has"
+            "the dialog lists the cards the device has"
         );
         let row = |kind: BlockKind| {
             listed()
@@ -3358,16 +3456,8 @@ mod tests {
                 .position(|listed| *listed == kind)
                 .expect("the card is listed")
         };
-        let spatial = row(BlockKind::Spatial);
+        let power = row(BlockKind::Power);
         let connections = row(BlockKind::Connections);
-        assert_eq!(
-            (4, 5, 6),
-            (spatial, connections, row(BlockKind::Case)),
-            "rows 4-6 are the Sound and effects, Connections and Case cards"
-        );
-
-        // The Connections row lies at the full order's position 5 ("Sound and effects") and the Case row at 6
-        // (Power): each row must change its own card.
         actions.invoke_layout_visible(connections as i32, false);
         let published = |kind: BlockKind| {
             state
@@ -3400,50 +3490,16 @@ mod tests {
             "the saved order keeps Sound and effects visible: {saved}"
         );
 
-        // Sound and effects moves past the next listed card, Connections, and the blocks the device does not have
-        // keep their saved places.
-        actions.invoke_layout_move(spatial as i32, 1);
+        actions.invoke_layout_move(power as i32, 1);
         let saved = Config::load(path.clone())
             .settings
             .overview_layout
             .expect("the edited order is saved");
-        let layout = OverviewLayout::parse(Some(&saved));
-        let position = |block: OverviewBlock| {
-            layout
-                .blocks
-                .iter()
-                .position(|(known, _)| *known == block)
-                .expect("a full order lists every block")
-        };
         assert_eq!(
-            7,
-            position(OverviewBlock::Spatial),
-            "Sound and effects moved to the position of the next listed card: {saved}"
+            "soundMode,equalizer,!quickPresets,controls,comfort,spatial,!connections,!power,case",
+            saved
         );
-        assert_eq!(
-            6,
-            position(OverviewBlock::Connections),
-            "Connections took the position Sound and effects left: {saved}"
-        );
-        assert_eq!(
-            (4, 5),
-            (
-                position(OverviewBlock::Comfort),
-                position(OverviewBlock::Power)
-            ),
-            "the blocks the device does not have keep their saved places: {saved}"
-        );
-        let listed = listed();
-        assert_eq!(
-            (
-                listed
-                    .iter()
-                    .position(|kind| *kind == BlockKind::Connections),
-                listed.iter().position(|kind| *kind == BlockKind::Spatial),
-            ),
-            (Some(4), Some(5)),
-            "the dialog lists Connections before Sound and effects: {listed:?}"
-        );
+        assert_eq!((6, 7), (row(BlockKind::Connections), row(BlockKind::Power)));
         super::stop();
     }
 
@@ -3964,9 +4020,6 @@ mod tests {
         wait_for_connected(&window, &events);
         let state = window.global::<AppState>();
 
-        // The pilot's limit still covers the controls this milestone does not wire: the notification area's menu
-        // sections and the tiles/scale choice. The device pages' Add/Forget/Cancel are installed (#301), so they
-        // are not gated by it any more.
         assert!(state.get_pilot_limited());
         let gates = window.global::<ConnectionActions>();
         assert!(
@@ -3991,8 +4044,8 @@ mod tests {
             "the page offers the W7 tray composition switches only in the Windows pilot"
         );
         assert!(
-            !state.get_app_mode_view_applies(),
-            "the pilot shows only the 1-11 scale, so it offers no tiles/scale choice"
+            state.get_app_mode_view_applies(),
+            "the positioned model offers both modes views"
         );
 
         // Only a saved record is in the app's catalog, so only its card offers Forget; the virtual entry is the
@@ -5811,22 +5864,82 @@ mod tests {
         );
     }
 
-    /// The legacy release path never turns the modular flag on: its own window backend and its controller do not
-    /// name it, so the release window keeps its own surface. This is the source-level part of the behavioral gate
-    /// above; the drawn page, entry and Settings row are asserted through the element tree.
     #[test]
-    fn the_legacy_release_path_never_selects_the_modular_surface() {
-        for (path, text) in [
-            ("src/app/mod.rs", include_str!("../app/mod.rs")),
-            ("src/app/settings.rs", include_str!("../app/settings.rs")),
-            ("src/view.rs", include_str!("../view.rs")),
-            ("src/controller.rs", include_str!("../controller.rs")),
-        ] {
-            assert!(
-                !text.contains("set_modular"),
-                "the legacy release path sets the modular flag in {path}"
-            );
+    fn config_toml_profiles_move_only_on_request_and_leave_the_device_and_sources_intact() {
+        use crate::pilot::migration::{
+            BACKUP_FILE, DATABASE_FILE,
+            fixture::{PROFILE, legacy_database},
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join(DATABASE_FILE);
+        drop(legacy_database(&db));
+        let source = dir.path().join("config.toml");
+        let text = format!(
+            r#"
+[equalizer_custom_profiles."{PROFILE}"]
+volume_offsets = [0,0,0,0,0,0,0,0]
+[equalizer_custom_profiles.Old]
+volume_offsets = [10,-20,30,0,0,0,0,0]
+[equalizer_custom_profiles.Second]
+volume_offsets = [0,0,0,0,0,0,0,0]
+[equalizer_custom_profiles.Wrong]
+volume_offsets = [10,20]
+[equalizer_custom_profiles.Invalid]
+volume_offsets = [999,0,0,0,0,0,0,0]
+"#
+        );
+        std::fs::write(&source, &text).unwrap();
+        let load = || {
+            crate::pilot::build_runtime()
+                .unwrap()
+                .block_on(crate::pilot::devices::load_startup(dir.path()))
+                .0
+        };
+        let library = load();
+        let before = stored_library(dir.path());
+        let backup = dir.path().join(BACKUP_FILE);
+        let original = std::fs::read(&backup).unwrap();
+        let original_db = std::fs::read(&db).unwrap();
+        let (_temp, window, _events, _opener, ledger) = recording_tray_window(library);
+        let offered = || {
+            window
+                .global::<AppState>()
+                .get_eq_legacy()
+                .iter()
+                .map(|p| p.name.to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(offered(), ["Old", "Second"]);
+        assert_eq!(stored_library(dir.path()), before);
+        let actions = window.global::<Actions>();
+        actions.invoke_eq_migrate(PROFILE.into());
+        assert_eq!(stored_library(dir.path()), before);
+        actions.invoke_eq_migrate("Old".into());
+        assert_eq!(offered(), ["Second"]);
+        actions.invoke_eq_migrate("".into());
+        assert!(offered().is_empty());
+        assert_eq!(ledger.equalizer_frames(), 0);
+        assert_eq!(ledger.links_opened(), 1);
+        super::stop();
+        let reopened = load();
+        let saved = reopened.library.profiles(ModelDriver::A3954);
+        assert_eq!(saved.len(), 3);
+        assert_eq!(
+            saved
+                .iter()
+                .find(|p| p.key.name == "Old")
+                .unwrap()
+                .volume_adjustments,
+            [10, -20, 30, 0, 0, 0, 0, 0]
+        );
+        let after = stored_library(dir.path());
+        assert_eq!(before.quick_presets, after.quick_presets);
+        for profile in before.equalizer_profiles {
+            assert!(after.equalizer_profiles.contains(&profile));
         }
+        assert_eq!(std::fs::read_to_string(source).unwrap(), text);
+        assert_eq!(std::fs::read(backup).unwrap(), original);
+        assert_eq!(std::fs::read(db).unwrap(), original_db);
     }
 
     #[test]
@@ -9908,6 +10021,7 @@ mod tests {
                     *clipboard_write
                         .lock()
                         .expect("the clipboard is not poisoned") = Some(text.to_owned());
+                    true
                 }),
             }
         }
@@ -10004,6 +10118,12 @@ mod tests {
         );
         wait_for_connected(&window, &events);
         let actions = window.global::<Actions>();
+        actions.invoke_copy("01.58".into());
+        assert_eq!(Some("01.58"), seams.clipboard.lock().unwrap().as_deref());
+        assert_eq!(
+            crate::ToastKind::Copied,
+            window.global::<AppState>().get_toast()
+        );
         assert_eq!(vec![PROFILE.to_owned()], saved_profile_names(&window));
         assert_eq!(
             1,
@@ -14542,11 +14662,14 @@ mod tests {
             0, overwritten.revision,
             "overwriting bumps the record revision"
         );
-        assert_preset_mark(&window, Some(TrayPresetState::MatchesCurrent));
+        assert!(overwritten.enabled, "the replacement is still applicable");
+        // The replacement captures position 8 with manual strength still excluded. Applying only the mode
+        // selects the default position 7, so the replacement does not match the confirmed position.
+        assert_preset_mark(&window, Some(TrayPresetState::NotApplied));
 
         let frames_before = ledger.frames().len();
         press_stale_retry(&window, &ledger, frames_before);
-        assert_preset_mark(&window, Some(TrayPresetState::MatchesCurrent));
+        assert_preset_mark(&window, Some(TrayPresetState::NotApplied));
         assert_eq!(1, opener.opens(), "the stale retry opened no session");
         super::stop();
     }
@@ -16086,6 +16209,553 @@ mod tests {
         );
         assert_eq!(1, opener.opens());
         super::stop();
+    }
+
+    /// A newly created preset opens its editor, so the user chooses what it applies; replacing a saved preset keeps
+    /// the editor closed, as the release window did before the modular controller.
+    #[test]
+    fn a_new_preset_opens_its_editor_and_a_replaced_preset_does_not() {
+        let (_directory, window, events, _opener) = migrated_window();
+        wait_for_connected(&window, &events);
+        let actions = window.global::<Actions>();
+        let state = window.global::<AppState>();
+
+        actions.invoke_preset_create("Новый".into(), false);
+        assert_eq!(
+            "Новый",
+            state.get_editing_preset().as_str(),
+            "a new preset opens the editor so its included settings can be adjusted"
+        );
+        let fields: Vec<_> = state
+            .get_preset_groups()
+            .iter()
+            .flat_map(|group| group.fields.iter().collect::<Vec<_>>())
+            .collect();
+        for id in ["ambientSoundMode", "volumeAdjustments"] {
+            assert!(
+                fields.iter().any(|field| field.id == id && field.enabled),
+                "the newly saved {id} is included by default"
+            );
+        }
+
+        actions.invoke_preset_edit("".into());
+        assert_eq!(
+            "",
+            state.get_editing_preset().as_str(),
+            "the editor closes on request"
+        );
+
+        actions.invoke_preset_create("Новый".into(), false);
+        actions.invoke_preset_create("Новый".into(), true);
+        assert_eq!(
+            "",
+            state.get_editing_preset().as_str(),
+            "replacing a saved preset keeps the editor closed"
+        );
+        super::stop();
+    }
+
+    #[test]
+    fn replacing_a_quick_preset_keeps_its_included_settings_after_restart() {
+        use openscl4_profiles::{PresetValue, ProfileStore};
+
+        let (directory, window, events, _opener) = migrated_window();
+        let actions = window.global::<Actions>();
+        actions.invoke_preset_edit(PRESET.into());
+        actions.invoke_preset_toggle(PRESET.into(), "volumeAdjustments".into(), false);
+        actions.invoke_preset_edit("".into());
+
+        actions.invoke_eq_apply(PROFILE.into());
+        actions.invoke_set_scale(3);
+        wait(
+            &window,
+            &events,
+            "the settings to capture are confirmed",
+            |window| {
+                let state = window.global::<AppState>();
+                state.get_eq_name().as_str() == PROFILE && state.get_scale_position() == 3
+            },
+        );
+        let store = ProfileStore::new(super::super::migration::destination(directory.path()));
+        let snapshot = || {
+            store
+                .load()
+                .expect("the preset store reads")
+                .expect("the store exists")
+        };
+        let before = snapshot();
+        let state = window.global::<AppState>();
+        state.set_creating_preset(true);
+        actions.invoke_preset_create(PRESET.into(), false);
+        assert_eq!(2, state.get_preset_create_problem());
+        assert_eq!(PRESET, state.get_preset_existing().as_str());
+        assert_eq!(before, snapshot(), "the prompt does not replace the record");
+        actions.invoke_preset_create(PRESET.into(), true);
+        assert!(!state.get_creating_preset());
+        assert_eq!(0, state.get_preset_create_problem());
+        super::stop();
+        drop(window);
+
+        let after = snapshot();
+        let fields = &after
+            .quick_preset("A3954", PRESET)
+            .expect("the saved replacement")
+            .fields;
+        let saved = |id| {
+            let field = fields
+                .iter()
+                .find(|field| field.setting_id == id)
+                .unwrap_or_else(|| panic!("the saved field {id}"));
+            (&field.value, field.is_enabled)
+        };
+        assert_eq!(
+            (
+                &PresetValue::I16Vec(crate::pilot::migration::fixture::PROFILE_GAINS.to_vec()),
+                false
+            ),
+            saved("volumeAdjustments"),
+            "the replacement refreshes the excluded curve and keeps it excluded"
+        );
+        assert_eq!(
+            (&PresetValue::String("Transparency".into()), true),
+            saved("ambientSoundMode")
+        );
+        assert_eq!(
+            (&PresetValue::I32(3), true),
+            saved("manualNoiseCanceling"),
+            "the unavailable value and its flag survive"
+        );
+        assert_eq!(
+            (&PresetValue::I32(3), false),
+            saved("manualTransparency"),
+            "a newly available field starts excluded"
+        );
+
+        let library = super::super::profiles::Store::open(store);
+        let window = reopened_window();
+        let opener = Arc::new(RecordingOpener::new());
+        let ledger = opener.ledger();
+        let events = start_for_test_with(
+            &window,
+            opener,
+            Setup {
+                library,
+                ..test_setup()
+            },
+        );
+        wait_for_connected(&window, &events);
+        let state = window.global::<AppState>();
+        let gain = || {
+            state
+                .get_eq_bands()
+                .row_data(0)
+                .expect("the first EQ band")
+                .value
+        };
+        let initial_gain = gain();
+        assert_ne!(
+            i32::from(crate::pilot::migration::fixture::PROFILE_GAINS[0]),
+            initial_gain
+        );
+        let mode_writes = ledger.mode_frames().len();
+        let eq_writes = ledger.equalizer_frames();
+        window
+            .global::<Actions>()
+            .invoke_apply_preset(PRESET.into());
+        wait(&window, &events, "the reopened preset applies", |window| {
+            preset_card_status(window, PRESET) == Some(2)
+                && window.global::<AppState>().get_scale_position() == 5
+        });
+        assert_eq!(mode_writes + 1, ledger.mode_frames().len());
+        assert_eq!(
+            eq_writes,
+            ledger.equalizer_frames(),
+            "the excluded EQ sends no write"
+        );
+        assert_eq!(initial_gain, gain());
+        super::stop();
+    }
+
+    #[test]
+    fn replacing_an_a3062_quick_preset_updates_the_ambient_mode_and_curve() {
+        use openscl4_profiles::{
+            EqualizerProfile, PresetValue, ProfileKey, ProfileSnapshot, ProfileStore, QuickPreset,
+            QuickPresetField,
+        };
+
+        const GAINS: [i16; 10] = [30, -30, 60, 0, -60, 20, 0, -20, 0, -120];
+        let directory = tempfile::tempdir().expect("temporary configuration directory");
+        let path = directory.path().join("profiles.json");
+        let key = |name: &str| ProfileKey {
+            model: "A3062".into(),
+            name: name.into(),
+        };
+        let field = |id: &str, value, is_enabled| QuickPresetField {
+            setting_id: id.into(),
+            value,
+            is_enabled,
+        };
+        ProfileStore::new(&path)
+            .replace(&ProfileSnapshot {
+                equalizer_profiles: vec![EqualizerProfile {
+                    key: key(PROFILE),
+                    volume_adjustments: GAINS.to_vec(),
+                }],
+                quick_presets: vec![QuickPreset {
+                    key: key(PRESET),
+                    fields: vec![
+                        field(
+                            "ambientSoundMode",
+                            PresetValue::String("Transparency".into()),
+                            true,
+                        ),
+                        field("manualTransparency", PresetValue::I32(3), false),
+                        field(
+                            "volumeAdjustments",
+                            PresetValue::I16Vec(PRESET_GAINS.to_vec()),
+                            true,
+                        ),
+                    ],
+                }],
+            })
+            .expect("the test profile store writes");
+        let shows_mode = |window: &AppWindow, expected: &str| {
+            let app = window.global::<AppState>();
+            let window_mode = usize::try_from(app.get_mode_index())
+                .ok()
+                .and_then(|index| app.get_modes().row_data(index));
+            let view = tray_panel_view();
+            window_mode.is_some_and(|mode| mode.value.as_str() == expected)
+                && view
+                    .mode_index
+                    .is_some_and(|index| view.modes[index].key == expected)
+        };
+        let start = |window: &AppWindow| {
+            let opener = Arc::new(RecordingOpener::new());
+            let ledger = opener.ledger();
+            let events = start_for_test_with(
+                window,
+                opener,
+                Setup {
+                    library: super::super::profiles::Store::open(ProfileStore::new(&path)),
+                    ..test_setup()
+                },
+            );
+            wait_for_connected(window, &events);
+            let actions = window.global::<Actions>();
+            actions.invoke_connect("2".into());
+            wait(window, &events, "the A3062 confirms Normal", |window| {
+                let app = window.global::<AppState>();
+                app.get_connection() == ConnectionView::Connected
+                    && app.get_device_code() == "A3062"
+                    && shows_mode(window, "Normal")
+            });
+            actions.invoke_eq_apply(PROFILE.into());
+            wait(
+                window,
+                &events,
+                "the A3062 confirms the profile curve",
+                |window| {
+                    window.global::<AppState>().get_eq_name() == PROFILE
+                        && tray_panel_view()
+                            .presets
+                            .iter()
+                            .any(|preset| preset.name == PRESET && preset.enabled)
+                },
+            );
+            (events, ledger)
+        };
+
+        let window = seeded_headless_window();
+        let _session = start(&window);
+        let actions = window.global::<Actions>();
+        actions.invoke_preset_create(PRESET.into(), false);
+        assert_eq!(2, window.global::<AppState>().get_preset_create_problem());
+        actions.invoke_preset_create(PRESET.into(), true);
+        super::stop();
+        drop(window);
+
+        let snapshot = ProfileStore::new(&path)
+            .load()
+            .expect("the preset store reads")
+            .expect("the stored library exists");
+        assert_eq!(
+            vec![
+                field(
+                    "ambientSoundMode",
+                    PresetValue::String("Normal".into()),
+                    true
+                ),
+                field("manualTransparency", PresetValue::I32(3), false),
+                field(
+                    "volumeAdjustments",
+                    PresetValue::I16Vec(GAINS.to_vec()),
+                    true
+                ),
+            ],
+            snapshot
+                .quick_preset("A3062", PRESET)
+                .expect("the saved replacement")
+                .fields,
+            "replacing an A3062 preset refreshes the confirmed mode and curve, with the old strength left excluded"
+        );
+
+        let window = reopened_window();
+        let (events, ledger) = start(&window);
+        assert_preset_mark(&window, Some(TrayPresetState::MatchesCurrent));
+        let mode_writes = ledger.mode_frames().len();
+        let eq_writes = ledger.equalizer_frames();
+        assert!(choose_tray_mode("Transparency"));
+
+        // The confirmation can reach the UI ahead of the session watcher's event. Keep that event queued
+        // to exercise the exact interval when the window already shows Transparency and can capture a preset.
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        let mut queued = Vec::new();
+        let finished = loop {
+            let event = events
+                .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+                .expect("the real A3062 mode command reports its typed completion");
+            if matches!(&event, Event::TrayModeFinished { key, .. } if key == "Transparency") {
+                break event;
+            }
+            queued.push(event);
+        };
+        assert!(
+            shows_mode(&window, "Normal"),
+            "the watcher has not changed either surface"
+        );
+        dispatch(finished);
+        assert!(shows_mode(&window, "Transparency"));
+        assert!(tray_panel_view().pending_mode.is_none());
+        assert_eq!(PROFILE, window.global::<AppState>().get_eq_name().as_str());
+        assert_preset_mark(&window, Some(TrayPresetState::NotApplied));
+        assert_eq!(mode_writes + 1, ledger.mode_frames().len());
+        assert_eq!(eq_writes, ledger.equalizer_frames());
+
+        let actions = window.global::<Actions>();
+        let immediate = "Сразу после смены режима";
+        actions.invoke_preset_create(immediate.into(), false);
+        actions.invoke_preset_edit("".into());
+        let saved_now = ProfileStore::new(&path)
+            .load()
+            .expect("the preset store reads before the watcher's event")
+            .expect("the stored library exists");
+        let captured_mode = saved_now
+            .quick_preset("A3062", immediate)
+            .expect("the new preset is saved immediately")
+            .fields
+            .iter()
+            .find(|field| field.setting_id == "ambientSoundMode" && field.is_enabled);
+        assert_eq!(
+            captured_mode.map(|field| &field.value),
+            Some(&PresetValue::String("Transparency".into())),
+            "a save before the watcher event captures the mode already confirmed in the window"
+        );
+
+        for event in queued {
+            dispatch(event);
+        }
+        assert!(shows_mode(&window, "Transparency"));
+        assert_preset_mark(&window, Some(TrayPresetState::NotApplied));
+
+        let mode_writes = ledger.mode_frames().len();
+        actions.invoke_apply_preset(PRESET.into());
+        wait(
+            &window,
+            &events,
+            "the A3062 applies the saved Normal mode",
+            |window| shows_mode(window, "Normal") && preset_card_status(window, PRESET) == Some(2),
+        );
+        assert_preset_mark(&window, Some(TrayPresetState::AppliedLast));
+        assert_eq!(mode_writes + 1, ledger.mode_frames().len());
+        assert_eq!(PROFILE, window.global::<AppState>().get_eq_name().as_str());
+        super::stop();
+    }
+
+    /// The debug-only seam's records are real saved records of the app's own store, so the saved-record scenario
+    /// forgets one through the catalog path the window uses.
+    #[test]
+    fn the_test_seam_records_are_saved_records_the_catalog_path_removes() {
+        let directory = tempfile::tempdir().expect("an isolated configuration directory");
+        let database = directory.path().join(devices::DATABASE_FILE);
+        let runtime = build_runtime().expect("the pilot runtime starts");
+
+        let (library, catalog) = runtime.block_on(devices::load_startup(directory.path()));
+        let catalog = seed_test_records(&runtime, &database, &library, catalog)
+            .expect("the seam offers its records");
+        let labels: Vec<String> = catalog
+            .entries()
+            .iter()
+            .map(|entry| entry.label.clone())
+            .collect();
+        assert_eq!(
+            vec![
+                "Liberty 4 Pro".to_owned(),
+                "Liberty 4 Pro · test".to_owned(),
+                "Space One Pro · test".to_owned(),
+                "P20i / P25i / R50i · test".to_owned(),
+            ],
+            labels,
+            "the seam offers the virtual device and its three records under the seam's own labels"
+        );
+
+        let stored = stored_records(&database);
+        assert_eq!(
+            3,
+            stored.len(),
+            "the seam's records are saved records of the app's own store: {}",
+            record_summary(&stored)
+        );
+
+        // The window's Forget removes the record through the catalog path; a record that only lived in memory
+        // could not be removed.
+        let target = catalog
+            .entries()
+            .iter()
+            .find(|entry| entry.label == "Liberty 4 Pro · test")
+            .and_then(DeviceEntry::saved_mac)
+            .expect("the seam's saved record keeps its address");
+        let catalog_path = app_catalog::ModularCatalog::with_source(
+            database.clone(),
+            Arc::new(openscq30_lib::StubDiscoverySource::new()),
+        );
+        runtime
+            .block_on(catalog_path.remove(target))
+            .expect("the catalog path removes the record");
+        let forgotten = stored_records(&database);
+        assert_eq!(
+            2,
+            forgotten.len(),
+            "the forgotten record left the store: {}",
+            record_summary(&forgotten)
+        );
+
+        // A later start with the same configuration directory offers each of them once, under the same labels.
+        let (library, reloaded) = runtime.block_on(devices::load_startup(directory.path()));
+        let reseeded = seed_test_records(&runtime, &database, &library, reloaded)
+            .expect("the seam offers its records again");
+        let labels_again: Vec<String> = reseeded
+            .entries()
+            .iter()
+            .map(|entry| entry.label.clone())
+            .collect();
+        assert_eq!(
+            labels, labels_again,
+            "a later start offers the same cards once"
+        );
+        assert_eq!(
+            3,
+            stored_records(&database).len(),
+            "a later start writes no second copy of a record"
+        );
+    }
+
+    #[test]
+    fn the_test_opener_keeps_a_saved_record_at_a_fixture_address() {
+        use openscq30_lib::storage::{PairedDevice, SavedDevicesStore};
+
+        let directory = tempfile::tempdir().expect("an isolated configuration directory");
+        let database = directory.path().join(devices::DATABASE_FILE);
+        let runtime = build_runtime().expect("the pilot runtime starts");
+        let original = PairedDevice {
+            mac_address: macaddr::MacAddr6::from([0, 0, 0, 0, 0, 1]),
+            model: DeviceModel::SoundcoreA3062,
+            is_demo: false,
+        };
+        let demo = PairedDevice {
+            mac_address: macaddr::MacAddr6::from([0, 0, 0, 0, 0, 2]),
+            is_demo: true,
+            ..original
+        };
+        let store = SavedDevicesStore::new(&database);
+        runtime
+            .block_on(store.add(original))
+            .expect("the original record is saved");
+        runtime
+            .block_on(store.add(demo))
+            .expect("the demo record is saved");
+        let (library, catalog) = runtime.block_on(devices::load_startup(directory.path()));
+        let catalog = seed_test_records(&runtime, &database, &library, catalog)
+            .expect("the seam offers its records");
+
+        for record in [original, demo] {
+            assert!(
+                runtime
+                    .block_on(store.get(record.mac_address))
+                    .expect("the catalog is readable")
+                    == Some(record),
+                "seeding the test catalog must preserve the existing record at a fixture address"
+            );
+        }
+        let target = RedactedMac::from_octets(original.mac_address.into_array());
+        let entry = catalog
+            .entries()
+            .iter()
+            .find(|entry| entry.saved_mac() == Some(target))
+            .expect("the original record remains selectable");
+        assert_eq!("Space One Pro", entry.label);
+        let demo_address = RedactedMac::from_octets(demo.mac_address.into_array());
+        assert!(
+            catalog
+                .entries()
+                .iter()
+                .all(|entry| entry.saved_mac() != Some(demo_address))
+        );
+    }
+
+    #[test]
+    fn the_test_opener_does_not_write_after_startup_import_fails() {
+        let runtime = build_runtime().expect("the pilot runtime starts");
+        for current_schema in [false, true] {
+            let directory = tempfile::tempdir().expect("an isolated configuration directory");
+            let database = directory.path().join(devices::DATABASE_FILE);
+            std::fs::write(&database, []).expect("a version-zero SQLite file");
+            if current_schema {
+                let store = openscq30_lib::storage::SavedDevicesStore::new(&database);
+                runtime
+                    .block_on(store.initialize())
+                    .expect("the catalog schema is current");
+            }
+            let before = std::fs::read(&database).expect("the original database");
+            let marker = directory.path().join(super::super::migration::MARKER_FILE);
+            std::fs::write(marker, br#"{"schema_version":2}"#)
+                .expect("an unsupported import marker");
+            let (library, catalog) = claim_and_import(&runtime, directory.path(), || true)
+                .expect("claim the isolated directory");
+            assert!(library.error.is_some(), "startup refused the import");
+            assert_eq!(current_schema, catalog.error_code().is_empty());
+
+            let result = seed_test_records(&runtime, &database, &library, catalog);
+            assert!(
+                before == std::fs::read(database).expect("the database after a refused import"),
+                "the test opener must leave the original database untouched after the import refused"
+            );
+            assert!(result.is_err());
+        }
+    }
+
+    /// The seam leaves the startup catalog's handles contiguous, so the window's live list hands out a handle no card
+    /// holds when it appends a record later.
+    #[test]
+    fn the_seam_leaves_contiguous_handles_for_a_later_start() {
+        let directory = tempfile::tempdir().expect("an isolated configuration directory");
+        let database = directory.path().join(devices::DATABASE_FILE);
+        let runtime = build_runtime().expect("the pilot runtime starts");
+
+        // A first start writes the seam's records, and a later start loads them back before the seam offers them.
+        let (library, catalog) = runtime.block_on(devices::load_startup(directory.path()));
+        seed_test_records(&runtime, &database, &library, catalog)
+            .expect("the seam writes its records");
+        let (library, reloaded) = runtime.block_on(devices::load_startup(directory.path()));
+        let reseeded = seed_test_records(&runtime, &database, &library, reloaded)
+            .expect("the seam offers its records again");
+
+        let handles: Vec<usize> = reseeded.entries().iter().map(|entry| entry.id).collect();
+        assert_eq!(
+            (0..reseeded.entries().len()).collect::<Vec<_>>(),
+            handles,
+            "every card's handle is its position, so the live list's next handle is free"
+        );
     }
 
     #[test]

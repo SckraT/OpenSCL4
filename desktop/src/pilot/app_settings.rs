@@ -299,6 +299,53 @@ impl SettingsBinding {
             .map_or_else(Vec::new, |(_, ids)| ids)
     }
 
+    /// Reuse the sidebar catalog, including its per-model setting availability.
+    pub(super) fn fill_shortcut(&self, card: &mut crate::OverviewBlockData) {
+        let Some(confirmed) = &self.confirmed else {
+            return;
+        };
+        let setting = |id| catalog::setting(confirmed, &self.readout, id);
+        match card.page {
+            Page::Comfort => {
+                let mut toggles = self
+                    .catalog_ids(SettingGroup::Comfort)
+                    .into_iter()
+                    .filter_map(|id| match setting(id) {
+                        Some(LibrarySetting::Toggle { value }) => Some((id, value)),
+                        _ => None,
+                    });
+                if let Some((id, on)) = toggles.next() {
+                    card.on = on;
+                    card.total = 1;
+                    card.number = i32::from(on);
+                    for (_, enabled) in toggles {
+                        card.total += 1;
+                        card.number += i32::from(enabled);
+                    }
+                    if card.total == 1 {
+                        card.text = id.translate().into();
+                    }
+                } else if let Some(LibrarySetting::I32Range { value, .. }) =
+                    setting(SettingId::Volume)
+                {
+                    card.number = value;
+                } else {
+                    card.number = -1;
+                }
+            }
+            Page::Power => {
+                if let Some(timer) = setting(SettingId::AutoPowerOff) {
+                    card.text = openscq30_lib::settings::localize_value(
+                        Some(&timer),
+                        &timer.clone().into(),
+                    )
+                    .into();
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// Whether the model reports both earbud sides, so the Controls page offers the side choice.
     fn has_sides(&self) -> bool {
         self.confirmed.is_some_and(|state| {

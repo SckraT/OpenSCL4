@@ -6,8 +6,10 @@
 #![allow(clippy::type_complexity, async_fn_in_trait)]
 mod api;
 pub mod client;
+#[cfg(feature = "legacy-protocol")]
 mod connection_backend;
 mod device_model;
+#[cfg(feature = "legacy-protocol")]
 mod devices;
 pub mod discovery;
 pub mod i18n;
@@ -17,6 +19,7 @@ pub mod storage;
 pub mod util;
 
 pub use api::*;
+#[cfg(feature = "legacy-protocol")]
 pub use connection_backend::*;
 pub use device_model::DeviceModel;
 pub use discovery::{

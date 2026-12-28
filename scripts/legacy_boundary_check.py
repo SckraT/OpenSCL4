@@ -119,7 +119,7 @@ merged remains an explicit reviewed change by the integrator.
 
 What remains for human review (not proven by this static check)
 ---------------------------------------------------------------
-  * the still-shipping legacy paths themselves (gui/, lib/src/devices/**,
+  * the still-shipping legacy paths themselves (lib/src/devices/**,
     lib/src/api/**, lib/src/connection_backend.rs, desktop/src/controller.rs,
     desktop/src/app/**), which are expected to reference legacy surfaces;
   * desktop/src/pilot's use of crate::app::{tray, tray_panel, tray_panel_host}
