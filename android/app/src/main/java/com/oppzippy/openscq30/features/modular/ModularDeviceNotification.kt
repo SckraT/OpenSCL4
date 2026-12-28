@@ -20,7 +20,7 @@ import com.oppzippy.openscq30.lib.wrapper.toValue
 /**
  * The one device notification of the shared modular surface state.
  *
- * Both the modular surface sink and the closed-mode foreground `DeviceService` use this builder, so the
+ * Both the modular surface sink and the foreground `DeviceService` use this builder, so the
  * device notification has one publisher and one id. It reuses the existing device service channel and
  * notification id. Only the public model code, confirmed values and configured slot labels enter the
  * notification; no address, serial number or source name is available here.
@@ -68,8 +68,6 @@ internal object ModularDeviceNotification {
         val title = when (surface) {
             is ModularPilotSurface.Inactive -> return null
 
-            is ModularPilotSurface.Suppressed -> return null
-
             is ModularPilotSurface.Connecting ->
                 context.getString(R.string.modular_pilot_notification_connecting, label)
 
@@ -90,7 +88,6 @@ internal object ModularDeviceNotification {
                     surface.failure.failureLine(context)
 
             is ModularPilotSurface.Inactive,
-            is ModularPilotSurface.Suppressed,
             is ModularPilotSurface.Connecting,
             is ModularPilotSurface.Lost,
             -> emptyList()
@@ -105,7 +102,6 @@ internal object ModularDeviceNotification {
             is ModularPilotSurface.Connecting -> context.getString(R.string.modular_pilot_status_connecting)
 
             is ModularPilotSurface.Inactive,
-            is ModularPilotSurface.Suppressed,
             is ModularPilotSurface.Ready,
             -> null
         }

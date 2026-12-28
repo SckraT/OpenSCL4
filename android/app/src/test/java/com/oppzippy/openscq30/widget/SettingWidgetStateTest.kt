@@ -1,14 +1,10 @@
 package com.oppzippy.openscq30.widget
 
 import androidx.datastore.preferences.core.mutablePreferencesOf
-import com.oppzippy.openscq30.features.soundcoredevice.service.ConnectionStatus
-import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceConnectionManager
-import com.oppzippy.openscq30.lib.bindings.SessionFailureReason
-import com.oppzippy.openscq30.lib.wrapper.PairedDevice
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import com.oppzippy.openscq30.features.modular.legacyDeviceModelKey
 import com.oppzippy.openscq30.widget.MODULAR_CONNECTION_LOST
 import com.oppzippy.openscq30.widget.MODULAR_CONNECTION_READY
-import com.oppzippy.openscq30.widget.staleModularReset
-import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -19,7 +15,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SettingWidgetStateTest {
-    private val manager = mockk<DeviceConnectionManager>(relaxed = true)
+    @Test
+    fun modularWidgetsReadTheSelectionsPersistedByVersion102ForEachModel() {
+        val selectedIds = setOf("ambientSoundMode", "ldac")
+        val otherModelIds = setOf("batteryLevelLeft")
+        val preferences = mutablePreferencesOf(
+            stringSetPreferencesKey("settingIds-SoundcoreA3954") to selectedIds,
+            stringSetPreferencesKey("settingIds-SoundcoreA3955") to otherModelIds,
+        )
+
+        assertEquals(selectedIds, preferences[SettingWidget.settingIdsKey(legacyDeviceModelKey("A3954"))])
+        assertEquals(otherModelIds, preferences[SettingWidget.settingIdsKey(legacyDeviceModelKey("A3955"))])
+    }
 
     @Test
     fun retryRendersAnAlreadyPersistedReadyWidget() = runTest {
@@ -32,8 +39,8 @@ class SettingWidgetStateTest {
         val ready = SettingWidgetState.Modular(deviceName = "A3954", connection = MODULAR_CONNECTION_READY)
         assertWidgetRenderRetried(
             initial = ready,
-            expected = SettingWidgetState.Disconnected(emptyList()),
-            replacement = ::staleModularReset,
+            expected = SettingWidgetState.Disconnected,
+            replacement = { SettingWidgetState.Disconnected },
         )
     }
 
@@ -72,48 +79,6 @@ class SettingWidgetStateTest {
 
         assertTrue(publish())
         assertEquals(2, attempts)
-    }
-
-    @Test
-    fun recoveringMapsToTheRecoveringWidgetState() {
-        assertEquals(
-            SettingWidgetState.Recovering("Liberty 4 Pro"),
-            recoveryWidgetState(
-                ConnectionStatus.Recovering(
-                    manager,
-                    "AA:BB",
-                    attempt = 1,
-                    reason = SessionFailureReason.TRANSPORT_LOST,
-                ),
-                "Liberty 4 Pro",
-            ),
-        )
-    }
-
-    @Test
-    fun lostMapsToTheLostWidgetStateWithItsMacAddress() {
-        assertEquals(
-            SettingWidgetState.Lost("Liberty 4 Pro", "AA:BB"),
-            recoveryWidgetState(
-                ConnectionStatus.Lost(manager, "AA:BB", reason = SessionFailureReason.CONNECT_TIMED_OUT),
-                "Liberty 4 Pro",
-            ),
-        )
-    }
-
-    @Test
-    fun connectedIsNotAWidgetRecoveryState() {
-        assertNull(recoveryWidgetState(ConnectionStatus.Connected(manager, "AA:BB"), "Liberty 4 Pro"))
-    }
-
-    @Test
-    fun recoveryStatesSurviveWidgetStateSerialization() {
-        listOf(
-            SettingWidgetState.Recovering("Liberty 4 Pro"),
-            SettingWidgetState.Lost("Liberty 4 Pro", "AA:BB"),
-        ).forEach { state ->
-            assertEquals(state, Json.decodeFromString<SettingWidgetState>(Json.encodeToString(state)))
-        }
     }
 
     @Test
@@ -158,24 +123,10 @@ class SettingWidgetStateTest {
     }
 
     @Test
-    fun aStaleModularWidgetStateIsResetButALegacyStateKeepsItsPairedDevices() {
-        val modular: SettingWidgetState = SettingWidgetState.Modular(
-            deviceName = "A3954",
-            connection = MODULAR_CONNECTION_READY,
-            sequence = 7L,
-        )
-        assertEquals(SettingWidgetState.Disconnected(emptyList()), staleModularReset(modular))
-
-        val legacy: SettingWidgetState = SettingWidgetState.Disconnected(
-            pairedDevices = listOf(
-                PairedDevice(macAddress = "AA:BB:CC:DD:EE:FF", model = "SoundcoreA3954", isDemo = false),
-            ),
-        )
-        assertNull(
-            "the legacy widget must keep its paired-device list across a restart",
-            staleModularReset(legacy),
-        )
-        assertNull(staleModularReset(SettingWidgetState.Connected(deviceName = "Liberty 4 Pro")))
-        assertNull(staleModularReset(null))
+    fun onlyTheDeviceCatalogOwnsTheListOfSavedAddressesAfterAnUpgrade() {
+        val old = """{"type":"com.oppzippy.openscq30.widget.SettingWidgetState.Disconnected","pairedDevices":[{}]}"""
+        assertEquals(SettingWidgetState.Disconnected, decodeWidgetState(old))
+        assertEquals(SettingWidgetState.Disconnected, decodeWidgetState("malformed"))
+        assertFalse(Json.encodeToString<SettingWidgetState>(decodeWidgetState(old)).contains("pairedDevices"))
     }
 }

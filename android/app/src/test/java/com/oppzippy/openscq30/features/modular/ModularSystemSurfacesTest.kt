@@ -5,7 +5,6 @@ import com.oppzippy.openscq30.features.autoconnect.DisconnectOutcome
 import com.oppzippy.openscq30.features.soundcoredevice.ModularTargetResolver
 import com.oppzippy.openscq30.features.soundcoredevice.RfcommServiceDiscovery
 import com.oppzippy.openscq30.features.soundcoredevice.RfcommServiceDiscoverySource
-import com.oppzippy.openscq30.features.soundcoredevice.service.ConnectionStatus
 import com.oppzippy.openscq30.features.soundcoredevice.service.VersionedQuickPresetNotificationSlot
 import com.oppzippy.openscq30.lib.bindings.AvailabilityReason
 import com.oppzippy.openscq30.lib.bindings.ClientSettingAvailability
@@ -638,7 +637,7 @@ class ModularSystemSurfacesTest {
     fun theWidgetConfigurationSourceIsTheModularSnapshotNotALegacyConnection() {
         val state = state(sequence = 4L)
 
-        val source = widgetConfigurationSource(ConnectionStatus.Disconnected, state, legacyOwnsSurfaces = false)
+        val source = widgetConfigurationSource(state)
 
         assertNotNull(source)
         assertEquals("SoundcoreA3954", source?.modelKey)
@@ -646,8 +645,6 @@ class ModularSystemSurfacesTest {
             catalog().groupBy { it.category }.mapValues { (_, entries) -> entries.map { it.settingId } },
             source?.categories?.toMap(),
         )
-        // With the legacy service holding the surfaces there is no legacy connection to configure.
-        assertNull(widgetConfigurationSource(ConnectionStatus.Disconnected, state, legacyOwnsSurfaces = true))
     }
 
     @Test
@@ -655,9 +652,7 @@ class ModularSystemSurfacesTest {
         val closed = view(revision = 2L, connection = ModularPilotConnection.Closed)
         assertNull(
             widgetConfigurationSource(
-                ConnectionStatus.Disconnected,
                 ModularPilotState(sequence = 5L, view = closed, sessionToken = null),
-                legacyOwnsSurfaces = false,
             ),
         )
     }

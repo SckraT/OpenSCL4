@@ -2,7 +2,6 @@ package com.oppzippy.openscq30.features.quicksettings
 
 import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
@@ -16,13 +15,8 @@ import com.oppzippy.openscq30.features.modular.ModularPilotTile
 import com.oppzippy.openscq30.features.modular.summaryRes
 import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkGateReading
-import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
-import com.oppzippy.openscq30.features.soundcoredevice.service.LdacTileState
 import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
-import com.oppzippy.openscq30.lib.wrapper.blockedReason
-import com.oppzippy.openscq30.lib.wrapper.isAvailable
 import com.oppzippy.openscq30.lib.wrapper.toValue
-import com.oppzippy.openscq30.ui.sound.availabilityReasonText
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
@@ -30,7 +24,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -81,10 +74,8 @@ internal fun phoneLinkRefusalTextRes(reading: PhoneLinkGateReading?): Int? = whe
  * while no device is connected or the device has no LDAC. With one earbud it shows the current value and the reason it
  * cannot be switched.
  *
- * The tile consumes the same shared state flow as the pilot screen, notification and widget: the modular pilot's
- * snapshot while a modular session is open, the legacy device service otherwise. While the modular session is the
- * source, a click submits the typed setting write through [ModularDeviceService]; the tile never opens a session or
- * holds its own native subscription.
+ * The tile observes the same snapshot as the notification and widget. A click submits a typed
+ * write through [ModularDeviceService] without opening a session or subscribing to the native link.
  */
 @AndroidEntryPoint
 class LdacTileService : TileService() {
@@ -109,12 +100,7 @@ class LdacTileService : TileService() {
         super.onStartListening()
         listening?.cancel()
         listening = scope.launch {
-            combine(
-                DeviceService.ldacState,
-                ModularPilotTile.state,
-                DeviceService.systemSurfaceOwnership,
-            ) { legacy, modular, ownership -> Triple(legacy, modular, ownership.held) }
-                .collect { (legacy, modular, legacyRunning) -> update(modular, legacy, legacyRunning) }
+            ModularPilotTile.state.collect { update(it) }
         }
     }
 
@@ -132,85 +118,63 @@ class LdacTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        // The legacy service owns the device tile while it runs; the presenter suppresses the modular
-        // surfaces then, so one rule decides who may act.
-        val modular = if (DeviceService.systemSurfaceOwnership.value.held) null else ModularPilotTile.state.value
-        if (modular != null) {
-            if (!modular.writable) return
-            val sessionToken = modular.sessionToken
-            if (sessionToken == null) {
-                // No session owns this tile value: a typed refusal, not a write to whatever is open now.
-                Toast.makeText(applicationContext, R.string.modular_pilot_tile_rejected, Toast.LENGTH_SHORT).show()
-                return
-            }
-            val revision = modular.viewRevision
-            scope.launch {
-                // The published tile state can lag the monitor: ask the same live phone-link gate as the
-                // screen and the system surfaces before writing, and again before calling the result applied.
-                val gate = phoneLinkGateReadingWithinBudget { presenter.controlGateReading() }
-                val refusal = phoneLinkRefusalTextRes(gate)
-                if (refusal != null) {
-                    // The published tile can still show writable=true while the monitor already published
-                    // the link loss, so this click sends nothing: refuse it and still tell the user instead
-                    // of silently consuming the click. No frame was sent, so the wording names only the
-                    // cause the gate observed, never a device rejection.
-                    Toast.makeText(applicationContext, refusal, Toast.LENGTH_SHORT).show()
-                    return@launch
-                }
-                val outcome = try {
-                    // The write is bound to the displayed snapshot's revision as well as its session, like the
-                    // standard screen: a tile value of an older revision is refused before any frame.
-                    modularService.writeSetting(
-                        settingId = "ldac",
-                        value = (!modular.enabled).toValue(),
-                        expectedRevision = revision,
-                        expectedSession = sessionToken,
-                    )
-                } catch (_: Exception) {
-                    null
-                }
-                val accepted = outcome is ModularWriteResult.Applied ||
-                    outcome is ModularWriteResult.AlreadyInState ||
-                    outcome is ModularWriteResult.Accepted
-                if (!accepted || phoneLinkGateBlockedWithinBudget { presenter.isControlBlocked() }) {
-                    Toast.makeText(applicationContext, R.string.modular_pilot_tile_rejected, Toast.LENGTH_SHORT).show()
-                }
-            }
+        val modular = ModularPilotTile.state.value ?: return
+        if (!modular.writable) return
+        val sessionToken = modular.sessionToken
+        if (sessionToken == null) {
+            // No session owns this tile value: a typed refusal, not a write to whatever is open now.
+            Toast.makeText(applicationContext, R.string.modular_pilot_tile_rejected, Toast.LENGTH_SHORT).show()
             return
         }
-        val state = DeviceService.ldacState.value ?: return
-        if (!state.availability.isAvailable()) return
-        sendBroadcast(
-            Intent(DeviceService.ACTION_SET_SETTING_VALUE)
-                .setPackage(packageName)
-                .putExtra(DeviceService.INTENT_EXTRA_SETTING_ID, "ldac")
-                .putExtra(DeviceService.INTENT_EXTRA_SETTING_VALUE, (!state.enabled).toValue()),
-        )
+        val revision = modular.viewRevision
+        scope.launch {
+            // The published tile state can lag the monitor: ask the same live phone-link gate as the
+            // screen and the system surfaces before writing, and again before calling the result applied.
+            val gate = phoneLinkGateReadingWithinBudget { presenter.controlGateReading() }
+            val refusal = phoneLinkRefusalTextRes(gate)
+            if (refusal != null) {
+                // The published tile can still show writable=true while the monitor already published
+                // the link loss, so this click sends nothing: refuse it and still tell the user instead
+                // of silently consuming the click. No frame was sent, so the wording names only the
+                // cause the gate observed, never a device rejection.
+                Toast.makeText(applicationContext, refusal, Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val outcome = try {
+                // The write is bound to the displayed snapshot's revision as well as its session, like the
+                // standard screen: a tile value of an older revision is refused before any frame.
+                modularService.writeSetting(
+                    settingId = "ldac",
+                    value = (!modular.enabled).toValue(),
+                    expectedRevision = revision,
+                    expectedSession = sessionToken,
+                )
+            } catch (_: Exception) {
+                null
+            }
+            val accepted = outcome is ModularWriteResult.Applied ||
+                outcome is ModularWriteResult.AlreadyInState ||
+                outcome is ModularWriteResult.Accepted
+            if (!accepted || phoneLinkGateBlockedWithinBudget { presenter.isControlBlocked() }) {
+                Toast.makeText(applicationContext, R.string.modular_pilot_tile_rejected, Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
-    private fun update(modular: ModularLdacTileState?, state: LdacTileState?, legacyRunning: Boolean) {
+    private fun update(modularState: ModularLdacTileState?) {
         val tile = qsTile ?: return
         tile.label = getString(R.string.sound_ldac_tile)
-        val modularState = modular.takeUnless { legacyRunning }
-        val enabled = modularState?.enabled ?: state?.enabled
-        tile.state = when (enabled) {
+        tile.state = when (modularState?.enabled) {
             null -> Tile.STATE_UNAVAILABLE
             true -> Tile.STATE_ACTIVE
             false -> Tile.STATE_INACTIVE
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             tile.subtitle = when {
-                modularState != null && modularState.reason != null ->
-                    getString(modularState.reason.summaryRes())
-
-                modularState != null && !modularState.writable ->
-                    getString(R.string.modular_pilot_tile_unavailable)
-
-                modularState != null -> null
-
-                state == null -> getString(R.string.sound_ldac_tile_unavailable)
-
-                else -> state.availability.blockedReason()?.let { getString(availabilityReasonText(it)) }
+                modularState == null -> getString(R.string.sound_ldac_tile_unavailable)
+                modularState.reason != null -> getString(modularState.reason.summaryRes())
+                !modularState.writable -> getString(R.string.modular_pilot_tile_unavailable)
+                else -> null
             }
         }
         tile.updateTile()

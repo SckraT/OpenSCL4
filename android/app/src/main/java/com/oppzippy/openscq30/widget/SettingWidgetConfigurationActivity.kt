@@ -55,11 +55,8 @@ import com.oppzippy.openscq30.features.modular.ModularPilotState
 import com.oppzippy.openscq30.features.modular.legacyDeviceModelKey
 import com.oppzippy.openscq30.features.modular.snapshot
 import com.oppzippy.openscq30.features.modular.toDeviceSettingsContent
-import com.oppzippy.openscq30.features.soundcoredevice.service.ConnectionStatus
-import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
 import com.oppzippy.openscq30.lib.bindings.translateCategoryId
 import com.oppzippy.openscq30.lib.bindings.translateSettingId
-import com.oppzippy.openscq30.ui.DeviceServiceConnection
 import com.oppzippy.openscq30.ui.theme.OpenSCQ30Theme
 import com.oppzippy.openscq30.ui.utils.LabeledSwitch
 import dagger.hilt.android.AndroidEntryPoint
@@ -67,7 +64,6 @@ import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 @AndroidEntryPoint
@@ -79,7 +75,6 @@ class SettingWidgetConfigurationActivity : ComponentActivity() {
     @Inject
     lateinit var modularCoordinator: AutoConnectCoordinator
 
-    private val deviceServiceConnection = DeviceServiceConnection()
     private val configurationSource = MutableStateFlow<WidgetConfigurationSource?>(null)
     private val enabledSettingIds: MutableStateFlow<Set<String>?> = MutableStateFlow(null)
     private val isCompactLayout: MutableStateFlow<Boolean?> = MutableStateFlow(null)
@@ -87,18 +82,6 @@ class SettingWidgetConfigurationActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        lifecycleScope.launch {
-            DeviceService.isRunning.collectLatest { isRunning ->
-                if (isRunning) {
-                    bindService(
-                        Intent(this@SettingWidgetConfigurationActivity, DeviceService::class.java),
-                        deviceServiceConnection,
-                        0,
-                    )
-                }
-            }
-        }
 
         val appWidgetId =
             intent?.extras?.getInt(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
@@ -120,13 +103,8 @@ class SettingWidgetConfigurationActivity : ComponentActivity() {
         }
 
         lifecycleScope.launch {
-            combine(
-                deviceServiceConnection.connectionStatusFlow,
-                modularCoordinator.pilotState,
-                DeviceService.systemSurfaceOwnership,
-            ) { connectionStatus, pilotState, ownership ->
-                widgetConfigurationSource(connectionStatus, pilotState, ownership.held)
-            }.collectLatest { source ->
+            modularCoordinator.pilotState.collectLatest { pilotState ->
+                val source = widgetConfigurationSource(pilotState)
                 configurationSource.value = source
                 if (source == null) {
                     enabledSettingIds.value = null
@@ -189,7 +167,7 @@ class SettingWidgetConfigurationActivity : ComponentActivity() {
 
     private suspend fun refreshWidget(appWidgetId: Int): Boolean {
         val updated = try {
-            widgetInitializer.initialize(appWidgetId) { deviceServiceConnection.connectionStatusFlow.value }
+            widgetInitializer.initialize(appWidgetId)
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (failure: Exception) {
@@ -200,15 +178,6 @@ class SettingWidgetConfigurationActivity : ComponentActivity() {
             Toast.makeText(applicationContext, R.string.widget_update_failed, Toast.LENGTH_SHORT).show()
         }
         return updated
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        try {
-            unbindService(deviceServiceConnection)
-        } catch (_: IllegalArgumentException) {
-            // If the service was never bound, that's fine
-        }
     }
 
     private fun setSettingIdEnabled(appWidgetId: Int, deviceModel: String, settingId: String, isEnabled: Boolean) {
@@ -431,25 +400,8 @@ internal data class WidgetConfigurationSource(
     val categories: List<Pair<String, List<String>>>,
 )
 
-/**
- * The configuration source of the widget: the shared modular snapshot while the modular surface owns
- * the session, the legacy connected device otherwise.
- *
- * The shared snapshot is the same one the notification, the widget and the standard screen render, so
- * the configuration list never opens another session or holds its own subscription.
- */
-internal fun widgetConfigurationSource(
-    connectionStatus: ConnectionStatus,
-    pilotState: ModularPilotState,
-    legacyOwnsSurfaces: Boolean,
-): WidgetConfigurationSource? {
-    if (!legacyOwnsSurfaces) {
-        modularWidgetConfigurationSource(pilotState)?.let { return it }
-    }
-    return legacyWidgetConfigurationSource(connectionStatus)
-}
-
-private fun modularWidgetConfigurationSource(pilotState: ModularPilotState): WidgetConfigurationSource? {
+/** Read the same confirmed snapshot as the notification and standard screen. */
+internal fun widgetConfigurationSource(pilotState: ModularPilotState): WidgetConfigurationSource? {
     val snapshot = pilotState.snapshot() ?: return null
     val content = snapshot.toDeviceSettingsContent()
     return WidgetConfigurationSource(
@@ -458,19 +410,4 @@ private fun modularWidgetConfigurationSource(pilotState: ModularPilotState): Wid
             category to settings.map { it.first }
         },
     )
-}
-
-private fun legacyWidgetConfigurationSource(connectionStatus: ConnectionStatus): WidgetConfigurationSource? {
-    val connected = connectionStatus as? ConnectionStatus.Connected ?: return null
-    return try {
-        val device = connected.deviceManager.device
-        WidgetConfigurationSource(
-            modelKey = device.model(),
-            categories = device.categories().map { categoryId ->
-                categoryId to device.settingsInCategory(categoryId)
-            },
-        )
-    } catch (_: IllegalStateException) {
-        null
-    }
 }
