@@ -12,6 +12,7 @@ import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.features.modular.DISCONNECTED_FAILURE
 import com.oppzippy.openscq30.features.modular.ModularDeviceNotification
+import com.oppzippy.openscq30.features.modular.ModularPilotActionReceiver
 import com.oppzippy.openscq30.features.modular.ModularPilotState
 import com.oppzippy.openscq30.features.modular.ModularPilotSurface
 import com.oppzippy.openscq30.features.modular.ModularPilotSurfacePresenter
@@ -29,6 +30,7 @@ import com.oppzippy.openscq30.features.phonelink.canonicalMacAddress
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import java.time.Duration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
@@ -143,6 +145,30 @@ class DeviceServiceForegroundNotificationTest {
         assertEquals(8, service.stopSelfResultId)
         assertTrue(service.isForegroundStopped)
         assertFalse(DeviceService.isRunning.value)
+    }
+
+    @Test
+    fun aDelayedManualStartRestoresTheRunningSignalOfTheSameBoundService() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val intent = Intent(context, DeviceService::class.java)
+            .putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, address)
+        val mainLooper = shadowOf(Looper.getMainLooper())
+        deviceService.onStartCommand(intent, 0, 1)
+        deviceService.onBind(intent)
+        mainLooper.idle()
+        val selection = requireNotNull(DeviceService.modularSelectionForSurfaceDisconnect())
+
+        state.value = ModularPilotState(sequence = 8L, view = closedView(4uL).toPilotView())
+        ModularPilotActionReceiver().stopClosedModeService(context, 8L, selection)
+        mainLooper.idleFor(Duration.ofSeconds(20))
+        assertFalse(DeviceService.isRunning.value)
+
+        deviceService.onStartCommand(intent, 0, 2)
+        mainLooper.idle()
+
+        assertTrue("the same service instance publishes that it is running again", DeviceService.isRunning.value)
+        assertEquals(canonicalMacAddress(address), deviceService.modularTargetAddress.value)
+        verify(exactly = 2) { deviceService.modularCoordinator.requestServiceStart(any(), false, any()) }
     }
 
     @Test

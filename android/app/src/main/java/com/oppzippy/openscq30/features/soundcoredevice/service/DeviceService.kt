@@ -173,11 +173,14 @@ class DeviceService : LifecycleService() {
 
         val macAddress = intent?.getStringExtra(INTENT_EXTRA_MAC_ADDRESS)
         if (macAddress != null) {
-            connections.select(
+            // A new start can reach a service that is still bound after it stopped its previous start.
+            _isRunning.value = true
+            val selected = connections.select(
                 macAddress,
                 fromSystemEvent = intent.getBooleanExtra(INTENT_EXTRA_FROM_SYSTEM_EVENT, false),
                 stopIfRefused = { stopRefusedStart(startId) },
             )
+            if (!selected) stopRefusedStart(startId)
         }
 
         return START_NOT_STICKY

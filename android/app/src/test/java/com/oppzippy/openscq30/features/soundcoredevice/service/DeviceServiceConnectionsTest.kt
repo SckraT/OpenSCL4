@@ -2,6 +2,7 @@ package com.oppzippy.openscq30.features.soundcoredevice.service
 
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectEventRouter
+import com.oppzippy.openscq30.features.autoconnect.DisconnectOutcome
 import com.oppzippy.openscq30.features.modular.FakeModularSessions
 import com.oppzippy.openscq30.features.modular.ModularDeviceService
 import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
@@ -139,6 +140,42 @@ class DeviceServiceConnectionsTest {
         // A second call is a no-op and touches nothing again.
         fixture.connections.stop()
         assertEquals(1, bridge.closeCount)
+    }
+
+    @Test
+    fun aManualStartReopensTheSessionAfterASurfaceStopKeepsTheBoundServiceAlive() = runTest {
+        val fixture = fixture(listOf(realA3954()))
+        fixture.connections.select(ADDRESS)
+        runCurrent()
+        val original = fixture.bridges.last()
+        original.emitReady()
+        runCurrent()
+        val state = fixture.coordinator.pilotState.value
+        val selection = requireNotNull(fixture.connections.modularSelectionForSurfaceDisconnect())
+        assertEquals(
+            DisconnectOutcome.DISCONNECTED,
+            fixture.coordinator.disconnectSession(state.sessionToken, state.sequence),
+        )
+        assertTrue(
+            fixture.connections.stopAfterSurfaceDisconnect(selection, fixture.coordinator.pilotState.value.sequence) {
+                true
+            },
+        )
+        assertEquals(ModularConnection.Closed, fixture.coordinator.sessionView.value.connection)
+        assertEquals(1, original.closeCount)
+
+        // stopSelfResult removed the started state, but a client is still bound. Android delivers
+        // the next manual onStartCommand to the same instance and does not call onCreate again.
+        fixture.connections.select(ADDRESS)
+        runCurrent()
+
+        assertEquals("the next manual start opens a new control session", 2, fixture.bridges.created.size)
+        val reopened = fixture.bridges.last()
+        reopened.emitReady()
+        runCurrent()
+        assertTrue(fixture.coordinator.sessionView.value.connection is ModularConnection.Ready)
+        assertEquals(0, original.activeRegistrations)
+        assertEquals(1, reopened.activeRegistrations)
     }
 
     @Test

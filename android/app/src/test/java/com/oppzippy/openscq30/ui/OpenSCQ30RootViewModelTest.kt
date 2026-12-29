@@ -236,6 +236,7 @@ class OpenSCQ30RootViewModelTest {
         viewModel.selectDevice("device")
         viewModel.onDeviceUnpaired("DEVICE")
         viewModel.retryConnection()
+        viewModel.retryConnection("device")
         verify(exactly = 1) { application.stopService(any()) }
         verify(exactly = 1) { application.startForegroundService(any()) }
         assertNull(viewModel.connectingAddress.value)
@@ -608,6 +609,69 @@ class OpenSCQ30RootViewModelTest {
 
         verify(exactly = 1) { modularCoordinator.requestSessionOpen(expectedRevision = 3L) }
         verify(exactly = 1) { application.startForegroundService(any()) }
+    }
+
+    @Test
+    fun retryAfterNotificationDisconnectStartsTheDeviceAdoptedWithoutASelection() {
+        val mac = "AA:BB:CC:DD:EE:FF"
+        serviceRunning.value = true
+        attachService()
+        modularTarget.value = mac
+        val ready = stateOf(
+            sequence = 2,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+        )
+        modularState.value = ready
+        assertEquals(mac, viewModel.modularScreenState.value?.address)
+        verify(exactly = 0) { application.startForegroundService(any()) }
+
+        modularState.value = ready.copy(
+            sequence = 3,
+            view = ready.view.copy(connection = ModularPilotConnection.Closed),
+            sessionToken = null,
+        )
+        serviceRunning.value = false
+        assertNull(viewModel.modularScreenState.value)
+
+        viewModel.retryConnection("11:22:33:44:55:66")
+        verify(exactly = 0) { application.startForegroundService(any()) }
+        viewModel.retryConnection(mac)
+
+        verify(exactly = 1) { application.startForegroundService(any()) }
+        verify(exactly = 1) { intent.putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, mac) }
+    }
+
+    @Test
+    fun retryStartsTheSavedDeviceWhenCloseOvertakesASelectionOfItsFailedSession() {
+        val mac = "AA:BB:CC:DD:EE:FF"
+        viewModel.selectDevice(mac)
+        attachService()
+        modularTarget.value = mac
+        val failed = stateOf(
+            sequence = 4,
+            connection = ModularPilotConnection.Failed(
+                failure = ModularPilotFailure.Timeout(ModularPilotIoStage.RECEIVE),
+                lastConfirmed = readySnapshot("A3954"),
+            ),
+            token = 9,
+        )
+        modularState.value = failed
+
+        // The list requests retry at this revision. Close wins the coordinator queue, so the
+        // retry of the old revision opens nothing and Closed still belongs to the same selection.
+        viewModel.selectDevice(mac)
+        verify(exactly = 1) { modularCoordinator.requestSessionOpen(expectedRevision = failed.sequence) }
+        modularState.value = failed.copy(
+            sequence = 5,
+            view = failed.view.copy(connection = ModularPilotConnection.Closed),
+            sessionToken = null,
+        )
+
+        viewModel.retryConnection()
+
+        verify(exactly = 2) { application.startForegroundService(any()) }
+        verify(exactly = 2) { intent.putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, mac) }
     }
 
     @Test

@@ -274,7 +274,7 @@ internal fun DeviceScreen(
         SoundConnectionStateScreen(
             connecting = connectingAddress != null,
             onBack = onShowDeviceList,
-            onRetry = viewModel::retryConnection,
+            onRetry = { requestedMacAddress?.let(viewModel::retryConnection) },
         )
     }
 }

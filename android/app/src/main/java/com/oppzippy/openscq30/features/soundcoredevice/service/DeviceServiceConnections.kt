@@ -33,10 +33,14 @@ internal class DeviceServiceConnections(
     private val _modularTargetAddress = MutableStateFlow<String?>(null)
     val modularTargetAddress: StateFlow<String?> = _modularTargetAddress.asStateFlow()
 
-    fun select(macAddress: String, fromSystemEvent: Boolean = false, stopIfRefused: () -> Boolean = { false }) {
+    fun select(
+        macAddress: String,
+        fromSystemEvent: Boolean = false,
+        stopIfRefused: () -> Boolean = { false },
+    ): Boolean {
         val address = canonicalMacAddress(macAddress)
         val request = synchronized(lock) {
-            if (stopped) return
+            if (stopped) return false
             val previous = pending
             if (previous != null) {
                 val sameTarget = previous.address == address
@@ -48,7 +52,7 @@ internal class DeviceServiceConnections(
                     if (!fromSystemEvent) {
                         previous.fromSystemEvent = false
                     }
-                    return
+                    return true
                 }
             }
             latestSelection = nextSelection.incrementAndGet()
@@ -74,6 +78,7 @@ internal class DeviceServiceConnections(
                 allowed
             }
         }
+        return true
     }
 
     private fun finishRefusedStart(request: Selection) {
@@ -83,9 +88,9 @@ internal class DeviceServiceConnections(
                 if (stopped || latestSelection != request.id || pending != null) return@synchronized
                 deferredSurfaceStop?.let { close ->
                     deferredSurfaceStop = null
-                    finishSurfaceStop(close)
+                    if (finishSurfaceStop(close)) return@synchronized
                 }
-                if (!stopped && sessionSelection == null && request.stopIfRefused()) stopped = true
+                if (sessionSelection == null) request.stopIfRefused()
             }
         }
     }
@@ -115,9 +120,10 @@ internal class DeviceServiceConnections(
             return false
         }
         deferredSurfaceStop = null
-        stopped = true
-        // The coordinator already released this session.
+        // The coordinator released this session. A binding can keep the service alive after stopSelfResult,
+        // so its next onStartCommand can still claim a new selection until teardown calls stop().
         sessionSelection = null
+        _modularTargetAddress.value = null
         return true
     }
 
