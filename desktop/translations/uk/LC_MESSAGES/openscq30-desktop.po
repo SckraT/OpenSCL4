@@ -1101,8 +1101,8 @@ msgstr "Про застосунок"
 msgid "OpenSCL4 {} · free software under the GNU GPL 3."
 msgstr "OpenSCL4 {} · вільна програма під GNU GPL 3."
 
-msgid "More"
-msgstr "Докладніше"
+msgid "Based on {} by Kyle Scheuing and contributors."
+msgstr "В основі — {}, який створили Kyle Scheuing і співавтори."
 
 msgid "Diagnostics"
 msgstr "Діагностика"

@@ -1095,8 +1095,8 @@ msgstr "정보"
 msgid "OpenSCL4 {} · free software under the GNU GPL 3."
 msgstr "OpenSCL4 {} · free software under the GNU GPL 3."
 
-msgid "More"
-msgstr "자세히"
+msgid "Based on {} by Kyle Scheuing and contributors."
+msgstr "Kyle Scheuing과 기여자들이 개발한 {}을 기반으로 합니다."
 
 msgid "Diagnostics"
 msgstr "진단"

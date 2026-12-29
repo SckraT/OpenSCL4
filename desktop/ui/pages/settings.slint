@@ -291,17 +291,6 @@ component AsideColumn inherits VerticalLayout {
             clicked => { Actions.edit-layout(); }
         }
     }
-    AsidePanel {
-        title: @tr("About");
-        icon: Icons.info;
-        text: @tr("OpenSCL4 {} · free software under the GNU GPL 3.", AppState.app-version);
-        Button {
-            text: @tr("More");
-            has-icon: true;
-            icon: Icons.external;
-            clicked => { Actions.open-uri("https://github.com/SckraT/OpenSCL4"); }
-        }
-    }
     // The modular window opens the diagnostics page from here; the page owns the capture, the review and the
     // archive, so this is a compact way in rather than a second panel with its own actions (#320).
     if AppState.modular: Panel {
@@ -351,6 +340,27 @@ component AsideColumn inherits VerticalLayout {
             has-icon: true;
             icon: Icons.copy;
             clicked => { Actions.copy-logs(); }
+        }
+    }
+    AsidePanel {
+        title: @tr("About");
+        icon: Icons.info;
+        text: @tr("OpenSCL4 {} · free software under the GNU GPL 3.", AppState.app-version)
+            + "\n" + @tr("Based on {} by Kyle Scheuing and contributors.", "OpenSCQ30");
+        VerticalLayout {
+            spacing: Theme.space-2;
+            Button {
+                text: "OpenSCL4";
+                has-icon: true;
+                icon: Icons.external;
+                clicked => { Actions.open-uri("https://github.com/SckraT/OpenSCL4"); }
+            }
+            Button {
+                text: "OpenSCQ30";
+                has-icon: true;
+                icon: Icons.external;
+                clicked => { Actions.open-uri("https://github.com/Oppzippy/OpenSCQ30"); }
+            }
         }
     }
 }
