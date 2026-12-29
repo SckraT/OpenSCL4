@@ -24,6 +24,10 @@ class Snapshot:
     matches: dict[str, Counter[str]]
     outside: set[str]
     exceptions: dict
+    sources: dict[str, str]
+
+    def product_paths(self) -> set[str]:
+        return {path for metrics in self.areas.values() for path in metrics.files}
 
     def counts(self, group=None):
         paths = {path for path in self.matches if not group or self.groups[path] == group}
@@ -43,6 +47,7 @@ def snapshot(files: dict[str, bytes]) -> Snapshot:
     matches = {}
     groups = {}
     outside = set()
+    fingerprints = {}
     for path, raw in files.items():
         name = Path(path)
         lines = Counter()
@@ -65,6 +70,9 @@ def snapshot(files: dict[str, bytes]) -> Snapshot:
         else:
             groups[path] = "active"
         if name.suffix in AREAS.values():
+            fingerprints[path] = hashlib.sha256(raw).hexdigest()
+            if {"target", "node_modules"}.intersection(name.parts):
+                outside.add(path)
             for area, suffix in AREAS.items():
                 if path.startswith(area + "/") and name.suffix == suffix:
                     if not text and raw:
@@ -72,19 +80,27 @@ def snapshot(files: dict[str, bytes]) -> Snapshot:
                     sources[area][name] = text
                     break
             else:
-                if not path.startswith(("android/app/src/test/", "android/app/src/androidTest/",
-                                        "android/buildSrc/src/", "desktop/tests/")):
+                android_test_or_build = name.suffix == ".kt" and path.startswith(
+                    ("android/app/src/test/", "android/app/src/androidTest/", "android/buildSrc/src/")
+                )
+                desktop_test = name.suffix == ".rs" and path.startswith("desktop/tests/")
+                if not (android_test_or_build or desktop_test):
                     outside.add(path)
     areas = require_coverage({area: count_sources(items) for area, items in sources.items()})
     for area, items in sources.items():
         for path in items:
             if path.as_posix() not in areas[area].files:
                 groups[path.as_posix()] = "tests"
-    return Snapshot(areas, groups, matches, outside, json.loads(files.get(REGISTER, b"{}")))
+    return Snapshot(areas, groups, matches, outside, json.loads(files.get(REGISTER, b"{}")), fingerprints)
 
 
 def violations(before: Snapshot, after: Snapshot) -> list[str]:
     errors = [f"New source outside measured areas: {path}" for path in sorted(after.outside - before.outside)]
+    product = after.product_paths()
+    removed = {before.sources[path]: path for path in sorted(before.product_paths() - product)}
+    for path, digest in after.sources.items():
+        if path not in product and digest in removed and before.sources.get(path) != digest:
+            errors.append(f"Product source moved out of coverage: {removed[digest]} -> {path}")
     for path, entry in after.exceptions.items():
         if (not all(entry.get(key) for key in ("owner", "reason", "review"))
                 or path not in after.matches or entry.get("sha256") != after.digest(path)):
