@@ -1308,8 +1308,9 @@ class PositiveExamples(Fixture):
         )
         self.assertEqual(
             [(relative, 2, "crate::devices")],
-            [(v.path, v.line, v.target) for v in violations],
+            [(v.path, v.line, v.target) for v in violations if v.path == relative],
         )
+        self.assertIn(("lib/src/lib.rs", "api::*"), {(v.path, v.target) for v in violations})
 
     def test_historical_package_names_in_manifest_metadata_are_not_dependencies(self):
         violations = self.violations(
@@ -1318,11 +1319,14 @@ class PositiveExamples(Fixture):
         )
         self.assertEqual([], violations)
 
-    def test_unreferenced_legacy_fixture_sources_are_outside_the_static_scan(self):
+    def test_even_unreferenced_sources_in_the_clients_are_scanned(self):
         write(self.root, "gui/Cargo.toml", "[dependencies]\nlibcosmic = { workspace = true }\n")
         write(self.root, "desktop/src/controller.rs", "use openscq30_lib::OpenSCQ30Session;\n")
         write(self.root, "lib/src/devices/mod.rs", "use crate::api::session::OpenSCQ30Session;\n")
-        self.assertEqual([], self.check.check(self.root).violations)
+        self.assertEqual(
+            {"desktop/src/controller.rs", "lib/src/devices/mod.rs"},
+            {finding.path for finding in self.check.check(self.root).violations},
+        )
 
 
 class AllowlistRules(Fixture):
@@ -1461,6 +1465,11 @@ class AllowlistRules(Fixture):
 
 
 class AreaCoverage(Fixture):
+    def test_move_to_another_desktop_module_cannot_hide_a_retired_dependency(self):
+        relative = "desktop/src/bindings/renamed.rs"
+        write(self.root, relative, "use crate::controller::Command;\n")
+        self.assertTrue(any(item.path == relative for item in self.check.check(self.root).violations))
+
     def test_every_protected_area_is_present_and_scanned(self):
         result = self.check.check(self.root)
         self.assertGreater(result.checked_files, 0)

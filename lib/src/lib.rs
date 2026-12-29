@@ -12,7 +12,7 @@ pub(crate) mod macros;
 pub(crate) mod serialization;
 pub mod storage;
 
-pub use api::*;
+pub use api::{equalizer_profiles, settings};
 pub use connection_descriptor::ConnectionDescriptor;
 pub use device_model::DeviceModel;
 pub use discovery::{
