@@ -51,7 +51,7 @@
      "group": "information",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3004/demoSettings/information"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "isCharging", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3004/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave1_information.rs::the_single_battery_families_report_the_measured_charging_flag"]}},
     {"id": "batteryLevel", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3004/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_single_state_families_publish_their_confirmed_battery_and_firmware"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_state_families_list_and_read_their_confirmed_information"]}},
@@ -92,14 +92,14 @@
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3004/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "exportCustomEqualizerProfiles",
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3004/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     }
    ]
   },
@@ -118,7 +118,7 @@
      "group": "information",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3005/demoSettings/information"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "isCharging", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3005/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave1_information.rs::the_single_battery_families_report_the_measured_charging_flag"]}},
     {"id": "batteryLevel", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3005/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_single_state_families_publish_their_confirmed_battery_and_firmware"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_state_families_list_and_read_their_confirmed_information"]}},
@@ -152,14 +152,14 @@
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3005/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "exportCustomEqualizerProfiles",
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3005/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "dualConnections", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3005/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_single_state_families_publish_their_comfort_power_and_connection_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_state_families_write_and_confirm_their_controls"]}},
     {
@@ -187,7 +187,7 @@
      "group": "information",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3027/demoSettings/information"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "isCharging", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3027/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave1_information.rs::the_single_battery_families_report_the_measured_charging_flag"]}},
     {"id": "batteryLevel", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3027/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_single_state_families_publish_their_confirmed_battery_and_firmware"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_state_families_list_and_read_their_confirmed_information"]}},
@@ -223,14 +223,14 @@
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3027/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "exportCustomEqualizerProfiles",
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3027/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "wearingDetection", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3027/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_single_state_families_publish_their_comfort_power_and_connection_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_state_families_write_and_confirm_their_controls"]}}
    ]
@@ -250,7 +250,7 @@
      "group": "information",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3028/demoSettings/information"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "isCharging", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3028/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave1_information.rs::the_single_battery_families_report_the_measured_charging_flag"]}},
     {"id": "batteryLevel", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3028/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_single_state_families_publish_their_confirmed_battery_and_firmware"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_state_families_list_and_read_their_confirmed_information"]}},
@@ -286,14 +286,14 @@
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3028/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "exportCustomEqualizerProfiles",
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3028/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "autoPowerOff", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3028/demoSettings/controls"]}, "desktop-session": {"status": "exception", "exception": "EXC-009", "evidence": ["doc:docs/model-parity-wave3-controls.md::60-байтное состояние без блока", "test:core/crates/models/tests/wave3_controls.rs::the_documented_a3028_github_issue_141_state_reports_auto_power_off", "test:core/crates/models/tests/wave3_controls.rs::the_documented_a3028_flathub_issue_34_state_is_a_base_state_only"]}, "cli": {"status": "exception", "exception": "EXC-009", "evidence": ["doc:docs/model-parity-wave3-controls.md::60-байтное состояние без блока", "test:core/crates/models/tests/wave3_controls.rs::the_documented_a3028_github_issue_141_state_reports_auto_power_off", "test:core/crates/models/tests/wave3_controls.rs::the_documented_a3028_flathub_issue_34_state_is_a_base_state_only"]}}
    ]
@@ -313,7 +313,7 @@
      "group": "information",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3029/demoSettings/information"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "isCharging", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3029/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave1_information.rs::the_single_battery_families_report_the_measured_charging_flag"]}},
     {"id": "batteryLevel", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3029/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_single_state_families_publish_their_confirmed_battery_and_firmware"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_state_families_list_and_read_their_confirmed_information"]}},
@@ -349,14 +349,14 @@
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3029/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "exportCustomEqualizerProfiles",
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3029/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "autoPowerOff", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3029/demoSettings/controls"]}, "desktop-session": {"status": "exception", "exception": "EXC-009", "evidence": ["doc:docs/model-parity-wave3-controls.md::60-байтное состояние без блока", "test:core/crates/models/tests/wave3_controls.rs::the_documented_a3028_github_issue_141_state_reports_auto_power_off", "test:core/crates/models/tests/wave3_controls.rs::the_documented_a3028_flathub_issue_34_state_is_a_base_state_only"]}, "cli": {"status": "exception", "exception": "EXC-009", "evidence": ["doc:docs/model-parity-wave3-controls.md::60-байтное состояние без блока", "test:core/crates/models/tests/wave3_controls.rs::the_documented_a3028_github_issue_141_state_reports_auto_power_off", "test:core/crates/models/tests/wave3_controls.rs::the_documented_a3028_flathub_issue_34_state_is_a_base_state_only"]}}
    ]
@@ -376,7 +376,7 @@
      "group": "information",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3030/demoSettings/information"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "isCharging", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3030/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave1_information.rs::the_single_battery_families_report_the_measured_charging_flag"]}},
     {"id": "batteryLevel", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3030/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_single_state_families_publish_their_confirmed_battery_and_firmware"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_state_families_list_and_read_their_confirmed_information"]}},
@@ -412,14 +412,14 @@
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3030/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "exportCustomEqualizerProfiles",
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3030/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "wearingDetection", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3030/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_single_state_families_publish_their_comfort_power_and_connection_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_state_families_write_and_confirm_their_controls"]}}
    ]
@@ -439,7 +439,7 @@
      "group": "information",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3031/demoSettings/information"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "twsStatus", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3031/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_separate_identity_families_list_and_read_their_confirmed_information"]}},
     {
@@ -486,14 +486,14 @@
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3031/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "exportCustomEqualizerProfiles",
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3031/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "autoPowerOff",
@@ -526,7 +526,7 @@
      "group": "information",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3033/demoSettings/information"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "isCharging", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3033/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave1_information.rs::the_single_battery_families_report_the_measured_charging_flag"]}},
     {"id": "batteryLevel", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3033/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_single_state_families_publish_their_confirmed_battery_and_firmware"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_state_families_list_and_read_their_confirmed_information"]}},
@@ -560,14 +560,14 @@
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3033/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "exportCustomEqualizerProfiles",
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3033/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "wearingDetection", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3033/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_single_state_families_publish_their_comfort_power_and_connection_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_state_families_write_and_confirm_their_controls"]}}
    ]
@@ -588,7 +588,7 @@
      "group": "information",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3035/demoSettings/information"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "singlePress", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3035/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_wave_three_information_rows_are_published_on_about", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3035_block_reports_its_measured_sub_modes"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave3_controls.rs::the_packed_families_list_their_confirmed_sub_modes", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3035_block_reports_its_measured_sub_modes"]}},
     {"id": "batteryLevel", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3035/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_batch_five_families_publish_their_confirmed_batteries_and_firmware"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_with_peers_batch_five_families_confirm_their_mode_controls"]}},
@@ -645,14 +645,14 @@
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3035/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "exportCustomEqualizerProfiles",
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3035/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "doublePress",
@@ -697,7 +697,7 @@
      "group": "information",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/information"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "singlePress", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_wave_three_information_rows_are_published_on_about", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3040_block_reports_its_measured_sub_modes"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave3_controls.rs::the_packed_families_list_their_confirmed_sub_modes", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3040_block_reports_its_measured_sub_modes"]}},
     {"id": "batteryLevel", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_batch_four_families_publish_their_confirmed_batteries_and_firmware"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_with_peers_family_confirms_its_mode_controls"]}},
@@ -761,14 +761,14 @@
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "exportCustomEqualizerProfiles",
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "doublePress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_with_peers_family_confirms_its_mode_controls"]}},
     {"id": "normalModeInCycle", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3040/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_with_peers_family_confirms_its_mode_controls"]}},
@@ -807,7 +807,7 @@
      "group": "information",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3062/demoSettings/information"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "singlePress", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3062/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_wave_three_information_rows_are_published_on_about", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3062_block_reports_its_measured_sub_modes"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave3_controls.rs::the_packed_families_list_their_confirmed_sub_modes", "test:core/crates/models/tests/wave3_controls.rs::the_packed_a3062_block_reports_its_measured_sub_modes"]}},
     {"id": "isCharging", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3062/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave1_information.rs::the_single_battery_families_report_the_measured_charging_flag"]}},
@@ -865,14 +865,14 @@
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3062/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "exportCustomEqualizerProfiles",
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3062/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "doublePress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3062/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_five_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_with_peers_batch_five_families_confirm_their_mode_controls"]}},
     {"id": "normalModeInCycle", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3062/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_five_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_with_peers_batch_five_families_confirm_their_mode_controls"]}},
@@ -912,7 +912,7 @@
      "group": "information",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3116/demoSettings/information"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "isCharging", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3116/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_state_families_list_and_read_their_confirmed_information"]}},
     {"id": "batteryLevel", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3116/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_single_state_families_publish_their_confirmed_battery_and_firmware"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_state_families_list_and_read_their_confirmed_information"]}},
@@ -952,14 +952,14 @@
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3116/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "exportCustomEqualizerProfiles",
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3116/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "volume", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3116/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_light_and_prompt_families_show_their_own_settings"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_single_state_families_write_and_confirm_their_controls"]}},
     {
@@ -987,7 +987,7 @@
      "group": "information",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3330/demoSettings/information"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "twsStatus", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3330/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_with_peers_batch_five_families_read_and_control_their_confirmed_state"]}},
     {"id": "hostDevice", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3330/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave1_information.rs::the_tws_status_families_report_the_measured_host_device"]}},
@@ -1025,14 +1025,14 @@
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3330/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "exportCustomEqualizerProfiles",
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3330/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "buttonsEnabled",
@@ -1085,7 +1085,7 @@
      "group": "information",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/information"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "twsStatus", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_with_peers_family_reads_and_controls_its_confirmed_state"]}},
     {"id": "hostDevice", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave1_information.rs::the_tws_status_families_report_the_measured_host_device"]}},
@@ -1123,14 +1123,14 @@
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "exportCustomEqualizerProfiles",
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "buttonsEnabled", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_with_peers_family_reads_and_controls_its_confirmed_state"]}},
     {"id": "leftDoublePress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3388/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_with_peers_family_reads_and_controls_its_confirmed_state"]}},
@@ -1165,7 +1165,7 @@
      "group": "information",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3876/demoSettings/information"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "twsStatus", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3876/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_with_peers_batch_five_families_read_and_control_their_confirmed_state"]}},
     {"id": "hostDevice", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3876/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave1_information.rs::the_tws_status_families_report_the_measured_host_device"]}},
@@ -1202,14 +1202,14 @@
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3876/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "exportCustomEqualizerProfiles",
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3876/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "leftSinglePress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3876/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_five_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_with_peers_batch_five_families_read_and_control_their_confirmed_state"]}},
     {"id": "rightSinglePress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3876/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_five_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_with_peers_batch_five_families_read_and_control_their_confirmed_state"]}},
@@ -1296,7 +1296,7 @@
      "group": "information",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3909/demoSettings/information"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "isChargingLeft", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3909/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave1_information.rs::the_dual_battery_families_report_the_measured_per_side_charging_flags"]}},
     {"id": "isChargingRight", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3909/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave1_information.rs::the_dual_battery_families_report_the_measured_per_side_charging_flags"]}},
@@ -1333,14 +1333,14 @@
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3909/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "exportCustomEqualizerProfiles",
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3909/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "leftDoublePress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3909/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_remaining_families_publish_their_controls_sleep_and_effect_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_separate_identity_families_keep_their_controls"]}},
     {"id": "leftLongPress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3909/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_remaining_families_publish_their_controls_sleep_and_effect_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_separate_identity_families_keep_their_controls"]}},
@@ -1363,7 +1363,7 @@
      "group": "information",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3926/demoSettings/information"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "twsStatus", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3926/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_separate_identity_families_list_and_read_their_confirmed_information"]}},
     {"id": "hostDevice", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3926/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave1_information.rs::the_tws_status_families_report_the_measured_host_device"]}},
@@ -1402,14 +1402,14 @@
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3926/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "exportCustomEqualizerProfiles",
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3926/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "leftDoublePress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3926/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_remaining_families_publish_their_controls_sleep_and_effect_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_separate_identity_families_keep_their_controls"]}},
     {"id": "leftLongPress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3926/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_remaining_families_publish_their_controls_sleep_and_effect_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_separate_identity_families_keep_their_controls"]}},
@@ -1435,7 +1435,7 @@
      "group": "information",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3930/demoSettings/information"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "twsStatus", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3930/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_separate_identity_families_list_and_read_their_confirmed_information"]}},
     {"id": "hostDevice", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3930/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave1_information.rs::the_tws_status_families_report_the_measured_host_device"]}},
@@ -1481,14 +1481,14 @@
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3930/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "exportCustomEqualizerProfiles",
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3930/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "leftDoublePress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3930/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_remaining_families_publish_their_controls_sleep_and_effect_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_separate_identity_families_keep_their_controls"]}},
     {"id": "leftLongPress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3930/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_remaining_families_publish_their_controls_sleep_and_effect_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_separate_identity_families_keep_their_controls"]}},
@@ -1514,7 +1514,7 @@
      "group": "information",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3931/demoSettings/information"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "twsStatus", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3931/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_drc_separate_identity_families_confirm_their_ambient_controls"]}},
     {"id": "hostDevice", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3931/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave1_information.rs::the_tws_status_families_report_the_measured_host_device"]}},
@@ -1568,14 +1568,14 @@
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3931/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "exportCustomEqualizerProfiles",
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3931/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "leftDoublePress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3931/demoSettings/controls"]}, "desktop-session": {"status": "exception", "exception": "EXC-008", "evidence": ["doc:docs/model-parity-fill-batch4.md::Захваченное reference-состояние A3931/A3935 сообщает все кнопки отключёнными", "test:core/crates/models/tests/a3931_family.rs::enables_the_disabled_reference_button_and_refuses_an_unknown_action"]}, "cli": {"status": "exception", "exception": "EXC-008", "evidence": ["doc:docs/model-parity-fill-batch4.md::Захваченное reference-состояние A3931/A3935 сообщает все кнопки отключёнными", "test:core/crates/models/tests/a3931_family.rs::enables_the_disabled_reference_button_and_refuses_an_unknown_action"]}},
     {"id": "leftLongPress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3931/demoSettings/controls"]}, "desktop-session": {"status": "exception", "exception": "EXC-008", "evidence": ["doc:docs/model-parity-fill-batch4.md::Захваченное reference-состояние A3931/A3935 сообщает все кнопки отключёнными", "test:core/crates/models/tests/a3931_family.rs::enables_the_disabled_reference_button_and_refuses_an_unknown_action"]}, "cli": {"status": "exception", "exception": "EXC-008", "evidence": ["doc:docs/model-parity-fill-batch4.md::Захваченное reference-состояние A3931/A3935 сообщает все кнопки отключёнными", "test:core/crates/models/tests/a3931_family.rs::enables_the_disabled_reference_button_and_refuses_an_unknown_action"]}},
@@ -1603,7 +1603,7 @@
      "group": "information",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3933/demoSettings/information"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "twsStatus", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3933/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_drc_batch_six_families_read_and_control_their_confirmed_state"]}},
     {"id": "hostDevice", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3933/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave1_information.rs::the_tws_status_families_report_the_measured_host_device"]}},
@@ -1658,14 +1658,14 @@
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3933/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "exportCustomEqualizerProfiles",
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3933/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "leftDoublePress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3933/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_six_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_drc_batch_six_families_read_and_control_their_confirmed_state"]}},
     {"id": "leftLongPress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3933/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_six_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_drc_batch_six_families_read_and_control_their_confirmed_state"]}},
@@ -1697,7 +1697,7 @@
      "group": "information",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3935/demoSettings/information"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "twsStatus", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3935/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_drc_separate_identity_families_confirm_their_ambient_controls"]}},
     {"id": "hostDevice", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3935/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave1_information.rs::the_tws_status_families_report_the_measured_host_device"]}},
@@ -1751,14 +1751,14 @@
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3935/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "exportCustomEqualizerProfiles",
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3935/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "leftDoublePress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3935/demoSettings/controls"]}, "desktop-session": {"status": "exception", "exception": "EXC-008", "evidence": ["doc:docs/model-parity-fill-batch4.md::Захваченное reference-состояние A3931/A3935 сообщает все кнопки отключёнными", "test:core/crates/models/tests/a3931_family.rs::enables_the_disabled_reference_button_and_refuses_an_unknown_action"]}, "cli": {"status": "exception", "exception": "EXC-008", "evidence": ["doc:docs/model-parity-fill-batch4.md::Захваченное reference-состояние A3931/A3935 сообщает все кнопки отключёнными", "test:core/crates/models/tests/a3931_family.rs::enables_the_disabled_reference_button_and_refuses_an_unknown_action"]}},
     {"id": "leftLongPress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3935/demoSettings/controls"]}, "desktop-session": {"status": "exception", "exception": "EXC-008", "evidence": ["doc:docs/model-parity-fill-batch4.md::Захваченное reference-состояние A3931/A3935 сообщает все кнопки отключёнными", "test:core/crates/models/tests/a3931_family.rs::enables_the_disabled_reference_button_and_refuses_an_unknown_action"]}, "cli": {"status": "exception", "exception": "EXC-008", "evidence": ["doc:docs/model-parity-fill-batch4.md::Захваченное reference-состояние A3931/A3935 сообщает все кнопки отключёнными", "test:core/crates/models/tests/a3931_family.rs::enables_the_disabled_reference_button_and_refuses_an_unknown_action"]}},
@@ -1788,7 +1788,7 @@
      "group": "information",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3936/demoSettings/information"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "twsStatus", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3936/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_space_a40_batch_six_family_reads_its_confirmed_state"]}},
     {"id": "hostDevice", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3936/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave1_information.rs::the_tws_status_families_report_the_measured_host_device"]}},
@@ -1839,14 +1839,14 @@
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3936/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "exportCustomEqualizerProfiles",
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3936/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "leftSinglePress",
@@ -1899,7 +1899,7 @@
      "group": "information",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3939/demoSettings/information"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "twsStatus", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3939/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_drc_batch_six_families_read_and_control_their_confirmed_state"]}},
     {"id": "hostDevice", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3939/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave1_information.rs::the_tws_status_families_report_the_measured_host_device"]}},
@@ -1954,14 +1954,14 @@
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3939/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "exportCustomEqualizerProfiles",
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3939/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "leftDoublePress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3939/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_six_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_drc_batch_six_families_read_and_control_their_confirmed_state"]}},
     {"id": "leftLongPress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3939/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_six_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_drc_batch_six_families_read_and_control_their_confirmed_state"]}},
@@ -1993,7 +1993,7 @@
      "group": "information",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3944/demoSettings/information"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "isChargingLeft", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3944/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave1_information.rs::the_dual_battery_families_report_the_measured_per_side_charging_flags"]}},
     {"id": "isChargingRight", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3944/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave1_information.rs::the_dual_battery_families_report_the_measured_per_side_charging_flags"]}},
@@ -2029,14 +2029,14 @@
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3944/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "exportCustomEqualizerProfiles",
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3944/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "leftSinglePress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3944/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_remaining_families_publish_their_controls_sleep_and_effect_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_families_keep_their_controls"]}},
     {"id": "rightSinglePress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3944/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_remaining_families_publish_their_controls_sleep_and_effect_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_families_keep_their_controls"]}},
@@ -2062,7 +2062,7 @@
      "group": "information",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/information"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "twsStatus", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_batch_four_families_read_their_confirmed_state"]}},
     {"id": "hostDevice", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave1_information.rs::the_tws_status_families_report_the_measured_host_device"]}},
@@ -2102,14 +2102,14 @@
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "exportCustomEqualizerProfiles",
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "leftDoublePress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_batch_four_families_read_their_confirmed_state"]}},
     {"id": "leftLongPress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3945/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_batch_four_families_read_their_confirmed_state"]}},
@@ -2139,7 +2139,7 @@
      "group": "information",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3947/demoSettings/information"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "serialNumber",
@@ -2216,14 +2216,14 @@
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3947/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "exportCustomEqualizerProfiles",
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3947/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "leftSinglePress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3947/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_seven_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_liberty_four_nc_batch_seven_controls_its_confirmed_state"]}},
     {"id": "rightSinglePress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3947/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_seven_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_liberty_four_nc_batch_seven_controls_its_confirmed_state"]}},
@@ -2263,7 +2263,7 @@
      "group": "information",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3948/demoSettings/information"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "serialNumber",
@@ -2302,14 +2302,14 @@
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3948/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "exportCustomEqualizerProfiles",
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3948/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "leftSinglePress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3948/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_batch_four_families_read_their_confirmed_state"]}},
     {"id": "rightSinglePress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3948/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_four_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_batch_four_families_read_their_confirmed_state"]}},
@@ -2336,7 +2336,7 @@
      "group": "information",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3949/demoSettings/information"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "serialNumber",
@@ -2380,14 +2380,14 @@
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3949/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "exportCustomEqualizerProfiles",
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3949/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "leftSinglePress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3949/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_remaining_families_publish_their_controls_sleep_and_effect_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_families_keep_their_controls"]}},
     {"id": "rightSinglePress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3949/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_remaining_families_publish_their_controls_sleep_and_effect_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_families_keep_their_controls"]}},
@@ -2415,7 +2415,7 @@
      "group": "information",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3951/demoSettings/information"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "twsStatus", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3951/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_separate_identity_batch_five_family_controls_its_confirmed_state"]}},
     {"id": "hostDevice", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3951/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave1_information.rs::the_tws_status_families_report_the_measured_host_device"]}},
@@ -2464,14 +2464,14 @@
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3951/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "exportCustomEqualizerProfiles",
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3951/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "leftDoublePress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3951/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_five_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_separate_identity_batch_five_family_controls_its_confirmed_state"]}},
     {"id": "leftLongPress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3951/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_five_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_separate_identity_batch_five_family_controls_its_confirmed_state"]}},
@@ -2507,7 +2507,7 @@
      "group": "information",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3952/demoSettings/information"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "twsStatus", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3952/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_liberty_three_pro_batch_seven_controls_its_confirmed_state"]}},
     {"id": "hostDevice", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3952/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave1_information.rs::the_tws_status_families_report_the_measured_host_device"]}},
@@ -2558,14 +2558,14 @@
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3952/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "exportCustomEqualizerProfiles",
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3952/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "leftSinglePress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3952/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_seven_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_liberty_three_pro_batch_seven_controls_its_confirmed_state"]}},
     {"id": "rightSinglePress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3952/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_seven_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_state_liberty_three_pro_batch_seven_controls_its_confirmed_state"]}},
@@ -2629,7 +2629,7 @@
      "group": "information",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3953/demoSettings/information"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "ambientSoundMode",
@@ -2716,14 +2716,14 @@
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3953/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "exportCustomEqualizerProfiles",
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3953/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "resetButtonsToDefault", "group": "actions", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3953/demoSettings/actions"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_six_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_with_peers_batch_six_liberty_four_controls_its_confirmed_state"]}}
    ]
@@ -2750,7 +2750,7 @@
      "group": "information",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3954/demoSettings/information"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "airPressure",
@@ -2855,14 +2855,14 @@
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3954/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "exportCustomEqualizerProfiles",
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3954/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "leftSinglePress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3954/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_a3954_controls_page_lists_every_confirmed_gesture_and_the_reset"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::a3954_buttons_and_ambient_mode_cycle_write_and_confirm", "test:cli/tests/device.rs::virtual_a3954_lists_the_capabilities_of_every_confirmed_module"]}},
     {"id": "rightSinglePress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3954/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_a3954_controls_page_lists_every_confirmed_gesture_and_the_reset"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::a3954_buttons_and_ambient_mode_cycle_write_and_confirm", "test:cli/tests/device.rs::virtual_a3954_lists_the_capabilities_of_every_confirmed_module"]}},
@@ -3063,7 +3063,7 @@
      "group": "information",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3955/demoSettings/information"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "twsStatus", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3955/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_p40i_batch_seven_reads_and_controls_its_confirmed_state"]}},
     {"id": "hostDevice", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3955/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave1_information.rs::the_tws_status_families_report_the_measured_host_device"]}},
@@ -3134,14 +3134,14 @@
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3955/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "exportCustomEqualizerProfiles",
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3955/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "leftSinglePress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3955/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_seven_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_p40i_batch_seven_reads_and_controls_its_confirmed_state"]}},
     {"id": "rightSinglePress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3955/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_seven_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_p40i_batch_seven_reads_and_controls_its_confirmed_state"]}},
@@ -3194,7 +3194,7 @@
      "group": "information",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3957/demoSettings/information"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "twsStatus", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3957/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_liberty_five_batch_seven_controls_its_confirmed_state"]}},
     {"id": "hostDevice", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3957/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave1_information.rs::the_tws_status_families_report_the_measured_host_device"]}},
@@ -3246,14 +3246,14 @@
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3957/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "exportCustomEqualizerProfiles",
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3957/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "leftSinglePress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3957/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_seven_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_liberty_five_batch_seven_controls_its_confirmed_state"]}},
     {"id": "rightSinglePress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3957/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_seven_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_liberty_five_batch_seven_controls_its_confirmed_state"]}},
@@ -3317,7 +3317,7 @@
      "group": "information",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3959/demoSettings/information"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "twsStatus", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3959/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_p30i_batch_six_family_controls_its_confirmed_state"]}},
     {"id": "hostDevice", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3959/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave1_information.rs::the_tws_status_families_report_the_measured_host_device"]}},
@@ -3398,14 +3398,14 @@
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3959/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "exportCustomEqualizerProfiles",
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3959/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "leftSinglePress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3959/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_six_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_p30i_batch_six_family_controls_its_confirmed_state"]}},
     {"id": "rightSinglePress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3959/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_six_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_p30i_batch_six_family_controls_its_confirmed_state"]}},
@@ -3450,7 +3450,7 @@
      "group": "information",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3968/demoSettings/information"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "twsStatus", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3968/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_sport_x20_batch_six_family_reads_its_confirmed_state"]}},
     {"id": "hostDevice", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3968/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave1_information.rs::the_tws_status_families_report_the_measured_host_device"]}},
@@ -3501,14 +3501,14 @@
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3968/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "exportCustomEqualizerProfiles",
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3968/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "leftSinglePress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3968/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_six_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_sport_x20_batch_six_family_reads_its_confirmed_state"]}},
     {"id": "rightSinglePress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#A3968/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_six_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_sport_x20_batch_six_family_reads_its_confirmed_state"]}},
@@ -3547,7 +3547,7 @@
      "group": "information",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1101/demoSettings/information"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "twsStatus", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1101/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_with_peers_batch_five_families_read_and_control_their_confirmed_state"]}},
     {"id": "hostDevice", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1101/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/wave1_information.rs::the_tws_status_families_report_the_measured_host_device"]}},
@@ -3584,14 +3584,14 @@
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1101/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "exportCustomEqualizerProfiles",
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1101/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "buttonsEnabled", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1101/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_five_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_with_peers_batch_five_families_read_and_control_their_confirmed_state"]}},
     {"id": "leftSinglePress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1101/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_five_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_dual_with_peers_batch_five_families_read_and_control_their_confirmed_state"]}},
@@ -3638,7 +3638,7 @@
      "group": "information",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202/demoSettings/information"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "twsStatus", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_d1202_family_batch_seven_controls_its_confirmed_state"]}},
     {"id": "hostDevice", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_d1202_family_batch_seven_controls_its_confirmed_state"]}},
@@ -3715,14 +3715,14 @@
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "exportCustomEqualizerProfiles",
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "leftSinglePress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_seven_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_d1202_family_batch_seven_controls_its_confirmed_state"]}},
     {"id": "rightSinglePress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_seven_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_d1202_family_batch_seven_controls_its_confirmed_state"]}},
@@ -3775,7 +3775,7 @@
      "group": "information",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202C/demoSettings/information"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "twsStatus", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202C/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_d1202_family_batch_seven_controls_its_confirmed_state"]}},
     {"id": "hostDevice", "group": "information", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202C/demoSettings/information"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::the_wave_one_families_publish_the_measured_information_rows"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_d1202_family_batch_seven_controls_its_confirmed_state"]}},
@@ -3852,14 +3852,14 @@
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202C/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {
      "id": "exportCustomEqualizerProfiles",
      "group": "controls",
      "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202C/demoSettings/controls"]},
      "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_wiring.rs::a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow", "source:desktop/src/pilot/app_library.rs::LibraryBinding"]},
-     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog.rs::local_profiles_available"]}
+     "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::saved_equalizer_profiles_keep_the_legacy_import_export_contract", "source:lib/src/client/catalog/equalizer.rs::local_profiles_available"]}
     },
     {"id": "leftSinglePress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202C/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_seven_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_d1202_family_batch_seven_controls_its_confirmed_state"]}},
     {"id": "rightSinglePress", "group": "controls", "desktop-reference": {"status": "verified", "evidence": ["matrix:docs/model-parity-1.2.json#D1202C/demoSettings/controls"]}, "desktop-session": {"status": "verified", "evidence": ["test:desktop/src/pilot/app_settings.rs::the_batch_seven_families_publish_their_confirmed_settings_pages"]}, "cli": {"status": "verified", "evidence": ["test:cli/tests/device.rs::the_d1202_family_batch_seven_controls_its_confirmed_state"]}},

@@ -164,7 +164,10 @@ class ProvenanceRegistryTest(ProvenanceCase):
 
         for previous, live in mapping.items():
             with self.subTest(column=live):
-                self.assertCountEqual(rows(baseline, previous), rows(current, live))
+                # Future models may add rows without changing any of the original evidence.
+                expected = list(rows(baseline, previous))
+                keys = {(code, cap) for code, cap, *_ in expected}
+                self.assertCountEqual(expected, (r for r in rows(current, live) if r[:2] in keys))
 
     def test_legacy_demo_fixture_is_frozen(self):
         # Git blob at ce7b9725052a5eb54859ada28749911bbc4c8944, where

@@ -54,11 +54,16 @@ class ValidDocumentTest(unittest.TestCase):
             old = "test:old.rs::works"
             self.assertIsNone(gate._resolve_evidence(old, None, None))
             source.rename(gate.root / "new.rs")
-            source.write_text("// fn works() {}\n", encoding="utf-8")
+            source.write_text("// fn works() {}\nuse crate::new::works;\n", encoding="utf-8")
             self.assertIsNotNone(gate._resolve_evidence(old, None, None))
             self.assertIsNotNone(gate._resolve_evidence("source:old.rs::works", None, None))
             self.assertIsNone(gate._resolve_evidence("test:new.rs::works", None, None))
+            self.assertIsNone(gate._resolve_evidence("source:new.rs::works", None, None))
             self.assertIsNotNone(gate._resolve_evidence("source:new.rs", None, None))
+            log = gate.root / "docs/evidence/example-checks.txt"
+            log.parent.mkdir(parents=True)
+            log.write_text("FAIL last result was PASS example\n", encoding="utf-8")
+            self.assertIsNotNone(gate._resolve_evidence("run:docs/evidence/example-checks.txt::PASS example", None, None))
             self.assertIsNotNone(gate._resolve_evidence("source:../new.rs::works", None, None))
 
     def setUp(self):
