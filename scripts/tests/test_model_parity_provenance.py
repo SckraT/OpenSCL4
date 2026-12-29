@@ -777,17 +777,19 @@ class IsolatedTreeProvenanceTest(ProvenanceCase):
         )
         gate = android.AndroidGate(root)
         android_doc = load_json(root / "docs/model-parity-android.json")
-        legacy_references = [
+        legacy_references = {
             reference
             for model in android_doc["models"]
             for row in model.get("rows", [])
             for reference in row.get("legacy", [])
             if isinstance(reference, str)
             and reference.startswith("source:lib/src/devices/")
-        ]
+        }
         self.assertTrue(legacy_references)
-        for reference in legacy_references[:5]:
-            self.assertIsNone(gate._resolve_reference(reference), reference)
+        for reference in sorted(legacy_references):
+            with self.subTest(reference=reference):
+                self.assertIsNone(gate._resolve_baseline_reference(reference))
+                self.assertIn("does not exist", gate._resolve_reference(reference))
 
     def test_android_baseline_resolves_removed_and_rewritten_sources_in_an_archive(self):
         root = self.isolated_copy()
@@ -1062,10 +1064,11 @@ class IsolatedTreeProvenanceTest(ProvenanceCase):
             errors, "is not covered by docs/model-parity-provenance.json"
         )
         gate = android.AndroidGate(root)
-        error = gate._resolve_reference(reference)
+        error = gate._resolve_baseline_reference(reference)
         self.assertIsNotNone(error)
         self.assertIn("does not exist", error)
         self.assertIn("not covered", error)
+        self.assertIn("does not exist", gate._resolve_reference(reference))
 
     def test_isolated_fixture_legacy_source_requires_ledger_entry(self):
         root = self.isolated_copy()
