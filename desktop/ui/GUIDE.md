@@ -75,8 +75,8 @@ Use `text <=> model` only when the model itself is intentionally two-way. For a 
    `StatusIcon`, `ProgressBar` and `ScrollArea` before introducing a page-local primitive.
 4. Put page copy behind `@tr`. A sentence the controller composes arrives as a `UiMessage` and is rendered with
    `Messages.text`; never put an English sentence in a Rust model field.
-5. Give dialogs a bounded height and a `ScrollArea` for a list that can grow; keep the primary action reachable at
-   the minimum window size. `DialogFrame` already bounds the card to the window.
+5. Use `DialogFrame` from `components/dialog.slint`. Place a growing list in `DialogBody` and keep its
+   `DialogActions` outside the scroll area. Check all actions and the last row at the minimum window size.
 6. Wire the callback in Rust and add tests for the accepted, rejected, cancelled, stale-result and disconnected
    paths that exist. A page never writes the device itself.
 7. Add or extend a headless component/accessibility test when the change defines a new accessibility binding or a

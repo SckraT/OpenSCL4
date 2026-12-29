@@ -242,7 +242,7 @@ fn long_dialog_actions_stay_inside_the_card() {
                 }
             }
         }
-    })
+    });
 }
 
 fn check_lists(window: &AppWindow, seams: &TransferSeams, locale: &str) {
@@ -308,8 +308,10 @@ fn overview_switches_keep_visible_keyboard_focus_and_change_once() {
         let actions = window.global::<Actions>();
         let state = window.global::<AppState>();
         language(window, "ru");
-        actions.invoke_set_content_scale(2);
-        for quick in [false, true] {
+        actions.invoke_set_app_theme(2);
+        for (quick, scale) in [(false, 0), (true, 0), (false, 2), (true, 2)] {
+            actions.invoke_set_content_scale(scale);
+            resize(window, 1280., 820.);
             if quick {
                 state.set_choosing_toggles(true);
             } else {
@@ -329,6 +331,7 @@ fn overview_switches_keep_visible_keyboard_focus_and_change_once() {
             for _ in 0..=count {
                 key(window, Key::Tab);
             }
+            resize(window, 800., 600.);
             let switch = last_in(&body, "Toggle");
             assert_eq!(switch.accessible_label().as_deref(), Some(name));
             let original = switch.accessible_checked().unwrap();
@@ -349,7 +352,7 @@ fn overview_switches_keep_visible_keyboard_focus_and_change_once() {
             key(window, Key::Return);
             assert!(!state.get_editing_layout() && !state.get_choosing_toggles());
         }
-    })
+    });
 }
 
 #[test]
@@ -403,7 +406,7 @@ fn preset_selection_and_scroll_survive_resize_and_nested_escape() {
         key(window, Key::Escape);
         key(window, Key::Escape);
         assert_eq!(state.get_editing_preset(), "");
-    })
+    });
 }
 
 #[test]
@@ -456,7 +459,7 @@ fn imports_retain_modal_focus_and_leave_the_page_in_place() {
         assert_eq!(calls.get(), 1);
         scroll(window, slint::LogicalPosition::new(765., 300.), -500.);
         assert!(page.absolute_position().y < initial);
-    })
+    });
 }
 
 #[test]
@@ -482,7 +485,7 @@ fn model_picker_keeps_query_and_reaches_the_last_card() {
         assert_eq!(state.get_model_query(), "A3");
         key(window, Key::Escape);
         assert!(!state.get_adding());
-    })
+    });
 }
 
 #[test]
@@ -505,7 +508,7 @@ fn preset_name_survives_resize_and_escape_never_confirms() {
         key(window, Key::Escape);
         assert!(!state.get_creating_preset());
         assert_eq!(*names.borrow(), ["xy"]);
-    })
+    });
 }
 
 fn assert_ring(control: &ElementHandle, viewport: &ElementHandle) {
@@ -615,7 +618,7 @@ fn resizing_keeps_the_focused_profile_visible() {
         key(window, Key::Escape);
         assert!(!window.global::<AppState>().get_importing());
         assert!(saved_profile_names(window).is_empty());
-    })
+    });
 }
 
 #[test]
@@ -643,5 +646,72 @@ fn closing_the_preset_editor_also_dismisses_its_confirmation() {
                 .next()
                 .is_none()
         );
-    })
+    });
+}
+
+#[test]
+fn the_first_pointer_click_on_close_cancels_import() {
+    device_test(|window, seams| {
+        preview(window, seams, 12);
+        settle();
+        let card = dialog_card(window);
+        click(&last_in(&card, "IconButton"));
+        assert!(!window.global::<AppState>().get_importing());
+        assert!(saved_profile_names(window).is_empty());
+    });
+}
+
+#[test]
+fn confirmation_actions_stay_inside_the_card_for_user_supplied_names() {
+    device_test(|window, _| {
+        let state = window.global::<AppState>();
+        language(window, "ru");
+        window.global::<Actions>().invoke_set_content_scale(2);
+        for long in [false, true] {
+            state.set_deleting_preset("длинное имя ".repeat(if long { 200 } else { 1 }).into());
+            settle();
+            let card = dialog_card(window);
+            let actions = last_in(&card, "DialogActions");
+            for button in actions
+                .query_descendants()
+                .match_inherits("Button")
+                .find_all()
+            {
+                assert_inside(&card, &button, 3.);
+            }
+            if !long {
+                assert!(card.size().height < 400.);
+            }
+            key(window, Key::Escape);
+            assert_eq!(state.get_deleting_preset(), "");
+        }
+    });
+}
+
+#[test]
+fn moving_a_block_does_not_transfer_keyboard_input_to_its_neighbour() {
+    device_test(|window, _| {
+        let state = window.global::<AppState>();
+        window.global::<Actions>().invoke_edit_layout();
+        let body = check_frame(window, 1);
+        key(window, Key::Tab);
+        key(window, Key::Tab);
+        let first = body
+            .query_descendants()
+            .match_inherits("LayoutRow")
+            .find_first()
+            .unwrap();
+        assert_ring(&last_in(&first, "Toggle"), &body);
+        let neighbour = state.get_layout_blocks().row_data(1).unwrap();
+        click(&last_in(&first, "IconButton"));
+        assert_eq!(
+            state.get_layout_blocks().row_data(0).unwrap().kind,
+            neighbour.kind
+        );
+        key(window, " ");
+        assert_eq!(
+            state.get_layout_blocks().row_data(0).unwrap().visible,
+            neighbour.visible
+        );
+    });
 }

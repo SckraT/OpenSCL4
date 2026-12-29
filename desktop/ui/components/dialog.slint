@@ -18,10 +18,41 @@ export component DialogItemFocus inherits ScrollFocus {
     }
 }
 
+// The list keeps its natural height. Only the viewport shrinks when the title and actions need space.
+export component DialogBody inherits ScrollArea {
+    bar-outset: 22px;
+    min-height: 0px;
+    preferred-height: list.preferred-height;
+    content-height: list.preferred-height;
+    // If the user reached the last row, keep it in sight as the viewport gets shorter.
+    private property <length> limit: max(0px, self.content-height - self.visible-height);
+    private property <length> previous-limit;
+    changed limit => {
+        if self.previous-limit > 0px && self.content-y <= 1px - self.previous-limit {
+            self.content-y = -self.limit;
+        }
+        self.previous-limit = self.limit;
+    }
+    list := VerticalLayout {
+        width: root.visible-width;
+        height: self.preferred-height;
+        spacing: 10px;
+        alignment: start;
+        @children
+    }
+}
+
+component DialogDescription inherits Text {
+    color: Theme.muted;
+    font-size: Theme.font-small;
+    wrap: word-wrap;
+}
+
 export component DialogFrame inherits Rectangle {
     in property <bool> opened;
     in property <string> title;
     in property <string> description;
+    in property <bool> scroll-description;
     in property <length> dialog-width: 680px;
     callback close();
 
@@ -66,14 +97,17 @@ export component DialogFrame inherits Rectangle {
                         icon: Icons.close;
                         label: @tr("Close");
                         clicked => { root.close(); }
-                        DialogItemFocus { activated => { root.close(); } }
+                        DialogItemFocus {
+                            focus-on-click: false;
+                            activated => { root.close(); }
+                        }
                     }
                 }
-                if root.description != "": Text {
+                if root.scroll-description: DialogBody {
+                    DialogDescription { text: root.description; }
+                }
+                if !root.scroll-description && root.description != "": DialogDescription {
                     text: root.description;
-                    color: Theme.muted;
-                    font-size: Theme.font-small;
-                    wrap: word-wrap;
                 }
                 @children
             }
@@ -81,34 +115,10 @@ export component DialogFrame inherits Rectangle {
     }
 }
 
-// The list keeps its natural height. Only the viewport shrinks when the title and actions need space.
-export component DialogBody inherits ScrollArea {
-    bar-outset: 22px;
-    min-height: 0px;
-    preferred-height: list.preferred-height;
-    content-height: list.preferred-height;
-    // If the user reached the last row, keep it in sight as the viewport gets shorter.
-    private property <length> limit: max(0px, self.content-height - self.visible-height);
-    private property <length> previous-limit;
-    changed limit => {
-        if self.previous-limit > 0px && self.content-y <= 1px - self.previous-limit {
-            self.content-y = -self.limit;
-        }
-        self.previous-limit = self.limit;
-    }
-    list := VerticalLayout {
-        width: root.visible-width;
-        height: self.preferred-height;
-        spacing: 10px;
-        alignment: start;
-        @children
-    }
-}
-
 export component DialogActions inherits FlexboxLayout {
     alignment: end;
-    spacing: 8px;
-    padding-top: 8px;
+    spacing: Theme.space-2;
+    padding-top: Theme.space-2;
     min-height: self.preferred-height;
     vertical-stretch: 0;
 }
@@ -123,6 +133,8 @@ export component ConfirmDialog inherits DialogFrame {
     callback cancel();
     callback confirm();
     dialog-width: 520px;
+    // Device and profile names in the prompt can span many lines.
+    scroll-description: true;
     close => { root.cancel(); }
     DialogActions {
         Button {

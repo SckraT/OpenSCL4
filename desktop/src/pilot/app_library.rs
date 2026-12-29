@@ -658,16 +658,22 @@ impl LibraryBinding {
         }
         state.set_preset_skipped(self.skipped);
         let current = state.get_preset_groups();
-        if state.get_editing_preset() == name {
+        let same_preset = state.get_editing_preset() == name;
+        if same_preset {
             for (group, old) in groups.iter_mut().zip(current.iter()) {
                 if group.page == old.page {
-                    group.fields =
-                        super::dialog_rows::refresh(old.fields, group.fields.iter().collect());
+                    group.fields = super::dialog_rows::refresh(
+                        old.fields,
+                        group.fields.iter().collect(),
+                        |old, new| old.id == new.id,
+                    );
                 }
             }
         }
         state.set_editing_preset(name.into());
-        state.set_preset_groups(super::dialog_rows::refresh(current, groups));
+        state.set_preset_groups(super::dialog_rows::refresh(current, groups, |old, new| {
+            same_preset && old.page == new.page
+        }));
     }
 
     /// Publishes the import and export panels' last note.

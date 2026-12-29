@@ -522,11 +522,13 @@ impl Backend {
         state.set_all_toggles(crate::pilot::dialog_rows::refresh(
             state.get_all_toggles(),
             quick.1,
+            |old, new| old.id == new.id,
         ));
         state.set_overview_rows(ModelRc::new(VecModel::from(rows)));
         state.set_layout_blocks(crate::pilot::dialog_rows::refresh(
             state.get_layout_blocks(),
             blocks,
+            |old, new| old.kind == new.kind,
         ));
         state.set_layout_preset(preset);
     }
