@@ -1549,6 +1549,8 @@ fn overview_fingerprint(
 
 #[cfg(test)]
 mod tests {
+    mod sidebar;
+
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 
