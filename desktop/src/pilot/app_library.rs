@@ -247,6 +247,10 @@ impl LibraryBinding {
         state.set_presets_need_both_earbuds(false);
         state.set_transfer_note(TransferNote::None);
         state.set_transfer_count(0);
+        if state.get_toast() == ToastKind::Imported {
+            state.set_toast(ToastKind::None);
+            state.set_toast_count(0);
+        }
         state.set_import_items(ModelRc::new(VecModel::default()));
         state.set_importing(false);
         state.set_import_blocked(false);
@@ -1229,7 +1233,11 @@ impl LibraryBinding {
         let Some(preview) = self.import.take() else {
             return;
         };
-        window.global::<AppState>().set_importing(false);
+        let state = window.global::<AppState>();
+        if !state.get_importing() {
+            return;
+        }
+        state.set_importing(false);
         if preview.blocked {
             // The file was parsed as profiles but carries a profile the confirmed model cannot take. That is a
             // different cause from "not a profiles file", so it gets its own typed note; nothing is written.
@@ -1252,6 +1260,7 @@ impl LibraryBinding {
             Ok(count) => {
                 let count = i32::try_from(count).unwrap_or(i32::MAX);
                 self.set_note(window, TransferNote::Imported, count);
+                window.global::<AppState>().set_toast_count(count);
                 toast(window, ToastKind::Imported);
                 self.publish(window);
             }
