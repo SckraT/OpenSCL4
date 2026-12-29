@@ -511,10 +511,10 @@ fn preset_name_survives_resize_and_escape_never_confirms() {
     });
 }
 
-fn assert_ring(control: &ElementHandle, viewport: &ElementHandle) {
+fn focus_ring(control: &ElementHandle) -> Option<ElementHandle> {
     let at = control.absolute_position();
     let size = control.size();
-    let ring = control
+    control
         .query_descendants()
         .match_type_name("Rectangle")
         .find_all()
@@ -525,6 +525,10 @@ fn assert_ring(control: &ElementHandle, viewport: &ElementHandle) {
                 && (r.size().width - size.width - 6.).abs() < 0.1
                 && (r.size().height - size.height - 6.).abs() < 0.1
         })
+}
+
+fn assert_ring(control: &ElementHandle, viewport: &ElementHandle) {
+    let ring = focus_ring(control)
         .unwrap_or_else(|| panic!("no focus ring around {:?}", control.accessible_label()));
     assert_inside(viewport, &ring, 0.);
 }
@@ -679,6 +683,17 @@ fn confirmation_actions_stay_inside_the_card_for_user_supplied_names() {
                 assert!(prompt.absolute_position().y < initial);
                 key(window, Key::PageUp);
                 assert_eq!(prompt.absolute_position().y, initial);
+                let card = dialog_card(window);
+                let reader = last_in(&card, "ConfirmationPrompt");
+                assert_ring(&reader, &card);
+                resize(window, 1280., prompt.size().height + 400.);
+                key(window, Key::Tab);
+                assert!(focus_ring(&reader).is_none());
+                let buttons = last_in(&card, "DialogActions")
+                    .query_descendants()
+                    .match_inherits("Button")
+                    .find_all();
+                assert_ring(&buttons[0], &card);
             } else {
                 assert!(dialog_card(window).size().height < 400.);
             }

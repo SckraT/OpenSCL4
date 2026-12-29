@@ -53,9 +53,11 @@ component ConfirmationPrompt inherits FocusScope {
     in property <string> text;
     preferred-height: body.preferred-height;
     min-height: 0px;
-    enabled: body.content-height > body.visible-height;
+    // Keep receiving focus-out if a resize makes the entire prompt fit.
+    focus-on-tab-navigation: body.content-height > body.visible-height;
+    focus-on-click: self.focus-on-tab-navigation;
     key-pressed(event) => {
-        if event.text != Key.PageDown && event.text != Key.PageUp { return reject; }
+        if !self.focus-on-tab-navigation || (event.text != Key.PageDown && event.text != Key.PageUp) { return reject; }
         let step = max(1px, body.visible-height - Theme.space-6);
         body.content-y = clamp(body.content-y + (event.text == Key.PageDown ? -step : step),
             body.visible-height - body.content-height, 0px);
