@@ -23,17 +23,11 @@
     "review": "Recheck the credit and link whenever the text or location changes.",
     "sha256": "016fd9cf9001dbf6c150c2621ccfbc844ae5f0f933330d60620a1e393254017c"
   },
-  "android/app/src/main/res/values-ru/strings.xml": {
-    "owner": "#555",
-    "reason": "Original project attribution and link to Kyle Scheuing and contributors.",
-    "review": "Recheck the credit and link whenever the text or location changes.",
-    "sha256": "64701861bfb3bf2e115ab4a49ddcdb764c694d370930da7fe51b79b78515e588"
-  },
   "android/app/src/main/res/values/strings.xml": {
     "owner": "#555",
-    "reason": "Original project attribution and link to Kyle Scheuing and contributors.",
-    "review": "Recheck the credit and link whenever the text or location changes.",
-    "sha256": "e0db393f915bc7074d1d9e0bfef10c85004f2e2cac03f557bae7d28443c150dc"
+    "reason": "One shared link credits the project by Kyle Scheuing and contributors in every locale.",
+    "review": "Check the attribution and destination when changing the link or moving it.",
+    "sha256": "a4adbf337852bb88a794e53763f69ad4b0f401c5378044552db3d66ccba87635"
   },
   "desktop/ui/pages/settings.slint": {
     "owner": "#555",
