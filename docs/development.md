@@ -344,7 +344,7 @@ rewritten. See
 cargo run --locked -p openscq30-cli -- pilot --mock-model D1301
 ```
 
-The P31i and R60i NC pilots share the D1202 family codec. Both state serials
+The P31i and R60i NC share the D1202 family codec. Both state serials
 carry the same four-digit model number `1202`. On every connection the session
 combines a fresh probe with the [service UUID reported by the open link](architecture/overview.md#identifying-d1202-and-d1202c).
 Only the two recorded UUIDs distinguish these models. An absent or unknown UUID
