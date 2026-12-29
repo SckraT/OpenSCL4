@@ -1,11 +1,11 @@
 #![forbid(unsafe_code)]
 
-//! Reconstructed outbound Rock frames for the masked pilot states in core/data.
+//! Reconstructed outbound Rock frames for the masked device states in core/data.
 //! ID and gains are from presets.rs at c21232befddb64b595785837c6a867d760cdddca.
 //! The DRC bytes were calculated separately with the legacy VolumeAdjustments::apply_drc
 //! matrix at ce7b9725052a5eb54859ada28749911bbc4c8944. The two 03 87 layouts use
-//! the session test vectors at c21232bef (a3954_parity::PILOT_EQUALIZER_WRITE
-//! and dual_battery_family::A3952_EQUALIZER_WRITE), replacing the ID, both curves,
+//! the session test vectors at c21232bef (a3954_parity.rs:142
+//! and dual_battery_family.rs:102), replacing the ID, both curves,
 //! their interleaved or DRC copies and the checksum. These are not captures.
 
 #[cfg(test)]
