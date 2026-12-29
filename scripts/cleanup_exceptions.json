@@ -27,13 +27,13 @@
     "owner": "#555",
     "reason": "Original project attribution and link to Kyle Scheuing and contributors.",
     "review": "Recheck the credit and link whenever the text or location changes.",
-    "sha256": "36f027e5760b54e222e7a47ab35064a7e5fa9bfd873b6c3d015e8ce5c1c9fa3f"
+    "sha256": "64701861bfb3bf2e115ab4a49ddcdb764c694d370930da7fe51b79b78515e588"
   },
   "android/app/src/main/res/values/strings.xml": {
     "owner": "#555",
     "reason": "Original project attribution and link to Kyle Scheuing and contributors.",
     "review": "Recheck the credit and link whenever the text or location changes.",
-    "sha256": "40204b0b6f109b01374abeb18cb8c267b42fc7627e745fa4ead7a50e50102a0a"
+    "sha256": "e0db393f915bc7074d1d9e0bfef10c85004f2e2cac03f557bae7d28443c150dc"
   },
   "desktop/ui/pages/settings.slint": {
     "owner": "#555",
