@@ -2,10 +2,11 @@
 
 //! The wave-2 factory preset tables of the modular core.
 //!
-//! The tables are copied from the legacy registrations; `openscq30-lib` keeps the
-//! entry-for-entry parity test against those registrations. These tests pin what
-//! each model family offers so a client can rely on the names, identifiers and
-//! curves, and so a wrong family mapping fails here.
+//! The frozen snapshot covers the complete model registry. The family tests
+//! below also document where similarly named presets intentionally differ.
+
+#[path = "fixtures/factory_presets.rs"]
+mod snapshot;
 
 #[cfg(test)]
 mod tests {
@@ -13,6 +14,63 @@ mod tests {
         EQUALIZER_BANDS, EqualizerSetting, FactoryPreset, LEGACY_PRESET_NAMES, ModelDriver,
         a3909_preset_setting, factory_presets, registry,
     };
+
+    use super::snapshot;
+
+    fn assert_snapshot(model: ModelDriver, actual: Option<&[FactoryPreset]>) {
+        let (_, expected) = snapshot::TABLES
+            .iter()
+            .find(|(models, _)| models.contains(&model))
+            .unwrap_or_else(|| panic!("missing snapshot for {model:?}"));
+        let Some(expected) = *expected else {
+            assert!(actual.is_none(), "{model:?} unexpected factory table");
+            return;
+        };
+        let actual = actual.unwrap_or_else(|| panic!("{model:?} missing factory table"));
+        assert_eq!(actual.len(), expected.len(), "{model:?} entry count");
+        for (index, (entry, &(id, name, gains))) in actual.iter().zip(expected).enumerate() {
+            assert_eq!(entry.id, id, "{model:?} ID at index {index}");
+            assert_eq!(entry.name, name, "{model:?} name at index {index}");
+            assert_eq!(entry.volume_adjustments, gains, "{model:?} {name} gains");
+        }
+    }
+
+    #[test]
+    fn every_registered_model_matches_the_frozen_snapshot() {
+        let mut remaining = registry::DRIVERS.to_vec();
+        assert_eq!(40, remaining.len());
+        for &(models, _) in snapshot::TABLES {
+            for &model in models {
+                let index = remaining
+                    .iter()
+                    .position(|&m| m == model)
+                    .unwrap_or_else(|| panic!("duplicate or unknown model {model:?}"));
+                remaining.swap_remove(index);
+                assert_snapshot(model, factory_presets(model));
+            }
+        }
+        assert!(remaining.is_empty(), "missing snapshots for {remaining:?}");
+    }
+
+    #[test]
+    #[should_panic(expected = "A3004 Rock gains")]
+    fn snapshot_detects_one_changed_coefficient() {
+        let mut presets = table(ModelDriver::A3004);
+        presets
+            .iter_mut()
+            .find(|p| p.id == 17)
+            .expect("Rock")
+            .volume_adjustments[6] += 1;
+        assert_snapshot(ModelDriver::A3004, Some(&presets));
+    }
+
+    #[test]
+    #[should_panic(expected = "A3954 ID at index 0")]
+    fn snapshot_detects_reordered_entries() {
+        let mut presets = table(ModelDriver::A3954);
+        presets.swap(0, 1);
+        assert_snapshot(ModelDriver::A3954, Some(&presets));
+    }
 
     fn table(model: ModelDriver) -> Vec<FactoryPreset> {
         factory_presets(model)
