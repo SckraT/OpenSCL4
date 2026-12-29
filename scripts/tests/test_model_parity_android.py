@@ -2961,6 +2961,8 @@ class InvalidDocumentTest(unittest.TestCase):
 
 
 class TestEvidenceReferenceTest(unittest.TestCase):
+    """`test:` references must resolve to executable test definitions (#421)."""
+
     def test_historical_source_cannot_validate_a_live_android_row(self):
         gate = load_gate()
         reference = "source:lib/src/devices/device_model.rs::pub async fn demo_device_registry"
@@ -2987,14 +2989,14 @@ class TestEvidenceReferenceTest(unittest.TestCase):
             anchor = "source:old.kt::class LegacyProfileMigration"
             path.write_text("// class LegacyProfileMigration\n", encoding="utf-8")
             self.assertIsNotNone(gate._resolve_reference(anchor))
+            path.write_text("class LegacyProfileMigrationRenamed\n", encoding="utf-8")
+            self.assertIsNotNone(gate._resolve_reference(anchor))
             path.write_text("class LegacyProfileMigration\n", encoding="utf-8")
             self.assertIsNone(gate._resolve_reference(anchor))
             log = gate.root / "docs/evidence/example-checks.txt"
             log.parent.mkdir(parents=True)
             log.write_text("FAIL previous result was PASS example\n", encoding="utf-8")
             self.assertIsNotNone(gate._resolve_reference("run:docs/evidence/example-checks.txt::PASS example"))
-
-    """`test:` references must resolve to executable test definitions (#421)."""
 
     def setUp(self):
         self.gate = load_gate()

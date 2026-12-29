@@ -1224,6 +1224,9 @@ class AndroidGate:
             # A few storage references identify a SQL query embedded in a literal.
             sql = anchor.startswith(("INSERT ", "DELETE ", "SELECT "))
             text = mask_test_source(text, TEST_LANGUAGES[path.suffix], keep_strings=sql)
+            if re.search(r"\b(?:fn|fun|class|struct|enum|trait|const|val|var)\s+\w+$", anchor):
+                if not re.search(rf"(?<!\w){re.escape(anchor)}(?!\w)", text):
+                    return f"evidence target {path_text} does not contain {anchor!r}"
         if anchor not in text:
             return f"evidence target {path_text} does not contain {anchor!r}"
         return None
