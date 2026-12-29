@@ -40,8 +40,8 @@ use openscq30_lib::settings::{Setting as LibrarySetting, SettingId};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use crate::{
-    AppState, AppWindow, LocalizedText, Page, PanelKind, PilotText, QuickToggle, RowKind,
-    SettingRow, SettingsPanel,
+    AppState, AppWindow, ControlSide, LocalizedText, Page, PanelKind, PilotText, QuickToggle,
+    RowKind, SettingRow, SettingsPanel,
 };
 
 use super::{
@@ -351,7 +351,7 @@ impl SettingsBinding {
             .catalog_ids(SettingGroup::Controls)
             .into_iter()
             .filter_map(|id| control_side(setting_id_str(id)));
-        let first = sides.next();
+        let first: Option<ControlSide> = sides.next();
         let both = first.is_some_and(|side| sides.any(|other| other != side));
         if !both && let Some(side) = first {
             state.set_controls_side(side);
