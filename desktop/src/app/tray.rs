@@ -211,6 +211,10 @@ impl TrayBinding {
                 return None;
             }
         };
+        #[cfg(windows)]
+        if let Some(bitmap) = windows::rasterize_icon(&icon.get_app_icon(), windows::icon_size()) {
+            icon.set_app_icon(bitmap);
+        }
         icon.on_open(handlers.open);
         icon.on_toggle(handlers.toggle);
         icon.on_quit(handlers.quit);
