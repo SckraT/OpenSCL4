@@ -251,13 +251,6 @@ pub struct TwsStatus {
     pub host: HostDevice,
 }
 
-impl TwsStatus {
-    /// Whether the left earbud hosts the connection.
-    pub const fn host_is_left(self) -> bool {
-        matches!(self.host, HostDevice::Left)
-    }
-}
-
 /// Colorful-light mode of a model that reports the light settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ColorfulLightsMode {

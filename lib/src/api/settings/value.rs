@@ -2,7 +2,7 @@ use std::borrow::Cow;
 
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
-use strum::{EnumDiscriminants, IntoDiscriminant, IntoEnumIterator};
+use strum::{EnumDiscriminants, IntoDiscriminant};
 use thiserror::Error;
 
 use crate::i18n::fl;
@@ -45,15 +45,6 @@ pub enum ValueError {
         expected: ValueDiscriminants,
         actual: Value,
     },
-
-    #[error("expected one of {}, got {actual}", .variants.join(", "))]
-    InvalidEnumVariant {
-        variants: Box<[&'static str]>,
-        actual: Value,
-    },
-
-    #[error("expected length {expected}, got {actual}")]
-    WrongLength { expected: usize, actual: usize },
 }
 
 impl std::fmt::Display for Value {
@@ -113,17 +104,6 @@ impl Value {
         }
     }
 
-    pub fn try_as_optional_u16(&self) -> Result<Option<u16>, ValueError> {
-        match &self {
-            Self::U16(value) => Ok(Some(*value)),
-            Self::OptionalU16(maybe_value) => Ok(*maybe_value),
-            _ => Err(ValueError::WrongType {
-                expected: ValueDiscriminants::OptionalU16,
-                actual: self.clone(),
-            }),
-        }
-    }
-
     pub fn try_as_optional_str(&self) -> Result<Option<&str>, ValueError> {
         match &self {
             Self::String(cow) => Ok(Some(cow)),
@@ -146,31 +126,6 @@ impl Value {
         }
     }
 
-    pub fn try_as_enum_variant<T>(&self) -> Result<T, ValueError>
-    where
-        T: IntoEnumIterator + for<'a> TryFrom<&'a str> + Into<&'static str>,
-    {
-        let str = self.try_as_str()?;
-        T::try_from(str).map_err(|_| ValueError::InvalidEnumVariant {
-            variants: T::iter().map(Into::into).collect(),
-            actual: self.clone(),
-        })
-    }
-
-    pub fn try_as_optional_enum_variant<T>(&self) -> Result<Option<T>, ValueError>
-    where
-        T: IntoEnumIterator + for<'a> TryFrom<&'a str> + Into<&'static str>,
-    {
-        self.try_as_optional_str()?
-            .map(|str| {
-                T::try_from(str).map_err(|_| ValueError::InvalidEnumVariant {
-                    variants: T::iter().map(Into::into).collect(),
-                    actual: self.clone(),
-                })
-            })
-            .transpose()
-    }
-
     pub fn try_as_i32(&self) -> Result<i32, ValueError> {
         if let Self::I32(i) = self {
             Ok(*i)
@@ -189,36 +144,6 @@ impl Value {
             Err(ValueError::WrongType {
                 expected: ValueDiscriminants::I16Vec,
                 actual: self.clone(),
-            })
-        }
-    }
-
-    pub fn try_as_i16_array<const SIZE: usize>(&self) -> Result<&[i16; SIZE], ValueError> {
-        let slice = self.try_as_i16_slice()?;
-        slice.as_array::<SIZE>().ok_or(ValueError::WrongLength {
-            expected: SIZE,
-            actual: slice.len(),
-        })
-    }
-
-    pub fn try_into_i16_vec(self) -> Result<Vec<i16>, ValueError> {
-        if let Self::I16Vec(value) = self {
-            Ok(value)
-        } else {
-            Err(ValueError::WrongType {
-                expected: ValueDiscriminants::I16Vec,
-                actual: self,
-            })
-        }
-    }
-
-    pub fn try_into_string_vec(self) -> Result<Vec<Cow<'static, str>>, ValueError> {
-        if let Self::StringVec(value) = self {
-            Ok(value)
-        } else {
-            Err(ValueError::WrongType {
-                expected: ValueDiscriminants::StringVec,
-                actual: self,
             })
         }
     }
