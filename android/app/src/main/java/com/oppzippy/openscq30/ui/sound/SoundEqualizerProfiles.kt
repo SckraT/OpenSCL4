@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -37,6 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -61,6 +63,7 @@ import androidx.core.content.getSystemService
 import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.equalizer.storage.LegacyEqualizerProfile
 import com.oppzippy.openscq30.lib.wrapper.Equalizer
+import com.oppzippy.openscq30.lib.wrapper.ModifiableSelectCommandInner
 import com.oppzippy.openscq30.lib.wrapper.Setting
 import com.oppzippy.openscq30.lib.wrapper.Value
 import com.oppzippy.openscq30.lib.wrapper.toValue
@@ -249,6 +252,8 @@ internal fun ProfileTransferSection(
     savedProfiles: Map<String, TransferProfile>,
     equalizer: Equalizer?,
     onImport: suspend (String) -> Result<Unit>,
+    enabled: Boolean = true,
+    reportImportCount: Boolean = true,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -344,12 +349,14 @@ internal fun ProfileTransferSection(
                     CheckRow(
                         label = stringResource(R.string.sound_profile_select_all),
                         checked = profileNames.all { it in chosen },
+                        enabled = enabled,
                         onCheckedChange = { chosen = if (it) profileNames else emptyList() },
                     )
                     profileNames.forEach { name ->
                         CheckRow(
                             label = name,
                             checked = name in chosen,
+                            enabled = enabled,
                             onCheckedChange = { chosen = if (it) chosen + name else chosen - name },
                         )
                     }
@@ -357,18 +364,20 @@ internal fun ProfileTransferSection(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Button(enabled = selected.isNotEmpty(), onClick = { shareProfiles(context, selected) }) {
+                        Button(enabled = enabled && selected.isNotEmpty(), onClick = {
+                            shareProfiles(context, selected)
+                        }) {
                             ActionLabel(R.drawable.share_24px, R.string.sound_profile_share)
                         }
                         OutlinedButton(
-                            enabled = selected.isNotEmpty(),
+                            enabled = enabled && selected.isNotEmpty(),
                             onClick = {
                                 pendingFile = profilesJson(selected)
                                 saveLauncher.launch(EXPORT_FILE_NAME)
                             },
                         ) { ActionLabel(R.drawable.file_download_24px, R.string.sound_profile_save_file) }
                         OutlinedButton(
-                            enabled = selected.isNotEmpty(),
+                            enabled = enabled && selected.isNotEmpty(),
                             onClick = {
                                 val label = context.getString(R.string.sound_profile_transfer_title)
                                 context.getSystemService<ClipboardManager>()
@@ -390,7 +399,7 @@ internal fun ProfileTransferSection(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    OutlinedButton(onClick = {
+                    OutlinedButton(enabled = enabled, onClick = {
                         val clip = context.getSystemService<ClipboardManager>()?.primaryClip
                         val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
                         if (text.isNullOrBlank()) {
@@ -400,7 +409,10 @@ internal fun ProfileTransferSection(
                             preview(text)
                         }
                     }) { ActionLabel(R.drawable.content_paste_24px, R.string.sound_profile_paste) }
-                    OutlinedButton(onClick = { openLauncher.launch(arrayOf("application/json", "text/*")) }) {
+                    OutlinedButton(
+                        enabled = enabled,
+                        onClick = { openLauncher.launch(arrayOf("application/json", "text/*")) },
+                    ) {
                         ActionLabel(R.drawable.folder_open_24px, R.string.sound_profile_open_file)
                     }
                 }
@@ -418,10 +430,14 @@ internal fun ProfileTransferSection(
                 scope.launch {
                     importMessage = onImport(text).fold(
                         onSuccess = {
-                            TransferMessage(
-                                context.resources.getQuantityString(R.plurals.sound_profile_imported, count, count),
-                                isError = false,
-                            )
+                            if (reportImportCount) {
+                                TransferMessage(
+                                    context.resources.getQuantityString(R.plurals.sound_profile_imported, count, count),
+                                    isError = false,
+                                )
+                            } else {
+                                null
+                            }
                         },
                         onFailure = {
                             TransferMessage(
@@ -512,14 +528,14 @@ private fun ImportPreviewDialog(
 }
 
 @Composable
-private fun CheckRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+private fun CheckRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled: Boolean = true) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            .toggleable(value = checked, role = Role.Checkbox, onValueChange = onCheckedChange),
+            .toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onCheckedChange),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Checkbox(checked = checked, onCheckedChange = null)
+        Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
         Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
     }
 }
@@ -573,4 +589,136 @@ private fun writeText(context: Context, uri: Uri, text: String): Boolean = try {
     false
 } catch (_: SecurityException) {
     false
+}
+
+private const val MODULAR_CUSTOM_PROFILE = "customEqualizerProfile"
+private const val MODULAR_IMPORT_PROFILES = "importCustomEqualizerProfiles"
+private const val MODULAR_EXPORT_PROFILES = "exportCustomEqualizerProfiles"
+private const val MODULAR_EXPORT_OUTPUT = "exportCustomEqualizerProfilesOutput"
+
+/**
+ * The standard screen's saved equalizer profiles and transfer actions.
+ *
+ * Every option, curve, import row and export output comes from the confirmed catalog of the displayed
+ * revision. The page only submits the shared catalog setting values through [setSettings]; the service
+ * validates and applies them to the migrated versioned profile store and publishes a fresh revision whose
+ * typed write feedback the screen renders above.
+ */
+@Composable
+internal fun ModularProfilesPage(
+    settings: List<Pair<String, Setting>>,
+    localProfileSettings: List<Pair<String, Setting>>,
+    legacyEqualizerProfiles: List<LegacyEqualizerProfile> = emptyList(),
+    setSettings: (List<Pair<String, Value>>) -> Unit,
+) {
+    val combined = remember(settings, localProfileSettings) { settings + localProfileSettings }
+    val values = remember(combined) { combined.toMap() }
+    val context = LocalContext.current
+    val equalizer = (values["volumeAdjustments"] as? Setting.EqualizerSetting)?.setting
+        ?: (values["presetEqualizerProfile"] as? Setting.PresetEqualizerProfileSelect)?.equalizer
+    val custom = values[MODULAR_CUSTOM_PROFILE] as? Setting.ModifiableSelectSetting
+    val transferSettings = remember(localProfileSettings) {
+        localProfileSettings.filter {
+            it.first == MODULAR_EXPORT_PROFILES || it.first == MODULAR_EXPORT_OUTPUT
+        }
+    }
+    val savedProfiles = rememberSavedProfiles(transferSettings, setSettings)
+    val profileNames = custom?.setting?.options.orEmpty()
+    val legacyProfiles = remember(legacyEqualizerProfiles, profileNames) {
+        unmigratedLegacyProfiles(legacyEqualizerProfiles, profileNames)
+    }
+    val readOnly = LocalSettingsReadOnly.current
+    val editingEnabled = !readOnly && LocalPendingSettingWrites.current.isEmpty()
+    var showSave by rememberSaveable { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Text(
+            stringResource(R.string.sound_profile_saved_profiles),
+            style = MaterialTheme.typography.headlineLarge,
+        )
+        if (equalizer == null) {
+            Text(stringResource(R.string.sound_profile_eq_unavailable))
+        }
+        if (equalizer != null && custom != null && legacyProfiles.isNotEmpty()) {
+            LegacyProfilesBanner(
+                profiles = legacyProfiles,
+                equalizer = equalizer,
+                onMigrate = { profiles ->
+                    setSettings(
+                        listOf(
+                            MODULAR_IMPORT_PROFILES to
+                                legacyProfilesImportDocument(profiles).toValue(),
+                        ),
+                    )
+                },
+            )
+        }
+        if (custom != null && profileNames.isNotEmpty()) {
+            Card(shape = RoundedCornerShape(24.dp)) {
+                Column(Modifier.padding(12.dp)) {
+                    profileNames.forEachIndexed { index, option ->
+                        val saved = savedProfiles[option]
+                        SavedProfileRow(
+                            label = custom.setting.localizedOptions.getOrElse(index) { option },
+                            inEffect = custom.value == option,
+                            curve = equalizer?.let { saved?.deviceValues(it.fractionDigits) },
+                            equalizer = equalizer,
+                            enabled = editingEnabled,
+                            onSelect = {
+                                setSettings(listOf(MODULAR_CUSTOM_PROFILE to option.toValue()))
+                            },
+                            onShare = saved?.let { profile ->
+                                { shareProfiles(context, listOf(profile)) }
+                            },
+                            onDelete = {
+                                setSettings(
+                                    listOf(
+                                        MODULAR_CUSTOM_PROFILE to
+                                            ModifiableSelectCommandInner.Remove(option).toValue(),
+                                    ),
+                                )
+                            },
+                        )
+                    }
+                }
+            }
+        }
+        if (custom != null) {
+            Button(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                enabled = editingEnabled,
+                onClick = { showSave = true },
+            ) { Text(stringResource(R.string.sound_profile_save)) }
+        }
+        if (equalizer != null && localProfileSettings.any { it.first == MODULAR_IMPORT_PROFILES }) {
+            ProfileTransferSection(
+                profileNames = profileNames,
+                savedProfiles = savedProfiles,
+                equalizer = equalizer,
+                onImport = { text ->
+                    setSettings(listOf(MODULAR_IMPORT_PROFILES to text.toValue()))
+                    Result.success(Unit)
+                },
+                enabled = editingEnabled,
+                reportImportCount = false,
+            )
+        }
+    }
+    if (showSave && custom != null) {
+        SaveEqualizerDialog(
+            existingNames = profileNames,
+            onDismiss = { showSave = false },
+            onSave = { name ->
+                setSettings(
+                    listOf(
+                        MODULAR_CUSTOM_PROFILE to ModifiableSelectCommandInner.Add(name).toValue(),
+                    ),
+                )
+                showSave = false
+            },
+        )
+    }
 }

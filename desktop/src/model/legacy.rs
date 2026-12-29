@@ -1,13 +1,8 @@
-//! Equalizer profiles saved by OpenSCQ30 v1, which kept them in config.toml. Copied from
-//! gui/src/openscq30_v1_migration.rs so that gui/ stays as it is; both read the same file.
+//! Equalizer profiles saved by OpenSCQ30 v1, which kept them in config.toml. The importer
+//! preserves the file format used by the former OpenSCQ30 desktop client.
 
 use std::{collections::HashMap, path::Path};
 
-use anyhow::{anyhow, bail};
-use openscq30_lib::{
-    device::OpenSCQ30Device,
-    settings::{self, Setting, SettingId, Value},
-};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -37,43 +32,8 @@ pub async fn equalizer_profiles(
     Ok(profiles)
 }
 
-/// Saves a v1 profile as a custom profile of the device without changing what the device plays.
-pub async fn migrate_profile(
-    device: &(dyn OpenSCQ30Device + Send + Sync),
-    name: String,
-    volume_adjustments: Vec<i16>,
-) -> anyhow::Result<()> {
-    let Setting::Equalizer {
-        value: old_volume_adjustments,
-        ..
-    } = device
-        .setting(&SettingId::VolumeAdjustments)
-        .ok_or_else(|| anyhow!("device does not have VolumeAdjustments setting"))?
-    else {
-        bail!("VolumeAdjustments is not an equalizer");
-    };
-    // By setting the volume adjustments, saving the profile, and reverting all in one go, no packets are sent, since
-    // the end result is equivalent to what we started with, and that is checked before performing any actions.
-    device
-        .set_setting_values(vec![
-            (SettingId::VolumeAdjustments, volume_adjustments.into()),
-            (
-                SettingId::CustomEqualizerProfile,
-                Value::ModifiableSelectCommand(settings::ModifiableSelectCommand::Add(name.into())),
-            ),
-            (SettingId::VolumeAdjustments, old_volume_adjustments.into()),
-        ])
-        .await?;
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
-    use std::borrow::Cow;
-
-    use macaddr::MacAddr6;
-    use openscq30_lib::{DeviceModel, OpenSCQ30Session, storage::PairedDevice};
-
     use super::*;
 
     #[tokio::test]
@@ -94,36 +54,5 @@ mod tests {
                 .collect::<Vec<_>>()
         );
         assert_eq!(vec![1, 2], profiles[1].1.volume_offsets);
-    }
-
-    #[tokio::test]
-    async fn a_migrated_profile_is_saved_but_not_applied() {
-        let session = OpenSCQ30Session::new_with_in_memory_db().await.unwrap();
-        session
-            .pair(PairedDevice {
-                mac_address: MacAddr6::nil(),
-                model: DeviceModel::SoundcoreA3027,
-                is_demo: true,
-            })
-            .await
-            .unwrap();
-        let device = session.connect(MacAddr6::nil()).await.unwrap();
-
-        migrate_profile(device.as_ref(), "Test Profile".to_string(), vec![1; 8])
-            .await
-            .unwrap();
-
-        let Setting::ModifiableSelect { setting, .. } =
-            device.setting(&SettingId::CustomEqualizerProfile).unwrap()
-        else {
-            panic!("CustomEqualizerProfile is not a ModifiableSelect");
-        };
-        assert_eq!(vec![Cow::from("Test Profile")], setting.options);
-        let Setting::Equalizer { value, .. } =
-            device.setting(&SettingId::VolumeAdjustments).unwrap()
-        else {
-            panic!("VolumeAdjustments is not an Equalizer");
-        };
-        assert_eq!(vec![0; 8], value);
     }
 }

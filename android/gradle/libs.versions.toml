@@ -23,6 +23,7 @@ ktx = "1.7.0"
 mockk = "1.14.11"
 navigationCompose = "2.10.2"
 room = "2.8.5"
+robolectric = "4.18.1"
 uiautomator = "2.4.0"
 
 [libraries]
@@ -53,6 +54,7 @@ androidx-room-runtime = { module = "androidx.room:room-runtime", version.ref = "
 androidx-room-testing = { module = "androidx.room:room-testing", version.ref = "room" }
 androidx-rules = { module = "androidx.test:rules", version.ref = "androidxTestRules" }
 androidx-runner = { module = "androidx.test:runner", version.ref = "androidxTestRunner" }
+robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 androidx-uiautomator = { module = "androidx.test.uiautomator:uiautomator", version.ref = "uiautomator" }
 androidx-work = { module = "androidx.work:work-runtime-ktx", version.ref = "androidxWork" }
 dagger-hilt-android = { group = "com.google.dagger", name = "hilt-android", version.ref = "daggerHilt" }

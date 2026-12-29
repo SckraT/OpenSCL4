@@ -279,7 +279,7 @@ cargo test --locked -p openscl4-models -p openscl4-session -p openscl4-protocol 
 cargo test --locked -p openscl4-models --no-default-features
 cargo test --locked -p openscl4-profiles
 cargo test --locked -p openscq30-lib --test profile_migration
-cargo test --locked -p openscq30-cli --bin openscq30
+cargo test --locked -p openscq30-cli --lib
 cargo test --locked -p openscq30-cli --test pilot_a3116 --test pilot_separate_identity \
   --test pilot_a3035 --test pilot_a3004_a3005_a3033 --test pilot_dual_battery \
   --test pilot_a3944_family --test pilot_dual_with_peers --test pilot_a3931 \

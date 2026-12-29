@@ -3,6 +3,8 @@ package com.oppzippy.openscq30.widget
 import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.os.Bundle
+import android.util.Log
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -48,49 +50,48 @@ import androidx.glance.appwidget.state.getAppWidgetState
 import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.lifecycle.lifecycleScope
 import com.oppzippy.openscq30.R
-import com.oppzippy.openscq30.features.soundcoredevice.service.ConnectionStatus
-import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
-import com.oppzippy.openscq30.lib.bindings.OpenScq30Session
+import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
+import com.oppzippy.openscq30.features.modular.ModularPilotState
+import com.oppzippy.openscq30.features.modular.legacyDeviceModelKey
+import com.oppzippy.openscq30.features.modular.snapshot
+import com.oppzippy.openscq30.features.modular.toDeviceSettingsContent
 import com.oppzippy.openscq30.lib.bindings.translateCategoryId
 import com.oppzippy.openscq30.lib.bindings.translateSettingId
-import com.oppzippy.openscq30.ui.DeviceServiceConnection
 import com.oppzippy.openscq30.ui.theme.OpenSCQ30Theme
 import com.oppzippy.openscq30.ui.utils.LabeledSwitch
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.Json
 
 @AndroidEntryPoint
 class SettingWidgetConfigurationActivity : ComponentActivity() {
     @Inject
-    lateinit var session: OpenScq30Session
+    lateinit var widgetInitializer: SettingWidgetInitializer
 
-    private val deviceServiceConnection = DeviceServiceConnection()
+    /** The same application-scoped owner of the modular session the standard screen consumes. */
+    @Inject
+    lateinit var modularCoordinator: AutoConnectCoordinator
+
+    private val configurationSource = MutableStateFlow<WidgetConfigurationSource?>(null)
     private val enabledSettingIds: MutableStateFlow<Set<String>?> = MutableStateFlow(null)
     private val isCompactLayout: MutableStateFlow<Boolean?> = MutableStateFlow(null)
+    private var isCompleting by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        lifecycleScope.launch {
-            DeviceService.isRunning.collectLatest { isRunning ->
-                if (isRunning) {
-                    bindService(
-                        Intent(this@SettingWidgetConfigurationActivity, DeviceService::class.java),
-                        deviceServiceConnection,
-                        0,
-                    )
-                }
-            }
-        }
-
         val appWidgetId =
             intent?.extras?.getInt(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
                 ?: AppWidgetManager.INVALID_APPWIDGET_ID
-        setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId))
+        val resultData = Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+        setResult(RESULT_CANCELED, resultData)
+        if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) {
+            finish()
+            return
+        }
 
         val manager = GlanceAppWidgetManager(this)
         val glanceId = manager.getGlanceIdBy(appWidgetId)
@@ -102,44 +103,29 @@ class SettingWidgetConfigurationActivity : ComponentActivity() {
         }
 
         lifecycleScope.launch {
-            deviceServiceConnection.connectionStatusFlow.collectLatest { connectionStatus ->
-                if (connectionStatus is ConnectionStatus.Connected) {
-                    val model = connectionStatus.deviceManager.device.model()
+            modularCoordinator.pilotState.collectLatest { pilotState ->
+                val source = widgetConfigurationSource(pilotState)
+                configurationSource.value = source
+                if (source == null) {
+                    enabledSettingIds.value = null
+                } else {
                     val preferences =
                         widget.getAppWidgetState<Preferences>(this@SettingWidgetConfigurationActivity, glanceId)
-                    enabledSettingIds.value = preferences[SettingWidget.settingIdsKey(model)] ?: emptySet()
-                } else {
-                    enabledSettingIds.value = null
+                    enabledSettingIds.value =
+                        preferences[SettingWidget.settingIdsKey(source.modelKey)] ?: emptySet()
                 }
             }
-        }
-
-        lifecycleScope.launch {
-            updateAppWidgetState(this@SettingWidgetConfigurationActivity, glanceId) { state ->
-                state[SettingWidget.STATE_KEY] =
-                    Json.encodeToString<SettingWidgetState>(SettingWidgetState.Disconnected(session.pairedDevices()))
-            }
-            widget.update(applicationContext, glanceId)
-
-            // we want to exit this activity as quickly as possible, so do this in the background rather than waiting for
-            // the service to bind
-            sendBroadcast(
-                Intent().apply {
-                    `package` = packageName
-                    action = DeviceService.ACTION_UPDATE_WIDGET
-                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
-                },
-            )
         }
 
         enableEdgeToEdge()
         actionBar?.hide()
         setContent {
             Content(
-                connectionStatus = deviceServiceConnection.connectionStatusFlow.collectAsState().value,
+                source = configurationSource.collectAsState().value,
                 enabledSettingIds = enabledSettingIds.collectAsState().value,
-                onCancel = { cancel(appWidgetId) },
-                onFinish = { finish() },
+                isCompleting = isCompleting,
+                onCancel = { finish() },
+                onFinish = { completeConfiguration(appWidgetId, resultData) },
                 onSetSettingIdEnabled = { deviceModel, settingId, isEnabled ->
                     setSettingIdEnabled(
                         appWidgetId,
@@ -164,18 +150,34 @@ class SettingWidgetConfigurationActivity : ComponentActivity() {
         }
     }
 
-    fun cancel(appWidgetId: Int) {
-        setResult(RESULT_CANCELED, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId))
-        finish()
+    private fun completeConfiguration(appWidgetId: Int, resultData: Intent) {
+        if (isCompleting) return
+        isCompleting = true
+        lifecycleScope.launch {
+            try {
+                if (refreshWidget(appWidgetId)) {
+                    setResult(RESULT_OK, resultData)
+                    finish()
+                }
+            } finally {
+                isCompleting = false
+            }
+        }
     }
 
-    override fun onDestroy() {
-        super.onDestroy()
-        try {
-            unbindService(deviceServiceConnection)
-        } catch (_: IllegalArgumentException) {
-            // If the service was never bound, that's fine
+    private suspend fun refreshWidget(appWidgetId: Int): Boolean {
+        val updated = try {
+            widgetInitializer.initialize(appWidgetId)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (failure: Exception) {
+            Log.w(SettingWidget.TAG, "widget configuration failed: " + failure.javaClass.simpleName)
+            false
         }
+        if (!updated) {
+            Toast.makeText(applicationContext, R.string.widget_update_failed, Toast.LENGTH_SHORT).show()
+        }
+        return updated
     }
 
     private fun setSettingIdEnabled(appWidgetId: Int, deviceModel: String, settingId: String, isEnabled: Boolean) {
@@ -199,12 +201,7 @@ class SettingWidgetConfigurationActivity : ComponentActivity() {
             val preferences = widget.getAppWidgetState<Preferences>(context, glanceId)
             enabledSettingIds.value = preferences[settingIdsKey] ?: emptySet()
 
-            widget.updateConnectionStatus(
-                context,
-                session,
-                deviceServiceConnection.connectionStatusFlow.value,
-                glanceId,
-            )
+            refreshWidget(appWidgetId)
         }
     }
 }
@@ -217,8 +214,9 @@ enum class Screen {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Content(
-    connectionStatus: ConnectionStatus,
+    source: WidgetConfigurationSource?,
     enabledSettingIds: Set<String>?,
+    isCompleting: Boolean,
     onCancel: () -> Unit,
     onFinish: () -> Unit,
     onSetSettingIdEnabled: (deviceModel: String, settingId: String, isEnabled: Boolean) -> Unit,
@@ -226,7 +224,7 @@ private fun Content(
     onCompactLayoutChange: (Boolean) -> Unit,
 ) {
     var screen by remember { mutableStateOf(Screen.EnabledSettings) }
-    val isConnected = connectionStatus is ConnectionStatus.Connected
+    val isConnected = source != null
     OpenSCQ30Theme {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
@@ -236,8 +234,8 @@ private fun Content(
                         Text(text = stringResource(R.string.configure_widget))
                     },
                     actions = {
-                        if (connectionStatus is ConnectionStatus.Connected) {
-                            IconButton(onClick = { onFinish() }) {
+                        if (source != null) {
+                            IconButton(enabled = !isCompleting, onClick = onFinish) {
                                 Icon(
                                     painter = painterResource(R.drawable.check_24px),
                                     contentDescription = stringResource(R.string.confirm),
@@ -285,15 +283,12 @@ private fun Content(
                     when (screen) {
                         Screen.EnabledSettings -> {
                             if (enabledSettingIds != null) {
-                                val device = connectionStatus.deviceManager.device
+                                val device = source
                                 SettingToggles(
                                     enabledSettingIds = enabledSettingIds,
-                                    settingCategories = device.categories()
-                                        .map { categoryId ->
-                                            Pair(categoryId, device.settingsInCategory(categoryId))
-                                        },
+                                    settingCategories = device.categories,
                                     onToggle = { settingId, isEnabled ->
-                                        onSetSettingIdEnabled(device.model(), settingId, isEnabled)
+                                        onSetSettingIdEnabled(device.modelKey, settingId, isEnabled)
                                     },
                                 )
                             } else {
@@ -319,7 +314,9 @@ private fun Content(
                         Row {
                             Button(onClick = { onCancel() }) { Text(stringResource(R.string.cancel)) }
                             Spacer(Modifier.width(8.dp))
-                            Button(onClick = { onFinish() }) { Text(stringResource(R.string.configure_later)) }
+                            Button(enabled = !isCompleting, onClick = onFinish) {
+                                Text(stringResource(if (isCompleting) R.string.loading else R.string.configure_later))
+                            }
                         }
                     }
                 }
@@ -394,4 +391,23 @@ private fun AppearanceSettings(isCompactLayout: Boolean, onCompactLayoutChange: 
     Column {
         LabeledSwitch(stringResource(R.string.compact_layout), isCompactLayout, onCompactLayoutChange)
     }
+}
+
+/** The setting list the widget configuration screen can toggle for the current connection source. */
+internal data class WidgetConfigurationSource(
+    /** The model key the widget's stored setting ids are kept under (the legacy model spelling). */
+    val modelKey: String,
+    val categories: List<Pair<String, List<String>>>,
+)
+
+/** Read the same confirmed snapshot as the notification and standard screen. */
+internal fun widgetConfigurationSource(pilotState: ModularPilotState): WidgetConfigurationSource? {
+    val snapshot = pilotState.snapshot() ?: return null
+    val content = snapshot.toDeviceSettingsContent()
+    return WidgetConfigurationSource(
+        modelKey = legacyDeviceModelKey(snapshot.model),
+        categories = content.byCategory.map { (category, settings) ->
+            category to settings.map { it.first }
+        },
+    )
 }

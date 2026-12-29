@@ -3,6 +3,7 @@ mod migration;
 mod paired_device;
 mod profile_migration;
 mod quick_preset;
+mod saved_devices;
 mod type_conversions;
 
 use std::{
@@ -19,15 +20,15 @@ use thiserror::Error;
 use tokio::sync::{Semaphore, oneshot};
 use tracing::info_span;
 
-use crate::{
-    api::settings::SettingId, devices::DeviceModel, macros::impl_from_source_error_with_location,
-};
+use crate::{DeviceModel, api::settings::SettingId, macros::impl_from_source_error_with_location};
 
 pub use paired_device::PairedDevice;
 pub use profile_migration::{
-    ProfileMigrationError, ProfileMigrationOutcome, migrate_legacy_profiles,
+    ProfileMergeOutcome, ProfileMigrationError, ProfileMigrationOutcome, merge_legacy_profiles,
+    migrate_legacy_profiles, stored_model_code,
 };
 pub use quick_preset::{QuickPreset, QuickPresetField};
+pub use saved_devices::{SavedDevicesError, SavedDevicesStore};
 
 // This needs to be Send + Sync, and rusqlite::Connection is not, so we have to spawn a new thread
 // that owns the connection and communicate with it over a channel.
@@ -124,17 +125,10 @@ impl OpenSCQ30Database {
                         return;
                     }
                 };
-                if let Err(err) = connection.pragma_update(None, "foreign_keys", "ON") {
-                    // foreign keys won't be checked, but we can proceed
-                    tracing::warn!("failed to enable sqlite foreign key support: {err:?}");
+                if let Err(err) = migration::initialize(&mut connection) {
+                    let _ = init_error_sender.send(err);
+                    return;
                 }
-                match migration::migrate(&mut connection, migration::MIGRATIONS) {
-                    Ok(()) => (),
-                    Err(err) => {
-                        let _ = init_error_sender.send(err);
-                        return;
-                    }
-                };
                 mem::drop(init_error_sender);
                 command_receiver
                     .iter()

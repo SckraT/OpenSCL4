@@ -9,7 +9,7 @@ use openscq30_lib::{
     settings::SettingId,
 };
 
-use crate::{device::SettingIdValuePair, serializable};
+use crate::serializable;
 
 fn settings(values: HashMap<String, serializable::Setting>) -> client::SettingMap {
     values
@@ -233,6 +233,12 @@ pub fn client_sound_mode_scale_value(
     sound_mode::sound_mode_scale_value(&settings(values))
 }
 
+#[derive(uniffi::Record)]
+pub struct SettingIdValuePair {
+    pub(crate) setting: serializable::SettingId,
+    pub(crate) value: serializable::Value,
+}
+
 #[uniffi::export]
 pub fn client_sound_mode_scale_settings(position: i32) -> Vec<SettingIdValuePair> {
     sound_mode::sound_mode_scale_settings(position)
@@ -275,7 +281,7 @@ pub fn client_is_only_one_earbud_connected(values: HashMap<String, serializable:
     battery::is_only_one_earbud_connected(&settings(values))
 }
 
-#[derive(Clone, Copy, Debug, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum ClientSettingAvailability {
     Available,
     ReadOnly {

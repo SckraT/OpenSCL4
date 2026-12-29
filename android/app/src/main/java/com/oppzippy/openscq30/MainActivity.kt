@@ -15,7 +15,6 @@ import androidx.lifecycle.lifecycleScope
 import com.oppzippy.openscq30.features.autoconnect.startAutoConnectServiceIfEnabled
 import com.oppzippy.openscq30.features.autoconnect.turnOffAutoConnectWithoutNotifications
 import com.oppzippy.openscq30.features.preferences.Preferences
-import com.oppzippy.openscq30.lib.bindings.OpenScq30Session
 import com.oppzippy.openscq30.ui.OpenSCQ30Root
 import com.oppzippy.openscq30.ui.theme.ThemeType
 import dagger.hilt.android.AndroidEntryPoint
@@ -31,9 +30,6 @@ class MainActivity : AppCompatActivity() {
         // onDeviceFound, so we set this global callback as a workaround.
         var onPaired: (() -> Unit)? = null
     }
-
-    @Inject
-    lateinit var session: OpenScq30Session
 
     @Inject
     lateinit var preferences: Preferences

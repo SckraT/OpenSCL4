@@ -178,9 +178,6 @@ msgstr "Перепідключення до {}"
 msgid "The device is still nearby. Settings will return when it reconnects."
 msgstr "Пристрій усе ще поруч. Налаштування повернуться, коли він перепідключиться."
 
-msgid "changes are paused until the device is back."
-msgstr "Зміни призупинено, доки пристрій не повернеться."
-
 msgid "Connection lost"
 msgstr "Зв’язок втрачено"
 
@@ -243,6 +240,15 @@ msgstr "Параметри Bluetooth"
 
 msgid "Could not change “{}”. The device kept its previous value."
 msgstr "Не вдалося змінити «{}». Пристрій зберіг попереднє значення."
+
+msgid "The change to “{}” was not confirmed. Its current value is unknown."
+msgstr "Зміну «{}» не підтверджено. Поточне значення невідоме."
+
+msgid "The change to “{}” may have been sent, but the device did not confirm it. Its current value is unknown."
+msgstr "Можливо, зміну «{}» було надіслано, але пристрій її не підтвердив. Поточне значення невідоме."
+
+msgid "The change was sent, but the device did not confirm it. The last confirmed curve is shown."
+msgstr "Зміну надіслано, але пристрій її не підтвердив. Показано останню підтверджену криву."
 
 msgid "Retry"
 msgstr "Повторити"
@@ -1133,3 +1139,392 @@ msgstr "Робочий стіл і швидкий доступ"
 
 msgid "The notification area icon is unavailable. Closing the window quits the app."
 msgstr "The notification area icon is unavailable. Closing the window quits the app."
+
+msgid "Accepted"
+msgstr "Прийнято"
+
+msgid "LDAC"
+msgstr "LDAC"
+
+msgid "Disconnect"
+msgstr "Від’єднати"
+
+msgid "Capture frames"
+msgstr "Запис кадрів"
+
+msgid "Atmospheric pressure"
+msgstr "Атмосферний тиск"
+
+msgid "Remote camera"
+msgstr "Віддалена камера"
+
+msgid "Find device"
+msgstr "Пошук пристрою"
+
+msgid "Spatial audio on the case"
+msgstr "Просторовий звук на кейсі"
+msgid "{}: {}"
+msgstr "{}: {}"
+
+msgid "Volume up"
+msgstr "Гучніше"
+
+msgid "Volume down"
+msgstr "Тихіше"
+
+msgid "Previous song"
+msgstr "Попередня пісня"
+
+msgid "Next song"
+msgstr "Наступна пісня"
+
+msgid "Ambient sound mode"
+msgstr "Режим навколишнього звуку"
+
+msgid "Voice assistant"
+msgstr "Голосовий помічник"
+
+msgid "Play/pause"
+msgstr "Відтворення/Пауза"
+
+msgid "Bass up"
+msgstr "Посилення басів"
+
+msgid "Gaming mode"
+msgstr "Ігровий режим"
+
+msgid "Disabled"
+msgstr "Вимкнено"
+
+msgid "Action {}"
+msgstr "Дія {}"
+
+msgid "Reset buttons"
+msgstr "Скинути кнопки до стандартних"
+
+msgid "Device {}"
+msgstr "Пристрій {}"
+
+msgid "Case language"
+msgstr "Мова кейса"
+
+msgid "Japanese"
+msgstr "Японська"
+
+msgid "English"
+msgstr "Англійська"
+
+msgid "Chinese"
+msgstr "Китайська"
+
+msgid "This device could not be identified. It may not be supported by this release."
+msgstr "Не вдалося визначити цей пристрій. Можливо, ця версія його не підтримує."
+
+msgid "This saved model is not supported by this release."
+msgstr "Ця версія не підтримує цю збережену модель."
+
+msgid "The connected device is {}, not the saved {}."
+msgstr "Підключений пристрій — {}, а не збережене {}."
+
+msgid "Settings not applied: {}."
+msgstr "Не застосовано налаштувань: {}."
+
+msgid "The preset was not applied in full: the device did not confirm every setting."
+msgstr "Пресет застосовано не повністю: пристрій не підтвердив усі налаштування."
+
+msgid "This file contains profiles this device cannot use"
+msgstr "Цей файл містить профілі, які цей пристрій не може використовувати"
+
+msgid "The profile library could not be updated. The saved entries are unchanged."
+msgstr "Не вдалося оновити бібліотеку профілів. Збережені записи не змінено."
+
+msgid "The device confirmed these settings before the application stopped: {}."
+msgstr "Пристрій підтвердив ці налаштування до зупинки застосування: {}."
+
+# Device setting options
+msgid "Change mode"
+msgstr "Change mode"
+
+msgid "Decline call"
+msgstr "Decline call"
+
+msgid "Answer call"
+msgstr "Answer call"
+
+msgid "Music"
+msgstr "Music"
+
+msgid "Podcast"
+msgstr "Podcast"
+
+msgid "Movie"
+msgstr "Movie"
+
+msgid "Gaming"
+msgstr "Gaming"
+
+msgid "Fixed"
+msgstr "Fixed"
+
+msgid "Head tracking"
+msgstr "Head tracking"
+
+msgid "Keep playing"
+msgstr "Keep playing"
+
+msgid "Pause the audio"
+msgstr "Pause the audio"
+
+msgid "Play the audio stored on the earbuds"
+msgstr "Play the audio stored on the earbuds"
+
+msgid "Bluetooth"
+msgstr "Bluetooth"
+
+msgid "Stored on the earbuds"
+msgstr "Stored on the earbuds"
+
+msgid "Steady light"
+msgstr "Steady light"
+
+msgid "Breathing"
+msgstr "Breathing"
+
+msgid "Flash"
+msgstr "Flash"
+
+msgid "Follows the music"
+msgstr "Follows the music"
+
+msgid "Every reading"
+msgstr "Every reading"
+
+msgid "Every 10 seconds"
+msgstr "Every 10 seconds"
+
+msgid "Every minute"
+msgstr "Every minute"
+
+msgid "5 seconds"
+msgstr "5 seconds"
+
+msgid "10 seconds"
+msgstr "10 seconds"
+
+msgid "15 seconds"
+msgstr "15 seconds"
+
+msgid "Sunday"
+msgstr "Sunday"
+
+msgid "Monday"
+msgstr "Monday"
+
+msgid "Tuesday"
+msgstr "Tuesday"
+
+msgid "Wednesday"
+msgstr "Wednesday"
+
+msgid "Thursday"
+msgstr "Thursday"
+
+msgid "Friday"
+msgstr "Friday"
+
+msgid "Saturday"
+msgstr "Saturday"
+
+msgid "Nature"
+msgstr "Nature"
+
+msgid "Glow"
+msgstr "Glow"
+
+msgid "Rhythm"
+msgstr "Rhythm"
+
+msgid "Bloom"
+msgstr "Bloom"
+
+# Auto power off durations
+msgid "5 minutes"
+msgstr "5 minutes"
+
+msgid "10 minutes"
+msgstr "10 minutes"
+
+msgid "20 minutes"
+msgstr "20 minutes"
+
+msgid "30 minutes"
+msgstr "30 minutes"
+
+msgid "60 minutes"
+msgstr "60 minutes"
+
+msgid "90 minutes"
+msgstr "90 minutes"
+
+msgid "120 minutes"
+msgstr "120 minutes"
+
+# Operation state
+msgid "Succeeded"
+msgstr "Успішно"
+
+msgid "Failed"
+msgstr "Помилка"
+
+msgid "Pending"
+msgstr "Очікування"
+
+msgid "Not run"
+msgstr "Не запускалося"
+
+msgid "See what the device reports."
+msgstr "Подивіться, що повідомляє пристрій."
+
+msgid "Three read-only probes and the captured connection frames. Nothing is sent automatically."
+msgstr "Три проби лише для читання та записані кадри з'єднання. Нічого не надсилається автоматично."
+
+msgid "Capture"
+msgstr "Запис"
+
+msgid "Review"
+msgstr "Перегляд"
+
+msgid "Charging"
+msgstr "Заряджання"
+
+msgid "What is collected"
+msgstr "Що збирається"
+
+msgid "Start capture"
+msgstr "Почати запис"
+
+msgid "Connect a device to run the diagnostics."
+msgstr "Підключіть пристрій, щоб запустити діагностику."
+
+msgid "Open My devices"
+msgstr "Відкрити «Мої пристрої»"
+
+msgid "{} of 3 probes"
+msgstr "{} з 3 проб"
+
+msgid "Recording frames…"
+msgstr "Запис кадрів…"
+
+msgid "State"
+msgstr "Стан"
+
+msgid "Probes"
+msgstr "Проби"
+
+msgid "Archive"
+msgstr "Архів"
+
+msgid "The archive contains the manifest, the probe results and the captured frames."
+msgstr "Архів містить маніфест, результати проб і записані кадри."
+
+msgid "{} frames"
+msgstr "{} кадрів"
+
+msgid "Note (optional)"
+msgstr "Нотатка (необов'язково)"
+
+msgid "Describe what happened"
+msgstr "Опишіть, що сталося"
+
+msgid "Do not enter a serial number, Bluetooth address or personal data."
+msgstr "Не вводьте серійний номер, адресу Bluetooth або особисті дані."
+
+msgid "Save ZIP"
+msgstr "Зберегти ZIP"
+
+msgid "Open GitHub issue"
+msgstr "Відкрити issue на GitHub"
+
+msgid "The issue names the model and the probe results only. The note stays in the archive."
+msgstr "В issue потрапляють лише модель і результати проб. Нотатка залишається в архіві."
+
+msgid "The archive is saved."
+msgstr "Архів збережено."
+
+msgid "{} bytes"
+msgstr "{} байт"
+
+msgid "Collect connection data and save an archive to send to support."
+msgstr "Зберіть дані про підключення та збережіть архів, щоб надіслати його до підтримки."
+
+msgid "Open diagnostics"
+msgstr "Відкрити діагностику"
+
+msgid "The archive stays on this computer unless you send it yourself."
+msgstr "Архів залишається на цьому комп'ютері, якщо ви не надішлете його самі."
+
+msgid "No serial number, Bluetooth address or peer name is written to the archive."
+msgstr "До архіву не потрапляють серійний номер, Bluetooth-адреса або ім'я спареного пристрою."
+
+msgid "The app asks the device three read-only questions and records the frames they exchange. The probes write nothing to the device."
+msgstr "Застосунок ставить пристрою три запитання лише для читання та записує кадри обміну. Проби нічого не записують на пристрій."
+
+msgid "Diagnostics unavailable: the device is not identified, so the probes cannot run. The captured frames can still be saved."
+msgstr "Діагностика недоступна: пристрій не ідентифіковано, тому проби запустити неможливо. Записані кадри все одно можна зберегти."
+
+msgid "Diagnostics unavailable: the session is not ready. Connect the device and try again."
+msgstr "Діагностика недоступна: сеанс не готовий. Підключіть пристрій і повторіть спробу."
+
+msgid "The connection was lost or changed during the run, so no results were kept."
+msgstr "З'єднання втрачено або змінено під час виконання, тому результати не збережено."
+
+msgid "The archive could not be saved."
+msgstr "Не вдалося зберегти архів."
+
+msgid "The archive contains the manifest and any frames captured while this page was open. It may contain no frames."
+msgstr "Архів містить маніфест і будь-які кадри, записані, поки ця сторінка була відкрита. Кадрів може не бути."
+
+# Tray panel (#441)
+
+msgid "Quick controls"
+msgstr "Швидке керування"
+
+msgid "Reconnecting…"
+msgstr "Перепідключення…"
+
+msgid "Unknown"
+msgstr "Невідомо"
+
+msgid "Waiting for confirmation"
+msgstr "Очікування підтвердження"
+
+msgid "The command did not complete. Try again."
+msgstr "Не вдалося виконати команду. Спробуйте ще раз."
+
+msgid "The change was rejected. The device kept its previous value."
+msgstr "Зміну відхилено. Пристрій зберіг попереднє значення."
+
+msgid "The device did not confirm the change. Its current value is unknown."
+msgstr "Пристрій не підтвердив зміну. Поточне значення невідоме."
+
+msgid "Could not change “{}”. {}."
+msgstr "Не вдалося змінити «{}». {}."
+
+msgid "The device did not confirm the remaining settings."
+msgstr "Пристрій не підтвердив решту налаштувань."
+
+
+msgid "The connection was lost before the preset application completed. Changes may have been sent to the device but were not confirmed."
+msgstr "З’єднання обірвалося до завершення застосування пресета. Зміни могли бути надіслані на пристрій, але не були підтверджені."
+
+msgid "The device did not confirm the change to “{}”."
+msgstr "Пристрій не підтвердив зміну «{}»."
+
+msgid "The preset stopped before the change to “{}” was sent."
+msgstr "Пресет зупинився до надсилання зміни «{}»."
+
+msgid "The preset stopped before the remaining change was sent."
+msgstr "Пресет зупинився до надсилання зміни, що залишилася."
+
+msgid "Airplane Mode"
+msgstr "Режим польоту"

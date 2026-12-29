@@ -620,4 +620,31 @@ mod tests {
             .decode_confirmed_state(&frame[9..frame.len() - 1])
             .expect("the A3027 reference state")
     }
+
+    #[test]
+    fn the_pair_reports_the_measured_charging_flags_and_host_device() {
+        for (model, reference) in [
+            (ModelDriver::A3933, A3933_BODY),
+            (ModelDriver::A3939, A3939_BODY),
+        ] {
+            let state = model
+                .decode_confirmed_state(reference)
+                .expect("confirmed state");
+            assert_eq!(
+                state.battery_charging_left,
+                Some(false),
+                "{model:?} reports its measured left charging flag"
+            );
+            assert_eq!(
+                state.battery_charging_right,
+                Some(false),
+                "{model:?} reports its measured right charging flag"
+            );
+            assert_eq!(
+                state.host_device,
+                Some(openscl4_models::HostDevice::Left),
+                "{model:?} reports the measured TWS host"
+            );
+        }
+    }
 }

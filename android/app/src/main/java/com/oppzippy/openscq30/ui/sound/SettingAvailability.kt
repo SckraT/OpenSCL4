@@ -41,4 +41,5 @@ internal fun availabilityReasonText(reason: AvailabilityReason): Int = when (rea
     AvailabilityReason.REQUIRES_BOTH_EARBUDS -> R.string.setting_availability_requires_both_earbuds
     AvailabilityReason.NO_READ_BACK -> R.string.setting_availability_no_read_back
     AvailabilityReason.NO_DEVICE_STATE -> R.string.setting_availability_no_device_state
+    AvailabilityReason.MODEL_WITHOUT_WRITE -> R.string.setting_availability_model_without_write
 }

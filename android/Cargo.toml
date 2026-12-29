@@ -13,21 +13,29 @@ workspace = true
 [dependencies]
 openscq30-lib = { workspace = true }
 openscq30-i18n = { workspace = true }
+openscl4-models = { workspace = true }
+openscl4-profiles = { workspace = true }
+openscl4-session = { workspace = true }
+openscl4-transport = { workspace = true }
+openscl4-transport-mock = { workspace = true }
+bytes = { workspace = true }
 tracing = { workspace = true, features = ["log-always"] }
 log = { workspace = true }
-tokio = { workspace = true }
+tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time"] }
 thiserror = { workspace = true }
 android_logger = { workspace = true }
-anyhow = { workspace = true }
 macaddr = { workspace = true }
 uuid = { workspace = true }
-itertools = { workspace = true }
-uniffi = { workspace = true, features = ["tokio"] }
+uniffi = { workspace = true }
 serde_json = { workspace = true }
 async-trait = { workspace = true }
 strum = { workspace = true }
 i18n-embed = { workspace = true, features = ["fluent-system"] }
-i18n-embed-fl = { workspace = true }
+
+[dev-dependencies]
+openscl4-protocol = { workspace = true }
+rusqlite = { workspace = true }
+tempfile = { workspace = true }
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.22"

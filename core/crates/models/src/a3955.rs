@@ -3,7 +3,7 @@ use crate::{
     BatteryLevels, DeviceState, EqualizerSetting, ExtendedSoundModeSetting, FamilyButton,
     FamilyButtonConfiguration, FamilyButtonStatus, FirmwareVersion, ImmersiveExperience,
     ModelDriver, ModelError, MultiSceneNoiseCanceling, NoiseCancelingMode, RedactedSerial,
-    SettingsSnapshot, battery_percent, decode_flag,
+    SettingsSnapshot, battery_charging, battery_percent, decode_flag, host_device,
 };
 
 /// Body length of the measured P40i state.
@@ -13,8 +13,8 @@ use crate::{
 /// them too. A response that only carries the parsed prefix is not a variant the
 /// device was measured to send.
 pub const STATE_LENGTH: usize = 155;
-const BATTERY_SCALE: u8 = 5;
-const SERIAL: std::ops::Range<usize> = 16..32;
+pub const BATTERY_SCALE: u8 = 5;
+pub const SERIAL: std::ops::Range<usize> = 16..32;
 const FIRMWARE_LEFT: std::ops::Range<usize> = 6..11;
 const FIRMWARE_RIGHT: std::ops::Range<usize> = 11..16;
 const CASE_BATTERY: usize = 37;
@@ -98,10 +98,9 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             right: battery_percent(body[3], BATTERY_SCALE, 0)?,
             case: battery_percent(body[CASE_BATTERY], BATTERY_SCALE, 0)?,
         },
-        battery_charging: None,
-        volume: None,
+        battery_charging_left: Some(battery_charging(body[4])),
+        battery_charging_right: Some(battery_charging(body[5])),
         sound_mode: Some(sound_mode),
-        sound_mode_controls: None,
         equalizer: equalizer_left.or(equalizer_right),
         equalizer_left,
         equalizer_right,
@@ -111,31 +110,11 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             1 => Some(true),
             _ => None,
         },
-        host_device: None,
-        buttons: None,
+        host_device: host_device(body),
         family_buttons: buttons(body),
         touch_tone: decode_flag(body[A3955_TOUCH_TONE]),
-        side_tone: None,
-        tws_status: None,
-        dual_buttons: None,
         ambient_sound_mode_cycle: ambient_sound_mode_cycle(body),
-        // The legacy P40i state does not report a gaming-mode flag.
-        gaming_mode: None,
         auto_power_off: auto_power_off(body),
-        case_features: None,
-        spatial_audio: None,
-        sound_leak_compensation: None,
-        surround_sound: None,
-        touch_lock: None,
-        case_language: None,
-        press_sensitivity: None,
-        listening_mode: None,
-        default_listening_mode: None,
-        noise_canceling: None,
-        sleep_audio: None,
-        ldac: None,
-        voice_prompt: None,
-        wearing_detection: None,
         dual_connections: decode_flag(body[A3955_DUAL_CONNECTIONS]),
         extended_sound_modes: Some(extended_sound_modes),
         anc_personalized_to_ear_canal: match body[A3955_ANC_PERSONALIZED_TO_EAR_CANAL] {
@@ -143,18 +122,15 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             1 => Some(true),
             _ => None,
         },
-        firmware_device: None,
         firmware_left: FirmwareVersion::parse(&body[FIRMWARE_LEFT])?,
         firmware_right: FirmwareVersion::parse(&body[FIRMWARE_RIGHT])?,
-        firmware_case: None,
-        easy_chat: None,
-        air_pressure: None,
         settings: SettingsSnapshot {
             limit_high_volume: limit_high_volume(body),
             low_battery_prompt: decode_flag(body[A3955_LOW_BATTERY_PROMPT]),
             ..SettingsSnapshot::default()
         },
-        paired: None,
+        // The legacy P40i state does not report a gaming-mode flag.
+        ..DeviceState::empty(ModelDriver::A3955)
     })
 }
 
@@ -534,14 +510,7 @@ pub fn submode_write_steps(
         .change(setting)
         .map(|(index, _)| index)
         .ok_or(ModelError::InvalidSoundModeWrite)?;
-    let mut path = pathfinding::directed::bfs::bfs_bidirectional(
-        &from,
-        &to,
-        |current| migration_successors(current, &to),
-        |current| migration_successors(current, &from),
-    )
-    .ok_or(ModelError::InvalidSoundModeWrite)?;
-    path.remove(0);
+    let path = crate::dual::migration_path(&from, &to, migration_successors)?;
     for (previous, next) in std::iter::once(from)
         .chain(path.iter().copied())
         .collect::<Vec<_>>()

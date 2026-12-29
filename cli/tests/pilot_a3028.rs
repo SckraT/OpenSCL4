@@ -13,7 +13,7 @@ mod tests {
             json!({
                 "model": "A3028",
                 "firmware": {"device": "02.30"},
-                "battery": {"devicePercent": 100},
+                "battery": {"devicePercent": 100, "charging": false},
                 "soundMode": "Normal",
                 "noiseCancelingSubmode": "Transport",
             })
@@ -27,7 +27,7 @@ mod tests {
             json!({
                 "model": "A3029",
                 "firmware": {"device": "02.30"},
-                "battery": {"devicePercent": 100},
+                "battery": {"devicePercent": 100, "charging": false},
                 "soundMode": "Normal",
                 "noiseCancelingSubmode": "Transport",
             })
@@ -78,7 +78,7 @@ mod tests {
     fn pilot(model: &str, args: &[&str]) -> Value {
         let directory = tempfile::tempdir().expect("isolated configuration");
         let database = directory.path().join("pilot.sqlite");
-        let output = Command::new(env!("CARGO_BIN_EXE_openscq30"))
+        let output = Command::new(env!("CARGO_BIN_EXE_openscl4-cli"))
             .args(["pilot", "--mock-model", model])
             .args(args)
             .env("OPENSCQ30_DATABASE_PATH", &database)

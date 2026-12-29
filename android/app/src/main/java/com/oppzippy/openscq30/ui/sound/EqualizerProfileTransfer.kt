@@ -32,6 +32,10 @@ internal fun TransferProfile.deviceValues(fractionDigits: Short): List<Short> =
 
 internal fun LegacyEqualizerProfile.toTransferProfile() = TransferProfile(name, getVolumeAdjustments())
 
+/** Builds the catalog import document for the old Room profiles moved by the manual banner. */
+internal fun legacyProfilesImportDocument(profiles: List<LegacyEqualizerProfile>): String =
+    profilesJson(profiles.map { it.toTransferProfile() })
+
 internal fun unmigratedLegacyProfiles(
     legacy: List<LegacyEqualizerProfile>,
     customNames: Collection<String>,

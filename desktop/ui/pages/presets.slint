@@ -1,14 +1,13 @@
 // Quick presets: a card for each, creating one from the current settings, and choosing which of its settings it
 // applies. Rust (src/presets.rs) puts the cards and the editor's rows together.
-import { LineEdit } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { AppState, Actions, Page, PresetCard, PresetFieldRow } from "../types.slint";
 import { Strings } from "../strings.slint";
-import { Icon, IconButton, Button, ButtonKind, Note, ProfileCurve, MenuItem } from "../components/basics.slint";
+import { Icon, IconButton, Button, ButtonKind, Note, ProfileCurve, MenuItem, TextField } from "../components/basics.slint";
 import { ScrollArea } from "../components/scrollarea.slint";
 import { PageHeading } from "../shell.slint";
-import { DialogFrame } from "add_device.slint";
+import { DialogFrame, ConfirmDialog } from "add_device.slint";
 
 component FieldTag inherits Rectangle {
     in property <string> text;
@@ -212,6 +211,16 @@ export component PresetsPage inherits VerticalLayout {
             text: @tr("Settings in these presets are unavailable now, so they will not be applied.");
             warm: true;
         }
+        if AppState.preset-skipped > 0: Note {
+            text: @tr("Settings not applied: {}.", AppState.preset-skipped);
+        }
+        if AppState.preset-partial: Note {
+            text: @tr("The preset was not applied in full: the device did not confirm every setting.");
+            warm: true;
+        }
+        if AppState.preset-partial && AppState.preset-confirmed != "": Note {
+            text: @tr("The device confirmed these settings before the application stopped: {}.", AppState.preset-confirmed);
+        }
         if AppState.preset-cards.length == 0: EmptyPresets { }
         // set widths: the cards wrap, and need to know their width to know their height
         if AppState.preset-cards.length > 0: cards := FlexboxLayout {
@@ -234,10 +243,11 @@ export component CreatePresetDialog inherits DialogFrame {
         color: Theme.muted;
         font-size: Theme.font-small;
     }
-    name := LineEdit {
-        placeholder-text: @tr("For example, for work");
+    name := TextField {
+        label: @tr("Name");
+        placeholder: @tr("For example, for work");
         edited => { AppState.preset-create-problem = 0; }
-        accepted => { Actions.preset-create(self.text, AppState.preset-create-problem == 2); }
+        accepted => { Actions.preset-create(name.text, AppState.preset-create-problem == 2); }
         init => { self.focus(); }
     }
     if AppState.preset-create-problem == 1: Text {
@@ -276,6 +286,7 @@ component FieldRowView inherits Rectangle {
     background: touch.has-hover ? Theme.hover : transparent;
     accessible-role: checkbox;
     accessible-label: field.label;
+    accessible-checkable: true;
     accessible-checked: field.enabled;
     accessible-action-default => { Actions.preset-toggle(AppState.editing-preset, field.id, !field.enabled); }
     touch := TouchArea {
@@ -330,6 +341,12 @@ export component PresetEditorDialog inherits DialogFrame {
     description: @tr("Only selected settings are applied with this preset. Changes to this selection are saved immediately.");
     dialog-width: 600px;
     close => { Actions.preset-edit(""); }
+    if AppState.preset-skipped > 0: Text {
+        text: @tr("Settings not applied: {}.", AppState.preset-skipped);
+        color: Theme.muted;
+        font-size: Theme.font-small;
+        wrap: word-wrap;
+    }
     if AppState.preset-groups.length == 0: Text {
         text: @tr("No saved settings yet. Load the current device settings to get started.");
         color: Theme.muted;
@@ -397,27 +414,13 @@ export component LoadPresetDialog inherits DialogFrame {
     }
 }
 
-export component DeletePresetDialog inherits DialogFrame {
+export component DeletePresetDialog inherits ConfirmDialog {
     title: @tr("Delete preset?");
     description: @tr("Delete “{}”? Your current device settings will be kept.", AppState.deleting-preset);
-    dialog-width: 520px;
-    close => { AppState.deleting-preset = ""; }
-    HorizontalLayout {
-        alignment: end;
-        spacing: 8px;
-        Button {
-            text: @tr("Cancel");
-            clicked => { AppState.deleting-preset = ""; }
-        }
-        Button {
-            text: @tr("Delete");
-            kind: ButtonKind.danger;
-            has-icon: true;
-            icon: Icons.trash;
-            clicked => {
-                Actions.preset-delete(AppState.deleting-preset);
-                AppState.deleting-preset = "";
-            }
-        }
+    action-label: @tr("Delete");
+    cancel => { AppState.deleting-preset = ""; }
+    confirm => {
+        Actions.preset-delete(AppState.deleting-preset);
+        AppState.deleting-preset = "";
     }
 }

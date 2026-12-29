@@ -3,8 +3,14 @@
 #![forbid(unsafe_code)]
 
 mod command;
+mod command_impl;
+mod command_types;
+mod command_writes;
 mod diagnostics;
 mod machine;
+mod machine_impl;
+mod machine_protocol;
+mod machine_types;
 mod runner;
 
 use std::sync::Arc;
@@ -14,9 +20,12 @@ pub use command::{
     AlarmChange, CommandError, CommandId, CommandOutcome, CommandResult, DispatchError,
     PresetFieldMismatch, QuickPresetValues, SessionCommand,
 };
-pub use diagnostics::DiagnosticExportError;
+pub use diagnostics::{DiagnosticExportError, DiagnosticRunError};
 pub use machine::{
     ConnectionState, ReconnectPolicy, SessionView, UnidentifiedReason, UnidentifiedState,
+};
+pub use openscl4_diagnostics::{
+    DiagnosticSession, PROBES, Probe, ProbeId, ProbeResult, ProbeStatus,
 };
 pub use openscl4_models::{
     A3954_BUTTONS, A3959MultiScene, A3959NoiseCancelingMode, A3959SoundModeSetting, AirPressure,

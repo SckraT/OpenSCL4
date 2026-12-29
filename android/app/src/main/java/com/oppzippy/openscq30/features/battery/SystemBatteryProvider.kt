@@ -8,6 +8,7 @@ import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.oppzippy.openscq30.android.SystemBattery
+import com.oppzippy.openscq30.android.redactedMacAddress
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -47,7 +48,7 @@ class SystemBatteryProvider @Inject constructor(@ApplicationContext private val 
         synchronized(loggedMacAddresses) {
             if (!loggedMacAddresses.add(macAddress)) return
         }
-        Log.d(TAG, "mac=$macAddress level=${percent ?: -1}")
+        Log.d(TAG, "mac=${redactedMacAddress(macAddress)} level=${percent ?: -1}")
     }
 
     companion object {

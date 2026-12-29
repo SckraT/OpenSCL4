@@ -178,9 +178,6 @@ msgstr "{} に再接続中"
 msgid "The device is still nearby. Settings will return when it reconnects."
 msgstr "デバイスは近くにあります。再接続すると設定が戻ります。"
 
-msgid "changes are paused until the device is back."
-msgstr "デバイスが戻るまで変更は一時停止されます。"
-
 msgid "Connection lost"
 msgstr "接続が切れました"
 
@@ -243,6 +240,15 @@ msgstr "Bluetooth の設定"
 
 msgid "Could not change “{}”. The device kept its previous value."
 msgstr "「{}」を変更できませんでした。デバイスは以前の値のままです。"
+
+msgid "The change to “{}” was not confirmed. Its current value is unknown."
+msgstr "「{}」の変更は確認されていません。現在の値は不明です。"
+
+msgid "The change to “{}” may have been sent, but the device did not confirm it. Its current value is unknown."
+msgstr "「{}」の変更は送信された可能性がありますが、デバイスは確認していません。現在の値は不明です。"
+
+msgid "The change was sent, but the device did not confirm it. The last confirmed curve is shown."
+msgstr "変更は送信されましたが、デバイスは確認していません。最後に確認されたカーブを表示しています。"
 
 msgid "Retry"
 msgstr "再試行"
@@ -1127,3 +1133,392 @@ msgstr "デスクトップとクイックアクセス"
 
 msgid "The notification area icon is unavailable. Closing the window quits the app."
 msgstr "The notification area icon is unavailable. Closing the window quits the app."
+
+msgid "Accepted"
+msgstr "承認済み"
+
+msgid "LDAC"
+msgstr "LDAC"
+
+msgid "Disconnect"
+msgstr "切断"
+
+msgid "Capture frames"
+msgstr "フレームをキャプチャ"
+
+msgid "Atmospheric pressure"
+msgstr "気圧"
+
+msgid "Remote camera"
+msgstr "リモートカメラ"
+
+msgid "Find device"
+msgstr "デバイスを探す"
+
+msgid "Spatial audio on the case"
+msgstr "ケースの空間オーディオ"
+msgid "{}: {}"
+msgstr "{}: {}"
+
+msgid "Volume up"
+msgstr "音量アップ"
+
+msgid "Volume down"
+msgstr "音量ダウン"
+
+msgid "Previous song"
+msgstr "戻る"
+
+msgid "Next song"
+msgstr "次へ"
+
+msgid "Ambient sound mode"
+msgstr "環境サウンドモード"
+
+msgid "Voice assistant"
+msgstr "システム音声アシスタント"
+
+msgid "Play/pause"
+msgstr "再生/一時停止"
+
+msgid "Bass up"
+msgstr "Bass up"
+
+msgid "Gaming mode"
+msgstr "ゲームモード"
+
+msgid "Disabled"
+msgstr "無効"
+
+msgid "Action {}"
+msgstr "アクション {}"
+
+msgid "Reset buttons"
+msgstr "Reset buttons"
+
+msgid "Device {}"
+msgstr "デバイス {}"
+
+msgid "Case language"
+msgstr "ケースの言語"
+
+msgid "Japanese"
+msgstr "日本語"
+
+msgid "English"
+msgstr "英語"
+
+msgid "Chinese"
+msgstr "中国語"
+
+msgid "This device could not be identified. It may not be supported by this release."
+msgstr "このデバイスを識別できませんでした。このリリースではサポートされていない可能性があります。"
+
+msgid "This saved model is not supported by this release."
+msgstr "この保存済みモデルはこのリリースではサポートされていません。"
+
+msgid "The connected device is {}, not the saved {}."
+msgstr "接続されたデバイスは{}で、保存された{}ではありません。"
+
+msgid "Settings not applied: {}."
+msgstr "適用されない設定: {}。"
+
+msgid "The preset was not applied in full: the device did not confirm every setting."
+msgstr "プリセットは完全には適用されませんでした。デバイスがすべての設定を確認できませんでした。"
+
+msgid "This file contains profiles this device cannot use"
+msgstr "このファイルには、このデバイスで使用できないプロファイルが含まれています"
+
+msgid "The profile library could not be updated. The saved entries are unchanged."
+msgstr "プロファイルライブラリを更新できませんでした。保存されたエントリは変更されていません。"
+
+msgid "The device confirmed these settings before the application stopped: {}."
+msgstr "適用が停止する前に、デバイスはこれらの設定を確認しました: {}。"
+
+# Device setting options
+msgid "Change mode"
+msgstr "Change mode"
+
+msgid "Decline call"
+msgstr "Decline call"
+
+msgid "Answer call"
+msgstr "Answer call"
+
+msgid "Music"
+msgstr "Music"
+
+msgid "Podcast"
+msgstr "Podcast"
+
+msgid "Movie"
+msgstr "Movie"
+
+msgid "Gaming"
+msgstr "Gaming"
+
+msgid "Fixed"
+msgstr "Fixed"
+
+msgid "Head tracking"
+msgstr "Head tracking"
+
+msgid "Keep playing"
+msgstr "Keep playing"
+
+msgid "Pause the audio"
+msgstr "Pause the audio"
+
+msgid "Play the audio stored on the earbuds"
+msgstr "Play the audio stored on the earbuds"
+
+msgid "Bluetooth"
+msgstr "Bluetooth"
+
+msgid "Stored on the earbuds"
+msgstr "Stored on the earbuds"
+
+msgid "Steady light"
+msgstr "Steady light"
+
+msgid "Breathing"
+msgstr "Breathing"
+
+msgid "Flash"
+msgstr "Flash"
+
+msgid "Follows the music"
+msgstr "Follows the music"
+
+msgid "Every reading"
+msgstr "Every reading"
+
+msgid "Every 10 seconds"
+msgstr "Every 10 seconds"
+
+msgid "Every minute"
+msgstr "Every minute"
+
+msgid "5 seconds"
+msgstr "5 seconds"
+
+msgid "10 seconds"
+msgstr "10 seconds"
+
+msgid "15 seconds"
+msgstr "15 seconds"
+
+msgid "Sunday"
+msgstr "Sunday"
+
+msgid "Monday"
+msgstr "Monday"
+
+msgid "Tuesday"
+msgstr "Tuesday"
+
+msgid "Wednesday"
+msgstr "Wednesday"
+
+msgid "Thursday"
+msgstr "Thursday"
+
+msgid "Friday"
+msgstr "Friday"
+
+msgid "Saturday"
+msgstr "Saturday"
+
+msgid "Nature"
+msgstr "Nature"
+
+msgid "Glow"
+msgstr "Glow"
+
+msgid "Rhythm"
+msgstr "Rhythm"
+
+msgid "Bloom"
+msgstr "Bloom"
+
+# Auto power off durations
+msgid "5 minutes"
+msgstr "5 minutes"
+
+msgid "10 minutes"
+msgstr "10 minutes"
+
+msgid "20 minutes"
+msgstr "20 minutes"
+
+msgid "30 minutes"
+msgstr "30 minutes"
+
+msgid "60 minutes"
+msgstr "60 minutes"
+
+msgid "90 minutes"
+msgstr "90 minutes"
+
+msgid "120 minutes"
+msgstr "120 minutes"
+
+# Operation state
+msgid "Succeeded"
+msgstr "成功"
+
+msgid "Failed"
+msgstr "失敗"
+
+msgid "Pending"
+msgstr "保留中"
+
+msgid "Not run"
+msgstr "未実行"
+
+msgid "See what the device reports."
+msgstr "デバイスが報告する内容を確認します。"
+
+msgid "Three read-only probes and the captured connection frames. Nothing is sent automatically."
+msgstr "3つの読み取り専用プローブとキャプチャした接続フレーム。何も自動で送信されません。"
+
+msgid "Capture"
+msgstr "キャプチャ"
+
+msgid "Review"
+msgstr "確認"
+
+msgid "Charging"
+msgstr "充電"
+
+msgid "What is collected"
+msgstr "収集されるもの"
+
+msgid "Start capture"
+msgstr "キャプチャを開始"
+
+msgid "Connect a device to run the diagnostics."
+msgstr "診断を実行するにはデバイスを接続してください。"
+
+msgid "Open My devices"
+msgstr "マイデバイスを開く"
+
+msgid "{} of 3 probes"
+msgstr "3件中{}件のプローブ"
+
+msgid "Recording frames…"
+msgstr "フレームを記録中…"
+
+msgid "State"
+msgstr "状態"
+
+msgid "Probes"
+msgstr "プローブ"
+
+msgid "Archive"
+msgstr "アーカイブ"
+
+msgid "The archive contains the manifest, the probe results and the captured frames."
+msgstr "アーカイブにはマニフェスト、プローブ結果、キャプチャしたフレームが含まれます。"
+
+msgid "{} frames"
+msgstr "{}フレーム"
+
+msgid "Note (optional)"
+msgstr "メモ（任意）"
+
+msgid "Describe what happened"
+msgstr "何が起きたかを入力"
+
+msgid "Do not enter a serial number, Bluetooth address or personal data."
+msgstr "シリアル番号、Bluetooth アドレス、個人情報を入力しないでください。"
+
+msgid "Save ZIP"
+msgstr "ZIP を保存"
+
+msgid "Open GitHub issue"
+msgstr "GitHub イシューを開く"
+
+msgid "The issue names the model and the probe results only. The note stays in the archive."
+msgstr "イシューにはモデルとプローブ結果のみが記載されます。メモはアーカイブに残ります。"
+
+msgid "The archive is saved."
+msgstr "アーカイブを保存しました。"
+
+msgid "{} bytes"
+msgstr "{} バイト"
+
+msgid "Collect connection data and save an archive to send to support."
+msgstr "接続データを収集し、サポートに送るアーカイブを保存します。"
+
+msgid "Open diagnostics"
+msgstr "診断を開く"
+
+msgid "The archive stays on this computer unless you send it yourself."
+msgstr "ご自身で送信しない限り、アーカイブはこのコンピューターに残ります。"
+
+msgid "No serial number, Bluetooth address or peer name is written to the archive."
+msgstr "シリアル番号、Bluetooth アドレス、ペアリング先の名前はアーカイブに書き込まれません。"
+
+msgid "The app asks the device three read-only questions and records the frames they exchange. The probes write nothing to the device."
+msgstr "アプリはデバイスに 3 つの読み取り専用の問い合わせを行い、やり取りされたフレームを記録します。プローブはデバイスに何も書き込みません。"
+
+msgid "Diagnostics unavailable: the device is not identified, so the probes cannot run. The captured frames can still be saved."
+msgstr "診断を利用できません: デバイスが識別されていないため、プローブを実行できません。キャプチャしたフレームは保存できます。"
+
+msgid "Diagnostics unavailable: the session is not ready. Connect the device and try again."
+msgstr "診断を利用できません: セッションの準備ができていません。デバイスを接続してやり直してください。"
+
+msgid "The connection was lost or changed during the run, so no results were kept."
+msgstr "実行中に接続が失われたか変更されたため、結果は保存されていません。"
+
+msgid "The archive could not be saved."
+msgstr "アーカイブを保存できませんでした。"
+
+msgid "The archive contains the manifest and any frames captured while this page was open. It may contain no frames."
+msgstr "アーカイブにはマニフェストと、このページを開いている間にキャプチャしたフレームが含まれます。フレームが含まれない場合もあります。"
+
+# Tray panel (#441)
+
+msgid "Quick controls"
+msgstr "クイック操作"
+
+msgid "Reconnecting…"
+msgstr "再接続中…"
+
+msgid "Unknown"
+msgstr "不明"
+
+msgid "Waiting for confirmation"
+msgstr "確認を待っています"
+
+msgid "The command did not complete. Try again."
+msgstr "コマンドは完了しませんでした。もう一度お試しください。"
+
+msgid "The change was rejected. The device kept its previous value."
+msgstr "変更は拒否されました。デバイスは以前の値のままです。"
+
+msgid "The device did not confirm the change. Its current value is unknown."
+msgstr "デバイスは変更を確認していません。現在の値は不明です。"
+
+msgid "Could not change “{}”. {}."
+msgstr "「{}」を変更できませんでした。{}。"
+
+msgid "The device did not confirm the remaining settings."
+msgstr "デバイスは残りの設定を確認しませんでした。"
+
+
+msgid "The connection was lost before the preset application completed. Changes may have been sent to the device but were not confirmed."
+msgstr "プリセットの適用が完了する前に接続が失われました。変更はデバイスに送信された可能性がありますが、確認されていません。"
+
+msgid "The device did not confirm the change to “{}”."
+msgstr "デバイスは「{}」の変更を確認しませんでした。"
+
+msgid "The preset stopped before the change to “{}” was sent."
+msgstr "「{}」の変更が送信される前にプリセットが停止しました。"
+
+msgid "The preset stopped before the remaining change was sent."
+msgstr "残りの変更が送信される前にプリセットが停止しました。"
+
+msgid "Airplane Mode"
+msgstr "機内モード"

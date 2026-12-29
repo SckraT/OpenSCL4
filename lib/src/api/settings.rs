@@ -1,12 +1,11 @@
 use std::borrow::Cow;
 
 pub use equalizer::*;
-use openscq30_i18n::Translate;
 use openscq30_i18n_macros::Translate;
 pub use range::*;
 pub use select::*;
 use serde::{Deserialize, Serialize};
-use strum::{Display, EnumString, IntoEnumIterator, IntoStaticStr, VariantArray};
+use strum::{Display, EnumString, IntoStaticStr, VariantArray};
 pub use value::*;
 
 use crate::i18n::fl;
@@ -332,6 +331,14 @@ pub enum Setting {
         hue: f32,
     },
     Action,
+    /// A write-only action with a closed set of choices and no readable value.
+    ///
+    /// The select carries only the offered choices; none of them is a confirmed
+    /// current value. Choosing one sends the action and only the device's
+    /// acknowledgement confirms it.
+    ActionSelect {
+        setting: Select,
+    },
     TimeOfDay {
         minutes_after_midnight: i32,
     },
@@ -356,6 +363,7 @@ impl From<Setting> for Value {
             Setting::ImportString { .. } => Cow::from("").into(),
             Setting::HueColorPicker { hue } => hue.into(),
             Setting::Action => Self::Bool(false),
+            Setting::ActionSelect { .. } => Self::OptionalString(None),
             Setting::TimeOfDay {
                 minutes_after_midnight: minutes_since_midnight,
             } => Self::I32(minutes_since_midnight),
@@ -381,40 +389,12 @@ impl Setting {
         self.read_back_form(requested).as_ref() == &Value::from(self.clone())
     }
 
-    pub(crate) fn select_from_enum_all_variants<T>(value: T) -> Self
-    where
-        T: PartialEq + Into<&'static str> + IntoEnumIterator + Translate,
-    {
-        Self::Select {
-            setting: Select::from_enum(T::iter()),
-            value: Cow::Borrowed(value.into()),
-        }
-    }
-
-    pub(crate) fn optional_select_from_enum_all_variants<T>(value: Option<T>) -> Self
-    where
-        T: PartialEq + Into<&'static str> + IntoEnumIterator + Translate,
-    {
-        Self::OptionalSelect {
-            setting: Select::from_enum(T::iter()),
-            value: value.map(|v| Cow::Borrowed(v.into())),
-        }
-    }
-
-    pub(crate) fn select_from_enum<T>(variants: &[T], value: T) -> Self
-    where
-        for<'a> &'a T: PartialEq + Into<&'static str>,
-        T: Into<&'static str> + Translate,
-    {
-        Self::Select {
-            setting: Select::from_enum(variants),
-            value: Cow::Borrowed(value.into()),
-        }
-    }
-
     /// Actions are commands that are run when set rather than state that can be read back.
+    ///
+    /// Both the one-shot [`Setting::Action`] and the choice-carrying [`Setting::ActionSelect`] are actions: neither
+    /// has a readable current value, so neither is a preset field or a read-back.
     pub fn is_action(&self) -> bool {
-        matches!(self, Self::Action)
+        matches!(self, Self::Action | Self::ActionSelect { .. })
     }
 
     pub fn mode(&self) -> SettingMode {
@@ -438,6 +418,7 @@ impl Setting {
             Self::ImportString { .. } => SettingMode::WriteOnly,
             Self::HueColorPicker { .. } => SettingMode::ReadWrite,
             Self::Action { .. } => SettingMode::WriteOnly,
+            Self::ActionSelect { .. } => SettingMode::WriteOnly,
             Self::TimeOfDay { .. } => SettingMode::ReadWrite,
         }
     }
@@ -484,6 +465,7 @@ pub fn localize_value(setting: Option<&Setting>, value: &Value) -> String {
             Ok(None) => fl!("none"),
             Err(_) => value.to_string(),
         },
+        Some(Setting::ActionSelect { .. }) => fl!("none"),
         Some(Setting::Information {
             translated_value, ..
         }) => translated_value.to_owned(),
@@ -496,4 +478,30 @@ pub fn localize_value(setting: Option<&Setting>, value: &Value) -> String {
 pub struct Error {
     pub setting_id: SettingId,
     pub source: Box<dyn std::error::Error + Send + Sync>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::Select;
+
+    #[test]
+    fn action_select_is_an_action_and_an_import_string_is_not() {
+        let action_select = Setting::ActionSelect {
+            setting: Select {
+                options: vec!["Disabled".into(), "GamingMode".into()],
+                localized_options: vec!["Disabled".into(), "Gaming mode".into()],
+            },
+        };
+        assert!(action_select.is_action());
+        assert!(matches!(action_select.mode(), SettingMode::WriteOnly));
+        assert!(!action_select.mode().is_readable());
+
+        let send_packet = Setting::ImportString {
+            confirmation_message: None,
+        };
+        assert!(!send_packet.is_action());
+        assert!(matches!(send_packet.mode(), SettingMode::WriteOnly));
+        assert!(!send_packet.mode().is_readable());
+    }
 }

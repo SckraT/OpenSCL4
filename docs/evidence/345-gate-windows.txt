@@ -1,0 +1,157 @@
+# #345 Windows gate and UI Automation evidence
+
+Revision `4e8789936` on `codex/345-a11y-disabled`, the test-and-docs commit that follows the product commit
+`e157d4822` (the three `accessible-enabled` bindings). Neither commit changes any other product file, and the UI
+Automation binary was built from the product tree before the runs and not rebuilt afterwards. Base
+`345b4ddc23b1ca78d6a967109db88c55cc1268cc` (master after wave 2, PR #340).
+
+Host: Windows 11 Pro 10.0.26300, one 2560x1440 display at 125 %. Build environment:
+`CARGO_TARGET_DIR=D:\OpenSCL4-target\345`, pinned toolchain from `rust-toolchain.toml`, Python 3.11.15. Binary used
+by the UI Automation runs: `debug/openscl4.exe`, 118,310,400 bytes, SHA-256
+`06682ACD333ED0134C1B3FFF40D7852A9195A186D9C4315F6649D8699D5F4DCC`.
+
+The gate ran on 2026-12-11, 03:24-03:50 MSK (the red/green accessibility runs first, then the gate commands) and the
+UI Automation runs 04:10-04:25 MSK, from this worktree.
+
+## Project gate
+
+```text
+$ cargo fmt --all --check
+exit 0
+
+$ cargo test --locked -p openscq30-lib -p openscq30-desktop
+lib src/lib.rs: 394 passed
+lib tests/profile_migration.rs: 10 passed
+lib doc-tests: 1 passed, 2 ignored
+desktop src/lib.rs: 400 passed
+desktop src/main.rs: 0 passed
+desktop tests/build_resources.rs: 2 passed
+desktop tests/device_art.rs: 1 passed
+desktop tests/entrypoint.rs: 6 passed
+desktop tests/translations.rs: 21 passed
+desktop tests/windows_console.rs: 1 passed
+desktop doc-tests: 0 passed
+exit 0
+
+$ cargo clippy --locked -p openscq30-desktop --all-targets -- -D warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3m 07s
+exit 0
+
+$ python -m unittest discover -s scripts/tests
+Ran 64 tests in 2.604s
+OK
+exit 0
+
+$ cargo build --locked -p openscq30-desktop
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3m 56s
+exit 0
+```
+
+## The red -> green accessibility test
+
+The tests render the real shared components in a headless window and read the element tree's `accessible-enabled`
+property — the same property Slint publishes to a platform accessibility adapter. On the base tree the property is
+not published for these controls, because the components did not bind it; the tests fail with `None`:
+
+```text
+$ cargo test --locked -p openscq30-desktop --lib accessibility::      # before the bindings
+test accessibility::button::a_disabled_button_announces_its_disabled_state ... FAILED
+  left: Some(true) / right: None            (an enabled button reports enabled)
+test accessibility::segmented_choice::a_segmented_choice_announces_which_option_is_selected ... FAILED
+  left: Some(true) / right: None            (an option of an enabled choice reports enabled)
+test accessibility::segmented_choice::a_disabled_segmented_choice_announces_its_disabled_state ... FAILED
+  left: Some(false) / right: None           (the option Weekly of a disabled choice reports disabled)
+test accessibility::range_slider::the_range_slider_sets_its_value_with_the_dragging_step_and_bounds ... FAILED
+  left: Some(true) / right: None            (an enabled slider reports enabled)
+test accessibility::range_slider::a_disabled_range_slider_announces_its_disabled_state ... FAILED
+  left: Some(false) / right: None           (a disabled slider reports disabled instead of offering its value)
+test result: FAILED. 5 passed; 4 failed
+```
+
+With the three bindings the same module is green, and it is part of the 400 desktop tests in the gate above:
+
+```text
+$ cargo test --locked -p openscq30-desktop --lib accessibility::      # with the bindings
+running 10 tests
+test accessibility::button::a_disabled_button_announces_its_disabled_state ... ok
+test accessibility::segmented_choice::a_disabled_segmented_choice_announces_its_disabled_state ... ok
+test accessibility::range_slider::a_disabled_range_slider_announces_its_disabled_state ... ok
+...
+test result: ok. 10 passed; 0 failed
+```
+
+The disabled `Button` case also requests the accessibility default action on the disabled element and asserts the
+page's click counter stays unchanged, so the disabled form both reports its state and reaches no callback.
+
+## UI Automation runs
+
+Harness: `pwsh scripts/pilot-app-check.ps1 -Language <language> -EvidenceSet 345 -ExePath
+D:\OpenSCL4-target\345\debug\openscl4.exe -OutDir D:\OpenSCL4-target\345\evidence\<language>`, driving the real
+`--desktop-pilot` window of one process against the virtual Liberty 4 Pro, on a fresh configuration per run. The
+checks read the window's accessibility tree (element roles, names and `IsEnabled`), not the screenshots.
+
+Both languages passed every check, with no keyboard-focus environment failures:
+
+```text
+en: SUMMARY: PASS=494 FAIL=0 KEYBOARD-FOCUS-FAIL=0 OTHER-FAIL=0
+ru: SUMMARY: PASS=494 FAIL=0 KEYBOARD-FOCUS-FAIL=0 OTHER-FAIL=0
+```
+
+The wave-2 merged tree had 482 checks per language; this branch adds 12 checks per language, all of them reading the
+announced enabled/disabled state out of the accessibility tree (the `IsEnabled` of the element the tree names):
+
+```text
+PASS the segmented theme choice is announced enabled
+PASS the connected home-screen action is announced enabled
+PASS the Settings entry can be focused with no device connected
+PASS a button disabled by the connection is announced disabled in the accessibility tree
+PASS the disabled action does not fire
+PASS the import preview is announced enabled
+PASS the import file action opens a second preview
+PASS the blocked preview names the unusable profiles
+PASS a dialog action blocked by the preview is announced disabled
+PASS the blocked preview can be dismissed
+PASS the preset card action is announced enabled before it is applied
+PASS the applied preset card action is announced disabled
+```
+
+The checks cover the three reachable disabled `Button`s of this revision, each next to its enabled form:
+
+- Settings → `Edit home screen` is disabled while the window has no connection, which the scenario reaches by
+  forgetting the active record (the window then shows `Disconnected`). The check reads the tree line
+  `Button name='Edit home screen' disabled` (RU `Изменить главный экран`), requests the element's Invoke pattern and
+  asserts the home-screen editor did not open; the connected Settings page dumps carry the same button without the
+  marker, so the enabled form is read enabled.
+- Quick presets → after the confirmed apply the card's action is `Button name='Applied' disabled` (RU `Применено`);
+  the same page before the apply carries the enabled `Apply` action. The scenario dumps this tree, so the disabled
+  marker is in the committed `-uia.txt`.
+- Equalizer → import preview opened on a file whose nine-band profiles the A3954 cannot take: the confirm action
+  (`Import 2 profiles`, RU `Импортировать 2 профиля`) is disabled in the tree, the dialog names the band mismatch and
+  the scenario dismisses it; the preview of the usable file is announced enabled before its import.
+
+The checks read the accessibility tree, not the screenshots; the committed `-uia.txt` files carry the trees the
+scenario dumps (the Quick presets tree carries the disabled line above, and the Settings page dumps carry the enabled
+form). The screenshots are supporting only: `docs/images/345-settings-disconnected-{en,ru}.png` (the disabled action
+at reduced opacity with `Disconnected` in the status bar) and `docs/images/345-equalizer-import-blocked-{en,ru}.png`
+(the disabled confirm action with the red mismatch note), plus `docs/images/345-preset-applied-{en,ru}.png`. Only the
+screens of this change are committed; the run writes its full screenshot set into the target directory.
+
+## What this run does not cover
+
+- A disabled `Segmented` in the real window: no screen of this revision disables a `Segmented` (its `enabled`
+  property is always left true), so the disabled-form announcement is covered by the headless element-tree test;
+  the UIA run covers its enabled form in the theme/appearance choice.
+- The ticket's "disabled Start capture before connection": no state of this revision renders Start capture disabled.
+  The diagnostics device step is drawn only while the connection is connected and no run is busy, and the read-only
+  step's action is gated on `diagnostic-available` (it is shown only when that is true); without a session the page
+  draws the no-device step, which has no Start capture at all. The reachable disabled Buttons above are the UIA
+  evidence for the same property.
+- Linux: this host is Windows; the Linux gate and the script's non-UI checks run in CI for the pushed revision.
+- Physical hardware and Bluetooth: the runs use the virtual Liberty 4 Pro over the test transport; a UI Automation
+  run or a screenshot does not prove a real device applied anything.
+
+## Docs formatting
+
+`desktop/ui/UI_KIT.md` and `desktop/ui/SOURCE.md` are the Prettier-gated Markdown files the branch changes;
+`prettier@3.9.10 --write` was applied and the pre-commit hook ran `prettier --check` on them. `docs/history/upstream.md`
+is outside the gated `docs/*.md` glob. This evidence file is plain `.txt` and is not gated.

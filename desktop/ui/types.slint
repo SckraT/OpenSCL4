@@ -1,5 +1,16 @@
 // What the window shows and what it can ask for. Rust (src/lib.rs, src/view.rs) fills AppState and answers Actions.
 
+// A sentence the device model supplies: `key` names a branch of the `Messages` catalog in `messages.slint` and
+// `arg0`/`arg1` are the values that branch puts into the sentence. Keys and arguments are internal identifiers,
+// never UI copy: the English source lives in the catalog and the `.po` documents translate it like static window
+// text. `arg0` may itself be a key of the `MessageParts` global when the sentence quotes a word, such as a setting
+// name or a reason.
+export struct UiMessage {
+    key: string,
+    arg0: string,
+    arg1: string,
+}
+
 export enum Page {
     overview,
     sound-modes,
@@ -18,31 +29,124 @@ export enum Page {
     other,
     devices,
     settings,
+    diagnostics,
 }
 
 export enum Connection { no-device, off, connecting, connected, recovering, lost, bluetooth-off, failed }
 
+// Why a saved-device card cannot be opened. The reason is shown in the card's status instead of a Connect action.
+export enum DeviceUnavailable { none, unsupported-model, profile-mismatch }
+
+// Which connection actions the window offers. A card that is not live offers Connect, and the window that installs
+// the action (release window and pilot alike) can open that entry; a live card opens the device page instead. The
+// pilot starts its own session but can open another catalog entry, so Connect is a real action there. The pilot
+// installs Cancel as well: a cancelled open is dropped by the one session worker before it can confirm the device
+// (#301), so both windows offer Cancel while the connection is being opened or recovered.
+export global ConnectionActions {
+    // Whether a device card offers Connect. A live card opens the device page instead; a saved record the modular
+    // core cannot open at all offers no action, while a record blocked by a profile mismatch can be retried.
+    public pure function offers-connect(live: bool, unavailable: DeviceUnavailable) -> bool {
+        return !live && unavailable != DeviceUnavailable.unsupported-model;
+    }
+    // Whether the connection screen offers Cancel. Both windows install the cancellation, so the shown stage alone
+    // decides it; a connected, lost or failed connection has nothing to cancel.
+    public pure function offers-cancel(connection: Connection) -> bool {
+        return connection == Connection.connecting || connection == Connection.recovering;
+    }
+}
+
 // the earbud whose controls the controls page shows
 export enum ControlSide { left, right }
 
-export enum FailureKind { none, not-found, timed-out, other }
+// The words the modular pilot backend needs for rows it builds in Rust: a gesture action, the charging case's
+// prompt language, a remembered source and the local diagnostics panel. Reading them through the generated global
+// keeps every label in this window's own catalogue, so the backend has no second translation source.
+export global PilotText {
+    // A button gesture's action by its wire id, as the displayed English value the model publishes. The words
+    // live in the localization catalogue's option table: this function only resolves the legacy wire id to that
+    // stable displayed value, so an action name is declared once and the release window's gesture rows and the
+    // closed pilot's gesture list cannot drift.
+    public pure function action-name(action: int) -> string {
+        if action == 0 { return "Volume up"; }
+        if action == 1 { return "Volume down"; }
+        if action == 2 { return "Previous song"; }
+        if action == 3 { return "Next song"; }
+        if action == 4 { return "Ambient sound mode"; }
+        if action == 5 { return "Voice assistant"; }
+        if action == 6 { return "Play/pause"; }
+        if action == 7 { return "Bass up"; }
+        if action == 8 { return "Noise canceling"; }
+        if action == 9 { return "Gaming mode"; }
+        if action == 13 { return "Change mode"; }
+        if action == 15 { return "Disabled"; }
+        return @tr("Action {}", action);
+    }
+
+    // The charging case's prompt language, as the measured order names it: 0 Japanese, 1 English, 2 Chinese.
+    public pure function case-language-name(language: int) -> string {
+        if language == 0 { return @tr("Japanese"); }
+        if language == 1 { return @tr("English"); }
+        if language == 2 { return @tr("Chinese"); }
+        return "";
+    }
+
+    // A remembered multipoint source, by the session-local ordinal the window shows. It never names an address.
+    public pure function source-label(ordinal: int) -> string {
+        return @tr("Device {}", ordinal + 1);
+    }
+}
+
+export enum FailureKind { none, not-found, timed-out, other, unidentified }
+
+// the typed result of an equalizer submission: a value refused before a frame, or a value the device did not confirm
+export enum EqOutcome { none, unsupported, unavailable, not-ready, invalid, unconfirmed }
 
 // short messages at the bottom of the window; some say how many with AppState.toast-count
 export enum ToastKind { none, copied, profile-saved, profile-deleted, file-saved, imported, migrated, preset-applied, preset-deleted, preset-replaced, preset-loaded }
+
+// The diagnostics page's steps: the device, the read-only capture, the review of what was collected, and the saved
+// archive. The page only exists in the modular window; the legacy release path keeps its own diagnostics panel.
+export enum DiagnosticStep { device, capture, review, done }
+
+// The typed state of one read-only diagnostic probe, as the session reports it. The words the page shows are the
+// diagnostic catalog branches, so a probe state is named exactly like the model reports it.
+export enum ProbeState { waiting, done, no-answer, empty-reply, unexpected, bad-checksum }
+
+// Why the diagnostics page has no report to review or could not save one.
+export enum DiagnosticFailure { none, unidentified, not-ready, connection-changed, save-failed }
+
+// One probe of the fixed catalog: 0 the device state, 1 the battery level, 2 the charging flag. Its name is worded by
+// the page; its status comes from the device-model catalog as a message, like every other model-sourced phrase. The
+// typed state is kept beside the words so the page can draw it without comparing translated strings.
+export struct DiagnosticProbe {
+    name: int,
+    state: ProbeState,
+    status: UiMessage,
+}
 
 // a page of the system's own settings
 export enum SystemPage { bluetooth, sound }
 
 // what the import and export panel last did
-export enum TransferNote { none, file-saved, file-save-failed, not-profiles, clipboard-empty, too-large, read-failed, imported }
+export enum TransferNote { none, file-saved, file-save-failed, not-profiles, incompatible-profiles, clipboard-empty, too-large, read-failed, imported, store-failed }
 
 export struct DeviceCard {
     mac: string,
     name: string,
     code: string,
+    // the confirmed firmware of the card's device, when the session reported one
+    firmware: string,
     art: image,
     current: bool,
     demo: bool,
+    // Whether the card is a saved record the window can remove from the app's catalog. The pilot's virtual entry is
+    // not a saved record, so it offers no Forget action; every saved record (implemented or not) does.
+    forgettable: bool,
+    // why the card cannot be opened, empty while it can; the codes below name the saved model and, for a profile
+    // mismatch, the model the session confirmed. Public codes only, never an address or serial number.
+    unavailable: DeviceUnavailable,
+    unavailable-saved: string,
+    unavailable-detected: string,
 }
 
 // 1 earbuds, 2 over-ear headphones, 3 open earbuds, 4 speakers
@@ -113,6 +217,10 @@ export struct OverviewBlockData {
     text: string,
     on: bool,
     has-mode-cycle: bool,
+    // Whether the backend that published this block fills the page it opens. The closed pilot sets it per block,
+    // so its overview offers a shortcut only to a page it actually fills; the release window fills every page and
+    // keeps every shortcut through its own condition.
+    wired: bool,
 }
 
 export struct OverviewRow {
@@ -203,16 +311,20 @@ export global AppState {
     in property <[Page]> device-pages;
 
     in property <Connection> connection: Connection.no-device;
-    // why the connection is recovering or was lost, empty otherwise
-    in property <string> connection-reason;
+    // Why the connection is recovering or was lost, as a catalog message with keys instead of a sentence; the empty
+    // message otherwise. The window resolves it through `Messages.text` (#319).
+    in property <UiMessage> connection-message;
     in property <string> device-name;
     in property <string> device-code;
+    // the confirmed firmware versions of the connected device; empty before the first confirmed snapshot
+    in property <string> device-firmware;
     in property <image> device-art;
+    // the pilot wires only the pages/actions this milestone supports; unsupported controls are hidden
+    in property <bool> pilot-limited;
     in property <bool> device-is-speaker;
     in property <bool> one-earbud;
-    in property <FailureKind> failure-kind;
-    // the library's own words, for failures the window has no name for
-    in property <string> failure-text;
+    // why a connection attempt failed, as a catalog message; the empty message when it did not fail (#319)
+    in property <UiMessage> failure-message;
 
     in property <[DeviceCard]> devices;
 
@@ -227,10 +339,15 @@ export global AppState {
     in property <image> add-model-art;
     in property <bool> add-model-is-speaker;
     in-out property <bool> add-demo;
+    // The modular window opens saved devices through its own transport and presents the virtual entry as its demo
+    // device (#298), so the release client's demo-mode add has nothing to open there; the pilot hides that part of
+    // the dialog instead of writing a record it could never connect (#301). The release window leaves it false.
+    in property <bool> add-demo-unavailable;
     in property <bool> add-loading;
     in property <[PairedOption]> paired-options;
     in property <FailureKind> add-failure-kind;
-    in property <string> add-error;
+    // the Add dialog's failure as a catalog message; the empty message while there is none (#319)
+    in property <UiMessage> add-error-message;
     in property <bool> add-bluetooth-off;
 
     // the current page's settings
@@ -254,6 +371,10 @@ export global AppState {
     in property <[Battery]> batteries;
     in property <[QuickToggle]> quick-toggles;
     in property <[QuickToggle]> all-toggles;
+    // Why the quick toggles that cannot be changed right now cannot be changed, one per line; empty while every
+    // shown toggle can be changed. The panel draws this as one note, because a hidden text per toggle would still
+    // take its space in the compact panel.
+    in property <string> quick-toggle-note;
     in property <[OverviewRow]> overview-rows;
     in property <[LayoutBlock]> layout-blocks;
     in property <int> layout-preset: -1;
@@ -270,14 +391,24 @@ export global AppState {
     // the equalizer page
     in property <bool> eq-available;
     in property <bool> eq-read-only;
+    // why the last requested equalizer value was refused, when the page has its own words for the cause
+    in property <EqOutcome> eq-outcome;
     in property <[ModeOption]> eq-presets;
     in property <string> eq-preset;
     in property <int> eq-preset-count;
     in property <bool> eq-expanded;
     in property <[EqBand]> eq-bands;
+    // The accepted live position the device has not confirmed yet; empty when there is none. The bands, the chart
+    // and the curve above are always the confirmed state, never this position.
+    in property <[EqBand]> eq-pending-bands;
+    in property <bool> eq-pending;
     in property <[EqLine]> eq-lines;
     in property <string> eq-chart-line;
     in property <string> eq-chart-area;
+    // The free width on each side of the drawn plot, as a fraction of the chart's width: half a band's column, so the
+    // fill, the curve, the grid and the guides all end on the outer bands' centres with the same margin on each side.
+    // `desktop/src/equalizer.rs` owns the rule (`chart_inset`); the page only draws it.
+    in property <float> eq-chart-inset;
     in property <string> eq-min-text;
     in property <string> eq-max-text;
     in property <bool> has-saved-profiles;
@@ -305,6 +436,12 @@ export global AppState {
     in property <string> preset-existing;
     in property <string> editing-preset;
     in property <[PresetGroup]> preset-groups;
+    // how many enabled settings of the edited or last applied preset this pilot cannot write
+    in property <int> preset-skipped;
+    // the last preset application stopped before the device confirmed every setting
+    in property <bool> preset-partial;
+    // the fields the confirmed device state carries after such a stop, so the page can name what did apply
+    in property <string> preset-confirmed;
     in-out property <bool> loading-preset;
     in-out property <string> deleting-preset;
 
@@ -323,8 +460,16 @@ export global AppState {
     in property <bool> app-tray;
     in property <bool> app-tray-available;
     in property <bool> app-close-to-tray;
+    // whether this window's notification area has the menu sections those choices drive
+    in property <bool> app-tray-items-available;
+    // whether this platform offers the LDAC row in the tray-item settings (never on Windows)
+    in property <bool> app-tray-ldac-available;
+    // Whether the shared controls (Toggle, CheckRow, Segmented options, Swatch) take keyboard focus. Both AppWindow
+    // entries opt in (#346); the comparison stand is not a page entry and keeps the default, false.
+    in property <bool> app-controls-focusable;
     in property <bool> tray-battery;
     in property <bool> tray-modes;
+    in property <bool> tray-airplane-mode;
     in property <bool> tray-presets;
     in property <bool> tray-ldac;
     // the system's language, then every language by its own name
@@ -334,13 +479,44 @@ export global AppState {
     in property <bool> linux;
     in property <bool> system-settings-available;
 
+    // Whether this is the modular window (`--desktop-pilot`). The diagnostics page and its sidebar entry belong to
+    // that backend; the legacy release path keeps the diagnostics panel of its Settings page and never shows them.
+    in property <bool> modular;
+    // The diagnostics page: its step, whether a run or a save is in progress, and the typed end of the last one.
+    in property <DiagnosticStep> diagnostic-step;
+    in property <bool> diagnostic-busy;
+    // Whether the backend holds a session the page can run on. A session that is not `connected` may still be a
+    // read-only one whose model is not identified; its run reports that typed cause instead of hiding the action.
+    in property <bool> diagnostic-available;
+    // The three probes of the fixed catalog in catalog order; one that has not run yet reports the waiting word.
+    in property <[DiagnosticProbe]> diagnostic-probes;
+    // How many of the three probes have completed in the running capture.
+    in property <int> diagnostic-completed;
+    in property <DiagnosticFailure> diagnostic-failure;
+    // Whether the open device is the modular demo responder, so the page says its readings are simulated.
+    in property <bool> diagnostic-demo;
+    // Whether the last completed run produced a reviewable report. Only then does the page offer the prefilled
+    // issue: the capture-only answer of an unidentified device has no probe results to report.
+    in property <bool> diagnostic-report;
+    // The completed run produced no report, so the review offers the capture export alone. The archive then explains
+    // that it carries the manifest and any frames captured while the page was open, and may carry no frames.
+    in property <bool> diagnostic-capture-only;
+    // How many frames the last completed run captured; -1 until a run completes.
+    in property <int> diagnostic-frame-count: -1;
+    // The optional user note of the review step. It reaches only the local manifest and never the prefilled issue.
+    in-out property <string> diagnostic-note;
+    // The name and size of the archive the save action wrote, shown by the done step.
+    in property <string> diagnostic-saved-name;
+    in property <int> diagnostic-saved-bytes: -1;
+
     // what the asides of the section pages show
     in property <bool> has-ldac;
     in property <bool> has-spatial;
     in property <string> case-battery;
 
-    // a change the device did not take, shown above the page
-    in property <string> error-label;
+    // a change the device did not take, shown above the page, as a catalog message; the empty message hides the
+    // banner. The message's key says whether a write that may have reached the device was confirmed (#319).
+    in property <UiMessage> error-message;
     in property <ToastKind> toast;
     in property <int> toast-count;
     in property <string> toast-name;
@@ -422,5 +598,13 @@ export global Actions {
     callback set-close-to-tray(bool);
     callback set-tray-item(int, bool);
     callback quit-app();
+    // The diagnostics page: start the read-only run, cancel it, save the finished archive through the platform's
+    // save dialog, open the prefilled issue for the reviewed run, start over from the device step and write the
+    // optional note. The issue is only opened by `diagnostic-open-issue`; nothing is sent automatically.
+    callback diagnostic-start();
+    callback diagnostic-cancel();
+    callback diagnostic-save-zip();
+    callback diagnostic-open-issue();
+    callback diagnostic-restart();
+    callback diagnostic-note(string);
 }
-

@@ -10,8 +10,8 @@
 //! body offsets 83 and 82.
 
 use crate::{
-    DeviceState, EqualizerSetting, EqualizerWrite, ModelDriver, ModelError, SoundMode,
-    SoundModeControls, decode_flag, separate_identity,
+    AmbientNoiseCancelingMode, DeviceState, EqualizerSetting, EqualizerWrite, ModelDriver,
+    ModelError, SoundMode, SoundModeControls, TransparencyMode, decode_flag, separate_identity,
 };
 
 /// Body length of the derived A3951 state without optional fields.
@@ -39,8 +39,128 @@ pub const TRANSPARENCY_MODES: [u8; 2] = [0, 1];
 /// The noise-canceling sub-modes the A3951 legacy registration offers:
 /// transport (`0`), outdoor (`1`), indoor (`2`) and custom (`3`).
 pub const NOISE_CANCELING_MODES: [u8; 4] = [0, 1, 2, 3];
+/// The typed transparency sub-modes in the legacy registration order.
+pub const AMBIENT_TRANSPARENCY_MODES: &[TransparencyMode] = &[
+    TransparencyMode::FullyTransparent,
+    TransparencyMode::VocalMode,
+];
+/// The typed noise-canceling sub-modes in the legacy `AvailableSoundModes`
+/// order: Transport, Indoor, Outdoor and the A3951-only Custom mode.
+pub const AMBIENT_NOISE_CANCELING_MODES: &[AmbientNoiseCancelingMode] = &[
+    AmbientNoiseCancelingMode::Transport,
+    AmbientNoiseCancelingMode::Indoor,
+    AmbientNoiseCancelingMode::Outdoor,
+    AmbientNoiseCancelingMode::Custom,
+];
 /// Highest custom noise-canceling level; `255` is the absent marker.
 pub const CUSTOM_NOISE_CANCELING_MAX: u8 = 10;
+
+/// The typed sound-mode fields of a confirmed A3951 state.
+///
+/// `custom_noise_canceling` is `None` for the wire absence marker `0xFF` and
+/// `Some(0)` for a real zero level. Keeping the distinction in the typed state
+/// prevents unrelated writes from replacing the marker with a zero level.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct A3951SoundModes {
+    /// Reported ambient sound mode.
+    pub ambient_sound_mode: SoundMode,
+    /// Reported noise-canceling sub-mode.
+    pub noise_canceling_mode: AmbientNoiseCancelingMode,
+    /// Reported transparency sub-mode.
+    pub transparency_mode: TransparencyMode,
+    /// Reported custom noise-canceling level (`0..=10`), or `None` for `0xFF`.
+    pub custom_noise_canceling: Option<u8>,
+}
+
+/// Decodes the four sound-mode bytes into the A3951 typed state.
+///
+/// The decoder's legacy clamp already limits non-marker levels to `0..=10`;
+/// this function still rejects an out-of-range byte instead of defaulting it.
+pub fn typed_sound_modes(
+    ambient_sound_mode: SoundMode,
+    controls: [u8; 4],
+) -> Option<A3951SoundModes> {
+    let [ambient, noise_canceling, transparency, custom] = controls;
+    if ambient != ambient_sound_mode.wire() {
+        return None;
+    }
+    let custom_noise_canceling = match custom {
+        0..=CUSTOM_NOISE_CANCELING_MAX => Some(custom),
+        u8::MAX => None,
+        _ => return None,
+    };
+    Some(A3951SoundModes {
+        ambient_sound_mode,
+        noise_canceling_mode: AmbientNoiseCancelingMode::decode(noise_canceling)?,
+        transparency_mode: TransparencyMode::decode(transparency)?,
+        custom_noise_canceling,
+    })
+}
+
+fn validate_sound_mode_block(block: [u8; 4]) -> bool {
+    let [ambient, noise_canceling, transparency, custom] = block;
+    matches!(ambient, 0..=2)
+        && noise_canceling <= 3
+        && transparency <= 1
+        && (custom <= CUSTOM_NOISE_CANCELING_MAX || custom == u8::MAX)
+}
+
+/// Builds the legacy ordered `06 81` bodies for an A3951 noise-canceling
+/// sub-mode change.
+pub fn noise_canceling_write_steps(
+    block: [u8; 4],
+    target: AmbientNoiseCancelingMode,
+) -> Result<Vec<[u8; 4]>, ModelError> {
+    if !validate_sound_mode_block(block) {
+        return Err(ModelError::InvalidNoiseCancelingModeWrite);
+    }
+    let [ambient, noise_canceling, transparency, custom] = block;
+    if noise_canceling == target.wire() {
+        return Ok(Vec::new());
+    }
+    let body = |ambient: u8, noise_canceling: u8| [ambient, noise_canceling, transparency, custom];
+    if ambient == SoundMode::NoiseCanceling.wire() {
+        return Ok(vec![body(ambient, target.wire())]);
+    }
+    Ok(vec![
+        body(SoundMode::NoiseCanceling.wire(), noise_canceling),
+        body(SoundMode::NoiseCanceling.wire(), target.wire()),
+        body(ambient, target.wire()),
+    ])
+}
+
+/// Builds the single `06 81` body for an A3951 transparency sub-mode change.
+pub fn transparency_write_steps(
+    block: [u8; 4],
+    target: TransparencyMode,
+) -> Result<Vec<[u8; 4]>, ModelError> {
+    if !validate_sound_mode_block(block) {
+        return Err(ModelError::InvalidTransparencyModeWrite);
+    }
+    let [ambient, noise_canceling, transparency, custom] = block;
+    if transparency == target.wire() {
+        return Ok(Vec::new());
+    }
+    Ok(vec![[ambient, noise_canceling, target.wire(), custom]])
+}
+
+/// Builds the single `06 81` body for an A3951 custom noise-canceling level.
+///
+/// The user level is `0..=10`. A current `0xFF` is an absence marker: setting
+/// zero from that state is a real write and must not be treated as a no-op.
+pub fn custom_noise_canceling_write_steps(
+    block: [u8; 4],
+    target: u8,
+) -> Result<Vec<[u8; 4]>, ModelError> {
+    if target > CUSTOM_NOISE_CANCELING_MAX || !validate_sound_mode_block(block) {
+        return Err(ModelError::InvalidSoundModeWrite);
+    }
+    let [ambient, noise_canceling, transparency, custom] = block;
+    if custom == target {
+        return Ok(Vec::new());
+    }
+    Ok(vec![[ambient, noise_canceling, transparency, target]])
+}
 
 pub fn has_confirmed_layout(body: &[u8]) -> bool {
     matches!(
@@ -80,6 +200,12 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
 /// those sets is never mapped to a known value, so it does not confirm a write
 /// or a snapshot.
 pub fn decode_sound_modes(body: &[u8]) -> Result<(SoundMode, [u8; 4]), ModelError> {
+    let raw_custom = *body
+        .get(separate_identity::SOUND_MODES.end - 1)
+        .ok_or(ModelError::IncompleteState)?;
+    if raw_custom != u8::MAX && raw_custom > CUSTOM_NOISE_CANCELING_MAX {
+        return Err(ModelError::UnknownSoundMode);
+    }
     let (mode, controls) = separate_identity::decode_sound_modes(body)?;
     let [_, noise_canceling, transparency, _] = controls;
     if !NOISE_CANCELING_MODES.contains(&noise_canceling)

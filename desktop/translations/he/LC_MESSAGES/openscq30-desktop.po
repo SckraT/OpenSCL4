@@ -178,9 +178,6 @@ msgstr "מתחבר מחדש ל-{}"
 msgid "The device is still nearby. Settings will return when it reconnects."
 msgstr "המכשיר עדיין בקרבת מקום. ההגדרות יחזרו כשהוא יתחבר מחדש."
 
-msgid "changes are paused until the device is back."
-msgstr "השינויים מושהים עד שהמכשיר יחזור."
-
 msgid "Connection lost"
 msgstr "החיבור אבד"
 
@@ -243,6 +240,15 @@ msgstr "הגדרות Bluetooth"
 
 msgid "Could not change “{}”. The device kept its previous value."
 msgstr "לא ניתן לשנות את „{}”. המכשיר שמר על הערך הקודם."
+
+msgid "The change to “{}” was not confirmed. Its current value is unknown."
+msgstr "השינוי ב־״{}״ לא אושר. הערך הנוכחי אינו ידוע."
+
+msgid "The change to “{}” may have been sent, but the device did not confirm it. Its current value is unknown."
+msgstr "ייתכן שהשינוי ב־״{}״ נשלח, אך ההתקן לא אישר אותו. הערך הנוכחי אינו ידוע."
+
+msgid "The change was sent, but the device did not confirm it. The last confirmed curve is shown."
+msgstr "השינוי נשלח, אך ההתקן לא אישר אותו. מוצגת העקומה המאושרת האחרונה."
 
 msgid "Retry"
 msgstr "נסה שוב"
@@ -1130,3 +1136,392 @@ msgstr "שולחן העבודה וגישה מהירה"
 
 msgid "The notification area icon is unavailable. Closing the window quits the app."
 msgstr "The notification area icon is unavailable. Closing the window quits the app."
+
+msgid "Accepted"
+msgstr "התקבל"
+
+msgid "LDAC"
+msgstr "LDAC"
+
+msgid "Disconnect"
+msgstr "התנתקות"
+
+msgid "Capture frames"
+msgstr "לכידת פריימים"
+
+msgid "Atmospheric pressure"
+msgstr "לחץ אטמוספרי"
+
+msgid "Remote camera"
+msgstr "מצלמה מרחוק"
+
+msgid "Find device"
+msgstr "איתור המכשיר"
+
+msgid "Spatial audio on the case"
+msgstr "שמע מרחבי בכיסוי"
+msgid "{}: {}"
+msgstr "{}: {}"
+
+msgid "Volume up"
+msgstr "הגברת עוצמת שמע"
+
+msgid "Volume down"
+msgstr "הנמכת עוצמת שמע"
+
+msgid "Previous song"
+msgstr "שיר קודם"
+
+msgid "Next song"
+msgstr "שיר הבא"
+
+msgid "Ambient sound mode"
+msgstr "מצב צליל סביבתי"
+
+msgid "Voice assistant"
+msgstr "עוזרת קולית"
+
+msgid "Play/pause"
+msgstr "הפעלה/השהיה"
+
+msgid "Bass up"
+msgstr "הגברת בס"
+
+msgid "Gaming mode"
+msgstr "מצב גיימינג"
+
+msgid "Disabled"
+msgstr "מושבת"
+
+msgid "Action {}"
+msgstr "פעולה {}"
+
+msgid "Reset buttons"
+msgstr "אפס לחצנים לברירת מחדל"
+
+msgid "Device {}"
+msgstr "מכשיר {}"
+
+msgid "Case language"
+msgstr "שפת הנרתיק"
+
+msgid "Japanese"
+msgstr "יפנית"
+
+msgid "English"
+msgstr "אנגלית"
+
+msgid "Chinese"
+msgstr "סינית"
+
+msgid "This device could not be identified. It may not be supported by this release."
+msgstr "לא ניתן היה לזהות את המכשיר. ייתכן שהוא אינו נתמך בגרסה זו."
+
+msgid "This saved model is not supported by this release."
+msgstr "הדגם השמור הזה אינו נתמך בגרסה הזו."
+
+msgid "The connected device is {}, not the saved {}."
+msgstr "המכשיר המחובר הוא {}, ולא ה{} השמור."
+
+msgid "Settings not applied: {}."
+msgstr "הגדרות שלא הוחלו: {}."
+
+msgid "The preset was not applied in full: the device did not confirm every setting."
+msgstr "הפריסט לא הוחל במלואו: המכשיר לא אישר את כל ההגדרות."
+
+msgid "This file contains profiles this device cannot use"
+msgstr "קובץ זה מכיל פרופילים שהמכשיר הזה לא יכול להשתמש בהם"
+
+msgid "The profile library could not be updated. The saved entries are unchanged."
+msgstr "לא ניתן היה לעדכן את ספריית הפרופילים. הרשומות השמורות לא השתנו."
+
+msgid "The device confirmed these settings before the application stopped: {}."
+msgstr "המכשיר אישר את ההגדרות האלה לפני שההחלה נעצרה: {}."
+
+# Device setting options
+msgid "Change mode"
+msgstr "Change mode"
+
+msgid "Decline call"
+msgstr "Decline call"
+
+msgid "Answer call"
+msgstr "Answer call"
+
+msgid "Music"
+msgstr "Music"
+
+msgid "Podcast"
+msgstr "Podcast"
+
+msgid "Movie"
+msgstr "Movie"
+
+msgid "Gaming"
+msgstr "Gaming"
+
+msgid "Fixed"
+msgstr "Fixed"
+
+msgid "Head tracking"
+msgstr "Head tracking"
+
+msgid "Keep playing"
+msgstr "Keep playing"
+
+msgid "Pause the audio"
+msgstr "Pause the audio"
+
+msgid "Play the audio stored on the earbuds"
+msgstr "Play the audio stored on the earbuds"
+
+msgid "Bluetooth"
+msgstr "Bluetooth"
+
+msgid "Stored on the earbuds"
+msgstr "Stored on the earbuds"
+
+msgid "Steady light"
+msgstr "Steady light"
+
+msgid "Breathing"
+msgstr "Breathing"
+
+msgid "Flash"
+msgstr "Flash"
+
+msgid "Follows the music"
+msgstr "Follows the music"
+
+msgid "Every reading"
+msgstr "Every reading"
+
+msgid "Every 10 seconds"
+msgstr "Every 10 seconds"
+
+msgid "Every minute"
+msgstr "Every minute"
+
+msgid "5 seconds"
+msgstr "5 seconds"
+
+msgid "10 seconds"
+msgstr "10 seconds"
+
+msgid "15 seconds"
+msgstr "15 seconds"
+
+msgid "Sunday"
+msgstr "Sunday"
+
+msgid "Monday"
+msgstr "Monday"
+
+msgid "Tuesday"
+msgstr "Tuesday"
+
+msgid "Wednesday"
+msgstr "Wednesday"
+
+msgid "Thursday"
+msgstr "Thursday"
+
+msgid "Friday"
+msgstr "Friday"
+
+msgid "Saturday"
+msgstr "Saturday"
+
+msgid "Nature"
+msgstr "Nature"
+
+msgid "Glow"
+msgstr "Glow"
+
+msgid "Rhythm"
+msgstr "Rhythm"
+
+msgid "Bloom"
+msgstr "Bloom"
+
+# Auto power off durations
+msgid "5 minutes"
+msgstr "5 minutes"
+
+msgid "10 minutes"
+msgstr "10 minutes"
+
+msgid "20 minutes"
+msgstr "20 minutes"
+
+msgid "30 minutes"
+msgstr "30 minutes"
+
+msgid "60 minutes"
+msgstr "60 minutes"
+
+msgid "90 minutes"
+msgstr "90 minutes"
+
+msgid "120 minutes"
+msgstr "120 minutes"
+
+# Operation state
+msgid "Succeeded"
+msgstr "הצליח"
+
+msgid "Failed"
+msgstr "נכשל"
+
+msgid "Pending"
+msgstr "ממתין"
+
+msgid "Not run"
+msgstr "לא הורץ"
+
+msgid "See what the device reports."
+msgstr "ראה מה המכשיר מדווח."
+
+msgid "Three read-only probes and the captured connection frames. Nothing is sent automatically."
+msgstr "שלוש בדיקות לקריאה בלבד ומסגרות החיבור שנלכדו. שום דבר לא נשלח אוטומטית."
+
+msgid "Capture"
+msgstr "לכידה"
+
+msgid "Review"
+msgstr "סקירה"
+
+msgid "Charging"
+msgstr "טעינה"
+
+msgid "What is collected"
+msgstr "מה נאסף"
+
+msgid "Start capture"
+msgstr "התחל לכידה"
+
+msgid "Connect a device to run the diagnostics."
+msgstr "חבר מכשיר כדי להפעיל את האבחון."
+
+msgid "Open My devices"
+msgstr "פתח את המכשירים שלי"
+
+msgid "{} of 3 probes"
+msgstr "{} מתוך 3 בדיקות"
+
+msgid "Recording frames…"
+msgstr "מקליט מסגרות…"
+
+msgid "State"
+msgstr "מצב"
+
+msgid "Probes"
+msgstr "בדיקות"
+
+msgid "Archive"
+msgstr "ארכיון"
+
+msgid "The archive contains the manifest, the probe results and the captured frames."
+msgstr "הארכיון מכיל את המניפסט, תוצאות הבדיקות והמסגרות שנלכדו."
+
+msgid "{} frames"
+msgstr "{} מסגרות"
+
+msgid "Note (optional)"
+msgstr "הערה (אופציונלי)"
+
+msgid "Describe what happened"
+msgstr "תאר מה קרה"
+
+msgid "Do not enter a serial number, Bluetooth address or personal data."
+msgstr "אל תזין מספר סידורי, כתובת Bluetooth או נתונים אישיים."
+
+msgid "Save ZIP"
+msgstr "שמור ZIP"
+
+msgid "Open GitHub issue"
+msgstr "פתח גיליון GitHub"
+
+msgid "The issue names the model and the probe results only. The note stays in the archive."
+msgstr "הגיליון מציין רק את הדגם ואת תוצאות הבדיקות. ההערה נשארת בארכיון."
+
+msgid "The archive is saved."
+msgstr "הארכיון נשמר."
+
+msgid "{} bytes"
+msgstr "{} בתים"
+
+msgid "Collect connection data and save an archive to send to support."
+msgstr "אסוף נתוני חיבור ושמור ארכיון לשליחה לתמיכה."
+
+msgid "Open diagnostics"
+msgstr "פתח אבחון"
+
+msgid "The archive stays on this computer unless you send it yourself."
+msgstr "הארכיון נשאר במחשב הזה אלא אם תשלח אותו בעצמך."
+
+msgid "No serial number, Bluetooth address or peer name is written to the archive."
+msgstr "שום מספר סידורי, כתובת Bluetooth או שם מכשיר מזווג לא נכתב לארכיון."
+
+msgid "The app asks the device three read-only questions and records the frames they exchange. The probes write nothing to the device."
+msgstr "האפליקציה שואלת את המכשיר שלוש שאלות לקריאה בלבד ומקליטה את המסגרות המוחלפות. הבדיקות לא כותבות דבר למכשיר."
+
+msgid "Diagnostics unavailable: the device is not identified, so the probes cannot run. The captured frames can still be saved."
+msgstr "האבחון אינו זמין: המכשיר אינו מזוהה, ולכן הבדיקות אינן יכולות לרוץ. עדיין אפשר לשמור את המסגרות שנלכדו."
+
+msgid "Diagnostics unavailable: the session is not ready. Connect the device and try again."
+msgstr "האבחון אינו זמין: ההפעלה אינה מוכנה. חבר את המכשיר ונסה שוב."
+
+msgid "The connection was lost or changed during the run, so no results were kept."
+msgstr "החיבור אבד או השתנה במהלך הריצה, ולכן לא נשמרו תוצאות."
+
+msgid "The archive could not be saved."
+msgstr "לא ניתן היה לשמור את הארכיון."
+
+msgid "The archive contains the manifest and any frames captured while this page was open. It may contain no frames."
+msgstr "הארכיון מכיל את המניפסט וכל פריימים שנלכדו בזמן שהדף הזה היה פתוח. ייתכן שלא יכיל פריימים."
+
+# Tray panel (#441)
+
+msgid "Quick controls"
+msgstr "בקרה מהירה"
+
+msgid "Reconnecting…"
+msgstr "מתחבר מחדש…"
+
+msgid "Unknown"
+msgstr "לא ידוע"
+
+msgid "Waiting for confirmation"
+msgstr "ממתין לאישור"
+
+msgid "The command did not complete. Try again."
+msgstr "הפקודה לא הושלמה. נסו שוב."
+
+msgid "The change was rejected. The device kept its previous value."
+msgstr "השינוי נדחה. המכשיר שמר על הערך הקודם."
+
+msgid "The device did not confirm the change. Its current value is unknown."
+msgstr "ההתקן לא אישר את השינוי. הערך הנוכחי אינו ידוע."
+
+msgid "Could not change “{}”. {}."
+msgstr "לא ניתן לשנות את „{}”. {}."
+
+msgid "The device did not confirm the remaining settings."
+msgstr "המכשיר לא אישר את ההגדרות הנותרות."
+
+
+msgid "The connection was lost before the preset application completed. Changes may have been sent to the device but were not confirmed."
+msgstr "החיבור אבד לפני שהשלמת החלת הפריסט. ייתכן שהשינויים נשלחו למכשיר, אך לא אושרו."
+
+msgid "The device did not confirm the change to “{}”."
+msgstr "ההתקן לא אישר את השינוי ב־״{}״."
+
+msgid "The preset stopped before the change to “{}” was sent."
+msgstr "הפריסט נעצר לפני שהשינוי ב־״{}״ נשלח."
+
+msgid "The preset stopped before the remaining change was sent."
+msgstr "הפריסט נעצר לפני שהשינוי הנותר נשלח."
+
+msgid "Airplane Mode"
+msgstr "מצב טיסה"

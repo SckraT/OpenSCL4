@@ -9,8 +9,8 @@ use std::ops::Range;
 
 use crate::{
     BatteryLevels, Button, ButtonConfiguration, ButtonStatus, DeviceState, EqualizerSetting,
-    EqualizerWrite, FirmwareVersion, Gesture, ModelDriver, ModelError, SettingsSnapshot, SoundMode,
-    SoundModeControls, battery_percent,
+    EqualizerWrite, FirmwareVersion, Gesture, ModelDriver, ModelError, SoundMode,
+    SoundModeControls, battery_charging, battery_percent, host_device,
 };
 
 /// Body offsets of the TWS status (host device and connection flag).
@@ -71,7 +71,7 @@ const BUTTON_ORDER: [(Button, Gesture); crate::BUTTON_COUNT] = [
 ];
 /// Action byte of a button the legacy layout encodes as disabled.
 const DISABLED_ACTION: u8 = 0x0F;
-const BATTERY_SCALE: u8 = 5;
+pub const BATTERY_SCALE: u8 = 5;
 
 /// Reads the two five-byte firmware versions at the head of an identity body.
 ///
@@ -404,115 +404,12 @@ pub fn hear_id_equalizer_write(
 /// Applies the legacy dynamic-range-compression curve to the eight active bands.
 ///
 /// The legacy equalizer state modifier ends the equalizer write with this curve,
-/// which is the one the device puts in effect. The values are tenths of a
-/// decibel, as in the state.
+/// which is the one the device puts in effect. It uses the shared eight-band
+/// pass but, unlike every other transform, never clamps the result.
 pub fn apply_drc(bands: [i16; 8]) -> [i16; 8] {
-    const SMALLER_COEFFICIENT: f64 = 0.85;
-    const LARGER_COEFFICIENT: f64 = 0.95;
-    const BAND_COEFFICIENTS: [[f64; 8]; 8] = [
-        [
-            1.26,
-            -0.71 * SMALLER_COEFFICIENT,
-            0.177,
-            -0.0494,
-            0.0345,
-            -0.0197,
-            0.0075,
-            -0.00217,
-        ],
-        [
-            -0.71 * SMALLER_COEFFICIENT,
-            1.73 * LARGER_COEFFICIENT,
-            0.0,
-            0.204,
-            -0.068,
-            0.045,
-            -0.0235,
-            0.0075,
-        ],
-        [
-            0.177,
-            -0.81 * SMALLER_COEFFICIENT,
-            1.73 * LARGER_COEFFICIENT,
-            -0.81 * SMALLER_COEFFICIENT,
-            0.208,
-            -0.07,
-            0.045,
-            -0.0197,
-        ],
-        [
-            -0.0494,
-            0.204,
-            0.0,
-            1.73 * LARGER_COEFFICIENT,
-            -0.82 * SMALLER_COEFFICIENT,
-            0.208,
-            -0.068,
-            0.0345,
-        ],
-        [
-            0.0345,
-            -0.068,
-            0.208,
-            -0.82 * SMALLER_COEFFICIENT,
-            1.73 * LARGER_COEFFICIENT,
-            0.0,
-            0.204,
-            -0.0494,
-        ],
-        [
-            -0.0197,
-            0.045,
-            -0.07,
-            0.208,
-            -0.81 * SMALLER_COEFFICIENT,
-            1.73 * LARGER_COEFFICIENT,
-            -0.81 * SMALLER_COEFFICIENT,
-            0.177,
-        ],
-        [
-            0.0075,
-            -0.0235,
-            0.045,
-            -0.068,
-            0.204,
-            0.0,
-            1.83 * LARGER_COEFFICIENT,
-            -0.71 * SMALLER_COEFFICIENT,
-        ],
-        [
-            -0.00217,
-            0.0075,
-            -0.0197,
-            0.0345,
-            -0.0494,
-            0.177,
-            -0.71 * SMALLER_COEFFICIENT,
-            1.5,
-        ],
-    ];
-
-    let adjustments = bands.map(|band| f64::from(band) / 10.0);
-    let lows_subtraction = adjustments[2] * 0.81 * SMALLER_COEFFICIENT;
-    let highs_subtraction = adjustments[5] * 0.81 * SMALLER_COEFFICIENT;
-
-    std::array::from_fn(|coefficient_index| {
-        let coefficients = BAND_COEFFICIENTS[coefficient_index];
-        let multiplied = adjustments
-            .iter()
-            .enumerate()
-            .fold(0.0, |acc, (index, adjustment)| {
-                if (coefficient_index == 1 || coefficient_index == 3) && index == 2 {
-                    acc - lows_subtraction
-                } else if (coefficient_index == 4 || coefficient_index == 6) && index == 5 {
-                    acc - highs_subtraction
-                } else {
-                    acc + adjustment * coefficients[index]
-                }
-            });
-        let band = multiplied / 10.0;
-        (band * 10.0).round() as i16
-    })
+    // This historical transform has no output clamp: the shared
+    // divide-then-scale result is returned as-is.
+    crate::drc::legacy_rounded_tenths(crate::drc::active_band_totals(&bands))
 }
 
 /// Builds the state of a model whose body starts with the shared family prefix.
@@ -526,50 +423,90 @@ pub fn shared_state(
     buttons: Option<ButtonConfiguration>,
 ) -> Result<DeviceState, ModelError> {
     Ok(DeviceState {
-        extended_sound_modes: None,
-        anc_personalized_to_ear_canal: None,
         model,
         battery: decode_battery(body)?,
-        battery_charging: None,
-        volume: None,
+        battery_charging_left: Some(battery_charging(body[BATTERY.start + 2])),
+        battery_charging_right: Some(battery_charging(body[BATTERY.start + 3])),
         sound_mode,
         sound_mode_controls,
         equalizer: equalizer_left.or(equalizer_right),
         equalizer_left,
         equalizer_right,
         tws_connected: decode_tws_status(body)?,
-        host_device: None,
+        host_device: host_device(body),
         buttons,
-        family_buttons: None,
-        touch_tone: None,
-        side_tone: None,
-        gaming_mode: None,
-        auto_power_off: None,
-        case_features: None,
-        ldac: None,
-        voice_prompt: None,
-        wearing_detection: None,
-        dual_connections: None,
-        spatial_audio: None,
-        sound_leak_compensation: None,
-        surround_sound: None,
-        touch_lock: None,
-        case_language: None,
-        press_sensitivity: None,
-        listening_mode: None,
-        default_listening_mode: None,
-        noise_canceling: None,
-        sleep_audio: None,
-        firmware_device: None,
-        firmware_left: None,
-        firmware_right: None,
-        firmware_case: None,
-        tws_status: None,
-        dual_buttons: None,
-        ambient_sound_mode_cycle: None,
-        easy_chat: None,
-        air_pressure: None,
-        settings: SettingsSnapshot::default(),
-        paired: None,
+        ..DeviceState::empty(model)
     })
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{EQUALIZER_MAX_GAIN, EQUALIZER_MIN_GAIN};
+
+    /// The first eight entries of the shared rounding vector, in tenths of a decibel.
+    const ROUNDING_VECTOR: [i16; EQUALIZER_BAND_COUNT] = [56, -50, -33, 37, -112, -4, 126, -14];
+    /// Independent expectations of the divide-then-scale rounding step.
+    const ROUNDED_VECTOR: [i16; EQUALIZER_BAND_COUNT] = [9, -8, -5, 14, -18, -1, 21, -9];
+
+    #[test]
+    fn rounding_vector_uses_the_divide_then_scale_step() {
+        // Band 6 accumulates to 20.499999999999996. Dividing by ten and
+        // multiplying by ten turns it into 20.5, which rounds to 21. A direct
+        // round would give 20; this records arithmetic, not a device fault.
+        let rounded = apply_drc(ROUNDING_VECTOR);
+        assert_eq!(rounded, ROUNDED_VECTOR);
+        assert_eq!(rounded[6], 21);
+    }
+
+    #[test]
+    fn zero_curve_stays_zero() {
+        assert_eq!(
+            apply_drc([0; EQUALIZER_BAND_COUNT]),
+            [0; EQUALIZER_BAND_COUNT]
+        );
+    }
+
+    #[test]
+    fn shared_range_bounds_are_preserved() {
+        assert_eq!(
+            apply_drc([EQUALIZER_MIN_GAIN; EQUALIZER_BAND_COUNT]),
+            [-10, -6, -7, -7, -7, -7, -7, -13]
+        );
+        assert_eq!(
+            apply_drc([EQUALIZER_MAX_GAIN; EQUALIZER_BAND_COUNT]),
+            [11, 7, 8, 8, 8, 8, 8, 14]
+        );
+    }
+
+    #[test]
+    fn result_is_not_clamped_outside_the_eight_band_transform() {
+        // Unlike the other seven transforms this one has no output clamp: an
+        // out-of-range input keeps its full magnitude.
+        assert_eq!(
+            apply_drc([i16::MAX; EQUALIZER_BAND_COUNT]),
+            [2635, 1692, 1988, 1924, 1924, 1988, 2004, 3422]
+        );
+        assert_eq!(
+            apply_drc([i16::MIN; EQUALIZER_BAND_COUNT]),
+            [-2635, -1692, -1988, -1924, -1924, -1988, -2004, -3422]
+        );
+    }
+
+    #[test]
+    fn eight_band_write_requires_zero_inactive_slots() {
+        let setting = EqualizerSetting {
+            preset_id: 7,
+            volume_adjustments: [56, -50, -33, 37, -112, -4, 126, -14, 0, 0],
+        };
+        assert_eq!(
+            band_bytes(setting),
+            Ok([176, 70, 87, 157, 8, 116, 246, 106])
+        );
+        let mut hidden = setting;
+        hidden.volume_adjustments[8] = 1;
+        assert_eq!(band_bytes(hidden), Err(ModelError::InvalidEqualizerWrite));
+        let mut hidden = setting;
+        hidden.volume_adjustments[9] = -120;
+        assert_eq!(band_bytes(hidden), Err(ModelError::InvalidEqualizerWrite));
+    }
 }

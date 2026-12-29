@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "baseline_commit": "7e6398532116a20f46ca10c84a14cdb1c3f5eb25",
+  "reduction_policy": [
+    "This file is an explicit, reviewed register of existing legacy references from modular paths. The checker reads it and never recomputes it from the current sources, locally or in CI.",
+    "After migration branches are merged, the integrator reduces the register in a normal reviewed pull request: lower a max ceiling when references are removed, delete an entry once its usage is zero, and keep the reason tied to the remaining consumer.",
+    "Removing a legacy reference never fails this check, even while the ceiling is still higher, so cleanup pull requests do not need to coordinate with neighbours just to stay green. CI reports unused entries for manual pruning but does not edit them.",
+    "Adding a new legacy dependency or raising a ceiling is never automatic: it requires an explicit reviewed edit with a reason and remains tracked against the migration cleanup."
+  ],
+  "exceptions": []
+}

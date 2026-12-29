@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.battery.SystemBatteryMode
+import com.oppzippy.openscq30.features.battery.SystemBatteryViewModel
 import com.oppzippy.openscq30.features.battery.batteryShape
 import com.oppzippy.openscq30.features.battery.rememberSystemBatteryPercent
 import com.oppzippy.openscq30.features.battery.useSystemBattery
@@ -59,11 +60,11 @@ import com.oppzippy.openscq30.lib.wrapper.Value
 import com.oppzippy.openscq30.lib.wrapper.blockedReason
 import com.oppzippy.openscq30.lib.wrapper.isAvailable
 import com.oppzippy.openscq30.lib.wrapper.toValue
-import com.oppzippy.openscq30.ui.deviceselection.ActiveDeviceState
 import com.oppzippy.openscq30.ui.deviceselection.DeviceBattery
 import com.oppzippy.openscq30.ui.deviceselection.deviceBatteries
 import com.oppzippy.openscq30.ui.deviceselection.systemBattery
 import com.oppzippy.openscq30.ui.deviceselection.withMissingEarbud
+import com.oppzippy.openscq30.ui.phoneLinkDevicePresentation
 import com.oppzippy.openscq30.ui.utils.slidesWithDeviceCard
 
 /** Values are read from the active device. Unsupported batteries/settings are omitted. */
@@ -80,6 +81,9 @@ fun SoundOverview(
     hasPower: Boolean,
     hasEqualizerCategory: Boolean = false,
     macAddress: String? = null,
+    phoneLinkBlocked: Boolean = false,
+    phoneLinkSyncing: Boolean = false,
+    firmware: String? = null,
     quickPresets: List<String> = emptyList(),
     activeQuickPreset: String? = null,
     onActivateQuickPreset: (String) -> Unit = {},
@@ -95,8 +99,12 @@ fun SoundOverview(
     onEditLayout: () -> Unit = {},
     setSettings: (List<Pair<String, Value>>) -> Unit,
     preferences: DeviceUiPreferencesViewModel = hiltViewModel(),
+    systemBattery: SystemBatteryViewModel = hiltViewModel(),
 ) {
     val values = remember(settings) { settings.toMap() }
+    val linkPresentation = remember(phoneLinkBlocked, phoneLinkSyncing) {
+        phoneLinkDevicePresentation(phoneLinkBlocked, phoneLinkSyncing)
+    }
     val availability = LocalSettingAvailability.current
     val equalizerAvailability = settingAvailability(availability, EQUALIZER_AVAILABILITY_ID)
     val equalizerAvailable = equalizerAvailability.isAvailable()
@@ -112,9 +120,15 @@ fun SoundOverview(
         (values[id] as? Setting.ToggleSetting)?.let { id to it }
     }
     val shape = batteryShape(values)
-    val systemPercent = rememberSystemBatteryPercent(macAddress, systemBatteryMode != SystemBatteryMode.Off)
+    val systemPercent = rememberSystemBatteryPercent(
+        macAddress,
+        if (linkPresentation.showBatteries) systemBatteryMode else SystemBatteryMode.Off,
+        systemBattery,
+    )
     val systemReading = systemPercent?.takeIf { useSystemBattery(systemBatteryMode, shape, it) }
-    val batteries = if (systemReading != null) {
+    val batteries = if (!linkPresentation.showBatteries) {
+        emptyList()
+    } else if (systemReading != null) {
         systemBattery(systemReading, shape.isTws)
     } else {
         withMissingEarbud(deviceBatteries(values), oneEarbudOnly)
@@ -131,10 +145,16 @@ fun SoundOverview(
             DeviceHeroCard(
                 model = deviceModel,
                 isDemo = false,
-                state = ActiveDeviceState.Connected,
+                state = linkPresentation.state,
                 batteries = batteries,
                 macAddress = macAddress,
-                oneEarbudBadge = oneEarbudOnly && showOneEarbudBadge,
+                firmware = firmware.takeIf { linkPresentation.showFirmware },
+                oneEarbudBadge = oneEarbudOnly && showOneEarbudBadge && linkPresentation.showBatteries,
+                hint = if (linkPresentation.showStaleStateNotice) {
+                    stringResource(R.string.modular_phone_link_stale_values)
+                } else {
+                    null
+                },
                 modifier = Modifier.onGloballyPositioned { cardBottom = it.size.height },
             ) {
                 if (availableToggles.isNotEmpty()) {
@@ -353,10 +373,12 @@ private fun CompactDeviceBar(deviceModel: String, batteries: List<DeviceBattery>
                 modifier = Modifier.weight(1f),
                 maxLines = 1,
             )
-            Text(
-                batteries.take(3).joinToString(" · ") { it.value },
-                style = MaterialTheme.typography.labelMedium,
-            )
+            if (batteries.isNotEmpty()) {
+                Text(
+                    batteries.take(3).joinToString(" · ") { it.value },
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
         }
     }
 }

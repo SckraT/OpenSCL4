@@ -4,8 +4,8 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    DeviceModel,
     api::settings::{self, SettingId},
-    devices::DeviceModel,
 };
 
 use super::{Error, type_conversions::SqliteDeviceModel};

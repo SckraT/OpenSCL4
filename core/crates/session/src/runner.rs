@@ -8,8 +8,9 @@ use std::{
     },
 };
 
+use openscl4_diagnostics::{DiagnosticSession, PROBES};
 use openscl4_models::PeerId;
-use openscl4_protocol::{ChecksumKind, Direction, Frame, encode_frame_with};
+use openscl4_protocol::{ChecksumKind, DecodeError, Direction, Frame, encode_frame_with};
 use openscl4_transport::{
     ConnectTarget, LinkRx, LinkTx, TransportError, TransportLink, TransportProvider,
 };
@@ -20,9 +21,10 @@ use tokio::{
 };
 
 use crate::{
-    CommandError, CommandId, CommandResult, ConnectionState, DeviceState, DiagnosticExportError,
-    DispatchError, DualConnectionsPeer, EqualizerSetting, IoStage, ReconnectPolicy, SessionCommand,
-    SessionError, SessionEvent, SessionView,
+    CommandError, CommandId, CommandOutcome, CommandResult, ConnectionState, DeviceState,
+    DiagnosticExportError, DiagnosticRunError, DispatchError, DualConnectionsPeer,
+    EqualizerSetting, IoStage, ReconnectPolicy, SessionCommand, SessionError, SessionEvent,
+    SessionView,
     diagnostics::{Capture, CaptureDecoder},
     machine::{CLOSE_TIMEOUT, Effect, Input, QueuedCommand, SessionMachine},
     registry,
@@ -31,7 +33,9 @@ use crate::{
 const COMMAND_CAPACITY: usize = 8;
 
 struct PendingReply {
-    result: oneshot::Sender<CommandResult>,
+    /// The command result and the revision of the session view that confirmed it. Both are produced at the
+    /// same completion point, so a caller can tell whether its outcome is fresher than a view it already shows.
+    result: oneshot::Sender<(CommandResult, u64)>,
     _slot: OwnedSemaphorePermit,
 }
 
@@ -98,11 +102,10 @@ impl SessionHandle {
     /// The list is read during synchronization when the model supports the
     /// legacy read and its state enables multipoint, dropped when a confirmed
     /// state cannot have peers, and re-read after a confirmed toggle enables
-    /// multipoint. Entries carry their connection state and the opaque
-    /// [`crate::PeerId`] of the same snapshot, in device order; peer names are
-    /// dropped while parsing and this accessor never publishes peer addresses
-    /// or names. The id, not the position, is what
-    /// [`SessionCommand::ForgetPeer`] accepts: it keeps addressing the same
+    /// multipoint. Entries carry their connection state, the opaque
+    /// [`crate::PeerId`] of the same snapshot and any sanitized display label
+    /// (ADR-0006), in device order. [`SessionCommand::ForgetPeer`] addresses an
+    /// entry by its id: it keeps addressing the same
     /// remembered device when the list shifts, and an id the confirmed list no
     /// longer holds is rejected before a frame. The value is read from the same
     /// session snapshot as [`Self::subscribe`]: it is exactly the `peers` field
@@ -112,9 +115,9 @@ impl SessionHandle {
     /// the internal, doc-hidden `peer-frame-internals` hook that this crate
     /// enables. That hook is an integration seam, not a barrier: Cargo unifies
     /// features, so a crate that depends on both `openscl4-models` and this
-    /// crate compiles it too. The guarantee is that no published value, `Debug`
-    /// form, log or diagnostic export formats an address. `None` means the list
-    /// is unavailable.
+    /// crate compiles it too. Addresses stay internal to the peer values, and
+    /// `Debug`, logs and diagnostic exports omit addresses and labels.
+    /// `None` means the list is unavailable.
     pub fn dual_connections_peers(&self) -> Option<Arc<[DualConnectionsPeer]>> {
         self.view.borrow().peers.clone()
     }
@@ -124,12 +127,118 @@ impl SessionHandle {
         self.capture.set_enabled(enabled);
     }
 
-    /// Writes a snapshot of the captured frames to a caller-selected local ZIP.
+    /// The public model code of the confirmed connection, when one exists.
+    ///
+    /// The last confirmed snapshot is retained through a link loss, so a
+    /// capture export after a disconnect still names the model it belongs to.
+    fn confirmed_model(&self) -> Option<openscl4_models::ModelDriver> {
+        let view = self.view.borrow();
+        match view.connection {
+            ConnectionState::Ready(device) => Some(device.model),
+            ConnectionState::Unidentified(state) => state.model,
+            ConnectionState::Reconnecting { last_confirmed, .. } => Some(last_confirmed.model),
+            _ => view.last_confirmed.map(|device| device.model),
+        }
+    }
+
+    /// Writes a report of the captured frames to a caller-selected local ZIP.
+    ///
+    /// The report carries the manifest and the sanitized capture; it runs no
+    /// probe. The archive is built and written on a blocking task, so the
+    /// caller's UI thread is never blocked by the file I/O.
     pub async fn export_diagnostics(
         &self,
         destination: impl Into<PathBuf>,
     ) -> Result<(), DiagnosticExportError> {
-        self.capture.export(destination.into()).await
+        let mut report = match self.confirmed_model() {
+            Some(model) => DiagnosticSession::new(model),
+            None => DiagnosticSession::without_model(),
+        };
+        report.set_frames(self.capture.records());
+        self.capture.export(destination.into(), report).await
+    }
+
+    /// Writes a completed diagnostic report and its sanitized capture to a
+    /// caller-selected local ZIP.
+    ///
+    /// The report was produced by [`Self::run_diagnostics_in_generation`]; this
+    /// method only builds the archive and writes it on a blocking task.
+    pub async fn export_diagnostics_report(
+        &self,
+        destination: impl Into<PathBuf>,
+        report: DiagnosticSession,
+    ) -> Result<(), DiagnosticExportError> {
+        self.capture.export(destination.into(), report).await
+    }
+
+    /// Runs the three read-only diagnostic probes on one connection generation.
+    ///
+    /// Each probe is an ordinary typed [`SessionCommand::DiagnosticProbe`]
+    /// dispatched with [`Self::dispatch_in_generation`], so the generation
+    /// check happens before every frame: a run whose connection was replaced
+    /// returns [`DiagnosticRunError::GenerationChanged`] or the typed command
+    /// error of the lost link and never mixes results of two connections. The
+    /// run sends no write command; a probe that receives no reply completes as
+    /// [`openscl4_diagnostics::ProbeStatus::Timeout`] instead of failing the
+    /// session. The returned report carries the sanitized capture as its frame
+    /// source, so an export never needs a second capture read; the page supplies
+    /// its optional note with [`DiagnosticSession::set_note`] before
+    /// [`Self::export_diagnostics_report`].
+    ///
+    /// Probes run only on a confirmed (`Ready`) connection: a device whose
+    /// identity or state is not recognized returns
+    /// [`DiagnosticRunError::Unidentified`] before any probe frame.
+    pub async fn run_diagnostics_in_generation(
+        &self,
+        expected_generation: u64,
+    ) -> Result<DiagnosticSession, DiagnosticRunError> {
+        let model = {
+            let view = self.view.borrow();
+            if view.generation != expected_generation {
+                return Err(DiagnosticRunError::GenerationChanged);
+            }
+            match view.connection {
+                ConnectionState::Ready(device) => device.model,
+                ConnectionState::Unidentified(_) => return Err(DiagnosticRunError::Unidentified),
+                state if state.is_terminal() => return Err(DispatchError::Closed.into()),
+                _ => return Err(DispatchError::NotReady.into()),
+            }
+        };
+        let mut report = DiagnosticSession::new(model);
+        for probe in PROBES {
+            if self.view.borrow().generation != expected_generation {
+                return Err(DiagnosticRunError::GenerationChanged);
+            }
+            // A link lost inside a probe's reply window completes the command
+            // with its typed error. When the replacement is already visible, the
+            // run reports the changed generation itself so it never needs the
+            // results of the two connections to be told apart by the page.
+            let outcome = match self
+                .dispatch_in_generation(
+                    SessionCommand::DiagnosticProbe(probe.id),
+                    expected_generation,
+                )?
+                .wait()
+                .await
+            {
+                Ok(outcome) => outcome,
+                Err(_) if self.view.borrow().generation != expected_generation => {
+                    return Err(DiagnosticRunError::GenerationChanged);
+                }
+                Err(error) => return Err(error.into()),
+            };
+            match outcome {
+                CommandOutcome::Probe(result) => {
+                    report.record_probe(result);
+                }
+                _ => return Err(DiagnosticRunError::UnexpectedOutcome),
+            }
+        }
+        if self.view.borrow().generation != expected_generation {
+            return Err(DiagnosticRunError::GenerationChanged);
+        }
+        report.set_frames(self.capture.records());
+        Ok(report)
     }
 
     /// Waits for the first confirmed device snapshot or read-only identity.
@@ -184,9 +293,31 @@ impl SessionHandle {
 
     /// Enqueues a discrete command and returns its independent completion handle.
     pub fn dispatch(&self, command: SessionCommand) -> Result<PendingCommand, DispatchError> {
+        self.dispatch_for_generation(command, None)
+    }
+
+    /// Enqueues a command based on the ready snapshot of a specific connection generation.
+    ///
+    /// Returns [`DispatchError::NotReady`] if that generation has been replaced.
+    pub fn dispatch_in_generation(
+        &self,
+        command: SessionCommand,
+        expected_generation: u64,
+    ) -> Result<PendingCommand, DispatchError> {
+        self.dispatch_for_generation(command, Some(expected_generation))
+    }
+
+    fn dispatch_for_generation(
+        &self,
+        command: SessionCommand,
+        expected_generation: Option<u64>,
+    ) -> Result<PendingCommand, DispatchError> {
         // Discrete admission and live publication share an order across cloned handles.
         let mut last_command = self.last_command.lock().expect("session submission order");
         let (generation, device) = self.ready_device()?;
+        if expected_generation.is_some_and(|expected| expected != generation) {
+            return Err(DispatchError::NotReady);
+        }
         command.check_state(device)?;
         // The legacy driver sends the peer connect/disconnect actions without
         // waiting for a response. Only a model whose firmware confirmed the
@@ -250,8 +381,34 @@ impl SessionHandle {
     /// after confirmation from device state.
     /// Model support and gain bounds are checked before publication.
     pub fn set_eq_live(&self, setting: EqualizerSetting) -> Result<(), DispatchError> {
+        self.set_eq_live_for_generation(setting, None)
+    }
+
+    /// Publishes the latest live-equalizer curve only while the session is in `expected_generation`.
+    ///
+    /// The generation check and the publication happen under the same submission order as
+    /// [`Self::dispatch_in_generation`], so a value moved on a generation the caller no longer shows is
+    /// refused with [`DispatchError::NotReady`] before any frame instead of being stamped with the session's
+    /// newer generation. The caller never needs to hold a watch borrow while calling this method.
+    pub fn set_eq_live_in_generation(
+        &self,
+        setting: EqualizerSetting,
+        expected_generation: u64,
+    ) -> Result<(), DispatchError> {
+        self.set_eq_live_for_generation(setting, Some(expected_generation))
+    }
+
+    fn set_eq_live_for_generation(
+        &self,
+        setting: EqualizerSetting,
+        expected_generation: Option<u64>,
+    ) -> Result<(), DispatchError> {
+        // Discrete admission and live publication share an order across cloned handles.
         let last_command = self.last_command.lock().expect("session submission order");
         let (generation, device) = self.ready_device()?;
+        if expected_generation.is_some_and(|expected| expected != generation) {
+            return Err(DispatchError::NotReady);
+        }
         if !device.model.capabilities().equalizer_write {
             return Err(DispatchError::UnsupportedEqualizer);
         }
@@ -293,7 +450,7 @@ impl SessionHandle {
 /// An accepted command and its completion result.
 pub struct PendingCommand {
     id: CommandId,
-    outcome: oneshot::Receiver<CommandResult>,
+    outcome: oneshot::Receiver<(CommandResult, u64)>,
     _session: watch::Sender<bool>,
     _commands: mpsc::Sender<Dispatch>,
 }
@@ -305,10 +462,34 @@ impl PendingCommand {
     }
 
     /// Waits independently of any session event subscriber.
+    ///
+    /// Model refusals retain the same error representation as session events.
     pub async fn wait(self) -> CommandResult {
+        self.wait_with_admission()
+            .await
+            .map_err(CommandError::without_admission)
+    }
+
+    /// Waits for the command and returns the revision of the confirmed session view it completed on.
+    ///
+    /// The result and the revision are captured at the same completion point, so a caller can compare the
+    /// revision with a snapshot it already shows without pairing an older snapshot with a newer revision.
+    pub async fn wait_with_revision(self) -> (CommandResult, u64) {
+        let (result, revision) = self.wait_with_admission_and_revision().await;
+        (result.map_err(CommandError::without_admission), revision)
+    }
+
+    /// Waits for the command and distinguishes a pre-write refusal from a
+    /// model error after a write was attempted.
+    pub async fn wait_with_admission(self) -> CommandResult {
+        self.wait_with_admission_and_revision().await.0
+    }
+
+    /// Waits for the command with the admission distinction and the completion revision.
+    pub async fn wait_with_admission_and_revision(self) -> (CommandResult, u64) {
         self.outcome
             .await
-            .unwrap_or_else(|_| Err(SessionError::Closed.into()))
+            .unwrap_or_else(|_| (Err(SessionError::Closed.into()), 0))
     }
 }
 
@@ -411,11 +592,11 @@ impl SessionRunner {
                 }
                 Effect::Release {
                     deadline,
-                    interrupted_preset,
+                    interrupted_commands,
                 } => {
                     last_disconnected = generation;
                     self.publish();
-                    self.finish_disconnected_commands(interrupted_preset);
+                    self.finish_disconnected_commands(interrupted_commands);
                     match active.take() {
                         Some(link) => self.release(link, started + deadline).await,
                         None => Input::Released,
@@ -522,11 +703,13 @@ impl SessionRunner {
                             Input::Command(dispatch.command)
                         }
                         ReceivedInput::Dispatch(dispatch) => {
+                            let revision = self.machine.view().revision;
                             Self::complete(
                                 &self.events,
                                 dispatch.command.id,
                                 dispatch.reply,
                                 Err(CommandError::Disconnected),
+                                revision,
                             );
                             effect = Effect::Receive(deadline);
                             continue;
@@ -537,7 +720,8 @@ impl SessionRunner {
                 Effect::Complete(id, result) => {
                     self.publish();
                     if let Some(reply) = self.replies.remove(&id) {
-                        Self::complete(&self.events, id, reply, result);
+                        let revision = self.machine.view().revision;
+                        Self::complete(&self.events, id, reply, result, revision);
                     }
                     effect = self.machine.next_effect(started.elapsed());
                     continue;
@@ -559,6 +743,7 @@ impl SessionRunner {
         self.publish();
         self.commands.close();
         let generation = self.machine.view().generation;
+        let revision = self.machine.view().revision;
         while let Ok(dispatch) = self.commands.try_recv() {
             Self::complete(
                 &self.events,
@@ -571,6 +756,7 @@ impl SessionRunner {
                         CommandError::Disconnected
                     },
                 ),
+                revision,
             );
         }
         for (id, reply) in std::mem::take(&mut self.replies) {
@@ -579,6 +765,7 @@ impl SessionRunner {
                 id,
                 reply,
                 Err(self.machine.terminal_command_error(id)),
+                revision,
             );
         }
     }
@@ -595,14 +782,19 @@ impl SessionRunner {
 
     fn finish_disconnected_commands(
         &mut self,
-        interrupted_preset: Option<(CommandId, CommandError)>,
+        interrupted_commands: Vec<(CommandId, CommandError)>,
     ) {
+        // Only the contracts named in `interrupted_commands` (a partial preset
+        // and the A3955 Immersive Experience write) keep a typed terminal
+        // error across an internal reconnect. Every other pending reply keeps
+        // the original Disconnected result.
+        let revision = self.machine.view().revision;
         for (id, reply) in std::mem::take(&mut self.replies) {
-            let error = match &interrupted_preset {
-                Some((preset_id, error)) if id == *preset_id => error.clone(),
-                _ => CommandError::Disconnected,
-            };
-            Self::complete(&self.events, id, reply, Err(error));
+            let error = interrupted_commands
+                .iter()
+                .find_map(|(interrupted, error)| (*interrupted == id).then(|| error.clone()))
+                .unwrap_or(CommandError::Disconnected);
+            Self::complete(&self.events, id, reply, Err(error), revision);
         }
         while let Ok(dispatch) = self.commands.try_recv() {
             Self::complete(
@@ -610,6 +802,7 @@ impl SessionRunner {
                 dispatch.command.id,
                 dispatch.reply,
                 Err(CommandError::Disconnected),
+                revision,
             );
         }
     }
@@ -619,15 +812,20 @@ impl SessionRunner {
         id: CommandId,
         reply: PendingReply,
         result: CommandResult,
+        revision: u64,
     ) {
         let PendingReply {
             result: sender,
             _slot: slot,
         } = reply;
         drop(slot);
-        // The submitter and the event subscribers each receive the outcome.
-        let _ = sender.send(result.clone());
-        let _ = events.send(SessionEvent::CommandCompleted { id, result });
+        // The submitter and the event subscribers each receive the outcome. The submitter also learns the
+        // revision of the view the outcome was completed on, captured at this same point.
+        let _ = sender.send((result.clone(), revision));
+        let _ = events.send(SessionEvent::CommandCompleted {
+            id,
+            result: result.map_err(CommandError::without_admission),
+        });
     }
 
     fn publish(&self) {
@@ -645,7 +843,7 @@ impl SessionRunner {
 
 struct ActiveLink {
     tx: Box<dyn LinkTx>,
-    received: mpsc::Receiver<Result<ReceivedFrame, TransportError>>,
+    received: mpsc::Receiver<Received>,
     receive_order: Arc<AtomicU64>,
     reader: JoinHandle<()>,
 }
@@ -706,9 +904,20 @@ struct ReceivedFrame {
     first_read: u64,
 }
 
+/// One event of the ordered inbound stream of a link.
+///
+/// Frames, rejected frames and the terminal transport error share one channel
+/// so their order is preserved; a diagnostic probe can attribute a checksum
+/// rejection inside its own reply window.
+enum Received {
+    Frame(ReceivedFrame),
+    Rejected(DecodeError),
+    Failed(TransportError),
+}
+
 async fn read_link(
     mut rx: Box<dyn LinkRx>,
-    frames: mpsc::Sender<Result<ReceivedFrame, TransportError>>,
+    frames: mpsc::Sender<Received>,
     receive_order: Arc<AtomicU64>,
     events: broadcast::Sender<SessionEvent>,
     mut decoder: CaptureDecoder,
@@ -718,7 +927,7 @@ async fn read_link(
         let chunk = match rx.recv().await {
             Ok(chunk) => chunk,
             Err(error) => {
-                let _ = frames.send(Err(error)).await;
+                let _ = frames.send(Received::Failed(error)).await;
                 return;
             }
         };
@@ -729,7 +938,7 @@ async fn read_link(
             match decoder.next_frame() {
                 Ok(Some(frame)) => {
                     if frames
-                        .send(Ok(ReceivedFrame { frame, first_read }))
+                        .send(Received::Frame(ReceivedFrame { frame, first_read }))
                         .await
                         .is_err()
                     {
@@ -743,6 +952,9 @@ async fn read_link(
                 }
                 Err(error) => {
                     let _ = events.send(SessionEvent::FrameRejected(error));
+                    if frames.send(Received::Rejected(error)).await.is_err() {
+                        return;
+                    }
                 }
             }
             first_read = current_read;
@@ -763,16 +975,21 @@ async fn next_live_eq(live_eq: &mut watch::Receiver<Option<LiveEq>>) -> Option<L
 }
 
 async fn receive_input(
-    frames: &mut mpsc::Receiver<Result<ReceivedFrame, TransportError>>,
+    frames: &mut mpsc::Receiver<Received>,
     deadline: Option<Instant>,
 ) -> Result<Input, SessionError> {
     let receive = async {
-        let ReceivedFrame { frame, first_read } = frames
+        let received = frames
             .recv()
             .await
-            .unwrap_or(Err(TransportError::Closed))
-            .map_err(|error| transport_error(IoStage::Receive, error))?;
-        Ok(Input::Frame { frame, first_read })
+            .unwrap_or(Received::Failed(TransportError::Closed));
+        match received {
+            Received::Frame(ReceivedFrame { frame, first_read }) => {
+                Ok(Input::Frame { frame, first_read })
+            }
+            Received::Rejected(error) => Ok(Input::FrameRejected(error)),
+            Received::Failed(error) => Err(transport_error(IoStage::Receive, error)),
+        }
     };
     if let Some(deadline) = deadline {
         match timeout_at(deadline, receive).await {

@@ -12,8 +12,8 @@ use crate::{
     AUTO_POWER_OFF_DURATION_COUNT, AmbientSoundModeCycle, AmbientSoundModeCycleState, AutoPowerOff,
     BatteryLevels, DeviceState, DualButton, DualButtonConfiguration, EQUALIZER_BANDS,
     EqualizerSetting, ExtendedSoundModeSetting, FirmwareVersion, HostDevice, ModelDriver,
-    ModelError, NoiseCancelingMode, SettingsSnapshot, SoundMode, SoundModeControls, TwsStatus,
-    battery_percent, decode_flag,
+    ModelError, NoiseCancelingMode, SettingsSnapshot, SoundMode, SoundModeControls,
+    TransparencyMode, TwsStatus, battery_charging, battery_percent, decode_flag,
 };
 
 /// Serial offset shared by the dual-battery state layouts.
@@ -143,8 +143,6 @@ pub fn decode_state(
         return Err(ModelError::UnknownSoundMode);
     }
     Ok(DeviceState {
-        extended_sound_modes: None,
-        anc_personalized_to_ear_canal: None,
         model,
         battery: BatteryLevels {
             device: None,
@@ -160,48 +158,28 @@ pub fn decode_state(
         tws_connected: body
             .get(layout.tws_status + 1)
             .and_then(|byte| decode_flag(*byte)),
-        host_device: None,
-        buttons: None,
-        family_buttons: None,
+        host_device: tws_status(body, layout).map(|status| status.host),
         touch_tone: optional_flag(body, layout.touch_tone),
-        side_tone: None,
         tws_status: tws_status(body, layout),
         dual_buttons: decode_buttons(body, layout),
         ambient_sound_mode_cycle: Some(ambient_sound_mode_cycle(body, layout)),
         gaming_mode: gaming_mode(body, layout),
         auto_power_off: auto_power_off(body, layout),
-        case_features: None,
-        battery_charging: None,
-        volume: None,
-        ldac: None,
-        voice_prompt: None,
+        battery_charging_left: Some(battery_charging(body[layout.battery + 2])),
+        battery_charging_right: Some(battery_charging(body[layout.battery + 3])),
         wearing_detection: optional_flag(body, layout.wearing_detection),
         dual_connections: optional_flag(body, layout.dual_connections),
-        easy_chat: None,
-        air_pressure: None,
         settings: SettingsSnapshot {
             ldac: optional_flag(body, layout.ldac),
             wearing_tone: optional_flag(body, layout.wearing_tone),
             surround_sound: optional_flag(body, layout.surround_sound),
             ..SettingsSnapshot::default()
         },
-        paired: None,
-        spatial_audio: None,
-        sound_leak_compensation: None,
-        surround_sound: None,
-        touch_lock: None,
-        case_language: None,
-        press_sensitivity: None,
-        listening_mode: None,
-        default_listening_mode: None,
-        noise_canceling: None,
-        sleep_audio: None,
-        firmware_device: None,
         firmware_left: FirmwareVersion::parse(&body[layout.firmware..][..FIRMWARE_LENGTH])?,
         firmware_right: FirmwareVersion::parse(
             &body[layout.firmware + FIRMWARE_LENGTH..][..FIRMWARE_LENGTH],
         )?,
-        firmware_case: None,
+        ..DeviceState::empty(model)
     })
 }
 
@@ -336,6 +314,31 @@ pub fn submode_write_target(
     Ok((target != block).then_some(target))
 }
 
+/// Plans the intermediate states of a shared sound-mode migration.
+///
+/// `successors` stays in the family and returns its reachable neighbours in
+/// declaration order. The forward search asks for neighbours towards `to`; the
+/// backward search asks for neighbours back towards `from`. The start state is
+/// stripped because callers emit only the steps after the measured block.
+pub fn migration_path<S>(
+    from: &S,
+    to: &S,
+    successors: impl Fn(&S, &S) -> Vec<S>,
+) -> Result<Vec<S>, ModelError>
+where
+    S: Clone + Eq + std::hash::Hash,
+{
+    let mut path = pathfinding::directed::bfs::bfs_bidirectional(
+        from,
+        to,
+        |current| successors(current, to),
+        |current| successors(current, from),
+    )
+    .ok_or(ModelError::InvalidSoundModeWrite)?;
+    path.remove(0);
+    Ok(path)
+}
+
 /// The ordered `06 81` frames of one sub-mode change.
 ///
 /// The A3936 and A3968 write the measured block once. The A3952 writes the
@@ -358,23 +361,44 @@ pub fn submode_write_steps(
     }
 }
 
-/// Whether a measured block reports the requested sub-mode value.
-pub fn submode_matches(setting: ExtendedSoundModeSetting, block: [u8; SOUND_MODE_BLOCK]) -> bool {
+/// The value reported in the requested dual-battery control field.
+pub fn submode_observed(
+    setting: ExtendedSoundModeSetting,
+    block: [u8; SOUND_MODE_BLOCK],
+) -> Option<ExtendedSoundModeSetting> {
+    use ExtendedSoundModeSetting as Setting;
     match setting {
-        ExtendedSoundModeSetting::Transparency(value) => {
-            block[SUBMODE_TRANSPARENCY] == value.wire()
+        Setting::Transparency(_) => {
+            TransparencyMode::decode(block[SUBMODE_TRANSPARENCY]).map(Setting::Transparency)
         }
-        ExtendedSoundModeSetting::NoiseCanceling(
-            value @ (NoiseCancelingMode::Manual | NoiseCancelingMode::Adaptive),
-        ) => block[SUBMODE_NOISE_CANCELING] == value.wire(),
-        ExtendedSoundModeSetting::ManualNoiseCanceling(level) => {
-            MANUAL_LEVELS.contains(&level) && block[SUBMODE_LEVELS] >> 4 == level
+        Setting::NoiseCanceling(_) => {
+            NoiseCancelingMode::decode(ModelDriver::A3952, block[SUBMODE_NOISE_CANCELING])
+                .map(Setting::NoiseCanceling)
         }
-        ExtendedSoundModeSetting::WindNoiseSuppression(enabled) => {
-            (block[SUBMODE_WIND] & 1 != 0) == enabled
+        Setting::ManualNoiseCanceling(_) => {
+            let level = block[SUBMODE_LEVELS] >> 4;
+            MANUAL_LEVELS
+                .contains(&level)
+                .then_some(Setting::ManualNoiseCanceling(level))
         }
-        _ => false,
+        Setting::WindNoiseSuppression(_) => {
+            Some(Setting::WindNoiseSuppression(block[SUBMODE_WIND] & 1 != 0))
+        }
+        _ => None,
     }
+}
+
+fn submode_matches(setting: ExtendedSoundModeSetting, block: [u8; SOUND_MODE_BLOCK]) -> bool {
+    submode_observed(setting, block) == Some(setting)
+}
+
+pub fn adaptive_level(block: [u8; SOUND_MODE_BLOCK]) -> Option<u8> {
+    let level = block[SUBMODE_LEVELS] & 0x0f;
+    ADAPTIVE_LEVELS.contains(&level).then_some(level)
+}
+
+pub fn wind_detected(block: [u8; SOUND_MODE_BLOCK]) -> bool {
+    block[SUBMODE_WIND] & 2 != 0
 }
 
 /// The A3952 legacy `MigrationSteps` fields in declaration order.
@@ -522,14 +546,7 @@ fn a3952_submode_steps(
     if from == to {
         return Ok(Vec::new());
     }
-    let mut path = pathfinding::directed::bfs::bfs_bidirectional(
-        &from,
-        &to,
-        |current| a3952_successors(current, &to),
-        |current| a3952_successors(current, &from),
-    )
-    .ok_or(ModelError::InvalidSoundModeWrite)?;
-    path.remove(0);
+    let path = migration_path(&from, &to, a3952_successors)?;
     Ok(path.into_iter().map(A3952MigrationState::block).collect())
 }
 
@@ -650,116 +667,11 @@ fn hear_id_channel(block: &[u8], channel: usize) -> [u8; EQUALIZER_BANDS] {
 
 /// The legacy dynamic-range-compression curve appended to the equalizer write.
 ///
-/// It is the reference formula from the legacy `VolumeAdjustments::apply_drc`;
-/// the last two bands revert to the legacy defaults.
+/// It is the shared reference formula from the legacy
+/// `VolumeAdjustments::apply_drc`; the last two bands revert to the legacy
+/// defaults.
 fn apply_drc(gains: [i16; EQUALIZER_BANDS]) -> [i16; EQUALIZER_BANDS] {
-    const SMALLER_COEFFICIENT: f64 = 0.85;
-    const LARGER_COEFFICIENT: f64 = 0.95;
-    const BAND_COEFFICIENTS: [[f64; 8]; 8] = [
-        [
-            1.26,
-            -0.71 * SMALLER_COEFFICIENT,
-            0.177,
-            -0.0494,
-            0.0345,
-            -0.0197,
-            0.0075,
-            -0.00217,
-        ],
-        [
-            -0.71 * SMALLER_COEFFICIENT,
-            1.73 * LARGER_COEFFICIENT,
-            0.0,
-            0.204,
-            -0.068,
-            0.045,
-            -0.0235,
-            0.0075,
-        ],
-        [
-            0.177,
-            -0.81 * SMALLER_COEFFICIENT,
-            1.73 * LARGER_COEFFICIENT,
-            -0.81 * SMALLER_COEFFICIENT,
-            0.208,
-            -0.07,
-            0.045,
-            -0.0197,
-        ],
-        [
-            -0.0494,
-            0.204,
-            0.0,
-            1.73 * LARGER_COEFFICIENT,
-            -0.82 * SMALLER_COEFFICIENT,
-            0.208,
-            -0.068,
-            0.0345,
-        ],
-        [
-            0.0345,
-            -0.068,
-            0.208,
-            -0.82 * SMALLER_COEFFICIENT,
-            1.73 * LARGER_COEFFICIENT,
-            0.0,
-            0.204,
-            -0.0494,
-        ],
-        [
-            -0.0197,
-            0.045,
-            -0.07,
-            0.208,
-            -0.81 * SMALLER_COEFFICIENT,
-            1.73 * LARGER_COEFFICIENT,
-            -0.81 * SMALLER_COEFFICIENT,
-            0.177,
-        ],
-        [
-            0.0075,
-            -0.0235,
-            0.045,
-            -0.068,
-            0.204,
-            0.0,
-            1.83 * LARGER_COEFFICIENT,
-            -0.71 * SMALLER_COEFFICIENT,
-        ],
-        [
-            -0.00217,
-            0.0075,
-            -0.0197,
-            0.0345,
-            -0.0494,
-            0.177,
-            -0.71 * SMALLER_COEFFICIENT,
-            1.5,
-        ],
-    ];
-    const BAND_DEFAULTS: [i16; EQUALIZER_BANDS] = [0, 0, 0, 0, 0, 0, 0, 0, 0, -120];
-
-    let adjustments = gains.map(|gain| f64::from(gain) / 10.0);
-    let lows_subtraction = adjustments[2] * 0.81 * SMALLER_COEFFICIENT;
-    let highs_subtraction = adjustments[5] * 0.81 * SMALLER_COEFFICIENT;
-    let mut result = BAND_DEFAULTS;
-    for (band, coefficients) in BAND_COEFFICIENTS.iter().enumerate() {
-        let sum = adjustments
-            .iter()
-            .take(8)
-            .enumerate()
-            .fold(0.0, |acc, (index, adjustment)| {
-                if (band == 1 || band == 3) && index == 2 {
-                    acc - lows_subtraction
-                } else if (band == 4 || band == 6) && index == 5 {
-                    acc - highs_subtraction
-                } else {
-                    acc + adjustment * coefficients[index]
-                }
-            });
-        result[band] = (sum / 10.0 * 10.0).round() as i16;
-    }
-    result.map(|gain| gain.clamp(crate::EQUALIZER_MIN_GAIN, crate::EQUALIZER_MAX_GAIN))
+    crate::drc::apply_drc(gains)
 }
 
 /// Reads one channel's curve. A band block that starts with the absent marker
@@ -863,6 +775,7 @@ fn ambient_sound_mode_cycle(body: &[u8], layout: &DualLayout) -> AmbientSoundMod
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{EQUALIZER_MAX_GAIN, EQUALIZER_MIN_GAIN};
 
     const LAYOUT: DualLayout = DualLayout {
         state_length: 40,
@@ -1091,6 +1004,42 @@ mod tests {
     }
 
     #[test]
+    fn migration_path_strips_the_start_and_keeps_the_successor_order() {
+        let successors = |current: &u8, _target: &u8| match current {
+            0 => vec![1, 2],
+            1 | 2 => vec![3],
+            _ => Vec::new(),
+        };
+        assert_eq!(migration_path(&0, &3, successors), Ok(vec![1, 3]));
+
+        let reversed = |current: &u8, _target: &u8| match current {
+            0 => vec![2, 1],
+            1 | 2 => vec![3],
+            _ => Vec::new(),
+        };
+        assert_eq!(migration_path(&0, &3, reversed), Ok(vec![2, 3]));
+    }
+
+    #[test]
+    fn migration_path_uses_the_goal_forward_and_the_start_backward() {
+        let successors = |current: &u8, target: &u8| match (*current, *target) {
+            (0, 3) => vec![1],
+            (3, 0) => vec![2],
+            (2, 0) => vec![1],
+            _ => Vec::new(),
+        };
+        assert_eq!(migration_path(&0, &3, successors), Ok(vec![1, 2, 3]));
+    }
+
+    #[test]
+    fn migration_path_refuses_an_unreachable_goal() {
+        assert_eq!(
+            migration_path(&0u8, &1u8, |_, _| Vec::<u8>::new()),
+            Err(ModelError::InvalidSoundModeWrite)
+        );
+    }
+
+    #[test]
     fn submode_matching_reads_only_documented_values() {
         let block = [0x00, 0x32, 0x01, 0x00, 0x02, 0xff];
         assert!(submode_matches(
@@ -1117,5 +1066,60 @@ mod tests {
             ExtendedSoundModeSetting::Transportation(crate::TransportationMode::Plane),
             block
         ));
+    }
+
+    /// The shared rounding vector in tenths of a decibel.
+    const ROUNDING_VECTOR: [i16; EQUALIZER_BANDS] = [56, -50, -33, 37, -112, -4, 126, -14, 0, -120];
+    /// Independent expectations of the divide-then-scale rounding step.
+    const ROUNDED_VECTOR: [i16; EQUALIZER_BANDS] = [9, -8, -5, 14, -18, -1, 21, -9, 0, -120];
+
+    #[test]
+    fn rounding_vector_uses_the_divide_then_scale_step() {
+        // Band 6 accumulates to 20.499999999999996. Dividing by ten and
+        // multiplying by ten turns it into 20.5, which rounds to 21. A direct
+        // round would give 20; this records arithmetic, not a device fault.
+        let rounded = apply_drc(ROUNDING_VECTOR);
+        assert_eq!(rounded, ROUNDED_VECTOR);
+        assert_eq!(rounded[6], 21);
+    }
+
+    #[test]
+    fn zero_curve_keeps_the_two_hidden_band_defaults() {
+        assert_eq!(
+            apply_drc([0; EQUALIZER_BANDS]),
+            [0, 0, 0, 0, 0, 0, 0, 0, 0, -120]
+        );
+    }
+
+    #[test]
+    fn shared_range_bounds_are_preserved() {
+        assert_eq!(
+            apply_drc([EQUALIZER_MIN_GAIN; EQUALIZER_BANDS]),
+            [-10, -6, -7, -7, -7, -7, -7, -13, 0, -120]
+        );
+        assert_eq!(
+            apply_drc([EQUALIZER_MAX_GAIN; EQUALIZER_BANDS]),
+            [11, 7, 8, 8, 8, 8, 8, 14, 0, -120]
+        );
+    }
+
+    #[test]
+    fn hidden_band_inputs_are_replaced_with_the_defaults() {
+        let mut curve = ROUNDING_VECTOR;
+        curve[8] = 100;
+        curve[9] = 100;
+        assert_eq!(apply_drc(curve), ROUNDED_VECTOR);
+    }
+
+    #[test]
+    fn results_are_clamped_to_the_shared_range() {
+        assert_eq!(
+            apply_drc([i16::MAX; EQUALIZER_BANDS]),
+            [134, 134, 134, 134, 134, 134, 134, 134, 0, -120]
+        );
+        assert_eq!(
+            apply_drc([i16::MIN; EQUALIZER_BANDS]),
+            [-120, -120, -120, -120, -120, -120, -120, -120, 0, -120]
+        );
     }
 }

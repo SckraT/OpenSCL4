@@ -2,9 +2,8 @@
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { AppState, Actions, ModelOption, PairedOption, FailureKind, SystemPage } from "../types.slint";
-import { FailureText } from "devices.slint";
-import { Icon, Button, ButtonKind, IconButton, Chip, Toggle, Banner } from "../components/basics.slint";
-import { LineEdit } from "std-widgets.slint";
+import { Messages } from "../messages.slint";
+import { Icon, Button, ButtonKind, IconButton, Chip, Toggle, Banner, TextField } from "../components/basics.slint";
 import { ScrollArea } from "../components/scrollarea.slint";
 
 export component DialogFrame inherits Rectangle {
@@ -49,6 +48,34 @@ export component DialogFrame inherits Rectangle {
             }
             Rectangle { height: 8px; }
             @children
+        }
+    }
+}
+
+// The shared shell of the destructive confirmations: the 520 px card and the Cancel → action row. Each page
+// keeps its own words and its own state: cancel clears the dialog's field, confirm performs its action and
+// clears it. The Close button follows the same cancel path.
+export component ConfirmDialog inherits DialogFrame {
+    in property <string> action-label;
+    in property <ButtonKind> action-kind: ButtonKind.danger;
+    in property <image> action-icon: Icons.trash;
+    callback cancel();
+    callback confirm();
+    dialog-width: 520px;
+    close => { root.cancel(); }
+    HorizontalLayout {
+        alignment: end;
+        spacing: 8px;
+        Button {
+            text: @tr("Cancel");
+            clicked => { root.cancel(); }
+        }
+        Button {
+            text: root.action-label;
+            kind: root.action-kind;
+            has-icon: true;
+            icon: root.action-icon;
+            clicked => { root.confirm(); }
         }
     }
 }
@@ -167,10 +194,10 @@ export component AddDeviceDialog inherits DialogFrame {
 
     if AppState.add-step == 0: VerticalLayout {
         spacing: 12px;
-        search := LineEdit {
-            placeholder-text: @tr("Model name or code, such as A3954");
+        search := TextField {
+            placeholder: @tr("Model name or code, such as A3954");
             text <=> AppState.model-query;
-            edited(text) => { Actions.filter-models(text, AppState.model-kind); }
+            edited => { Actions.filter-models(search.text, AppState.model-kind); }
             init => { self.focus(); }
         }
         KindChips { }
@@ -241,7 +268,9 @@ export component AddDeviceDialog inherits DialogFrame {
                 }
             }
         }
-        HorizontalLayout {
+        // The closed pilot's catalog has no transport for a saved demonstration record, so it does not offer the
+        // release client's demo mode: writing one would be a record the window could never open (#301).
+        if !AppState.add-demo-unavailable: HorizontalLayout {
             spacing: 12px;
             VerticalLayout {
                 horizontal-stretch: 1;
@@ -309,7 +338,9 @@ export component AddDeviceDialog inherits DialogFrame {
             }
         }
         if AppState.add-failure-kind != FailureKind.none: Text {
-            text: @tr("Could not add the device.") + " " + FailureText.describe(AppState.add-failure-kind, AppState.add-error);
+            // The model sends the dialect's own sentence as a catalog message; the dialog adds its own lead-in, so
+            // the failure the user sees is translated without a second copy of the cause in Rust (#319).
+            text: @tr("Could not add the device.") + " " + Messages.text(AppState.add-error-message);
             color: Theme.error;
             font-size: Theme.font-caption;
             wrap: word-wrap;
@@ -338,28 +369,14 @@ export component AddDeviceDialog inherits DialogFrame {
     }
 }
 
-export component ConfirmForgetDialog inherits DialogFrame {
+export component ConfirmForgetDialog inherits ConfirmDialog {
     title: @tr("Forget {}?", AppState.confirm-forget-name);
     description: AppState.linux ? @tr("The device leaves this list together with its profiles and presets in the app. Its pairing with this computer stays.")
         : @tr("The device leaves this list together with its profiles and presets in the app. Its pairing with Windows stays.");
-    dialog-width: 520px;
-    close => { AppState.confirm-forget-mac = ""; }
-    HorizontalLayout {
-        alignment: end;
-        spacing: 8px;
-        Button {
-            text: @tr("Cancel");
-            clicked => { AppState.confirm-forget-mac = ""; }
-        }
-        Button {
-            text: @tr("Forget");
-            kind: ButtonKind.danger;
-            has-icon: true;
-            icon: Icons.trash;
-            clicked => {
-                Actions.forget(AppState.confirm-forget-mac);
-                AppState.confirm-forget-mac = "";
-            }
-        }
+    action-label: @tr("Forget");
+    cancel => { AppState.confirm-forget-mac = ""; }
+    confirm => {
+        Actions.forget(AppState.confirm-forget-mac);
+        AppState.confirm-forget-mac = "";
     }
 }

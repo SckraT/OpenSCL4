@@ -9,6 +9,10 @@ mod capture_replay;
 mod delayed_replay;
 
 #[cfg(test)]
+#[path = "support/recording.rs"]
+mod recording;
+
+#[cfg(test)]
 mod tests {
     use std::collections::VecDeque;
     use std::time::Duration;
@@ -113,6 +117,41 @@ mod tests {
         [0x3c, 0x78, 0x3c, 0x78, 0x3c, 0x78, 0x3c, 0x78, 0x3c, 0x78];
     /// The decoded gains of [`REFRESHED_RIGHT_CURVE`].
     const REFRESHED_RIGHT_GAINS: [i16; 10] = [-60, 0, -60, 0, -60, 0, -60, 0, -60, 0];
+
+    /// Wire bytes of `REFERENCE_CURVE` on one channel, taken from the legacy
+    /// `set_eq_packet` golden body (`REFERENCE_EQUALIZER_WRITE[4..14]`).
+    const REFERENCE_CURVE_BANDS: [u8; 10] =
+        [0xb4, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x3c, 0x78, 0x78];
+    /// The curve the measured A3954 pilot capture reports on its first channel.
+    const PILOT_CURVE: EqualizerSetting = EqualizerSetting {
+        preset_id: 0xfefe,
+        volume_adjustments: [18, 8, 0, 0, 0, 0, 0, 0, 0, 0],
+    };
+    /// The flat curve of a present second channel that contradicts the request.
+    const CONTRADICTORY_SECOND_CURVE: EqualizerSetting = EqualizerSetting {
+        preset_id: 0xfefe,
+        volume_adjustments: [0; 10],
+    };
+    /// Wire bytes of `CONTRADICTORY_SECOND_CURVE`.
+    const CONTRADICTORY_SECOND_BANDS: [u8; 10] = [0x78; 10];
+    /// Independent `03 87` body for `REFERENCE_CURVE` over the measured pilot
+    /// state, assembled from the documented write layout and the pilot bytes:
+    /// the preset, the state's genre, the requested curve on both channels, the
+    /// state's hear-id fields with hear-id disabled, and the interleaved active
+    /// curve.
+    const PILOT_EQUALIZER_WRITE: [u8; 114] = [
+        0xfe, 0xfe, 0x00, 0x00, 0xb4, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x3c, 0x78, 0x78, 0xb4,
+        0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x3c, 0x78, 0x78, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xb4, 0x00, 0x78,
+        0x00, 0x78, 0x00, 0x78, 0x00, 0x78, 0x00, 0x78, 0x00, 0x78, 0x00, 0x3c, 0x00, 0x78, 0x00,
+        0x78, 0x00, 0xb4, 0x00, 0x78, 0x00, 0x78, 0x00, 0x78, 0x00, 0x78, 0x00, 0x78, 0x00, 0x78,
+        0x00, 0x3c, 0x00, 0x78, 0x00, 0x78, 0x00, 0x00, 0x00,
+    ];
+    /// Number of state replies a mismatching read-back polls before the
+    /// confirmation deadline (1500 ms at 100 ms intervals).
+    const RETRIES_UNTIL_DEADLINE: usize = 15;
 
     /// Independent re-derivation of the legacy `set_equalizer_configuration`
     /// call in `handle_spatial_audio` for the hear-id-enabled replay state: the
@@ -273,6 +312,160 @@ mod tests {
             })
         );
         handle.close().await.expect("close virtual link");
+    }
+
+    /// The measured pilot state with the requested curve applied to the first
+    /// channel and the second block left absent (`FF`).
+    fn applied_pilot_equalizer_state(initial: &[u8]) -> Vec<u8> {
+        let mut applied = initial.to_vec();
+        applied[A3954_EQUALIZER_PRESET].copy_from_slice(&PILOT_EQUALIZER_WRITE[0..2]);
+        applied[A3954_EQUALIZER_BANDS].copy_from_slice(&REFERENCE_CURVE_BANDS);
+        assert!(
+            applied[A3954_EQUALIZER_BANDS_SECOND]
+                .iter()
+                .all(|&byte| byte == 0xff)
+        );
+        applied
+    }
+
+    fn equalizer_exchanges(initial: &[u8], read_back: &[u8]) -> VecDeque<(Bytes, Option<Bytes>)> {
+        let mut exchanges = VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(initial))),
+            // ApplyQuickPreset resolves its single equalizer field against a
+            // fresh current state before sending the frame.
+            (request(STATE_COMMAND, &[]), Some(inbound(initial))),
+            (request(EQUALIZER_COMMAND, &PILOT_EQUALIZER_WRITE), None),
+        ]);
+        exchanges.extend(
+            std::iter::repeat_with(|| (request(STATE_COMMAND, &[]), Some(inbound(read_back))))
+                .take(RETRIES_UNTIL_DEADLINE),
+        );
+        exchanges
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_the_measured_one_channel_a3954_equalizer_read_back() {
+        // The reply is a reconstruction of the measured pre-write 04.29 pilot
+        // state with the documented preset and first-curve offsets patched and
+        // the second channel block left absent (`FF`), as in the capture; no
+        // post-write capture exists. The write frame still carries both blocks,
+        // but confirmation requires only the measured first channel. The
+        // expected reply and outbound body are independent literals, not
+        // production codec output.
+        let mut initial = pilot_body();
+        initial[A3954_DUAL_CONNECTIONS] = 0;
+        let applied = applied_pilot_equalizer_state(&initial);
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            // ApplyQuickPreset resolves its single equalizer field against a
+            // fresh current state before sending the frame.
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            (request(EQUALIZER_COMMAND, &PILOT_EQUALIZER_WRITE), None),
+            (request(STATE_COMMAND, &[]), Some(inbound(&applied))),
+        ]));
+        let ready_state = ready(&handle).await;
+        assert_eq!(ready_state.equalizer_left, Some(PILOT_CURVE));
+        assert_eq!(ready_state.equalizer_right, None);
+
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::ApplyQuickPreset(
+                    openscl4_session::QuickPresetValues {
+                        equalizer: Some(REFERENCE_CURVE),
+                        ..openscl4_session::QuickPresetValues::default()
+                    },
+                ))
+                .expect("queue the measured equalizer preset"),
+        )
+        .await
+        .expect("confirm the measured equalizer read-back") else {
+            panic!("expected the measured first channel to confirm the write");
+        };
+        assert_eq!(state.equalizer_left, Some(REFERENCE_CURVE));
+        assert_eq!(state.equalizer_right, None);
+        assert_eq!(handle.dual_connections_peers(), None);
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn rejects_a_contradictory_second_channel_in_the_a3954_read_back() {
+        // The request reached the measured first channel, but a present second
+        // channel reports a different curve. The absent marker is not the same
+        // as a contradictory channel, so the write must not be confirmed.
+        let mut initial = pilot_body();
+        initial[A3954_DUAL_CONNECTIONS] = 0;
+        let mut contradictory = applied_pilot_equalizer_state(&initial);
+        contradictory[A3954_EQUALIZER_BANDS_SECOND].copy_from_slice(&CONTRADICTORY_SECOND_BANDS);
+        let handle = start_replay(equalizer_exchanges(&initial, &contradictory));
+        ready(&handle).await;
+
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::ApplyQuickPreset(
+                    openscl4_session::QuickPresetValues {
+                        equalizer: Some(REFERENCE_CURVE),
+                        ..openscl4_session::QuickPresetValues::default()
+                    },
+                ))
+                .expect("queue the measured equalizer preset"),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(CommandError::EqualizerMismatch {
+                requested: REFERENCE_CURVE,
+                observed_left: Some(REFERENCE_CURVE),
+                observed_right: Some(CONTRADICTORY_SECOND_CURVE),
+            })
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn rejects_a_stale_first_channel_in_the_a3954_read_back() {
+        // A stale first channel is not confirmed, whether the second block is
+        // absent or carries the requested curve.
+        let mut initial = pilot_body();
+        initial[A3954_DUAL_CONNECTIONS] = 0;
+        let mut stale_absent = initial.clone();
+        stale_absent[A3954_EQUALIZER_PRESET].copy_from_slice(&PILOT_EQUALIZER_WRITE[0..2]);
+        assert!(
+            stale_absent[A3954_EQUALIZER_BANDS_SECOND]
+                .iter()
+                .all(|&byte| byte == 0xff)
+        );
+        let mut stale_with_second = stale_absent.clone();
+        stale_with_second[A3954_EQUALIZER_BANDS_SECOND].copy_from_slice(&REFERENCE_CURVE_BANDS);
+
+        for (read_back, observed_right) in [
+            (&stale_absent, None),
+            (&stale_with_second, Some(REFERENCE_CURVE)),
+        ] {
+            let handle = start_replay(equalizer_exchanges(&initial, read_back));
+            ready(&handle).await;
+            let result = wait(
+                handle
+                    .dispatch(SessionCommand::ApplyQuickPreset(
+                        openscl4_session::QuickPresetValues {
+                            equalizer: Some(REFERENCE_CURVE),
+                            ..openscl4_session::QuickPresetValues::default()
+                        },
+                    ))
+                    .expect("queue the measured equalizer preset"),
+            )
+            .await;
+            assert_eq!(
+                result,
+                Err(CommandError::EqualizerMismatch {
+                    requested: REFERENCE_CURVE,
+                    observed_left: Some(PILOT_CURVE),
+                    observed_right,
+                })
+            );
+            handle.close().await.expect("close virtual link");
+        }
     }
 
     #[tokio::test(start_paused = true)]
@@ -1063,6 +1256,133 @@ mod tests {
             panic!("expected an applied outcome");
         };
         assert_eq!(state.sound_leak_compensation, Some(true));
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_airplane_mode_read_back_mismatch_is_typed_and_keeps_the_confirmed_controls() {
+        // The scripted virtual responder acknowledges the first sound-mode write
+        // but keeps the previous airplane byte (ManualUpdate = false). The fixed
+        // pilot state starts NoiseCanceling at position 11, wind suppression on
+        // and wind detection off, so all three neighbouring control bytes are
+        // observable in both the sent frame and the retained state.
+        let recorder = crate::recording::Recorder::new();
+        let handle = recorder.start(VirtualSoundcoreDevice::with_first_airplane_mode_mismatch(
+            false,
+        ));
+        let state = ready(&handle).await;
+        assert_eq!(state.a3954_airplane_mode(), Some(0));
+        assert_eq!(
+            state.sound_mode_setting(),
+            Some(SoundModeSetting {
+                mode: SoundMode::NoiseCanceling,
+                position: 11,
+            })
+        );
+        assert_eq!(state.a3954_wind_noise_suppression(), Some(true));
+        assert_eq!(state.legacy_wind_noise_detected(), Some(false));
+
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetAirplaneMode(true))
+                    .expect("queue the airplane update")
+            )
+            .await,
+            Err(CommandError::AirplaneModeMismatch {
+                requested: true,
+                observed: Some(false),
+            }),
+            "an acknowledged frame whose read-back still reports the old airplane byte is a typed mismatch"
+        );
+        assert_eq!(
+            recorder.bodies(SOUND_MODE_COMMAND),
+            vec![vec![0x00, 0x0b, 0x01, 0x01]],
+            "the airplane frame really left with the requested byte and all three confirmed neighbours"
+        );
+        let confirmed = handle.confirmed_view().await.expect("last confirmed view");
+        let ConnectionState::Ready(state) = confirmed.connection else {
+            panic!("the mismatching read-back stays a confirmed snapshot");
+        };
+        assert_eq!(
+            state.a3954_airplane_mode(),
+            Some(0),
+            "the confirmed state keeps the old airplane byte"
+        );
+        assert_eq!(
+            state.sound_mode_setting(),
+            Some(SoundModeSetting {
+                mode: SoundMode::NoiseCanceling,
+                position: 11,
+            })
+        );
+        assert_eq!(state.a3954_wind_noise_suppression(), Some(true));
+        assert_eq!(state.legacy_wind_noise_detected(), Some(false));
+
+        // The scripted mismatch is consumed once; the next attempt applies.
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetAirplaneMode(true))
+                .expect("queue the second airplane update"),
+        )
+        .await
+        .expect("the next attempt is confirmed by fresh state") else {
+            panic!("expected an applied outcome");
+        };
+        assert_eq!(state.a3954_airplane_mode(), Some(1));
+        assert_eq!(
+            state.sound_mode_setting(),
+            Some(SoundModeSetting {
+                mode: SoundMode::NoiseCanceling,
+                position: 11,
+            })
+        );
+        assert_eq!(state.a3954_wind_noise_suppression(), Some(true));
+        assert_eq!(state.legacy_wind_noise_detected(), Some(false));
+        assert_eq!(
+            recorder.bodies(SOUND_MODE_COMMAND),
+            vec![vec![0x00, 0x0b, 0x01, 0x01], vec![0x00, 0x0b, 0x01, 0x01],],
+            "both airplane frames are the same measured four-byte body"
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_airplane_mode_write_on_an_unwritable_measured_state_is_rejected_before_a_frame() {
+        // NoiseCanceling at position 6 is not a writable measured pair. The
+        // state decodes, but the session refuses the airplane write before it
+        // builds or sends a frame.
+        let recorder = crate::recording::Recorder::new();
+        let handle = recorder.start(VirtualSoundcoreDevice::with_a3954_sound_mode_controls([
+            0x00, 0x06, 0x01, 0x03,
+        ]));
+        let state = ready(&handle).await;
+        assert_eq!(state.a3954_airplane_mode(), Some(1));
+        assert_eq!(
+            state.sound_mode_setting(),
+            Some(SoundModeSetting {
+                mode: SoundMode::NoiseCanceling,
+                position: 6,
+            }),
+            "the fixed state decodes although its mode/position pair is not writable"
+        );
+        let pending = handle
+            .dispatch(SessionCommand::SetAirplaneMode(false))
+            .expect("queue the airplane update against the unwritable state");
+        let result = timeout(Duration::from_secs(10), pending.wait_with_admission())
+            .await
+            .expect("command deadline");
+        assert_eq!(
+            result,
+            Err(CommandError::RejectedBeforeWrite(
+                openscl4_models::ModelError::InvalidSoundModeWrite
+            )),
+            "an invalid state is refused before transmission, distinct from a read-back mismatch"
+        );
+        assert!(
+            recorder.bodies(SOUND_MODE_COMMAND).is_empty(),
+            "the pre-write refusal sends no sound-mode write frame"
+        );
         handle.close().await.expect("close virtual link");
     }
 
@@ -2101,6 +2421,200 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn refreshes_the_peer_list_for_a_source_that_connected_later() {
+        let initial = peer_pages(&[PEERS_PAGE_1, PEERS_PAGE_2]);
+        let refreshed = with_extra_peer(&initial);
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(&multipoint_body())),
+            ),
+            (request(PEERS_COMMAND, &[]), Some(initial)),
+            (request(PEERS_COMMAND, &[]), Some(refreshed)),
+        ]));
+        ready(&handle).await;
+        let before = peer_ids(&handle);
+        assert_eq!(before.len(), 4);
+
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::RefreshPeers)
+                .expect("queue the peer-list refresh"),
+        )
+        .await
+        .expect("confirm the refreshed peer list") else {
+            panic!("expected an applied peer-list refresh");
+        };
+        assert_eq!(state.dual_connections, Some(true));
+        let peers = handle
+            .dual_connections_peers()
+            .expect("the refreshed list is published");
+        assert_eq!(peers.len(), 5);
+        assert_eq!(
+            peers.iter().map(|peer| peer.connected).collect::<Vec<_>>(),
+            vec![true, true, false, false, true]
+        );
+        // The previous remembered identities keep their opaque tokens.
+        assert_eq!(&peer_ids(&handle)[..4], &before[..]);
+        assert_ne!(peer_ids(&handle)[4], before[0]);
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn peer_operations_are_refused_after_a_peer_list_timeout() {
+        let initial = with_extra_peer(&peer_pages(&[PEERS_PAGE_1, PEERS_PAGE_2]));
+        let handle = SessionRunner::start(
+            DelayedReplay(VecDeque::from([
+                (
+                    request(IDENTITY_COMMAND, &[]),
+                    Some(vec![(Duration::ZERO, identity())]),
+                ),
+                (
+                    request(STATE_COMMAND, &[]),
+                    Some(vec![(Duration::ZERO, inbound(&multipoint_body()))]),
+                ),
+                (
+                    request(PEERS_COMMAND, &[]),
+                    Some(vec![(Duration::ZERO, initial)]),
+                ),
+                (
+                    request(PEERS_COMMAND, &[]),
+                    Some(vec![
+                        (Duration::ZERO, Bytes::from_static(PEERS_PAGE_1)),
+                        (Duration::from_secs(8), Bytes::from_static(PEERS_PAGE_2)),
+                    ]),
+                ),
+            ])),
+            target(),
+        );
+        ready(&handle).await;
+        let before = peer_ids(&handle);
+        assert_eq!(before.len(), 5);
+        let id = before[1];
+        assert!(!handle.subscribe().borrow().peer_read_requires_reconnect);
+
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::RefreshPeers)
+                    .expect("queue the refresh")
+            )
+            .await,
+            Err(CommandError::ReadTimeout(SessionError::Timeout(
+                openscl4_session::IoStage::Receive,
+            ))),
+        );
+        let view = handle.subscribe().borrow().clone();
+        assert!(view.peer_read_requires_reconnect);
+        for command in [
+            SessionCommand::ForgetPeer { id },
+            SessionCommand::ConnectPeer { id },
+            SessionCommand::DisconnectPeer { id },
+            SessionCommand::RefreshPeers,
+        ] {
+            assert_eq!(
+                wait(
+                    handle
+                        .dispatch(command)
+                        .expect("admit the command for execution")
+                )
+                .await,
+                Err(CommandError::PeerListUnavailable),
+                "the session refuses the command before transmitting any frame",
+            );
+        }
+        tokio::time::sleep(Duration::from_secs(8)).await;
+        assert_eq!(
+            peer_ids(&handle),
+            before,
+            "a late page cannot replace the confirmed list"
+        );
+        assert_eq!(handle.subscribe().borrow().revision, view.revision);
+        assert!(handle.subscribe().borrow().peer_read_requires_reconnect);
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn forget_is_confirmed_when_a_new_source_appeared_during_the_action() {
+        let initial = peer_pages(&[PEERS_PAGE_1, PEERS_PAGE_2]);
+        let fresh = with_extra_peer(&peer_pages(&[PEERS_AFTER_FORGET]));
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(&multipoint_body())),
+            ),
+            (request(PEERS_COMMAND, &[]), Some(initial)),
+            (
+                request(FORGET_COMMAND, &PEER_ADDRESSES[1]),
+                Some(acknowledgement(FORGET_COMMAND)),
+            ),
+            (request(PEERS_COMMAND, &[]), Some(fresh)),
+        ]));
+        ready(&handle).await;
+        let before = peer_ids(&handle);
+        let second = before[1];
+
+        let CommandOutcome::Applied(_) = wait(
+            handle
+                .dispatch(SessionCommand::ForgetPeer { id: second })
+                .expect("queue the peer forget"),
+        )
+        .await
+        .expect("confirm the removal despite the newly connected source") else {
+            panic!("expected an applied peer forget");
+        };
+        let peers = handle
+            .dual_connections_peers()
+            .expect("the fresh list is published");
+        assert_eq!(
+            peers.iter().map(|peer| peer.connected).collect::<Vec<_>>(),
+            vec![true, false, false, true]
+        );
+        let after = peer_ids(&handle);
+        assert_eq!(&after[..3], &[before[0], before[2], before[3]]);
+        assert_ne!(after[3], second);
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn disconnect_confirms_the_addressed_source_when_a_new_source_appears() {
+        let initial = peer_pages(&[PEERS_PAGE_1, PEERS_PAGE_2]);
+        let pre_read = with_extra_peer(&peer_pages_with_flags(PEER_FLAGS));
+        let confirmation = with_extra_peer(&peer_pages_with_flags([false, true, false, false]));
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(&multipoint_body())),
+            ),
+            (request(PEERS_COMMAND, &[]), Some(initial)),
+            (request(PEERS_COMMAND, &[]), Some(pre_read)),
+            (request([0x0b, 0x81], &PEER_ADDRESSES[0]), None),
+            (request(PEERS_COMMAND, &[]), Some(confirmation)),
+        ]));
+        ready(&handle).await;
+        let first = peer_ids(&handle)[0];
+
+        let CommandOutcome::Applied(_) = wait(
+            handle
+                .dispatch(SessionCommand::DisconnectPeer { id: first })
+                .expect("queue the peer disconnect"),
+        )
+        .await
+        .expect("confirm the addressed peer's disconnect") else {
+            panic!("expected an applied peer disconnect");
+        };
+        assert_eq!(
+            peer_flags(&handle),
+            Some(vec![false, true, false, false, true])
+        );
+        assert_eq!(peer_ids(&handle)[0], first);
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn forgets_a_peer_and_confirms_it_from_a_fresh_list() {
         let body = multipoint_body();
         let handle = start_replay(VecDeque::from([
@@ -2647,6 +3161,33 @@ mod tests {
         Bytes::from(replies)
     }
 
+    /// Appends one synthetic remembered source to the last page of a fixed
+    /// two-page reply, re-encoding the frames without changing the earlier
+    /// peers or their identities.
+    fn with_extra_peer(pages: &[u8]) -> Bytes {
+        const ADDRESS: [u8; 6] = [0x02, 0x11, 0x22, 0x33, 0x44, 0x9a];
+        const NAME: &[u8] = b"New Source";
+        let mut decoder = FrameDecoder::default();
+        decoder.push(pages);
+        let mut bodies = Vec::new();
+        while let Ok(Some(frame)) = decoder.next_frame() {
+            bodies.push(frame.body.to_vec());
+        }
+        let last = bodies.last_mut().expect("at least one peer page");
+        last.push(u8::try_from(8 + NAME.len()).expect("record length"));
+        last.push(1);
+        last.extend_from_slice(&ADDRESS);
+        last.extend_from_slice(NAME);
+        let mut replies = Vec::new();
+        for body in bodies {
+            replies.extend_from_slice(
+                &encode_frame(Direction::Inbound, PEERS_COMMAND, &body)
+                    .expect("encode the modified peer page"),
+            );
+        }
+        Bytes::from(replies)
+    }
+
     #[tokio::test(start_paused = true)]
     async fn rejects_peer_ids_outside_the_confirmed_list() {
         let disabled = reference_body();
@@ -3050,6 +3591,16 @@ mod tests {
             .get(slot)
             .expect("the requested position")
             .id
+    }
+
+    /// The opaque identities of the current confirmed peer list in order.
+    fn peer_ids(handle: &SessionHandle) -> Vec<PeerId> {
+        handle
+            .dual_connections_peers()
+            .expect("the confirmed peer list")
+            .iter()
+            .map(|peer| peer.id)
+            .collect()
     }
 
     /// An opaque identity of a peer this session never confirmed.

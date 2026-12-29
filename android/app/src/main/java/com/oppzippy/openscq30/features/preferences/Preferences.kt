@@ -56,6 +56,7 @@ class Preferences @Inject constructor(@ApplicationContext context: Context) {
         get = { preferences.getBoolean(PREFERENCE_AUTO_CONNECT, false) },
         set = { preferences.edit { putBoolean(PREFERENCE_AUTO_CONNECT, it) } },
     )
+
     private val themePreference = Preference(
         get = {
             preferences.getString(PREFERENCE_THEME, null)?.let { themeName ->

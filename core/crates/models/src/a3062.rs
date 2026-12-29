@@ -2,14 +2,14 @@ use crate::{
     AmbientSoundModeCycle, AutoPowerOff, BatteryLevels, ButtonAction, DeviceState,
     DoublePressConfiguration, EqualizerSetting, FirmwareVersion, LimitHighVolume, ModelDriver,
     ModelError, RedactedSerial, SettingsSnapshot, SoundMode, SoundModeControls,
-    VolumeLimitRefreshRate, battery_percent,
+    VolumeLimitRefreshRate, battery_charging, battery_percent,
 };
 
 const BATTERY: usize = 0;
-const BATTERY_SCALE: u8 = 10;
+pub const BATTERY_SCALE: u8 = 10;
 const BATTERY_OFFSET: u8 = 1;
 const FIRMWARE: std::ops::Range<usize> = 2..7;
-const SERIAL: std::ops::Range<usize> = 7..23;
+pub const SERIAL: std::ops::Range<usize> = 7..23;
 const SOUND_MODE: usize = 69;
 const SOUND_MODE_CONTROLS: std::ops::Range<usize> = 70..75;
 /// Body length of the measured A3062 pilot state.
@@ -70,8 +70,6 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         return Err(ModelError::UnknownSoundMode);
     }
     Ok(DeviceState {
-        extended_sound_modes: None,
-        anc_personalized_to_ear_canal: None,
         model: ModelDriver::A3062,
         battery: BatteryLevels {
             device: battery_percent(body[BATTERY], BATTERY_SCALE, BATTERY_OFFSET)?,
@@ -79,8 +77,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             right: None,
             case: None,
         },
-        battery_charging: None,
-        volume: None,
+        battery_charging: Some(battery_charging(body[1])),
         sound_mode: Some(sound_mode),
         sound_mode_controls: body
             .get(SOUND_MODE_CONTROLS)
@@ -88,41 +85,11 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             .map(SoundModeControls::A3062),
         equalizer: equalizer_setting(body),
         equalizer_left: equalizer_setting(body),
-        equalizer_right: None,
-        tws_connected: None,
-        host_device: None,
-        buttons: None,
-        family_buttons: None,
-        touch_tone: None,
         side_tone: decode_flag(body[A3062_SIDE_TONE]),
         auto_power_off: auto_power_off(body),
-        case_features: None,
-        gaming_mode: None,
-        voice_prompt: None,
-        ldac: None,
-        wearing_detection: None,
-        dual_connections: None,
-        spatial_audio: None,
-        sound_leak_compensation: None,
-        surround_sound: None,
-        touch_lock: None,
-        case_language: None,
-        press_sensitivity: None,
-        listening_mode: None,
-        default_listening_mode: None,
-        noise_canceling: None,
-        sleep_audio: None,
         firmware_device: FirmwareVersion::parse(&body[FIRMWARE])?,
-        firmware_left: None,
-        firmware_right: None,
-        firmware_case: None,
-        tws_status: None,
-        dual_buttons: None,
-        ambient_sound_mode_cycle: None,
-        easy_chat: None,
-        air_pressure: None,
         settings: settings(body),
-        paired: None,
+        ..DeviceState::empty(ModelDriver::A3062)
     })
 }
 
@@ -174,6 +141,57 @@ fn limit_high_volume(body: &[u8]) -> Option<LimitHighVolume> {
         db_limit,
         refresh_rate: VolumeLimitRefreshRate::decode(refresh_rate)?,
     })
+}
+
+/// The value the measured packed block reports for one managed sound-mode field.
+///
+/// The A3062 stores its five control bytes as measured; the levels keep the
+/// legacy clamp so a synthetic state cannot report a strength the legacy
+/// structure would not. A byte outside the model's legacy table reports nothing.
+pub fn managed_value(controls: [u8; 5], field: crate::ManagedSoundModeField) -> Option<u8> {
+    use crate::ManagedSoundModeField as Field;
+    let [
+        packed,
+        _echo,
+        noise_canceling_mode,
+        wind,
+        custom_transparency,
+    ] = controls;
+    match field {
+        Field::ManualNoiseCanceling => Some((packed >> 4).clamp(1, 5)),
+        Field::AdaptiveNoiseCancelingLevel => Some((packed & 0x0f).clamp(1, 5)),
+        Field::ManualTransparency => Some(custom_transparency.clamp(1, 5)),
+        Field::NoiseCancelingMode => (noise_canceling_mode <= 1).then_some(noise_canceling_mode),
+        Field::WindNoiseSuppression => (wind <= 1).then_some(wind),
+        Field::TransparencyMode
+        | Field::MultiSceneNoiseCanceling
+        | Field::RealTimeAdaptiveNoiseCanceling => None,
+    }
+}
+
+/// Builds the measured ambient sound-mode body with one managed field changed.
+///
+/// Every other field is echoed from the confirmed controls. A field the packed
+/// block does not report, or a value outside the model's legacy range, is a
+/// typed refusal before any frame.
+pub fn managed_write(
+    mode: SoundMode,
+    controls: [u8; 5],
+    field: crate::ManagedSoundModeField,
+    value: u8,
+) -> Result<[u8; 6], ModelError> {
+    use crate::ManagedSoundModeField as Field;
+    let mut controls = controls;
+    match field {
+        Field::ManualNoiseCanceling if (1..=5).contains(&value) => {
+            controls[0] = (value << 4) | (controls[0] & 0x0f);
+        }
+        Field::ManualTransparency if (1..=5).contains(&value) => controls[4] = value,
+        Field::NoiseCancelingMode if value <= 1 => controls[2] = value,
+        Field::WindNoiseSuppression if value <= 1 => controls[3] = value,
+        _ => return Err(ModelError::InvalidSoundModeWrite),
+    }
+    ambient_sound_mode_write(mode, controls)
 }
 
 /// Reads the confirmed flags and button configuration the legacy driver exposes.

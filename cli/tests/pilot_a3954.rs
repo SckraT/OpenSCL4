@@ -68,7 +68,7 @@ mod tests {
     fn pilot_reads_virtual_a3954() {
         let directory = tempfile::tempdir().expect("create isolated configuration directory");
         let database = directory.path().join("pilot.sqlite");
-        let output = Command::new(env!("CARGO_BIN_EXE_openscq30"))
+        let output = Command::new(env!("CARGO_BIN_EXE_openscl4-cli"))
             .arg("pilot")
             .env("OPENSCQ30_DATABASE_PATH", &database)
             .output()
@@ -89,7 +89,7 @@ mod tests {
 
     #[test]
     fn pilot_applies_and_restores_the_sound_mode() {
-        let output = Command::new(env!("CARGO_BIN_EXE_openscq30"))
+        let output = Command::new(env!("CARGO_BIN_EXE_openscl4-cli"))
             .args(["pilot", "--cycle-mode"])
             .output()
             .expect("run the CLI mode cycle");
@@ -112,7 +112,7 @@ mod tests {
 
     #[test]
     fn pilot_applies_and_restores_the_parity_settings() {
-        let output = Command::new(env!("CARGO_BIN_EXE_openscq30"))
+        let output = Command::new(env!("CARGO_BIN_EXE_openscl4-cli"))
             .args(["pilot", "--cycle-settings"])
             .output()
             .expect("run the CLI settings cycle");
@@ -275,7 +275,7 @@ mod tests {
     fn run(args: &[&str]) -> std::process::Output {
         let directory = tempfile::tempdir().expect("isolated configuration");
         let database = directory.path().join("pilot.sqlite");
-        Command::new(env!("CARGO_BIN_EXE_openscq30"))
+        Command::new(env!("CARGO_BIN_EXE_openscl4-cli"))
             .args(args)
             .env("OPENSCQ30_DATABASE_PATH", &database)
             .output()

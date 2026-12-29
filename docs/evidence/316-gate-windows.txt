@@ -1,0 +1,90 @@
+#316 Windows gate and UIA evidence
+
+Revision `7d79584d8` on `codex/316-input-a11y` (base `19b676fb65996ca4f0483b166756dfeb2fffe313`,
+the wave-0 master). The commits that follow this run add these evidence files and the screenshots only; the
+product tree of the run is the revision above.
+
+Host: Windows 11 Pro 10.0.26300, one 2560x1440 display at 125 % (`HKCU AppliedDPI` = 120).
+Build environment: `CARGO_TARGET_DIR=D:\OpenSCL4-target\316`, `CARGO_PROFILE_DEV_DEBUG=0`, pinned toolchain
+from `rust-toolchain.toml` (rustc 1.99.1, cargo 1.99.1), Python 3.11.15.
+Binary used by the UI Automation runs: `debug/openscl4.exe`, 102,575,104 bytes, SHA-256
+`3AD586F80DC88FA9CCB5BF2D39D507B35C5498F9730A140AAB488B901966A33A`, built from this revision after the
+last product commit. The gate's final `cargo build` re-linked the same commit (SHA-256
+`544FE963...`); the difference is the PE link timestamp, the tree is unchanged.
+
+## Project gate
+
+```text
+$ cargo fmt --all -- --check
+exit 0
+
+$ cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets -- -D warnings
+    Finished `dev` profile [unoptimized] target(s) in 1.10s
+exit 0
+
+$ cargo test --locked -p openscq30-lib -p openscq30-desktop
+desktop: 355 passed (the previous 348 plus the seven accessibility tests: shared input label,
+segmented selection, drop-down row selection, range-slider step/bounds, range-slider comma language,
+settings-row flow, and the earlier progress bar test)
+desktop main.rs: 0 passed
+tests/build_resources.rs: 2 passed
+tests/device_art.rs: 1 passed
+tests/entrypoint.rs: 6 passed
+tests/translations.rs: 15 passed
+tests/windows_console.rs: 1 passed
+lib: 392 passed
+tests/profile_migration.rs: 10 passed
+doc-tests openscq30_desktop: 0 passed; doc-tests openscq30_lib: 1 passed, 2 ignored
+exit 0
+
+$ python -m unittest discover -s scripts/tests -v
+Ran 64 tests in 2.5s
+OK
+exit 0
+
+$ cargo build --locked -p openscq30-desktop --bin openscl4
+    Finished `dev` profile [unoptimized] target(s) in 5.70s
+exit 0
+```
+
+The pre-existing repository-wide Prettier check fails on the unmodified base tree under the installed
+Prettier 3.9.10; the changed `docs/history/upstream.md` passes `prettier --check` on its own.
+
+## UI Automation runs
+
+Harness: `pwsh scripts/pilot-app-check.ps1 -Language <language> -EvidenceSet 316 -ExePath
+D:\OpenSCL4-target\316\debug\openscl4.exe`, driving the real `--desktop-pilot` window of one process
+against the virtual Liberty 4 Pro. The checks read the window's accessibility tree (names, roles, toggle
+state, range value, expand state and bounding rectangles), not the screenshots.
+
+```text
+en: SUMMARY: PASS=277 FAIL=0 KEYBOARD-FOCUS-FAIL=0 OTHER-FAIL=0; exit 0
+ru: SUMMARY: PASS=277 FAIL=0 KEYBOARD-FOCUS-FAIL=0 OTHER-FAIL=0; exit 0
+```
+
+The run's evidence is `316-app-check-en-{checks,uia}.txt`, `316-app-check-ru-{checks,uia}.txt` and the
+`docs/images/316-*.png` screenshots next to them.
+
+Checks added for #316 (the same ones appear in both runs):
+
+- the Add device dialog's search field is an edit control with the accessible name of the hint it draws
+  (`Model name or code, such as A3954` / `Название или код модели, например A3954`);
+- the segmented theme choice and the accent swatches announce exactly one selected option, and the
+  Controls page's earbud-side segmented choice announces the selected side;
+- the app language drop-down expands through its expand pattern; its rows report their checked state and
+  the current language is the only checked row (`Button name='English' toggle=On` /
+  `Button name='Русский' toggle=On` with the visible rows around it toggled Off); it collapses again;
+- the sound-mode range slider can be set through `RangeValuePattern.SetValue`: `6.4` lands on the dragging
+  step `6` (Normal) and `99` is bounded to the maximum `11` (Noise canceling), each read again after the
+  pending-settle window, and the mode above the scale names the confirmed value;
+- the Case, Sound and effects, Comfort and Power pages keep every setting row's switch inside the window
+  beside its label (the bound of the switch and the label's rectangle; the Russian run is the long
+  translation case).
+
+The long unavailability reason half of the row criterion is covered headlessly
+(`accessibility::settings_row` grows a row with a long label and reason), because the virtual Liberty 4
+Pro reports no unavailable setting row; the real-window run covers the long translation.
+
+The full scenario, including its screenshots and the unchanged session/ownership checks, passed in both
+languages. Recovery of temporary seams and files is the harness's own; the evidence carries no machine
+paths, addresses or serial numbers.

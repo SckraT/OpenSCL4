@@ -2,7 +2,7 @@ use crate::{
     AUTO_POWER_OFF_DURATION_COUNT, AutoPowerOff, BatteryLevels, DeviceState, EqualizerSetting,
     ExtendedSoundModeSetting, FamilyButton, FamilyButtonConfiguration, FamilyButtonStatus,
     FirmwareVersion, ModelDriver, ModelError, NoiseCancelingMode, RedactedSerial, SettingsSnapshot,
-    battery_percent, decode_flag,
+    battery_charging, battery_percent, decode_flag, host_device,
 };
 
 /// Body length of the measured Liberty 4 NC state.
@@ -12,8 +12,8 @@ use crate::{
 /// response that only carries the parsed prefix is not a variant the device was
 /// measured to send.
 pub const STATE_LENGTH: usize = 159;
-const BATTERY_SCALE: u8 = 5;
-const SERIAL: std::ops::Range<usize> = 16..32;
+pub const BATTERY_SCALE: u8 = 5;
+pub const SERIAL: std::ops::Range<usize> = 16..32;
 const FIRMWARE_LEFT: std::ops::Range<usize> = 6..11;
 const FIRMWARE_RIGHT: std::ops::Range<usize> = 11..16;
 const CASE_BATTERY: usize = 139;
@@ -103,10 +103,9 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             right: battery_percent(body[3], BATTERY_SCALE, 0)?,
             case: battery_percent(body[CASE_BATTERY], BATTERY_SCALE, 0)?,
         },
-        battery_charging: None,
-        volume: None,
+        battery_charging_left: Some(battery_charging(body[4])),
+        battery_charging_right: Some(battery_charging(body[5])),
         sound_mode: Some(sound_mode),
-        sound_mode_controls: None,
         equalizer: equalizer_left.or(equalizer_right),
         equalizer_left,
         equalizer_right,
@@ -116,43 +115,21 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             1 => Some(true),
             _ => None,
         },
-        host_device: None,
-        buttons: None,
+        host_device: host_device(body),
         family_buttons: buttons(body),
         touch_tone: decode_flag(body[A3947_TOUCH_TONE]),
-        side_tone: None,
-        tws_status: None,
-        dual_buttons: None,
-        ambient_sound_mode_cycle: None,
         gaming_mode: match body[A3947_GAMING_MODE] {
             0 => Some(false),
             1 => Some(true),
             _ => None,
         },
         auto_power_off: auto_power_off(body),
-        case_features: None,
-        spatial_audio: None,
         sound_leak_compensation: decode_flag(body[A3947_SOUND_LEAK_COMPENSATION]),
         surround_sound: decode_flag(body[A3947_SURROUND_SOUND]),
         touch_lock: decode_flag(body[A3947_TOUCH_LOCK]),
-        case_language: None,
-        press_sensitivity: None,
-        listening_mode: None,
-        default_listening_mode: None,
-        noise_canceling: None,
-        sleep_audio: None,
-        ldac: None,
-        voice_prompt: None,
-        wearing_detection: None,
-        dual_connections: None,
         extended_sound_modes: Some(extended_sound_modes),
-        anc_personalized_to_ear_canal: None,
-        firmware_device: None,
         firmware_left: FirmwareVersion::parse(&body[FIRMWARE_LEFT])?,
         firmware_right: FirmwareVersion::parse(&body[FIRMWARE_RIGHT])?,
-        firmware_case: None,
-        easy_chat: None,
-        air_pressure: None,
         settings: SettingsSnapshot {
             limit_high_volume: limit_high_volume(body),
             auto_play_pause: decode_flag(body[A3947_AUTO_PLAY_PAUSE]),
@@ -160,7 +137,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             low_battery_prompt: decode_flag(body[A3947_LOW_BATTERY_PROMPT]),
             ..SettingsSnapshot::default()
         },
-        paired: None,
+        ..DeviceState::empty(ModelDriver::A3947)
     })
 }
 
@@ -505,14 +482,7 @@ pub fn submode_write_steps(
         .change(setting)
         .map(|(index, _)| index)
         .ok_or(ModelError::InvalidSoundModeWrite)?;
-    let mut path = pathfinding::directed::bfs::bfs_bidirectional(
-        &from,
-        &to,
-        |current| migration_successors(current, &to),
-        |current| migration_successors(current, &from),
-    )
-    .ok_or(ModelError::InvalidSoundModeWrite)?;
-    path.remove(0);
+    let path = crate::dual::migration_path(&from, &to, migration_successors)?;
     for (previous, next) in std::iter::once(from)
         .chain(path.iter().copied())
         .collect::<Vec<_>>()

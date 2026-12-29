@@ -92,6 +92,17 @@ sealed class Setting {
         override fun toValue() = false.toValue()
     }
 
+    /**
+     * A write-only action whose choices carry no selected or current value.
+     *
+     * Choosing an option sends the action; the acknowledgement is not a read-back.
+     */
+    @Serializable
+    @SerialName("actionSelect")
+    data class ActionSelectSetting(val setting: Select) : Setting() {
+        override fun toValue() = Value.OptionalStringValue(null)
+    }
+
     @Serializable
     @SerialName("timeOfDay")
     data class TimeOfDay(val minutesAfterMidnight: Int) : Setting() {

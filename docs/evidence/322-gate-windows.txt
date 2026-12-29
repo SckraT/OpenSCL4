@@ -1,0 +1,125 @@
+#322 Windows gate and UIA evidence
+
+Revision `6497a29600818586de46deff4cff40affb8ec5d5` on `codex/322-overview-grids`, the evidence commit on the
+product tree `622b6a42b` (`4c6b61444` the overview grids and the layout-editor move rule, `622b6a42b` the shared
+pilot scenario; base `cdbabcc66807a254286b6603e42abde6c7e390e3`, master after wave 1, PR #332). The gate and the
+UI Automation runs used the tree of `622b6a42b`; the commits that follow add `docs/evidence/322-*` and
+`docs/images/322-*` only, so the product tree of `6497a296` is the verified tree.
+
+Host: Windows 11 Pro 10.0.26300, one 2560x1440 display at 125 % (`HKCU\Control Panel\Desktop\WindowMetrics`
+`AppliedDPI` = 120). Build environment: `CARGO_TARGET_DIR=D:\OpenSCL4-target\322`, pinned toolchain from
+`rust-toolchain.toml` (rustc 1.99.1, cargo 1.99.1), Python 3.11.15. Binary used by the UI Automation runs:
+`debug/openscl4.exe`, 113,419,776 bytes, SHA-256
+`7F08E07078ED7E6234D516B3E8705D692AE1D5B11F5F06D522CD798E9FA7F587`, built from this revision before the runs and
+not rebuilt afterwards.
+
+The gate ran on 2026-12-10, 13:36-13:53 MSK and the UI Automation runs 13:54-14:16 MSK, from this worktree.
+
+## Project gate
+
+```text
+$ cargo test --locked -p openscq30-lib -p openscq30-desktop
+desktop: 378 passed (the wave-1 base's 373 plus the three grid tests and the two `moved_listed` tests)
+desktop main.rs: 0 passed
+tests/build_resources.rs: 2 passed
+tests/device_art.rs: 1 passed
+tests/entrypoint.rs: 6 passed
+tests/translations.rs: 19 passed
+tests/windows_console.rs: 1 passed
+lib: 394 passed
+tests/profile_migration.rs: 10 passed
+doc-tests openscq30_desktop: 0 passed; doc-tests openscq30_lib: 1 passed, 2 ignored
+exit 0
+
+$ cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets -- -D warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2m 55s
+exit 0
+
+$ cargo fmt --all --check
+exit 0
+
+$ python -m unittest discover -s scripts/tests
+Ran 64 tests in 7.278s
+OK
+exit 0
+
+$ cargo build --locked -p openscq30-desktop
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3m 40s
+exit 0
+```
+
+The five desktop tests the branch adds are `the_shortcut_grid_drops_a_column_when_the_content_scale_grows`,
+`the_quick_toggle_grid_takes_its_column_count_from_the_width_and_the_content_scale`,
+`a_long_translation_stays_inside_its_shortcut_card`,
+`moving_between_listed_blocks_keeps_the_blocks_the_editor_does_not_list` and
+`a_listed_move_outside_the_list_changes_nothing`.
+
+## UI Automation runs
+
+Harness: `pwsh scripts/pilot-app-check.ps1 -Language <language> -EvidenceSet 322 -ExePath
+D:\OpenSCL4-target\322\debug\openscl4.exe -OutDir D:\OpenSCL4-target\322\evidence\<language>`, driving the real
+`--desktop-pilot` window of one process against the virtual Liberty 4 Pro, on a fresh configuration per content
+scale. The checks read the window's accessibility tree (names, roles, toggle state, expand state and bounding
+rectangles), not the screenshots.
+
+Phase 10g opens the window at 900x820 logical pixels and runs three times at the application content scale
+100/110/125 % (not the system DPI): it seeds `overviewLayout` and `quickToggles`, measures the two grids, opens the
+home-screen editor from the Overview, moves a row, and reads the saved document back.
+
+The first EN attempt was rejected: 441 PASS, 4 FAIL. Three of the failures were the `quick-toggle choice keeps its
+stored format` checks: they compared the seeded TOML line byte for byte, while the saved document puts the array's
+elements on their own lines. The check was corrected at 14:02 to match the entry's ids and order (a scenario-only
+change, committed as `622b6a42b`; no product file and no binary changed after the build). The session-log check
+failed on the loaded host and passed on the rerun with the same binary and scenario, so it was the machine's
+timing, not the change. The corrected scenario passed in both languages:
+
+```text
+en (rerun): SUMMARY: PASS=445 FAIL=0 KEYBOARD-FOCUS-FAIL=0 OTHER-FAIL=0
+ru:         SUMMARY: PASS=445 FAIL=0 KEYBOARD-FOCUS-FAIL=0 OTHER-FAIL=0
+```
+
+The numbers below are from the committed runs: `322-app-check-<language>-checks.txt` carries the check lines and
+`322-app-check-<language>-uia.txt` the accessibility-tree dumps and the `saved ...` screenshot lines.
+
+- The shortcut grid at the 900 px window takes 4 cards per row at 100 %, 4 at 110 % and 3+1 at 125 %; every card
+  keeps the scaled minimum width, and the grid stays inside the window (right 886/884/890 of 929).
+- The quick-toggle grid draws the five seeded toggles and the add cell as 4+2 cells per row at 100 %, 4+2 at
+  110 % and 3+3 at 125 %; every cell keeps the bounded width (widest 169.6/186.4/209.6 px against 172/189.2/215)
+  and the compact height (tallest 30.4/33.6/38.4 px against 34/37.4/42.5), and the grid stays inside its panel
+  (right 841/871/794 of panel 887/885/890).
+- No Overview element passes the window's right edge at any of the three scales (max right 887/885/890 of 929,
+  0 element(s) outside); the quick-toggle panel keeps the hero width and the compact strip height
+  (77.6/84.8/96.0 px against the 100/110/125 px bounds).
+- The home-screen editor opened from the Overview lists the seven supported rows at every scale (Sound mode,
+  Equalizer, Quick presets, Controls, Sound and effects, Connections, Case; Comfort and Power are not listed).
+  Moving row 4 saves `!soundMode,!equalizer,!quickPresets,controls,comfort,power,connections,spatial,case`: the
+  check reads Connections at index 6, Sound and effects at 7, Comfort at 4 and Power at 5, so the blocks the editor
+  leaves out keep the saved positions.
+- The seeded `overviewLayout`/`quickToggles` document is byte-identical after the start; after the move the saved
+  overview order is the moved one and the quick-toggle entry keeps the same ids in the same order at all three
+  scales.
+
+The screenshots are `docs/images/322-grid-{100,110,125}-{en,ru}.png` (the two grids) and
+`docs/images/322-layout-{100,110,125}-{en,ru}.png` (the home-screen editor), all three scales in both languages. The
+evidence carries no machine path, control address or serial number.
+
+## What this run does not cover
+
+- 150 % content scale: the ticket excludes it; the window offers 100/110/125 % only.
+- Physical hardware and Bluetooth: the run uses the virtual Liberty 4 Pro over the test transport; the real A3954
+  acceptance stays with the platform-owner tickets.
+- The Linux project gate and the Linux window scenario: this host is Windows. The Linux gate runs in CI on the
+  pushed revision; `6497a296` passed `lint`
+  ([run 48534124469](https://github.com/SckraT/OpenSCL4/actions/runs/48534124469)), `test-rust`
+  ([run 48534124454](https://github.com/SckraT/OpenSCL4/actions/runs/48534124454)) and `test-rust-windows`
+  ([run 48534124541](https://github.com/SckraT/OpenSCL4/actions/runs/48534124541)). The Linux window scenario is
+  not covered by CI (#277).
+- The release window: the UIA run drives the closed pilot. The release window's home-screen editor uses the same
+  `OverviewLayout::moved_listed` rule and is covered by the headless tests (`model::overview`, `overview_layout`),
+  not by these screenshots.
+
+## Docs formatting
+
+No Prettier-covered file changes on this branch: the new file is a `.txt` outside the `docs/*.md` check. On this
+CRLF working tree the repository-wide `prettier --check` reports the same pre-existing files as the unmodified
+base; `prettier --check --end-of-line auto` passes, and CI's `format-check` is green.

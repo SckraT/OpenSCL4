@@ -2,7 +2,7 @@ use crate::{
     AmbientSoundModeCycle, AmbientSoundModeCycleState, AutoPowerOff, BatteryLevels, DeviceState,
     EQUALIZER_BANDS, EqualizerSetting, FamilyButton, FamilyButtonConfiguration, FamilyButtonStatus,
     FirmwareVersion, ModelDriver, ModelError, RedactedSerial, SettingsSnapshot, SoundMode,
-    SoundModeControls, battery_percent, drc,
+    SoundModeControls, battery_charging, battery_percent, drc, host_device,
 };
 
 /// Body bytes documented by the A3959 state parser, including its trailing
@@ -64,12 +64,12 @@ const ADAPTIVE_SENSITIVITY: usize = 69;
 const MULTI_SCENE: usize = 70;
 const AUTO_POWER_OFF_ENABLED: usize = A3959_AUTO_POWER_OFF.start;
 const AUTO_POWER_OFF_DURATION: usize = A3959_AUTO_POWER_OFF.start + 1;
-const SERIAL: std::ops::Range<usize> = 16..32;
+pub const SERIAL: std::ops::Range<usize> = 16..32;
 const FIRMWARE_LEFT: std::ops::Range<usize> = 6..11;
 const FIRMWARE_RIGHT: std::ops::Range<usize> = 11..16;
 const BATTERY_LEFT: usize = 2;
 const BATTERY_RIGHT: usize = 3;
-const BATTERY_SCALE: u8 = 10;
+pub const BATTERY_SCALE: u8 = 10;
 /// Length of the DRC equalizer write body.
 const EQUALIZER_WRITE_LENGTH: usize = 2 + EQUALIZER_BANDS * 2;
 
@@ -492,14 +492,7 @@ fn migration_steps(
         .change(setting)
         .map(|(index, _)| index)
         .ok_or(ModelError::InvalidSoundModeWrite)?;
-    let mut path = pathfinding::directed::bfs::bfs_bidirectional(
-        &from,
-        &to,
-        |current| migration_successors(current, &to),
-        |current| migration_successors(current, &from),
-    )
-    .ok_or(ModelError::InvalidSoundModeWrite)?;
-    path.remove(0);
+    let path = crate::dual::migration_path(&from, &to, migration_successors)?;
     for (previous, next) in std::iter::once(from)
         .chain(path.iter().copied())
         .collect::<Vec<_>>()
@@ -589,11 +582,9 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
     let firmware_left = FirmwareVersion::parse(&body[FIRMWARE_LEFT])?;
     let firmware_right = FirmwareVersion::parse(&body[FIRMWARE_RIGHT])?;
     Ok(DeviceState {
-        extended_sound_modes: None,
-        anc_personalized_to_ear_canal: None,
         model: ModelDriver::A3959,
-        battery_charging: None,
-        volume: None,
+        battery_charging_left: Some(battery_charging(body[4])),
+        battery_charging_right: Some(battery_charging(body[5])),
         battery: BatteryLevels {
             device: None,
             left: battery_percent(body[BATTERY_LEFT], BATTERY_SCALE, 0)?,
@@ -604,44 +595,22 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         sound_mode_controls: Some(SoundModeControls::A3959(sound_modes)),
         equalizer: equalizer_setting(body),
         equalizer_left: equalizer_setting(body),
-        equalizer_right: None,
         tws_connected: Some(body[TWS_CONNECTED] == 1),
-        host_device: None,
+        host_device: host_device(body),
         family_buttons: buttons(body),
-        buttons: None,
         touch_tone: touch_tone(body, A3959_TOUCH_TONE),
-        side_tone: None,
-        wearing_detection: None,
-        tws_status: None,
-        dual_buttons: None,
         ambient_sound_mode_cycle: ambient_sound_mode_cycle(body),
-        ldac: None,
-        voice_prompt: None,
         dual_connections: touch_tone(body, A3959_DUAL_CONNECTIONS),
         gaming_mode: gaming_mode(body, firmware_left, firmware_right),
         auto_power_off: auto_power_off(body),
-        case_features: None,
-        spatial_audio: None,
-        sound_leak_compensation: None,
         surround_sound: touch_tone(body, A3959_SURROUND_SOUND),
-        touch_lock: None,
-        case_language: None,
-        press_sensitivity: None,
-        listening_mode: None,
-        default_listening_mode: None,
-        noise_canceling: None,
-        sleep_audio: None,
-        firmware_device: None,
         firmware_left,
         firmware_right,
-        firmware_case: None,
-        easy_chat: None,
-        air_pressure: None,
         settings: SettingsSnapshot {
             low_battery_prompt: touch_tone(body, A3959_LOW_BATTERY_PROMPT),
             ..SettingsSnapshot::default()
         },
-        paired: None,
+        ..DeviceState::empty(ModelDriver::A3959)
     })
 }
 
@@ -747,4 +716,31 @@ pub fn equalizer_write_body(
     );
     debug_assert_eq!(body.len(), EQUALIZER_WRITE_LENGTH);
     Ok(body)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn migration_steps_refuse_an_undocumented_control_block_before_any_step() {
+        // `manual` is changed while the unknown noise-canceling parent is a
+        // prerequisite the plan would rewrite. The scheduler refuses instead of
+        // normalizing the parent byte into a documented value.
+        assert_eq!(
+            migration_steps(
+                A3959SoundModeSetting::ManualNoiseCanceling(2),
+                [0x00, 0x55, 0x00, 0x09, 0x01, 0xff, 0x01],
+            ),
+            Err(ModelError::UnknownSoundModeField("noise canceling mode"))
+        );
+        // The ambient root is validated the same way when the plan has to
+        // rewrite it to reach a sub-mode.
+        assert_eq!(
+            migration_steps(
+                A3959SoundModeSetting::ManualNoiseCanceling(2),
+                [0x03, 0x55, 0x00, 0x00, 0x01, 0xff, 0x01],
+            ),
+            Err(ModelError::UnknownSoundModeField("ambient sound mode"))
+        );
+    }
 }

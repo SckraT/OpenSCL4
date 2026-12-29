@@ -74,328 +74,8 @@ import com.oppzippy.openscq30.lib.wrapper.Value
 import com.oppzippy.openscq30.lib.wrapper.toValue
 import kotlin.math.roundToInt
 
-private const val PRESET_PROFILE = "presetEqualizerProfile"
-private const val CUSTOM_PROFILE = "customEqualizerProfile"
-private const val VOLUME_ADJUSTMENTS = "volumeAdjustments"
-
-/**
- * Device values remain authoritative; drag previews are committed as one vector on release. Saved profiles are managed
- * here as well: importing, exporting and moving over profiles from OpenSCQ30 1.x.
- */
 @Composable
-fun SoundEqualizerPage(
-    settings: List<Pair<String, Setting>>,
-    setSettings: (List<Pair<String, Value>>) -> Unit,
-    importExportSettings: List<Pair<String, Setting>>,
-    legacyProfiles: List<LegacyEqualizerProfile>,
-    onMigrateLegacyProfiles: (List<LegacyEqualizerProfile>) -> Unit,
-    onImport: suspend (String) -> Result<Unit>,
-) {
-    val context = LocalContext.current
-    val settingsById = settings.toMap()
-    val equalizer = settingsById[VOLUME_ADJUSTMENTS] as? Setting.EqualizerSetting
-    val preset = settingsById[PRESET_PROFILE]
-    val presetSelect = when (preset) {
-        is Setting.PresetEqualizerProfileSelect -> preset.select
-        is Setting.OptionalSelectSetting -> preset.setting
-        is Setting.SelectSetting -> preset.setting
-        else -> null
-    }
-    val presetValue = when (preset) {
-        is Setting.PresetEqualizerProfileSelect -> preset.value
-        is Setting.OptionalSelectSetting -> preset.value
-        is Setting.SelectSetting -> preset.value
-        else -> null
-    }
-    val custom = settingsById[CUSTOM_PROFILE] as? Setting.ModifiableSelectSetting
-    var editedBands by remember(equalizer?.setting) { mutableStateOf<Map<Int, Short>>(emptyMap()) }
-    var showNumericEntry by rememberSaveable { mutableStateOf(false) }
-    var showSaveDialog by rememberSaveable { mutableStateOf(false) }
-    var deleteProfile by rememberSaveable { mutableStateOf<String?>(null) }
-    val savedProfiles = rememberSavedProfiles(importExportSettings, setSettings)
-    val profileNames = custom?.setting?.options.orEmpty()
-    val unmigrated = unmigratedLegacyProfiles(legacyProfiles, profileNames)
-    val readOnly = LocalSettingsReadOnly.current
-    val pendingWrites = LocalPendingSettingWrites.current
-    val writeErrors = LocalSettingWriteErrors.current
-    val pendingVolume = (pendingWrites[VOLUME_ADJUSTMENTS]?.requestedValue as? Value.I16VecValue)?.value
-    val pendingPreset = when (val value = pendingWrites[PRESET_PROFILE]?.requestedValue) {
-        is Value.StringValue -> value.value
-        is Value.OptionalStringValue -> value.value
-        else -> null
-    }
-    val presetLocked = readOnly || pendingWrites[PRESET_PROFILE] != null
-    val volumeLocked = readOnly || pendingVolume != null
-    val profileLocked = readOnly || pendingWrites[CUSTOM_PROFILE] != null
-    val displayedPreset = pendingPreset ?: presetValue
-    val anyPending = pendingVolume != null ||
-        pendingWrites[PRESET_PROFILE] != null ||
-        pendingWrites[CUSTOM_PROFILE] != null
-
-    Column(
-        modifier = Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Text(stringResource(R.string.sound_profile_eq_heading), style = MaterialTheme.typography.headlineLarge)
-        Text(
-            stringResource(R.string.sound_profile_eq_description),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-
-        if (equalizer != null && custom != null && unmigrated.isNotEmpty()) {
-            LegacyProfilesBanner(unmigrated, equalizer.setting, onMigrateLegacyProfiles)
-        }
-
-        if (presetSelect != null) {
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                presetSelect.options.forEachIndexed { index, option ->
-                    FilterChip(
-                        selected = displayedPreset == option,
-                        onClick = {
-                            if (!presetLocked) setSettings(listOf(PRESET_PROFILE to option.toValue()))
-                        },
-                        enabled = !presetLocked,
-                        label = { Text(presetSelect.localizedLabel(index)) },
-                        leadingIcon = if (displayedPreset == option) {
-                            { Icon(painterResource(R.drawable.check_24px), contentDescription = null) }
-                        } else {
-                            null
-                        },
-                    )
-                }
-            }
-        }
-
-        if (equalizer != null && equalizer.value.isNotEmpty() &&
-            equalizer.setting.bandHz.size == equalizer.value.size && equalizer.setting.min < equalizer.setting.max
-        ) {
-            val bandScrollState = rememberScrollState()
-            val equalizerValues = displayedEqualizerValues(equalizer.value, pendingVolume)
-            val displayedValues = equalizerValues.mapIndexed { index, value ->
-                editedBands[index] ?: value
-            }
-            val canEditVolume = !volumeLocked && !equalizer.readOnly
-            val commitEdit: () -> Unit = {
-                if (editedBands.isNotEmpty() && canEditVolume) {
-                    // Merge with the latest device vector, preserving concurrent changes to untouched bands.
-                    val values = equalizerValues.mapIndexed { index, old -> editedBands[index] ?: old }
-                    setSettings(listOf(VOLUME_ADJUSTMENTS to values.toValue()))
-                }
-                editedBands = emptyMap()
-            }
-
-            Card(
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
-            ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(
-                            stringResource(R.string.sound_profile_band_count, equalizer.setting.bandHz.size),
-                            style = MaterialTheme.typography.labelLarge,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(stringResource(R.string.sound_profile_db), style = MaterialTheme.typography.labelMedium)
-                    }
-                    EqualizerChart(
-                        values = displayedValues,
-                        equalizer = equalizer.setting,
-                        enabled = canEditVolume,
-                        onEdit = { index, value -> editedBands = editedBands + (index to value) },
-                        onCommit = commitEdit,
-                        onCancel = { editedBands = emptyMap() },
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(bandScrollState),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                    ) {
-                        equalizer.setting.bandHz.forEachIndexed { index, hz ->
-                            Column(
-                                modifier = Modifier.width(56.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                val frequency = frequencyLabel(hz)
-                                Text(
-                                    formatEqualizerValue(displayedValues[index], equalizer.setting.fractionDigits),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                                BandSlider(
-                                    value = displayedValues[index],
-                                    equalizer = equalizer.setting,
-                                    enabled = canEditVolume,
-                                    label = frequency,
-                                    onValueChange = { editedBands = editedBands + (index to it) },
-                                    onValueChangeFinished = commitEdit,
-                                )
-                                Text(frequency, style = MaterialTheme.typography.labelSmall)
-                            }
-                        }
-                    }
-                    if (bandScrollState.canScrollForward || bandScrollState.canScrollBackward) {
-                        Text(
-                            stringResource(R.string.sound_profile_scroll_bands),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(
-                                stringResource(R.string.sound_profile_low_frequencies),
-                                style = MaterialTheme.typography.labelSmall,
-                            )
-                            Text(
-                                stringResource(R.string.sound_profile_high_frequencies),
-                                style = MaterialTheme.typography.labelSmall,
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (equalizer.readOnly) {
-                Text(
-                    stringResource(R.string.sound_profile_read_only),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else if (readOnly) {
-                Text(
-                    stringResource(R.string.sound_profile_connection_read_only),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedButton(enabled = !volumeLocked, onClick = { showNumericEntry = true }) {
-                        Text(stringResource(R.string.sound_profile_enter_values))
-                    }
-                    OutlinedButton(
-                        enabled = !volumeLocked,
-                        onClick = {
-                            val zero = 0.coerceIn(
-                                equalizer.setting.min.toInt(),
-                                equalizer.setting.max.toInt(),
-                            ).toShort()
-                            setSettings(listOf(VOLUME_ADJUSTMENTS to List(equalizerValues.size) { zero }.toValue()))
-                        },
-                    ) { Text(stringResource(R.string.sound_profile_reset)) }
-                }
-            }
-
-            if (settingsById["spatialAudio"] != null) {
-                Card(
-                    shape = RoundedCornerShape(24.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-                ) {
-                    Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Icon(painterResource(R.drawable.info_24px), contentDescription = null)
-                        Text(
-                            stringResource(R.string.sound_profile_spatial_warning),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                }
-            }
-
-            if (custom != null && !profileLocked) {
-                Button(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                    onClick = { showSaveDialog = true },
-                ) { Text(stringResource(R.string.sound_profile_save)) }
-            }
-        } else {
-            Text(stringResource(R.string.sound_profile_eq_unavailable))
-        }
-
-        if (custom != null && custom.setting.options.isNotEmpty()) {
-            Text(stringResource(R.string.sound_profile_saved_profiles), style = MaterialTheme.typography.titleLarge)
-            Card(shape = RoundedCornerShape(24.dp)) {
-                Column(Modifier.padding(12.dp)) {
-                    custom.setting.options.forEachIndexed { index, option ->
-                        val saved = savedProfiles[option]
-                        SavedProfileRow(
-                            label = custom.setting.localizedLabel(index),
-                            inEffect = custom.value == option && displayedPreset == null,
-                            curve = equalizer?.let { saved?.deviceValues(it.setting.fractionDigits) },
-                            equalizer = equalizer?.setting,
-                            enabled = !profileLocked,
-                            onSelect = { setSettings(listOf(CUSTOM_PROFILE to option.toValue())) },
-                            onShare = saved?.let { { shareProfiles(context, listOf(it)) } },
-                            onDelete = { deleteProfile = option },
-                        )
-                    }
-                }
-            }
-        }
-        if (anyPending) {
-            LinearProgressIndicator(Modifier.fillMaxWidth())
-        }
-        listOf(VOLUME_ADJUSTMENTS, PRESET_PROFILE, CUSTOM_PROFILE).forEach { settingId ->
-            writeErrors[settingId]?.let { outcome ->
-                Text(
-                    writeErrorText(outcome),
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-        }
-        if (importExportSettings.isNotEmpty()) {
-            ProfileTransferSection(profileNames, savedProfiles, equalizer?.setting, onImport)
-        }
-    }
-
-    if (showNumericEntry && equalizer != null && !equalizer.readOnly && !volumeLocked) {
-        NumericEqualizerSheet(
-            equalizer = equalizer,
-            onDismiss = { showNumericEntry = false },
-            onApply = { values ->
-                setSettings(listOf(VOLUME_ADJUSTMENTS to values.toValue()))
-                showNumericEntry = false
-            },
-        )
-    }
-    if (showSaveDialog && custom != null && !profileLocked) {
-        SaveEqualizerDialog(
-            existingNames = custom.setting.options,
-            onDismiss = { showSaveDialog = false },
-            onSave = { name ->
-                setSettings(listOf(CUSTOM_PROFILE to ModifiableSelectCommandInner.Add(name).toValue()))
-                showSaveDialog = false
-            },
-        )
-    }
-    deleteProfile?.let { name ->
-        AlertDialog(
-            onDismissRequest = { deleteProfile = null },
-            title = { Text(stringResource(R.string.sound_profile_delete_title)) },
-            text = { Text(stringResource(R.string.delete_confirm, name)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        setSettings(listOf(CUSTOM_PROFILE to ModifiableSelectCommandInner.Remove(name).toValue()))
-                        deleteProfile = null
-                    },
-                ) { Text(stringResource(R.string.delete)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { deleteProfile = null }) { Text(stringResource(R.string.cancel)) }
-            },
-        )
-    }
-}
-
-@Composable
-private fun BandSlider(
+internal fun BandSlider(
     value: Short,
     equalizer: Equalizer,
     enabled: Boolean,
@@ -433,7 +113,7 @@ private fun BandSlider(
 }
 
 @Composable
-private fun EqualizerChart(
+internal fun EqualizerChart(
     values: List<Short>,
     equalizer: Equalizer,
     enabled: Boolean,
@@ -500,7 +180,7 @@ private fun EqualizerChart(
 }
 
 @Composable
-private fun NumericEqualizerSheet(
+internal fun NumericEqualizerSheet(
     equalizer: Setting.EqualizerSetting,
     onDismiss: () -> Unit,
     onApply: (List<Short>) -> Unit,
@@ -596,7 +276,7 @@ private fun NumericEqualizerSheet(
 }
 
 @Composable
-private fun SaveEqualizerDialog(existingNames: List<String>, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+internal fun SaveEqualizerDialog(existingNames: List<String>, onDismiss: () -> Unit, onSave: (String) -> Unit) {
     var name by rememberSaveable { mutableStateOf("") }
     var confirmOverwrite by rememberSaveable { mutableStateOf(false) }
     val trimmedName = name.trim()
@@ -647,10 +327,10 @@ private fun SaveEqualizerDialog(existingNames: List<String>, onDismiss: () -> Un
     )
 }
 
-private fun Select.localizedLabel(index: Int): String = localizedOptions.getOrNull(index) ?: options[index]
+internal fun Select.localizedLabel(index: Int): String = localizedOptions.getOrNull(index) ?: options[index]
 
 @Composable
-private fun frequencyLabel(hz: UShort): String {
+internal fun frequencyLabel(hz: UShort): String {
     val frequency = clientEqualizerFrequency(hz)
     return if (frequency.khz) {
         stringResource(R.string.khz, frequency.value)

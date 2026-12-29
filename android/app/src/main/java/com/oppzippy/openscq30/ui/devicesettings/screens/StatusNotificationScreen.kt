@@ -1,7 +1,6 @@
 package com.oppzippy.openscq30.ui.devicesettings.screens
 
 import android.Manifest
-import android.content.Intent
 import android.os.Build
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -12,17 +11,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.oppzippy.openscq30.R
-import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
 import com.oppzippy.openscq30.lib.bindings.translateSettingId
 import com.oppzippy.openscq30.ui.utils.OptionalSelect
 import com.oppzippy.openscq30.ui.utils.PermissionCheck
 
 @Composable
 fun StatusNotificationScreen(
+    onNotificationPermissionGranted: () -> Unit,
     settingIds: List<String>,
     featuredSettingSlots: List<String?>,
     onFeaturedSettingSlotChange: (Int, String?) -> Unit,
@@ -30,7 +28,6 @@ fun StatusNotificationScreen(
     quickPresetSlots: List<String?>,
     onQuickPresetSlotChange: (Int, String?) -> Unit,
 ) {
-    val context = LocalContext.current
     val inner = @Composable {
         StatusNotificationInner(
             settingIds = settingIds,
@@ -47,16 +44,7 @@ fun StatusNotificationScreen(
         PermissionCheck(
             prompt = stringResource(R.string.notification_permission_is_required),
             permission = Manifest.permission.POST_NOTIFICATIONS,
-            onPermissionGranted = {
-                // Since we may have not had notification permission before this point, we need to resend the
-                // notification to ensure it is visible.
-                context.sendBroadcast(
-                    Intent().apply {
-                        action = DeviceService.ACTION_SEND_NOTIFICATION
-                        `package` = context.packageName
-                    },
-                )
-            },
+            onPermissionGranted = onNotificationPermissionGranted,
         ) {
             inner()
         }

@@ -1,0 +1,149 @@
+# #355 Windows gate and UI Automation evidence
+
+Product commit `8b862c07a` on `codex/355-sound-mode-aside`: the section pages take their content's height again
+(`desktop/ui/pages/sections.slint`), the headless `desktop/src/section_page_layout.rs` covers the aside card, the other
+section pages and the window's scroll, and `UI_KIT.md`/`GUIDE.md` record the rule. The scenario commit that follows it
+adds only the `#355` phase to the pilot scenario and the third start of the release-window scenario in
+`scripts/pilot-app-check.ps1`, and the evidence commit after the runs adds only `docs/evidence/355-*` and
+`docs/images/355-*`. Base `d7f9eb8e4678f243882412131ed7e72c27e59c11` (`origin/master`, the wave-3 merge, PR #353). No
+shared client rule, device write, setting, persisted format or translation source changed.
+
+Host: Windows 11 Pro 10.0.26300, one 2560×1440 display at 125 %. Build environment: `CARGO_TARGET_DIR=D:\OpenSCL4-target\355`,
+pinned toolchain from `rust-toolchain.toml` (rustc 1.99.1, cargo 1.99.1), Python 3.11.15 (64-bit). Binary used by the
+UI Automation runs: `debug/openscl4.exe`, 118,143,488 bytes, SHA-256
+`5638626196F07330FF8EEC984442ABBE786AA4B17A4E1204DC0B79496658E3AB`.
+
+The gate ran on 2026-12-11, 11:55-12:11 MSK, from this worktree. The UI Automation runs followed the gate on the same
+binary, 12:53-13:31 MSK; their numbers are in the UI Automation section below. All UI Automation results are
+virtual-transport results through the debug-only test opener; no physical device is part of this ticket.
+
+## Project gate
+
+```text
+$ cargo fmt --all --check
+exit 0
+
+$ cargo test --locked -p openscq30-lib -p openscq30-desktop
+desktop src/lib.rs: 413 passed (the 409 of the base plus the four section_page_layout tests)
+desktop src/main.rs: 0 passed
+desktop tests/build_resources.rs: 2 passed
+desktop tests/device_art.rs: 1 passed
+desktop tests/entrypoint.rs: 6 passed
+desktop tests/translations.rs: 21 passed
+desktop tests/windows_console.rs: 1 passed
+lib src/lib.rs: 394 passed
+lib tests/profile_migration.rs: 10 passed
+lib doc-tests: 1 passed, 2 ignored
+desktop doc-tests: 0 passed
+exit 0
+
+$ cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets -- -D warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3m 02s
+exit 0
+
+$ cargo build --locked -p openscq30-desktop
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3m 26s
+exit 0
+
+$ python -m unittest discover -s scripts/tests -v
+Ran 64 tests in 3.099s
+OK
+exit 0
+```
+
+## The red -> green headless test
+
+`desktop/src/section_page_layout.rs` opens the release `AppWindow` in the testing backend and reads the geometry the
+element tree hands to an accessibility adapter. On the base tree the two Sound mode checks fail, because the page's
+height is one line shorter than the aside card it holds:
+
+```text
+$ cargo test --locked -p openscq30-desktop --lib section_page_layout::      # base tree
+the Sound mode aside card stays inside its column at 1280 px and the 1 content scale:
+  card (892.95996, 144.0, 1240.0, 373.0) in aside (892.95996, 144.0, 1240.0, 358.0)
+the aside column ends with its card at the 1 content scale:
+  column (892.95996, 144.0, 1240.0, 358.0), card (892.95996, 144.0, 1240.0, 373.0)
+test result: FAILED. 2 passed; 2 failed
+```
+
+The gap is the card's last line plus the scaled padding: 15 px at 100 %, 17 px at 110 % and 19 px at 125 % in the
+two-column arrangement (at 1600 px, where the page still has two columns at 125 %). With the page as content the same
+module is green - all four tests, `card bottom == column bottom` at every scale in both arrangements - and it is part
+of the 413 desktop tests in the gate above:
+
+```text
+$ cargo test --locked -p openscq30-desktop --lib section_page_layout::
+test result: ok. 4 passed; 0 failed
+```
+
+The scroll test is the ticket's second invariant: at the minimum 800×700 window a page that carries the mode's rows
+is longer than the window, the card's last line is below the viewport when the page opens, and scrolling the page to
+its end puts it inside the viewport, where a second scroll leaves it (the page is at its end).
+
+## UI Automation runs
+
+Harness: `pwsh scripts/pilot-app-check.ps1 -Language <language> -EvidenceSet 355 -ExePath
+D:\OpenSCL4-target\355\debug\openscl4.exe -OutDir <evidence>` (the pilot scenario) and the same command with
+`-ReleaseWindow` (the release window). Both drive the real `AppWindow` over the virtual Liberty 4 Pro on a fresh
+configuration and read the window's accessibility tree. The pilot reaches Sound mode through its sidebar in the six
+seeded content-scale/theme runs; the release window opens the shared page directly through the debug-only
+`OPENSCQ30_DEMO=A3954` and `OPENSCQ30_PAGE=modes` seams, because its controller fills and navigates the page itself
+(#358). The runs took 12:53-13:31 MSK.
+
+| Run             | Checks | Failed | Summary                                                     |
+| --------------- | ------ | ------ | ----------------------------------------------------------- |
+| Pilot English   | 823    | 0      | `SUMMARY: PASS=823 FAIL=0 KEYBOARD-FOCUS-FAIL=0 OTHER-FAIL=0` |
+| Pilot Russian   | 823    | 0      | `SUMMARY: PASS=823 FAIL=0 KEYBOARD-FOCUS-FAIL=0 OTHER-FAIL=0` |
+| Release English | 59     | 0      | `SUMMARY: PASS=59 FAIL=0 KEYBOARD-FOCUS-FAIL=0 OTHER-FAIL=0`  |
+| Release Russian | 59     | 0      | `SUMMARY: PASS=59 FAIL=0 KEYBOARD-FOCUS-FAIL=0 OTHER-FAIL=0`  |
+
+The pilot run's 48 new `#355` checks are the six seeded runs times eight: the aside card draws its title, its
+explanation and the three tips, every line is inside the window, the card is the right column while the page keeps
+two columns and follows the main column after the 125 % fold, the card's last line is on screen, and the minimum
+800×700 window scrolls to that last line and reaches every line. The measured geometry (UIA screen rectangles in
+logical px, the host's 125 % display scaling divided out; the 1280×820 window's right edge is 1309 and bottom 860,
+the minimum window's bottom 740):
+
+| Content scale | Check                                        | English | Russian |
+| ------------- | -------------------------------------------- | ------- | ------- |
+| 100 %         | aside title's left edge                      | 937     | 937     |
+| 100 %         | card's last line bottom at 1280×820          | 390     | 406     |
+| 100 %         | card's last line bottom at 800×700 (scrolled) | 563     | 594     |
+| 110 %         | aside title's left edge                      | 946     | 946     |
+| 110 %         | card's last line bottom at 1280×820          | 411     | 428     |
+| 110 %         | card's last line bottom at 800×700 (scrolled) | 588     | 622     |
+| 125 %         | aside title's left edge (one column)         | 384     | 384     |
+| 125 %         | card's last line bottom at 1280×820          | 628     | 628     |
+| 125 %         | card's last line bottom at 800×700 (scrolled) | 628     | 666     |
+
+At 100 and 110 % the title's left edge is past the window's centre (left 937 and 946 against the centre 662), so the
+card is the right column and the main column keeps its own width; at 125 % the page is one column and the card starts
+at left 384, left of the same centre, below the main column. Every line inside the window list is empty at every
+scale and theme in both languages. The same lines at 125 % are drawn at their natural height: the card's last line
+bottom is the same 628 px as the card itself ends, so no line overflows the card.
+
+The release window (100 % content scale, the host's DPI) draws the same shared page: every release-window aside line
+is inside the window, the card's last line is on screen, and the minimum 800×700 window scrolls to it - bottom 841 px
+of the window's 925 px in English, 878 px in Russian.
+
+Screenshots, one per language: the pilot matrix is
+`docs/images/355-sound-mode-{100,110,125}-{light,dark}-<language>.png` and
+`docs/images/355-sound-mode-800x700-{100,110,125}-{light,dark}-<language>.png`; the release window's third start adds
+`docs/images/355-release-sound-mode-<language>.png` and `...-800x700-<language>.png`. The 100 % light capture shows the
+aside card with its rounded bottom and the last tip ("No processing of ambient sound." / "Без обработки окружающего
+звука.") inside it; the 800×700 / 125 % capture shows the page scrolled to its end with the whole card, last line
+included, above the status bar. The UIA logs are `docs/evidence/355-app-check-<language>-{checks,uia}.txt` and
+`docs/evidence/355-release-app-check-<language>-{checks,uia}.txt`; they name the screenshots and the harness substitutes
+the worktree, configuration, output and temporary directories with placeholders, and no device address or serial
+number is written.
+
+## What the gate and the UI Automation runs do not cover
+
+No Bluetooth link, RFCOMM transport or physical Soundcore device is used: the window is driven over the modular
+session through the debug-only test opener, so a real device's response to a write is outside this evidence. The
+content-scale matrix is the application's own scale (seeded `contentScale`), not the operating system's display
+scaling; the host's 125 % display scaling is divided out of every UI Automation rectangle. The visual checks are
+PrintWindow screenshots of the rendered window, not the release package's signed binary. 150 % content scale does not
+exist in this window (100/110/125 % only). The change is layout-only: it touches no setting write, device capability
+or stored document, so real-device acceptance of writes and reconnects is unchanged and stays with the platform
+owners.

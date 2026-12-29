@@ -178,9 +178,6 @@ msgstr "{} cihazına yeniden bağlanıyor"
 msgid "The device is still nearby. Settings will return when it reconnects."
 msgstr "Cihaz hâlâ yakında. Yeniden bağlandığında ayarlar geri gelecek."
 
-msgid "changes are paused until the device is back."
-msgstr "Cihaz geri gelene kadar değişiklikler duraklatıldı."
-
 msgid "Connection lost"
 msgstr "Bağlantı koptu"
 
@@ -243,6 +240,15 @@ msgstr "Bluetooth ayarları"
 
 msgid "Could not change “{}”. The device kept its previous value."
 msgstr "“{}” değiştirilemedi. Cihaz önceki değerini korudu."
+
+msgid "The change to “{}” was not confirmed. Its current value is unknown."
+msgstr "“{}” değişikliği doğrulanmadı. Geçerli değer bilinmiyor."
+
+msgid "The change to “{}” may have been sent, but the device did not confirm it. Its current value is unknown."
+msgstr "“{}” değişikliği gönderilmiş olabilir, ancak cihaz bunu doğrulamadı. Geçerli değer bilinmiyor."
+
+msgid "The change was sent, but the device did not confirm it. The last confirmed curve is shown."
+msgstr "Değişiklik gönderildi, ancak cihaz bunu doğrulamadı. Son doğrulanan eğri gösteriliyor."
 
 msgid "Retry"
 msgstr "Yeniden dene"
@@ -1130,3 +1136,392 @@ msgstr "Masaüstü ve hızlı erişim"
 
 msgid "The notification area icon is unavailable. Closing the window quits the app."
 msgstr "The notification area icon is unavailable. Closing the window quits the app."
+
+msgid "Accepted"
+msgstr "Kabul edildi"
+
+msgid "LDAC"
+msgstr "LDAC"
+
+msgid "Disconnect"
+msgstr "Bağlantıyı kes"
+
+msgid "Capture frames"
+msgstr "Çerçeveleri yakala"
+
+msgid "Atmospheric pressure"
+msgstr "Atmosfer basıncı"
+
+msgid "Remote camera"
+msgstr "Uzak kamera"
+
+msgid "Find device"
+msgstr "Cihazı bul"
+
+msgid "Spatial audio on the case"
+msgstr "Kılıfta mekânsal ses"
+msgid "{}: {}"
+msgstr "{}: {}"
+
+msgid "Volume up"
+msgstr "Ses Atırma"
+
+msgid "Volume down"
+msgstr "Ses Azaltma"
+
+msgid "Previous song"
+msgstr "Önceki Şarkı"
+
+msgid "Next song"
+msgstr "Sonraki Şarkı"
+
+msgid "Ambient sound mode"
+msgstr "Ortam Ses Modu"
+
+msgid "Voice assistant"
+msgstr "Sesli Asistan"
+
+msgid "Play/pause"
+msgstr "Oynat / Durdur"
+
+msgid "Bass up"
+msgstr "BaseUp"
+
+msgid "Gaming mode"
+msgstr "Oyun Modu"
+
+msgid "Disabled"
+msgstr "Devre Dışı"
+
+msgid "Action {}"
+msgstr "Eylem {}"
+
+msgid "Reset buttons"
+msgstr "Butonları Varsayılana Sıfırla"
+
+msgid "Device {}"
+msgstr "Cihaz {}"
+
+msgid "Case language"
+msgstr "Kılıf dili"
+
+msgid "Japanese"
+msgstr "Japonca"
+
+msgid "English"
+msgstr "İngilizce"
+
+msgid "Chinese"
+msgstr "Çince"
+
+msgid "This device could not be identified. It may not be supported by this release."
+msgstr "Bu cihaz tanımlanamadı. Bu sürüm tarafından desteklenmiyor olabilir."
+
+msgid "This saved model is not supported by this release."
+msgstr "Bu sürüm bu kayıtlı modeli desteklemiyor."
+
+msgid "The connected device is {}, not the saved {}."
+msgstr "Bağlı cihaz {}, kayıtlı {} değil."
+
+msgid "Settings not applied: {}."
+msgstr "Uygulanmayan ayarlar: {}."
+
+msgid "The preset was not applied in full: the device did not confirm every setting."
+msgstr "Ön ayar tam olarak uygulanmadı: cihaz tüm ayarları doğrulamadı."
+
+msgid "This file contains profiles this device cannot use"
+msgstr "Bu dosya, bu cihazın kullanamayacağı profiller içeriyor"
+
+msgid "The profile library could not be updated. The saved entries are unchanged."
+msgstr "Profil kitaplığı güncellenemedi. Kayıtlı girişler değişmedi."
+
+msgid "The device confirmed these settings before the application stopped: {}."
+msgstr "Uygulama durmadan önce cihaz bu ayarları onayladı: {}."
+
+# Device setting options
+msgid "Change mode"
+msgstr "Change mode"
+
+msgid "Decline call"
+msgstr "Decline call"
+
+msgid "Answer call"
+msgstr "Answer call"
+
+msgid "Music"
+msgstr "Music"
+
+msgid "Podcast"
+msgstr "Podcast"
+
+msgid "Movie"
+msgstr "Movie"
+
+msgid "Gaming"
+msgstr "Gaming"
+
+msgid "Fixed"
+msgstr "Fixed"
+
+msgid "Head tracking"
+msgstr "Head tracking"
+
+msgid "Keep playing"
+msgstr "Keep playing"
+
+msgid "Pause the audio"
+msgstr "Pause the audio"
+
+msgid "Play the audio stored on the earbuds"
+msgstr "Play the audio stored on the earbuds"
+
+msgid "Bluetooth"
+msgstr "Bluetooth"
+
+msgid "Stored on the earbuds"
+msgstr "Stored on the earbuds"
+
+msgid "Steady light"
+msgstr "Steady light"
+
+msgid "Breathing"
+msgstr "Breathing"
+
+msgid "Flash"
+msgstr "Flash"
+
+msgid "Follows the music"
+msgstr "Follows the music"
+
+msgid "Every reading"
+msgstr "Every reading"
+
+msgid "Every 10 seconds"
+msgstr "Every 10 seconds"
+
+msgid "Every minute"
+msgstr "Every minute"
+
+msgid "5 seconds"
+msgstr "5 seconds"
+
+msgid "10 seconds"
+msgstr "10 seconds"
+
+msgid "15 seconds"
+msgstr "15 seconds"
+
+msgid "Sunday"
+msgstr "Sunday"
+
+msgid "Monday"
+msgstr "Monday"
+
+msgid "Tuesday"
+msgstr "Tuesday"
+
+msgid "Wednesday"
+msgstr "Wednesday"
+
+msgid "Thursday"
+msgstr "Thursday"
+
+msgid "Friday"
+msgstr "Friday"
+
+msgid "Saturday"
+msgstr "Saturday"
+
+msgid "Nature"
+msgstr "Nature"
+
+msgid "Glow"
+msgstr "Glow"
+
+msgid "Rhythm"
+msgstr "Rhythm"
+
+msgid "Bloom"
+msgstr "Bloom"
+
+# Auto power off durations
+msgid "5 minutes"
+msgstr "5 minutes"
+
+msgid "10 minutes"
+msgstr "10 minutes"
+
+msgid "20 minutes"
+msgstr "20 minutes"
+
+msgid "30 minutes"
+msgstr "30 minutes"
+
+msgid "60 minutes"
+msgstr "60 minutes"
+
+msgid "90 minutes"
+msgstr "90 minutes"
+
+msgid "120 minutes"
+msgstr "120 minutes"
+
+# Operation state
+msgid "Succeeded"
+msgstr "Başarılı"
+
+msgid "Failed"
+msgstr "Başarısız"
+
+msgid "Pending"
+msgstr "Beklemede"
+
+msgid "Not run"
+msgstr "Çalıştırılmadı"
+
+msgid "See what the device reports."
+msgstr "Cihazın neler bildirdiğini görün."
+
+msgid "Three read-only probes and the captured connection frames. Nothing is sent automatically."
+msgstr "Üç salt okunur yoklama ve yakalanan bağlantı çerçeveleri. Hiçbir şey otomatik gönderilmez."
+
+msgid "Capture"
+msgstr "Yakalama"
+
+msgid "Review"
+msgstr "İnceleme"
+
+msgid "Charging"
+msgstr "Şarj"
+
+msgid "What is collected"
+msgstr "Neler toplanır"
+
+msgid "Start capture"
+msgstr "Yakalamayı başlat"
+
+msgid "Connect a device to run the diagnostics."
+msgstr "Tanılamayı çalıştırmak için bir cihaz bağlayın."
+
+msgid "Open My devices"
+msgstr "Cihazlarım'ı aç"
+
+msgid "{} of 3 probes"
+msgstr "3 yoklamadan {}"
+
+msgid "Recording frames…"
+msgstr "Çerçeveler kaydediliyor…"
+
+msgid "State"
+msgstr "Durum"
+
+msgid "Probes"
+msgstr "Yoklamalar"
+
+msgid "Archive"
+msgstr "Arşiv"
+
+msgid "The archive contains the manifest, the probe results and the captured frames."
+msgstr "Arşiv manifesti, yoklama sonuçlarını ve yakalanan çerçeveleri içerir."
+
+msgid "{} frames"
+msgstr "{} çerçeve"
+
+msgid "Note (optional)"
+msgstr "Not (isteğe bağlı)"
+
+msgid "Describe what happened"
+msgstr "Ne olduğunu açıklayın"
+
+msgid "Do not enter a serial number, Bluetooth address or personal data."
+msgstr "Seri numarası, Bluetooth adresi veya kişisel veri girmeyin."
+
+msgid "Save ZIP"
+msgstr "ZIP kaydet"
+
+msgid "Open GitHub issue"
+msgstr "GitHub sorunu aç"
+
+msgid "The issue names the model and the probe results only. The note stays in the archive."
+msgstr "Sorun yalnızca modeli ve yoklama sonuçlarını belirtir. Not arşivde kalır."
+
+msgid "The archive is saved."
+msgstr "Arşiv kaydedildi."
+
+msgid "{} bytes"
+msgstr "{} bayt"
+
+msgid "Collect connection data and save an archive to send to support."
+msgstr "Bağlantı verilerini toplayın ve desteğe göndermek için bir arşiv kaydedin."
+
+msgid "Open diagnostics"
+msgstr "Tanılamayı aç"
+
+msgid "The archive stays on this computer unless you send it yourself."
+msgstr "Arşiv, kendiniz göndermediğiniz sürece bu bilgisayarda kalır."
+
+msgid "No serial number, Bluetooth address or peer name is written to the archive."
+msgstr "Arşive seri numarası, Bluetooth adresi veya eşleştirilmiş cihaz adı yazılmaz."
+
+msgid "The app asks the device three read-only questions and records the frames they exchange. The probes write nothing to the device."
+msgstr "Uygulama cihaza üç salt okunur soru sorar ve alışverişi yapılan çerçeveleri kaydeder. Yoklamalar cihaza hiçbir şey yazmaz."
+
+msgid "Diagnostics unavailable: the device is not identified, so the probes cannot run. The captured frames can still be saved."
+msgstr "Tanılama kullanılamıyor: cihaz tanımlanmadı, bu yüzden yoklamalar çalıştırılamıyor. Yakalanan çerçeveler yine de kaydedilebilir."
+
+msgid "Diagnostics unavailable: the session is not ready. Connect the device and try again."
+msgstr "Tanılama kullanılamıyor: oturum hazır değil. Cihazı bağlayın ve tekrar deneyin."
+
+msgid "The connection was lost or changed during the run, so no results were kept."
+msgstr "Çalışma sırasında bağlantı kesildi veya değişti, bu yüzden hiçbir sonuç saklanmadı."
+
+msgid "The archive could not be saved."
+msgstr "Arşiv kaydedilemedi."
+
+msgid "The archive contains the manifest and any frames captured while this page was open. It may contain no frames."
+msgstr "Arşiv, manifesti ve bu sayfa açıkken yakalanan çerçeveleri içerir. Hiç çerçeve içermeyebilir."
+
+# Tray panel (#441)
+
+msgid "Quick controls"
+msgstr "Hızlı kontroller"
+
+msgid "Reconnecting…"
+msgstr "Yeniden bağlanıyor…"
+
+msgid "Unknown"
+msgstr "Bilinmiyor"
+
+msgid "Waiting for confirmation"
+msgstr "Onay bekleniyor"
+
+msgid "The command did not complete. Try again."
+msgstr "Komut tamamlanamadı. Yeniden deneyin."
+
+msgid "The change was rejected. The device kept its previous value."
+msgstr "Değişiklik reddedildi. Cihaz önceki değerini korudu."
+
+msgid "The device did not confirm the change. Its current value is unknown."
+msgstr "Cihaz değişikliği doğrulamadı. Geçerli değer bilinmiyor."
+
+msgid "Could not change “{}”. {}."
+msgstr "“{}” değiştirilemedi. {}."
+
+msgid "The device did not confirm the remaining settings."
+msgstr "Cihaz kalan ayarları onaylamadı."
+
+
+msgid "The connection was lost before the preset application completed. Changes may have been sent to the device but were not confirmed."
+msgstr "Bağlantı, ön ayar uygulaması tamamlanmadan kesildi. Değişiklikler cihaza gönderilmiş olabilir ama onaylanmadı."
+
+msgid "The device did not confirm the change to “{}”."
+msgstr "Cihaz “{}” değişikliğini doğrulamadı."
+
+msgid "The preset stopped before the change to “{}” was sent."
+msgstr "Ön ayar, “{}” değişikliği gönderilmeden önce durduruldu."
+
+msgid "The preset stopped before the remaining change was sent."
+msgstr "Ön ayar, kalan değişiklik gönderilmeden önce durduruldu."
+
+msgid "Airplane Mode"
+msgstr "Uçak modu"

@@ -1,0 +1,58 @@
+PASS the app connects its debug demo or virtual device without Bluetooth
+PASS the pilot log records the initial A3954 session opened before any target switch
+PASS the saved A3949 virtual record can be connected through its card
+PASS the saved A3949 record is confirmed by its own model
+PASS the target switch closed the initial A3954 session before opening the saved A3949 session
+PASS closing the main window with a hosted tray hides it and keeps the app and session alive
+PASS a real left click on the tray icon opens one visible panel window of the app
+PASS the panel is the foreground window after the tray click
+PASS the panel is a WS_EX_TOOLWINDOW window without WS_EX_APPWINDOW (no taskbar button or Alt+Tab entry)
+PASS the panel stays inside the monitor work area and does not overlap the taskbar
+PASS the panel width is 376 logical px at content scale 100 %
+PASS no shell tooltip popup overlaps the panel before its first-show screenshot
+PASS the first left click opens the panel at the height its content needs
+PASS the panel accessibility tree names its root and the confirmed device and connection state
+PASS the panel accessibility tree names every confirmed battery reading
+PASS the panel accessibility tree offers exactly the supported sound modes and marks the confirmed one
+PASS the connected model without saved presets offers no empty preset group in the panel
+PASS the panel accessibility tree offers the Open OpenSCL4 and Quit actions
+PASS the panel has no LDAC entry on Windows
+PASS the panel accessibility tree carries no MAC-like address or drive path
+PASS the panel after the target switch shows only the new target, without the previous A3954 name or case battery
+PASS Escape hides the panel while the app stays alive and the main window stays hidden in the tray
+PASS the next real tray click reopens the panel
+PASS a repeated real left click on the tray icon hides the panel only
+PASS the reopened panel is foreground and fits its content
+PASS Tab moves keyboard focus through every enabled panel control and never leaves the app
+PASS the panel draws a keyboard focus state while a control is focused
+PASS Tab keeps the panel open and in the foreground
+PASS a model without sound modes shows no Sound mode section in the panel
+PASS the panel Open OpenSCL4 button restores the hidden main window and closes the panel
+PASS the restored main window is foreground and the app stays alive
+PASS the restored main window still shows the confirmed device
+PASS the panel opens over the visible main window
+PASS a real click outside the panel hides only the panel, keeping the main window visible and the app alive
+PASS the main window holds the foreground after the outside click
+PASS the main window can be hidden into the tray again before the second launch
+PASS the second app launch exits on its own without opening a second window
+PASS the second launch restores the hidden main window in the one running app
+PASS the restored window is foreground after the second launch
+PASS a real right click on the tray icon opens the native popup menu window of the app
+PASS UIA identifies the native menu popup window as a window of the app process
+PASS the native tray menu lists the confirmed device and connection word
+PASS the native tray menu shows the confirmed battery line
+PASS the native menu after the target switch shows only the new target, without the previous A3954 name or case battery
+PASS the native tray menu offers no Sound mode submenu or ANC entry for a model without sound modes
+PASS the native tray menu offers Quick presets with its no-presets entry
+PASS the native tray menu offers Open OpenSCL4 and Quit
+PASS the native tray menu has no LDAC item on Windows
+PASS Escape closes the native tray menu and keeps the app alive
+PASS the main window is hidden into the tray before the menu Open item
+PASS the native tray menu opens again for its Open item
+PASS a real click on the native menu Open OpenSCL4 item restores the hidden main window
+PASS the menu-closed main window is foreground and no panel stays open
+PASS the explicit Quit via panel was applied to a running process
+PASS the explicit Quit via panel ends the app naturally with exit code 0 (no forced termination)
+PASS the pilot log records one session at a time, each opened session closed before the explicit exit
+PASS the pilot log shows the transport session was closed after the last user action
+PASS the pilot log carries no MAC-like device address

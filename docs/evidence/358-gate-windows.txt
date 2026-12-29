@@ -1,0 +1,91 @@
+#358 Windows gate evidence
+
+Revision: `e46e21567446945f2df7d2223c111202b988c8ab` — the `#358` branch on base
+`origin/master` `d7f9eb8e4678f243882412131ed7e72c27e59c11`. The Rust changes are in
+`87d885c70` (the shared SOUND/DEVICE section rule, the pilot publication, the headless parity test
+and the UI kit contract) and the UI Automation checks in `e46e21567`; the evidence commits that
+follow this run add only `docs/evidence/`, `docs/images/` and report text, so the product tree the
+gate and the runs describe is this revision.
+
+Host: Windows 11 Pro 10.0.26300, one 2560x1440 display at 125% (`AppliedDPI` = 120). Build
+environment: pinned toolchain from `rust-toolchain.toml` (rustc 1.99.1, cargo 1.99.1),
+Python 3.11.15. Binary: `target/debug/openscl4.exe`, 118,315,008 bytes, SHA-256
+`8E7149B21E1B1D28ADFFB23D4CF823B060B8A2E26A1BFBB64C81BD4689014B07`. The UI Automation runs used
+the debug build of the same tree made before the gate; the gate rebuilt it from the same sources
+after the runs (no source file changed between the build and the runs; the tree was clean except
+the evidence files).
+
+The gate ran on 2026-12-11, 14:09-14:13 MSK on the revision above. The four UI Automation runs
+finished 13:51 (pilot EN), 14:03 (pilot RU), 14:04 (release EN) and 14:05 (release RU) MSK.
+
+## Project gate
+
+```text
+$ cargo fmt --all --check
+exit 0
+
+$ cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets -- -D warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.20s
+exit 0
+
+$ cargo test --locked -p openscq30-lib -p openscq30-desktop
+     Running unittests src\lib.rs (target\debug\deps\openscq30_desktop-62ba3ae68e94b61c.exe)
+test result: ok. 412 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 84.09s
+     Running unittests src\main.rs (target\debug\deps\openscl4-7fbc238bf260ce72.exe)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests\build_resources.rs (target\debug\deps\build_resources-943a06a2f8764a44.exe)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests\device_art.rs (target\debug\deps\device_art-192d4e312bd2f36e.exe)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+     Running tests\entrypoint.rs (target\debug\deps\entrypoint-3c402d510390d45c.exe)
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.99s
+     Running tests\translations.rs (target\debug\deps\translations-e0958232a3e1326a.exe)
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.51s
+     Running tests\windows_console.rs (target\debug\deps\windows_console-a263e9c7ed3ef29a.exe)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.83s
+     Running unittests src\lib.rs (target\debug\deps\openscq30_lib-8720d01c179dfe15.exe)
+test result: ok. 394 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.73s
+     Running tests\profile_migration.rs (target\debug\deps\profile_migration-525ebebc8094db9a.exe)
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.53s
+test result: ok. 1 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.02s
+exit 0
+
+$ python -m unittest discover -s scripts/tests -v
+----------------------------------------------------------------------
+Ran 64 tests in 1.997s
+
+OK
+exit 0
+
+$ cargo build --locked -p openscq30-desktop
+   Compiling openscq30-desktop v2.14.0 (D:\OpenSCL4-wt\358-nav-parity)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 11.28s
+exit 0
+```
+
+## UI Automation (same tree, debug binary)
+
+`pwsh scripts/pilot-app-check.ps1 -Language <en|ru> -EvidenceSet 358 -ExePath <debug>/openscl4.exe`
+drives the closed pilot over the modular session; the same command with `-ReleaseWindow` drives the
+release window's legacy controller start (`OPENSCQ30_DEMO=A3954`, `OPENSCQ30_PAGE=settings`).
+
+| Run                       | Checks | Failed | Keyboard-focus failed | Evidence                                                    |
+| ------------------------- | ------ | ------ | --------------------- | ----------------------------------------------------------- |
+| Pilot EN                  | 780    | 0      | 0                     | `358-app-check-en-{checks,uia}.txt`                         |
+| Pilot RU                  | 780    | 0      | 0                     | `358-app-check-ru-{checks,uia}.txt`                         |
+| Release window EN         | 59     | 0      | 0                     | `358-release-app-check-en-{checks,uia}.txt`                 |
+| Release window RU         | 59     | 0      | 0                     | `358-release-app-check-ru-{checks,uia}.txt`                 |
+
+The pilot runs are the wave-3 set (775 checks) plus the five new `#358` checks: the sidebar's SOUND
+order, its DEVICE order, Quick presets offered in SOUND, the entry focused as a sidebar navigation,
+and the page it opens. The release-window runs are the `#346` set (53 checks) plus the six new
+checks: the same two order checks and opening **Sound and effects** and **Quick presets** from the
+SOUND section with the page marker each one publishes. The screenshots of the changed navigation
+are `docs/images/358-effects-{en,ru}.png`, `358-sidebar-quick-presets-{en,ru}.png` and
+`358-release-{effects,quick-presets}-{en,ru}.png`; the other screenshots in the set are the
+scenario's own pages re-captured on this revision. The UIA logs carry no machine path, address or
+serial number (the script substitutes the worktree, configuration, output and temporary
+directories and scrubs identifiers).
+
+Not covered by this evidence: a physical device. Every run uses the virtual Liberty 4 Pro responder
+and the legacy demo device; real hardware acceptance stays separate.

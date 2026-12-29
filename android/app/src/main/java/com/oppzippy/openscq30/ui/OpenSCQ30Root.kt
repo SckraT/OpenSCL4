@@ -31,53 +31,73 @@ import androidx.compose.ui.res.stringResource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.battery.SystemBatteryMode
+import com.oppzippy.openscq30.features.battery.SystemBatteryViewModel
 import com.oppzippy.openscq30.features.battery.batteryShape
 import com.oppzippy.openscq30.features.battery.rememberSystemBatteryPercent
 import com.oppzippy.openscq30.features.battery.systemBatteryApplies
 import com.oppzippy.openscq30.features.battery.systemBatteryTwsApplies
 import com.oppzippy.openscq30.features.battery.useSystemBattery
+import com.oppzippy.openscq30.features.modular.ModularPilotConnection
+import com.oppzippy.openscq30.features.modular.snapshot
+import com.oppzippy.openscq30.features.modular.summaryRes
+import com.oppzippy.openscq30.features.modular.toDeviceSettingsContent
 import com.oppzippy.openscq30.features.preferences.DeviceUiPreferencesViewModel
 import com.oppzippy.openscq30.features.preferences.prefersDarkTheme
 import com.oppzippy.openscq30.features.preferences.prefersDynamicColor
-import com.oppzippy.openscq30.features.soundcoredevice.service.ConnectionStatus
 import com.oppzippy.openscq30.ui.deviceselection.ActiveDevice
 import com.oppzippy.openscq30.ui.deviceselection.ActiveDeviceState
+import com.oppzippy.openscq30.ui.deviceselection.AppControl
+import com.oppzippy.openscq30.ui.deviceselection.AppControlSnapshot
 import com.oppzippy.openscq30.ui.deviceselection.DeviceNavigationState
 import com.oppzippy.openscq30.ui.deviceselection.DeviceSelectionScreen
-import com.oppzippy.openscq30.ui.deviceselection.deviceBatteries
+import com.oppzippy.openscq30.ui.deviceselection.modularListActiveDevice
+import com.oppzippy.openscq30.ui.deviceselection.modularListSettings
 import com.oppzippy.openscq30.ui.deviceselection.systemBattery
 import com.oppzippy.openscq30.ui.deviceselection.toAppControlSnapshot
-import com.oppzippy.openscq30.ui.deviceselection.withMissingEarbud
-import com.oppzippy.openscq30.ui.devicesettings.DeviceSettingsScreen
+import com.oppzippy.openscq30.ui.devicesettings.ModularDeviceSettingsScreen
 import com.oppzippy.openscq30.ui.settings.soundModesViewApplies
 import com.oppzippy.openscq30.ui.sound.SoundConnectionStateScreen
-import com.oppzippy.openscq30.ui.sound.isOnlyOneEarbudConnected
 import com.oppzippy.openscq30.ui.theme.OpenSCQ30Theme
 import com.oppzippy.openscq30.ui.utils.LocalRootAnimatedVisibilityScope
 import com.oppzippy.openscq30.ui.utils.LocalSharedTransitionScope
 import kotlin.coroutines.cancellation.CancellationException
-import kotlinx.coroutines.flow.flowOf
 
 @Composable
 fun OpenSCQ30Root(
     viewModel: OpenSCQ30RootViewModel = hiltViewModel(),
     uiPreferences: DeviceUiPreferencesViewModel = hiltViewModel(),
+    systemBattery: SystemBatteryViewModel = hiltViewModel(),
 ) {
     viewModel.toastHandler.Show()
     OpenSCQ30Theme(darkTheme = prefersDarkTheme(), dynamicColor = prefersDynamicColor()) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            val status by viewModel.connectionStatusFlow.collectAsState()
-            val deviceSettings by viewModel.deviceSettingsManager.collectAsState()
+            val connectingAddress by viewModel.connectingAddress.collectAsState()
+            val modularScreen by viewModel.modularScreenState.collectAsState()
+            val phoneLinkBlocked by viewModel.phoneLinkBlockedState.collectAsState()
+            val phoneLinkSyncing by viewModel.phoneLinkSyncingState.collectAsState()
+            val modularListSession by viewModel.modularListSessionState.collectAsState()
             val showOneEarbudBadge by uiPreferences.oneEarbudBadgeFlow.collectAsState()
             val systemBatteryMode by uiPreferences.systemBatteryModeFlow.collectAsState()
             var navigation by rememberSaveable(stateSaver = deviceNavigationSaver) {
                 mutableStateOf(DeviceNavigationState())
             }
-            LaunchedEffect(status) {
-                navigation = navigation.onAppControl(status.toAppControlSnapshot())
+            val requestedMacAddress = navigation.requestedMacAddress
+            val waitingDevice = connectingAddress?.let { ActiveDevice(it, ActiveDeviceState.Connecting) }
+            val appControl = waitingDevice?.toAppControlSnapshot()
+                ?: modularScreen?.toAppControlSnapshot(requestedMacAddress)
+                ?: AppControlSnapshot()
+            LaunchedEffect(appControl) {
+                navigation = navigation.onAppControl(appControl)
             }
             val showDevice = navigation.showDevice
-            val requestedMacAddress = navigation.requestedMacAddress
+            val modularSnapshot = modularScreen?.pilotState?.snapshot()
+            val modularContent = remember(modularSnapshot) { modularSnapshot?.toDeviceSettingsContent() }
+
+            val activeSettings = remember(modularContent) { modularContent?.settings.orEmpty().toMap() }
+            val activeShape = remember(activeSettings) { batteryShape(activeSettings) }
+            val modesViewApplies = remember(modularContent, activeSettings) {
+                soundModesViewApplies(modularContent?.deviceModel, activeSettings)
+            }
 
             // My devices and the device screen: the device card turns into the card on top of the overview and back.
             // A back swipe moves the change along with the finger.
@@ -107,59 +127,32 @@ fun OpenSCQ30Root(
                             if (deviceShown) {
                                 DeviceScreen(
                                     viewModel = viewModel,
-                                    status = status,
+                                    connectingAddress = connectingAddress,
+                                    modularScreen = modularScreen,
                                     requestedMacAddress = requestedMacAddress,
+                                    phoneLinkBlocked = phoneLinkBlocked,
+                                    phoneLinkSyncing = phoneLinkSyncing,
+                                    preferences = uiPreferences,
+                                    systemBattery = systemBattery,
                                     onShowDeviceList = { navigation = navigation.showList() },
                                     onDisconnected = { navigation = navigation.clearDevice() },
                                 )
                             } else {
-                                val activeSettings by remember(deviceSettings) {
-                                    deviceSettings?.allSettingsFlow ?: flowOf(emptyList())
-                                }.collectAsState(emptyList())
-                                // the app settings are about the device the app controls, wherever they are opened
-                                val modesViewApplies = remember(status, activeSettings) {
-                                    soundModesViewApplies(status, activeSettings)
-                                }
-                                val activeShape = remember(activeSettings) {
-                                    batteryShape(activeSettings.toMap())
-                                }
-                                val activeDevice = when (val current = status) {
-                                    is ConnectionStatus.Connected -> (
-                                        current.macAddress ?: requestedMacAddress
-                                        )?.let {
-                                        val values = activeSettings.toMap()
-                                        val oneEarbudOnly = isOnlyOneEarbudConnected(values)
-                                        val shape = batteryShape(values)
-                                        val systemPercent = rememberSystemBatteryPercent(
-                                            it,
-                                            systemBatteryMode != SystemBatteryMode.Off,
-                                        )
-                                        val systemReading = systemPercent?.takeIf {
-                                            useSystemBattery(systemBatteryMode, shape, it)
-                                        }
-                                        ActiveDevice(
-                                            it,
-                                            ActiveDeviceState.Connected,
-                                            if (systemReading != null) {
-                                                systemBattery(systemReading, shape.isTws)
-                                            } else {
-                                                withMissingEarbud(deviceBatteries(values), oneEarbudOnly)
-                                            },
-                                            oneEarbudOnly = oneEarbudOnly && showOneEarbudBadge,
-                                        )
-                                    }
-
-                                    is ConnectionStatus.Connecting -> ActiveDevice(
-                                        current.macAddress,
-                                        ActiveDeviceState.Connecting,
+                                val modular = modularListSession
+                                val activeDevice = waitingDevice ?: modular?.let {
+                                    val address = modular.address ?: requestedMacAddress
+                                    phoneLinkGatedActiveDevice(
+                                        address = address,
+                                        phoneLinkBlocked = phoneLinkBlocked,
+                                        phoneLinkSyncing = phoneLinkSyncing,
+                                        connected = activeDeviceForModular(
+                                            session = modular,
+                                            requestedMacAddress = requestedMacAddress,
+                                            showOneEarbudBadge = showOneEarbudBadge,
+                                            systemBatteryMode = systemBatteryMode,
+                                            systemBattery = systemBattery,
+                                        ),
                                     )
-
-                                    is ConnectionStatus.Recovering -> ActiveDevice(
-                                        current.macAddress,
-                                        ActiveDeviceState.Connecting,
-                                    )
-
-                                    else -> null
                                 }
                                 DeviceSelectionScreen(
                                     activeDevice = activeDevice,
@@ -201,64 +194,134 @@ private val deviceNavigationSaver = listSaver<DeviceNavigationState, Any?>(
 )
 
 @Composable
-private fun DeviceScreen(
+internal fun DeviceScreen(
     viewModel: OpenSCQ30RootViewModel,
-    status: ConnectionStatus,
+    connectingAddress: String? = null,
+    modularScreen: ModularDeviceScreenState?,
     requestedMacAddress: String?,
+    phoneLinkBlocked: Boolean = false,
+    phoneLinkSyncing: Boolean = false,
+    preferences: DeviceUiPreferencesViewModel,
+    systemBattery: SystemBatteryViewModel,
     onShowDeviceList: () -> Unit,
     onDisconnected: () -> Unit,
 ) {
-    val deviceSettings by viewModel.deviceSettingsManager.collectAsState()
-    val deviceManager = status.deviceManager
-    val isRequestedDevice = deviceManager != null && (
-        requestedMacAddress == null || status.macAddress == null ||
-            requestedMacAddress.equals(status.macAddress, ignoreCase = true)
-        )
-    val settingsManager = deviceSettings
-    if (isRequestedDevice && settingsManager != null) {
-        key(deviceManager) {
-            DeviceSettingsScreen(
-                connectionStatus = status,
+    val modularPendingWrites by viewModel.modularPendingWrites.collectAsState()
+    val modularWriteFeedback by viewModel.modularWriteFeedback.collectAsState()
+    val modularStoredPresets by viewModel.modularStoredPresets.collectAsState()
+    // The action is built from the list this composition displays: a callback of an older card keeps the
+    // identity of that card instead of reading the state as it is when the click arrives.
+    val displayedStoredPresets = modularStoredPresets
+    val modularLegacyProfiles by viewModel.modularLegacyEqualizerProfiles.collectAsState()
+    val modularFeaturedSettingSlots by viewModel.modularFeaturedSettingSlots.collectAsState()
+    val modularQuickPresetSlots by viewModel.modularQuickPresetSlots.collectAsState()
+    val disconnect = {
+        viewModel.stopDeviceService()
+        onDisconnected()
+        onShowDeviceList()
+    }
+    if (modularScreen != null && (
+            requestedMacAddress == null || modularScreen.address == null ||
+                requestedMacAddress.equals(modularScreen.address, ignoreCase = true)
+            )
+    ) {
+        // Same-target reconnects replace the session token and generation but keep the displayed page;
+        // only switching to another device resets the screen state.
+        key(modularScreen.address) {
+            ModularDeviceSettingsScreen(
+                pilotState = modularScreen.pilotState,
+                macAddress = modularScreen.address ?: requestedMacAddress,
+                phoneLinkBlocked = phoneLinkBlocked,
+                phoneLinkSyncing = phoneLinkSyncing,
+                preferences = preferences,
+                systemBattery = systemBattery,
+                pendingWrites = modularPendingWrites,
+                writeFeedback = modularWriteFeedback,
                 onBack = onShowDeviceList,
-                onRetry = { viewModel.retryConnection() },
-                onDisconnect = {
-                    viewModel.stopDeviceService()
-                    onDisconnected()
-                    onShowDeviceList()
+                onRetry = { viewModel.retryModularConnection(modularScreen) },
+                onDisconnect = disconnect,
+                setSettingValues = { viewModel.setModularSettingValues(modularScreen, it) },
+                setLiveEqualizer = { viewModel.setModularLiveEqualizer(modularScreen, it) },
+                storedPresets = modularStoredPresets.presets,
+                storedPresetFailure = modularStoredPresets.failure,
+                lastAppliedStoredPreset = modularStoredPresets.lastApplied,
+                storedPresetFeedback = modularStoredPresets.feedback,
+                onApplyStoredPreset = displayedStoredPresets.storedPresetApplyAction(
+                    viewModel::applyModularStoredPreset,
+                ),
+                onSaveStoredPreset = { viewModel.saveModularStoredPreset(it) },
+                onToggleStoredPresetField = { name, settingId, enabled ->
+                    viewModel.toggleModularStoredPresetField(name, settingId, enabled)
                 },
-                setSettingValues = { settingsManager.setSettingValues(it) },
-                setSettingValueForResult = { settingId, value ->
-                    settingsManager.setSettingValueForResult(settingId, value)
+                onDeleteStoredPreset = { viewModel.deleteModularStoredPreset(it) },
+                onDismissStoredPresetFeedback = {
+                    displayedStoredPresets.feedbackAttempt?.let(viewModel::dismissModularPresetFeedback)
                 },
-                pendingWritesFlow = settingsManager.pendingWrites,
-                settingWriteErrorsFlow = settingsManager.settingWriteErrors,
-                settingsByCategoryFlow = settingsManager.settingsByCategoryFlow,
-                quickPresetSlotsFlow = settingsManager.quickPresetSlots,
-                onQuickPresetSlotChange = { index, name -> settingsManager.setQuickPresetSlot(index, name) },
-                quickPresetsFlow = settingsManager.quickPresetsFlow,
-                activateQuickPreset = { settingsManager.activateQuickPreset(it) },
-                createQuickPreset = { settingsManager.createQuickPreset(it) },
-                deleteQuickPreset = { settingsManager.deleteQuickPreset(it) },
-                toggleQuickPresetSetting = { name: String, settingId: String, enabled: Boolean ->
-                    settingsManager.toggleQuickPresetSetting(name, settingId, enabled)
+                legacyEqualizerProfiles = modularLegacyProfiles,
+                onPeerAction = { displayed, peer, action ->
+                    viewModel.setModularPeerAction(displayed, peer, action)
                 },
-                featuredSettingSlotsFlow = settingsManager.featuredSettingSlots,
-                onFeaturedSettingSlotChange = { index, name -> settingsManager.setFeaturedSettingSlot(index, name) },
-                onQuickPresetLoadCurrentSettings = { settingsManager.createQuickPreset(it) },
-                legacyEqualizerProfilesFlow = settingsManager.legacyEqualizerProfilesFlow,
-                onMigrateLegacyEqualizerProfiles = { settingsManager.migrateLegacyEqualizerProfiles(it) },
+                onRefreshPeers = { displayed -> viewModel.refreshModularPeers(displayed) },
+                onAutomaticRefreshPeers = { displayed -> viewModel.refreshModularPeersAutomatically(displayed) },
+                onNotificationPermissionGranted = viewModel::refreshNotification,
+                featuredSettingSlots = modularFeaturedSettingSlots,
+                quickPresetSlots = modularQuickPresetSlots,
+                onFeaturedSettingSlotChange = viewModel::setModularFeaturedSettingSlot,
+                onQuickPresetSlotChange = viewModel::setModularQuickPresetSlot,
             )
         }
     } else {
-        val visibleStatus = if (status is ConnectionStatus.Connected) {
-            ConnectionStatus.AwaitingConnection
-        } else {
-            status
-        }
         SoundConnectionStateScreen(
-            status = visibleStatus,
+            connecting = connectingAddress != null,
             onBack = onShowDeviceList,
-            onRetry = { viewModel.retryConnection() },
+            onRetry = viewModel::retryConnection,
         )
+    }
+}
+
+@Composable
+private fun activeDeviceForModular(
+    session: ModularDeviceScreenState,
+    requestedMacAddress: String?,
+    showOneEarbudBadge: Boolean,
+    systemBatteryMode: SystemBatteryMode,
+    systemBattery: SystemBatteryViewModel,
+): ActiveDevice? {
+    val address = session.address ?: requestedMacAddress
+    val activeDevice = modularListActiveDevice(address, session.pilotState, showOneEarbudBadge) ?: return null
+    val hasCurrentValues = activeDevice.state == ActiveDeviceState.Connected ||
+        (activeDevice.state == ActiveDeviceState.ReadOnly && session.pilotState.snapshot() != null)
+    if (!hasCurrentValues) return activeDevice
+    val settings = remember(session.pilotState) { session.pilotState.modularListSettings() }
+    val shape = remember(settings) { batteryShape(settings) }
+    val systemPercent = rememberSystemBatteryPercent(
+        activeDevice.macAddress,
+        systemBatteryMode,
+        systemBattery,
+    )
+    val systemReading = systemPercent?.takeIf { useSystemBattery(systemBatteryMode, shape, it) }
+    return if (systemReading != null) {
+        activeDevice.copy(batteries = systemBattery(systemReading, shape.isTws))
+    } else {
+        activeDevice
+    }
+}
+
+internal fun ModularDeviceScreenState.toAppControlSnapshot(fallbackMacAddress: String?): AppControlSnapshot {
+    val address = this.address ?: fallbackMacAddress
+    return when (val connection = pilotState.view.connection) {
+        is ModularPilotConnection.Connecting,
+        is ModularPilotConnection.Reconnecting,
+        -> AppControlSnapshot(address, AppControl.Connecting)
+
+        is ModularPilotConnection.Closed -> AppControlSnapshot()
+
+        is ModularPilotConnection.Failed -> AppControlSnapshot(
+            address,
+            AppControl.Controlling,
+            failureSummaryRes = connection.failure.summaryRes(),
+        )
+
+        else -> AppControlSnapshot(address, AppControl.Controlling)
     }
 }

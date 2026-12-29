@@ -2,6 +2,8 @@
 
 use openscq30_i18n_macros::Translate;
 
+use crate::settings::{Setting, SettingId};
+
 use super::{
     SettingMap,
     battery::{BOTH_EARBUDS_SETTING_IDS, is_only_one_earbud_connected},
@@ -18,6 +20,9 @@ pub enum AvailabilityReason {
     /// The client has no device state to decide from, such as before a snapshot reaches the client.
     #[translate("setting-availability-no-device-state")]
     NoDeviceState,
+    /// The model reports the value read-only and exposes no write for it.
+    #[translate("setting-availability-model-without-write")]
+    ModelWithoutWrite,
 }
 
 /// What a setting allows in the device's current state.
@@ -42,7 +47,43 @@ pub fn setting_availability(settings: &SettingMap, setting_id: &str) -> SettingA
             };
         }
     }
+    if setting_id == "volumeAdjustments"
+        && matches!(
+            settings.get(&SettingId::VolumeAdjustments),
+            Some(Setting::Equalizer {
+                read_only: true,
+                ..
+            })
+        )
+    {
+        return SettingAvailability::ReadOnly {
+            reason: AvailabilityReason::ModelWithoutWrite,
+        };
+    }
     SettingAvailability::Available
+}
+
+/// The availability of LDAC from the confirmed facts a modular-core client holds.
+///
+/// The modular core reports the same measured facts as the legacy setting map: whether the model reports the
+/// flag and whether a fresh read-back can confirm a change. Both clients decide from those facts, so the
+/// read-only reason and its wording stay here instead of being copied into a client.
+///
+/// A state that reports no flag has no readable value, so it offers no control. A reported flag that cannot be
+/// changed is read-only with [`AvailabilityReason::RequiresBothEarbuds`], the shared client rule for LDAC.
+pub const fn ldac_availability(reports_value: bool, write_available: bool) -> SettingAvailability {
+    if !reports_value {
+        return SettingAvailability::Unavailable {
+            reason: AvailabilityReason::NoReadBack,
+        };
+    }
+    if write_available {
+        SettingAvailability::Available
+    } else {
+        SettingAvailability::ReadOnly {
+            reason: AvailabilityReason::RequiresBothEarbuds,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -166,5 +207,72 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The modular core reports the same measured facts as the legacy setting map, so a core-backed client
+    /// decides LDAC's availability with the same reason and wording instead of a local copy.
+    #[test]
+    fn modular_core_ldac_facts_use_the_shared_availability_reasons() {
+        assert_eq!(
+            SettingAvailability::Available,
+            ldac_availability(true, true),
+            "a reported flag whose write is admitted is available"
+        );
+        assert_eq!(
+            SettingAvailability::ReadOnly {
+                reason: AvailabilityReason::RequiresBothEarbuds
+            },
+            ldac_availability(true, false),
+            "a reported flag that cannot be changed is read-only with the shared reason"
+        );
+        assert_eq!(
+            SettingAvailability::Unavailable {
+                reason: AvailabilityReason::NoReadBack
+            },
+            ldac_availability(false, false),
+            "a state that reports no flag offers no control"
+        );
+        assert_eq!(
+            SettingAvailability::Unavailable {
+                reason: AvailabilityReason::NoReadBack
+            },
+            ldac_availability(false, true),
+            "an unreported flag stays unavailable even if a write would be admitted"
+        );
+    }
+
+    #[test]
+    fn a_read_only_equalizer_is_read_only_with_the_shared_model_reason() {
+        use std::borrow::Cow;
+
+        let equalizer = |read_only| Setting::Equalizer {
+            setting: crate::settings::Equalizer {
+                band_hz: Cow::Owned(vec![100, 1_000]),
+                fraction_digits: 1,
+                min: -60,
+                max: 60,
+            },
+            read_only,
+            value: vec![0, 0],
+        };
+        let read_only = SettingMap::from([(SettingId::VolumeAdjustments, equalizer(true))]);
+        assert_eq!(
+            SettingAvailability::ReadOnly {
+                reason: AvailabilityReason::ModelWithoutWrite
+            },
+            setting_availability(&read_only, "volumeAdjustments"),
+            "a read-only curve is visible but the model cannot change it"
+        );
+        let writable = SettingMap::from([(SettingId::VolumeAdjustments, equalizer(false))]);
+        assert_eq!(
+            SettingAvailability::Available,
+            setting_availability(&writable, "volumeAdjustments"),
+            "a writable curve keeps the shared availability"
+        );
+        assert_eq!(
+            SettingAvailability::Available,
+            setting_availability(&read_only, "wearingDetection"),
+            "the read-only curve does not change another setting's availability"
+        );
     }
 }

@@ -1,8 +1,6 @@
 package com.oppzippy.openscq30.ui.settings
 
-import android.appwidget.AppWidgetManager
 import android.content.ActivityNotFoundException
-import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -63,7 +61,7 @@ import com.oppzippy.openscq30.features.battery.SystemBatteryMode
 import com.oppzippy.openscq30.features.preferences.EarbudsColor
 import com.oppzippy.openscq30.features.preferences.SoundModesView
 import com.oppzippy.openscq30.ui.theme.ThemeType
-import com.oppzippy.openscq30.widget.SettingWidgetReceiver
+import com.oppzippy.openscq30.widget.requestPinSettingWidget
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -71,6 +69,8 @@ fun SettingsPage(
     onBackClick: () -> Unit,
     embedded: Boolean = false,
     onNotificationSettings: (() -> Unit)? = null,
+    // the modular pilot is a standalone screen; the embedded device settings do not offer it
+    onModularPilot: (() -> Unit)? = null,
     // only a device the scale can show has two views to choose between, and a choice needs a device
     soundModesViewApplies: Boolean,
     // only a pair of earbuds can be down to one of them
@@ -83,6 +83,7 @@ fun SettingsPage(
     if (embedded) {
         SettingsContent(
             onNotificationSettings = onNotificationSettings,
+            onModularPilot = onModularPilot,
             soundModesViewApplies = soundModesViewApplies,
             oneEarbudBadgeApplies = oneEarbudBadgeApplies,
             systemBatteryApplies = systemBatteryApplies,
@@ -109,6 +110,7 @@ fun SettingsPage(
             Box(Modifier.padding(innerPadding)) {
                 SettingsContent(
                     onNotificationSettings = onNotificationSettings,
+                    onModularPilot = onModularPilot,
                     soundModesViewApplies = soundModesViewApplies,
                     oneEarbudBadgeApplies = oneEarbudBadgeApplies,
                     systemBatteryApplies = systemBatteryApplies,
@@ -122,6 +124,7 @@ fun SettingsPage(
 @Composable
 private fun SettingsContent(
     onNotificationSettings: (() -> Unit)?,
+    onModularPilot: (() -> Unit)?,
     soundModesViewApplies: Boolean,
     oneEarbudBadgeApplies: Boolean,
     systemBatteryApplies: Boolean,
@@ -309,6 +312,16 @@ private fun SettingsContent(
                             },
                         )
                     }
+                    val modularPilot = onModularPilot
+                    if (modularPilot != null) {
+                        SettingsDivider()
+                        SettingsAction(
+                            title = stringResource(R.string.modular_pilot_entry_title),
+                            description = stringResource(R.string.modular_pilot_entry_description),
+                            icon = R.drawable.devices_other_24px,
+                            onClick = modularPilot,
+                        )
+                    }
                 }
             }
         }
@@ -330,13 +343,7 @@ private fun SettingsContent(
                         description = stringResource(R.string.sound_widget_description),
                         icon = R.drawable.view_agenda_24px,
                         onClick = {
-                            val manager = AppWidgetManager.getInstance(context)
-                            val pinned = manager.isRequestPinAppWidgetSupported && manager.requestPinAppWidget(
-                                ComponentName(context, SettingWidgetReceiver::class.java),
-                                null,
-                                null,
-                            )
-                            if (!pinned) showWidgetHelp = true
+                            if (!requestPinSettingWidget(context)) showWidgetHelp = true
                         },
                     )
                     SettingsDivider()

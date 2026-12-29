@@ -225,6 +225,9 @@ limit-high-volume = Безопасный уровень громкости
 db-limit = Предел громкости (дБ)
 db-refresh-rate = Частота обновления уровня громкости
 real-time = В реальном времени
+every-reading = При каждом измерении
+every-10-seconds = Каждые 10 секунд
+every-minute = Каждую минуту
 
 percent = { $percent }%
 
@@ -331,6 +334,7 @@ alarm-n-snooze-duration-minutes = Отложить будильник { $number 
 setting-availability-requires-both-earbuds = Изменение доступно при обоих наушниках
 setting-availability-no-read-back = Устройство не подтверждает изменения
 setting-availability-no-device-state = Данных о состоянии устройства пока нет
+setting-availability-model-without-write = Модель не поддерживает изменение этой настройки
 
 session-reason-transport-lost = Связь потеряна
 session-reason-connection-status-disconnected = Соединение закрыто

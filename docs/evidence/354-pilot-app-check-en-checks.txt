@@ -1,0 +1,24 @@
+PASS the pilot window offers the Settings page
+PASS the pilot Settings entry can be focused with the keyboard
+PASS the pilot Settings page shows the appearance panel
+PASS the Theme choice publishes one group of separate options in the pilot window
+PASS the Theme options are separate rectangles inside their group in the pilot window
+PASS Focus reaches the first Theme option in the pilot window
+PASS the focused Theme option is one option inside its group in the pilot window
+PASS Tab moves the focus ring to the next Theme option in the pilot window
+PASS the Content scale choice publishes one group of separate options in the pilot window
+PASS the Content scale options are separate rectangles inside their group in the pilot window
+PASS Focus reaches the first Content scale option in the pilot window
+PASS the focused Content scale option is one option inside its group in the pilot window
+PASS Tab moves the focus ring to the next Content scale option in the pilot window
+PASS the Device color in pictures choice publishes one group of separate options in the pilot window
+PASS the Device color in pictures options are separate rectangles inside their group in the pilot window
+PASS Focus reaches the first Device color in pictures option in the pilot window
+PASS the focused Device color in pictures option is one option inside its group in the pilot window
+PASS Tab moves the focus ring to the next Device color in pictures option in the pilot window
+PASS Space on a Theme option saves the light theme in the pilot window
+PASS Enter on a Theme option saves the dark theme in the pilot window
+PASS Space on a Content scale option saves 100% in the pilot window
+PASS Enter on a Content scale option saves 125% in the pilot window
+PASS Space on a Device color option saves the silver colour in the pilot window
+PASS Enter on the theme-following Device color option clears the chosen colour in the pilot window

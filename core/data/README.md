@@ -113,7 +113,7 @@ a separate reply. The case-feature write uses the Soundcore command order:
 
 | Operation                                | Command               | Wire body reference                                                                                                                                                                                                                                                                                                                                                                  | Read-back                                                                                                                                                                                                                            |
 | ---------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Equalizer                                | `03 87`               | 114-byte body asserted by the legacy `set_eq_packet` test: preset `FE FE`, the requested curve on both channels, the state's hear-id block with hear id disabled, and the active curve interleaved with zeroes                                                                                                                                                                       | Both measured channels at 44–65; a reply carrying only the first channel is not confirmed                                                                                                                                            |
+| Equalizer                                | `03 87`               | 114-byte body asserted by the legacy `set_eq_packet` test: preset `FE FE`, the requested curve on both channels, the state's hear-id block with hear id disabled, and the active curve interleaved with zeroes                                                                                                                                                                       | Measured first channel at 46–55; the second block at 56–65 may stay `FF` (absent marker), and a present second channel must carry the requested curve                                                                                   |
 | Case features                            | `07 87`               | `00 00 01 00` enables case spatial audio. [Case-feature write order](#a3954-case-feature-write-order)                                                                                                                                                                                                                                                                                | Case features at 132–135                                                                                                                                                                                                             |
 | Spatial audio enable                     | `10 81`               | `01 01 00` from the same legacy test                                                                                                                                                                                                                                                                                                                                                 | Spatial audio at 148–150                                                                                                                                                                                                             |
 | Spatial audio disable                    | `03 87`               | The legacy `equalizer/state_modifier.rs::handle_spatial_audio` resends the current equalizer configuration instead of `10 81` with the enable flag unset. The resend keeps the state's preset and genre, both measured channel curves (an absent channel stays `FF`), and the hear-id block including its enable flag, and interleaves the curve the enabled hear id makes effective | Spatial audio disabled at 148; the hear-id flag at 67 and both curves at 44–65 stay unchanged                                                                                                                                        |
@@ -139,12 +139,19 @@ so the shared auto power off command body is used unchanged. The legacy driver
 marks the equalizer unavailable until both earbuds are connected; the core
 decodes no curve while the TWS flag at body offset 1 is unset and rejects the
 write before transmission. Case settings do not depend on the TWS flag and stay
-writable with one earbud connected. Because the equalizer write duplicates the
-requested curve on both channels, a fresh reply must report both channels; the
-legacy state example reports only the first, so its read-back fixture carries
-the second channel explicitly. The spatial-audio disable has its own encoder:
-it does not use that writer, because the legacy resend must keep the hear-id
-flag and both measured curves unchanged.
+writable with one earbud connected. Both checked-in A3954 states (the measured
+04.29 pilot capture and the legacy reference) report the first channel while the
+second block is `FF` (absent marker). No post-write capture exists: the session's
+after-write reply is a reconstruction of the measured pre-write 04.29 state with
+the documented preset and first-curve offsets patched and the second block left
+`FF`, not a measured read-back. That reconstruction confirms the write from the
+first channel alone. A second channel that is really present must carry the
+requested curve: a present contradictory channel is a typed mismatch, never
+`Applied`. The
+legacy state example reports only the first channel, so a fixture that sets
+both channels exercises the `requested/requested` case. The spatial-audio
+disable has its own encoder: it does not use that writer, because the legacy
+resend must keep the hear-id flag and both measured curves unchanged.
 [Legacy driver](../lib/src/devices/soundcore/a3954.rs) ·
 [Session parity tests](../core/crates/session/tests/a3954_parity.rs)
 
@@ -727,6 +734,14 @@ documented additive checksums.
 | [a3951-state.bin](a3951-state.bin)       | 94     | `8c5f1a0874cbc571263e85c3793c3f82c7d6e731bb7a5c27d692d3a7eedb61dd` |
 | [a3951-ldac.bin](a3951-ldac.bin)         | 11     | `d660ad97957993b54ac99d654d17977abfcdc27d3f170c5ed57dd24a35d68d0d` |
 
+The `Length` column is the size of the complete committed frame or file, not
+the decoded state body length used by Android fixtures. For example,
+[a3909-state.bin](a3909-state.bin) is a 46-byte frame with a 36-byte body and
+[a3951-state.bin](a3951-state.bin) is a 94-byte frame with an 84-byte body;
+a checksummed `01 01` body is ten bytes shorter than its frame. The
+checksum-less A3116 frames are the exception: their nine-byte overhead gives a
+45-byte frame with a 36-byte body.
+
 The LDAC fixtures are the `01 7F` replies the A3930 and A3951 drivers request
 after the state: the A3930 fixture reports the flag off and the A3951 fixture
 reports it on. The A3909 and A3926 drivers do not read LDAC.
@@ -777,9 +792,13 @@ The equalizer writes are derived from the legacy builders, not from a capture:
   frames keep it without a separate mode.
 
 The session replay compares each outgoing write with the published body and
-confirms the result from a fresh `01 01` reply. The equalizer confirmation
-requires the same curve on both state channels: a reply that changed only the
-first channel does not produce `Applied`.
+confirms the result from a fresh `01 01` reply. For the A3926, A3930 and A3951
+the equalizer confirmation requires the same curve on both state channels: a
+reply that changed only the first channel does not produce `Applied`. The A3909
+state carries no band block: its decoder derives both channels from the preset
+id, and the session confirms a factory preset by that id in a fresh `01 01`
+reply (`confirms_the_a3909_preset_equalizer_write`); a custom `FE FE` curve is
+acknowledged only.
 
 **The A3926, A3930 and A3951 equalizer read-back is synthesized, not measured.**
 No physical `01 01` reply after `03 87` exists for these models. The session test
@@ -803,12 +822,16 @@ The virtual reply is the empty `02 81` acknowledgement from the legacy
 supplies the pre-write state. Its `01 01` body carries the preset id at offsets
 6–7, and the legacy parser derives a zero curve for `FE FE`. A matching ACK
 returns `Accepted` with the last confirmed snapshot for a custom curve queued
-as a quick preset. An ACK timeout on that write returns `Unconfirmed`. After
-any A3909 EQ ACK timeout, the next custom quick preset requires a new
-connection. Live writes still use the normal interval and wait until their
-deadline when the ACK cannot be attributed. A factory preset then starts
-read-back at its own ACK deadline. The two write bodies and the ACK are
-protocol references for the virtual test.
+as a quick preset. An ACK timeout on that write returns `Unconfirmed`. Because an
+empty `02 81` acknowledgement carries no request ID, that timeout leaves the
+command ambiguous on the current connection: the next ACK-only `02 81`
+custom-curve write is refused after its fresh pre-read and before its frame with
+`CommandError::AcknowledgementAmbiguous` until a new session or an internal
+reconnect clears the connection state. A late ACK never confirms a later write,
+including a factory preset. Live writes still use the normal interval and wait
+until their own deadline when the ACK cannot be attributed; a factory preset then
+starts read-back at its own ACK deadline. Unrelated opcodes remain usable. The
+two write bodies and the ACK are protocol references for the virtual test.
 [Session replay](../crates/session/tests/separate_identity_family.rs)
 
 The **HearID variants follow the legacy registrations.** The A3909 state parses
@@ -1777,8 +1800,13 @@ fresh state.
 The `03 87` equalizer write carries the preset id, the favourite music genre, the requested curve
 for both channels, the gender and age-range bytes the legacy state keeps, the state's hear-id block
 with hear-id disabled, and the DRC-adjusted curve the legacy encoder appends. The body is 92 bytes.
-The session builds it from the fresh state, writes both channels with the requested curve, and
-confirms the read-back only when both channel blocks report that curve. The legacy builder selects
+The session builds it from the fresh state and writes both channels with the requested curve. The
+recorded A3936 pre-write state reports both channel blocks separately, while the recorded A3952 and
+A3968 states leave the second block absent (`FF`). All three models use the optional second-channel
+contract: the write is admitted and confirmed from the measured first channel; an absent second
+block (`FF`) does not block confirmation, and a second block that is present must carry the
+requested curve (a present contradictory channel is a typed mismatch, never `Applied`). A3936's
+channel independence was not measured and no post-write capture exists. The legacy builder selects
 the 90-byte `03 86` variant instead when the state's age-range byte (body 54) is the absent marker
 `FF` and the registration does not force hear-id support: A3952 uses that non-force registration,
 so a fresh `FF` at body 54 selects the `03 86` body and confirms it from a fresh `01 01`
@@ -1797,10 +1825,12 @@ No hardware `01 01` reply after `03 87` was captured for these models. The confi
 after-state is the recorded state with both channel blocks replaced by the requested curve and
 hear-id disabled, so it exercises the codec and the confirmation rule rather than the device. The
 second equalizer channel and the curve the device actually applies after the write are therefore
-not measured. Confirmation requires both channel blocks to report the requested curve; the body
-also carries the DRC-adjusted curve, so a device that reports that curve in `01 01` would leave
-the write unconfirmed. A hardware `01 01` capture after `03 87`, covering both channel blocks, is
-needed. **No physical capture of this read-back exists.**
+not measured. Confirmation uses the channel contract above: A3936 is optional like A3952 and
+A3968 — the write confirms from the measured first channel, an absent second block (`FF`) does not
+block it, and a present contradictory second block is a typed `EqualizerMismatch` (never `Applied`).
+The body also carries the DRC-adjusted curve, so a device that reports that curve in `01 01` would
+leave the write unconfirmed. A hardware `01 01` capture after `03 87`, covering both channel
+blocks, is needed. **No physical capture of this read-back exists.**
 
 An unrecognized TWS status byte is reported as no TWS status: the state stays readable, while the
 TWS-dependent button, cycle and equalizer writes are refused instead of choosing a half by
@@ -1881,10 +1911,12 @@ value outside the documented 0–4 scale is rejected before any frame is sent.
 
 The state carries two equalizer channel slots at body offsets 34–53. The capture
 reports the first channel (`120` raw for the eight exposed bands) and leaves the
-second absent. The `03 87` body repeats the requested curve for both channels, so
-a confirmed write requires **both** channels in the read-back: a reply that
-changed only the first channel is a typed mismatch, not `Applied`. Equalizer
-writes are also unavailable while the earbuds are not paired
+second absent (`FF`). The `03 87` body repeats the requested curve for both
+channels; a fresh reply confirms the write from the measured first channel, while
+a second channel that is present must carry the requested curve (a contradictory
+one is a typed mismatch). No hardware post-write capture exists for A3953, so the
+second channel's post-write value is unmeasured. Equalizer writes are also
+unavailable while the earbuds are not paired
 (`tws_connected == Some(false)`, state body offset 1, legacy `*_tws`
 registration). The check runs when the command is accepted and again on the
 fresh state before the write; an unavailable state sends no `03 87` frame.
@@ -2013,8 +2045,10 @@ after-states are independent legacy-derived protocol fixtures in
 no physical A3957 acceptance has been performed.
 
 The equalizer state also carries two channels, at body offsets 40–59, and the
-capture reports only the first one. As for A3953, a confirmed `03 87` write
-requires both channels in the read-back, and equalizer writes are unavailable
+capture reports only the first one while the second block starts with the `FF`
+absent marker. As for A3953, a confirmed `03 87` write is confirmed from the
+measured first channel; a present second channel must carry the requested curve,
+and no hardware post-write capture exists. Equalizer writes are unavailable
 while the earbuds are not paired (state body offset 1); the check runs at
 command acceptance and again on the fresh state before the write, and no
 `03 87` frame is sent in that case.
@@ -2032,16 +2066,24 @@ body comes from
 (`with_packet_from_firmware_1_6_1`, the packet from upstream issue 159) and
 reports firmware `01.61` on both earbuds.
 
-Both legacy test vectors carry a trailing tail the legacy parser tolerates and
-does not map to any field: one byte for A3947 and twelve bytes for A3955. The
-published fixtures are the **complete measured responses**, so the confirmed
-layout is exactly 159 bytes for A3947 and 155 bytes for A3955 and the retained
-tail keeps the layout measured on the device. A response that only carries the
-parsed prefix is therefore rejected, and an unverified extra tail stays
-read-only instead of being admitted as the measured layout. The original test
-vectors keep a real device serial at body offsets 16–31. The fixtures substitute
-the synthetic model-specific `3947TEST00000000` and `3955TEST00000000` values at
-the same offsets and recalculate the trailing checksum.
+The two committed files are complete `01 01` frames: a 169-byte frame carrying
+a 159-byte A3947 state body, and a 165-byte frame carrying a 155-byte A3955
+state body. The two-byte little-endian frame-length field at bytes 7–8 stores
+the **full frame length** (`169` / `165`), including the 5-byte inbound header,
+2-byte command, 2-byte length field and 1-byte checksum; the decoded state
+body is ten bytes smaller (`159` / `155`). The legacy parser maps fields through
+body offsets 157 for A3947 and 142 for A3955 and tolerates the retained trailing
+bytes (one for A3947 and twelve for A3955), which are part of the committed
+bodies. A response that only carries the parsed prefix is therefore rejected,
+and an unverified extra tail stays read-only instead of being admitted as the
+committed layout.
+
+The unmodified legacy test vectors in the legacy source keep a real device
+serial at body offsets 16–31. Both committed fixtures replace that entire
+16-byte field with the synthetic model-prefixed `3947TEST00000000` or
+`3955TEST00000000` value and recalculate the trailing checksum. They are masked
+legacy-derived references, not new hardware captures, and publish no real
+serial, MAC or peer identifier.
 
 | Fixture                                        | SHA-256                                                            |
 | ---------------------------------------------- | ------------------------------------------------------------------ |
@@ -2076,8 +2118,31 @@ state above. The A3947 gaming write is the one-byte `10 85` body from
 [its flag module](https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3947/modules/flag.rs),
 and the P40i immersive-experience write is the one-byte `12 81` body from
 [its outbound builder](https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3955/packets/outbound.rs).
-The state does not report the current immersive experience, so no read-back
-fixture exists for it.
+The full outbound `12 81` frame is 11 bytes: the 5-byte outbound header
+`08 EE 00 00 00`, the 2-byte command, the 2-byte frame-length field `0B 00`, the
+one-byte body and a 1-byte additive checksum. The one-byte body contains no
+identifiers; the state serial masking is described above. The state does not
+report the current immersive experience, so no read-back fixture exists for it.
+
+The `12 81` operation is acknowledgement-only. An empty acknowledgement carries
+no request ID, so a timeout leaves the command ambiguous on the current
+connection: the next `12 81` action (same or different value) is refused after
+its fresh pre-read and before its write frame with
+`CommandError::AcknowledgementAmbiguous`; a late ACK never confirms it, and no
+automatic replay occurs. A new session or an internal reconnect clears the
+ambiguity. If the sent frame is interrupted by EOF/Closed/transport failure
+before the acknowledgement, the session result is `CommandError::Unconfirmed`
+with the exact stage and cause, while an EOF before the frame is sent stays
+`Disconnected`; an already acknowledged action stays `Accepted` and only the
+connection fails. Android maps `Unconfirmed` to
+`ModularCommandFailure::ConfirmationInterrupted` with the exact cause and
+`AcknowledgementAmbiguous` to its own typed refusal whose message says the write
+was not sent and directs reconnect, not retry. The committed state and outbound
+literals are replayed through the generated UniFFI bindings in
+`A3955ImmersiveExperienceEndToEndTest.kt`; this is a scripted virtual RFCOMM
+test, not a hardware run. The same late-ACK and interruption cases are pinned by
+`core/crates/session/tests/ack_ambiguity.rs` and
+`core/crates/session/tests/a3955_interruption.rs`.
 
 The extended sound-mode fields are now decoded from the measured layouts. A byte
 outside the documented set decodes as `None` (for example an out-of-range manual
@@ -2131,17 +2196,19 @@ followed by a fresh state read; without the acknowledgement it reports
 `Unconfirmed`. No captured acknowledgement or post-reset block exists for either
 model, so the acknowledgement form is the shared #137 empty-response contract and
 the post-write button block is assembled from the documented write effect rather
-than a separate capture.
+than a separate capture. The connection-scoped ambiguity refusal above is scoped
+to the acknowledgement-only A3955 and A3909 writes; analogous `04 82` reset and
+`01 85` power-off ambiguity is not changed here.
 
 Both measured states report only the first equalizer channel: the second channel
 block at body offsets 49–58 (A3947) and 50–59 (A3955) begins with the absent
-marker. The `03 87` write still carries the requested curve twice, and the
-session confirms it only when the fresh reply reports the requested curve on
-both channels. The both-channel reply in
+marker (`FF`). The `03 87` write still carries the requested curve twice, and
+the session confirms the write from the measured first channel; a second channel
+that is present must carry the requested curve, so a contradictory one leaves
+the write unconfirmed. The both-channel reply in
 [the session tests](../../core/crates/session/tests/a3947_a3955.rs) is assembled
 by applying the documented write effect to the captured state, not a separate
-capture; a reply that updates only the first channel leaves the write
-unconfirmed.
+capture. No hardware post-write capture exists for these models.
 
 ## A3947 and A3955 equalizer write reference
 
@@ -2334,9 +2401,11 @@ The frame SHA-256 values are
 The session tests use the fixed frames to prove the conditional read, page
 reassembly in any order, the shared deadline, the masking and the forget
 re-read; they are not a captured P31i or R60i NC response. Each entry publishes
-the connection flag and an opaque `PeerId`; the address stays inside the session
-for the `0B 83` body and is never formatted, and the name is dropped while
-parsing.
+the connection flag, an opaque `PeerId` and an optional sanitized display label;
+the address stays inside the session for the `0B 83` body and is never
+formatted. The label is bounded to 32 UTF-8 bytes and rejects malformed,
+control-filled or empty names; `Debug` and diagnostics still redact it, and it
+never identifies the addressed peer.
 
 ## D1202 and D1202C flag writes
 

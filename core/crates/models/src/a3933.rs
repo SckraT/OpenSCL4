@@ -4,8 +4,8 @@ use crate::separate_identity::{decode_tws_status, decode_value_buttons};
 use crate::{
     AmbientNoiseCancelingMode, AmbientSoundModeCycle, AmbientSoundModeCycleState, BatteryLevels,
     DeviceState, EqualizerSetting, FirmwareVersion, ModelDriver, ModelError, RedactedSerial,
-    SoundMode, SoundModeControls, TransparencyMode, ambient_sound_mode_controls, battery_percent,
-    decode_flag,
+    SoundMode, SoundModeControls, TransparencyMode, ambient_sound_mode_controls, battery_charging,
+    battery_percent, decode_flag, host_device,
 };
 
 /// Body length of the measured A3933/A3939 state with the optional extra fields.
@@ -58,7 +58,7 @@ pub const AMBIENT_TRANSPARENCY_MODES: &[TransparencyMode] = &[
 
 const SOUND_MODE: usize = SOUND_MODE_FIELDS.start;
 const SOUND_MODE_CONTROLS: Range<usize> = 117..120;
-const BATTERY_SCALE: u8 = 5;
+pub const BATTERY_SCALE: u8 = 5;
 /// Number of equalizer bands carried by the family's curves.
 pub const EQUALIZER_BAND_COUNT: usize = 10;
 
@@ -92,8 +92,6 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
     let controls = ambient_sound_mode_controls(noise_canceling, transparency, custom)?;
     let (equalizer_left, equalizer_right) = equalizer_channels(body);
     Ok(DeviceState {
-        extended_sound_modes: None,
-        anc_personalized_to_ear_canal: None,
         model,
         battery: BatteryLevels {
             device: None,
@@ -101,8 +99,8 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
             right: battery_percent(body[3], BATTERY_SCALE, 0)?,
             case: case_battery_level(body)?,
         },
-        battery_charging: None,
-        volume: None,
+        battery_charging_left: Some(battery_charging(body[4])),
+        battery_charging_right: Some(battery_charging(body[5])),
         sound_mode: Some(sound_mode),
         sound_mode_controls: Some(SoundModeControls::Ambient(controls)),
         equalizer: equalizer_left.or(equalizer_right),
@@ -112,39 +110,15 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         // byte and the connected flag. Only the measured flag values are a
         // confirmed status; any other byte stays unobserved.
         tws_connected: decode_tws_status(body)?,
-        host_device: None,
+        host_device: host_device(body),
         buttons: decode_value_buttons(body, BUTTON_CONFIGURATION),
-        family_buttons: None,
         touch_tone: extra_flag(body, TOUCH_TONE),
-        side_tone: None,
-        tws_status: None,
-        dual_buttons: None,
         ambient_sound_mode_cycle: ambient_sound_mode_cycle(body),
         gaming_mode: gaming_mode(body),
-        auto_power_off: None,
-        case_features: None,
-        ldac: None,
-        voice_prompt: None,
         wearing_detection: extra_flag(body, WEARING_DETECTION),
-        dual_connections: None,
-        spatial_audio: None,
-        sound_leak_compensation: None,
-        surround_sound: None,
-        touch_lock: None,
-        case_language: None,
-        press_sensitivity: None,
-        listening_mode: None,
-        default_listening_mode: None,
-        noise_canceling: None,
-        sleep_audio: None,
-        firmware_device: None,
         firmware_left: FirmwareVersion::parse(&body[FIRMWARE.start..FIRMWARE.start + 5])?,
         firmware_right: FirmwareVersion::parse(&body[FIRMWARE.start + 5..FIRMWARE.end])?,
-        firmware_case: None,
-        easy_chat: None,
-        air_pressure: None,
-        settings: crate::SettingsSnapshot::default(),
-        paired: None,
+        ..DeviceState::empty(model)
     })
 }
 

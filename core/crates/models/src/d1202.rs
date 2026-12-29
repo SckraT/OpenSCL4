@@ -16,7 +16,7 @@ use crate::{
     FamilyButtonConfiguration, FamilyButtonStatus, FirmwareVersion, HostDevice, LimitHighVolume,
     ModelDriver, ModelError, RedactedSerial, SettingsSnapshot, SoundMode, SoundModeControls,
     SpatialAudioCommand, SpatialAudioMode, SpatialAudioState, SpatialAudioWrite,
-    VolumeLimitRefreshRate, battery_percent, decode_flag,
+    VolumeLimitRefreshRate, battery_charging, battery_percent, decode_flag,
 };
 
 /// Body length of both measured state layouts.
@@ -98,7 +98,7 @@ pub const DUAL_CONNECTIONS: usize = 131;
 /// Body offsets of the high-volume limit fields.
 pub const LIMIT_HIGH_VOLUME: Range<usize> = 134..137;
 /// Ten-step battery scale with a one-step offset.
-const BATTERY_SCALE: (u8, u8) = (10, 1);
+pub const BATTERY_SCALE: (u8, u8) = (10, 1);
 /// Length of the measured equalizer write body.
 pub const EQUALIZER_WRITE_LENGTH: usize = 114;
 
@@ -211,8 +211,8 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
             )?,
             case: battery_percent(body[CASE_BATTERY], BATTERY_SCALE.0, BATTERY_SCALE.1)?,
         },
-        battery_charging: None,
-        volume: None,
+        battery_charging_left: Some(battery_charging(body[BATTERY_LEVELS.start + 2])),
+        battery_charging_right: Some(battery_charging(body[BATTERY_LEVELS.start + 3])),
         sound_mode: Some(sound_mode),
         sound_mode_controls: Some(SoundModeControls::D1202(controls)),
         equalizer: equalizer_left.or(equalizer_right),
@@ -220,45 +220,21 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         equalizer_right,
         tws_connected,
         host_device: Some(host_device),
-        buttons: None,
         family_buttons: family_buttons(model, body),
         touch_tone,
-        side_tone: None,
-        tws_status: None,
-        dual_buttons: None,
-        ambient_sound_mode_cycle: None,
-        gaming_mode: None,
         auto_power_off: auto_power_off(body),
-        case_features: None,
         spatial_audio: spatial_audio(body),
-        sound_leak_compensation: None,
-        surround_sound: None,
-        touch_lock: None,
-        case_language: None,
-        press_sensitivity: None,
         ldac,
-        voice_prompt: None,
-        wearing_detection: None,
         dual_connections,
-        extended_sound_modes: None,
-        anc_personalized_to_ear_canal: None,
-        listening_mode: None,
-        default_listening_mode: None,
-        noise_canceling: None,
-        sleep_audio: None,
-        firmware_device: None,
         firmware_left: FirmwareVersion::parse(&body[FIRMWARE_LEFT])?,
         firmware_right: FirmwareVersion::parse(&body[FIRMWARE_RIGHT])?,
-        firmware_case: None,
-        easy_chat: None,
-        air_pressure: None,
         settings: SettingsSnapshot {
             ldac,
             low_battery_prompt,
             limit_high_volume,
             ..SettingsSnapshot::default()
         },
-        paired: None,
+        ..DeviceState::empty(model)
     })
 }
 
@@ -377,6 +353,61 @@ pub fn ambient_sound_mode_write(mode: SoundMode, controls: [u8; 7]) -> Result<[u
     body[0] = mode.wire();
     body[1..].copy_from_slice(&controls);
     Ok(body)
+}
+
+/// The value the measured seven-byte block reports for one managed field.
+///
+/// The legacy structures decode the manual noise-canceling strength through
+/// their 1..=5 clamp and the adaptive strength as a named enum, so an adaptive
+/// byte outside the three documented values reports the enum's default, exactly
+/// as the legacy parser does. The booleans require the two documented bytes.
+pub fn managed_value(controls: [u8; 7], field: crate::ManagedSoundModeField) -> Option<u8> {
+    use crate::ManagedSoundModeField as Field;
+    match field {
+        Field::ManualNoiseCanceling => Some((controls[0] >> 4).clamp(1, 5)),
+        // The legacy `AdaptiveNoiseCancelingNamedStrength::from_byte` maps an
+        // unrecognized byte to its default, `Weak`.
+        Field::AdaptiveNoiseCancelingLevel => Some(match controls[0] & 0x0f {
+            known @ 0..=2 => known,
+            _ => 0,
+        }),
+        Field::TransparencyMode => (controls[1] <= 1).then_some(controls[1]),
+        Field::NoiseCancelingMode => (controls[2] <= 2).then_some(controls[2]),
+        Field::WindNoiseSuppression => Some(controls[3] & 1),
+        Field::MultiSceneNoiseCanceling => (controls[5] <= 2).then_some(controls[5]),
+        Field::RealTimeAdaptiveNoiseCanceling => (controls[6] <= 1).then_some(controls[6]),
+        Field::ManualTransparency => None,
+    }
+}
+
+/// Builds the family's sound-mode body with one managed field changed.
+///
+/// Every other byte of the seven-byte block is echoed from the confirmed state;
+/// the wind byte keeps its detection bit. A field the block does not report, or
+/// a value outside the family's documented values, is a typed refusal before any
+/// frame.
+pub fn managed_write(
+    mode: SoundMode,
+    controls: [u8; 7],
+    field: crate::ManagedSoundModeField,
+    value: u8,
+) -> Result<[u8; 8], ModelError> {
+    use crate::ManagedSoundModeField as Field;
+    let mut controls = controls;
+    match field {
+        Field::ManualNoiseCanceling if (1..=5).contains(&value) => {
+            controls[0] = (value << 4) | (controls[0] & 0x0f);
+        }
+        Field::TransparencyMode if value <= 1 => controls[1] = value,
+        Field::NoiseCancelingMode if value <= 2 => controls[2] = value,
+        Field::WindNoiseSuppression if value <= 1 => {
+            controls[3] = (controls[3] & !1) | value;
+        }
+        Field::MultiSceneNoiseCanceling if value <= 2 => controls[5] = value,
+        Field::RealTimeAdaptiveNoiseCanceling if value <= 1 => controls[6] = value,
+        _ => return Err(ModelError::InvalidSoundModeWrite),
+    }
+    ambient_sound_mode_write(mode, controls)
 }
 
 /// Builds the measured equalizer write from a fresh state response.

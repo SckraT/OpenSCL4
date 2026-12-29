@@ -1,0 +1,94 @@
+#441 · Compact Windows tray panel — component evidence
+
+Branch `codex/tray-441-panel`; base `6ffbed9c3f25a13d8ee49e5377dcf43092dd2192` (origin/master).
+Component revision `27bc59f648a31eb46452659bed03fdbdaf78d5c2`; this note and the screenshots are a following evidence commit on the same branch.
+
+Scope: W3 (#441) only — `desktop/ui/tray_panel.slint`, its own Slint unit, the headless component tests, the five
+new strings in 15 language documents and the UI kit contract. This is not a Windows UI Automation run of the tray:
+the notification-area icon is not wired to the panel before W7 (#445), and its shell acceptance is #446. No real
+device, socket or session is involved in this evidence.
+
+## Review-round changes (rounds 1–2)
+
+- A pending key on an already selected/applied tile is now drawn in that tile's own ink: a 2 px on-primary ring
+  and an on-primary pending mark on the primary fill, on-primary-container ink on the matched state 1 fill, text
+  on an ordinary tile. The shared muted `StatusIcon` is no longer used there. Headless checks cover
+  `mode-index == pending-mode`, an applied (state 2) pending preset and a matched (state 1) pending preset; the
+  software-rendered test counts the on-primary and muted pixels in both themes.
+- `TrayPanel` has an additive `available-height: length` property (default `0px` = the natural height).
+  A positive value caps the panel and scrolls its whole content, inside `ScrollArea`, with an 8 px bar at the
+  right edge. The bar is an overlay (the new additive `ScrollArea.bar-overlay` property) without a reserved gutter
+  and is inset by `Theme.radius-panel`; the root has `clip: true` with the same radius, so scrolled content and the
+  bar stay inside the rounded panel. The 16 logical px side paddings, card width and full-width footer divider are
+  unchanged from the mockup. Tab focus scrolls the focused control — including the shared `Button`'s outward 3 px
+  ring (`FocusScope` includes the ring) — into view; a regression test caps 125 % content to an 800 px host window,
+  then reaches and activates the last preset, Open and Quit by Tab, checks their focus rings stay inside 0..800,
+  and also scrolls by the pointer wheel and back. W7 passes the height the W2 work-area placement allows.
+- The content scale matrix now also measures **110 %** in the headless and software-rendered tests (100/110/125).
+- Footer hierarchy: `Open OpenSCL4` is the accent ghost button at weight 600; `Quit` is quiet (muted foreground) at
+  weight 400. Preset buttons use the pill shape (`Theme.radius-panel`). The shared `Button` gained additive
+  `quiet` and `text-weight` properties (defaults unchanged); the other shared controls are unchanged.
+- The source test now checks that the panel code never references `AppState` or `Actions` after comments are
+  stripped (the shared components still import `types.slint` transitively, which is expected).
+
+## Screenshots
+
+The PNGs were rendered by a temporary Slint window harness around the committed `desktop/ui/tray_panel.slint` with
+Onest, the selected language from `desktop/translations`, the app `Theme` palette and the stated content scale.
+The harness is not committed. The window adds a 16 logical px `Theme.bg` margin around the panel; the host display
+was at 125 % (images are physical pixels, e.g. 510 px wide for 408 logical px). The images carry no window title,
+machine path, device identifier or other desktop content. They live under `docs/images/`:
+
+| File | State shown |
+| --- | --- |
+| `441-tray-panel-light-en-ready.png` | Light, EN, 100 % content scale: Space One Pro, Connected, 60 %, three modes (Noise canceling selected), three presets, footer. |
+| `441-tray-panel-dark-en-ready.png` | The same state in the dark theme. |
+| `441-tray-panel-light-ru-ready.png` | Light, RU, 100 %. |
+| `441-tray-panel-dark-ru-ready.png` | Dark, RU, 100 %. |
+| `441-tray-panel-light-en-batteries.png` | TWS: Left 97 %, Right 0 % (a real zero with an empty bar), Case Unknown; a disabled mode. |
+| `441-tray-panel-light-en-failed.png` | Connection failed with Retry (`can-retry`). |
+| `441-tray-panel-dark-en-no-device.png` | No model name, “No devices” and Connect (`can-connect`). |
+| `441-tray-panel-dark-en-connecting.png` | Connecting… while the link is being established (no connection buttons). |
+| `441-tray-panel-dark-ru-recovering.png` | Reconnecting… with the last confirmed data, dimmed and disabled. |
+| `441-tray-panel-light-ru-pending.png` | Pending unselected mode (Обычный) and pending preset (Работа) while busy, the matched/applied styles and a command-failed notice. |
+| `441-tray-panel-dark-en-partial-retry.png` | Ready link after the preset was applied only in part; Retry in the notice. |
+| `441-tray-panel-light-en-pending-selected.png` | Pending key on the already selected mode and the applied preset: on-primary ring and mark on the primary fill. |
+| `441-tray-panel-dark-en-pending-selected.png` | The same pending-on-confirmed state in the dark theme. |
+| `441-tray-panel-light-ru-125-long.png` | Content scale 125 %, long RU model/mode/preset names, five modes, five presets and four batteries, capped at `available-height: 800px` (a 1080p screen at 125 % is 864 logical px high in total, so its work area is smaller; the 800 px budget is conservative); the scroll bar is visible inside the rounded edge. |
+| `441-tray-panel-light-ru-125-long-scrolled.png` | The same capped panel scrolled to the bottom: last presets and the whole Open/Quit footer are reachable. |
+
+## Automated checks on the component revision
+
+| Command | Result |
+| --- | --- |
+| `cargo fmt --all --check` | exit 0 |
+| `cargo test --locked -p openscq30-desktop --test translations` | 21 passed, 0 failed |
+| `cargo test --locked -p openscq30-desktop --test tray_panel --test tray_panel_visual` | 15 passed + 4 passed |
+| `cargo test --locked -p openscq30-desktop` | 497 passed, 0 failed (447 lib, 2 build_resources, 1 device_art, 6 entrypoint, 21 translations, 15 tray_panel, 4 tray_panel_visual, 1 windows_console) |
+| `cargo clippy --locked -p openscq30-desktop --all-targets -- -D warnings` | exit 0 |
+| `python -B -m unittest discover -s scripts/tests` | 126 tests, OK |
+| `prettier --check desktop/ui/UI_KIT.md desktop/ui/GUIDE.md desktop/ui/SOURCE.md docs/history/upstream.md` | all matched files use Prettier style |
+| `git diff --check` | exit 0 |
+
+The Slint build script prints its own deprecation warning for the exported non-Window root component (“Exported
+component 'TrayPanel' doesn't inherit Window. This is deprecated”); the agreed contract requires `TrayPanel` to
+inherit `Rectangle`, and the component is generated and tested. The warning is not a Rust or Clippy diagnostic.
+
+What the tests cover: identity, catalog art, connection words, Connect/Retry gating, a single/whole-device/TWS/one
+side battery, 0 % vs unknown, empty and hidden sections with no remaining space, mode/preset states (confirmed,
+pending on an unselected, selected, matched or applied tile, disabled), callback keys rather than indices, more
+than three entries and long labels at 125 % without overlap, bounded-height scrolling through Tab to the last
+preset and Quit (including the outward focus ring) and by the pointer wheel, symmetric 16 px card margins and a
+full-width divider, rounded clipping of the scrolled content and bar, notices and Retry, EN/RU text, light/dark
+and the purple/sage accent pixels including pending ink,
+live language and content-scale switches, the Tab order over enabled controls with one visible focus ring,
+Space/Enter activation, and the absence of LDAC/gaming/multipoint from the panel. The tests read the real
+component through `i-slint-backend-testing` and through a software-rendered `MinimalSoftwareWindow`, not a text
+mirror.
+
+Not checked here: real tray icon/window placement and Windows UIA (#445/#446); a real device or session; UIA runs
+and screenshots of the shell; a height budget other than the pinned 800 px at 125 % content scale (W7 chooses the
+real work-area height for its placement); bar-thumb dragging (pointer wheel scroll is covered; drag-panning is
+disabled in the shared `ScrollArea`). The host window keeps `default-font-family: "Onest"` and
+`default-font-size: Theme.font-body` for the shared `Button`/`Banner` text, as `AppWindow` does; the screenshots
+were rendered with those window defaults.

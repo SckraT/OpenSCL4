@@ -3,6 +3,7 @@
 
 use crate::i18n::fl;
 use crate::settings::{Setting, SettingId, Value};
+use openscl4_models::{AmbientNoiseCancelingMode, ModelDriver, SoundMode, TransparencyMode};
 
 use super::SettingMap;
 
@@ -22,6 +23,49 @@ pub mod ambient_mode {
     pub const ALL: &[&str] = &[NOISE_CANCELING, TRANSPARENCY, NORMAL, AIRPLANE];
 }
 
+/// The ambient modes a client offers as one choice each, in the order the core's `SoundMode` declares them and the
+/// legacy ambient select lists them: noise canceling, transparency and normal.
+///
+/// A client filters this shared list by the model's own registration instead of building its own order, so the release
+/// clients and the closed pilot cannot show the same device in different orders. Airplane mode is not a choice: no
+/// model registers it as a selectable mode.
+pub const MODE_CHOICES: &[SoundMode] = &[
+    SoundMode::NoiseCanceling,
+    SoundMode::Transparency,
+    SoundMode::Normal,
+];
+
+/// The ambient modes `model` offers as choices, in [`MODE_CHOICES`] order.
+///
+/// A model without the ambient-mode write gets no choices, and a model whose registration excludes a mode does not
+/// offer it: the caller never draws a control whose command the session would refuse before any frame.
+pub fn ambient_mode_choices(model: ModelDriver) -> Vec<SoundMode> {
+    if !model.capabilities().ambient_sound_mode_write {
+        return Vec::new();
+    }
+    MODE_CHOICES
+        .iter()
+        .copied()
+        .filter(|mode| model.supports_ambient_mode(*mode))
+        .collect()
+}
+
+/// The localized name of an ambient sound mode value a device reports.
+///
+/// The words come from the same catalogs the release clients translate their sound-mode options from (the
+/// `Translate` derive of the legacy enums uses these ids), so a client that reads only the modular confirmed state,
+/// without the legacy settings snapshot, still shows the window's words instead of an empty label or an English
+/// literal. `None` for a value no measured device uses.
+pub fn ambient_mode_label(mode: &str) -> Option<String> {
+    Some(match mode {
+        ambient_mode::NOISE_CANCELING => fl!("noise-canceling"),
+        ambient_mode::TRANSPARENCY => fl!("transparency"),
+        ambient_mode::NORMAL => fl!("normal"),
+        ambient_mode::AIRPLANE => fl!("airplane-mode"),
+        _ => return None,
+    })
+}
+
 /// The names a device gives its noise canceling mode. The mode whose strength the user sets is called `Manual` on
 /// some devices and `Custom` on others, and both mean the same thing to a client: the device is not choosing.
 pub mod noise_canceling_mode {
@@ -34,6 +78,29 @@ pub mod noise_canceling_mode {
 
     /// Every name a rule may read. The shared examples must cover each one.
     pub const ALL: &[&str] = &[MANUAL, CUSTOM, ADAPTIVE];
+}
+
+/// The window's words for a shared ambient noise-canceling sub-mode.
+///
+/// The modular state reports the sub-mode as a typed value, without the legacy select's translated options. The words
+/// live here as the shared client's own data, using the same catalog keys, so a client shows the window's words without
+/// depending on a legacy driver registration.
+pub fn ambient_noise_canceling_mode_label(mode: AmbientNoiseCancelingMode) -> String {
+    match mode {
+        AmbientNoiseCancelingMode::Transport => fl!("transport"),
+        AmbientNoiseCancelingMode::Outdoor => fl!("outdoor"),
+        AmbientNoiseCancelingMode::Indoor => fl!("indoor"),
+        AmbientNoiseCancelingMode::Custom => fl!("custom"),
+    }
+}
+
+/// The window's words for a shared ambient transparency sub-mode, from the shared client's own keys, so the pilot
+/// shows exactly the release window's words without importing a legacy driver registration.
+pub fn ambient_transparency_mode_label(mode: TransparencyMode) -> String {
+    match mode {
+        TransparencyMode::FullyTransparent => fl!("fully-transparent"),
+        TransparencyMode::VocalMode => fl!("vocal-mode"),
+    }
 }
 
 // Models that keep the mode and its strength as one position from 1 to 11, which is what the scale shows. They offer
@@ -181,22 +248,47 @@ fn strength_is_set_by_user(settings: &SettingMap, mode_id: SettingId) -> bool {
     }
 }
 
+/// The scale position of a mode at a strength, or None for a mode the scale does not show.
+///
+/// The strength is used as reported: a device reading outside the writable range stays outside it, exactly as
+/// `sound_mode_scale_value` read the device value before. Callers that accept the strength from stored or user
+/// input clamp it to the writable `1..=5` range themselves. A mode without a strength is at the weakest
+/// position of that mode (`7` for noise canceling, `5` for transparency), which is also what the device picks
+/// when switching to it.
+pub fn scale_position(mode: &str, strength: Option<i32>) -> Option<i32> {
+    let strength = strength.unwrap_or(1);
+    match mode {
+        ambient_mode::TRANSPARENCY => Some(SCALE_NORMAL - strength),
+        ambient_mode::NORMAL => Some(SCALE_NORMAL),
+        ambient_mode::NOISE_CANCELING => Some(SCALE_NORMAL + strength),
+        _ => None,
+    }
+}
+
+/// The mode and the strength of a scale position, or None for a position outside the scale. The strength is None
+/// for the normal mode, which has no adjustable one.
+pub fn scale_mode(position: i32) -> Option<(&'static str, Option<i32>)> {
+    match position {
+        SCALE_MIN..=5 => Some((ambient_mode::TRANSPARENCY, Some(SCALE_NORMAL - position))),
+        6 => Some((ambient_mode::NORMAL, None)),
+        7..=SCALE_MAX => Some((ambient_mode::NOISE_CANCELING, Some(position - SCALE_NORMAL))),
+        _ => None,
+    }
+}
+
 /// The scale position of the current mode, or None in other modes such as airplane mode.
 pub fn sound_mode_scale_value(settings: &SettingMap) -> Option<i32> {
     let (_, mode) = ambient(settings)?;
-    // a mode without a strength is at the weakest one, which is also what the device picks when switching to it
     let strength = |id| match settings.get(&id) {
-        Some(Setting::I32Range { value, .. }) => *value,
-        _ => 1,
-    };
-    match mode {
-        ambient_mode::TRANSPARENCY => Some(SCALE_NORMAL - strength(SettingId::ManualTransparency)),
-        ambient_mode::NORMAL => Some(SCALE_NORMAL),
-        ambient_mode::NOISE_CANCELING => {
-            Some(SCALE_NORMAL + strength(SettingId::ManualNoiseCanceling))
-        }
+        Some(Setting::I32Range { value, .. }) => Some(*value),
         _ => None,
-    }
+    };
+    let strength = match mode {
+        ambient_mode::NOISE_CANCELING => strength(SettingId::ManualNoiseCanceling),
+        ambient_mode::TRANSPARENCY => strength(SettingId::ManualTransparency),
+        _ => None,
+    };
+    scale_position(mode, strength)
 }
 
 /// The settings that put the device at a scale position, sent together.
@@ -267,6 +359,18 @@ mod tests {
     fn without(mut settings: SettingMap, id: SettingId) -> SettingMap {
         settings.remove(&id);
         settings
+    }
+
+    #[test]
+    fn every_ambient_mode_has_a_localized_label() {
+        for mode in ambient_mode::ALL {
+            let label = ambient_mode_label(mode);
+            assert!(
+                label.as_deref().is_some_and(|label| !label.is_empty()),
+                "{mode} has a label"
+            );
+        }
+        assert_eq!(None, ambient_mode_label("SomeModeNoDeviceUses"));
     }
 
     #[test]
@@ -490,5 +594,339 @@ mod tests {
             );
             assert_eq!(Some(position), sound_mode_scale_value(&values));
         }
+    }
+
+    #[test]
+    fn a_position_and_its_mode_and_strength_round_trip() {
+        for position in SCALE_MIN..=SCALE_MAX {
+            let (mode, strength) = scale_mode(position).expect("every position is on the scale");
+            assert_eq!(Some(position), scale_position(mode, strength), "{position}");
+        }
+        assert_eq!(Some((ambient_mode::NORMAL, None)), scale_mode(SCALE_NORMAL));
+        assert_eq!(None, scale_mode(SCALE_MIN - 1));
+        assert_eq!(None, scale_mode(SCALE_MAX + 1));
+        assert_eq!(None, scale_position(ambient_mode::AIRPLANE, Some(3)));
+    }
+
+    /// The device value was read without clamping before the helpers were extracted; the release clients must
+    /// not start changing an out-of-range reading.
+    #[test]
+    fn a_measured_strength_outside_the_writable_range_is_read_as_measured() {
+        assert_eq!(
+            Some(15),
+            sound_mode_scale_value(&device(ambient_mode::NOISE_CANCELING, 9, 2))
+        );
+        assert_eq!(
+            Some(6),
+            sound_mode_scale_value(&device(ambient_mode::TRANSPARENCY, 3, 0))
+        );
+        assert_eq!(
+            Some(SCALE_NORMAL + 9),
+            scale_position(ambient_mode::NOISE_CANCELING, Some(9))
+        );
+    }
+
+    /// The modular confirmed state carries the typed sub-modes; every value a device can report has a label, from
+    /// the shared client's own keys without a legacy driver registration.
+    #[test]
+    fn every_shared_ambient_sub_mode_has_the_windows_words() {
+        for mode in [
+            AmbientNoiseCancelingMode::Transport,
+            AmbientNoiseCancelingMode::Outdoor,
+            AmbientNoiseCancelingMode::Indoor,
+            AmbientNoiseCancelingMode::Custom,
+        ] {
+            assert!(!ambient_noise_canceling_mode_label(mode).is_empty());
+        }
+        for mode in [
+            TransparencyMode::FullyTransparent,
+            TransparencyMode::VocalMode,
+        ] {
+            assert!(!ambient_transparency_mode_label(mode).is_empty());
+        }
+    }
+
+    /// The shared choice order and the models' subsets come from the modular core. If the core changes which ambient
+    /// mode a model can select, this test fails instead of letting a client draw a control the session would refuse.
+    #[test]
+    fn the_choice_order_follows_the_core_model_registry() {
+        // Every model whose session writes the ambient mode offers the three shared choices in the shared order.
+        let full_family = [
+            ModelDriver::A3004,
+            ModelDriver::A3027,
+            ModelDriver::A3030,
+            ModelDriver::A3031,
+            ModelDriver::A3028,
+            ModelDriver::A3029,
+            ModelDriver::A3035,
+            ModelDriver::A3040,
+            ModelDriver::A3062,
+            ModelDriver::A3931,
+            ModelDriver::A3933,
+            ModelDriver::A3935,
+            ModelDriver::A3936,
+            ModelDriver::A3939,
+            ModelDriver::A3952,
+            ModelDriver::A3953,
+            ModelDriver::A3957,
+            ModelDriver::A3959,
+            ModelDriver::A3947,
+            ModelDriver::A3955,
+            ModelDriver::A3968,
+            ModelDriver::D1202,
+            ModelDriver::D1202C,
+        ];
+        for model in full_family {
+            assert!(
+                model.capabilities().ambient_sound_mode_write,
+                "{model:?} writes the ambient mode"
+            );
+            assert_eq!(
+                MODE_CHOICES,
+                ambient_mode_choices(model).as_slice(),
+                "{model:?} offers the shared modes in the shared order"
+            );
+        }
+        // A registration that excludes a mode gets the subset, still in the shared order.
+        assert_eq!(
+            vec![SoundMode::Transparency, SoundMode::Normal],
+            ambient_mode_choices(ModelDriver::A3930),
+            "the A3930 has no noise-canceling mode"
+        );
+        assert_eq!(
+            MODE_CHOICES,
+            ambient_mode_choices(ModelDriver::A3951).as_slice(),
+            "the A3951 offers all three"
+        );
+        // A model without the write offers no choice at all, so no control is invented for it.
+        for model in [
+            ModelDriver::A3005,
+            ModelDriver::A3033,
+            ModelDriver::A3116,
+            ModelDriver::A3330,
+            ModelDriver::A3388,
+            ModelDriver::A3876,
+            ModelDriver::A3909,
+            ModelDriver::A3926,
+            ModelDriver::A3944,
+            ModelDriver::A3945,
+            ModelDriver::A3948,
+            ModelDriver::A3949,
+            ModelDriver::A3954,
+            ModelDriver::D1101,
+            ModelDriver::D1301,
+        ] {
+            assert!(
+                !model.capabilities().ambient_sound_mode_write,
+                "{model:?} has no ambient write"
+            );
+            assert!(
+                ambient_mode_choices(model).is_empty(),
+                "{model:?} gets no choice"
+            );
+        }
+        // The core's `SoundMode` order is the shared order: airplane mode is never a choice.
+        assert!(!MODE_CHOICES.contains(&SoundMode::AirplaneMode));
+    }
+
+    #[test]
+    #[should_panic(expected = "scale position order")]
+    fn rejects_reordered_reference_modes() {
+        let mut reference = sound_mode_reference();
+        reference["positions"]
+            .as_array_mut()
+            .expect("positions")
+            .swap(0, 10);
+        assert_scale_positions(&reference);
+    }
+
+    fn assert_scale_positions(reference: &serde_json::Value) {
+        let positions = reference["positions"].as_array().expect("positions");
+        assert_eq!(11, positions.len());
+        for (index, entry) in positions.iter().enumerate() {
+            let position = i32::try_from(index + 1).expect("position fits i32");
+            assert_eq!(entry["position"], position, "scale position order");
+            let mode = entry["mode"].as_str().expect("mode");
+            let strength = entry["strength"]
+                .as_i64()
+                .map(|value| i32::try_from(value).expect("strength fits i32"));
+            assert_eq!(Some((mode, strength)), scale_mode(position), "{position}");
+            assert_eq!(
+                entry["settings"],
+                serialized_scale_settings(position),
+                "{position}"
+            );
+            let strength = strength.unwrap_or(1);
+            assert_eq!(
+                Some(position),
+                sound_mode_scale_value(&device(static_mode(mode), strength, strength)),
+                "{position}"
+            );
+        }
+    }
+
+    fn sound_mode_reference() -> serde_json::Value {
+        serde_json::from_str(include_str!("fixtures/sound_mode_reference.json"))
+            .expect("the recorded sound mode reference is JSON")
+    }
+
+    fn serialized_scale_settings(position: i32) -> serde_json::Value {
+        let settings: Vec<(String, serde_json::Value)> = sound_mode_scale_settings(position)
+            .into_iter()
+            .map(|(id, value)| {
+                let id: &str = <&str>::from(id);
+                (
+                    id.to_string(),
+                    serde_json::to_value(value).expect("the value is JSON"),
+                )
+            })
+            .collect();
+        serde_json::to_value(settings).expect("the settings are JSON")
+    }
+
+    fn static_mode(mode: &str) -> &'static str {
+        match mode {
+            ambient_mode::NOISE_CANCELING => ambient_mode::NOISE_CANCELING,
+            ambient_mode::TRANSPARENCY => ambient_mode::TRANSPARENCY,
+            ambient_mode::NORMAL => ambient_mode::NORMAL,
+            ambient_mode::AIRPLANE => ambient_mode::AIRPLANE,
+            other => panic!("the reference names a known mode: {other}"),
+        }
+    }
+
+    /// The shared scale 1..=11, its neutral position and extremes, the sub-mode words, the supported models and the
+    /// unavailable or unknown states match the reference recorded before the client stopped importing the old driver
+    /// enums. The reference is a fixed fixture, not derived from the functions under test.
+    #[test]
+    fn the_sound_mode_scale_matches_the_recorded_reference() {
+        let reference = sound_mode_reference();
+        assert_eq!(reference["constants"]["min"], SCALE_MIN);
+        assert_eq!(reference["constants"]["normal"], SCALE_NORMAL);
+        assert_eq!(reference["constants"]["max"], SCALE_MAX);
+
+        assert_scale_positions(&reference);
+        assert_eq!(Some((ambient_mode::NORMAL, None)), scale_mode(SCALE_NORMAL));
+        assert_eq!(
+            Some((ambient_mode::TRANSPARENCY, Some(5))),
+            scale_mode(SCALE_MIN)
+        );
+        assert_eq!(
+            Some((ambient_mode::NOISE_CANCELING, Some(5))),
+            scale_mode(SCALE_MAX)
+        );
+
+        for entry in reference["outOfRange"].as_array().expect("out of range") {
+            let position = i32::try_from(entry["position"].as_i64().expect("position"))
+                .expect("position fits i32");
+            assert!(entry["scaleMode"].is_null());
+            assert_eq!(None, scale_mode(position), "{position}");
+        }
+        assert_eq!(
+            reference["clampedSettings"]["0"],
+            serialized_scale_settings(0)
+        );
+        assert_eq!(
+            reference["clampedSettings"]["12"],
+            serialized_scale_settings(12)
+        );
+
+        for entry in reference["scaleValueCases"]
+            .as_array()
+            .expect("scale value cases")
+        {
+            let mode = entry["mode"].as_str().expect("mode");
+            let strength = entry["strength"]
+                .as_i64()
+                .map(|value| i32::try_from(value).expect("strength fits i32"));
+            let expected = entry["expected"]
+                .as_i64()
+                .map(|value| i32::try_from(value).expect("expected fits i32"));
+            assert_eq!(expected, scale_position(mode, strength), "{entry}");
+        }
+
+        for (mode, expected) in reference["ambientLabels"]
+            .as_object()
+            .expect("ambient labels")
+        {
+            assert_eq!(
+                expected.as_str(),
+                ambient_mode_label(mode).as_deref(),
+                "{mode}"
+            );
+        }
+        let noise_labels = reference["noiseCancelingSubModeLabels"]
+            .as_object()
+            .expect("noise canceling labels");
+        assert_eq!(4, noise_labels.len());
+        for (name, expected) in noise_labels {
+            let mode = match name.as_str() {
+                "Transport" => AmbientNoiseCancelingMode::Transport,
+                "Outdoor" => AmbientNoiseCancelingMode::Outdoor,
+                "Indoor" => AmbientNoiseCancelingMode::Indoor,
+                "Custom" => AmbientNoiseCancelingMode::Custom,
+                other => panic!("{other}"),
+            };
+            assert_eq!(
+                expected.as_str(),
+                Some(ambient_noise_canceling_mode_label(mode).as_str()),
+                "{name}"
+            );
+        }
+        let transparency_labels = reference["transparencySubModeLabels"]
+            .as_object()
+            .expect("transparency labels");
+        assert_eq!(2, transparency_labels.len());
+        for (name, expected) in transparency_labels {
+            let mode = match name.as_str() {
+                "FullyTransparent" => TransparencyMode::FullyTransparent,
+                "VocalMode" => TransparencyMode::VocalMode,
+                other => panic!("{other}"),
+            };
+            assert_eq!(
+                expected.as_str(),
+                Some(ambient_transparency_mode_label(mode).as_str()),
+                "{name}"
+            );
+        }
+
+        for case in reference["supportsScale"]
+            .as_array()
+            .expect("supports scale")
+        {
+            let model = case["model"].as_str().expect("model");
+            let modes: Vec<&'static str> = case["modes"]
+                .as_array()
+                .expect("modes")
+                .iter()
+                .map(|mode| static_mode(mode.as_str().expect("mode")))
+                .collect();
+            let settings = if modes.is_empty() {
+                SettingMap::new()
+            } else {
+                SettingMap::from([(SettingId::AmbientSoundMode, select(&modes, modes[0]))])
+            };
+            assert_eq!(
+                case["expected"].as_bool().expect("expected"),
+                supports_sound_mode_scale(model, &settings),
+                "{case}"
+            );
+        }
+        // Unknown or unavailable state has no position and offers no scale.
+        assert!(!supports_sound_mode_scale(
+            "SoundcoreA3954",
+            &SettingMap::new()
+        ));
+        assert_eq!(None, sound_mode_scale_value(&SettingMap::new()));
+        assert_eq!(
+            None,
+            sound_mode_scale_value(&SettingMap::from([(
+                SettingId::ManualNoiseCanceling,
+                strength(3)
+            )]))
+        );
+        assert_eq!(
+            None,
+            sound_mode_scale_value(&device("SomeModeNoDeviceUses", 3, 2))
+        );
     }
 }

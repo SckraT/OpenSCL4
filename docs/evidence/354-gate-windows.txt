@@ -1,0 +1,128 @@
+# #354 segmented focus ring: Windows gate and UI Automation evidence
+
+Branch `codex/354-segmented-focus-ring`, base `d7f9eb8e4678f243882412131ed7e72c27e59c11` (`origin/master`, merge
+#353). The product tree the gate ran on is `d7fa19431`: `48fcf31cd`, `577e1b679` and `0621f8f26` add only the UI
+Automation scenario (`scripts/pilot-app-check.ps1`), and the evidence commit adds only the files this document and the
+four runs name. `git diff d7fa19431 0621f8f26 -- ':!scripts' ':!docs'` is empty.
+
+Host: Microsoft Windows 11 Pro 10.0.26300, PowerShell 7. Rust 1.99.1 and cargo 1.99.1 (pinned by
+`rust-toolchain.toml`), Python 3.11.15 (64-bit), Prettier 3.9.10. Build environment:
+`CARGO_TARGET_DIR=D:\OpenSCL4-target\354`, debug profile. The gate ran on 2026-12-11, 11:36–11:49 MSK; the four UI
+Automation runs on the same date, 12:36–12:50 MSK, in this worktree. The binary the runs drive is
+`openscl4.exe` with SHA-256 `3FE5A451BBE40CF2DA82B28042D9979F8D2B8EF19D777ACFDDD017C1F063ACA8`, built from the product
+tree before the runs. Every run uses the window's virtual Liberty 4 Pro or its demo device over the virtual
+transport: they prove the window's geometry, keyboard chain and accessibility tree, not a physical-device write.
+
+## Project gate
+
+```text
+$ cargo fmt --all --check
+exit 0
+
+$ cargo test --locked -p openscq30-lib -p openscq30-desktop
+desktop lib: 410 passed; 0 failed; 0 ignored
+tests/build_resources.rs: 2 passed
+tests/device_art.rs: 1 passed
+tests/entrypoint.rs: 6 passed
+tests/translations.rs: 21 passed
+tests/windows_console.rs: 1 passed
+lib: 394 passed; 0 failed
+tests/profile_migration.rs: 10 passed
+doc-tests openscq30_lib: 1 passed, 2 ignored
+exit 0
+
+$ cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets -- -D warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3m 05s
+exit 0
+
+$ cargo build --locked -p openscq30-desktop
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2m 37s
+exit 0
+
+$ python -m unittest discover -s scripts/tests -v
+Ran 64 tests in 3.606s
+OK
+exit 0
+
+$ prettier --check --end-of-line auto desktop/ui/UI_KIT.md desktop/ui/GUIDE.md
+Checking formatting...
+All matched files use Prettier code style!
+exit 0
+```
+
+## Headless geometry test
+
+`desktop/src/accessibility.rs`, module `segmented_focus_ring`: the real `Segmented` in a window of its own, Tab
+walked through its three Theme options at content scales 100/110/125 %. The test reads the ring element the component
+draws and requires it to be the focused option's rectangle expanded by 2 px (1 px tolerance), the other options to
+draw none, Tab not to change the chosen option, and the ring to stay inside the group.
+
+- Before, on base `d7f9eb8e4`: the focused option is `24..252` and the ring is `22..626` — the group-wide ring.
+- After, on `d7fa19431`: passes at all three content scales.
+
+```text
+$ cargo test --locked -p openscq30-desktop --lib accessibility::segmented_focus_ring
+```
+
+## Release-window UI Automation, English and Russian
+
+Run one language at a time; the harness needs the machine's window focus and refuses to start beside another running
+OpenSCL4 process.
+
+```powershell
+pwsh scripts/pilot-app-check.ps1 -ReleaseWindow -Language en -EvidenceSet 354 -ExePath <target>/debug/openscl4.exe
+pwsh scripts/pilot-app-check.ps1 -ReleaseWindow -Language ru -EvidenceSet 354 -ExePath <target>/debug/openscl4.exe
+```
+
+Both runs start the release window through the default launch (`openscl4.exe` without arguments: `crate::run` and the
+legacy controller) and keep the #346 keyboard-chain checks. The #354 phase then restarts it on fresh configurations
+seeded with the language, the theme and the application content scale (100/110/125 % × light/dark): for the Theme,
+Content scale and Device color choices it reads the group and the three option rectangles from the accessibility tree,
+checks that every option is one rectangle inside the group, that the focused option's rectangle stays one option
+inside the group, and that Tab moves the focus to the next option's rectangle. One screenshot per scale and theme
+shows the ring around the focused option.
+
+| Run     | Checks | Failed | Summary                                                     |
+| ------- | ------ | ------ | ----------------------------------------------------------- |
+| English | 143    | 0      | `SUMMARY: PASS=143 FAIL=0 KEYBOARD-FOCUS-FAIL=0 OTHER-FAIL=0` |
+| Russian | 143    | 0      | `SUMMARY: PASS=143 FAIL=0 KEYBOARD-FOCUS-FAIL=0 OTHER-FAIL=0` |
+
+## Pilot-window UI Automation, English and Russian
+
+The closed pilot (`--desktop-pilot`) is the other entry path into the same window and renders the same shared
+Settings page through the modular backend (#358), so the ring is checked there too.
+
+```powershell
+pwsh scripts/pilot-app-check.ps1 -PilotSettings -Language en -EvidenceSet 354-pilot -ExePath <target>/debug/openscl4.exe
+pwsh scripts/pilot-app-check.ps1 -PilotSettings -Language ru -EvidenceSet 354-pilot -ExePath <target>/debug/openscl4.exe
+```
+
+The pass opens the pilot window on a fresh configuration (no device session is needed for the app's own appearance
+settings), navigates to Settings on the keyboard and reads the same geometry for the Theme, Content scale and Device
+color choices, then proves that Space and Enter still choose each option and that the run leaves the defaults the
+other phases expect. One screenshot per focused choice shows the ring.
+
+| Run     | Checks | Failed | Summary                                                     |
+| ------- | ------ | ------ | ----------------------------------------------------------- |
+| English | 24     | 0      | `SUMMARY: PASS=24 FAIL=0 KEYBOARD-FOCUS-FAIL=0 OTHER-FAIL=0`  |
+| Russian | 24     | 0      | `SUMMARY: PASS=24 FAIL=0 KEYBOARD-FOCUS-FAIL=0 OTHER-FAIL=0`  |
+
+## Committed evidence
+
+- `docs/evidence/354-release-app-check-<language>-{checks,uia}.txt` — the two release-window runs.
+- `docs/evidence/354-pilot-app-check-<language>-{checks,uia}.txt` — the two pilot-window runs.
+- `docs/images/354-release-*.png` (13 per language): the release window's Settings page, its focused Swatch, Toggle,
+  CheckRow and language list, the Comfort-page Toggle, and the six `release-segmented-focus-<scale>-<theme>` ring
+  captures.
+- `docs/images/354-pilot-settings-ring-{theme,scale,device-color}-<language>.png` (3 per language): the pilot
+  window's focused Theme, Content scale and Device color choices.
+- The UIA logs record the focused element of every Tab step and the saved screenshot names; they carry no absolute
+  path, MAC address or serial number.
+
+## What these runs do not cover
+
+- The ring itself is not an accessibility element (the accessibility tree must not change for this fix), so the
+  geometry checks read the choice group and option rectangles the ring is drawn from; the headless test pins the drawn
+  ring to the focused option's rectangle, and the screenshots show it visually.
+- The device is the virtual demo; no physical hardware, Bluetooth link or device write is involved in these runs.
+- Linux and Android are not part of this ticket; CI runs the shared Rust checks on the same revision.

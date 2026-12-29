@@ -17,11 +17,11 @@ mod tests {
                 "soundMode": "Normal",
                 "gamingMode": false,
                 "twsStatus": {"connected": true, "host": "Right"},
-                // The captured state enables multipoint. The virtual device has
-                // no peer capture for this model, so its conditional list read
-                // reports one empty page.
+                // The captured state enables multipoint. The virtual device
+                // serves the shared synthetic masked peer pages for the
+                // dual-battery-family conditional list read (#431 peer test).
                 "dualConnections": true,
-                "dualConnectionsPeers": [],
+                "dualConnectionsPeers": [true, true, false, false],
                 "ambientCycle": {"shared": {
                     "noiseCanceling": true,
                     "transparency": true,
@@ -62,11 +62,11 @@ mod tests {
                 "battery": {"leftPercent": 100, "rightPercent": 100, "casePercent": 40},
                 "soundMode": "NoiseCanceling",
                 "twsStatus": {"connected": true, "host": "Left"},
-                // The captured state enables multipoint. The virtual device has
-                // no peer capture for this model, so its conditional list read
-                // reports one empty page.
+                // The captured state enables multipoint. The virtual device
+                // serves the shared synthetic masked peer pages for the
+                // dual-battery-family conditional list read (#431 peer test).
                 "dualConnections": true,
-                "dualConnectionsPeers": [],
+                "dualConnectionsPeers": [true, true, false, false],
                 "ambientCycle": {"tws": {
                     "enabled": {
                         "noiseCanceling": true,
@@ -125,7 +125,7 @@ mod tests {
     fn pilot(model: &str, args: &[&str]) -> Value {
         let directory = tempfile::tempdir().expect("isolated configuration");
         let database = directory.path().join("pilot.sqlite");
-        let output = Command::new(env!("CARGO_BIN_EXE_openscq30"))
+        let output = Command::new(env!("CARGO_BIN_EXE_openscl4-cli"))
             .args(["pilot", "--mock-model", model])
             .args(args)
             .env("OPENSCQ30_DATABASE_PATH", &database)

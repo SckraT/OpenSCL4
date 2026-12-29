@@ -371,6 +371,215 @@ mod tests {
     }
 
     #[test]
+    fn writes_the_a3035_present_hear_id_blocks_verbatim() {
+        let volume = [143, 143, 128, 138, 150, 150, 143, 143, 60, 60];
+        let custom = [200, 201, 202, 203, 204, 205, 206, 207, 208, 255];
+        let mut body = state_body(A3035_STATE, ModelDriver::A3035);
+        body[63] = 42;
+        body[38..48].copy_from_slice(&volume);
+        body[48..52].copy_from_slice(&[1, 2, 3, 4]);
+        body[52] = 2;
+        body[53..63].copy_from_slice(&custom);
+        let write = ModelDriver::A3035
+            .equalizer_write_body(A3035_REFERENCE_CURVE, &body)
+            .expect("present hear-id blocks are echoed");
+        assert_eq!(
+            write,
+            vec![
+                0, 0, // preset
+                42, 0, // favorite music genre
+                120, 120, 120, 120, 120, 120, 120, 120, 120, 0, // requested curve
+                255, 255, 0, // hear id disabled
+                143, 143, 128, 138, 150, 150, 143, 143, 60, 60, // hear-id volume
+                1, 2, 3, 4, // hear-id time
+                2, // hear-id type
+                200, 201, 202, 203, 204, 205, 206, 207, 208, 255, // custom hear-id curve
+                120, 120, 120, 120, 120, 120, 120, 120, 120, 0, // dynamic range compression
+                0, // unknown
+            ]
+        );
+    }
+
+    #[test]
+    fn writes_the_a3040_present_hear_id_blocks_in_its_channel_layout() {
+        let volume_channel_1 = [143, 143, 128, 138, 150, 150, 143, 143, 60, 60];
+        let volume_channel_2 = [130, 131, 132, 133, 134, 135, 136, 137, 138, 139];
+        let custom_channel_1 = [200, 201, 202, 203, 204, 205, 206, 207, 208, 255];
+        let mut body = state_body(A3040_STATE, ModelDriver::A3040);
+        body[133..135].copy_from_slice(&[42, 7]);
+        body[78..88].copy_from_slice(&volume_channel_1);
+        body[88..98].copy_from_slice(&volume_channel_2);
+        body[98..102].copy_from_slice(&[1, 2, 3, 4]);
+        body[102] = 1;
+        body[103..113].copy_from_slice(&custom_channel_1);
+        // The write repeats the first custom channel and ignores this slot.
+        body[113..123].copy_from_slice(&[9, 8, 7, 6, 5, 4, 3, 2, 1, 0]);
+        let setting = EqualizerSetting {
+            preset_id: 0,
+            volume_adjustments: [0, 0, 0, 0, 0, 0, 0, 0, 0, -120],
+        };
+        let write = ModelDriver::A3040
+            .equalizer_write_body(setting, &body)
+            .expect("present hear-id blocks are echoed");
+        assert_eq!(
+            write,
+            vec![
+                0, 0, // preset
+                42, 7, // favorite music genre
+                120, 120, 120, 120, 120, 120, 120, 120, 120, 0, // requested curve, channel 1
+                120, 120, 120, 120, 120, 120, 120, 120, 120, 0, // requested curve repeated
+                0, 1, // measured constant
+                0, // hear id disabled
+                143, 143, 128, 138, 150, 150, 143, 143, 60, 60, // hear-id volume channel 1
+                130, 131, 132, 133, 134, 135, 136, 137, 138, 139, // hear-id volume channel 2
+                1, 2, 3, 4, // hear-id time
+                1, // hear-id type
+                200, 201, 202, 203, 204, 205, 206, 207, 208, 255, // custom hear-id channel 1
+                200, 201, 202, 203, 204, 205, 206, 207, 208, 255, // custom channel repeated
+                120, 120, 120, 120, 120, 120, 120, 120, 120,
+                0, // dynamic range compression, channel 1
+                120, 120, 120, 120, 120, 120, 120, 120, 120,
+                0, // dynamic range compression repeated
+                0, // unknown
+            ]
+        );
+    }
+
+    #[test]
+    fn encodes_an_absent_hear_id_block_as_nine_ff_bytes_and_a_zero_last_byte() {
+        let absent = [255, 255, 255, 255, 255, 255, 255, 255, 255, 0];
+        let mut body = state_body(A3035_STATE, ModelDriver::A3035);
+        body[38..48].copy_from_slice(&[255, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        body[53..63].copy_from_slice(&[255, 9, 8, 7, 6, 5, 4, 3, 2, 1]);
+        let write = ModelDriver::A3035
+            .equalizer_write_body(A3035_REFERENCE_CURVE, &body)
+            .expect("absent hear-id blocks are encoded");
+        assert_eq!(write.len(), 53);
+        assert_eq!(&write[17..27], &absent, "hear-id volume block");
+        assert_eq!(&write[32..42], &absent, "custom hear-id block");
+
+        let mut body = state_body(A3040_STATE, ModelDriver::A3040);
+        body[78..88].copy_from_slice(&[255, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        body[88..98].copy_from_slice(&[130, 131, 132, 133, 134, 135, 136, 137, 138, 139]);
+        body[103..113].copy_from_slice(&[255, 9, 8, 7, 6, 5, 4, 3, 2, 1]);
+        let write = ModelDriver::A3040
+            .equalizer_write_body(A3040_REFERENCE_CURVE, &body)
+            .expect("absent hear-id blocks are encoded");
+        assert_eq!(write.len(), 93);
+        assert_eq!(
+            &write[27..47],
+            &[
+                255, 255, 255, 255, 255, 255, 255, 255, 255, 0, // channel 1 absent
+                130, 131, 132, 133, 134, 135, 136, 137, 138, 139, // channel 2 present
+            ]
+        );
+        assert_eq!(
+            &write[52..72],
+            &[
+                255, 255, 255, 255, 255, 255, 255, 255, 255, 0, // custom channel 1 absent
+                255, 255, 255, 255, 255, 255, 255, 255, 255, 0, // absent channel repeated
+            ]
+        );
+    }
+
+    #[test]
+    fn maps_unknown_hear_id_types_to_initial_for_both_models() {
+        for (model, fixture, type_offset, write_type_offset, setting) in [
+            (
+                ModelDriver::A3035,
+                A3035_STATE,
+                52,
+                31,
+                A3035_REFERENCE_CURVE,
+            ),
+            (
+                ModelDriver::A3040,
+                A3040_STATE,
+                102,
+                51,
+                A3040_REFERENCE_CURVE,
+            ),
+        ] {
+            for byte in [0u8, 1, 2, 3, 0xfe, 0xff] {
+                let body = edited_state(fixture, model, &[(type_offset, byte)]);
+                let write = model
+                    .equalizer_write_body(setting, &body)
+                    .expect("a state with any hear-id type byte still writes");
+                assert_eq!(
+                    write[write_type_offset],
+                    if byte <= 2 { byte } else { 0 },
+                    "{model:?} hear-id type byte {byte:#04x}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn reads_the_limiter_block_at_each_models_offsets_without_limit_range_checks() {
+        for (model, fixture, limiter) in [
+            (ModelDriver::A3035, A3035_STATE, A3035_LIMIT_HIGH_VOLUME),
+            (ModelDriver::A3040, A3040_STATE, A3040_LIMIT_HIGH_VOLUME),
+        ] {
+            for db_limit in [0u8, 75, 100, 255] {
+                let body = edited_state(
+                    fixture,
+                    model,
+                    &[
+                        (limiter.start, 1),
+                        (limiter.start + 1, db_limit),
+                        (limiter.start + 2, 2),
+                    ],
+                );
+                assert_eq!(
+                    decode_confirmed(model, &body).settings.limit_high_volume,
+                    Some(LimitHighVolume {
+                        enabled: true,
+                        db_limit,
+                        refresh_rate: VolumeLimitRefreshRate::OneMinute,
+                    }),
+                    "{model:?} limiter limit {db_limit}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn rejects_a_state_that_ends_before_the_hear_id_or_limiter_blocks() {
+        for (model, fixture) in [
+            (ModelDriver::A3035, A3035_STATE),
+            (ModelDriver::A3040, A3040_STATE),
+        ] {
+            let body = state_body(fixture, model);
+            for length in [0, body.len() - 1] {
+                assert_eq!(
+                    model.decode_state(&body[..length]),
+                    Err(ModelError::IncompleteState),
+                    "{model:?} short state with {length} bytes"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn rejects_equalizer_writes_unless_the_state_has_the_exact_confirmed_layout() {
+        for (model, fixture, setting) in [
+            (ModelDriver::A3035, A3035_STATE, A3035_REFERENCE_CURVE),
+            (ModelDriver::A3040, A3040_STATE, A3040_REFERENCE_CURVE),
+        ] {
+            let body = state_body(fixture, model);
+            for length in [body.len() - 1, body.len() + 1] {
+                let mut resized = body.clone();
+                resized.resize(length, 0);
+                assert_eq!(
+                    model.equalizer_write_body(setting, &resized),
+                    Err(ModelError::InvalidEqualizerWrite),
+                    "{model:?} equalizer write accepted {length} state bytes"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn rejects_equalizer_writes_outside_the_shared_curve_range() {
         let body = state_body(A3035_STATE, ModelDriver::A3035);
         let mut setting = A3035_REFERENCE_CURVE;

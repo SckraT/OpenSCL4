@@ -4,10 +4,21 @@ mod build_support;
 
 fn main() {
     // translations are plain msgids, without the component as their context
-    let config = slint_build::CompilerConfiguration::new()
+    let mut config = slint_build::CompilerConfiguration::new()
         .with_style("material".into())
         .with_bundled_translations(concat!(env!("CARGO_MANIFEST_DIR"), "/translations"))
         .with_default_translation_context(slint_build::DefaultTranslationContext::None);
+    // The accessibility tests in src/accessibility.rs read the shared primitives through the element tree Slint also
+    // hands to an accessibility adapter. The `slint!` probes there are expanded by the macro during this crate's
+    // compilation, so the compiler's element debug info must be enabled for rustc: the tests' tree queries need the
+    // element counts it emits. The window's own compilation units are expanded by this build script, whose compiler
+    // reads `SLINT_EMIT_DEBUG_INFO` from its own environment, so the debug-info option is set here as well: a debug
+    // window keeps element ids, type names and accessible labels the element-tree tests query. Release builds ship
+    // without it and keep the window's size.
+    if std::env::var("PROFILE").as_deref() != Ok("release") {
+        println!("cargo:rustc-env=SLINT_EMIT_DEBUG_INFO=1");
+        config = config.with_debug_info(true);
+    }
     // Slint creates a window adapter for the tray if its compilation unit also exports a window.
     let tray_output =
         std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("tray.rs");
@@ -20,7 +31,48 @@ fn main() {
     for path in tray_dependencies {
         println!("cargo:rerun-if-changed={}", path.display());
     }
-    slint_build::compile_with_config("ui/app.slint", config).expect("the UI should compile");
+    // The tray panel is a separate root component with its own Theme and translations, so it compiles as its own
+    // unit like the tray menu. W7 embeds the same slint file into the window it places, or sets this unit's globals.
+    let tray_panel_output =
+        std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("tray_panel.rs");
+    let tray_panel_dependencies = slint_build::compile_with_output_path(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/ui/tray_panel.slint"),
+        tray_panel_output,
+        config.clone(),
+    )
+    .expect("the tray panel should compile");
+    for path in tray_panel_dependencies {
+        println!("cargo:rerun-if-changed={}", path.display());
+    }
+    // The frameless window wrapper is its own unit: a unit exporting a Window only generates code for its window
+    // components, so the standalone `TrayPanel` must stay in the unit above. This unit imports the panel and
+    // re-exports its Theme/PaletteChoice globals.
+    let tray_panel_window_output =
+        std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("tray_panel_window.rs");
+    let tray_panel_window_dependencies = slint_build::compile_with_output_path(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/ui/tray_panel_window.slint"),
+        tray_panel_window_output,
+        config.clone(),
+    )
+    .expect("the tray panel window should compile");
+    for path in tray_panel_window_dependencies {
+        println!("cargo:rerun-if-changed={}", path.display());
+    }
+    slint_build::compile_with_config("ui/app.slint", config.clone())
+        .expect("the UI should compile");
+    // The closed pilot window is a compilation unit of its own, so its two globals stay separate from the release
+    // window's types and the release window cannot reach the pilot's session bindings.
+    let pilot_output =
+        std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("pilot.rs");
+    let pilot_dependencies = slint_build::compile_with_output_path(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/ui/pilot.slint"),
+        pilot_output,
+        config,
+    )
+    .expect("the pilot window should compile");
+    for path in pilot_dependencies {
+        println!("cargo:rerun-if-changed={}", path.display());
+    }
     println!("cargo:rerun-if-changed=translations");
 
     // Having #[cfg(windows)] means this will not run when cross compiling, but without it, it will have to
@@ -31,7 +83,7 @@ fn main() {
     }
 }
 
-/// The icon and version information of the exe, as gui/build.rs does it.
+/// The icon and version information of the Windows executable.
 #[cfg(windows)]
 fn windows() {
     use std::env;

@@ -93,6 +93,11 @@
         </service>
 
         <receiver
+            android:name=".features.modular.ModularPilotActionReceiver"
+            android:enabled="true"
+            android:exported="false" />
+
+        <receiver
             android:name=".features.autoconnect.AutoStartReceiver"
             android:permission="android.permission.RECEIVE_BOOT_COMPLETED"
             android:enabled="true"
@@ -113,6 +118,10 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/setting_widget_info" />
         </receiver>
+
+        <receiver
+            android:name=".widget.SettingWidgetPinReceiver"
+            android:exported="false" />
 
         <activity
             android:name=".widget.SettingWidgetConfigurationActivity"

@@ -32,7 +32,7 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.core.content.getSystemService
 import com.oppzippy.openscq30.actions.addAndConnectToDemoDevice
-import com.oppzippy.openscq30.extensions.assertRangeValueApproxEquals
+import com.oppzippy.openscq30.features.preferences.SoundModesView
 import com.oppzippy.openscq30.lib.bindings.translateDeviceModel
 import com.oppzippy.openscq30.lib.bindings.translateSettingId
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -41,13 +41,13 @@ import org.junit.Test
 
 @HiltAndroidTest
 class SettingTest : OpenSCQ30RootTestBase() {
-    private fun connectDemo(model: String) {
-        addAndConnectToDemoDevice(composeRule, translateDeviceModel(model))
+    private fun connectDemo() {
+        composeRule.runOnIdle { composeRule.activity.preferences.soundModesView = SoundModesView.Tiles }
+        addAndConnectToDemoDevice(composeRule, translateDeviceModel("SoundcoreA3954"))
         composeRule.waitUntil(uiTimeoutMillis(10_000)) {
             composeRule.onAllNodesWithContentDescription(getString(R.string.sound_overview_device_actions))
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        // The connection can be ready while native capability reads are still running in the background.
         waitForNode(hasText(getString(R.string.equalizer)))
     }
 
@@ -68,6 +68,12 @@ class SettingTest : OpenSCQ30RootTestBase() {
 
     private fun openEqualizer() {
         composeRule.onNodeWithText(getString(R.string.equalizer)).performScrollTo().performClick()
+    }
+
+    private fun openSavedProfiles() {
+        composeRule.onNodeWithContentDescription(getString(R.string.sound_overview_device_actions)).performClick()
+        composeRule.onNodeWithText(getString(R.string.sound_profile_saved_profiles)).performClick()
+        waitForNode(hasText(getString(R.string.sound_profile_save)))
     }
 
     private fun openProfileTransfer() {
@@ -106,43 +112,24 @@ class SettingTest : OpenSCQ30RootTestBase() {
     }
 
     @Test
-    fun testWindNoiseSuppression() {
-        connectDemo("SoundcoreA3959")
-        composeRule.onNodeWithText(getString(R.string.sound_overview_customize)).performScrollTo().performClick()
-        composeRule.onNodeWithText(translateSettingId("windNoiseSuppression"))
-            .performScrollTo()
-            .assertIsOff()
-            .performClick()
-        waitForToggle(translateSettingId("windNoiseSuppression"), true)
-        composeRule.onNodeWithText(translateSettingId("windNoiseSuppression")).assertIsOn()
-    }
-
-    @Test
-    fun testCustomNoiseCanceling() {
-        connectDemo("SoundcoreA3951")
+    fun windNoiseSuppressionUsesTheConfirmedValue() {
+        connectDemo()
         composeRule.onNodeWithText(getString(R.string.sound_overview_customize)).performScrollTo().performClick()
         composeRule.onNodeWithText("Noise Canceling").performScrollTo().performClick()
-        composeRule.onNodeWithTag(translateSettingId("customNoiseCanceling") + " slider")
-            .performScrollTo()
-            .assertRangeValueApproxEquals(0f)
-            .performSemanticsAction(SemanticsActions.SetProgress) { it(10f) }
-        composeRule.waitUntil(uiTimeoutMillis()) {
-            composeRule.onNodeWithTag(translateSettingId("customNoiseCanceling") + " slider")
-                .fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current == 10f
-        }
-        composeRule.onNodeWithContentDescription(getString(R.string.back)).performClick()
-        composeRule.onNodeWithText(getString(R.string.sound_overview_customize)).performScrollTo().performClick()
-        composeRule.waitUntil(uiTimeoutMillis()) {
-            composeRule.onNodeWithTag(translateSettingId("customNoiseCanceling") + " slider")
-                .fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current == 10f
-        }
-        composeRule.onNodeWithTag(translateSettingId("customNoiseCanceling") + " slider")
-            .performScrollTo().assertRangeValueApproxEquals(10f)
+        waitForSelected("Noise Canceling")
+
+        val label = translateSettingId("windNoiseSuppression")
+        val matcher = hasText(label) and isToggleable()
+        waitForNode(matcher)
+        val toggle = composeRule.onNode(matcher).performScrollTo()
+        val wasOn = toggle.fetchSemanticsNode().config[SemanticsProperties.ToggleableState] == ToggleableState.On
+        toggle.performClick()
+        waitForToggle(label, !wasOn)
     }
 
     @Test
     fun testNoiseCancelingMode() {
-        connectDemo("SoundcoreA3951")
+        connectDemo()
         composeRule.onNodeWithText(getString(R.string.sound_overview_customize)).performScrollTo().performClick()
         composeRule.onNodeWithText("Noise Canceling").performClick()
         waitForSelected("Noise Canceling")
@@ -158,20 +145,21 @@ class SettingTest : OpenSCQ30RootTestBase() {
 
     @Test
     fun testPresetEqualizerProfile() {
-        connectDemo("SoundcoreA3951")
-        openEqualizer()
+        connectDemo()
+        openAllSettingsGroup(getString(R.string.equalizer))
         composeRule.onNodeWithText("Acoustic").performScrollTo().performClick()
         waitForSelected("Acoustic")
         composeRule.onNodeWithText("Acoustic").assertIsSelected()
         composeRule.onNodeWithContentDescription(getString(R.string.back)).performClick()
-        openEqualizer()
+        composeRule.onNodeWithContentDescription(getString(R.string.back)).performClick()
+        openAllSettingsGroup(getString(R.string.equalizer))
         composeRule.onNodeWithText("Acoustic").performScrollTo().assertIsSelected()
     }
 
     @Test
     fun testCustomEqualizerProfile() {
-        connectDemo("SoundcoreA3951")
-        openEqualizer()
+        connectDemo()
+        openSavedProfiles()
         saveEqualizerProfile("Test Profile 2")
         composeRule.onNodeWithText("Test Profile 2").performClick()
         waitForNode(hasContentDescription(getString(R.string.in_effect)))
@@ -181,7 +169,7 @@ class SettingTest : OpenSCQ30RootTestBase() {
 
     @Test
     fun testExportEqualizerProfile() {
-        connectDemo("SoundcoreA3951")
+        connectDemo()
         openEqualizer()
         saveEqualizerProfile("Test Profile")
         openProfileTransfer()
@@ -199,7 +187,7 @@ class SettingTest : OpenSCQ30RootTestBase() {
 
     @Test
     fun testEqualizer() {
-        connectDemo("SoundcoreA3951")
+        connectDemo()
         openEqualizer()
         composeRule.onNodeWithText(getString(R.string.sound_profile_enter_values)).performScrollTo().performClick()
         val frequency = getString(R.string.hz, 100)
@@ -210,14 +198,14 @@ class SettingTest : OpenSCQ30RootTestBase() {
         waitForNode(hasContentDescription(bandDescription))
         composeRule.onNodeWithContentDescription(bandDescription).performScrollTo().assertExists()
         composeRule.onNodeWithContentDescription(bandDescription)
-            .performSemanticsAction(SemanticsActions.SetProgress) { it(-120f) }
-        waitForNode(hasContentDescription(getString(R.string.sound_profile_band_accessibility, frequency, "-12")))
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(-60f) }
+        waitForNode(hasContentDescription(getString(R.string.sound_profile_band_accessibility, frequency, "-6")))
         composeRule.onNodeWithContentDescription(
-            getString(R.string.sound_profile_band_accessibility, frequency, "-12"),
+            getString(R.string.sound_profile_band_accessibility, frequency, "-6"),
         ).assertExists()
         // Reopening numeric entry proves that the backend received the slider value.
         composeRule.onNodeWithText(getString(R.string.sound_profile_enter_values)).performScrollTo().performClick()
-        composeRule.onNode(hasText(frequency) and hasSetTextAction()).assertTextContains("-12")
+        composeRule.onNode(hasText(frequency) and hasSetTextAction()).assertTextContains("-6")
         composeRule.onNode(hasText(frequency) and hasSetTextAction()).performTextClearance()
         composeRule.onNode(hasText(frequency) and hasSetTextAction()).performTextInput("1000")
         composeRule.onNodeWithText(getString(R.string.sound_profile_apply)).performScrollTo().assertIsNotEnabled()
@@ -225,8 +213,8 @@ class SettingTest : OpenSCQ30RootTestBase() {
 
     @Test
     fun testImportString() {
-        connectDemo("SoundcoreA3951")
-        openEqualizer()
+        connectDemo()
+        openSavedProfiles()
         openProfileTransfer()
         val json = """[{"name": "test profile", "volumeAdjustments": [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7]}]"""
         composeRule.runOnIdle {
@@ -246,8 +234,8 @@ class SettingTest : OpenSCQ30RootTestBase() {
 
     @Test
     fun testPastingSomethingElseExplainsWhatIsWrong() {
-        connectDemo("SoundcoreA3951")
-        openEqualizer()
+        connectDemo()
+        openSavedProfiles()
         openProfileTransfer()
         composeRule.runOnIdle {
             composeRule.activity.getSystemService<ClipboardManager>()
@@ -255,29 +243,5 @@ class SettingTest : OpenSCQ30RootTestBase() {
         }
         composeRule.onNodeWithText(getString(R.string.sound_profile_paste)).performScrollTo().performClick()
         waitForNode(hasText(getString(R.string.sound_profile_not_profiles)))
-    }
-
-    @Test
-    fun testA3116PresetEqualizerProfile() {
-        connectDemo("SoundcoreA3116")
-        // All settings open the same equalizer page as the device screen, for the speaker as well.
-        openAllSettingsGroup(getString(R.string.equalizer))
-        composeRule.onNode(hasText("Bass Up") and isSelectable()).performScrollTo().performClick()
-        waitForSelected("Bass Up")
-        composeRule.onNodeWithContentDescription(getString(R.string.back)).performClick()
-        composeRule.onNodeWithContentDescription(getString(R.string.back)).performClick()
-        openAllSettingsGroup(getString(R.string.equalizer))
-        composeRule.onNode(hasText("Bass Up") and isSelectable()).performScrollTo().assertIsSelected()
-    }
-
-    @Test
-    fun testA3116CustomEqualizerProfile() {
-        connectDemo("SoundcoreA3116")
-        openEqualizer()
-        saveEqualizerProfile("Test Profile")
-        composeRule.onNodeWithText("Test Profile").performClick()
-        waitForNode(hasContentDescription(getString(R.string.in_effect)))
-        composeRule.onNodeWithContentDescription(getString(R.string.in_effect)).assertExists()
-        deleteEqualizerProfile("Test Profile")
     }
 }

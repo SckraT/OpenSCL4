@@ -53,6 +53,7 @@ internal fun soundModeScaleSettings(position: Int): List<Pair<String, Value>> =
 @Composable
 internal fun SoundModeScale(values: Map<String, Setting>, setSettings: (List<Pair<String, Value>>) -> Unit) {
     val ambient = values[AMBIENT] as? Setting.SelectSetting ?: return
+    val readOnly = LocalSettingsReadOnly.current
     val current = soundModeScaleValue(values)
     // follows the finger while dragging, and the device otherwise
     var dragged by remember { mutableStateOf<Float?>(null) }
@@ -72,9 +73,12 @@ internal fun SoundModeScale(values: Map<String, Setting>, setSettings: (List<Pai
             }
             Slider(
                 value = position,
-                onValueChange = { dragged = it },
+                enabled = !readOnly,
+                onValueChange = { if (!readOnly) dragged = it },
                 onValueChangeFinished = {
-                    dragged?.let { setSettings(soundModeScaleSettings(it.roundToInt())) }
+                    if (!readOnly) {
+                        dragged?.let { setSettings(soundModeScaleSettings(it.roundToInt())) }
+                    }
                     dragged = null
                 },
                 valueRange = SCALE_MIN.toFloat()..SCALE_MAX.toFloat(),
@@ -93,6 +97,7 @@ internal fun SoundModeScale(values: Map<String, Setting>, setSettings: (List<Pai
             if ("AirplaneMode" in ambient.setting.options) {
                 FilterChip(
                     selected = ambient.value == "AirplaneMode",
+                    enabled = !readOnly,
                     onClick = { setSettings(listOf(AMBIENT to "AirplaneMode".toValue())) },
                     label = { Text(ambient.setting.localizedOption("AirplaneMode") ?: "AirplaneMode") },
                     leadingIcon = {

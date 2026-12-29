@@ -51,8 +51,26 @@ component Swatch inherits Rectangle {
     border-color: Theme.primary;
     accessible-role: button;
     accessible-label: label;
+    accessible-checkable: true;
     accessible-checked: selected;
     accessible-action-default => { clicked(); }
+    forward-focus: focus;
+    focus := FocusScope {
+        enabled: AppState.app-controls-focusable;
+        key-pressed(event) => {
+            if event.text == " " || event.text == "\n" { clicked(); return accept; }
+            reject
+        }
+    }
+    if focus.has-focus: Rectangle {
+        x: -3px;
+        y: -3px;
+        width: root.width + 6px;
+        height: root.height + 6px;
+        border-radius: root.border-radius + 3px;
+        border-width: 2px;
+        border-color: Theme.primary;
+    }
     Rectangle {
         width: 22px;
         height: 22px;
@@ -177,7 +195,7 @@ component TrayPanel inherits Panel {
             toggled(on) => { Actions.set-tray(on); }
         }
     }
-    if AppState.app-tray: VerticalLayout {
+    if AppState.app-tray && AppState.app-tray-items-available: VerticalLayout {
         padding-bottom: 12px;
         CheckRow {
             text: @tr("Battery");
@@ -190,11 +208,17 @@ component TrayPanel inherits Panel {
             toggled(on) => { Actions.set-tray-item(1, on); }
         }
         CheckRow {
+            text: @tr("Airplane Mode");
+            checked: AppState.tray-airplane-mode;
+            toggled(on) => { Actions.set-tray-item(4, on); }
+        }
+        CheckRow {
             text: @tr("Quick presets");
             checked: AppState.tray-presets;
             toggled(on) => { Actions.set-tray-item(2, on); }
         }
-        CheckRow {
+        // LDAC stays on the device's own page on every platform; Windows excludes it from the tray settings.
+        if AppState.app-tray-ldac-available: CheckRow {
             text: "LDAC";
             checked: AppState.tray-ldac;
             toggled(on) => { Actions.set-tray-item(3, on); }
@@ -278,7 +302,47 @@ component AsideColumn inherits VerticalLayout {
             clicked => { Actions.open-uri("https://github.com/SckraT/OpenSCL4"); }
         }
     }
-    AsidePanel {
+    // The modular window opens the diagnostics page from here; the page owns the capture, the review and the
+    // archive, so this is a compact way in rather than a second panel with its own actions (#320).
+    if AppState.modular: Panel {
+        inner-padding: Theme.space-4;
+        HorizontalLayout {
+            spacing: 11px;
+            cross-axis-alignment: start;
+            Icon {
+                source: Icons.shield;
+                tint: Theme.primary;
+                width: 19px;
+                height: 19px;
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                Text {
+                    text: @tr("Diagnostics");
+                    color: Theme.text;
+                    font-weight: 500;
+                }
+                Text {
+                    text: @tr("Collect connection data and save an archive to send to support.");
+                    color: Theme.muted;
+                    font-size: Theme.font-caption;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    padding-top: Theme.space-2;
+                    alignment: start;
+                    Button {
+                        text: @tr("Open diagnostics");
+                        kind: ButtonKind.soft;
+                        clicked => { Actions.navigate(Page.diagnostics); }
+                    }
+                }
+            }
+        }
+    }
+    // The legacy release path has no diagnostics page, so its Settings page keeps the panel it always had.
+    if !AppState.modular: AsidePanel {
         title: @tr("Diagnostics");
         icon: Icons.shield;
         text: @tr("Copy the latest log entries to find the cause of a problem.");

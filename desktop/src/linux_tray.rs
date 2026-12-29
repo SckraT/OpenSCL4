@@ -1,10 +1,14 @@
-#[cfg(target_os = "linux")]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct TrayStatus {
-    pub host: bool,
-    pub registered: bool,
-}
+//! Reporting whether the notification area hosts the app's icon on Linux.
+//!
+//! Linux has no guaranteed icon: the shell may run no StatusNotifier host, or may not have registered the app's
+//! item yet, so a hidden window would be unreachable there. [`watch`] reports what the session bus says; the tray
+//! binding ([`crate::app::tray`]) starts it for both windows through its single `watch_host` entry and decides from
+//! the report whether closing a window may leave the app in the notification area.
 
+#[cfg(target_os = "linux")]
+use crate::app::tray::TrayStatus;
+
+#[cfg(any(target_os = "linux", test))]
 fn is_our_item(item: &str, pid: u32) -> bool {
     item.starts_with(&format!("org.kde.StatusNotifierItem-{pid}-"))
 }

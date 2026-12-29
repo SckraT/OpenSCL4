@@ -77,6 +77,7 @@ fun DeviceHeroCard(
     batteries: List<DeviceBattery>,
     modifier: Modifier = Modifier,
     macAddress: String? = null,
+    firmware: String? = null,
     oneEarbudBadge: Boolean = false,
     linkBadge: LinkBadge? = null,
     controlBadge: ControlBadge? = null,
@@ -122,6 +123,14 @@ fun DeviceHeroCard(
                             modifier = Modifier.sharedDevicePart(macAddress, "art").size(132.dp),
                         )
                     }
+                }
+                firmware?.let { version ->
+                    Text(
+                        stringResource(R.string.sound_overview_firmware, version),
+                        modifier = Modifier.padding(top = 6.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
                 }
                 when {
                     batteries.isNotEmpty() -> BatteryTiles(batteries)
@@ -179,6 +188,7 @@ internal fun DeviceStatusPill(state: ActiveDeviceState?, isDemo: Boolean = false
         isDemo && state == null -> R.string.demo
         state == ActiveDeviceState.Connected -> R.string.connected
         state == ActiveDeviceState.Connecting -> R.string.sound_device_connecting
+        state == ActiveDeviceState.ReadOnly -> R.string.modular_pilot_status_read_only
         else -> R.string.sound_device_not_connected
     }
     DeviceBadge(state = state, text = stringResource(text))
@@ -238,7 +248,7 @@ private fun DeviceBadge(state: ActiveDeviceState?, text: String) {
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
             )
 
-            null -> EmptyDot()
+            ActiveDeviceState.ReadOnly, ActiveDeviceState.Failed, null -> EmptyDot()
         }
         Text(text, style = MaterialTheme.typography.labelMedium)
     }
@@ -263,7 +273,7 @@ private fun ControlDot(badge: ControlBadge) {
             color = MaterialTheme.colorScheme.onSecondaryContainer,
         )
 
-        ControlBadge.Unavailable -> EmptyDot()
+        ControlBadge.ReadOnly, ControlBadge.Unavailable -> EmptyDot()
     }
 }
 

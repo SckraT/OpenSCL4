@@ -4,7 +4,7 @@ use crate::separate_identity::{decode_tws_status, decode_value_buttons};
 use crate::{
     AmbientNoiseCancelingMode, AutoPowerOff, BatteryLevels, DeviceState, EqualizerSetting,
     ModelDriver, ModelError, SoundMode, SoundModeControls, TransparencyMode,
-    ambient_sound_mode_controls, battery_percent, decode_flag,
+    ambient_sound_mode_controls, battery_charging, battery_percent, decode_flag, host_device,
 };
 
 /// Body length of the A3931/A3935 state response.
@@ -50,7 +50,7 @@ const SOUND_MODE_CONTROLS: Range<usize> = 37..40;
 pub const EQUALIZER_BAND_COUNT: usize = 8;
 /// Number of entries in the family's auto power off duration table.
 pub const AUTO_POWER_OFF_DURATION_COUNT: u8 = 4;
-const BATTERY_SCALE: u8 = 5;
+pub const BATTERY_SCALE: u8 = 5;
 
 pub fn has_confirmed_layout(body: &[u8]) -> bool {
     body.len() == STATE_LENGTH
@@ -71,8 +71,6 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
     let controls = ambient_sound_mode_controls(noise_canceling, transparency, custom)?;
     let (equalizer_left, equalizer_right) = equalizer_channels(body);
     Ok(DeviceState {
-        extended_sound_modes: None,
-        anc_personalized_to_ear_canal: None,
         model,
         battery: BatteryLevels {
             device: None,
@@ -80,8 +78,8 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
             right: battery_percent(body[3], BATTERY_SCALE, 0)?,
             case: None,
         },
-        battery_charging: None,
-        volume: None,
+        battery_charging_left: Some(battery_charging(body[4])),
+        battery_charging_right: Some(battery_charging(body[5])),
         sound_mode: Some(sound_mode),
         sound_mode_controls: Some(SoundModeControls::Ambient(controls)),
         equalizer: equalizer_left.or(equalizer_right),
@@ -91,39 +89,11 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         // byte and the connected flag. Only the measured flag values are a
         // confirmed status; any other byte stays unobserved.
         tws_connected: decode_tws_status(body)?,
-        host_device: None,
+        host_device: host_device(body),
         buttons: decode_value_buttons(body, BUTTON_CONFIGURATION),
-        family_buttons: None,
         touch_tone: decode_flag(body[TOUCH_TONE]),
-        side_tone: None,
-        tws_status: None,
-        dual_buttons: None,
-        ambient_sound_mode_cycle: None,
-        gaming_mode: None,
         auto_power_off: auto_power_off(body),
-        case_features: None,
-        ldac: None,
-        voice_prompt: None,
-        wearing_detection: None,
-        dual_connections: None,
-        spatial_audio: None,
-        sound_leak_compensation: None,
-        surround_sound: None,
-        touch_lock: None,
-        case_language: None,
-        press_sensitivity: None,
-        listening_mode: None,
-        default_listening_mode: None,
-        noise_canceling: None,
-        sleep_audio: None,
-        firmware_device: None,
-        firmware_left: None,
-        firmware_right: None,
-        firmware_case: None,
-        easy_chat: None,
-        air_pressure: None,
-        settings: crate::SettingsSnapshot::default(),
-        paired: None,
+        ..DeviceState::empty(model)
     })
 }
 
@@ -212,117 +182,92 @@ pub fn equalizer_write_body(
 
 /// The legacy `CommonVolumeAdjustments::apply_drc` transform for eight bands.
 ///
-/// The coefficients, the two band subtractions and the divide-then-scale step
-/// are copied from the legacy structure, including its rounding, so the write
+/// The shared coefficient matrix and eight-band pass live in `crate::drc`.
+/// This write keeps its own eight-slot result and output clamp so the write
 /// body reproduces the legacy encoder byte for byte.
 fn apply_drc(curve: [i16; EQUALIZER_BAND_COUNT]) -> [i16; EQUALIZER_BAND_COUNT] {
-    const SMALLER_COEFFICIENT: f64 = 0.85;
-    const LARGER_COEFFICIENT: f64 = 0.95;
-    const BAND_COEFFICIENTS: [[f64; EQUALIZER_BAND_COUNT]; EQUALIZER_BAND_COUNT] = [
-        [
-            1.26,
-            -0.71 * SMALLER_COEFFICIENT,
-            0.177,
-            -0.0494,
-            0.0345,
-            -0.0197,
-            0.0075,
-            -0.00217,
-        ],
-        [
-            -0.71 * SMALLER_COEFFICIENT,
-            1.73 * LARGER_COEFFICIENT,
-            0.0,
-            0.204,
-            -0.068,
-            0.045,
-            -0.0235,
-            0.0075,
-        ],
-        [
-            0.177,
-            -0.81 * SMALLER_COEFFICIENT,
-            1.73 * LARGER_COEFFICIENT,
-            -0.81 * SMALLER_COEFFICIENT,
-            0.208,
-            -0.07,
-            0.045,
-            -0.0197,
-        ],
-        [
-            -0.0494,
-            0.204,
-            0.0,
-            1.73 * LARGER_COEFFICIENT,
-            -0.82 * SMALLER_COEFFICIENT,
-            0.208,
-            -0.068,
-            0.0345,
-        ],
-        [
-            0.0345,
-            -0.068,
-            0.208,
-            -0.82 * SMALLER_COEFFICIENT,
-            1.73 * LARGER_COEFFICIENT,
-            0.0,
-            0.204,
-            -0.0494,
-        ],
-        [
-            -0.0197,
-            0.045,
-            -0.07,
-            0.208,
-            -0.81 * SMALLER_COEFFICIENT,
-            1.73 * LARGER_COEFFICIENT,
-            -0.81 * SMALLER_COEFFICIENT,
-            0.177,
-        ],
-        [
-            0.0075,
-            -0.0235,
-            0.045,
-            -0.068,
-            0.204,
-            0.0,
-            1.83 * LARGER_COEFFICIENT,
-            -0.71 * SMALLER_COEFFICIENT,
-        ],
-        [
-            -0.00217,
-            0.0075,
-            -0.0197,
-            0.0345,
-            -0.0494,
-            0.177,
-            -0.71 * SMALLER_COEFFICIENT,
-            1.5,
-        ],
-    ];
-    // The legacy structure stores tenths of a decibel and divides by
-    // `10^FRACTION_DIGITS` before applying the coefficients.
-    let adjustments = curve.map(|gain| f64::from(gain) / 10.0);
-    let lows_subtraction = adjustments[2] * 0.81 * SMALLER_COEFFICIENT;
-    let highs_subtraction = adjustments[5] * 0.81 * SMALLER_COEFFICIENT;
-    std::array::from_fn(|band| {
-        let coefficients = BAND_COEFFICIENTS[band];
-        let multiplied = coefficients
-            .iter()
-            .enumerate()
-            .fold(0.0, |acc, (index, coefficient)| {
-                if (band == 1 || band == 3) && index == 2 {
-                    acc - lows_subtraction
-                } else if (band == 4 || band == 6) && index == 5 {
-                    acc - highs_subtraction
-                } else {
-                    acc + adjustments[index] * coefficient
-                }
-            });
-        // Match the legacy `divide afterwards` step before scaling back to
-        // tenths of a decibel, including its floating-point rounding.
-        let reduced = multiplied / 10.0;
-        let value = (reduced * 10.0).round() as i16;
-        value.clamp(crate::EQUALIZER_MIN_GAIN, crate::EQUALIZER_MAX_GAIN)
-    })
+    crate::drc::legacy_rounded_tenths(crate::drc::active_band_totals(&curve))
+        .map(|gain| gain.clamp(crate::EQUALIZER_MIN_GAIN, crate::EQUALIZER_MAX_GAIN))
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{EQUALIZER_MAX_GAIN, EQUALIZER_MIN_GAIN};
+
+    /// The first eight entries of the shared rounding vector, in tenths of a decibel.
+    const ROUNDING_VECTOR: [i16; EQUALIZER_BAND_COUNT] = [56, -50, -33, 37, -112, -4, 126, -14];
+    /// Independent expectations of the divide-then-scale rounding step.
+    const ROUNDED_VECTOR: [i16; EQUALIZER_BAND_COUNT] = [9, -8, -5, 14, -18, -1, 21, -9];
+
+    #[test]
+    fn rounding_vector_uses_the_divide_then_scale_step() {
+        // Band 6 accumulates to 20.499999999999996. Dividing by ten and
+        // multiplying by ten turns it into 20.5, which rounds to 21. A direct
+        // round would give 20; this records arithmetic, not a device fault.
+        let rounded = apply_drc(ROUNDING_VECTOR);
+        assert_eq!(rounded, ROUNDED_VECTOR);
+        assert_eq!(rounded[6], 21);
+    }
+
+    #[test]
+    fn zero_curve_stays_zero() {
+        assert_eq!(
+            apply_drc([0; EQUALIZER_BAND_COUNT]),
+            [0; EQUALIZER_BAND_COUNT]
+        );
+    }
+
+    #[test]
+    fn shared_range_bounds_are_preserved() {
+        assert_eq!(
+            apply_drc([EQUALIZER_MIN_GAIN; EQUALIZER_BAND_COUNT]),
+            [-10, -6, -7, -7, -7, -7, -7, -13]
+        );
+        assert_eq!(
+            apply_drc([EQUALIZER_MAX_GAIN; EQUALIZER_BAND_COUNT]),
+            [11, 7, 8, 8, 8, 8, 8, 14]
+        );
+    }
+
+    #[test]
+    fn results_are_clamped_to_the_shared_range() {
+        assert_eq!(
+            apply_drc([i16::MAX; EQUALIZER_BAND_COUNT]),
+            [134; EQUALIZER_BAND_COUNT]
+        );
+        assert_eq!(
+            apply_drc([i16::MIN; EQUALIZER_BAND_COUNT]),
+            [-120; EQUALIZER_BAND_COUNT]
+        );
+    }
+
+    #[test]
+    fn eight_band_write_requires_zero_inactive_slots() {
+        let setting = EqualizerSetting {
+            preset_id: 7,
+            volume_adjustments: [56, -50, -33, 37, -112, -4, 126, -14, 0, 0],
+        };
+        let body = equalizer_write_body(setting, &[]).expect("eight active bands");
+        assert_eq!(body.len(), 34);
+        assert_eq!(&body[..2], &[7, 0]);
+        let curve = [176, 70, 87, 157, 8, 116, 246, 106];
+        assert_eq!(&body[2..10], &curve);
+        assert_eq!(&body[10..18], &curve);
+        let drc = [129, 112, 115, 134, 102, 119, 141, 111];
+        assert_eq!(&body[18..26], &drc);
+        assert_eq!(&body[26..34], &drc);
+
+        let mut hidden = setting;
+        hidden.volume_adjustments[8] = 1;
+        assert_eq!(
+            equalizer_write_body(hidden, &[]),
+            Err(ModelError::InvalidEqualizerWrite)
+        );
+        let mut hidden = setting;
+        hidden.volume_adjustments[9] = -120;
+        assert_eq!(
+            equalizer_write_body(hidden, &[]),
+            Err(ModelError::InvalidEqualizerWrite)
+        );
+    }
 }

@@ -45,6 +45,9 @@ impl std::fmt::Display for CustomDisplaySetting {
             Setting::Information { .. } => write!(f, "information (read only)"),
             Setting::ImportString { .. } => write!(f, "import string"),
             Setting::Action => write!(f, "action"),
+            Setting::ActionSelect { setting, .. } => {
+                write!(f, "action select ({:?})", setting.options)
+            }
             Setting::TimeOfDay { .. } => write!(f, "time of day"),
         }?;
         Ok(())

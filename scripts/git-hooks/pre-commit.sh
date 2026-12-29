@@ -41,7 +41,7 @@ fi
 markdown=()
 while IFS= read -r file; do
     markdown+=("$file")
-done < <(staged_matching '^(README\.md|CHANGELOG\.md|docs/[^/]+\.md|tools/soundcore-device-faker/README\.md)$')
+done < <(staged_matching '^(README\.md|CHANGELOG\.md|docs/[^/]+\.md|tools/soundcore-device-faker/README\.md|desktop/ui/[^/]+\.md|\.agents/skills/[^/]+/SKILL\.md)$')
 if [ "${#markdown[@]}" -gt 0 ]; then
     if command -v prettier > /dev/null; then
         # A checkout with core.autocrlf has CRLF files; CI checks the LF blobs.
@@ -63,8 +63,8 @@ if [ "${#shell[@]}" -gt 0 ]; then
     fi
 fi
 
-# Inputs of scripts/tests: the scripts, workflows, README and the device catalog.
-if [ -n "$(staged_matching '^(scripts/|\.github/workflows/|README\.md(\.in)?$|lib/src/devices/device_model\.rs$|lib/i18n/en/)')" ]; then
+# Inputs of scripts/tests include Cargo manifests, workflows and the device catalog.
+if [ -n "$(staged_matching '(^|/)Cargo\.toml$|^(scripts/|\.github/workflows/|README(\.ru)?\.md(\.in)?$|lib/src/device_model\.rs$|lib/i18n/en/)')" ]; then
     # On Windows `python3` may be the Microsoft Store stub, which exits without running anything.
     python=
     for candidate in python3 python; do

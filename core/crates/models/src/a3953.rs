@@ -8,7 +8,8 @@ use crate::{
     BatteryLevels, DeviceState, EqualizerSetting, FirmwareVersion, ModelDriver, ModelError,
     RedactedSerial, SettingsSnapshot, SoundMode, SoundModeControls, SpatialAudioCommand,
     SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioState, auto_power_off_fields,
-    battery_percent, canonical_band_bytes, decode_flag, drc_band_bytes,
+    battery_charging, battery_percent, canonical_band_bytes, decode_flag, drc_band_bytes,
+    host_device,
 };
 /// Body length of the measured A3953 pilot state.
 pub const STATE_LENGTH: usize = 158;
@@ -49,7 +50,7 @@ pub const VISIBLE_EQUALIZER_BANDS: usize = 8;
 
 const SOUND_MODE: usize = A3953_SOUND_MODE_FIELDS.start;
 const CASE_BATTERY: usize = 136;
-const BATTERY_SCALE: u8 = 5;
+pub const BATTERY_SCALE: u8 = 5;
 /// Body offset of the one-byte hear-id initialization status.
 const HEAR_ID_INITIALIZED: usize = 54;
 /// Body offsets of the two hear-id adjustment channels.
@@ -64,13 +65,14 @@ const HEAR_ID_CUSTOM: std::ops::Range<usize> = 81..101;
 const HEAR_ID_GENRE: std::ops::Range<usize> = 101..103;
 /// Length of the documented `03 87` equalizer body.
 const EQUALIZER_WRITE_LENGTH: usize = 93;
+pub const SERIAL: std::ops::Range<usize> = 16..32;
 
 /// Reads the model-specific serial from the measured state layout.
 pub fn state_serial(body: &[u8]) -> Result<RedactedSerial<'_>, ModelError> {
     if !has_confirmed_layout(body) {
         return Err(ModelError::IncompleteState);
     }
-    RedactedSerial::parse(&body[16..32])
+    RedactedSerial::parse(&body[SERIAL])
 }
 
 /// Whether the body has the one state layout measured for this model.
@@ -91,8 +93,6 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         .map_err(|_| ModelError::IncompleteState)?;
     let (equalizer_left, equalizer_right) = equalizer_channels(body);
     Ok(DeviceState {
-        extended_sound_modes: None,
-        anc_personalized_to_ear_canal: None,
         model: ModelDriver::A3953,
         battery: BatteryLevels {
             device: None,
@@ -100,45 +100,23 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             right: battery_percent(body[3], BATTERY_SCALE, 0)?,
             case: battery_percent(body[CASE_BATTERY], BATTERY_SCALE, 0)?,
         },
-        battery_charging: None,
-        volume: None,
+        battery_charging_left: Some(battery_charging(body[4])),
+        battery_charging_right: Some(battery_charging(body[5])),
         sound_mode: Some(sound_mode),
         sound_mode_controls: Some(SoundModeControls::A3953(controls)),
         equalizer: equalizer_left,
         equalizer_left,
         equalizer_right,
         tws_connected: decode_flag(body[1]),
-        host_device: None,
-        buttons: None,
+        host_device: host_device(body),
         family_buttons: crate::a3953_buttons(body),
-        touch_tone: None,
-        side_tone: None,
-        tws_status: None,
-        dual_buttons: None,
-        ambient_sound_mode_cycle: None,
-        gaming_mode: None,
         auto_power_off: auto_power_off_fields(&body[A3953_AUTO_POWER_OFF]),
-        case_features: None,
         spatial_audio: spatial_audio(body),
-        sound_leak_compensation: None,
-        surround_sound: None,
-        touch_lock: None,
-        case_language: None,
         press_sensitivity: press_sensitivity(body),
-        listening_mode: None,
-        default_listening_mode: None,
-        noise_canceling: None,
-        sleep_audio: None,
-        ldac: None,
-        voice_prompt: None,
         wearing_detection: decode_flag(body[A3953_WEARING_DETECTION]),
         dual_connections: decode_flag(body[A3953_DUAL_CONNECTIONS]),
-        firmware_device: None,
         firmware_left: FirmwareVersion::parse(&body[6..11])?,
         firmware_right: FirmwareVersion::parse(&body[11..16])?,
-        firmware_case: None,
-        easy_chat: None,
-        air_pressure: None,
         settings: SettingsSnapshot {
             ambient_sound_mode_cycle: Some(crate::AmbientSoundModeCycle::decode(
                 body[A3953_AMBIENT_SOUND_MODE_CYCLE],
@@ -151,7 +129,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             ambient_sound_prompt: decode_flag(body[A3953_AMBIENT_SOUND_PROMPT]),
             ..SettingsSnapshot::default()
         },
-        paired: None,
+        ..DeviceState::empty(ModelDriver::A3953)
     })
 }
 

@@ -3,7 +3,7 @@ package com.oppzippy.openscq30.ui
 import android.content.ComponentName
 import android.content.ServiceConnection
 import android.os.IBinder
-import com.oppzippy.openscq30.features.soundcoredevice.service.ConnectionStatus
+import com.oppzippy.openscq30.features.modular.ModularPilotState
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -15,7 +15,8 @@ import kotlinx.coroutines.launch
 class DeviceServiceConnection(private val onBindingLost: () -> Unit = {}) :
     ServiceConnection,
     AutoCloseable {
-    val connectionStatusFlow = MutableStateFlow<ConnectionStatus>(ConnectionStatus.Disconnected)
+    val modularPilotStateFlow = MutableStateFlow<ModularPilotState?>(null)
+    val modularTargetAddressFlow = MutableStateFlow<String?>(null)
     private var serviceConnectionScope: CoroutineScope? = null
 
     override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
@@ -29,8 +30,13 @@ class DeviceServiceConnection(private val onBindingLost: () -> Unit = {}) :
         serviceConnectionScope = CoroutineScope(Job() + Dispatchers.Main)
 
         serviceConnectionScope?.launch {
-            service.connectionStatusFlow.collect { connectionStatus ->
-                this@DeviceServiceConnection.connectionStatusFlow.value = connectionStatus
+            service.modularPilotState.collect { state ->
+                this@DeviceServiceConnection.modularPilotStateFlow.value = state
+            }
+        }
+        serviceConnectionScope?.launch {
+            service.modularTargetAddress.collect { address ->
+                this@DeviceServiceConnection.modularTargetAddressFlow.value = address
             }
         }
     }
@@ -51,6 +57,7 @@ class DeviceServiceConnection(private val onBindingLost: () -> Unit = {}) :
     override fun close() {
         serviceConnectionScope?.cancel()
         serviceConnectionScope = null
-        connectionStatusFlow.value = ConnectionStatus.Disconnected
+        modularPilotStateFlow.value = null
+        modularTargetAddressFlow.value = null
     }
 }

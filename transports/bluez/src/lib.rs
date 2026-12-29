@@ -74,6 +74,58 @@ impl BluezRfcommTransport {
         };
         Ok((Self { session, device }, target))
     }
+
+    /// Resolves one paired, connected BlueZ device by its saved Bluetooth address.
+    ///
+    /// A saved device is selected by the address kept with it, so this mirrors
+    /// [`Self::for_connected_device`] without needing the name shown in the
+    /// Bluetooth settings. The address may live on any adapter: BlueZ exports
+    /// one object path per adapter, and a device the first adapter does not
+    /// know reports no properties. That case continues the search on the next
+    /// adapter instead of ending it. A device that is not connected anywhere is
+    /// reported as [`TransportError::DeviceNotFound`].
+    pub async fn for_connected_address(
+        mac: RedactedMac,
+    ) -> Result<(Self, ConnectTarget), TransportError> {
+        let session = Session::new().await.map_err(classify_bluez)?;
+        let names = session.adapter_names().await.map_err(classify_bluez)?;
+        if names.is_empty() {
+            return Err(TransportError::Unavailable);
+        }
+
+        for name_of_adapter in names {
+            let adapter = session.adapter(&name_of_adapter).map_err(classify_bluez)?;
+            // Listing the adapter's device objects first keeps an address the
+            // adapter does not know from becoming a property-read error: that
+            // adapter is simply skipped.
+            let addresses = adapter.device_addresses().await.map_err(classify_bluez)?;
+            if !addresses.contains(&Address(mac.octets())) {
+                continue;
+            }
+            let device = adapter
+                .device(Address(mac.octets()))
+                .map_err(classify_bluez)?;
+            if !device.is_paired().await.map_err(classify_bluez)?
+                || !device.is_connected().await.map_err(classify_bluez)?
+            {
+                continue;
+            }
+            let service = device
+                .uuids()
+                .await
+                .map_err(classify_bluez)?
+                .into_iter()
+                .flatten()
+                .find(|uuid| uuid.as_u128() & SOUNDCORE_UUID_MASK == SOUNDCORE_UUID)
+                .map(|uuid| *uuid.as_bytes());
+            let target = ConnectTarget {
+                mac: RedactedMac::from_octets(device.address().0),
+                service,
+            };
+            return Ok((Self { session, device }, target));
+        }
+        Err(TransportError::DeviceNotFound)
+    }
 }
 
 async fn matches_device(device: &Device, name: &str) -> Result<bool, TransportError> {

@@ -178,9 +178,6 @@ msgstr "{}에 다시 연결 중"
 msgid "The device is still nearby. Settings will return when it reconnects."
 msgstr "기기가 근처에 있습니다. 다시 연결되면 설정이 돌아옵니다."
 
-msgid "changes are paused until the device is back."
-msgstr "기기가 돌아올 때까지 변경이 일시 중지됩니다."
-
 msgid "Connection lost"
 msgstr "연결이 끊어졌습니다"
 
@@ -243,6 +240,15 @@ msgstr "블루투스 설정"
 
 msgid "Could not change “{}”. The device kept its previous value."
 msgstr "“{}”을(를) 바꿀 수 없습니다. 기기가 이전 값을 유지했습니다."
+
+msgid "The change to “{}” was not confirmed. Its current value is unknown."
+msgstr "‘{}’ 변경이 확인되지 않았습니다. 현재 값은 알 수 없습니다."
+
+msgid "The change to “{}” may have been sent, but the device did not confirm it. Its current value is unknown."
+msgstr "‘{}’ 변경이 전송되었을 수 있지만 기기가 확인하지 않았습니다. 현재 값은 알 수 없습니다."
+
+msgid "The change was sent, but the device did not confirm it. The last confirmed curve is shown."
+msgstr "변경이 전송되었지만 기기가 확인하지 않았습니다. 마지막으로 확인된 곡선을 표시합니다."
 
 msgid "Retry"
 msgstr "다시 시도"
@@ -1127,3 +1133,392 @@ msgstr "데스크톱 및 빠른 접근"
 
 msgid "The notification area icon is unavailable. Closing the window quits the app."
 msgstr "The notification area icon is unavailable. Closing the window quits the app."
+
+msgid "Accepted"
+msgstr "수락됨"
+
+msgid "LDAC"
+msgstr "LDAC"
+
+msgid "Disconnect"
+msgstr "연결 끊기"
+
+msgid "Capture frames"
+msgstr "프레임 캡처"
+
+msgid "Atmospheric pressure"
+msgstr "기압"
+
+msgid "Remote camera"
+msgstr "원격 카메라"
+
+msgid "Find device"
+msgstr "기기 찾기"
+
+msgid "Spatial audio on the case"
+msgstr "케이스 공간 음향"
+msgid "{}: {}"
+msgstr "{}: {}"
+
+msgid "Volume up"
+msgstr "음량 높이기"
+
+msgid "Volume down"
+msgstr "음량 낮추기"
+
+msgid "Previous song"
+msgstr "이전 곡"
+
+msgid "Next song"
+msgstr "다음 곡"
+
+msgid "Ambient sound mode"
+msgstr "주변음 모드"
+
+msgid "Voice assistant"
+msgstr "음성 비서"
+
+msgid "Play/pause"
+msgstr "재생/일시정지"
+
+msgid "Bass up"
+msgstr "저음 켜기"
+
+msgid "Gaming mode"
+msgstr "게임 모드"
+
+msgid "Disabled"
+msgstr "사용 안 함"
+
+msgid "Action {}"
+msgstr "동작 {}"
+
+msgid "Reset buttons"
+msgstr "버튼을 기본값으로 초기화"
+
+msgid "Device {}"
+msgstr "기기 {}"
+
+msgid "Case language"
+msgstr "케이스 언어"
+
+msgid "Japanese"
+msgstr "일본어"
+
+msgid "English"
+msgstr "영어"
+
+msgid "Chinese"
+msgstr "중국어"
+
+msgid "This device could not be identified. It may not be supported by this release."
+msgstr "이 기기를 식별할 수 없습니다. 이 릴리스에서 지원되지 않을 수 있습니다."
+
+msgid "This saved model is not supported by this release."
+msgstr "이 저장된 모델은 이 릴리스에서 지원되지 않습니다."
+
+msgid "The connected device is {}, not the saved {}."
+msgstr "연결된 기기는 {}이며 저장된 {}이 아닙니다."
+
+msgid "Settings not applied: {}."
+msgstr "적용되지 않은 설정: {}."
+
+msgid "The preset was not applied in full: the device did not confirm every setting."
+msgstr "프리셋이 완전히 적용되지 않았습니다. 기기가 모든 설정을 확인하지 못했습니다."
+
+msgid "This file contains profiles this device cannot use"
+msgstr "이 파일에는 이 기기가 사용할 수 없는 프로필이 포함되어 있습니다"
+
+msgid "The profile library could not be updated. The saved entries are unchanged."
+msgstr "프로필 라이브러리를 업데이트할 수 없습니다. 저장된 항목은 변경되지 않았습니다."
+
+msgid "The device confirmed these settings before the application stopped: {}."
+msgstr "적용이 중단되기 전에 기기가 다음 설정을 확인했습니다: {}."
+
+# Device setting options
+msgid "Change mode"
+msgstr "Change mode"
+
+msgid "Decline call"
+msgstr "Decline call"
+
+msgid "Answer call"
+msgstr "Answer call"
+
+msgid "Music"
+msgstr "Music"
+
+msgid "Podcast"
+msgstr "Podcast"
+
+msgid "Movie"
+msgstr "Movie"
+
+msgid "Gaming"
+msgstr "Gaming"
+
+msgid "Fixed"
+msgstr "Fixed"
+
+msgid "Head tracking"
+msgstr "Head tracking"
+
+msgid "Keep playing"
+msgstr "Keep playing"
+
+msgid "Pause the audio"
+msgstr "Pause the audio"
+
+msgid "Play the audio stored on the earbuds"
+msgstr "Play the audio stored on the earbuds"
+
+msgid "Bluetooth"
+msgstr "Bluetooth"
+
+msgid "Stored on the earbuds"
+msgstr "Stored on the earbuds"
+
+msgid "Steady light"
+msgstr "Steady light"
+
+msgid "Breathing"
+msgstr "Breathing"
+
+msgid "Flash"
+msgstr "Flash"
+
+msgid "Follows the music"
+msgstr "Follows the music"
+
+msgid "Every reading"
+msgstr "Every reading"
+
+msgid "Every 10 seconds"
+msgstr "Every 10 seconds"
+
+msgid "Every minute"
+msgstr "Every minute"
+
+msgid "5 seconds"
+msgstr "5 seconds"
+
+msgid "10 seconds"
+msgstr "10 seconds"
+
+msgid "15 seconds"
+msgstr "15 seconds"
+
+msgid "Sunday"
+msgstr "Sunday"
+
+msgid "Monday"
+msgstr "Monday"
+
+msgid "Tuesday"
+msgstr "Tuesday"
+
+msgid "Wednesday"
+msgstr "Wednesday"
+
+msgid "Thursday"
+msgstr "Thursday"
+
+msgid "Friday"
+msgstr "Friday"
+
+msgid "Saturday"
+msgstr "Saturday"
+
+msgid "Nature"
+msgstr "Nature"
+
+msgid "Glow"
+msgstr "Glow"
+
+msgid "Rhythm"
+msgstr "Rhythm"
+
+msgid "Bloom"
+msgstr "Bloom"
+
+# Auto power off durations
+msgid "5 minutes"
+msgstr "5 minutes"
+
+msgid "10 minutes"
+msgstr "10 minutes"
+
+msgid "20 minutes"
+msgstr "20 minutes"
+
+msgid "30 minutes"
+msgstr "30 minutes"
+
+msgid "60 minutes"
+msgstr "60 minutes"
+
+msgid "90 minutes"
+msgstr "90 minutes"
+
+msgid "120 minutes"
+msgstr "120 minutes"
+
+# Operation state
+msgid "Succeeded"
+msgstr "성공"
+
+msgid "Failed"
+msgstr "실패"
+
+msgid "Pending"
+msgstr "대기 중"
+
+msgid "Not run"
+msgstr "실행 안 됨"
+
+msgid "See what the device reports."
+msgstr "기기가 보고하는 내용을 확인하세요."
+
+msgid "Three read-only probes and the captured connection frames. Nothing is sent automatically."
+msgstr "세 개의 읽기 전용 프로브와 캡처된 연결 프레임. 아무것도 자동으로 전송되지 않습니다."
+
+msgid "Capture"
+msgstr "캡처"
+
+msgid "Review"
+msgstr "검토"
+
+msgid "Charging"
+msgstr "충전"
+
+msgid "What is collected"
+msgstr "수집되는 항목"
+
+msgid "Start capture"
+msgstr "캡처 시작"
+
+msgid "Connect a device to run the diagnostics."
+msgstr "진단을 실행하려면 기기를 연결하세요."
+
+msgid "Open My devices"
+msgstr "내 기기 열기"
+
+msgid "{} of 3 probes"
+msgstr "프로브 3개 중 {}개"
+
+msgid "Recording frames…"
+msgstr "프레임 기록 중…"
+
+msgid "State"
+msgstr "상태"
+
+msgid "Probes"
+msgstr "프로브"
+
+msgid "Archive"
+msgstr "보관 파일"
+
+msgid "The archive contains the manifest, the probe results and the captured frames."
+msgstr "보관 파일에는 매니페스트, 프로브 결과, 캡처된 프레임이 포함됩니다."
+
+msgid "{} frames"
+msgstr "프레임 {}개"
+
+msgid "Note (optional)"
+msgstr "메모(선택 사항)"
+
+msgid "Describe what happened"
+msgstr "무슨 일이 있었는지 설명하세요"
+
+msgid "Do not enter a serial number, Bluetooth address or personal data."
+msgstr "일련번호, Bluetooth 주소 또는 개인 데이터를 입력하지 마세요."
+
+msgid "Save ZIP"
+msgstr "ZIP 저장"
+
+msgid "Open GitHub issue"
+msgstr "GitHub 이슈 열기"
+
+msgid "The issue names the model and the probe results only. The note stays in the archive."
+msgstr "이슈에는 모델과 프로브 결과만 기록됩니다. 메모는 보관 파일에 남습니다."
+
+msgid "The archive is saved."
+msgstr "보관 파일이 저장되었습니다."
+
+msgid "{} bytes"
+msgstr "{}바이트"
+
+msgid "Collect connection data and save an archive to send to support."
+msgstr "연결 데이터를 수집하고 지원팀에 보낼 보관 파일을 저장합니다."
+
+msgid "Open diagnostics"
+msgstr "진단 열기"
+
+msgid "The archive stays on this computer unless you send it yourself."
+msgstr "직접 보내지 않는 한 보관 파일은 이 컴퓨터에 남습니다."
+
+msgid "No serial number, Bluetooth address or peer name is written to the archive."
+msgstr "일련번호, Bluetooth 주소 또는 페어링 기기 이름은 보관 파일에 기록되지 않습니다."
+
+msgid "The app asks the device three read-only questions and records the frames they exchange. The probes write nothing to the device."
+msgstr "앱은 기기에 세 가지 읽기 전용 질문을 보내고 주고받은 프레임을 기록합니다. 프로브는 기기에 아무것도 쓰지 않습니다."
+
+msgid "Diagnostics unavailable: the device is not identified, so the probes cannot run. The captured frames can still be saved."
+msgstr "진단을 사용할 수 없습니다: 기기가 식별되지 않아 프로브를 실행할 수 없습니다. 캡처된 프레임은 저장할 수 있습니다."
+
+msgid "Diagnostics unavailable: the session is not ready. Connect the device and try again."
+msgstr "진단을 사용할 수 없습니다: 세션이 준비되지 않았습니다. 기기를 연결하고 다시 시도하세요."
+
+msgid "The connection was lost or changed during the run, so no results were kept."
+msgstr "실행 중 연결이 끊기거나 변경되어 결과가 유지되지 않았습니다."
+
+msgid "The archive could not be saved."
+msgstr "보관 파일을 저장할 수 없습니다."
+
+msgid "The archive contains the manifest and any frames captured while this page was open. It may contain no frames."
+msgstr "보관 파일에는 매니페스트와 이 페이지가 열려 있는 동안 캡처된 프레임이 포함됩니다. 프레임이 없을 수도 있습니다."
+
+# Tray panel (#441)
+
+msgid "Quick controls"
+msgstr "빠른 제어"
+
+msgid "Reconnecting…"
+msgstr "다시 연결 중…"
+
+msgid "Unknown"
+msgstr "알 수 없음"
+
+msgid "Waiting for confirmation"
+msgstr "확인 대기 중"
+
+msgid "The command did not complete. Try again."
+msgstr "명령이 완료되지 않았습니다. 다시 시도하세요."
+
+msgid "The change was rejected. The device kept its previous value."
+msgstr "변경이 거부되었습니다. 기기가 이전 값을 유지했습니다."
+
+msgid "The device did not confirm the change. Its current value is unknown."
+msgstr "기기가 변경을 확인하지 않았습니다. 현재 값은 알 수 없습니다."
+
+msgid "Could not change “{}”. {}."
+msgstr "“{}”을(를) 바꿀 수 없습니다. {}."
+
+msgid "The device did not confirm the remaining settings."
+msgstr "기기가 나머지 설정을 확인하지 않았습니다."
+
+
+msgid "The connection was lost before the preset application completed. Changes may have been sent to the device but were not confirmed."
+msgstr "프리셋 적용이 완료되기 전에 연결이 끊어졌습니다. 변경 사항은 기기에 전송되었을 수 있지만 확인되지 않았습니다."
+
+msgid "The device did not confirm the change to “{}”."
+msgstr "기기가 ‘{}’ 변경을 확인하지 않았습니다."
+
+msgid "The preset stopped before the change to “{}” was sent."
+msgstr "‘{}’ 변경이 전송되기 전에 프리셋이 중지되었습니다."
+
+msgid "The preset stopped before the remaining change was sent."
+msgstr "남은 변경이 전송되기 전에 프리셋이 중지되었습니다."
+
+msgid "Airplane Mode"
+msgstr "비행기 모드"

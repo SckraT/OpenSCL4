@@ -5,7 +5,7 @@
 use crate::{
     BatteryLevels, DeviceState, EqualizerSetting, FirmwareVersion, ModelDriver, ModelError,
     RedactedSerial, SettingsSnapshot, SoundMode, SoundModeControls, auto_power_off_fields,
-    battery_percent, canonical_band_bytes, decode_flag,
+    battery_charging, battery_percent, canonical_band_bytes, decode_flag, host_device,
 };
 
 /// Body length of the measured A3957 pilot state.
@@ -44,7 +44,7 @@ pub const A3957_EQUALIZER_RIGHT_BANDS: std::ops::Range<usize> = 50..60;
 pub const VISIBLE_EQUALIZER_BANDS: usize = 8;
 
 const SOUND_MODE: usize = A3957_SOUND_MODE_FIELDS.start;
-const BATTERY_SCALE: u8 = 10;
+pub const BATTERY_SCALE: u8 = 10;
 /// The measured battery scale counts from one, so raw level zero is one tenth.
 const BATTERY_OFFSET: u8 = 1;
 const CASE_BATTERY: usize = 37;
@@ -60,13 +60,14 @@ const HEAR_ID_CUSTOM: std::ops::Range<usize> = 87..107;
 const HEAR_ID_GENRE: std::ops::Range<usize> = 107..109;
 /// Length of the documented `03 87` equalizer body.
 const EQUALIZER_WRITE_LENGTH: usize = 114;
+pub const SERIAL: std::ops::Range<usize> = 16..32;
 
 /// Reads the model-specific serial from the measured state layout.
 pub fn state_serial(body: &[u8]) -> Result<RedactedSerial<'_>, ModelError> {
     if !has_confirmed_layout(body) {
         return Err(ModelError::IncompleteState);
     }
-    RedactedSerial::parse(&body[16..32])
+    RedactedSerial::parse(&body[SERIAL])
 }
 
 /// Whether the body has the one state layout measured for this model.
@@ -84,8 +85,6 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
     }
     let (equalizer_left, equalizer_right) = equalizer_channels(body);
     Ok(DeviceState {
-        extended_sound_modes: None,
-        anc_personalized_to_ear_canal: None,
         model: ModelDriver::A3957,
         battery: BatteryLevels {
             device: None,
@@ -93,8 +92,8 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             right: battery_percent(body[3], BATTERY_SCALE, BATTERY_OFFSET)?,
             case: battery_percent(body[CASE_BATTERY], BATTERY_SCALE, BATTERY_OFFSET)?,
         },
-        battery_charging: None,
-        volume: None,
+        battery_charging_left: Some(battery_charging(body[4])),
+        battery_charging_right: Some(battery_charging(body[5])),
         sound_mode: Some(sound_mode),
         sound_mode_controls: Some(SoundModeControls::A3957(
             body[A3957_SOUND_MODE_FIELDS.clone()]
@@ -105,37 +104,16 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         equalizer_left,
         equalizer_right,
         tws_connected: decode_flag(body[1]),
-        host_device: None,
-        buttons: None,
+        host_device: host_device(body),
         family_buttons: crate::a3957_buttons(body),
         touch_tone: decode_flag(body[A3957_TOUCH_TONE]),
-        side_tone: None,
-        tws_status: None,
-        dual_buttons: None,
-        ambient_sound_mode_cycle: None,
         gaming_mode: gaming_mode(body),
         auto_power_off: auto_power_off_fields(&body[A3957_AUTO_POWER_OFF]),
-        case_features: None,
-        spatial_audio: None,
         sound_leak_compensation: decode_flag(body[A3957_SOUND_LEAK_COMPENSATION]),
-        surround_sound: None,
-        touch_lock: None,
-        case_language: None,
-        press_sensitivity: None,
-        listening_mode: None,
-        default_listening_mode: None,
-        noise_canceling: None,
-        sleep_audio: None,
-        ldac: None,
-        voice_prompt: None,
         wearing_detection: decode_flag(body[A3957_WEARING_DETECTION]),
         dual_connections: decode_flag(body[A3957_DUAL_CONNECTIONS]),
-        firmware_device: None,
         firmware_left: FirmwareVersion::parse(&body[6..11])?,
         firmware_right: FirmwareVersion::parse(&body[11..16])?,
-        firmware_case: None,
-        easy_chat: None,
-        air_pressure: None,
         settings: SettingsSnapshot {
             ambient_sound_mode_cycle: Some(crate::AmbientSoundModeCycle::decode(
                 body[A3957_AMBIENT_SOUND_MODE_CYCLE],
@@ -153,7 +131,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             }),
             ..SettingsSnapshot::default()
         },
-        paired: None,
+        ..DeviceState::empty(ModelDriver::A3957)
     })
 }
 
@@ -446,36 +424,47 @@ pub fn submode_write_steps(
     if from == to {
         return Ok(Vec::new());
     }
-    let mut path = pathfinding::directed::bfs::bfs_bidirectional(
-        &from,
-        &to,
-        |current| migration_successors(current, &to),
-        |current| migration_successors(current, &from),
-    )
-    .ok_or(ModelError::InvalidSoundModeWrite)?;
-    path.remove(0);
+    let path = crate::dual::migration_path(&from, &to, migration_successors)?;
     Ok(path.into_iter().map(MigrationState::controls).collect())
 }
 
-/// Whether a fresh Liberty 5 control block reports the requested sub-mode.
-pub fn submode_matches(setting: crate::ExtendedSoundModeSetting, controls: [u8; 7]) -> bool {
-    use crate::{ExtendedSoundModeSetting, NoiseCancelingMode, TransportationMode};
+/// The value reported in the requested Liberty 5 control field.
+pub fn submode_observed(
+    setting: crate::ExtendedSoundModeSetting,
+    controls: [u8; 7],
+) -> Option<crate::ExtendedSoundModeSetting> {
+    use crate::{
+        ExtendedSoundModeSetting as Setting, NoiseCancelingMode, TransparencyMode,
+        TransportationMode,
+    };
 
     match setting {
-        ExtendedSoundModeSetting::Transparency(value) => controls[2] == value.wire(),
-        ExtendedSoundModeSetting::NoiseCanceling(
-            value @ (NoiseCancelingMode::Manual | NoiseCancelingMode::Transportation),
-        ) => controls[3] == value.wire(),
-        ExtendedSoundModeSetting::ManualNoiseCanceling(level) => {
-            (1..=5).contains(&level) && controls[1] >> 4 == level
+        Setting::Transparency(_) => {
+            TransparencyMode::decode(controls[2]).map(Setting::Transparency)
         }
-        ExtendedSoundModeSetting::Transportation(TransportationMode::Plane) => controls[6] == 0,
-        ExtendedSoundModeSetting::Transportation(TransportationMode::Car) => controls[6] == 3,
-        ExtendedSoundModeSetting::WindNoiseSuppression(enabled) => {
-            (controls[4] & 1 != 0) == enabled
+        Setting::NoiseCanceling(_) => {
+            NoiseCancelingMode::decode(ModelDriver::A3957, controls[3]).map(Setting::NoiseCanceling)
         }
-        _ => false,
+        Setting::ManualNoiseCanceling(_) => {
+            let level = controls[1] >> 4;
+            (1..=5)
+                .contains(&level)
+                .then_some(Setting::ManualNoiseCanceling(level))
+        }
+        Setting::Transportation(_) => match controls[6] {
+            0 => Some(Setting::Transportation(TransportationMode::Plane)),
+            3 => Some(Setting::Transportation(TransportationMode::Car)),
+            _ => None,
+        },
+        Setting::WindNoiseSuppression(_) => {
+            Some(Setting::WindNoiseSuppression(controls[4] & 1 != 0))
+        }
+        _ => None,
     }
+}
+
+pub fn wind_detected(controls: [u8; 7]) -> bool {
+    controls[4] & WIND_DETECTED != 0
 }
 
 /// Builds the documented `03 87` equalizer write from a fresh state response.

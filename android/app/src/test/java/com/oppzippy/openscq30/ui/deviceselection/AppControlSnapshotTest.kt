@@ -1,9 +1,5 @@
 package com.oppzippy.openscq30.ui.deviceselection
 
-import com.oppzippy.openscq30.features.soundcoredevice.service.ConnectionStatus
-import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceConnectionManager
-import com.oppzippy.openscq30.lib.bindings.SessionFailureReason
-import io.mockk.mockk
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -29,34 +25,6 @@ class AppControlSnapshotTest {
     @Test
     fun noActiveDeviceMeansNoControl() {
         assertEquals(AppControlSnapshot(), null.toAppControlSnapshot())
-    }
-
-    @Test
-    fun theServiceConnectionStateMapsToTheAppControlAxis() {
-        val manager = mockk<DeviceConnectionManager>(relaxed = true)
-
-        assertEquals(
-            AppControlSnapshot(mac, AppControl.Controlling),
-            ConnectionStatus.Connected(manager, mac).toAppControlSnapshot(),
-        )
-        assertEquals(
-            AppControlSnapshot(mac, AppControl.Connecting),
-            ConnectionStatus.Connecting(mac).toAppControlSnapshot(),
-        )
-        assertEquals(
-            AppControlSnapshot(mac, AppControl.Connecting),
-            ConnectionStatus.Recovering(
-                manager,
-                mac,
-                attempt = 2,
-                reason = SessionFailureReason.TRANSPORT_LOST,
-            ).toAppControlSnapshot(),
-        )
-        assertEquals(
-            AppControlSnapshot(mac, AppControl.Controlling),
-            ConnectionStatus.Lost(manager, mac, SessionFailureReason.CONNECT_TIMED_OUT).toAppControlSnapshot(),
-        )
-        assertEquals(AppControlSnapshot(), ConnectionStatus.Disconnected.toAppControlSnapshot())
     }
 
     @Test

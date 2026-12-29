@@ -1,12 +1,9 @@
 mod android
 mod cli
 mod desktop
-mod gui
 mod i18n
 mod i18n-macros
 mod lib
-mod lib-macros
-mod lib-has
 
 build-output-dir := "build-output"
 
@@ -15,35 +12,23 @@ build-output-dir := "build-output"
 list:
     @just --list
 
-[doc("Run a fully optimized release build")]
-[group("build")]
-build-gui features='': create-build-output-dir
-    just gui::build release '{{ features }}'
-    cp target/release/openscq30-gui '{{ build-output-dir }}/'
-
-[doc("Run a release build with excessively slow optimizations disabled")]
-[group("build")]
-build-gui-fast features='': create-build-output-dir
-    just gui::build release-fast '{{ features }}'
-    cp target/release-fast/openscq30-gui '{{ build-output-dir }}/'
-
 [doc("Build the current OpenSCL4 Windows installer through the common release script.")]
 [group("build")]
 [windows]
 build-gui-installer: create-build-output-dir
     python scripts/release.py build windows
 
-[doc("Run a fully optimized release build")]
+[doc("Build the headless command line without the desktop client and copy it to build-output/openscl4-cli.")]
 [group("build")]
 build-cli features='': create-build-output-dir
     just cli::build release '{{ features }}'
-    cp target/release/openscq30 '{{ build-output-dir }}/'
+    cp target/release/openscl4-cli '{{ build-output-dir }}/openscl4-cli'
 
-[doc("Run a release build with excessively slow optimizations disabled")]
+[doc("Run a release build of the command line with excessively slow optimizations disabled")]
 [group("build")]
 build-cli-fast features='': create-build-output-dir
     just cli::build release-fast '{{ features }}'
-    cp target/release-fast/openscq30 '{{ build-output-dir }}/'
+    cp target/release-fast/openscl4-cli '{{ build-output-dir }}/openscl4-cli'
 
 [doc("Build apks for all supported architectures")]
 [group("build")]
@@ -75,13 +60,13 @@ create-build-output-dir:
     mkdir -p build-output
 
 [doc("Run all tests")]
-test: lib::test cli::test gui::test desktop::test android::test test-core
+test: lib::test cli::test desktop::test android::test test-core
 
 [doc("Run the platform-independent core and mock tests")]
 test-core:
     cargo test --locked -p openscl4-transport -p openscl4-protocol -p openscl4-transport-mock -p openscl4-models -p openscl4-session
 
-test-cov: lib::test-cov cli::test-cov gui::test-cov desktop::test-cov android::test-cov
+test-cov: lib::test-cov cli::test-cov desktop::test-cov android::test-cov
 
 llvm-cov-clean:
     cargo llvm-cov clean --workspace
@@ -106,42 +91,40 @@ test-cov-report format='lcov':
 
     cargo llvm-cov report $format_args
 
-[doc("Install openscq30-gui and openscq30-cli to the specified path such as '/usr/local' or '.local'. Requires building both first using either build or build-fast. This will also install opnescq30-cli shell completions for all shells installed on the system. This can be disabled by setting OPENSCQ30_SKIP_SHELL_COMPLETIONS=1.")]
+[doc("Install the headless openscl4-cli command line to the specified path such as '/usr/local' or '.local'. Build it first with build-cli. This will also install openscl4-cli shell completions for all shells installed on the system. This can be disabled by setting OPENSCL4_SKIP_SHELL_COMPLETIONS=1.")]
 [linux]
 install path:
-    just gui::install '{{ path }}'
     just cli::install '{{ path }}'
 
-[doc("Uninstall openscq30-gui and openscq30-cli from the specified path.")]
+[doc("Uninstall the headless openscl4-cli command line from the specified path.")]
 [linux]
 uninstall path:
-    just gui::uninstall '{{ path }}'
     just cli::uninstall '{{ path }}'
 
 alias fmt := format
 
 [parallel]
-format: android::format cli::format desktop::format gui::format i18n::format i18n-macros::format lib::format lib-macros::format lib-has::format format-docs
+format: android::format cli::format desktop::format i18n::format i18n-macros::format lib::format format-docs
 
 [private]
 [script("bash")]
 format-docs:
     set -euo pipefail
     if command -v prettier > /dev/null; then
-        prettier --write README.md README.ru.md CHANGELOG.md docs/*.md tools/soundcore-device-faker/README.md
+        prettier --write README.md README.ru.md CHANGELOG.md docs/*.md tools/soundcore-device-faker/README.md desktop/ui/*.md .agents/skills/*/SKILL.md
     else
         echo "Prettier not installed, skipping markdown formatting"
     fi
 
 [parallel]
-format-check: android::format-check cli::format-check desktop::format-check gui::format-check i18n::format-check i18n-macros::format-check lib::format-check lib-macros::format-check lib-has::format-check format-check-docs
+format-check: android::format-check cli::format-check desktop::format-check i18n::format-check i18n-macros::format-check lib::format-check format-check-docs
 
 [private]
 [script("bash")]
 format-check-docs:
     set -euxo pipefail
     if command -v prettier > /dev/null; then
-        prettier --check README.md README.ru.md CHANGELOG.md docs/*.md tools/soundcore-device-faker/README.md
+        prettier --check README.md README.ru.md CHANGELOG.md docs/*.md tools/soundcore-device-faker/README.md desktop/ui/*.md .agents/skills/*/SKILL.md
     elif [[ -n "${CI:-}" ]]; then
         echo "Prettier not installed; CI must check markdown formatting" >&2
         exit 1

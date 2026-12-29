@@ -19,9 +19,9 @@ See [tests.md](tests.md) for examples and [mocking.md](mocking.md) for mocking g
 
 A **seam** is the public boundary you test at: the interface where you observe behavior without reaching inside. Tests live at seams, never against internals.
 
-**Test only at pre-agreed seams.** Before writing any test, write down the seams under test and confirm them with the user. No test is written at an unconfirmed seam. You can't test everything, so agreeing the seams up front is how testing effort lands on the critical paths and complex logic instead of every edge case.
+Use the approved issue, acceptance criteria and existing operation contract to choose the public boundary. State the observable outcome and what this test cannot prove. Proceed without another confirmation for covered behavior. Ask only when an unresolved product decision would change the expected outcome.
 
-Ask: "What's the public interface, and which seams should we test?" Give each proposed seam a one-line note on what it catches and what it misses.
+For an OpenSCL4 regression, record the failing assertion on the original code and rerun it after the fix. Follow the [testing standards](../../../docs/agents/testing-standards.md) for virtual transport, client entry points and independent fixtures. When changing a shared result, preserve [unaffected expectations](../../../docs/agents/testing-standards.md#shared-contracts).
 
 When the shape of that interface is itself in question (how deep the module is, where the seam belongs, what the interface should expose), call the Skill tool with "codebase-design" for the vocabulary. It is the shared source of the module, interface, depth, seam, adapter, leverage and locality terms, and it is a reference to consult, not a session to run.
 

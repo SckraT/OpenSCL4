@@ -40,4 +40,5 @@
     <string name="sound_overview_one_earbud_message">Эквалайзер недоступен, LDAC нельзя переключить. Остальные настройки можно менять.</string>
     <string name="sound_overview_needs_both_earbuds">Доступен, когда подключены оба наушника</string>
     <string name="sound_overview_one_earbud_presets">Настройки из пресетов, которые сейчас недоступны, не будут применены.</string>
+    <string name="sound_overview_firmware">Прошивка %1$s</string>
 </resources>

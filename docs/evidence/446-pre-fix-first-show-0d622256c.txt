@@ -1,0 +1,39 @@
+# #446 pre-fix reproduction — first tray click clipped the panel on 0d622256c
+
+Old W7 head: `0d622256c4917ee346c2c27e4c24e6e1fb2b94a4` (before `cf9d853c93c413931d9f6b0c6e5e0da0d27f357f`).
+Debug binary built from that revision: 121,544,192 bytes, SHA-256
+`3C8EB1B9750F80AB8BD7102A584C5FA75F774032146FAE704EBA54C66A63EF50` (2026-12-16 11:59 local).
+Host: Windows 11 Pro 10.0.26300, one 2560x1440 display at 125% (120 DPI). Debug demo/virtual device, no hardware.
+The scrubbed excerpts below come from the first trial of `scripts/tray-panel-check.ps1` on that binary. Real tray
+icon clicks were used through the overflow flyout or the promoted taskbar icon; no callbacks or forced exit.
+
+## Release path (OPENSCQ30_DEMO=A3954, EN, light)
+
+```text
+scenario: mode=release device=A3954 language=en theme=light contentScale=100 endWith=panel
+panel first show: rect=(1759,1170,2229,1365) size=470x195 exstyle=0x190
+panel content fit on first show: fits=False window=470x195
+first show clipped; recovering by a second real tray click pair for the remaining checks
+panel after recovery: rect=(1759,733,2229,1365) size=470x632 fits=True
+recovered from clipped first show: True
+```
+
+The panel UIA root on first show was `Group name='Quick controls' rect=(1759,1170,2229,1801)` (470x631 content
+extent) while the native window was only 470x195 high; modes, presets and the Open/Quit footer were outside the
+window and only became visible after a hide/reopen.
+
+## Pilot path (`--desktop-pilot`, virtual A3954, EN, light)
+
+```text
+scenario: mode=pilot device=A3954 language=en theme=light contentScale=100 endWith=menu
+panel first show: rect=(1759,1170,2229,1365) size=470x195 exstyle=0x190
+panel content fit on first show: fits=False window=470x195
+first show clipped; recovering by a second real tray click pair for the remaining checks
+panel after recovery: rect=(1759,818,2229,1365) size=470x547 fits=True
+recovered from clipped first show: True
+```
+
+The pilot UIA root extent was `Group name='Quick controls' rect=(1759,1170,2229,1716)` against the same 470x195
+window. The fix in #445 (`cf9d853c93c413931d9f6b0c6e5e0da0d27f357f`) makes the first show 470x631 (release A3954)
+and 470x546 (pilot A3954) directly without the recovery path; the final evidence runs record
+`recovered from clipped first show: False` and `fits=True`.

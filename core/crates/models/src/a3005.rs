@@ -25,7 +25,7 @@ use std::ops::Range;
 
 use crate::{
     AutoPowerOff, BatteryLevels, DeviceState, EqualizerSetting, FirmwareVersion, ModelDriver,
-    ModelError, RedactedSerial, SettingsSnapshot, auto_power_off_fields, battery_percent,
+    ModelError, RedactedSerial, auto_power_off_fields, battery_charging, battery_percent,
     decode_flag,
 };
 
@@ -33,10 +33,10 @@ use crate::{
 pub const STATE_LENGTH: usize = 55;
 /// Prefix consumed by the legacy state parser.
 pub const PARSED_LENGTH: usize = 48;
-const BATTERY_SCALE: u8 = 10;
+pub const BATTERY_SCALE: u8 = 10;
 const BATTERY_OFFSET: u8 = 1;
 const FIRMWARE: Range<usize> = 2..7;
-const SERIAL: Range<usize> = 7..23;
+pub const SERIAL: Range<usize> = 7..23;
 
 /// Body offsets of the preset id in the captured layout.
 pub const A3005_EQUALIZER_PRESET: Range<usize> = 23..25;
@@ -71,8 +71,6 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
     }
     let equalizer = equalizer_setting(body);
     Ok(DeviceState {
-        extended_sound_modes: None,
-        anc_personalized_to_ear_canal: None,
         model,
         battery: BatteryLevels {
             device: battery_percent(body[0], BATTERY_SCALE, BATTERY_OFFSET)?,
@@ -80,47 +78,13 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
             right: None,
             case: None,
         },
-        battery_charging: None,
-        volume: None,
-        sound_mode: None,
-        sound_mode_controls: None,
+        battery_charging: Some(battery_charging(body[1])),
         equalizer,
         equalizer_left: equalizer,
-        equalizer_right: None,
-        tws_connected: None,
-        host_device: None,
-        buttons: None,
-        family_buttons: None,
-        touch_tone: None,
-        side_tone: None,
-        gaming_mode: None,
         auto_power_off: auto_power_off(body),
-        case_features: None,
-        ldac: None,
-        voice_prompt: None,
-        wearing_detection: None,
         dual_connections: decode_flag(body[A3005_DUAL_CONNECTIONS]),
-        spatial_audio: None,
-        sound_leak_compensation: None,
-        surround_sound: None,
-        touch_lock: None,
-        case_language: None,
-        press_sensitivity: None,
-        listening_mode: None,
-        default_listening_mode: None,
-        noise_canceling: None,
-        sleep_audio: None,
         firmware_device: FirmwareVersion::parse(&body[FIRMWARE])?,
-        firmware_left: None,
-        firmware_right: None,
-        firmware_case: None,
-        tws_status: None,
-        dual_buttons: None,
-        ambient_sound_mode_cycle: None,
-        easy_chat: None,
-        air_pressure: None,
-        settings: SettingsSnapshot::default(),
-        paired: None,
+        ..DeviceState::empty(model)
     })
 }
 

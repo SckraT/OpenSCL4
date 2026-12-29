@@ -11,6 +11,10 @@ export component ScrollArea inherits Rectangle {
     // Moves the bar out of this component's width and into a parent's padding, so it can sit against a dialog's edge
     // instead of next to the content. Nothing is reserved for it then, because it overlaps no content.
     in property <length> bar-outset: 0px;
+    // When true, the bar is drawn over the content's edge without reserving a gutter; the caller keeps the full
+    // width and adds its own padding under the bar. The default false keeps the window's 12 px gutter for the
+    // earlier consumers.
+    in property <bool> bar-overlay: false;
     // Keeps the bar clear of the top and bottom edges.
     in property <length> bar-inset: 4px;
     in property <length> idle-thumb-width: 4px;
@@ -20,7 +24,7 @@ export component ScrollArea inherits Rectangle {
     in-out property <length> content-height <=> flick.content-height;
     in-out property <length> content-y <=> flick.content-y;
 
-    private property <length> reserved: root.bar-outset > 0px ? 0px : root.bar-width;
+    private property <length> reserved: root.bar-overlay || root.bar-outset > 0px ? 0px : root.bar-width;
     private property <length> maximum: max(0px, flick.content-height - flick.height);
     private property <bool> bar-visible: root.maximum > 0px;
     private property <length> track: max(0px, root.height - 2 * root.bar-inset);

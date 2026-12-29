@@ -2,7 +2,7 @@
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { AppState, Actions, ModeOption, RowKind, SettingRow } from "../types.slint";
-import { Icon, Chip, Panel, PanelHeading } from "basics.slint";
+import { Icon, Chip, Panel, PanelHeading, Toggle } from "basics.slint";
 import { RangeSlider, Segmented, SettingText } from "settings.slint";
 
 export global ModeText {
@@ -29,9 +29,33 @@ component ModeTile inherits Rectangle {
     border-radius: 17px;
     background: selected ? Theme.primary : touch.has-hover ? Theme.high : Theme.container;
     accessible-role: button;
-    accessible-label: mode.label;
+    accessible-label: root.mode.label;
+    // Slint exposes a checked state only on an item marked checkable; without this line a screen reader sees
+    // the tiles as stateless. Ported from the SoundcoreNext UI kit's ModeTile (GPL-3.0-or-later); see
+    // docs/history/upstream.md.
+    accessible-checkable: true;
     accessible-checked: selected;
     accessible-action-default => { Actions.set-option("ambientSoundMode", index); }
+    // Keyboard: Tab reaches the tile and Space/Enter chooses it, like the kit's buttons.
+    forward-focus: focus;
+    if focus.has-focus: Rectangle {
+        x: 2px;
+        y: 2px;
+        width: root.width - 4px;
+        height: root.height - 4px;
+        border-radius: root.border-radius - 2px;
+        border-width: 2px;
+        border-color: root.selected ? Theme.on-primary : Theme.primary;
+    }
+    focus := FocusScope {
+        key-pressed(event) => {
+            if event.text == " " || event.text == "\n" {
+                Actions.set-option("ambientSoundMode", root.index);
+                return accept;
+            }
+            reject
+        }
+    }
     Icon {
         x: 14px;
         y: 14px;
@@ -149,7 +173,7 @@ export component ModeScale inherits VerticalLayout {
     }
 }
 
-// a setting of the current mode: a choice between ways it works, or its strength
+// a setting of the current mode: a choice between ways it works, its strength, or a toggle
 export component ModeRow inherits VerticalLayout {
     in property <SettingRow> setting;
     private property <string> label: SettingText.short-label(setting.id) != "" ? SettingText.short-label(setting.id) : setting.label;
@@ -195,6 +219,23 @@ export component ModeRow inherits VerticalLayout {
             value: root.setting.value;
             label: root.label;
             committed(value) => { Actions.set-number(root.setting.id, value); }
+        }
+    }
+    if root.setting.kind == RowKind.toggle: HorizontalLayout {
+        spacing: 12px;
+        Text {
+            text: root.label;
+            color: Theme.text;
+            font-size: Theme.font-small;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            wrap: word-wrap;
+        }
+        Toggle {
+            checked: root.setting.checked;
+            enabled: root.setting.enabled;
+            label: root.label;
+            toggled(on) => { Actions.set-toggle(root.setting.id, on); }
         }
     }
 }

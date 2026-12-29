@@ -1,0 +1,96 @@
+Wave 1 integration Windows gate and UIA evidence
+
+Revision `1c998cf97607d46d365da081a1f2e014798b62c2` on `codex/wave1-integration`, the merge of the wave-1
+branches onto base `19b676fb65996ca4f0483b166756dfeb2fffe313` (the wave-0 master). Merge order #316 → #317 →
+#321 → #318; the branch heads merged were `bbbde6a27` (#316), `ac57b15e4` (#317), `c866edfb5` (#321) and
+`8e2ae849c` (#318). The commits that follow this run add these evidence files and the screenshots only; the product
+tree of the run is the revision above.
+
+Host: Windows 11 Pro 10.0.26300, one 2560x1440 display at 125 % (`HKCU AppliedDPI` = 120).
+Build environment: `CARGO_TARGET_DIR=D:\OpenSCL4-target\wave1-integration`, pinned toolchain from
+`rust-toolchain.toml` (rustc 1.99.1, cargo 1.99.1), Python 3.11.15 (64-bit).
+Binary used by the UI Automation runs: `debug/openscl4.exe`, 113,422,336 bytes, SHA-256
+`D2FB4FDA504CAA4E80D6178D3D1CC2CAD03D7A7791125F9EA485B64A8B353DEE`, built from this revision by the gate's
+`cargo build`.
+
+## Conflict resolution
+
+The four merges conflicted in five files; both sides were kept:
+
+- `desktop/src/pilot/app_settings.rs`: #321's overview quick toggles and #318's `LocalizedText` import; the quick
+  toggle's label is now the same `LocalizedText.setting-label(id, library fallback)` call the settings rows use (a
+  new headless test, `pilot::app_settings::tests::a_quick_toggle_label_comes_from_the_localized_setting_name`, pins
+  the Russian label), instead of the library's `id.translate()`;
+- `desktop/src/pilot/app_wiring.rs`: #317's message helpers plus #318's `publish_confirmed(window, …)` signature
+  and `LocalizedText` import; nothing was dropped;
+- `desktop/tests/translations.rs`: #317's message-key rules and #318's two-catalog docstring and rules;
+- `desktop/translations/ru/LC_MESSAGES/openscq30-desktop.po`: append-only union of #317's message-catalog entries
+  and #318's setting names and displayed values (601 msgids, no duplicate identifier);
+- `docs/history/upstream.md`: append-only sections #316, #317 and #318 in merge order, with the #313 "not part of
+  this wave" sentence updated to name the three adapted files.
+
+## Project gate
+
+```text
+$ cargo fmt --all -- --check
+exit 0
+
+$ cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets -- -D warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2m 22s
+exit 0
+
+$ cargo test --locked -p openscq30-lib -p openscq30-desktop
+desktop: 373 passed (the wave's own tests included: the accessibility checks #316, the message catalog #317, the
+overview hero #321 and the localization catalogue #318, including the quick-toggle label test above)
+desktop main.rs: 0 passed
+tests/build_resources.rs: 2 passed
+tests/device_art.rs: 1 passed
+tests/entrypoint.rs: 6 passed
+tests/translations.rs: 19 passed
+tests/windows_console.rs: 1 passed
+lib: 394 passed
+tests/profile_migration.rs: 10 passed
+doc-tests openscq30_desktop: 0 passed; doc-tests openscq30_lib: 1 passed, 2 ignored
+exit 0
+
+$ python -m unittest discover -s scripts/tests -v
+Ran 64 tests in 2.334s
+OK
+exit 0
+
+$ cargo build --locked -p openscq30-desktop --bin openscl4
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2m 45s
+exit 0
+
+$ cargo test --locked -p openscq30-cli --test device
+test result: ok. 30 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+exit 0
+```
+
+The Prettier check on the two changed Markdown documents passes with `--end-of-line auto` (the plain check fails
+on this CRLF checkout for the unmodified base tree as well).
+
+## UI Automation runs
+
+Harness: `pwsh scripts/pilot-app-check.ps1 -Language <language> -EvidenceSet wave1 -ExePath
+D:\OpenSCL4-target\wave1-integration\debug\openscl4.exe`, driving the real `--desktop-pilot` window of one process
+against the virtual Liberty 4 Pro. The checks read the window's accessibility tree (names, roles, toggle state,
+range value, expand state and bounding rectangles), not the screenshots.
+
+```text
+en: SUMMARY: PASS=346 FAIL=0 KEYBOARD-FOCUS-FAIL=0 OTHER-FAIL=0; exit 0
+ru: SUMMARY: PASS=346 FAIL=0 KEYBOARD-FOCUS-FAIL=0 OTHER-FAIL=0; exit 0
+```
+
+Both languages passed on their first run; no repeat was needed. The expected 346 checks are the 259 checks of the
+wave-0 tree (#304) plus the 18 accessibility checks of #316 plus the 69 overview checks of #321 (23 checks at each
+application content scale 100/110/125 %). The committed `PASS` names are exactly that union in both languages: no
+expected check is missing and no check appears that the three revisions did not define.
+
+The run's evidence is `wave1-app-check-en-{checks,uia}.txt`, `wave1-app-check-ru-{checks,uia}.txt` and the
+`docs/images/wave1-*.png` screenshots (41 files per language: the 38 scenario screenshots of the earlier set and
+the three overview hero screenshots at content scales 100/110/125 %). The RU screenshots and the RU run's checks
+show #318's localized catalogue on the merged tree: the quick toggles read `Обнаружение наушника в ухе`,
+`Компенсация утечки звука` and `LDAC`, and the Comfort and Controls rows keep their Russian names and displayed
+values beside their controls. The merged logs carry no worktree, configuration or output path and no device, peer
+address or serial number.

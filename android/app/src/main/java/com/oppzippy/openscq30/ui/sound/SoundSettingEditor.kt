@@ -62,7 +62,6 @@ import androidx.core.content.getSystemService
 import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.lib.bindings.AvailabilityReason
 import com.oppzippy.openscq30.lib.bindings.ClientSettingControl
-import com.oppzippy.openscq30.lib.bindings.WriteOutcome
 import com.oppzippy.openscq30.lib.bindings.translateSettingId
 import com.oppzippy.openscq30.lib.wrapper.MultiSelectWithRemoveCommandInner
 import com.oppzippy.openscq30.lib.wrapper.Range
@@ -83,17 +82,8 @@ import java.time.format.FormatStyle
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
-/**
- * Sets a setting and waits for the result, for settings whose editors have to keep what the user entered if setting it
- * fails, such as importing. Editors fall back to a fire and forget change when nothing provides this.
- */
-val LocalSettingValueSetter = staticCompositionLocalOf<(suspend (String, Value) -> Result<Unit>)?> { null }
-
 /** Writes that the device has not confirmed yet. The controls show the requested value, disabled, until they arrive. */
 val LocalPendingSettingWrites = staticCompositionLocalOf<Map<String, PendingSettingWrite>> { emptyMap() }
-
-/** The last outcome of a write per setting, when it was not applied. */
-val LocalSettingWriteErrors = staticCompositionLocalOf<Map<String, WriteOutcome>> { emptyMap() }
 
 /** While the connection is recovering, controls show the last known values but cannot change them. */
 val LocalSettingsReadOnly = staticCompositionLocalOf { false }
@@ -201,6 +191,12 @@ fun SoundSettingEditor(
 
                 is Setting.Action -> SoundActionSetting(name, enabled) { onChange(true.toValue()) }
 
+                is Setting.ActionSelectSetting -> SoundActionSelectSetting(
+                    name,
+                    setting.setting,
+                    enabled,
+                ) { selected -> onChange(selected.toValue()) }
+
                 is Setting.HueColorPicker -> {
                     val (hue, setHue) = throttledState(
                         (requested as? Value.F32Value)?.value ?: setting.hue,
@@ -231,14 +227,9 @@ fun SoundSettingEditor(
                 }
 
                 is Setting.ImportStringSetting -> {
-                    val setValue = LocalSettingValueSetter.current
                     SoundImportSetting(name, setting.confirmationMessage, enabled) { text ->
-                        if (setValue != null) {
-                            setValue(settingId, text.toValue())
-                        } else {
-                            onChange(text.toValue())
-                            Result.success(Unit)
-                        }
+                        onChange(text.toValue())
+                        Result.success(Unit)
                     }
                 }
 
@@ -308,14 +299,6 @@ fun SoundSettingEditor(
         if (pending != null) {
             LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 20.dp))
         }
-        LocalSettingWriteErrors.current[settingId]?.let { outcome ->
-            Text(
-                writeErrorText(outcome),
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(horizontal = 20.dp),
-            )
-        }
     }
 }
 
@@ -323,26 +306,6 @@ internal fun selectValue(requested: Value?, confirmed: String?): String? = when 
     is Value.StringValue -> requested.value
     is Value.OptionalStringValue -> requested.value
     else -> confirmed
-}
-
-@Composable
-internal fun writeErrorText(outcome: WriteOutcome): String = when (outcome) {
-    is WriteOutcome.Rejected -> stringResource(R.string.setting_write_rejected)
-
-    WriteOutcome.TimedOut -> stringResource(R.string.setting_write_timed_out)
-
-    WriteOutcome.Disconnected -> stringResource(R.string.setting_write_disconnected)
-
-    is WriteOutcome.UnsupportedInState -> when (outcome.reason) {
-        AvailabilityReason.REQUIRES_BOTH_EARBUDS ->
-            stringResource(R.string.setting_write_unsupported_requires_both_earbuds)
-
-        AvailabilityReason.NO_READ_BACK -> stringResource(R.string.setting_write_unsupported_no_read_back)
-
-        AvailabilityReason.NO_DEVICE_STATE -> stringResource(R.string.setting_availability_no_device_state)
-    }
-
-    is WriteOutcome.Applied -> ""
 }
 
 @Composable
@@ -369,6 +332,73 @@ private fun SoundSettingLabel(settingId: String, name: String, modifier: Modifie
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
             )
+        }
+    }
+}
+
+/**
+ * Offers a closed set of actions without marking any option as the current value.
+ *
+ * An ACK-only action has no readable state: the row says so explicitly, and
+ * every option is an explicit action button in the sheet rather than a radio
+ * selection. Choosing one sends its stable option code as the action value.
+ */
+@Composable
+private fun SoundActionSelectSetting(name: String, select: Select, enabled: Boolean, onSelect: (String) -> Unit) {
+    var isOpen by rememberSaveable { mutableStateOf(false) }
+    val unknown = stringResource(R.string.modular_action_current_unknown)
+    Surface(
+        onClick = { if (enabled) isOpen = true },
+        enabled = enabled,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+    ) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 76.dp).padding(20.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(name, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    unknown,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Icon(painterResource(R.drawable.equalizer_24px), contentDescription = null)
+        }
+    }
+    if (isOpen) {
+        ModalBottomSheet(
+            onDismissRequest = { isOpen = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        ) {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(name, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+                Text(
+                    unknown,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                select.options.forEachIndexed { index, option ->
+                    val label = select.localizedOptions.getOrElse(index) { option }
+                    TextButton(
+                        onClick = {
+                            onSelect(option)
+                            isOpen = false
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                            .testTag("sound_action_option_$option"),
+                    ) {
+                        Text(label, style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+            }
         }
     }
 }

@@ -236,18 +236,9 @@ mod tests {
             a3027.ambient_transparency_write_steps(TransparencyMode::FullyTransparent),
             Err(ModelError::InvalidTransparencyModeWrite)
         );
-        // The A3951 driver registers the sub-modes, but the new session records
-        // its echo-only carve-out: the selection stays a typed refusal.
-        assert!(
-            !ModelDriver::A3951
-                .capabilities()
-                .ambient_noise_canceling_mode_write
-        );
-        assert!(
-            !ModelDriver::A3951
-                .capabilities()
-                .ambient_transparency_mode_write
-        );
+        // The A3951 driver has its own selecting commands and is covered by
+        // `a3951_submodes`; this family test stays scoped to the shared
+        // four-byte models that never registered transparency sub-modes.
     }
 
     #[test]
@@ -815,5 +806,29 @@ mod tests {
             body[24 + 2 * index..24 + 2 * index + 2].copy_from_slice(entry);
         }
         body
+    }
+
+    #[test]
+    fn the_pair_reports_the_measured_charging_flags_and_host_device() {
+        for model in [ModelDriver::A3931, ModelDriver::A3935] {
+            let state = model
+                .decode_confirmed_state(A3931_BODY)
+                .expect("confirmed state");
+            assert_eq!(
+                state.battery_charging_left,
+                Some(false),
+                "{model:?} reports its measured left charging flag"
+            );
+            assert_eq!(
+                state.battery_charging_right,
+                Some(false),
+                "{model:?} reports its measured right charging flag"
+            );
+            assert_eq!(
+                state.host_device,
+                Some(openscl4_models::HostDevice::Left),
+                "{model:?} reports the measured TWS host"
+            );
+        }
     }
 }

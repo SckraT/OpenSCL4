@@ -1,0 +1,71 @@
+# #344 Windows gate: the equalizer chart's drawn region
+
+Verified revision `b0ffec927` - the code commit of `codex/344-equalizer-bounds` on top of
+`345b4ddc23b1ca78d6a967109db88c55cc1268cc` (`master` after the wave-2 merges). The chart fix, its tests and the
+published inset are in that commit; the branch's later commit adds this evidence set and nothing else.
+
+Host: Microsoft Windows 11 Pro 10.0.26300, one 2048x1152 display at 125 % system DPI, PowerShell 7.7.1. Toolchain:
+rustc 1.99.1 and cargo 1.99.1 (pinned by `rust-toolchain.toml`); Python 3.11.15 (64-bit). Build environment:
+`CARGO_TARGET_DIR=<target>`, debug profile. The gate ran on 2026-12-11, 01:00-02:05 MSK, from this worktree. All device
+results are virtual-transport results; no physical device is part of this ticket.
+
+## Project gate
+
+```text
+$ cargo fmt --all --check
+exit 0
+
+$ cargo clippy --locked -p openscq30-lib -p openscq30-desktop --all-targets -- -D warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4m 00s
+exit 0
+
+$ cargo test --locked -p openscq30-lib -p openscq30-desktop
+desktop lib: 398 passed (the new path-bounds test is one of them)
+desktop main.rs: 0 passed
+tests/build_resources.rs: 2 passed
+tests/device_art.rs: 1 passed
+tests/entrypoint.rs: 6 passed
+tests/translations.rs: 21 passed
+tests/windows_console.rs: 1 passed
+lib: 394 passed
+tests/profile_migration.rs: 10 passed
+doc-tests openscq30_desktop: 0 passed
+doc-tests openscq30_lib: 1 passed, 2 ignored
+exit 0
+
+$ python -m unittest discover -s scripts/tests
+Ran 64 tests in 2.920s
+OK
+exit 0
+
+$ cargo build --locked -p openscq30-desktop --bin openscl4
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2m 41s
+exit 0
+
+openscl4.exe SHA-256 54DC396974A30F443DA7BB045C6D1CC5334C02F0CF0433EEBBB0AD49CEF31F37 (118,300,160 bytes)
+UI Automation ran the debug binary the test build produced from the same tree at
+SHA-256 5DB81577ED845B152AC1CA1CA59487BB927F2DE586B899B1BAEAF3CE524A6BF2 (118,313,472 bytes); the final
+`cargo build` above rebuilt the same sources into the 54DC... binary.
+```
+
+## What the gate covers
+
+- `openscq30-desktop` 398 tests include the new
+  `equalizer::tests::the_drawn_region_starts_and_ends_on_the_outer_bands` (the path bounds of the chart at 8 and 10
+  bands), the one-band published-inset check in `app::tests`, the confirmed eight-band `0.0625` inset in
+  `pilot::app_wiring::tests` and the whole existing desktop suite (legacy window, pilot, translations,
+  accessibility, entrypoint).
+- `tests/translations.rs` 21 tests keep the static-text and message-catalog rules; the change adds no user-visible
+  string.
+- The `-p openscq30-android` package is not part of this narrow loop: no file under `android/src/`, `lib/src/api/` or
+  any exported UniFFI type changed (`docs/development.md` checks and `.agents/skills/openscl4-checks/SKILL.md`).
+- The UI Automation scenario drove the real `--desktop-pilot` window in English and Russian on the debug binary:
+  482 checks per language, 0 failures (`docs/evidence/344-app-check-<language>-{checks,uia}.txt`). The before/after
+  layout measurements are in `docs/evidence/344-equalizer-bounds.md`.
+
+## Limitations
+
+- Virtual transport only: the UIA opener reproduces the Liberty 4 Pro responder. Physical-device acceptance stays with
+  the platform owners (#275/#277).
+- Linux and Android host checks are CI's; this file is the Windows release-client gate.
+- The UIA scenario drives English and Russian; the other languages are covered by the translation completeness test.

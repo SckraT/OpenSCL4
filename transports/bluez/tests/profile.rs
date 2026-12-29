@@ -13,7 +13,7 @@ mod tests {
     };
 
     use bytes::Bytes;
-    use openscl4_transport::{TransportError, TransportProvider};
+    use openscl4_transport::{RedactedMac, TransportError, TransportProvider};
     use openscl4_transport_bluez::BluezRfcommTransport;
     use tokio::{
         io::{AsyncReadExt, AsyncWriteExt},
@@ -30,7 +30,10 @@ mod tests {
 
     const TEST_BUS: &str = "OPEN_SCL4_BLUEZ_TEST_BUS";
     const DEVICE_NAME: &str = "Test Liberty 4 Pro";
-    const DEVICE_PATH: &str = "/org/bluez/hci0/dev_12_23_34_45_56_67";
+    /// The device is paired through the second adapter, so resolving the saved
+    /// address has to continue after the first adapter reports no such object.
+    const DEVICE_PATH: &str = "/org/bluez/hci1/dev_12_23_34_45_56_67";
+    const DEVICE_ADDRESS: [u8; 6] = [0x12, 0x23, 0x34, 0x45, 0x56, 0x67];
     const VENDOR_SERVICE: &str = "0cf12d31-fac3-4553-bd80-d6832e739540";
     const SERIAL_PORT: &str = "00001101-0000-1000-8000-00805f9b34fb";
 
@@ -82,7 +85,8 @@ mod tests {
             .name("org.bluez")?
             .serve_at("/", ObjectManager)?
             .serve_at("/org/bluez", ProfileManager(registration.clone()))?
-            .serve_at("/org/bluez/hci0", FakeAdapter)?
+            .serve_at("/org/bluez/hci0", EmptyAdapter)?
+            .serve_at("/org/bluez/hci1", FakeAdapter)?
             .serve_at(
                 DEVICE_PATH,
                 FakeDevice {
@@ -92,6 +96,19 @@ mod tests {
             )?
             .build()
             .await?;
+
+        // The saved address lives on the second adapter; the first adapter has
+        // no object for it, and the search must continue past that.
+        let expected_service = uuid::Uuid::parse_str(VENDOR_SERVICE)?.into_bytes();
+        let (_, address_target) =
+            BluezRfcommTransport::for_connected_address(RedactedMac::from_octets(DEVICE_ADDRESS))
+                .await?;
+        assert_eq!(address_target.mac.octets(), DEVICE_ADDRESS);
+        assert_eq!(address_target.service, Some(expected_service));
+        assert!(matches!(
+            BluezRfcommTransport::for_connected_address(RedactedMac::from_octets([9; 6])).await,
+            Err(TransportError::DeviceNotFound)
+        ));
 
         let (provider, target) = BluezRfcommTransport::for_connected_device(DEVICE_NAME).await?;
         let (mut tx, mut rx) = provider.connect(&target).await?.split();
@@ -181,6 +198,17 @@ mod tests {
 
     #[zbus::interface(name = "org.bluez.Adapter1")]
     impl FakeAdapter {
+        #[zbus(property)]
+        fn powered(&self) -> bool {
+            true
+        }
+    }
+
+    /// The first adapter knows no device objects.
+    struct EmptyAdapter;
+
+    #[zbus::interface(name = "org.bluez.Adapter1")]
+    impl EmptyAdapter {
         #[zbus(property)]
         fn powered(&self) -> bool {
             true

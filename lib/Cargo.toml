@@ -15,11 +15,11 @@ bundled-dependencies = ["rusqlite/bundled", "rust-embed/debug-embed"]
 crate-type = ["lib"]
 
 [dependencies]
-openscq30-lib-macros = { workspace = true }
-openscq30-lib-has = { workspace = true }
 openscq30-i18n = { workspace = true }
 openscq30-i18n-macros = { workspace = true }
 openscl4-profiles = { workspace = true }
+openscl4-models = { workspace = true }
+openscl4-session = { workspace = true }
 tokio = { workspace = true, features = ["sync", "time", "rt", "macros"] }
 futures = { workspace = true }
 uuid = { workspace = true }
@@ -27,8 +27,6 @@ thiserror = { workspace = true }
 tracing = { workspace = true }
 strum = { workspace = true, features = ["derive", "phf"] }
 macaddr = { workspace = true }
-nom = { workspace = true }
-nom-language = { workspace = true }
 serde = { workspace = true, features = ["derive", "rc"] }
 serde_json = { workspace = true }
 async-trait = { workspace = true }
@@ -42,35 +40,15 @@ i18n-embed-fl = { workspace = true }
 rust-embed = { workspace = true, features = ["deterministic-timestamps"] }
 itertools = { workspace = true }
 indexmap = { workspace = true }
-paste = { workspace = true }
-pathfinding = { workspace = true }
 palette = { workspace = true }
-bitflags = { workspace = true }
-
-[target.'cfg(target_os = "linux")'.dependencies]
-bluer = { workspace = true, features = ["bluetoothd", "rfcomm"] }
-tokio = { workspace = true, features = ["rt-multi-thread"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 rusqlite = { workspace = true, features = ["bundled"] }
-hex = { workspace = true }
-tokio = { workspace = true, features = ["rt-multi-thread"] }
-windows = { workspace = true, features = [
-    "Storage_Streams",
-    "Foundation",
-    "Foundation_Collections",
-    "Devices_Enumeration",
-    "Devices_Bluetooth",
-    "Devices_Bluetooth_GenericAttributeProfile",
-    "Devices_Bluetooth_Rfcomm",
-    "Networking_Sockets",
-] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 rusqlite = { workspace = true, features = ["bundled"] }
 rust-embed = { workspace = true, features = ["debug-embed"] }
 
 [dev-dependencies]
+openscl4-protocol = { workspace = true }
 tokio = { workspace = true, features = ["macros", "test-util"] }
-proptest = { workspace = true, default-features = false, features = ["std"] }
-proptest-derive = { workspace = true }

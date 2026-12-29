@@ -21,7 +21,7 @@ pub const STATE_LENGTH: usize = 150;
 
 const BATTERY_LEFT: usize = 2;
 const BATTERY_RIGHT: usize = 3;
-const BATTERY_SCALE: u8 = 10;
+pub(crate) const BATTERY_SCALE: u8 = 10;
 const BATTERY_OFFSET: u8 = 1;
 const FIRMWARE_LEFT: Range<usize> = 4..9;
 const FIRMWARE_RIGHT: Range<usize> = 9..14;
@@ -779,8 +779,6 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
     // legacy registration, so the confirmed state stores the enabled value.
     let buttons_enabled = decode_flag(body[TAP_CONTROLS_DISABLED]).map(|disabled| !disabled);
     Ok(DeviceState {
-        extended_sound_modes: None,
-        anc_personalized_to_ear_canal: None,
         model: ModelDriver::D1301,
         battery: BatteryLevels {
             device: None,
@@ -788,21 +786,9 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             right: battery_percent(body[BATTERY_RIGHT], BATTERY_SCALE, BATTERY_OFFSET)?,
             case: None,
         },
-        battery_charging: None,
-        volume: None,
-        sound_mode: None,
-        sound_mode_controls: None,
-        equalizer: None,
-        equalizer_left: None,
-        equalizer_right: None,
         tws_connected,
         host_device,
-        buttons: None,
         family_buttons: decode_buttons(body),
-        touch_tone: None,
-        side_tone: None,
-        gaming_mode: None,
-        auto_power_off: None,
         listening_mode: ListeningMode::decode(body[LISTENING_MODE]),
         default_listening_mode: ListeningMode::decode(body[DEFAULT_LISTENING_MODE]),
         // Unrecognized flag bytes are unknown, not a confirmed off value.
@@ -811,26 +797,8 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             enabled: decode_flag(body[AUTO_SWITCH_ONCE_ASLEEP]),
             action,
         }),
-        case_features: None,
-        ldac: None,
-        voice_prompt: None,
-        wearing_detection: None,
-        dual_connections: None,
-        spatial_audio: None,
-        sound_leak_compensation: None,
-        surround_sound: None,
-        touch_lock: None,
-        case_language: None,
-        press_sensitivity: None,
-        firmware_device: None,
         firmware_left: FirmwareVersion::parse(&body[FIRMWARE_LEFT])?,
         firmware_right: FirmwareVersion::parse(&body[FIRMWARE_RIGHT])?,
-        firmware_case: None,
-        tws_status: None,
-        dual_buttons: None,
-        ambient_sound_mode_cycle: None,
-        easy_chat: None,
-        air_pressure: None,
         settings: SettingsSnapshot {
             buttons_enabled,
             low_battery_prompt: decode_flag(body[LOW_BATTERY_PROMPT]),
@@ -842,7 +810,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             ),
             ..SettingsSnapshot::default()
         },
-        paired: None,
+        ..DeviceState::empty(ModelDriver::D1301)
     })
 }
 

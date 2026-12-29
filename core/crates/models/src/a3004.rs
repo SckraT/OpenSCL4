@@ -14,16 +14,16 @@ use std::ops::Range;
 
 use crate::{
     BatteryLevels, DeviceState, EqualizerSetting, FirmwareVersion, ModelDriver, ModelError,
-    RedactedSerial, SettingsSnapshot, SoundMode, SoundModeControls, battery_percent,
+    RedactedSerial, SoundMode, SoundModeControls, battery_charging, battery_percent,
 };
 
 /// Body length of the captured Q20i state.
 pub const STATE_LENGTH: usize = 61;
 /// Prefix consumed by the legacy state parser.
 pub const PARSED_LENGTH: usize = 39;
-const BATTERY_SCALE: u8 = 5;
+pub const BATTERY_SCALE: u8 = 5;
 const FIRMWARE: Range<usize> = 2..7;
-const SERIAL: Range<usize> = 7..23;
+pub const SERIAL: Range<usize> = 7..23;
 const SOUND_MODE: usize = 35;
 
 /// Body offsets of the ambient mode and the preserved control bytes.
@@ -65,8 +65,6 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         .ok_or(ModelError::IncompleteState)?;
     let equalizer = equalizer_setting(body);
     Ok(DeviceState {
-        extended_sound_modes: None,
-        anc_personalized_to_ear_canal: None,
         model,
         battery: BatteryLevels {
             device: battery_percent(body[0], BATTERY_SCALE, 0)?,
@@ -74,47 +72,13 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
             right: None,
             case: None,
         },
-        battery_charging: None,
-        volume: None,
+        battery_charging: Some(battery_charging(body[1])),
         sound_mode: Some(sound_mode),
         sound_mode_controls: Some(SoundModeControls::A3004(controls)),
         equalizer,
         equalizer_left: equalizer,
-        equalizer_right: None,
-        tws_connected: None,
-        host_device: None,
-        buttons: None,
-        family_buttons: None,
-        touch_tone: None,
-        side_tone: None,
-        gaming_mode: None,
-        auto_power_off: None,
-        case_features: None,
-        ldac: None,
-        voice_prompt: None,
-        wearing_detection: None,
-        dual_connections: None,
-        spatial_audio: None,
-        sound_leak_compensation: None,
-        surround_sound: None,
-        touch_lock: None,
-        case_language: None,
-        press_sensitivity: None,
-        listening_mode: None,
-        default_listening_mode: None,
-        noise_canceling: None,
-        sleep_audio: None,
         firmware_device: FirmwareVersion::parse(&body[FIRMWARE])?,
-        firmware_left: None,
-        firmware_right: None,
-        firmware_case: None,
-        tws_status: None,
-        dual_buttons: None,
-        ambient_sound_mode_cycle: None,
-        easy_chat: None,
-        air_pressure: None,
-        settings: SettingsSnapshot::default(),
-        paired: None,
+        ..DeviceState::empty(model)
     })
 }
 

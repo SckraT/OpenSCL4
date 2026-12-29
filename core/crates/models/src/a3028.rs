@@ -1,13 +1,24 @@
 use crate::{
     AmbientNoiseCancelingMode, AutoPowerOff, BatteryLevels, DeviceState, EqualizerSetting,
-    FirmwareVersion, ModelDriver, ModelError, RedactedSerial, SettingsSnapshot, SoundMode,
-    SoundModeControls, battery_percent,
+    FirmwareVersion, ModelDriver, ModelError, RedactedSerial, SoundMode, SoundModeControls,
+    battery_charging, battery_percent,
 };
 
 /// Body length of the measured A3028/A3029 state without extra fields.
 pub const STATE_LENGTH: usize = 60;
 /// Body length of the same state with the documented extra fields.
+///
+/// The seven-byte `ExtraFields` block is the layout the legacy parser decodes;
+/// the committed GitHub issue 141 capture carries exactly this block.
 pub const STATE_LENGTH_WITH_EXTRA_FIELDS: usize = 67;
+/// Body length of the flathub issue 34 capture.
+///
+/// That capture carries a ten-byte tail after the serial instead of the
+/// documented seven-byte `ExtraFields` block. The legacy parser drops the tail
+/// as unread bytes (`A3028StateUpdatePacket::take` does not require a complete
+/// body), so the capture proves the base state but not the auto power off
+/// fields; this decoder accepts the length and reports no auto power off value.
+pub const STATE_LENGTH_FROM_FLATHUB_ISSUE_34: usize = 70;
 /// The family's eight-band equalizer write command.
 pub const A3028_EQUALIZER_COMMAND: [u8; 2] = [0x02, 0x81];
 /// Body offsets of the sound mode and its controls in the measured layout.
@@ -22,8 +33,8 @@ pub const A3028_AUTO_POWER_OFF: std::ops::Range<usize> = 63..65;
 const SOUND_MODE: usize = A3028_SOUND_MODE_FIELDS.start;
 const SOUND_MODE_CONTROLS: std::ops::Range<usize> = 36..39;
 const FIRMWARE: std::ops::Range<usize> = 39..44;
-const SERIAL: std::ops::Range<usize> = 44..60;
-const BATTERY_SCALE: u8 = 5;
+pub const SERIAL: std::ops::Range<usize> = 44..60;
+pub const BATTERY_SCALE: u8 = 5;
 /// Number of equalizer bands carried by the family's curve.
 pub const EQUALIZER_BAND_COUNT: usize = 8;
 /// Number of entries in the shared half-hour auto power off table.
@@ -38,7 +49,10 @@ pub fn state_serial(body: &[u8]) -> Result<RedactedSerial<'_>, ModelError> {
 }
 
 pub fn has_confirmed_layout(body: &[u8]) -> bool {
-    matches!(body.len(), STATE_LENGTH | STATE_LENGTH_WITH_EXTRA_FIELDS)
+    matches!(
+        body.len(),
+        STATE_LENGTH | STATE_LENGTH_WITH_EXTRA_FIELDS | STATE_LENGTH_FROM_FLATHUB_ISSUE_34
+    )
 }
 
 pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, ModelError> {
@@ -60,8 +74,6 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
     // values and clamps the unexposed custom value.
     let controls = crate::ambient_sound_mode_controls(noise_canceling, transparency, custom)?;
     Ok(DeviceState {
-        extended_sound_modes: None,
-        anc_personalized_to_ear_canal: None,
         model,
         battery: BatteryLevels {
             device: battery_percent(body[0], BATTERY_SCALE, 0)?,
@@ -69,47 +81,14 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
             right: None,
             case: None,
         },
-        battery_charging: None,
-        volume: None,
+        battery_charging: Some(battery_charging(body[1])),
         sound_mode: Some(sound_mode),
         sound_mode_controls: Some(SoundModeControls::Ambient(controls)),
         equalizer: equalizer_setting(body),
         equalizer_left: equalizer_setting(body),
-        equalizer_right: None,
-        tws_connected: None,
-        host_device: None,
-        buttons: None,
-        family_buttons: None,
-        touch_tone: None,
-        side_tone: None,
         auto_power_off: auto_power_off(body),
-        case_features: None,
-        gaming_mode: None,
-        voice_prompt: None,
-        ldac: None,
-        wearing_detection: None,
-        dual_connections: None,
-        spatial_audio: None,
-        sound_leak_compensation: None,
-        surround_sound: None,
-        touch_lock: None,
-        case_language: None,
-        press_sensitivity: None,
-        listening_mode: None,
-        default_listening_mode: None,
-        noise_canceling: None,
-        sleep_audio: None,
         firmware_device: FirmwareVersion::parse(&body[FIRMWARE])?,
-        firmware_left: None,
-        firmware_right: None,
-        firmware_case: None,
-        tws_status: None,
-        dual_buttons: None,
-        ambient_sound_mode_cycle: None,
-        easy_chat: None,
-        air_pressure: None,
-        settings: SettingsSnapshot::default(),
-        paired: None,
+        ..DeviceState::empty(model)
     })
 }
 
@@ -135,6 +114,10 @@ pub fn equalizer_setting(body: &[u8]) -> Option<EqualizerSetting> {
 /// Reads auto power off only when the documented extra fields are present and
 /// both the flag and the duration index are recognized. An unparsed field is
 /// not reported as a confirmed value.
+///
+/// The flathub issue 34 capture carries a ten-byte tail that is not the
+/// documented seven-byte block, so it is accepted as a base state but reports no
+/// auto power off value: the capture does not prove the fields.
 fn auto_power_off(body: &[u8]) -> Option<AutoPowerOff> {
     if body.len() != STATE_LENGTH_WITH_EXTRA_FIELDS {
         return None;

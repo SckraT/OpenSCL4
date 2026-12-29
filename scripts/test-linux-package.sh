@@ -3,8 +3,39 @@ set -euo pipefail
 
 export OPENSCL4_TEST_BINARY
 OPENSCL4_TEST_BINARY="$(readlink -f "${1:?application binary required}")"
+linux_tarball="$(readlink -f "${2:?Linux tarball required}")"
+script_dir="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 export OPENSCL4_TEST_TRAY_WATCHER
-OPENSCL4_TEST_TRAY_WATCHER="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/test-linux-tray-watcher.py"
+OPENSCL4_TEST_TRAY_WATCHER="$script_dir/test-linux-tray-watcher.py"
+
+# The installed command is also the command line: these subcommands need no display, and the virtual demonstration
+# device runs the same device session as the window. The same checks run on the binary from the .tar.gz, so both
+# Linux packages are exercised.
+check_cli() {
+    local binary="$1" label="$2" config
+    config="$(mktemp -d)"
+    local env=(env "OPENSCL4_CONFIG_DIR=$config" "OPENSCQ30_DATABASE_PATH=$config/database.sqlite")
+
+    echo "Checking the command line of the $label"
+    "$binary" --version | grep -Eq '^openscl4 [0-9]+\.[0-9]+\.[0-9]+$'
+    "${env[@]}" "$binary" list-models --json >"$config/models.json"
+    python3 "$script_dir/check-model-catalog.py" "$config/models.json"
+    "${env[@]}" "$binary" paired-devices add --mac-address 00:00:00:00:00:00 --model SoundcoreA3954 --demo >/dev/null
+    "${env[@]}" "$binary" device --mac-address 00:00:00:00:00:00 list-settings --json >"$config/settings.json"
+    grep -q '"wearingDetection"' "$config/settings.json"
+    "${env[@]}" "$binary" device --mac-address 00:00:00:00:00:00 setting \
+        --set wearingDetection=true --get wearingDetection >"$config/write.txt"
+    grep -q 'wearingDetection: applied (Bool(true))' "$config/write.txt"
+}
+
+check_cli "$OPENSCL4_TEST_BINARY" "installed package"
+
+tarball_root="$(mktemp -d)"
+tar -xzf "$linux_tarball" -C "$tarball_root"
+tarball_binary="$(find "$tarball_root" -path '*/usr/bin/openscl4' -type f -print -quit)"
+test -n "$tarball_binary"
+test -x "$tarball_binary"
+check_cli "$tarball_binary" "extracted tarball"
 
 # A desktop session has a D-Bus session bus, which enforces one instance per data folder.
 dbus-run-session -- xvfb-run -a bash <<'X11'

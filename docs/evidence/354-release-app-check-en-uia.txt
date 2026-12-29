@@ -1,0 +1,250 @@
+=== Release window: Settings page ===
+  Button name='Liberty 4 Pro'
+  Image name=''
+  Text name='Liberty 4 Pro'
+  Text name='Connected'
+  TabItem name='Overview'
+  Image name=''
+  Text name='Overview'
+  Text name='SOUND'
+  TabItem name='Sound mode'
+  Image name=''
+  Text name='Sound mode'
+  TabItem name='Equalizer'
+  Image name=''
+  Text name='Equalizer'
+  TabItem name='Sound and effects'
+  Image name=''
+  Text name='Sound and effects'
+  TabItem name='Quick presets'
+  Image name=''
+  Text name='Quick presets'
+  Text name='DEVICE'
+  TabItem name='Controls'
+  Image name=''
+  Text name='Controls'
+  TabItem name='Comfort'
+  Image name=''
+  Text name='Comfort'
+  TabItem name='Power and prompts'
+  Image name=''
+  Text name='Power and prompts'
+  TabItem name='Connections'
+  Image name=''
+  Text name='Connections'
+  TabItem name='Case'
+  Image name=''
+  Text name='Case'
+  TabItem name='About the device'
+  Image name=''
+  Text name='About the device'
+  TabItem name='My devices'
+  Image name=''
+  Text name='My devices'
+  TabItem name='Settings'
+  Image name=''
+  Text name='Settings'
+  Text name='Settings'
+  Text name='Make it yours.'
+  Text name='An app that feels comfortable to use.'
+  Image name=''
+  Text name='Appearance'
+  Text name='Theme'
+  Group name='Theme'
+  Button name='Follow system' toggle=On
+  Text name='Follow system'
+  Button name='Light' toggle=Off
+  Text name='Light'
+  Button name='Dark' toggle=Off
+  Text name='Dark'
+  Text name='Content scale'
+  Text name='Larger text and elements'
+  Group name='Content scale'
+  Button name='100%' toggle=On
+  Text name='100%'
+  Button name='110%' toggle=Off
+  Text name='110%'
+  Button name='125%' toggle=Off
+  Text name='125%'
+  Text name='Palette'
+  Text name='Colors of buttons and highlights'
+  Button name='Purple' toggle=On
+  Button name='Sage' toggle=Off
+  Button name='Rose' toggle=Off
+  Text name='Device color in pictures'
+  Group name='Device color in pictures'
+  Button name='As the theme' toggle=On
+  Text name='As the theme'
+  Button name='Silver' toggle=Off
+  Text name='Silver'
+  Button name='Black' toggle=Off
+  Text name='Black'
+  Text name='Sound modes'
+  Text name='The view for devices with the scale, such as Liberty 4 Pro'
+  Group name='Sound modes'
+  Button name='Tiles' toggle=Off
+  Text name='Tiles'
+  Button name='Scale 1–11' toggle=On
+  Text name='Scale 1–11'
+  Text name='One earbud badge'
+  Text name='Show when only one earbud is connected'
+  Button name='One earbud badge' toggle=On
+  Text name='App language'
+  ComboBox name='App language'
+  Text name='English'
+  Image name=''
+  Image name=''
+  Text name='Desktop and quick access'
+  Text name='Notification area icon'
+  Button name='Notification area icon' toggle=On
+  CheckBox name='Battery' toggle=On
+  Image name=''
+  Text name='Battery'
+  CheckBox name='Sound mode' toggle=On
+  Text name='Sound mode'
+  Text name='Your color.
+Your mood.'
+  Text name='A familiar character. A new space.'
+  Image name=''
+  Text name='Home screen'
+  Text name='Keep the blocks you need and put them in the order you like.'
+  Button name='Edit home screen'
+  Image name=''
+  Text name='Edit home screen'
+  Image name=''
+  Text name='About'
+  Text name='OpenSCL4 2.14.0 · free software under the GNU GPL 3.'
+  Button name='More'
+  Image name=''
+  Text name='More'
+  Image name=''
+  Text name='Diagnostics'
+  Text name='Copy the latest log entries to find the cause of a problem.'
+  Button name='Copy logs'
+  Text name='Copy logs'
+  Text name='Connected to Liberty 4 Pro'
+saved 354-release-settings-en.png
+tab focus: Follow system
+saved 354-release-settings-theme-focus-en.png
+tab focus: Light
+tab focus: Dark
+tab focus: 100%
+tab focus: 110%
+tab focus: 125%
+tab focus: 100%
+tab focus: 110%
+tab focus: 125%
+tab focus: Purple
+tab focus: Sage
+tab focus: Rose
+saved 354-release-settings-swatch-focus-en.png
+tab focus: As the theme
+tab focus: Silver
+tab focus: Black
+tab focus: Tiles
+tab focus: Scale 1–11
+tab focus: One earbud badge
+saved 354-release-settings-toggle-focus-en.png
+tab focus: App language
+saved 354-release-settings-language-list-en.png
+tab focus: Notification area icon
+tab focus: Battery
+saved 354-release-settings-checkrow-focus-en.png
+tab focus: Sound mode
+tab focus: Quick presets
+tab focus: LDAC
+tab focus: Close to notification area
+=== Release window: Comfort device page ===
+  Button name='Liberty 4 Pro'
+  Image name=''
+  Text name='Liberty 4 Pro'
+  Text name='Connected'
+  TabItem name='Overview'
+  Image name=''
+  Text name='Overview'
+  Text name='SOUND'
+  TabItem name='Sound mode'
+  Image name=''
+  Text name='Sound mode'
+  TabItem name='Equalizer'
+  Image name=''
+  Text name='Equalizer'
+  TabItem name='Sound and effects'
+  Image name=''
+  Text name='Sound and effects'
+  TabItem name='Quick presets'
+  Image name=''
+  Text name='Quick presets'
+  Text name='DEVICE'
+  TabItem name='Controls'
+  Image name=''
+  Text name='Controls'
+  TabItem name='Comfort'
+  Image name=''
+  Text name='Comfort'
+  TabItem name='Power and prompts'
+  Image name=''
+  Text name='Power and prompts'
+  TabItem name='Connections'
+  Image name=''
+  Text name='Connections'
+  TabItem name='Case'
+  Image name=''
+  Text name='Case'
+  TabItem name='About the device'
+  Image name=''
+  Text name='About the device'
+  TabItem name='My devices'
+  Image name=''
+  Text name='My devices'
+  TabItem name='Settings'
+  Image name=''
+  Text name='Settings'
+  Button name='Liberty 4 Pro'
+  Text name='Liberty 4 Pro'
+  Image name=''
+  Text name='Device'
+  Text name='Comfort'
+  Text name='Comfortable listening. Every day.'
+  Text name='Settings that adapt your earbuds to your habits.'
+  Text name='Easy Chat'
+  Text name='Lower the music while you talk'
+  Button name='Easy Chat' toggle=Off
+  Text name='Easy Chat Wait Time'
+  Text name='When the music comes back after you stop talking'
+  ComboBox name='Easy Chat Wait Time' disabled
+  Text name='⁨5⁩ seconds'
+  Image name=''
+  Text name='Sound Leak Compensation'
+  Text name='Keeps the sound full when an earbud sits loosely'
+  Button name='Sound Leak Compensation' toggle=Off
+  Text name='Wearing Detection'
+  Text name='Pause automatically when you remove an earbud'
+  Button name='Wearing Detection' toggle=Off
+  Image name=''
+  Text name='Volume'
+  Text name='Limit High Volume'
+  Text name='Limit the volume of your earbuds'
+  Button name='Limit High Volume' toggle=Off
+  Text name='DB Limit'
+  Slider name='DB Limit' disabled range=80
+  Text name='80 dB'
+  Text name='DB Refresh Rate'
+  ComboBox name='DB Refresh Rate' disabled
+  Text name='Real Time'
+  Image name=''
+  Image name=''
+  Text name='The earbud volume limit does not replace guidance on safe listening duration.'
+  Text name='Small details. More comfort.'
+  Text name='Let your earbuds adapt to you.'
+  Image name=''
+  Text name='These settings are stored in the device and work with any sound source.'
+  Text name='Connected to Liberty 4 Pro'
+device page Toggle focus: Easy Chat
+saved 354-release-comfort-toggle-focus-en.png
+saved 354-release-segmented-focus-100-light-en.png
+saved 354-release-segmented-focus-110-light-en.png
+saved 354-release-segmented-focus-125-light-en.png
+saved 354-release-segmented-focus-100-dark-en.png
+saved 354-release-segmented-focus-110-dark-en.png
+saved 354-release-segmented-focus-125-dark-en.png

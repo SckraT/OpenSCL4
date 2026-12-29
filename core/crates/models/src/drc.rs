@@ -97,34 +97,130 @@ const BAND_COEFFICIENTS: [[f64; 8]; 8] = [
 /// two invisible bands.
 const INVISIBLE_BANDS: [i16; 2] = [0, EQUALIZER_MIN_GAIN];
 
-/// Applies the legacy DRC transform to one curve.
-pub fn apply_drc(gains: [i16; EQUALIZER_BANDS]) -> [i16; EQUALIZER_BANDS] {
-    let adjustments = gains.map(|gain| f64::from(gain) / 10.0);
+/// The number of active bands the shared DRC matrix transforms.
+pub const ACTIVE_BAND_COUNT: usize = 8;
+
+/// Runs the shared coefficient matrix over the first eight requested bands.
+///
+/// The result is the unrounded accumulated value of each band in decibels.
+/// Rounding, clamping, result width and hidden-band defaults stay explicit at
+/// the call sites because they differ between implementations.
+pub fn active_band_totals<const N: usize>(gains: &[i16; N]) -> [f64; ACTIVE_BAND_COUNT] {
+    const {
+        assert!(N >= ACTIVE_BAND_COUNT);
+    }
+    // The legacy curve keeps one fractional digit, so its integers are tenths
+    // of a decibel and the matrix expects decibels.
+    let adjustments: [f64; ACTIVE_BAND_COUNT] =
+        std::array::from_fn(|index| f64::from(gains[index]) / 10.0);
     let lows_subtraction = adjustments[2] * 0.81 * SMALLER_COEFFICIENT;
     let highs_subtraction = adjustments[5] * 0.81 * SMALLER_COEFFICIENT;
 
+    std::array::from_fn(|band| {
+        let coefficients = BAND_COEFFICIENTS[band];
+        adjustments
+            .iter()
+            .enumerate()
+            .fold(0.0, |accumulated, (index, adjustment)| {
+                // The legacy transform replaces two coefficients with the
+                // subtracted low/high band values.
+                if (band == 1 || band == 3) && index == 2 {
+                    accumulated - lows_subtraction
+                } else if (band == 4 || band == 6) && index == 5 {
+                    accumulated - highs_subtraction
+                } else {
+                    accumulated + adjustment * coefficients[index]
+                }
+            })
+    })
+}
+
+/// Rounds the eight accumulated bands through the legacy divide-then-scale step.
+///
+/// The result is still in tenths of a decibel and is not clamped. Seven
+/// implementations use this step; A3949 rounds its accumulator directly and
+/// must keep doing so.
+pub fn legacy_rounded_tenths(totals: [f64; ACTIVE_BAND_COUNT]) -> [i16; ACTIVE_BAND_COUNT] {
+    totals.map(|value| ((value / 10.0) * 10.0).round() as i16)
+}
+
+/// Applies the legacy DRC transform to one curve.
+pub fn apply_drc(gains: [i16; EQUALIZER_BANDS]) -> [i16; EQUALIZER_BANDS] {
     let mut transformed = [0_i16; EQUALIZER_BANDS];
-    for (band_index, coefficients) in BAND_COEFFICIENTS.iter().enumerate() {
-        let multiplied =
-            adjustments[..8]
-                .iter()
-                .enumerate()
-                .fold(0.0, |accumulated, (index, adjustment)| {
-                    // The legacy transform replaces two coefficients with the
-                    // subtracted low/high band values.
-                    if (band_index == 1 || band_index == 3) && index == 2 {
-                        accumulated - lows_subtraction
-                    } else if (band_index == 4 || band_index == 6) && index == 5 {
-                        accumulated - highs_subtraction
-                    } else {
-                        accumulated + adjustment * coefficients[index]
-                    }
-                });
-        // The legacy code divides by ten and multiplies back after rounding, so
-        // the published values are reproduced exactly.
-        transformed[band_index] = ((multiplied / 10.0) * 10.0).round() as i16;
-    }
-    transformed[8] = INVISIBLE_BANDS[0];
-    transformed[9] = INVISIBLE_BANDS[1];
+    transformed[..ACTIVE_BAND_COUNT]
+        .copy_from_slice(&legacy_rounded_tenths(active_band_totals(&gains)));
+    transformed[ACTIVE_BAND_COUNT..].copy_from_slice(&INVISIBLE_BANDS);
     transformed.map(|gain| gain.clamp(EQUALIZER_MIN_GAIN, EQUALIZER_MAX_GAIN))
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The shared rounding vector in tenths of a decibel.
+    const ROUNDING_VECTOR: [i16; EQUALIZER_BANDS] = [56, -50, -33, 37, -112, -4, 126, -14, 0, -120];
+    /// Independent expectations of the divide-then-scale rounding step.
+    const ROUNDED_VECTOR: [i16; EQUALIZER_BANDS] = [9, -8, -5, 14, -18, -1, 21, -9, 0, -120];
+
+    #[test]
+    fn rounding_vector_uses_the_divide_then_scale_step() {
+        // Band 6 accumulates to 20.499999999999996. Dividing by ten and
+        // multiplying by ten turns it into 20.5, which rounds to 21. A direct
+        // round would give 20; this records arithmetic, not a device fault.
+        let rounded = apply_drc(ROUNDING_VECTOR);
+        assert_eq!(rounded, ROUNDED_VECTOR);
+        assert_eq!(rounded[6], 21);
+    }
+
+    #[test]
+    fn zero_curve_keeps_the_two_invisible_band_defaults() {
+        assert_eq!(
+            apply_drc([0; EQUALIZER_BANDS]),
+            [0, 0, 0, 0, 0, 0, 0, 0, 0, -120]
+        );
+    }
+
+    #[test]
+    fn shared_range_bounds_are_preserved() {
+        assert_eq!(
+            apply_drc([EQUALIZER_MIN_GAIN; EQUALIZER_BANDS]),
+            [-10, -6, -7, -7, -7, -7, -7, -13, 0, -120]
+        );
+        assert_eq!(
+            apply_drc([EQUALIZER_MAX_GAIN; EQUALIZER_BANDS]),
+            [11, 7, 8, 8, 8, 8, 8, 14, 0, -120]
+        );
+    }
+
+    #[test]
+    fn invisible_band_inputs_are_replaced_with_the_defaults() {
+        let mut curve = ROUNDING_VECTOR;
+        curve[8] = 100;
+        curve[9] = 100;
+        assert_eq!(apply_drc(curve), ROUNDED_VECTOR);
+    }
+
+    #[test]
+    fn shared_totals_keep_both_recorded_roundings() {
+        let totals = active_band_totals(&ROUNDING_VECTOR);
+        assert_eq!(
+            legacy_rounded_tenths(totals),
+            [9, -8, -5, 14, -18, -1, 21, -9]
+        );
+        assert_eq!(
+            totals.map(|value| value.round() as i16),
+            [9, -8, -5, 14, -18, -1, 20, -9]
+        );
+    }
+
+    #[test]
+    fn results_are_clamped_to_the_shared_range() {
+        assert_eq!(
+            apply_drc([i16::MAX; EQUALIZER_BANDS]),
+            [134, 134, 134, 134, 134, 134, 134, 134, 0, -120]
+        );
+        assert_eq!(
+            apply_drc([i16::MIN; EQUALIZER_BANDS]),
+            [-120, -120, -120, -120, -120, -120, -120, -120, 0, -120]
+        );
+    }
 }

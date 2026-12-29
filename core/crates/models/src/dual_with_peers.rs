@@ -10,16 +10,15 @@ use crate::{
     AUTO_POWER_OFF_DURATION_COUNT, AutoPowerOff, BUTTON_GESTURES, BatteryLevels, Button,
     ColorfulLights, ColorfulLightsMode, DeviceState, EqualizerSetting, FirmwareVersion, Gesture,
     HostDevice, ModelDriver, ModelError, PairedButtonConfiguration, PairedButtonStatus,
-    PairedState, RedactedSerial, RgbColor, SettingsSnapshot, TwsStatus, battery_percent,
-    button_index,
+    PairedState, RedactedSerial, RgbColor, TwsStatus, battery_percent, button_index,
 };
 
 /// Serial offset shared by the four measured state layouts.
-const SERIAL: Range<usize> = 14..30;
+pub const SERIAL: Range<usize> = 14..30;
 /// Ten-step battery scale with a one-step offset.
-const BATTERY_SCALE_TEN: (u8, u8) = (10, 1);
+pub const BATTERY_SCALE_TEN: (u8, u8) = (10, 1);
 /// The five-step scale of the A3330.
-const BATTERY_SCALE_FIVE: (u8, u8) = (5, 0);
+pub const BATTERY_SCALE_FIVE: (u8, u8) = (5, 0);
 
 /// Action ids of the legacy `COMMON_ACTIONS_WITHOUT_SOUND_MODES` table.
 const COMMON_ACTIONS_WITHOUT_SOUND_MODES: &[u8] = &[0, 1, 2, 3, 5, 6];
@@ -650,8 +649,6 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         .and_then(volume_balance);
 
     Ok(DeviceState {
-        extended_sound_modes: None,
-        anc_personalized_to_ear_canal: None,
         model,
         battery: BatteryLevels {
             device: None,
@@ -659,46 +656,15 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
             right: battery_percent(body[3], scale, offset)?,
             case,
         },
-        battery_charging: None,
-        volume: None,
-        sound_mode: None,
-        sound_mode_controls: None,
         equalizer: equalizer_left,
         equalizer_left,
         equalizer_right,
         tws_connected,
-        host_device: None,
-        buttons: None,
-        family_buttons: None,
-        touch_tone: None,
-        side_tone: None,
-        tws_status: None,
-        dual_buttons: None,
-        ambient_sound_mode_cycle: None,
+        host_device: Some(tws.host),
         gaming_mode,
         auto_power_off,
-        case_features: None,
-        ldac: None,
-        voice_prompt: None,
-        wearing_detection: None,
-        dual_connections: None,
-        spatial_audio: None,
-        sound_leak_compensation: None,
-        surround_sound: None,
-        touch_lock: None,
-        case_language: None,
-        press_sensitivity: None,
-        listening_mode: None,
-        default_listening_mode: None,
-        noise_canceling: None,
-        sleep_audio: None,
-        firmware_device: None,
         firmware_left,
         firmware_right,
-        firmware_case: None,
-        easy_chat: None,
-        air_pressure: None,
-        settings: SettingsSnapshot::default(),
         paired: Some(PairedState {
             tws,
             buttons_enabled,
@@ -712,6 +678,7 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
             voice_prompt,
             dual_connections_enabled,
         }),
+        ..DeviceState::empty(model)
     })
 }
 
@@ -828,118 +795,11 @@ pub fn equalizer_write_body(
 
 /// Applies the legacy DRC transform, which affects the first eight bands.
 fn drc_bands(bands: [u8; 10]) -> [u8; 10] {
-    let adjustments: [f64; 10] =
-        bands.map(|byte| f64::from(EqualizerSetting::band_gain(byte)) / 10.0);
-    const SMALLER_COEFFICIENT: f64 = 0.85;
-    const LARGER_COEFFICIENT: f64 = 0.95;
-    let lows_subtraction = adjustments[2] * 0.81 * SMALLER_COEFFICIENT;
-    let highs_subtraction = adjustments[5] * 0.81 * SMALLER_COEFFICIENT;
-    const BAND_COEFFICIENTS: [[f64; 8]; 8] = [
-        [
-            1.26,
-            -0.71 * SMALLER_COEFFICIENT,
-            0.177,
-            -0.0494,
-            0.0345,
-            -0.0197,
-            0.0075,
-            -0.00217,
-        ],
-        [
-            -0.71 * SMALLER_COEFFICIENT,
-            1.73 * LARGER_COEFFICIENT,
-            0.0,
-            0.204,
-            -0.068,
-            0.045,
-            -0.0235,
-            0.0075,
-        ],
-        [
-            0.177,
-            -0.81 * SMALLER_COEFFICIENT,
-            1.73 * LARGER_COEFFICIENT,
-            -0.81 * SMALLER_COEFFICIENT,
-            0.208,
-            -0.07,
-            0.045,
-            -0.0197,
-        ],
-        [
-            -0.0494,
-            0.204,
-            0.0,
-            1.73 * LARGER_COEFFICIENT,
-            -0.82 * SMALLER_COEFFICIENT,
-            0.208,
-            -0.068,
-            0.0345,
-        ],
-        [
-            0.0345,
-            -0.068,
-            0.208,
-            -0.82 * SMALLER_COEFFICIENT,
-            1.73 * LARGER_COEFFICIENT,
-            0.0,
-            0.204,
-            -0.0494,
-        ],
-        [
-            -0.0197,
-            0.045,
-            -0.07,
-            0.208,
-            -0.81 * SMALLER_COEFFICIENT,
-            1.73 * LARGER_COEFFICIENT,
-            -0.81 * SMALLER_COEFFICIENT,
-            0.177,
-        ],
-        [
-            0.0075,
-            -0.0235,
-            0.045,
-            -0.068,
-            0.204,
-            0.0,
-            1.83 * LARGER_COEFFICIENT,
-            -0.71 * SMALLER_COEFFICIENT,
-        ],
-        [
-            -0.00217,
-            0.0075,
-            -0.0197,
-            0.0345,
-            -0.0494,
-            0.177,
-            -0.71 * SMALLER_COEFFICIENT,
-            1.5,
-        ],
-    ];
-    let multiplied: [f64; 8] = std::array::from_fn(|band| {
-        let coefficients = BAND_COEFFICIENTS[band];
-        adjustments
-            .iter()
-            .take(8)
-            .enumerate()
-            .fold(0.0, |acc, (index, adjustment)| {
-                if (band == 1 || band == 3) && index == 2 {
-                    acc - lows_subtraction
-                } else if (band == 4 || band == 6) && index == 5 {
-                    acc - highs_subtraction
-                } else {
-                    acc + adjustment * coefficients[index]
-                }
-            })
-    });
-    // The transform only affects the first eight bands; the remaining band
-    // values are the legacy defaults.
-    let mut gains = [0_i16; 10];
-    for (gain, value) in gains.iter_mut().zip(multiplied) {
-        *gain = ((value / 10.0) * 10.0).round() as i16;
-    }
-    gains[9] = -120;
-    gains.map(|gain| EqualizerSetting::band_byte(gain.clamp(-120, 134)))
+    // The transform is defined on gains: decode the wire bytes, run the shared
+    // ten-band transform, then encode back. The hidden slots keep the legacy
+    // default gains 0 and -120, which are wire bytes 120 and 0.
+    let gains = bands.map(EqualizerSetting::band_gain);
+    crate::drc::apply_drc(gains).map(EqualizerSetting::band_byte)
 }
 
 #[cfg(test)]
@@ -965,5 +825,52 @@ mod tests {
             drc_bands(gains),
             [120, 120, 120, 120, 120, 121, 116, 129, 120, 0]
         );
+    }
+
+    /// Wire bytes of the shared rounding vector (gains plus 120).
+    const ROUNDING_VECTOR_BYTES: [u8; 10] = [176, 70, 87, 157, 8, 116, 246, 106, 120, 0];
+    /// Independent wire-byte expectations of the divide-then-scale step.
+    const ROUNDED_VECTOR_BYTES: [u8; 10] = [129, 112, 115, 134, 102, 119, 141, 111, 120, 0];
+
+    #[test]
+    fn rounding_vector_uses_the_divide_then_scale_step() {
+        // Band 6 accumulates to 20.499999999999996. Dividing by ten and
+        // multiplying by ten turns it into 20.5, which rounds to 21 (byte 141).
+        // A direct round would give 20 (byte 140); this records arithmetic,
+        // not a device fault.
+        let bytes = drc_bands(ROUNDING_VECTOR_BYTES);
+        assert_eq!(bytes, ROUNDED_VECTOR_BYTES);
+        assert_eq!(bytes[6], 141);
+    }
+
+    #[test]
+    fn zero_curve_keeps_the_two_hidden_band_defaults() {
+        // Byte 120 decodes to the neutral 0 dB gain. The hidden byte 9 still
+        // becomes the minimum-gain default, byte 0.
+        assert_eq!(
+            drc_bands([120; 10]),
+            [120, 120, 120, 120, 120, 120, 120, 120, 120, 0]
+        );
+    }
+
+    #[test]
+    fn shared_range_bounds_are_preserved() {
+        // Byte 0 is the -120 minimum, byte 254 is the 134 maximum.
+        assert_eq!(
+            drc_bands([0; 10]),
+            [110, 114, 113, 113, 113, 113, 113, 107, 120, 0]
+        );
+        assert_eq!(
+            drc_bands([254; 10]),
+            [131, 127, 128, 128, 128, 128, 128, 134, 120, 0]
+        );
+    }
+
+    #[test]
+    fn hidden_band_bytes_are_ignored_and_replaced_with_the_defaults() {
+        let mut curve = ROUNDING_VECTOR_BYTES;
+        curve[8] = 220;
+        curve[9] = 230;
+        assert_eq!(drc_bands(curve), ROUNDED_VECTOR_BYTES);
     }
 }

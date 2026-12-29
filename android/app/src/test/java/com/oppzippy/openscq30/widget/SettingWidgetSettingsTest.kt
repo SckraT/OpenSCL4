@@ -1,5 +1,9 @@
 package com.oppzippy.openscq30.widget
 
+import com.oppzippy.openscq30.features.modular.ModularPilotAvailability
+import com.oppzippy.openscq30.features.modular.ModularPilotAvailabilityReason
+import com.oppzippy.openscq30.features.modular.ModularPilotCatalogEntry
+import com.oppzippy.openscq30.features.modular.ModularPilotSettingKind
 import com.oppzippy.openscq30.lib.bindings.AvailabilityReason
 import com.oppzippy.openscq30.lib.wrapper.Select
 import com.oppzippy.openscq30.lib.wrapper.Setting
@@ -9,6 +13,20 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SettingWidgetSettingsTest {
+    private fun widgetSettings(selected: List<String>, settings: Map<String, Setting>): List<WidgetSetting> {
+        val reason = ModularPilotAvailabilityReason.REQUIRES_BOTH_EARBUDS
+        val entries = settings.map { (id, value) ->
+            val admission = when {
+                "twsStatus" !in settings -> ModularPilotAvailability.Available
+                id == "ldac" -> ModularPilotAvailability.ReadOnly(reason)
+                id == "volumeAdjustments" -> ModularPilotAvailability.Unavailable(reason)
+                else -> ModularPilotAvailability.Available
+            }
+            ModularPilotCatalogEntry(id, "sound", ModularPilotSettingKind.CONTROL, value, admission)
+        }
+        return modularWidgetRows(selected, entries, writable = true)
+    }
+
     private fun select(vararg options: String, value: String): Setting = Setting.SelectSetting(
         Select(options.toList(), options.toList()),
         value,
@@ -93,8 +111,8 @@ class SettingWidgetSettingsTest {
         """.trimIndent()
 
         assertEquals(
-            SettingWidgetState.Connected("Liberty 4 Pro"),
-            Json.decodeFromString<SettingWidgetState>(oldState),
+            SettingWidgetState.Disconnected,
+            decodeWidgetState(oldState),
         )
     }
 
@@ -124,7 +142,7 @@ class SettingWidgetSettingsTest {
         val changed = snapshot + ("wearingDetection" to Setting.ToggleSetting(false))
         assertEquals(rows, widgetSettings(listOf("ldac"), changed))
 
-        val state: SettingWidgetState = SettingWidgetState.Connected("Liberty 4 Pro", rows)
+        val state: SettingWidgetState = SettingWidgetState.Modular("A3954", rows = rows)
         assertEquals(state, Json.decodeFromString<SettingWidgetState>(Json.encodeToString(state)))
     }
 }

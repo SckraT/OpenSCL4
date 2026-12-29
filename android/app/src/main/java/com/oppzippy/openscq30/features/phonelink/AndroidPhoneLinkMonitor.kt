@@ -2,14 +2,18 @@ package com.oppzippy.openscq30.features.phonelink
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.bluetooth.BluetoothA2dp
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothHeadset
 import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.os.BadParcelableException
 import android.os.Build
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
@@ -34,11 +38,13 @@ class AndroidPhoneLinkMonitor @Inject constructor(@ApplicationContext private va
 
     @Volatile
     private var started = false
+    private val owners = PhoneLinkMonitorOwners()
 
     override val snapshot: StateFlow<PhoneLinkSignals> = core.snapshot
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            if (!started) return
             when (intent.action) {
                 BluetoothDevice.ACTION_ACL_CONNECTED -> {
                     val address = intent.deviceAddress() ?: return
@@ -51,12 +57,19 @@ class AndroidPhoneLinkMonitor @Inject constructor(@ApplicationContext private va
                 }
 
                 BluetoothAdapter.ACTION_STATE_CHANGED -> onAdapterStateChanged(intent)
+
+                BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED ->
+                    onAudioProfileStateChanged(intent, BluetoothProfile.A2DP)
+
+                BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED ->
+                    onAudioProfileStateChanged(intent, BluetoothProfile.HEADSET)
             }
         }
     }
 
+    @Synchronized
     override fun start() {
-        if (started) return
+        if (!owners.acquire()) return
         core.start()
         ContextCompat.registerReceiver(
             context,
@@ -65,16 +78,19 @@ class AndroidPhoneLinkMonitor @Inject constructor(@ApplicationContext private va
                 addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
                 addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
                 addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
+                addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
+                addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED)
             },
-            ContextCompat.RECEIVER_NOT_EXPORTED,
+            // These protected broadcasts may come from the privileged Bluetooth process outside the system UID.
+            ContextCompat.RECEIVER_EXPORTED,
         )
         started = true
-        profileDevices.open()
-        refresh()
+        refresh(replaceProfileSubscriptions = true)
     }
 
+    @Synchronized
     override fun stop() {
-        if (!started) return
+        if (!owners.release() || !started) return
         started = false
         try {
             context.unregisterReceiver(receiver)
@@ -84,23 +100,62 @@ class AndroidPhoneLinkMonitor @Inject constructor(@ApplicationContext private va
         core.stop()
     }
 
-    override fun refresh() {
+    override fun refresh() = refresh(replaceProfileSubscriptions = false)
+
+    private fun refresh(replaceProfileSubscriptions: Boolean) {
         if (!started) return
-        profileDevices.reread()
         val scan = scan()
+        if (!scan.access.canReadAudioProfiles()) {
+            profileDevices.close()
+            core.applyScan(scan.access, scan.profileAddresses)
+            return
+        }
+        val openNew = replaceProfileSubscriptions || !snapshot.value.access.canReadAudioProfiles()
+        if (openNew) {
+            profileDevices.close()
+            core.onNewProfileSubscription()
+        }
         core.applyScan(scan.access, scan.profileAddresses)
+        if (openNew) profileDevices.open()
+        profileDevices.reread()
     }
 
     private fun onAdapterStateChanged(intent: Intent) {
         when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)) {
-            BluetoothAdapter.STATE_OFF -> core.onAdapterOff()
+            BluetoothAdapter.STATE_OFF -> {
+                profileDevices.close()
+                core.onAdapterOff()
+            }
 
             BluetoothAdapter.STATE_ON -> {
-                // Android dropped the profile proxies when the adapter turned off; replace them before scanning.
                 core.onAdapterOn()
-                profileDevices.open()
-                refresh()
+                refresh(replaceProfileSubscriptions = true)
             }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun onAudioProfileStateChanged(intent: Intent, profile: Int) {
+        val state = intent.getIntExtra(BluetoothProfile.EXTRA_STATE, BluetoothAdapter.ERROR)
+        val address = intent.deviceAddress() ?: return
+        val enabled = try {
+            bluetoothManager?.adapter?.isEnabled == true
+        } catch (_: SecurityException) {
+            false
+        }
+        if (!enabled) return
+
+        val previousState = intent.getIntExtra(BluetoothProfile.EXTRA_PREVIOUS_STATE, BluetoothAdapter.ERROR)
+        val previouslyConnected = previousState == BluetoothProfile.STATE_CONNECTED
+        when (state) {
+            BluetoothProfile.STATE_CONNECTED -> core.onAudioProfileConnected(profile, address)
+
+            BluetoothProfile.STATE_DISCONNECTING -> if (previouslyConnected) {
+                core.onAudioProfileDisconnecting(profile, address)
+            }
+
+            BluetoothProfile.STATE_DISCONNECTED ->
+                core.onAudioProfileDisconnected(profile, address, previouslyConnected)
         }
     }
 
@@ -137,9 +192,29 @@ class AndroidPhoneLinkMonitor @Inject constructor(@ApplicationContext private va
     @SuppressLint("MissingPermission")
     private fun Intent.deviceAddress(): String? = try {
         IntentCompat.getParcelableExtra(this, BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)?.address
+            ?.takeIf(BluetoothAdapter::checkBluetoothAddress)
+    } catch (_: BadParcelableException) {
+        null
     } catch (_: SecurityException) {
         null
     }
 }
 
 private data class PhoneLinkScan(val access: BluetoothAccess, val profileAddresses: Set<String>)
+
+/** Reference count of the monitor's owners; the adapter is observed while at least one owner is active. */
+internal class PhoneLinkMonitorOwners {
+    private var count = 0
+
+    /** Registers an owner and returns true when this is the first active owner. */
+    fun acquire(): Boolean {
+        count += 1
+        return count == 1
+    }
+
+    /** Removes an owner and returns true when no owner remains. */
+    fun release(): Boolean {
+        if (count > 0) count -= 1
+        return count == 0
+    }
+}

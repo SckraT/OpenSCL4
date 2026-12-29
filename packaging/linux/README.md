@@ -2,7 +2,7 @@
 
 Experimental target: x86_64 Ubuntu 24.04/26.04 with GNOME and Kubuntu 24.04/26.04 with KDE Plasma. Packages and CI checks are implemented; the full session matrix and real-headphone QA still have to pass before a stable release. See `docs/build-linux.md` and `docs/build-release.md` in the source repository.
 
-Install the `.deb` with `sudo apt install ./openscl4_VERSION_amd64.deb`. APT installs its system dependencies. Pair the headphones in the system Bluetooth settings, then open OpenSCL4 from the application launcher.
+Install the `.deb` with `sudo apt install ./openscl4_VERSION_amd64.deb`. APT installs its system dependencies. Pair the headphones in the system Bluetooth settings, then open OpenSCL4 from the application launcher. The installed `openscl4` command is also the command line: without arguments it opens the window, and with a subcommand it prints the result in the terminal (`openscl4 list-models`, `openscl4 --help`).
 
 For the `.tar.gz`, extract the archive and run `./openscl4-VERSION/usr/bin/openscl4`. This archive targets the same Ubuntu versions and requires the same runtime packages listed in `packaging/linux/control` in the source repository; it is not a self-contained distribution-independent runtime.
 

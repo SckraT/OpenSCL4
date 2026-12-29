@@ -40,4 +40,5 @@
     <string name="sound_overview_one_earbud_message">The equalizer is unavailable and LDAC cannot be switched. Other settings can still be changed.</string>
     <string name="sound_overview_needs_both_earbuds">Available when both earbuds are connected</string>
     <string name="sound_overview_one_earbud_presets">Settings in presets that are unavailable now will not be applied.</string>
+    <string name="sound_overview_firmware">Firmware %1$s</string>
 </resources>

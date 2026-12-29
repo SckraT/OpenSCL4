@@ -1,10 +1,146 @@
 //! Equalizer values and the profile file format, as android/app/src/main/java/com/oppzippy/openscq30/ui/sound/
 //! EqualizerProfileTransfer.kt and SoundEqualizerPage.kt handle them.
 
+use openscl4_models::{
+    A3116_CUSTOM_PRESET_ID, DeviceState, EQUALIZER_BANDS, EqualizerSetting,
+    LEGACY_CUSTOM_PRESET_ID, ModelDriver,
+};
+
 use crate::equalizer_profiles::{self, ProfileConstraints, ProfileValidationError};
+use crate::i18n::fl;
 use crate::settings::Equalizer;
 
 pub use crate::equalizer_profiles::{TransferProfile, decibels, device_values, profiles_json};
+
+/// The window's words for a factory preset the modular core's tables name.
+///
+/// The core keeps each factory preset as its stable identifier (`SoundcoreSignature`,
+/// `BassBooster`, ...). The words live here as the shared client's own data, independent of
+/// the legacy driver registrations, so a client that reads only the modular confirmed state
+/// still shows the window's names after the old drivers are removed. `None` for an identifier
+/// no client table names, which a client leaves untranslated instead of guessing.
+pub fn factory_preset_label(name: &str) -> Option<String> {
+    Some(match name {
+        "SoundcoreSignature" => fl!("soundcore-signature"),
+        "Acoustic" => fl!("acoustic"),
+        "BassBooster" => fl!("bass-booster"),
+        "BassReducer" => fl!("bass-reducer"),
+        "Classical" => fl!("classical"),
+        "Podcast" => fl!("podcast"),
+        "Dance" => fl!("dance"),
+        "Deep" => fl!("deep"),
+        "Electronic" => fl!("electronic"),
+        "Flat" => fl!("flat"),
+        "HipHop" => fl!("hip-hop"),
+        "Jazz" => fl!("jazz"),
+        "Latin" => fl!("latin"),
+        "Lounge" => fl!("lounge"),
+        "Piano" => fl!("piano"),
+        "Pop" => fl!("pop"),
+        "RnB" => fl!("rnb"),
+        "Rock" => fl!("rock"),
+        "SmallSpeakers" => fl!("small-speakers"),
+        "SpokenWord" => fl!("spoken-word"),
+        "TrebleBooster" => fl!("treble-booster"),
+        "TrebleReducer" => fl!("treble-reducer"),
+        "BassUp" => fl!("bass-up"),
+        "BassOff" => fl!("bass-off"),
+        "Voice" => fl!("voice"),
+        "Heavy" => fl!("heavy"),
+        "Classic" => fl!("classic"),
+        "Original" => fl!("original"),
+        "Balanced" => fl!("balanced"),
+        "VolumeBooster" => fl!("volume-booster"),
+        _ => return None,
+    })
+}
+
+/// A factory preset of a model's own equalizer table, with the curve the model writes for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FactoryPreset {
+    /// The preset's stable legacy identifier, which is also the value a client sends.
+    pub name: &'static str,
+    /// The curve the model writes for this preset.
+    pub setting: EqualizerSetting,
+}
+
+/// The factory presets the Equalizer page offers for the confirmed model, in the table's order.
+///
+/// The modular core carries every model's preset table (`openscl4_models::factory_presets`), copied from
+/// the legacy registrations: the common twenty-two-entry table and its type-2 variant, the models' own
+/// tables (Q11i/Life A2 NC, Space A40/Life A2 NC, C30i, A3876, A3944, Liberty 3 Pro, D1101), the
+/// Motion+'s six entries, the A3949's type-2 table and the A3909's own table, whose identifiers the
+/// legacy module names with the same shared names. The rule lives here, next to the words and the write
+/// rule, so the desktop page and
+/// the CLI setting contract cannot disagree about which model has a table.
+///
+/// A model whose curve stores fewer than ten bands (the eight-band families) gets the invisible-band
+/// sentinel of the common table zeroed: the core's write rule refuses a curve with a non-zero band past
+/// the stored layout, and the release window never sent those bands either.
+pub fn factory_presets(model: ModelDriver) -> Vec<FactoryPreset> {
+    let stored_bands = model.equalizer_bands();
+    openscl4_models::factory_presets(model)
+        .map(|presets| {
+            presets
+                .iter()
+                .map(|preset| {
+                    let mut volume_adjustments = preset.volume_adjustments;
+                    volume_adjustments[stored_bands..].fill(0);
+                    FactoryPreset {
+                        name: preset.name,
+                        setting: EqualizerSetting {
+                            preset_id: preset.id,
+                            volume_adjustments,
+                        },
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Whether the model admits a user-defined curve, using the core's own write rule.
+///
+/// The legacy registration of a model without a custom preset id (`custom_preset_id: None`, the A3949) has a
+/// read-only `VolumeAdjustments`, and the modular core keeps that rule: the model refuses every curve outside its
+/// factory table. The Motion+ writes its custom curve under its own marker, which is why the marker is the model's and
+/// not the common one.
+pub fn custom_equalizer_curve_writable(model: ModelDriver) -> bool {
+    let preset_id = if model == ModelDriver::A3116 {
+        A3116_CUSTOM_PRESET_ID
+    } else {
+        LEGACY_CUSTOM_PRESET_ID
+    };
+    model.equalizer_is_writable(EqualizerSetting {
+        preset_id,
+        volume_adjustments: [0; EQUALIZER_BANDS],
+    })
+}
+
+/// Whether the Equalizer page shows the confirmed curve read-only: the confirmed state does not admit a write, or the
+/// model registers no user curve (the A3949), where only the factory table can reach the device.
+pub fn equalizer_page_read_only(state: &DeviceState) -> bool {
+    !state.equalizer_write_available() || !custom_equalizer_curve_writable(state.model)
+}
+
+/// The measured visible frequencies of the common equalizer curve.
+///
+/// The eight-band layouts store the same bands they show; the legacy family stores ten and shows the measured eight.
+/// This is the shared table both clients expose through [`visible_equalizer_bands`]; the Motion+ nine-band legacy
+/// scale is the CLI's own layout and is not described here.
+const COMMON_BAND_HZ: [u16; 8] = [100, 200, 400, 800, 1600, 3200, 6400, 12800];
+
+/// The visible band frequencies of a model whose stored curve has `stored_bands` bands.
+///
+/// `None` for a layout this rule does not describe (the Motion+ nine-band legacy scale has its own table in the CLI,
+/// which is the client that supports it). Keeping the common table here means the desktop page and the CLI setting
+/// contract cannot drift apart.
+pub fn visible_equalizer_bands(stored_bands: usize) -> Option<&'static [u16]> {
+    match stored_bands {
+        8 | 10 => Some(&COMMON_BAND_HZ),
+        _ => None,
+    }
+}
 
 pub fn parse_profiles(text: &str) -> Option<Vec<TransferProfile>> {
     equalizer_profiles::parse_profiles(text.trim()).ok()
@@ -295,10 +431,397 @@ mod tests {
     }
 
     #[test]
+    fn the_visible_bands_are_the_measured_common_curve() {
+        let bands = visible_equalizer_bands(10).expect("the legacy family shows the common curve");
+        assert_eq!(
+            &[100, 200, 400, 800, 1600, 3200, 6400, 12800],
+            bands,
+            "the measured common curve both clients show"
+        );
+        assert_eq!(
+            Some(bands),
+            visible_equalizer_bands(8),
+            "the eight-band layouts store and show the same bands"
+        );
+        // The Motion+ nine-band table is the CLI's own layout; the desktop page refuses that whole-decibel scale.
+        assert_eq!(None, visible_equalizer_bands(9));
+        assert_eq!(None, visible_equalizer_bands(4));
+    }
+
+    #[test]
     fn frequencies_switch_to_kilohertz_at_one_thousand() {
         assert_eq!(("800".to_string(), false), frequency(800));
         assert_eq!(("1.6".to_string(), true), frequency(1600));
         assert_eq!(("1".to_string(), true), frequency(1000));
         assert_eq!(("12.8".to_string(), true), frequency(12800));
+    }
+
+    /// Every identifier the modular core's factory-preset tables carry has the window's words; a client that reads
+    /// only the confirmed state shows the same names as the release clients. The recorded reference names all 30
+    /// distinct presets, and every one of them is checked entry for entry.
+    #[test]
+    fn every_factory_preset_the_core_tables_name_has_the_windows_words() {
+        let reference = equalizer_reference();
+        let labels = reference["labels"].as_object().expect("labels object");
+        assert_eq!(
+            30,
+            labels.len(),
+            "the reference records the client words for every preset"
+        );
+        let mut names = Vec::new();
+        for model in openscl4_models::registry::DRIVERS {
+            for preset in factory_presets(model) {
+                names.push(preset.name);
+            }
+        }
+        assert!(!names.is_empty());
+        let mut distinct = std::collections::BTreeSet::new();
+        for name in &names {
+            distinct.insert(*name);
+            let Some(recorded) = labels.get(*name).and_then(serde_json::Value::as_str) else {
+                panic!("{name} recorded label");
+            };
+            let Some(client) = factory_preset_label(name) else {
+                panic!("{name} client label");
+            };
+            assert_eq!(recorded, client, "{name} has the window's words");
+        }
+        assert_eq!(30, distinct.len(), "the core tables name 30 presets");
+        assert_eq!(None, factory_preset_label("SomePresetNoDeviceUses"));
+    }
+
+    /// The page's factory tables are the core's own tables, entry for entry, on every model that has one, and a
+    /// model without a core table gets no chips rather than invented presets. If the core table or the model list
+    /// changes, this test fails instead of the page showing a stale table.
+    #[test]
+    fn the_page_preset_tables_are_the_core_tables() {
+        let mut tables = 0;
+        for model in openscl4_models::registry::DRIVERS {
+            let page = factory_presets(model);
+            let Some(core) = openscl4_models::factory_presets(model) else {
+                assert!(page.is_empty(), "{model:?} has no core table");
+                continue;
+            };
+            tables += 1;
+            assert_eq!(core.len(), page.len(), "{model:?}");
+            let stored = model.equalizer_bands();
+            for (preset, core) in page.iter().zip(core) {
+                assert_eq!(core.id, preset.setting.preset_id, "{model:?} {}", core.name);
+                assert_eq!(core.name, preset.name, "{model:?}");
+                let mut curve = core.volume_adjustments;
+                // The core's write rule refuses a non-zero band past the stored layout, and the release window
+                // never sent the common table's invisible-band sentinel to the eight-band families.
+                curve[stored..].fill(0);
+                assert_eq!(
+                    curve, preset.setting.volume_adjustments,
+                    "{model:?} {}",
+                    core.name
+                );
+            }
+        }
+        assert_eq!(
+            39, tables,
+            "the 39 models whose legacy registration has a factory table"
+        );
+        // The A3909's named table carries the same identifiers the legacy module names; the page shows
+        // them, not a fallback.
+        let a3909_presets = factory_presets(ModelDriver::A3909);
+        assert_eq!(
+            Some("SoundcoreSignature"),
+            a3909_presets.first().map(|preset| preset.name)
+        );
+        assert_eq!(
+            Some("TrebleReducer"),
+            a3909_presets.last().map(|preset| preset.name)
+        );
+        assert_eq!(22, a3909_presets.len());
+    }
+
+    fn equalizer_reference() -> serde_json::Value {
+        serde_json::from_str(include_str!("fixtures/equalizer_reference.json"))
+            .expect("the recorded equalizer reference is JSON")
+    }
+
+    fn reference_model(code: &str) -> ModelDriver {
+        openscl4_models::registry::DRIVERS
+            .iter()
+            .copied()
+            .find(|model| format!("{model:?}") == code)
+            .unwrap_or_else(|| panic!("the reference names a known model: {code}"))
+    }
+
+    fn parse_preset_rows(rows: &serde_json::Value) -> Vec<(u16, String, [i16; EQUALIZER_BANDS])> {
+        rows.as_array()
+            .expect("preset rows")
+            .iter()
+            .map(|row| {
+                let row = row.as_array().expect("preset row");
+                let id = u16::try_from(row[0].as_u64().expect("preset id")).expect("u16 id");
+                let name = row[1].as_str().expect("preset name").to_string();
+                let curve: [i16; EQUALIZER_BANDS] = row[2]
+                    .as_array()
+                    .expect("curve array")
+                    .iter()
+                    .map(|gain| i16::try_from(gain.as_i64().expect("gain")).expect("i16 gain"))
+                    .collect::<Vec<_>>()
+                    .try_into()
+                    .expect("the shared ten-band curve");
+                (id, name, curve)
+            })
+            .collect()
+    }
+
+    fn reference_visible_bands(value: &serde_json::Value) -> Option<Vec<u16>> {
+        value.as_array().map(|bands| {
+            bands
+                .iter()
+                .map(|band| u16::try_from(band.as_u64().expect("band hz")).expect("u16 hz"))
+                .collect()
+        })
+    }
+
+    /// The recorded model mapping covers every driver, including the one with no factory table.
+    #[test]
+    fn the_core_factory_tables_are_the_recorded_reference() {
+        let reference = equalizer_reference();
+        let tables = reference["tables"].as_object().expect("tables object");
+        let models = reference["models"].as_object().expect("models object");
+        assert_eq!(
+            openscl4_models::registry::DRIVERS.len(),
+            models.len(),
+            "the recorded reference names every registered model"
+        );
+        for (code, entry) in models {
+            let model = reference_model(code);
+            let stored = usize::try_from(entry["storedBands"].as_u64().expect("stored bands"))
+                .expect("stored band count");
+            assert_eq!(stored, model.equalizer_bands(), "{code} stored bands");
+            let visible = reference_visible_bands(&entry["visibleBands"]);
+            assert_eq!(
+                visible.as_deref(),
+                visible_equalizer_bands(stored),
+                "{code} visible bands"
+            );
+            assert_eq!(
+                entry["customCurveWritable"]
+                    .as_bool()
+                    .expect("writable flag"),
+                custom_equalizer_curve_writable(model),
+                "{code} custom curve writable"
+            );
+            if let Some(table) = entry["table"].as_str() {
+                assert!(tables.contains_key(table), "{code} names a recorded table");
+            } else {
+                assert!(
+                    openscl4_models::factory_presets(model).is_none(),
+                    "{code} has no factory table"
+                );
+                assert!(
+                    factory_presets(model).is_empty(),
+                    "{code} shows no factory presets"
+                );
+            }
+        }
+        // The A3949 registration starts from the type-2 table and only changes the custom-preset marker.
+        assert_eq!(models["A3949"]["table"], "commonType2");
+        assert_eq!(models["A3949"]["customCurveWritable"], false);
+        assert_eq!(models["D1301"]["table"], serde_json::Value::Null);
+    }
+
+    /// Compare the core with the fixed registrations audited at the revision in the fixture.
+    /// Keep this evidence entry point for the CLI and Desktop parity matrix.
+    #[test]
+    fn the_core_factory_tables_are_the_legacy_registrations() {
+        assert_factory_registrations(&equalizer_reference());
+    }
+
+    fn assert_factory_registrations(reference: &serde_json::Value) {
+        let tables = reference["tables"].as_object().expect("tables object");
+        let models = reference["models"].as_object().expect("models object");
+        let mut used = std::collections::BTreeSet::new();
+        for (code, entry) in models {
+            let Some(table) = entry["table"].as_str() else {
+                assert_eq!(code, "D1301", "only Sleep A30 has no factory presets");
+                continue;
+            };
+            used.insert(table);
+            let expected = parse_preset_rows(&tables[table]);
+            let core = openscl4_models::factory_presets(reference_model(code))
+                .unwrap_or_else(|| panic!("{code} has a factory table"));
+            assert_eq!(expected.len(), core.len(), "{code} entry count");
+            for (index, ((id, name, curve), preset)) in expected.iter().zip(core).enumerate() {
+                assert_eq!(*id, preset.id, "{code} entry {index}");
+                assert_eq!(name.as_str(), preset.name, "{code} entry {index}");
+                assert_eq!(*curve, preset.volume_adjustments, "{code} {name} bands");
+            }
+        }
+        assert_eq!(13, used.len(), "all recorded tables are exercised");
+        assert_eq!(used.len(), tables.len(), "unused reference table");
+    }
+
+    #[test]
+    #[should_panic(expected = "A3004 SoundcoreSignature bands")]
+    fn rejects_a_changed_reference_band() {
+        let mut reference = equalizer_reference();
+        reference["tables"]["common"][0][2][0] = 10.into();
+        assert_factory_registrations(&reference);
+    }
+
+    #[test]
+    #[should_panic(expected = "A3909 entry count")]
+    fn rejects_a_missing_reference_preset() {
+        let mut reference = equalizer_reference();
+        reference["tables"]["A3909"]
+            .as_array_mut()
+            .expect("A3909 rows")
+            .remove(1);
+        assert_factory_registrations(&reference);
+    }
+
+    /// The client's factory presets, labels, visible bands and write rule match the recorded reference for the
+    /// standard table, the Motion+ (A3116), A3876, D1101, the A3949 restriction and the unchanged control models.
+    #[test]
+    fn the_page_factory_presets_match_the_recorded_client_reference() {
+        let reference = equalizer_reference();
+        let client = reference["client"].as_object().expect("client object");
+        let labels = reference["labels"].as_object().expect("labels object");
+        assert_eq!(
+            30,
+            labels.len(),
+            "the reference records the client words for every preset"
+        );
+        for (name, label) in labels {
+            assert_eq!(
+                label.as_str(),
+                factory_preset_label(name).as_deref(),
+                "{name} label"
+            );
+        }
+        assert_eq!(None, factory_preset_label("SomePresetNoDeviceUses"));
+
+        // (model, user curve writable, number of factory presets).
+        let required = [
+            ("A3004", true, 22),
+            ("A3116", true, 6),
+            ("A3876", true, 22),
+            ("D1101", true, 6),
+            ("A3949", false, 22),
+            ("A3954", true, 22),
+            ("D1301", false, 0),
+        ];
+        assert_eq!(required.len(), client.len());
+        for (code, writable, count) in required {
+            let entry = client
+                .get(code)
+                .unwrap_or_else(|| panic!("the reference records {code}"));
+            let model = reference_model(code);
+            let stored = usize::try_from(entry["storedBands"].as_u64().expect("stored bands"))
+                .expect("stored band count");
+            assert_eq!(stored, model.equalizer_bands(), "{code} stored bands");
+            let visible = reference_visible_bands(&entry["visibleBands"]);
+            assert_eq!(
+                visible.as_deref(),
+                visible_equalizer_bands(stored),
+                "{code} visible bands"
+            );
+            assert_eq!(
+                writable,
+                custom_equalizer_curve_writable(model),
+                "{code} custom curve writable"
+            );
+            assert_eq!(
+                entry["customCurveWritable"]
+                    .as_bool()
+                    .expect("writable flag"),
+                writable,
+                "{code} recorded writable flag"
+            );
+            let expected = parse_preset_rows(&entry["presets"]);
+            assert_eq!(count, expected.len(), "{code} preset count");
+            let actual = factory_presets(model);
+            assert_eq!(expected.len(), actual.len(), "{code} preset count");
+            for ((id, name, curve), preset) in expected.iter().zip(&actual) {
+                assert_eq!(*id, preset.setting.preset_id, "{code} {name} identifier");
+                assert_eq!(name.as_str(), preset.name, "{code} {name} name");
+                assert_eq!(
+                    *curve, preset.setting.volume_adjustments,
+                    "{code} {name} curve"
+                );
+                let Some(recorded) = labels
+                    .get(name.as_str())
+                    .and_then(serde_json::Value::as_str)
+                else {
+                    panic!("{code} {name} recorded label");
+                };
+                let Some(client) = factory_preset_label(preset.name) else {
+                    panic!("{code} {name} client label");
+                };
+                assert_eq!(recorded, client, "{code} {name} label");
+            }
+        }
+        // The Motion+ presets rewrite the flat nine-band curve and pad the invisible tenth band.
+        assert!(
+            factory_presets(ModelDriver::A3116)
+                .iter()
+                .all(|preset| { preset.setting.volume_adjustments == [0; EQUALIZER_BANDS] }),
+            "the Motion+ presets stay flat"
+        );
+        // The A3949 refuses a user curve because its registration has no custom preset; the control models keep it.
+        assert!(!custom_equalizer_curve_writable(ModelDriver::A3949));
+        assert!(custom_equalizer_curve_writable(ModelDriver::A3004));
+        assert!(custom_equalizer_curve_writable(ModelDriver::A3954));
+        assert!(factory_presets(ModelDriver::D1301).is_empty());
+    }
+
+    /// The page's read-only rule is the core's own custom-curve rule: the shared helper must not drift from the core
+    /// when a model's write capability or its custom marker changes.
+    #[test]
+    fn the_page_write_rule_matches_the_core_custom_curve_rule() {
+        assert!(
+            !custom_equalizer_curve_writable(ModelDriver::A3949),
+            "the A3949 has no custom preset, so its curve stays read-only"
+        );
+        assert!(
+            custom_equalizer_curve_writable(ModelDriver::A3116),
+            "the Motion+ writes a user curve under its own marker"
+        );
+        assert!(
+            custom_equalizer_curve_writable(ModelDriver::A3909),
+            "the A3909 keeps its acknowledgement-only user curve"
+        );
+        // The models whose measured curve is the shared ten-band layout keep the user editor.
+        for model in [
+            ModelDriver::A3062,
+            ModelDriver::A3931,
+            ModelDriver::A3954,
+            ModelDriver::D1202,
+        ] {
+            assert!(custom_equalizer_curve_writable(model), "{model:?}");
+        }
+        // Every model that writes an equalizer at all is decided by the core's own write rule; the A3949 alone is
+        // refused a user curve because its legacy registration has no custom preset.
+        for model in [
+            ModelDriver::A3949,
+            ModelDriver::A3116,
+            ModelDriver::A3909,
+            ModelDriver::A3062,
+            ModelDriver::A3954,
+            ModelDriver::A3931,
+            ModelDriver::D1202,
+        ] {
+            let preset_id = if model == ModelDriver::A3116 {
+                A3116_CUSTOM_PRESET_ID
+            } else {
+                LEGACY_CUSTOM_PRESET_ID
+            };
+            assert_eq!(
+                model.equalizer_is_writable(EqualizerSetting {
+                    preset_id,
+                    volume_adjustments: [0; EQUALIZER_BANDS],
+                }),
+                custom_equalizer_curve_writable(model),
+                "{model:?}"
+            );
+        }
     }
 }

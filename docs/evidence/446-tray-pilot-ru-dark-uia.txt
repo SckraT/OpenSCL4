@@ -1,0 +1,319 @@
+scenario: mode=pilot device=A3954 language=ru theme=dark contentScale=100 endWith=menu
+exe: openscl4.exe
+launch: openscl4.exe --desktop-pilot (modular window, responder through OPENSCL4_PILOT_TEST_OPENER=virtual)
+main window: hwnd=0x3460FC0 1618x1072 at 32,32
+main window tree after start:
+  Button name='Liberty 4 Pro' enabled=True focusable=True rect=(56,92,321,159)
+  Image name='' enabled=True focusable=False rect=(67,103,109,145)
+  Text name='Liberty 4 Pro' enabled=True focusable=False rect=(121,106,214,126)
+  Text name='Подключено' enabled=True focusable=False rect=(134,130,214,146)
+  TabItem name='Обзор' enabled=True focusable=True rect=(56,177,321,219)
+  Image name='' enabled=True focusable=False rect=(69,186,92,209)
+  Text name='Обзор' enabled=True focusable=False rect=(106,177,156,219)
+  Text name='ЗВУК' enabled=True focusable=False rect=(56,223,321,258)
+  TabItem name='Режим звука' enabled=True focusable=True rect=(56,262,321,304)
+  Image name='' enabled=True focusable=False rect=(69,271,92,294)
+  Text name='Режим звука' enabled=True focusable=False rect=(106,262,207,304)
+  TabItem name='Эквалайзер' enabled=True focusable=True rect=(56,308,321,350)
+  Image name='' enabled=True focusable=False rect=(69,318,92,341)
+  Text name='Эквалайзер' enabled=True focusable=False rect=(106,308,199,350)
+  TabItem name='Звук и эффекты' enabled=True focusable=True rect=(56,355,321,397)
+  Image name='' enabled=True focusable=False rect=(69,364,92,387)
+  Text name='Звук и эффекты' enabled=True focusable=False rect=(106,355,229,397)
+  TabItem name='Быстрые пресеты' enabled=True focusable=True rect=(56,401,321,443)
+  Image name='' enabled=True focusable=False rect=(69,410,92,433)
+  Text name='Быстрые пресеты' enabled=True focusable=False rect=(106,401,244,443)
+  Text name='УСТРОЙСТВО' enabled=True focusable=False rect=(56,447,321,482)
+  TabItem name='Управление' enabled=True focusable=True rect=(56,486,321,528)
+  Image name='' enabled=True focusable=False rect=(69,495,92,518)
+  Text name='Управление' enabled=True focusable=False rect=(106,486,199,528)
+  TabItem name='Комфорт' enabled=True focusable=True rect=(56,532,321,574)
+  Image name='' enabled=True focusable=False rect=(69,541,92,564)
+  Text name='Комфорт' enabled=True focusable=False rect=(106,532,176,574)
+  TabItem name='Питание и подсказки' enabled=True focusable=True rect=(56,578,321,620)
+  Image name='' enabled=True focusable=False rect=(69,588,92,611)
+  Text name='Питание и подсказки' enabled=True focusable=False rect=(106,578,272,620)
+  TabItem name='Подключения' enabled=True focusable=True rect=(56,625,321,667)
+  Image name='' enabled=True focusable=False rect=(69,634,92,657)
+  Text name='Подключения' enabled=True focusable=False rect=(106,625,213,667)
+  TabItem name='Кейс' enabled=True focusable=True rect=(56,671,321,713)
+  Image name='' enabled=True focusable=False rect=(69,680,92,703)
+  Text name='Кейс' enabled=True focusable=False rect=(106,671,144,713)
+  TabItem name='Об устройстве' enabled=True focusable=True rect=(56,717,321,759)
+  Image name='' enabled=True focusable=False rect=(69,726,92,749)
+  Text name='Об устройстве' enabled=True focusable=False rect=(106,717,222,759)
+  TabItem name='Мои устройства' enabled=True focusable=True rect=(56,945,321,987)
+  Image name='' enabled=True focusable=False rect=(69,954,92,977)
+  Text name='Мои устройства' enabled=True focusable=False rect=(106,945,236,987)
+  TabItem name='Диагностика' enabled=True focusable=True rect=(56,991,321,1033)
+  Image name='' enabled=True focusable=False rect=(69,1000,92,1023)
+  Text name='Диагностика' enabled=True focusable=False rect=(106,991,207,1033)
+  TabItem name='Настройки' enabled=True focusable=True rect=(56,1037,321,1079)
+  Image name='' enabled=True focusable=False rect=(69,1046,92,1069)
+  Text name='Настройки' enabled=True focusable=False rect=(106,1037,191,1079)
+  Text name='Мои устройства' enabled=True focusable=False rect=(378,100,1339,125)
+  Text name='Ваши устройства.' enabled=True focusable=False rect=(378,125,1339,173)
+  Text name='Все знакомые наушники в одном месте.' enabled=True focusable=False rect=(378,173,1339,194)
+  Button name='Добавить устройство' enabled=True focusable=True rect=(1362,148,1598,194)
+  Image name='' enabled=True focusable=False rect=(1379,161,1399,181)
+  Text name='Добавить устройство' enabled=True focusable=False rect=(1409,148,1580,194)
+  Group name='Liberty 4 Pro' enabled=True focusable=False rect=(378,220,769,670)
+  Text name='SOUNDCORE · A3954' enabled=True focusable=False rect=(403,245,744,261)
+  Image name='' enabled=True focusable=False rect=(403,273,744,448)
+  Text name='Liberty 4 Pro' enabled=True focusable=False rect=(403,461,744,493)
+  Text name='04.29 / 04.29 / 01.58' enabled=True focusable=False rect=(403,506,744,524)
+  Text name='Подключено' enabled=True focusable=False rect=(403,537,744,555)
+  Button name='Открыть' enabled=True focusable=True rect=(403,598,744,644)
+  Image name='' enabled=True focusable=False rect=(525,611,545,631)
+  Text name='Открыть' enabled=True focusable=False rect=(555,598,622,644)
+  Group name='Liberty 4 Pro · test' enabled=True focusable=False rect=(792,220,1183,670)
+  Text name='SOUNDCORE · A3954' enabled=True focusable=False rect=(817,245,1118,285)
+  Button name='Забыть устройство' enabled=True focusable=True rect=(1119,245,1159,285)
+  Image name='' enabled=True focusable=False rect=(1128,253,1150,275)
+  Image name='' enabled=True focusable=False rect=(817,297,1158,472)
+  Text name='Liberty 4 Pro · test' enabled=True focusable=False rect=(817,485,1158,517)
+  Text name='Сохранённое устройство · Не подключено' enabled=True focusable=False rect=(817,530,1158,548)
+  Button name='Подключить' enabled=True focusable=True rect=(817,598,1158,644)
+  Image name='' enabled=True focusable=False rect=(924,611,944,631)
+  Text name='Подключить' enabled=True focusable=False rect=(954,598,1051,644)
+  Group name='Space One Pro · test' enabled=True focusable=False rect=(1206,220,1597,670)
+  Text name='SOUNDCORE · A3062' enabled=True focusable=False rect=(1231,245,1532,285)
+  Button name='Забыть устройство' enabled=True focusable=True rect=(1533,245,1573,285)
+  Image name='' enabled=True focusable=False rect=(1542,253,1564,275)
+  Image name='' enabled=True focusable=False rect=(1231,297,1572,472)
+  Text name='Space One Pro · test' enabled=True focusable=False rect=(1231,485,1572,517)
+  Text name='Сохранённое устройство · Не подключено' enabled=True focusable=False rect=(1231,530,1572,548)
+  Button name='Подключить' enabled=True focusable=True rect=(1231,598,1572,644)
+  Image name='' enabled=True focusable=False rect=(1338,611,1358,631)
+  Text name='Подключить' enabled=True focusable=False rect=(1368,598,1465,644)
+  Group name='P20i / P25i / R50i · test' enabled=True focusable=False rect=(378,692,769,1142)
+  Text name='SOUNDCORE · A3949' enabled=True focusable=False rect=(403,717,704,757)
+  Button name='Забыть устройство' enabled=True focusable=True rect=(705,717,745,757)
+  Image name='' enabled=True focusable=False rect=(713,726,735,748)
+  Image name='' enabled=True focusable=False rect=(403,770,744,945)
+  Text name='P20i / P25i / R50i · test' enabled=True focusable=False rect=(403,957,744,989)
+  Text name='Сохранённое устройство · Не подключено' enabled=True focusable=False rect=(403,1002,744,1020)
+  Button name='Добавить устройство' enabled=True focusable=True rect=(792,692,1183,1142)
+  Image name='' enabled=True focusable=False rect=(969,866,1006,903)
+  Text name='Добавить устройство' enabled=True focusable=False rect=(792,916,1183,937)
+  Text name='Модель и сопряжённое устройство' enabled=True focusable=False rect=(792,950,1183,968)
+  Text name='Подключено к Liberty 4 Pro' enabled=True focusable=False rect=(373,1058,555,1094)
+pilot session events after startup: opened
+preset editor opened=True checkboxes present=True sound mode field found=True
+preset editor tree:
+  CheckBox name='Режим окружающего звука' enabled=True focusable=True rect=(506,490,1176,555) toggle=On
+  CheckBox name='Ручное шумоподавление' enabled=True focusable=True rect=(506,558,1176,623) toggle=On
+  CheckBox name='Настройки громкости' enabled=True focusable=True rect=(506,660,1176,725) toggle=On
+sound mode field initial toggle=On
+preset editor closed=True
+saved 446-tray-pilot-ru-dark-preset-created.png (1618x1072 PrintWindow capture of the app's own window)
+confirmed Overview slider before hiding: 11
+=== hide main window into notification area ===
+=== first real left click on the tray icon ===
+tray icon: place=taskbar rect=(2214,1380,2244,1440)
+panel first show: rect=(1759,761,2229,1365) size=470x604 exstyle=0x190
+work area=(0,0,2560,1380) taskbar=(0,1380,2560,1440) dpi=120 expectedWidth=470
+panel accessibility tree on first show:
+  Group name='Быстрое управление' enabled=True focusable=False rect=(1759,761,2229,1364)
+  Text name='OpenSCL4' enabled=True focusable=False rect=(1819,776,2209,801)
+  Group name='Liberty 4 Pro' enabled=True focusable=False rect=(1779,811,2209,1036)
+  Text name='Liberty 4 Pro' enabled=True focusable=False rect=(1904,847,2189,874)
+  Text name='Подключено' enabled=True focusable=False rect=(1922,884,2188,904)
+  Text name='Левый: 96 %' enabled=True focusable=False rect=(1789,936,1917,1021)
+  Text name='Правый: 98 %' enabled=True focusable=False rect=(1924,936,2052,1021)
+  Text name='Кейс: 100 %' enabled=True focusable=False rect=(2060,936,2188,1021)
+  Group name='Режим звука' enabled=True focusable=False rect=(1779,1056,2209,1171)
+  Button name='Обычный' enabled=True focusable=True rect=(1779,1091,1919,1171) toggle=Off
+  Custom name='' enabled=True focusable=False rect=(1835,1104,1862,1131)
+  Button name='Шумоподавление' enabled=True focusable=True rect=(1924,1091,2064,1171) toggle=On
+  Custom name='' enabled=True focusable=False rect=(1980,1104,2007,1131)
+  Button name='Прозрачность' enabled=True focusable=True rect=(2069,1091,2209,1171) toggle=Off
+  Custom name='' enabled=True focusable=False rect=(2125,1104,2152,1131)
+  Group name='Быстрые пресеты' enabled=True focusable=False rect=(1779,1191,2209,1267)
+  Button name='Tray 446' enabled=True focusable=True rect=(1779,1226,2209,1267) toggle=On
+  Custom name='' enabled=True focusable=False rect=(1789,1236,1809,1256)
+  Button name='Открыть OpenSCL4' enabled=True focusable=True rect=(1779,1303,2001,1349)
+  Image name='' enabled=True focusable=False rect=(1796,1316,1816,1336)
+  Text name='Открыть OpenSCL4' enabled=True focusable=False rect=(1826,1303,1983,1349)
+  Button name='Выйти' enabled=True focusable=True rect=(2095,1303,2208,1349)
+  Image name='' enabled=True focusable=False rect=(2112,1316,2132,1336)
+  Text name='Выйти' enabled=True focusable=False rect=(2142,1303,2190,1349)
+shell tooltip popups overlapping the panel before the panel-open capture: 0
+saved 446-tray-pilot-ru-dark-panel-open.png (470x604 physical crop of the app's own window)
+panel content fit on first show: fits=True window=470x604
+panel tree evaluation:
+  HasRoot=True DeviceAndStatus=True Batteries=True Modes=True AbsentModesAbsent=True Presets=True OpenButton=True QuitButton=True HasLdac=False HasMacOrDrivePath=False
+=== Escape closes only the panel ===
+=== repeated left click on the tray icon hides the panel ===
+tray icon: place=taskbar rect=(2214,1380,2244,1440)
+tray icon: place=taskbar rect=(2214,1380,2244,1440)
+panel reopened for interactive checks:
+  rect=(1759,761,2229,1365) size=470x604 foreground=70848354
+saved 446-tray-pilot-ru-dark-panel-reopened.png (470x604 physical crop of the app's own window)
+=== keyboard Tab walk over the panel ===
+focusable panel buttons: Обычный, Шумоподавление, Прозрачность, Tray 446, Открыть OpenSCL4, Выйти
+tab 1 focus: Button 'Обычный' pid=29212
+saved 446-tray-pilot-ru-dark-panel-focus.png (470x604 physical crop of the app's own window)
+tab 2 focus: Button 'Шумоподавление' pid=29212
+tab 3 focus: Button 'Прозрачность' pid=29212
+tab 4 focus: Button 'Tray 446' pid=29212
+tab 5 focus: Button 'Открыть OpenSCL4' pid=29212
+tab 6 focus: Button 'Выйти' pid=29212
+tab 7 focus: Button 'Обычный' pid=29212
+tab 8 focus: Button 'Шумоподавление' pid=29212
+=== panel mode selection by keyboard and real mouse click ===
+saved 446-tray-pilot-ru-dark-panel-mode-switched.png (470x604 physical crop of the app's own window)
+saved 446-tray-pilot-ru-dark-panel-preset-applied.png (470x604 physical crop of the app's own window)
+panel confirmed mode after preset: Noise Canceling toggle=On; preset toggle=On
+panel confirmed mode before Open: Normal (expected main slider position 6)
+=== panel Open button restores the main window ===
+confirmed Overview slider: pre-hide initial=11; after Open=6; expected new Normal position=6
+saved 446-tray-pilot-ru-dark-main-after-open.png (1618x1072 PrintWindow capture of the app's own window)
+Overview LDAC quick toggle for A3954: present=True enabled=True toggle=On
+Sound and effects page LDAC control for A3954: invoked=True pageNote=True present=True enabled=True toggle=On
+saved 446-tray-pilot-ru-dark-ldac-page.png (1618x1072 PrintWindow capture of the app's own window)
+=== outside click closes only the panel ===
+tray icon: place=taskbar rect=(2214,1380,2244,1440)
+outside click target: main window title bar at 571,50 (away from the window buttons)
+=== second launch restores the hidden main window ===
+=== native right-click menu ===
+native menu window: hwnd=0x3540DC6 rect=(2186,1226,2560,1410) foreground=77598738
+native menu entries read with MN_GETHMENU/GetMenuStringW:
+  i=0 depth=0 enabled=False submenu=False id=0x100 title='Liberty 4 Pro · Подключено' rect=True
+  i=1 depth=0 enabled=False submenu=False id=0x101 title='Левый 96% · Правый 98% · Кейс 100%' rect=True
+  i=2 depth=0 enabled=False submenu=False id=0x0 title='' rect=True
+  i=3 depth=0 enabled=True submenu=True id=0xFFFFFFFF title='Режим звука' rect=True
+    i=0 depth=1 enabled=True submenu=False id=0x102 title='✓ Обычный' rect=False
+    i=1 depth=1 enabled=True submenu=False id=0x103 title='Шумоподавление' rect=False
+    i=2 depth=1 enabled=True submenu=False id=0x104 title='Прозрачность' rect=False
+  i=4 depth=0 enabled=True submenu=True id=0xFFFFFFFF title='Быстрые пресеты' rect=True
+    i=0 depth=1 enabled=True submenu=False id=0x105 title='Tray 446' rect=False
+  i=5 depth=0 enabled=False submenu=False id=0x0 title='' rect=True
+  i=6 depth=0 enabled=True submenu=False id=0x106 title='Открыть OpenSCL4' rect=True
+  i=7 depth=0 enabled=True submenu=False id=0x107 title='Выйти' rect=True
+UIA view of native menu popup: process=29212 class=#32768 type=ControlType.Pane descendants=0
+native menu evaluation: ItemCount=12 DeviceStatus=True BatteryLine=True ModesMenu=True ModesPresent=True AbsentModesAbsent=True PresetsMenu=True PresetPresent=True OpenItem=True QuitItem=True HasLdac=False
+saved 446-tray-pilot-ru-dark-menu.png (374x184 physical crop of the app's own window)
+=== native menu Open item restores the hidden main window ===
+saved 446-tray-pilot-ru-dark-main-after-menu-open.png (1618x1072 PrintWindow capture of the app's own window)
+=== tray-item settings hide sections without restarting the app ===
+saved 446-tray-pilot-ru-dark-settings-tray-choices.png (1618x1072 PrintWindow capture of the app's own window)
+=== turning the optional Airplane Mode tray item off and on without restarting the app ===
+tray icon: place=taskbar rect=(2214,1380,2244,1440)
+panel tree with the Airplane Mode tray choice off:
+  Group name='Быстрое управление' enabled=True focusable=False rect=(1759,761,2229,1364)
+  Text name='OpenSCL4' enabled=True focusable=False rect=(1819,776,2209,801)
+  Group name='Liberty 4 Pro' enabled=True focusable=False rect=(1779,811,2209,1036)
+  Text name='Liberty 4 Pro' enabled=True focusable=False rect=(1904,847,2189,874)
+  Text name='Подключено' enabled=True focusable=False rect=(1922,884,2188,904)
+  Text name='Левый: 96 %' enabled=True focusable=False rect=(1789,936,1917,1021)
+  Text name='Правый: 98 %' enabled=True focusable=False rect=(1924,936,2052,1021)
+  Text name='Кейс: 100 %' enabled=True focusable=False rect=(2060,936,2188,1021)
+  Group name='Режим звука' enabled=True focusable=False rect=(1779,1056,2209,1171)
+  Button name='Обычный' enabled=True focusable=True rect=(1779,1091,1919,1171) toggle=On
+  Custom name='' enabled=True focusable=False rect=(1835,1104,1862,1131)
+  Button name='Шумоподавление' enabled=True focusable=True rect=(1924,1091,2064,1171) toggle=Off
+  Custom name='' enabled=True focusable=False rect=(1980,1104,2007,1131)
+  Button name='Прозрачность' enabled=True focusable=True rect=(2069,1091,2209,1171) toggle=Off
+  Custom name='' enabled=True focusable=False rect=(2125,1104,2152,1131)
+  Group name='Быстрые пресеты' enabled=True focusable=False rect=(1779,1191,2209,1267)
+  Button name='Tray 446' enabled=True focusable=True rect=(1779,1226,2209,1267) toggle=Off
+  Custom name='' enabled=True focusable=False rect=(1789,1236,1809,1256)
+  Button name='Открыть OpenSCL4' enabled=True focusable=True rect=(1779,1303,2001,1349)
+  Image name='' enabled=True focusable=False rect=(1796,1316,1816,1336)
+  Text name='Открыть OpenSCL4' enabled=True focusable=False rect=(1826,1303,1983,1349)
+  Button name='Выйти' enabled=True focusable=True rect=(2095,1303,2208,1349)
+  Image name='' enabled=True focusable=False rect=(2112,1316,2132,1336)
+  Text name='Выйти' enabled=True focusable=False rect=(2142,1303,2190,1349)
+saved 446-tray-pilot-ru-dark-panel-airplane-hidden.png (470x604 physical crop of the app's own window)
+panel with Airplane Mode off: HasRoot=True DeviceAndStatus=True Batteries=True Modes=True AbsentModesAbsent=True Presets=True OpenButton=True QuitButton=True HasLdac=False HasMacOrDrivePath=False
+native menu entries with the Airplane Mode tray choice off:
+  enabled=False submenu=False title='Liberty 4 Pro · Подключено'
+  enabled=False submenu=False title='Левый 96% · Правый 98% · Кейс 100%'
+  enabled=False submenu=False title=''
+  enabled=True submenu=True title='Режим звука'
+    enabled=True submenu=False title='✓ Обычный'
+    enabled=True submenu=False title='Шумоподавление'
+    enabled=True submenu=False title='Прозрачность'
+  enabled=True submenu=True title='Быстрые пресеты'
+    enabled=True submenu=False title='Tray 446'
+  enabled=False submenu=False title=''
+  enabled=True submenu=False title='Открыть OpenSCL4'
+  enabled=True submenu=False title='Выйти'
+native menu with Airplane Mode off: ItemCount=12 DeviceStatus=True BatteryLine=True ModesMenu=True ModesPresent=True AbsentModesAbsent=True PresetsMenu=True PresetPresent=True OpenItem=True QuitItem=True HasLdac=False
+saved 446-tray-pilot-ru-dark-menu-airplane-hidden.png (374x184 physical crop of the app's own window)
+tray icon: place=taskbar rect=(2214,1380,2244,1440)
+tray icon: place=taskbar rect=(2214,1380,2244,1440)
+panel tree after enabling the Airplane Mode tray choice again:
+  Group name='Быстрое управление' enabled=True focusable=False rect=(1759,761,2229,1364)
+  Text name='OpenSCL4' enabled=True focusable=False rect=(1819,776,2209,801)
+  Group name='Liberty 4 Pro' enabled=True focusable=False rect=(1779,811,2209,1036)
+  Text name='Liberty 4 Pro' enabled=True focusable=False rect=(1904,847,2189,874)
+  Text name='Подключено' enabled=True focusable=False rect=(1922,884,2188,904)
+  Text name='Левый: 96 %' enabled=True focusable=False rect=(1789,936,1917,1021)
+  Text name='Правый: 98 %' enabled=True focusable=False rect=(1924,936,2052,1021)
+  Text name='Кейс: 100 %' enabled=True focusable=False rect=(2060,936,2188,1021)
+  Group name='Режим звука' enabled=True focusable=False rect=(1779,1056,2209,1171)
+  Button name='Обычный' enabled=True focusable=True rect=(1779,1091,1919,1171) toggle=On
+  Custom name='' enabled=True focusable=False rect=(1835,1104,1862,1131)
+  Button name='Шумоподавление' enabled=True focusable=True rect=(1924,1091,2064,1171) toggle=Off
+  Custom name='' enabled=True focusable=False rect=(1980,1104,2007,1131)
+  Button name='Прозрачность' enabled=True focusable=True rect=(2069,1091,2209,1171) toggle=Off
+  Custom name='' enabled=True focusable=False rect=(2125,1104,2152,1131)
+  Group name='Быстрые пресеты' enabled=True focusable=False rect=(1779,1191,2209,1267)
+  Button name='Tray 446' enabled=True focusable=True rect=(1779,1226,2209,1267) toggle=Off
+  Custom name='' enabled=True focusable=False rect=(1789,1236,1809,1256)
+  Button name='Открыть OpenSCL4' enabled=True focusable=True rect=(1779,1303,2001,1349)
+  Image name='' enabled=True focusable=False rect=(1796,1316,1816,1336)
+  Text name='Открыть OpenSCL4' enabled=True focusable=False rect=(1826,1303,1983,1349)
+  Button name='Выйти' enabled=True focusable=True rect=(2095,1303,2208,1349)
+  Image name='' enabled=True focusable=False rect=(2112,1316,2132,1336)
+  Text name='Выйти' enabled=True focusable=False rect=(2142,1303,2190,1349)
+saved 446-tray-pilot-ru-dark-panel-airplane-restored.png (470x604 physical crop of the app's own window)
+native menu after enabling the Airplane Mode tray choice again:
+  enabled=False submenu=False title='Liberty 4 Pro · Подключено'
+  enabled=False submenu=False title='Левый 96% · Правый 98% · Кейс 100%'
+  enabled=False submenu=False title=''
+  enabled=True submenu=True title='Режим звука'
+    enabled=True submenu=False title='✓ Обычный'
+    enabled=True submenu=False title='Шумоподавление'
+    enabled=True submenu=False title='Прозрачность'
+  enabled=True submenu=True title='Быстрые пресеты'
+    enabled=True submenu=False title='Tray 446'
+  enabled=False submenu=False title=''
+  enabled=True submenu=False title='Открыть OpenSCL4'
+  enabled=True submenu=False title='Выйти'
+saved 446-tray-pilot-ru-dark-menu-airplane-restored.png (374x184 physical crop of the app's own window)
+tray icon: place=taskbar rect=(2214,1380,2244,1440)
+tray item Заряд saved off=True
+tray item Режим звука saved off=True
+tray item Быстрые пресеты saved off=True
+tray icon: place=taskbar rect=(2214,1380,2244,1440)
+panel tree with every tray section disabled:
+  Group name='Быстрое управление' enabled=True focusable=False rect=(1759,1087,2229,1364)
+  Text name='OpenSCL4' enabled=True focusable=False rect=(1819,1102,2209,1127)
+  Group name='Liberty 4 Pro' enabled=True focusable=False rect=(1779,1137,2209,1267)
+  Text name='Liberty 4 Pro' enabled=True focusable=False rect=(1904,1173,2189,1200)
+  Text name='Подключено' enabled=True focusable=False rect=(1922,1210,2188,1230)
+  Button name='Открыть OpenSCL4' enabled=True focusable=True rect=(1779,1303,2001,1349)
+  Image name='' enabled=True focusable=False rect=(1796,1316,1816,1336)
+  Text name='Открыть OpenSCL4' enabled=True focusable=False rect=(1826,1303,1983,1349)
+  Button name='Выйти' enabled=True focusable=True rect=(2095,1303,2208,1349)
+  Image name='' enabled=True focusable=False rect=(2112,1316,2132,1336)
+  Text name='Выйти' enabled=True focusable=False rect=(2142,1303,2190,1349)
+saved 446-tray-pilot-ru-dark-panel-sections-disabled.png (470x278 physical crop of the app's own window)
+native menu entries with sections disabled:
+  enabled=False submenu=False title='Liberty 4 Pro · Подключено'
+  enabled=False submenu=False title=''
+  enabled=True submenu=False title='Открыть OpenSCL4'
+  enabled=True submenu=False title='Выйти'
+saved 446-tray-pilot-ru-dark-menu-sections-disabled.png (296x95 physical crop of the app's own window)
+=== explicit Quit via menu ===
+=== application log ===
+log file: logs/openscl4.log (4 lines)
+  OpenSCL4 2.14.0 (windows, x86_64)
+  2026-12-19T03:41:46.612141Z  INFO openscq30_desktop::pilot::lifecycle: the pilot session opened
+  OpenSCL4 2.14.0 (windows, x86_64)
+  2026-12-19T03:42:39.986085Z  INFO openscq30_desktop::pilot::lifecycle: the pilot session closed
+session events: opened,closed
+recovered from clipped first show: False

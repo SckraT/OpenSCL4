@@ -26,6 +26,9 @@ export component Tray inherits SystemTrayIcon {
     in property <bool> show-ldac: true;
 
     callback open();
+    // A left click on the icon. Windows toggles the tray panel; Linux opens the main window as before. The explicit
+    // Open item always opens the main window.
+    callback toggle();
     callback quit();
     callback connect();
     callback choose-mode(int);
@@ -37,7 +40,7 @@ export component Tray inherits SystemTrayIcon {
     tooltip: !root.has-device ? "OpenSCL4"
         : root.connected && root.battery != "" ? "OpenSCL4 · " + root.device-name + "\n" + root.battery
         : "OpenSCL4 · " + root.device-name;
-    clicked => { root.open(); }
+    clicked => { root.toggle(); }
 
     Menu {
         if !root.has-device: MenuItem {

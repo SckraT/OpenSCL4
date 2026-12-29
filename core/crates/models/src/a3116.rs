@@ -2,8 +2,8 @@ use std::ops::Range;
 
 use crate::{
     AutoPowerOff, AutoPowerOffSetting, AutoPowerOffWrite, BatteryLevels, DeviceState,
-    EqualizerSetting, FirmwareVersion, ModelDriver, ModelError, RedactedSerial, SettingsSnapshot,
-    WireRequests, battery_percent,
+    EqualizerSetting, FirmwareVersion, ModelDriver, ModelError, RedactedSerial, WireRequests,
+    battery_charging, battery_percent,
 };
 
 /// Body length of the A3116 state response.
@@ -18,7 +18,7 @@ const VOLUME: usize = 2;
 // Body offset 3 is an unknown byte in the legacy parser.
 const AUTO_POWER_OFF: usize = 4;
 const FIRMWARE: Range<usize> = 5..10;
-const SERIAL: Range<usize> = 10..26;
+pub const SERIAL: Range<usize> = 10..26;
 
 /// Body offset of the volume value in the A3116 state.
 pub const A3116_VOLUME_FIELD: usize = VOLUME;
@@ -34,12 +34,62 @@ pub const EQUALIZER_BAND_COUNT: usize = 9;
 /// Highest volume value accepted by the legacy A3116 volume setting.
 pub const VOLUME_MAX: u8 = 16;
 /// The underlying battery scale, as registered by the legacy driver.
-const BATTERY_SCALE: u8 = 5;
+pub const BATTERY_SCALE: u8 = 5;
 /// Wire range of one A3116 equalizer band: integer decibels from -6 to 6.
 const EQUALIZER_MIN_DECIBELS: i16 = -6;
 const EQUALIZER_MAX_DECIBELS: i16 = 6;
 /// Number of entries in the A3116 auto power off table.
 pub const AUTO_POWER_OFF_DURATION_COUNT: u8 = 4;
+
+/// The custom-curve preset id of the legacy A3116 equalizer registration.
+///
+/// The legacy module registers `custom_preset_id: Some(0xf)`; a requested curve
+/// is written under this id and the state reports it for a custom curve.
+pub const CUSTOM_PRESET_ID: u16 = 0x0f;
+
+/// One factory preset in the legacy A3116 equalizer table.
+///
+/// The shared [`crate::FactoryPreset`] shape; the A3116 reads the first nine
+/// bands of the ten-band shared curve.
+pub type Preset = crate::FactoryPreset;
+
+/// The six legacy A3116 equalizer presets, ids `0`-`5`.
+///
+/// The registration defines every preset with a flat curve, so selecting one
+/// also rewrites the nine-band block to zero. Source:
+/// `lib/src/devices/soundcore/a3116/modules/equalizer.rs`.
+pub const PRESETS: [Preset; 6] = [
+    Preset {
+        id: 0,
+        name: "BassUp",
+        volume_adjustments: [0; crate::EQUALIZER_BANDS],
+    },
+    Preset {
+        id: 1,
+        name: "BassOff",
+        volume_adjustments: [0; crate::EQUALIZER_BANDS],
+    },
+    Preset {
+        id: 2,
+        name: "Voice",
+        volume_adjustments: [0; crate::EQUALIZER_BANDS],
+    },
+    Preset {
+        id: 3,
+        name: "Heavy",
+        volume_adjustments: [0; crate::EQUALIZER_BANDS],
+    },
+    Preset {
+        id: 4,
+        name: "Classic",
+        volume_adjustments: [0; crate::EQUALIZER_BANDS],
+    },
+    Preset {
+        id: 5,
+        name: "Original",
+        volume_adjustments: [0; crate::EQUALIZER_BANDS],
+    },
+];
 
 /// The A3116 volume write command.
 pub const A3116_VOLUME_COMMAND: [u8; 2] = [0x01, 0x81];
@@ -80,8 +130,6 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         return Err(ModelError::UnknownModel);
     }
     Ok(DeviceState {
-        extended_sound_modes: None,
-        anc_personalized_to_ear_canal: None,
         model,
         battery: BatteryLevels {
             device: battery_percent(body[BATTERY_LEVEL], BATTERY_SCALE, 0)?,
@@ -91,47 +139,13 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         },
         // The A3116 reports charging before the level. The legacy parser maps
         // every value other than one to "not charging".
-        battery_charging: Some(body[BATTERY_CHARGING] == 1),
+        battery_charging: Some(battery_charging(body[BATTERY_CHARGING])),
         volume: Some(body[VOLUME]),
-        sound_mode: None,
-        sound_mode_controls: None,
         equalizer: equalizer_setting(body),
         equalizer_left: equalizer_setting(body),
-        equalizer_right: None,
-        tws_connected: None,
-        host_device: None,
-        buttons: None,
-        family_buttons: None,
-        touch_tone: None,
-        side_tone: None,
-        gaming_mode: None,
         auto_power_off: auto_power_off(body),
-        case_features: None,
-        ldac: None,
-        voice_prompt: None,
-        wearing_detection: None,
-        dual_connections: None,
-        spatial_audio: None,
-        sound_leak_compensation: None,
-        surround_sound: None,
-        touch_lock: None,
-        case_language: None,
-        press_sensitivity: None,
-        listening_mode: None,
-        default_listening_mode: None,
-        noise_canceling: None,
-        sleep_audio: None,
         firmware_device: FirmwareVersion::parse(&body[FIRMWARE])?,
-        firmware_left: None,
-        firmware_right: None,
-        firmware_case: None,
-        tws_status: None,
-        dual_buttons: None,
-        ambient_sound_mode_cycle: None,
-        easy_chat: None,
-        air_pressure: None,
-        settings: SettingsSnapshot::default(),
-        paired: None,
+        ..DeviceState::empty(model)
     })
 }
 
@@ -447,6 +461,39 @@ mod tests {
             equalizer_write_requests(two_byte_preset, STATE),
             Err(ModelError::InvalidEqualizerWrite)
         );
+    }
+
+    #[test]
+    fn factory_presets_are_the_legacy_six_entry_table() {
+        assert_eq!(
+            PRESETS.map(|preset| preset.name),
+            ["BassUp", "BassOff", "Voice", "Heavy", "Classic", "Original"],
+            "the legacy table order and names"
+        );
+        for (index, preset) in PRESETS.iter().enumerate() {
+            assert_eq!(
+                preset.id,
+                u16::try_from(index).expect("six presets"),
+                "{} keeps its legacy wire id",
+                preset.name
+            );
+            assert!(
+                equalizer_is_writable(EqualizerSetting {
+                    preset_id: preset.id,
+                    volume_adjustments: preset.volume_adjustments,
+                }),
+                "{} is a writable factory preset",
+                preset.name
+            );
+        }
+        assert_eq!(
+            CUSTOM_PRESET_ID, 0x0f,
+            "the legacy registration writes a custom curve under 0x0f"
+        );
+        assert!(equalizer_is_writable(EqualizerSetting {
+            preset_id: CUSTOM_PRESET_ID,
+            volume_adjustments: [-60, -50, -40, -30, -20, -10, 0, 10, 20, 0],
+        }));
     }
 
     #[test]

@@ -178,9 +178,6 @@ msgstr "Menghubungkan ulang ke {}"
 msgid "The device is still nearby. Settings will return when it reconnects."
 msgstr "Perangkat masih di dekat sini. Pengaturan akan kembali setelah tersambung lagi."
 
-msgid "changes are paused until the device is back."
-msgstr "Perubahan dijeda sampai perangkat kembali."
-
 msgid "Connection lost"
 msgstr "Koneksi terputus"
 
@@ -243,6 +240,15 @@ msgstr "Pengaturan Bluetooth"
 
 msgid "Could not change “{}”. The device kept its previous value."
 msgstr "Tidak dapat mengubah “{}”. Perangkat tetap memakai nilai sebelumnya."
+
+msgid "The change to “{}” was not confirmed. Its current value is unknown."
+msgstr "Perubahan “{}” tidak dikonfirmasi. Nilai saat ini tidak diketahui."
+
+msgid "The change to “{}” may have been sent, but the device did not confirm it. Its current value is unknown."
+msgstr "Perubahan “{}” mungkin telah dikirim, tetapi perangkat tidak mengonfirmasinya. Nilai saat ini tidak diketahui."
+
+msgid "The change was sent, but the device did not confirm it. The last confirmed curve is shown."
+msgstr "Perubahan telah dikirim, tetapi perangkat tidak mengonfirmasinya. Kurva terakhir yang dikonfirmasi ditampilkan."
 
 msgid "Retry"
 msgstr "Coba lagi"
@@ -1127,3 +1133,392 @@ msgstr "Desktop dan akses cepat"
 
 msgid "The notification area icon is unavailable. Closing the window quits the app."
 msgstr "The notification area icon is unavailable. Closing the window quits the app."
+
+msgid "Accepted"
+msgstr "Diterima"
+
+msgid "LDAC"
+msgstr "LDAC"
+
+msgid "Disconnect"
+msgstr "Putuskan"
+
+msgid "Capture frames"
+msgstr "Tangkap bingkai"
+
+msgid "Atmospheric pressure"
+msgstr "Tekanan atmosfer"
+
+msgid "Remote camera"
+msgstr "Kamera jarak jauh"
+
+msgid "Find device"
+msgstr "Cari perangkat"
+
+msgid "Spatial audio on the case"
+msgstr "Audio spasial di case"
+msgid "{}: {}"
+msgstr "{}: {}"
+
+msgid "Volume up"
+msgstr "Naikkan Volume"
+
+msgid "Volume down"
+msgstr "Turunkan Volume"
+
+msgid "Previous song"
+msgstr "Lagu Sebelumnya"
+
+msgid "Next song"
+msgstr "Lagu Berikutnya"
+
+msgid "Ambient sound mode"
+msgstr "Mode Suara Ambient"
+
+msgid "Voice assistant"
+msgstr "Asisten Suara"
+
+msgid "Play/pause"
+msgstr "Putar Jeda"
+
+msgid "Bass up"
+msgstr "Bass up"
+
+msgid "Gaming mode"
+msgstr "Mode Gaming"
+
+msgid "Disabled"
+msgstr "Dinonaktifkan"
+
+msgid "Action {}"
+msgstr "Tindakan {}"
+
+msgid "Reset buttons"
+msgstr "Reset Tombol ke Default"
+
+msgid "Device {}"
+msgstr "Perangkat {}"
+
+msgid "Case language"
+msgstr "Bahasa casing"
+
+msgid "Japanese"
+msgstr "Jepang"
+
+msgid "English"
+msgstr "Inggris"
+
+msgid "Chinese"
+msgstr "Tionghoa"
+
+msgid "This device could not be identified. It may not be supported by this release."
+msgstr "Perangkat ini tidak dapat dikenali. Perangkat ini mungkin tidak didukung oleh versi ini."
+
+msgid "This saved model is not supported by this release."
+msgstr "Versi ini tidak mendukung model tersimpan ini."
+
+msgid "The connected device is {}, not the saved {}."
+msgstr "Perangkat yang terhubung adalah {}, bukan {} yang tersimpan."
+
+msgid "Settings not applied: {}."
+msgstr "Pengaturan yang tidak diterapkan: {}."
+
+msgid "The preset was not applied in full: the device did not confirm every setting."
+msgstr "Preset tidak diterapkan sepenuhnya: perangkat tidak mengonfirmasi semua pengaturan."
+
+msgid "This file contains profiles this device cannot use"
+msgstr "File ini berisi profil yang tidak dapat digunakan oleh perangkat ini"
+
+msgid "The profile library could not be updated. The saved entries are unchanged."
+msgstr "Pustaka profil tidak dapat diperbarui. Entri yang tersimpan tidak berubah."
+
+msgid "The device confirmed these settings before the application stopped: {}."
+msgstr "Perangkat mengonfirmasi pengaturan ini sebelum penerapan berhenti: {}."
+
+# Device setting options
+msgid "Change mode"
+msgstr "Change mode"
+
+msgid "Decline call"
+msgstr "Decline call"
+
+msgid "Answer call"
+msgstr "Answer call"
+
+msgid "Music"
+msgstr "Music"
+
+msgid "Podcast"
+msgstr "Podcast"
+
+msgid "Movie"
+msgstr "Movie"
+
+msgid "Gaming"
+msgstr "Gaming"
+
+msgid "Fixed"
+msgstr "Fixed"
+
+msgid "Head tracking"
+msgstr "Head tracking"
+
+msgid "Keep playing"
+msgstr "Keep playing"
+
+msgid "Pause the audio"
+msgstr "Pause the audio"
+
+msgid "Play the audio stored on the earbuds"
+msgstr "Play the audio stored on the earbuds"
+
+msgid "Bluetooth"
+msgstr "Bluetooth"
+
+msgid "Stored on the earbuds"
+msgstr "Stored on the earbuds"
+
+msgid "Steady light"
+msgstr "Steady light"
+
+msgid "Breathing"
+msgstr "Breathing"
+
+msgid "Flash"
+msgstr "Flash"
+
+msgid "Follows the music"
+msgstr "Follows the music"
+
+msgid "Every reading"
+msgstr "Every reading"
+
+msgid "Every 10 seconds"
+msgstr "Every 10 seconds"
+
+msgid "Every minute"
+msgstr "Every minute"
+
+msgid "5 seconds"
+msgstr "5 seconds"
+
+msgid "10 seconds"
+msgstr "10 seconds"
+
+msgid "15 seconds"
+msgstr "15 seconds"
+
+msgid "Sunday"
+msgstr "Sunday"
+
+msgid "Monday"
+msgstr "Monday"
+
+msgid "Tuesday"
+msgstr "Tuesday"
+
+msgid "Wednesday"
+msgstr "Wednesday"
+
+msgid "Thursday"
+msgstr "Thursday"
+
+msgid "Friday"
+msgstr "Friday"
+
+msgid "Saturday"
+msgstr "Saturday"
+
+msgid "Nature"
+msgstr "Nature"
+
+msgid "Glow"
+msgstr "Glow"
+
+msgid "Rhythm"
+msgstr "Rhythm"
+
+msgid "Bloom"
+msgstr "Bloom"
+
+# Auto power off durations
+msgid "5 minutes"
+msgstr "5 minutes"
+
+msgid "10 minutes"
+msgstr "10 minutes"
+
+msgid "20 minutes"
+msgstr "20 minutes"
+
+msgid "30 minutes"
+msgstr "30 minutes"
+
+msgid "60 minutes"
+msgstr "60 minutes"
+
+msgid "90 minutes"
+msgstr "90 minutes"
+
+msgid "120 minutes"
+msgstr "120 minutes"
+
+# Operation state
+msgid "Succeeded"
+msgstr "Berhasil"
+
+msgid "Failed"
+msgstr "Gagal"
+
+msgid "Pending"
+msgstr "Tertunda"
+
+msgid "Not run"
+msgstr "Belum dijalankan"
+
+msgid "See what the device reports."
+msgstr "Lihat apa yang dilaporkan perangkat."
+
+msgid "Three read-only probes and the captured connection frames. Nothing is sent automatically."
+msgstr "Tiga probe hanya-baca dan bingkai koneksi yang tertangkap. Tidak ada yang dikirim secara otomatis."
+
+msgid "Capture"
+msgstr "Tangkap"
+
+msgid "Review"
+msgstr "Tinjau"
+
+msgid "Charging"
+msgstr "Pengisian"
+
+msgid "What is collected"
+msgstr "Apa yang dikumpulkan"
+
+msgid "Start capture"
+msgstr "Mulai tangkap"
+
+msgid "Connect a device to run the diagnostics."
+msgstr "Hubungkan perangkat untuk menjalankan diagnostik."
+
+msgid "Open My devices"
+msgstr "Buka Perangkat saya"
+
+msgid "{} of 3 probes"
+msgstr "{} dari 3 probe"
+
+msgid "Recording frames…"
+msgstr "Merekam bingkai…"
+
+msgid "State"
+msgstr "Status"
+
+msgid "Probes"
+msgstr "Probe"
+
+msgid "Archive"
+msgstr "Arsip"
+
+msgid "The archive contains the manifest, the probe results and the captured frames."
+msgstr "Arsip berisi manifes, hasil probe, dan bingkai yang tertangkap."
+
+msgid "{} frames"
+msgstr "{} bingkai"
+
+msgid "Note (optional)"
+msgstr "Catatan (opsional)"
+
+msgid "Describe what happened"
+msgstr "Jelaskan apa yang terjadi"
+
+msgid "Do not enter a serial number, Bluetooth address or personal data."
+msgstr "Jangan memasukkan nomor seri, alamat Bluetooth, atau data pribadi."
+
+msgid "Save ZIP"
+msgstr "Simpan ZIP"
+
+msgid "Open GitHub issue"
+msgstr "Buka masalah GitHub"
+
+msgid "The issue names the model and the probe results only. The note stays in the archive."
+msgstr "Masalah hanya menyebutkan model dan hasil probe. Catatan tetap di arsip."
+
+msgid "The archive is saved."
+msgstr "Arsip tersimpan."
+
+msgid "{} bytes"
+msgstr "{} byte"
+
+msgid "Collect connection data and save an archive to send to support."
+msgstr "Kumpulkan data koneksi dan simpan arsip untuk dikirim ke dukungan."
+
+msgid "Open diagnostics"
+msgstr "Buka diagnostik"
+
+msgid "The archive stays on this computer unless you send it yourself."
+msgstr "Arsip tetap di komputer ini kecuali Anda mengirimnya sendiri."
+
+msgid "No serial number, Bluetooth address or peer name is written to the archive."
+msgstr "Tidak ada nomor seri, alamat Bluetooth, atau nama perangkat terhubung yang ditulis ke arsip."
+
+msgid "The app asks the device three read-only questions and records the frames they exchange. The probes write nothing to the device."
+msgstr "Aplikasi mengajukan tiga pertanyaan hanya-baca kepada perangkat dan merekam bingkai yang dipertukarkan. Probe tidak menulis apa pun ke perangkat."
+
+msgid "Diagnostics unavailable: the device is not identified, so the probes cannot run. The captured frames can still be saved."
+msgstr "Diagnostik tidak tersedia: perangkat tidak teridentifikasi, jadi probe tidak dapat dijalankan. Bingkai yang tertangkap tetap dapat disimpan."
+
+msgid "Diagnostics unavailable: the session is not ready. Connect the device and try again."
+msgstr "Diagnostik tidak tersedia: sesi belum siap. Hubungkan perangkat dan coba lagi."
+
+msgid "The connection was lost or changed during the run, so no results were kept."
+msgstr "Koneksi terputus atau berubah selama proses, jadi tidak ada hasil yang disimpan."
+
+msgid "The archive could not be saved."
+msgstr "Arsip tidak dapat disimpan."
+
+msgid "The archive contains the manifest and any frames captured while this page was open. It may contain no frames."
+msgstr "Arsip berisi manifes dan bingkai apa pun yang ditangkap saat halaman ini terbuka. Arsip mungkin tidak berisi bingkai."
+
+# Tray panel (#441)
+
+msgid "Quick controls"
+msgstr "Kontrol cepat"
+
+msgid "Reconnecting…"
+msgstr "Menyambungkan ulang…"
+
+msgid "Unknown"
+msgstr "Tidak diketahui"
+
+msgid "Waiting for confirmation"
+msgstr "Menunggu konfirmasi"
+
+msgid "The command did not complete. Try again."
+msgstr "Perintah tidak selesai. Coba lagi."
+
+msgid "The change was rejected. The device kept its previous value."
+msgstr "Perubahan ditolak. Perangkat tetap memakai nilai sebelumnya."
+
+msgid "The device did not confirm the change. Its current value is unknown."
+msgstr "Perangkat tidak mengonfirmasi perubahan. Nilai saat ini tidak diketahui."
+
+msgid "Could not change “{}”. {}."
+msgstr "Tidak dapat mengubah “{}”. {}."
+
+msgid "The device did not confirm the remaining settings."
+msgstr "Perangkat tidak mengonfirmasi pengaturan yang tersisa."
+
+
+msgid "The connection was lost before the preset application completed. Changes may have been sent to the device but were not confirmed."
+msgstr "Koneksi terputus sebelum penerapan preset selesai. Perubahan mungkin telah dikirim ke perangkat, tetapi tidak dikonfirmasi."
+
+msgid "The device did not confirm the change to “{}”."
+msgstr "Perangkat tidak mengonfirmasi perubahan “{}”."
+
+msgid "The preset stopped before the change to “{}” was sent."
+msgstr "Preset dihentikan sebelum perubahan “{}” dikirim."
+
+msgid "The preset stopped before the remaining change was sent."
+msgstr "Preset dihentikan sebelum perubahan yang tersisa dikirim."
+
+msgid "Airplane Mode"
+msgstr "Mode pesawat"

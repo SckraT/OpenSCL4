@@ -29,15 +29,15 @@ Do not add a `.udl` file to a proc-macro crate: two declarations of one surface 
 
 ## Object or Record
 
-| | Object | Record |
-|---|---|---|
-| Derive | `uniffi::Object` | `uniffi::Record` |
-| Foreign form | Opaque reference-counted handle | Kotlin `data class`, Swift `struct` |
-| Crossing cost | One handle | Every field, on every call |
-| Identity | Kept; the Rust value never moves | None; copied by value |
-| Exposed through | Methods | Fields; since 0.31 also methods, on a copy |
-| Field rule | Fields stay private to Rust | Every field is a UniFFI type |
-| Thread bounds | `Send + Sync` | None |
+|                 | Object                           | Record                                     |
+| --------------- | -------------------------------- | ------------------------------------------ |
+| Derive          | `uniffi::Object`                 | `uniffi::Record`                           |
+| Foreign form    | Opaque reference-counted handle  | Kotlin `data class`, Swift `struct`        |
+| Crossing cost   | One handle                       | Every field, on every call                 |
+| Identity        | Kept; the Rust value never moves | None; copied by value                      |
+| Exposed through | Methods                          | Fields; since 0.31 also methods, on a copy |
+| Field rule      | Fields stay private to Rust      | Every field is a UniFFI type               |
+| Thread bounds   | `Send + Sync`                    | None                                       |
 
 State and behavior (an engine, a session, anything with interior mutability) are an Object.
 Messages and data (a request, a result, an event payload) are a Record.
@@ -104,35 +104,35 @@ non-throwing export total, or wrap the inner call in `std::panic::catch_unwind`
 
 The Rust messages below are from Rust 1.99.1 with UniFFI 0.32.2.
 
-| Symptom | Cause | Fix |
-|---------|-------|-----|
-| `E0425` ``cannot find type `UniFfiTag` in the crate root`` | `setup_scaffolding!()` missing, or in a submodule | Call it once at the top of `lib.rs` |
-| `E0428` ``the name `ffi_<crate>_rust_future_...` is defined multiple times`` | `setup_scaffolding!()` is called twice | Remove the second call |
-| `E0277` ``… cannot be shared between threads safely`` (or ``sent``) at `derive(uniffi::Object)` | A field is not `Sync` or not `Send` | Put the state behind `Mutex` or an atomic |
-| `E0277` ``the trait bound `usize: Lift<UniFfiTag>` is not satisfied`` (also `Lower`, `TypeId`) | The type has no UniFFI mapping | Convert to a mapped type with an explicit `From` |
-| `E0277` ``the trait bound `&str: LowerReturn<UniFfiTag>` is not satisfied`` | A borrowed return | Return an owned value or an `Arc` |
-| `E0277` `` `*const u8` cannot be sent between threads safely `` naming `ForeignBytes` | `&[u8]` in an async export | Take `Vec<u8>` |
-| `E0053` ``method `…` has an incompatible type for trait`` at `#[uniffi::export(foreign)]` | A reference argument in a foreign-trait method | Pass the argument by value |
-| `E0405` ``cannot find trait `UniffiCustomTypeConverter` in this scope`` | UniFFI 0.28 code | Use `uniffi::custom_type!` |
-| Kotlin bindgen: `Async primary constructors not supported` | `async fn new` under `#[uniffi::constructor]` | Use a named async constructor |
-| Async export panics on first poll: `there is no reactor running` | Tokio resources without a Tokio runtime | Add `async_runtime = "tokio"` and the `uniffi` `tokio` feature |
-| Kotlin `IllegalArgumentException` about a direct `ByteBuffer`, or Rust gets an empty or short `&[u8]` | A heap buffer, or `put()` without `flip()` | The `&[u8]` section of `references/type-mapping.md` |
-| Swift fatal error in a generated non-throwing call | A panic, or a failed custom-type lift, in a non-throwing export | Make it panic-free; declare an error on an export that takes a fallible custom type |
-| Generated Swift fails with actor-isolation errors | `SWIFT_DEFAULT_ACTOR_ISOLATION=MainActor` (Swift 6.2+) | Compile it in a module with `nonisolated` default isolation |
-| Generated Kotlin and Swift disagree | Generators at different versions, or a leftover `.udl` | Regenerate both from one build |
-| Callback never fires on the foreign side | The handle was dropped, or the job already returned | Hold the callback for the job |
-| Foreign object leaks after a job | A cycle across the boundary | Do not store the Rust Object in the foreign callback |
+| Symptom                                                                                               | Cause                                                           | Fix                                                                                 |
+| ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `E0425` ``cannot find type `UniFfiTag` in the crate root``                                            | `setup_scaffolding!()` missing, or in a submodule               | Call it once at the top of `lib.rs`                                                 |
+| `E0428` ``the name `ffi_<crate>_rust_future_...` is defined multiple times``                          | `setup_scaffolding!()` is called twice                          | Remove the second call                                                              |
+| `E0277` `… cannot be shared between threads safely` (or `sent`) at `derive(uniffi::Object)`           | A field is not `Sync` or not `Send`                             | Put the state behind `Mutex` or an atomic                                           |
+| `E0277` ``the trait bound `usize: Lift<UniFfiTag>` is not satisfied`` (also `Lower`, `TypeId`)        | The type has no UniFFI mapping                                  | Convert to a mapped type with an explicit `From`                                    |
+| `E0277` ``the trait bound `&str: LowerReturn<UniFfiTag>` is not satisfied``                           | A borrowed return                                               | Return an owned value or an `Arc`                                                   |
+| `E0277` `` `*const u8` cannot be sent between threads safely `` naming `ForeignBytes`                 | `&[u8]` in an async export                                      | Take `Vec<u8>`                                                                      |
+| `E0053` ``method `…` has an incompatible type for trait`` at `#[uniffi::export(foreign)]`             | A reference argument in a foreign-trait method                  | Pass the argument by value                                                          |
+| `E0405` ``cannot find trait `UniffiCustomTypeConverter` in this scope``                               | UniFFI 0.28 code                                                | Use `uniffi::custom_type!`                                                          |
+| Kotlin bindgen: `Async primary constructors not supported`                                            | `async fn new` under `#[uniffi::constructor]`                   | Use a named async constructor                                                       |
+| Async export panics on first poll: `there is no reactor running`                                      | Tokio resources without a Tokio runtime                         | Add `async_runtime = "tokio"` and the `uniffi` `tokio` feature                      |
+| Kotlin `IllegalArgumentException` about a direct `ByteBuffer`, or Rust gets an empty or short `&[u8]` | A heap buffer, or `put()` without `flip()`                      | The `&[u8]` section of `references/type-mapping.md`                                 |
+| Swift fatal error in a generated non-throwing call                                                    | A panic, or a failed custom-type lift, in a non-throwing export | Make it panic-free; declare an error on an export that takes a fallible custom type |
+| Generated Swift fails with actor-isolation errors                                                     | `SWIFT_DEFAULT_ACTOR_ISOLATION=MainActor` (Swift 6.2+)          | Compile it in a module with `nonisolated` default isolation                         |
+| Generated Kotlin and Swift disagree                                                                   | Generators at different versions, or a leftover `.udl`          | Regenerate both from one build                                                      |
+| Callback never fires on the foreign side                                                              | The handle was dropped, or the job already returned             | Hold the callback for the job                                                       |
+| Foreign object leaks after a job                                                                      | A cycle across the boundary                                     | Do not store the Rust Object in the foreign callback                                |
 
 ## Verify
 
-| Claim | Check | When |
-|-------|-------|------|
-| The surface compiles | `cargo check -p <boundary-crate>` | While you iterate |
-| No unguarded panic site; each kept `.expect` carries `#[expect(clippy::expect_used, reason = "...")]` | `cargo clippy --locked -p <boundary-crate> --all-targets -- -D warnings` | Before merge |
-| Behavior and error mapping | `cargo test --locked -p <boundary-crate>`: call the exports directly, implement the callback traits in Rust, assert event order, error variants, and cancel | Every change |
-| Error mapping is total | Each `From<InnerError>` matches every variant with no `_` arm | When an inner error enum changes |
-| Custom types round trip | A property test that converts to the bridge type and back | A custom type changes |
-| Bindings generate | Kotlin and Swift from one build in CI | Every boundary change |
+| Claim                                                                                                 | Check                                                                                                                                                       | When                             |
+| ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| The surface compiles                                                                                  | `cargo check -p <boundary-crate>`                                                                                                                           | While you iterate                |
+| No unguarded panic site; each kept `.expect` carries `#[expect(clippy::expect_used, reason = "...")]` | `cargo clippy --locked -p <boundary-crate> --all-targets -- -D warnings`                                                                                    | Before merge                     |
+| Behavior and error mapping                                                                            | `cargo test --locked -p <boundary-crate>`: call the exports directly, implement the callback traits in Rust, assert event order, error variants, and cancel | Every change                     |
+| Error mapping is total                                                                                | Each `From<InnerError>` matches every variant with no `_` arm                                                                                               | When an inner error enum changes |
+| Custom types round trip                                                                               | A property test that converts to the bridge type and back                                                                                                   | A custom type changes            |
+| Bindings generate                                                                                     | Kotlin and Swift from one build in CI                                                                                                                       | Every boundary change            |
 
 A green clippy run does not prove that an export cannot panic. A green Rust run does not
 prove that the generated Kotlin or Swift compiles or that Kotlin flips a direct buffer: only

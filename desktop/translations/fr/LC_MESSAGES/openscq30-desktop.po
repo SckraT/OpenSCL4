@@ -178,9 +178,6 @@ msgstr "Reconnexion à {}"
 msgid "The device is still nearby. Settings will return when it reconnects."
 msgstr "L'appareil est toujours à proximité. Les réglages reviendront dès qu'il se reconnectera."
 
-msgid "changes are paused until the device is back."
-msgstr "Les modifications sont en pause jusqu'au retour de l'appareil."
-
 msgid "Connection lost"
 msgstr "Connexion perdue"
 
@@ -243,6 +240,15 @@ msgstr "Paramètres Bluetooth"
 
 msgid "Could not change “{}”. The device kept its previous value."
 msgstr "Impossible de modifier « {} ». L’appareil a conservé sa valeur précédente."
+
+msgid "The change to “{}” was not confirmed. Its current value is unknown."
+msgstr "La modification de « {} » n’a pas été confirmée. Sa valeur actuelle est inconnue."
+
+msgid "The change to “{}” may have been sent, but the device did not confirm it. Its current value is unknown."
+msgstr "La modification de « {} » a peut-être été envoyée, mais l’appareil ne l’a pas confirmée. Sa valeur actuelle est inconnue."
+
+msgid "The change was sent, but the device did not confirm it. The last confirmed curve is shown."
+msgstr "La modification a été envoyée, mais l’appareil ne l’a pas confirmée. La dernière courbe confirmée est affichée."
 
 msgid "Retry"
 msgstr "Réessayer"
@@ -1130,3 +1136,392 @@ msgstr "Bureau et accès rapide"
 
 msgid "The notification area icon is unavailable. Closing the window quits the app."
 msgstr "The notification area icon is unavailable. Closing the window quits the app."
+
+msgid "Accepted"
+msgstr "Accepté"
+
+msgid "LDAC"
+msgstr "LDAC"
+
+msgid "Disconnect"
+msgstr "Déconnecter"
+
+msgid "Capture frames"
+msgstr "Capturer les trames"
+
+msgid "Atmospheric pressure"
+msgstr "Pression atmosphérique"
+
+msgid "Remote camera"
+msgstr "Caméra distante"
+
+msgid "Find device"
+msgstr "Trouver l’appareil"
+
+msgid "Spatial audio on the case"
+msgstr "Audio spatial sur l’étui"
+msgid "{}: {}"
+msgstr "{}: {}"
+
+msgid "Volume up"
+msgstr "Volume up"
+
+msgid "Volume down"
+msgstr "Volume down"
+
+msgid "Previous song"
+msgstr "Previous song"
+
+msgid "Next song"
+msgstr "Next song"
+
+msgid "Ambient sound mode"
+msgstr "Ambient sound mode"
+
+msgid "Voice assistant"
+msgstr "Voice assistant"
+
+msgid "Play/pause"
+msgstr "Play/pause"
+
+msgid "Bass up"
+msgstr "Bass up"
+
+msgid "Gaming mode"
+msgstr "Gaming mode"
+
+msgid "Disabled"
+msgstr "Disabled"
+
+msgid "Action {}"
+msgstr "Action {}"
+
+msgid "Reset buttons"
+msgstr "Reset buttons"
+
+msgid "Device {}"
+msgstr "Appareil {}"
+
+msgid "Case language"
+msgstr "Langue de l’étui"
+
+msgid "Japanese"
+msgstr "Japonais"
+
+msgid "English"
+msgstr "Anglais"
+
+msgid "Chinese"
+msgstr "Chinois"
+
+msgid "This device could not be identified. It may not be supported by this release."
+msgstr "Cet appareil n'a pas pu être identifié. Il n'est peut-être pas pris en charge par cette version."
+
+msgid "This saved model is not supported by this release."
+msgstr "Cette version ne prend pas en charge ce modèle enregistré."
+
+msgid "The connected device is {}, not the saved {}."
+msgstr "L’appareil connecté est {}, et non le {} enregistré."
+
+msgid "Settings not applied: {}."
+msgstr "Réglages non appliqués : {}."
+
+msgid "The preset was not applied in full: the device did not confirm every setting."
+msgstr "Le préréglage n'a pas été appliqué entièrement : l'appareil n'a pas confirmé tous les réglages."
+
+msgid "This file contains profiles this device cannot use"
+msgstr "Ce fichier contient des profils que cet appareil ne peut pas utiliser"
+
+msgid "The profile library could not be updated. The saved entries are unchanged."
+msgstr "La bibliothèque de profils n'a pas pu être mise à jour. Les entrées enregistrées sont inchangées."
+
+msgid "The device confirmed these settings before the application stopped: {}."
+msgstr "L'appareil a confirmé ces réglages avant l'arrêt de l'application : {}."
+
+# Device setting options
+msgid "Change mode"
+msgstr "Change mode"
+
+msgid "Decline call"
+msgstr "Decline call"
+
+msgid "Answer call"
+msgstr "Answer call"
+
+msgid "Music"
+msgstr "Music"
+
+msgid "Podcast"
+msgstr "Podcast"
+
+msgid "Movie"
+msgstr "Movie"
+
+msgid "Gaming"
+msgstr "Gaming"
+
+msgid "Fixed"
+msgstr "Fixed"
+
+msgid "Head tracking"
+msgstr "Head tracking"
+
+msgid "Keep playing"
+msgstr "Keep playing"
+
+msgid "Pause the audio"
+msgstr "Pause the audio"
+
+msgid "Play the audio stored on the earbuds"
+msgstr "Play the audio stored on the earbuds"
+
+msgid "Bluetooth"
+msgstr "Bluetooth"
+
+msgid "Stored on the earbuds"
+msgstr "Stored on the earbuds"
+
+msgid "Steady light"
+msgstr "Steady light"
+
+msgid "Breathing"
+msgstr "Breathing"
+
+msgid "Flash"
+msgstr "Flash"
+
+msgid "Follows the music"
+msgstr "Follows the music"
+
+msgid "Every reading"
+msgstr "Every reading"
+
+msgid "Every 10 seconds"
+msgstr "Every 10 seconds"
+
+msgid "Every minute"
+msgstr "Every minute"
+
+msgid "5 seconds"
+msgstr "5 seconds"
+
+msgid "10 seconds"
+msgstr "10 seconds"
+
+msgid "15 seconds"
+msgstr "15 seconds"
+
+msgid "Sunday"
+msgstr "Sunday"
+
+msgid "Monday"
+msgstr "Monday"
+
+msgid "Tuesday"
+msgstr "Tuesday"
+
+msgid "Wednesday"
+msgstr "Wednesday"
+
+msgid "Thursday"
+msgstr "Thursday"
+
+msgid "Friday"
+msgstr "Friday"
+
+msgid "Saturday"
+msgstr "Saturday"
+
+msgid "Nature"
+msgstr "Nature"
+
+msgid "Glow"
+msgstr "Glow"
+
+msgid "Rhythm"
+msgstr "Rhythm"
+
+msgid "Bloom"
+msgstr "Bloom"
+
+# Auto power off durations
+msgid "5 minutes"
+msgstr "5 minutes"
+
+msgid "10 minutes"
+msgstr "10 minutes"
+
+msgid "20 minutes"
+msgstr "20 minutes"
+
+msgid "30 minutes"
+msgstr "30 minutes"
+
+msgid "60 minutes"
+msgstr "60 minutes"
+
+msgid "90 minutes"
+msgstr "90 minutes"
+
+msgid "120 minutes"
+msgstr "120 minutes"
+
+# Operation state
+msgid "Succeeded"
+msgstr "Réussi"
+
+msgid "Failed"
+msgstr "Échec"
+
+msgid "Pending"
+msgstr "En attente"
+
+msgid "Not run"
+msgstr "Non exécuté"
+
+msgid "See what the device reports."
+msgstr "Voyez ce que l’appareil signale."
+
+msgid "Three read-only probes and the captured connection frames. Nothing is sent automatically."
+msgstr "Trois sondes en lecture seule et les trames de connexion capturées. Rien n’est envoyé automatiquement."
+
+msgid "Capture"
+msgstr "Capture"
+
+msgid "Review"
+msgstr "Vérification"
+
+msgid "Charging"
+msgstr "Charge"
+
+msgid "What is collected"
+msgstr "Ce qui est collecté"
+
+msgid "Start capture"
+msgstr "Démarrer la capture"
+
+msgid "Connect a device to run the diagnostics."
+msgstr "Connectez un appareil pour lancer les diagnostics."
+
+msgid "Open My devices"
+msgstr "Ouvrir Mes appareils"
+
+msgid "{} of 3 probes"
+msgstr "{} sur 3 sondes"
+
+msgid "Recording frames…"
+msgstr "Enregistrement des trames…"
+
+msgid "State"
+msgstr "État"
+
+msgid "Probes"
+msgstr "Sondes"
+
+msgid "Archive"
+msgstr "Archive"
+
+msgid "The archive contains the manifest, the probe results and the captured frames."
+msgstr "L’archive contient le manifeste, les résultats des sondes et les trames capturées."
+
+msgid "{} frames"
+msgstr "{} trames"
+
+msgid "Note (optional)"
+msgstr "Note (facultatif)"
+
+msgid "Describe what happened"
+msgstr "Décrivez ce qui s’est passé"
+
+msgid "Do not enter a serial number, Bluetooth address or personal data."
+msgstr "N’entrez pas de numéro de série, d’adresse Bluetooth ni de données personnelles."
+
+msgid "Save ZIP"
+msgstr "Enregistrer le ZIP"
+
+msgid "Open GitHub issue"
+msgstr "Ouvrir un ticket GitHub"
+
+msgid "The issue names the model and the probe results only. The note stays in the archive."
+msgstr "Le ticket ne mentionne que le modèle et les résultats des sondes. La note reste dans l’archive."
+
+msgid "The archive is saved."
+msgstr "L’archive est enregistrée."
+
+msgid "{} bytes"
+msgstr "{} octets"
+
+msgid "Collect connection data and save an archive to send to support."
+msgstr "Collectez les données de connexion et enregistrez une archive à envoyer au support."
+
+msgid "Open diagnostics"
+msgstr "Ouvrir les diagnostics"
+
+msgid "The archive stays on this computer unless you send it yourself."
+msgstr "L’archive reste sur cet ordinateur sauf si vous l’envoyez vous-même."
+
+msgid "No serial number, Bluetooth address or peer name is written to the archive."
+msgstr "Aucun numéro de série, adresse Bluetooth ni nom d’appareil associé n’est écrit dans l’archive."
+
+msgid "The app asks the device three read-only questions and records the frames they exchange. The probes write nothing to the device."
+msgstr "L’application pose trois questions en lecture seule à l’appareil et enregistre les trames échangées. Les sondes n’écrivent rien sur l’appareil."
+
+msgid "Diagnostics unavailable: the device is not identified, so the probes cannot run. The captured frames can still be saved."
+msgstr "Diagnostics indisponibles : l’appareil n’est pas identifié, les sondes ne peuvent donc pas s’exécuter. Les trames capturées peuvent encore être enregistrées."
+
+msgid "Diagnostics unavailable: the session is not ready. Connect the device and try again."
+msgstr "Diagnostics indisponibles : la session n’est pas prête. Connectez l’appareil et réessayez."
+
+msgid "The connection was lost or changed during the run, so no results were kept."
+msgstr "La connexion a été perdue ou a changé pendant l’exécution, aucun résultat n’a donc été conservé."
+
+msgid "The archive could not be saved."
+msgstr "L’archive n’a pas pu être enregistrée."
+
+msgid "The archive contains the manifest and any frames captured while this page was open. It may contain no frames."
+msgstr "L’archive contient le manifeste et les trames capturées pendant que cette page était ouverte. Elle peut ne contenir aucune trame."
+
+# Tray panel (#441)
+
+msgid "Quick controls"
+msgstr "Contrôles rapides"
+
+msgid "Reconnecting…"
+msgstr "Reconnexion…"
+
+msgid "Unknown"
+msgstr "Inconnu"
+
+msgid "Waiting for confirmation"
+msgstr "En attente de confirmation"
+
+msgid "The command did not complete. Try again."
+msgstr "La commande n’a pas abouti. Réessayez."
+
+msgid "The change was rejected. The device kept its previous value."
+msgstr "La modification a été refusée. L’appareil a conservé sa valeur précédente."
+
+msgid "The device did not confirm the change. Its current value is unknown."
+msgstr "L’appareil n’a pas confirmé la modification. Sa valeur actuelle est inconnue."
+
+msgid "Could not change “{}”. {}."
+msgstr "Impossible de modifier « {} ». {}."
+
+msgid "The device did not confirm the remaining settings."
+msgstr "L’appareil n’a pas confirmé les réglages restants."
+
+
+msgid "The connection was lost before the preset application completed. Changes may have been sent to the device but were not confirmed."
+msgstr "La connexion a été perdue avant la fin de l’application du pré-réglage. Les modifications ont peut-être été envoyées à l’appareil, mais n’ont pas été confirmées."
+
+msgid "The device did not confirm the change to “{}”."
+msgstr "L’appareil n’a pas confirmé la modification de « {} »."
+
+msgid "The preset stopped before the change to “{}” was sent."
+msgstr "Le pré-réglage s’est arrêté avant l’envoi de la modification de « {} »."
+
+msgid "The preset stopped before the remaining change was sent."
+msgstr "Le pré-réglage s’est arrêté avant l’envoi de la modification restante."
+
+msgid "Airplane Mode"
+msgstr "Mode avion"

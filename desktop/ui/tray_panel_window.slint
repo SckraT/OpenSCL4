@@ -1,0 +1,93 @@
+// The separate frameless window W2 places (#445). It wraps the compact panel (#441) without changing its contract:
+// the host sets the same view, visibility and preset-detail properties on this wrapper, forwards its callbacks and
+// reads the logical width and height W2 needs at click time. This is its own Slint compilation unit because a unit
+// that exports a Window only generates code for its window components; the standalone TrayPanel stays in its own
+// unit (`tray_panel_ui`). `Theme`, `PaletteChoice` and the bundled translations are the globals of this unit, so the
+// host sets this window's own theme values and font exactly like the main window.
+import {
+    TrayPanel,
+    TrayPanelBattery,
+    TrayPanelConnection,
+    TrayPanelMode,
+    TrayPanelPreset,
+    TrayPanelPresetStop,
+    Theme,
+    PaletteChoice,
+} from "tray_panel.slint";
+
+export { Theme, PaletteChoice }
+
+export component TrayPanelWindow inherits Window {
+    in property <string> device-name;
+    in property <image> device-art;
+    in property <TrayPanelConnection> connection: TrayPanelConnection.no-device;
+    in property <[TrayPanelBattery]> batteries;
+    in property <[TrayPanelMode]> modes;
+    in property <int> mode-index: -1;
+    in property <[TrayPanelPreset]> presets;
+    in property <string> pending-mode: "";
+    in property <string> pending-preset: "";
+    in property <bool> busy: false;
+    in property <int> notice: 0;
+    in property <string> preset-confirmed: "";
+    in property <string> preset-unconfirmed: "";
+    in property <TrayPanelPresetStop> preset-stop: TrayPanelPresetStop.none;
+    in property <string> preset-unavailable-reason: "";
+    in property <int> preset-skipped: 0;
+    in property <bool> can-connect: false;
+    in property <bool> can-retry: false;
+    in property <bool> show-battery: true;
+    in property <bool> show-modes: true;
+    in property <bool> show-presets: true;
+    in property <length> available-height: 0px;
+
+    callback choose-mode(string);
+    callback apply-preset(string);
+    callback connect();
+    callback retry();
+    callback open();
+    callback quit();
+
+    out property <length> panel-width: panel.width;
+    out property <length> panel-height: panel.height;
+
+    no-frame: true;
+    background: transparent;
+    default-font-family: "Onest";
+    default-font-size: Theme.font-body;
+    width: panel.width;
+    height: panel.height;
+
+    panel := TrayPanel {
+        x: 0px;
+        y: 0px;
+        device-name: root.device-name;
+        device-art: root.device-art;
+        connection: root.connection;
+        batteries: root.batteries;
+        modes: root.modes;
+        mode-index: root.mode-index;
+        presets: root.presets;
+        pending-mode: root.pending-mode;
+        pending-preset: root.pending-preset;
+        busy: root.busy;
+        notice: root.notice;
+        preset-confirmed: root.preset-confirmed;
+        preset-unconfirmed: root.preset-unconfirmed;
+        preset-stop: root.preset-stop;
+        preset-unavailable-reason: root.preset-unavailable-reason;
+        preset-skipped: root.preset-skipped;
+        can-connect: root.can-connect;
+        can-retry: root.can-retry;
+        show-battery: root.show-battery;
+        show-modes: root.show-modes;
+        show-presets: root.show-presets;
+        available-height: root.available-height;
+        choose-mode(key) => { root.choose-mode(key); }
+        apply-preset(key) => { root.apply-preset(key); }
+        connect => { root.connect(); }
+        retry => { root.retry(); }
+        open => { root.open(); }
+        quit => { root.quit(); }
+    }
+}

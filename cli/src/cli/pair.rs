@@ -1,28 +1,31 @@
 use clap::ArgMatches;
 use macaddr::MacAddr6;
-use openscq30_lib::{DeviceModel, OpenSCQ30Session, storage::PairedDevice};
+use openscq30_lib::{
+    DeviceModel,
+    storage::{PairedDevice, SavedDevicesError, SavedDevicesStore},
+};
 use tabled::{Table, Tabled};
 
-use crate::{fmt::YesOrNo, openscq30_session};
+use crate::{database_path, fmt::YesOrNo, prepare_saved_devices};
 
 pub async fn handle(matches: &ArgMatches) -> anyhow::Result<()> {
-    let session = openscq30_session().await?;
+    let store = SavedDevicesStore::new(database_path()?);
+    prepare_saved_devices(&store).await?;
     match matches.subcommand().unwrap() {
-        ("add", matches) => handle_add(matches, &session).await?,
-        ("remove", matches) => handle_remove(matches, &session).await?,
-        ("list", matches) => handle_list(matches, &session).await?,
+        ("add", matches) => handle_add(matches, &store).await?,
+        ("remove", matches) => handle_remove(matches, &store).await?,
+        ("list", matches) => handle_list(matches, &store).await?,
         _ => unreachable!(),
     }
     Ok(())
 }
 
-async fn handle_add(matches: &ArgMatches, session: &OpenSCQ30Session) -> anyhow::Result<()> {
-    session
-        .pair(PairedDevice {
-            mac_address: matches
+async fn handle_add(matches: &ArgMatches, store: &SavedDevicesStore) -> anyhow::Result<()> {
+    store
+        .add(PairedDevice {
+            mac_address: *matches
                 .get_one::<MacAddr6>("mac-address")
-                .unwrap()
-                .to_owned(),
+                .expect("mac address is required"),
             model: matches.get_one::<DeviceModel>("model").unwrap().to_owned(),
             is_demo: matches.get_flag("demo"),
         })
@@ -31,21 +34,21 @@ async fn handle_add(matches: &ArgMatches, session: &OpenSCQ30Session) -> anyhow:
     Ok(())
 }
 
-async fn handle_remove(matches: &ArgMatches, session: &OpenSCQ30Session) -> anyhow::Result<()> {
-    session
-        .unpair(
-            matches
-                .get_one::<MacAddr6>("mac-address")
-                .unwrap()
-                .to_owned(),
-        )
-        .await?;
+async fn handle_remove(matches: &ArgMatches, store: &SavedDevicesStore) -> anyhow::Result<()> {
+    let mac_address = *matches
+        .get_one::<MacAddr6>("mac-address")
+        .expect("mac address is required");
+    // Removing a missing record kept the former idempotent "Unpaired" result.
+    match store.remove(mac_address).await {
+        Ok(()) | Err(SavedDevicesError::NotFound) => {}
+        Err(error) => return Err(error.into()),
+    }
     println!("Unpaired");
     Ok(())
 }
 
-async fn handle_list(matches: &ArgMatches, session: &OpenSCQ30Session) -> anyhow::Result<()> {
-    let paired_devices = session.paired_devices().await?;
+async fn handle_list(matches: &ArgMatches, store: &SavedDevicesStore) -> anyhow::Result<()> {
+    let paired_devices = store.list().await?;
     if matches.get_flag("json") {
         let json = serde_json::to_string_pretty(&paired_devices)?;
         println!("{json}");

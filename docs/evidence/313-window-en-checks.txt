@@ -1,0 +1,111 @@
+# #313 Overview, Equalizer, Settings and My devices at content scale 100/110/125 in the real --desktop-pilot window (1280x820 logical).
+# Captured at code commit 742d7a9aadf4bd0bef083c17088070f343e5f079; the evidence commit only adds these logs and the screenshots under docs/images/.
+# Harness: capture-313.ps1, a local helper outside this tree; each run starts from a fresh configuration with
+# `contentScale = "<scale>"` (the application content scale, not the system DPI), opens the connected virtual
+# Liberty 4 Pro from My devices through UI Automation, then opens each page from the sidebar with the keyboard.
+# PrintWindow saves the window screenshot; the UIA tree is measured without the screenshot. The Overview's tokens must
+# grow by exactly the content scale (37/92/68/6 logical px at 100 %) and no element on a checked page may leave the
+# window horizontally. The screenshots are committed as docs/images/313-<page>-en-<scale>.png.
+
+PASS Overview is drawn at content scale 100%
+PASS no Overview content is clipped horizontally at 100% (max right 1 584 vs window right 1 627; 0 element(s) outside)
+PASS the ordinary control keeps its 37 px token at 100% (Edit device screen height 36,80 px logical, expected 37,00)
+PASS the battery tiles keep their 92 px width token at 100% (widths 92,00, 92,00, 92,00)
+PASS the battery tiles keep their 68 px height token at 100% (heights 68,00, 68,00, 68,00)
+PASS the 6 px gap between the battery tiles scales at 100% (gaps 6,40, 5,60)
+=== content scale 100%: Overview at 1598x1018 physical, dpi factor 1.25; screenshot 313-overview-en-100.png ===
+PASS Equalizer is offered in the sidebar at content scale 100% (opened with Space on the focused Equalizer entry)
+PASS Equalizer is drawn at content scale 100%
+PASS no Equalizer content is clipped horizontally at 100% (max right 1 561 vs window right 1 627; 0 element(s) outside)
+=== content scale 100%: Equalizer at 1598x1018 physical, dpi factor 1.25; screenshot 313-equalizer-en-100.png ===
+PASS Settings is offered in the sidebar at content scale 100% (opened with Space on the focused Settings entry)
+PASS Settings is drawn at content scale 100%
+PASS no Settings content is clipped horizontally at 100% (max right 1 561 vs window right 1 627; 0 element(s) outside)
+=== content scale 100%: Settings at 1598x1018 physical, dpi factor 1.25; screenshot 313-settings-en-100.png ===
+PASS My devices is offered in the sidebar at content scale 100% (opened with Space on the focused My devices entry)
+PASS My devices is drawn at content scale 100%
+PASS no My devices content is clipped horizontally at 100% (max right 1 584 vs window right 1 627; 0 element(s) outside)
+=== content scale 100%: My devices at 1598x1018 physical, dpi factor 1.25; screenshot 313-devices-en-100.png ===
+PASS Overview is drawn at content scale 110%
+PASS no Overview content is clipped horizontally at 110% (max right 1 580 vs window right 1 627; 0 element(s) outside)
+PASS the ordinary control keeps its 37 px token at 110% (Edit device screen height 40,00 px logical, expected 40,70)
+PASS the battery tiles keep their 92 px width token at 110% (widths 100,80, 100,80, 100,80)
+PASS the battery tiles keep their 68 px height token at 110% (heights 74,40, 74,40, 74,40)
+PASS the 6 px gap between the battery tiles scales at 110% (gaps 6,40, 7,20)
+=== content scale 110%: Overview at 1598x1018 physical, dpi factor 1.25; screenshot 313-overview-en-110.png ===
+PASS Equalizer is offered in the sidebar at content scale 110% (opened with Space on the focused Equalizer entry)
+PASS Equalizer is drawn at content scale 110%
+PASS no Equalizer content is clipped horizontally at 110% (max right 1 558 vs window right 1 627; 0 element(s) outside)
+=== content scale 110%: Equalizer at 1598x1018 physical, dpi factor 1.25; screenshot 313-equalizer-en-110.png ===
+PASS Settings is offered in the sidebar at content scale 110% (opened with Space on the focused Settings entry)
+PASS Settings is drawn at content scale 110%
+PASS no Settings content is clipped horizontally at 110% (max right 1 558 vs window right 1 627; 0 element(s) outside)
+=== content scale 110%: Settings at 1598x1018 physical, dpi factor 1.25; screenshot 313-settings-en-110.png ===
+PASS My devices is offered in the sidebar at content scale 110% (opened with Space on the focused My devices entry)
+PASS My devices is drawn at content scale 110%
+PASS no My devices content is clipped horizontally at 110% (max right 1 581 vs window right 1 627; 0 element(s) outside)
+=== content scale 110%: My devices at 1598x1018 physical, dpi factor 1.25; screenshot 313-devices-en-110.png ===
+PASS Overview is drawn at content scale 125%
+PASS no Overview content is clipped horizontally at 125% (max right 1 599 vs window right 1 627; 0 element(s) outside)
+PASS the ordinary control keeps its 37 px token at 125% (Edit device screen height 45,60 px logical, expected 46,25)
+PASS the battery tiles keep their 92 px width token at 125% (widths 114,40, 114,40, 114,40)
+PASS the battery tiles keep their 68 px height token at 125% (heights 84,80, 84,80, 84,80)
+PASS the 6 px gap between the battery tiles scales at 125% (gaps 8,00, 8,00)
+=== content scale 125%: Overview at 1598x1018 physical, dpi factor 1.25; screenshot 313-overview-en-125.png ===
+PASS Equalizer is offered in the sidebar at content scale 125% (opened with Space on the focused Equalizer entry)
+PASS Equalizer is drawn at content scale 125%
+PASS no Equalizer content is clipped horizontally at 125% (max right 1 553 vs window right 1 627; 0 element(s) outside)
+=== content scale 125%: Equalizer at 1598x1018 physical, dpi factor 1.25; screenshot 313-equalizer-en-125.png ===
+PASS Settings is offered in the sidebar at content scale 125% (opened with Space on the focused Settings entry)
+PASS Settings is drawn at content scale 125%
+PASS no Settings content is clipped horizontally at 125% (max right 1 553 vs window right 1 627; 0 element(s) outside)
+=== content scale 125%: Settings at 1598x1018 physical, dpi factor 1.25; screenshot 313-settings-en-125.png ===
+PASS My devices is offered in the sidebar at content scale 125% (opened with Space on the focused My devices entry)
+PASS My devices is drawn at content scale 125%
+PASS no My devices content is clipped horizontally at 125% (max right 1 575 vs window right 1 627; 0 element(s) outside)
+=== content scale 125%: My devices at 1598x1018 physical, dpi factor 1.25; screenshot 313-devices-en-125.png ===
+
+Overview token measurements (logical px; the token already includes the content scale).
+
+
+Scale EditButtonHeight BatteryTileWidth    BatteryTileHeight BatteryTileGap MaxRight WindowRight Screenshot
+----- ---------------- ----------------    ----------------- -------------- -------- ----------- ----------
+  100            36,80 92, 92, 92          68, 68, 68        6,4, 5,6           1584        1627 313-overview-en-100.png
+  110            40,00 100,8, 100,8, 100,8 74,4, 74,4, 74,4  6,4, 7,2           1580        1627 313-overview-en-110.png
+  125            45,60 114,4, 114,4, 114,4 84,8, 84,8, 84,8  8, 8               1599        1627 313-overview-en-125.png
+
+Horizontal clipping per checked page (physical px; the window is 1280x820 logical before the client borders).
+The screenshot column is the file committed as docs/images/<name>.
+
+Overview:
+
+Scale MaxRight WindowRight Outside Screenshot
+----- -------- ----------- ------- ----------
+  100     1584        1627       0 313-overview-en-100.png
+  110     1580        1627       0 313-overview-en-110.png
+  125     1599        1627       0 313-overview-en-125.png
+
+Equalizer:
+
+Scale MaxRight WindowRight Outside Screenshot
+----- -------- ----------- ------- ----------
+  100     1561        1627       0 313-equalizer-en-100.png
+  110     1558        1627       0 313-equalizer-en-110.png
+  125     1553        1627       0 313-equalizer-en-125.png
+
+Settings:
+
+Scale MaxRight WindowRight Outside Screenshot
+----- -------- ----------- ------- ----------
+  100     1561        1627       0 313-settings-en-100.png
+  110     1558        1627       0 313-settings-en-110.png
+  125     1553        1627       0 313-settings-en-125.png
+
+My devices:
+
+Scale MaxRight WindowRight Outside Screenshot
+----- -------- ----------- ------- ----------
+  100     1584        1627       0 313-devices-en-100.png
+  110     1581        1627       0 313-devices-en-110.png
+  125     1575        1627       0 313-devices-en-125.png
+
