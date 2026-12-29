@@ -219,7 +219,7 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
             },
             retry = { action -> coordinator.requestSessionOpen(expectedRevision = action.sequence) },
             quickPreset = { action ->
-                val result = applySurfaceQuickPreset(action, storedQuickPresets, service) {
+                val result = applySurfaceQuickPreset(action, storedQuickPresets, coordinator.presetApplications) {
                     presenter.isControlBlocked()
                 }
                 if (result == null || !result.outcome.isAcceptedBySurface()) {
@@ -313,7 +313,7 @@ internal suspend fun disconnectSurfaceSession(
 internal suspend fun applySurfaceQuickPreset(
     request: ModularPilotActionRequest,
     storedQuickPresets: StoredQuickPresetLibrary,
-    service: ModularDeviceService,
+    applications: StoredPresetApplications,
     isPhoneLinkBlocked: suspend () -> Boolean = { false },
 ): ModularPilotStoredPresetResult? {
     val model = request.presetModel ?: return null
@@ -321,12 +321,15 @@ internal suspend fun applySurfaceQuickPreset(
     val token = request.sessionGeneration?.let(::ModularSessionToken) ?: return null
     val revision = request.viewRevision ?: return null
     val presetRevision = request.presetRevision ?: return null
+    val shown = applications.current
+    if (shown.sequence != request.sequence || shown.view.revision != revision) return null
     return try {
-        val result = storedQuickPresets.apply(service, model, name, presetRevision, token, revision)
-        // A preset accepted across the phone-link loss cannot be presented as applied while the live
-        // gate blocks control; the same downgrade as the writer and the tile applies.
-        val guarded = result.outcome.unconfirmedOnPhoneLinkBlock(isPhoneLinkBlocked())
-        if (guarded === result.outcome) result else result.copy(outcome = guarded, presetRevision = 0L)
+        applications.apply(
+            storedQuickPresets,
+            StoredQuickPresetTarget(model, name, presetRevision, token, shown.view.generation),
+            revision,
+            isPhoneLinkBlocked,
+        )
     } catch (cancellation: CancellationException) {
         throw cancellation
     } catch (_: Exception) {

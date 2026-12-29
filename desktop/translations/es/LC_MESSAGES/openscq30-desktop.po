@@ -949,6 +949,9 @@ msgstr "Guarda tus ajustes actuales y elige los que quieres aplicar juntos."
 msgid "Create preset"
 msgstr "Crear ajuste rápido"
 
+msgid "The preset or connection changed. Select the preset again."
+msgstr "Ha cambiado el preajuste o la conexión. Vuelve a seleccionar el preajuste."
+
 msgid "Settings in these presets are unavailable now, so they will not be applied."
 msgstr "Algunos ajustes de estos preajustes no estan disponibles ahora, asi que no se aplicaran."
 
@@ -1098,8 +1101,8 @@ msgstr "Acerca de"
 msgid "OpenSCL4 {} · free software under the GNU GPL 3."
 msgstr "OpenSCL4 {} · free software under the GNU GPL 3."
 
-msgid "More"
-msgstr "Más"
+msgid "Based on {} by Kyle Scheuing and contributors."
+msgstr "Basado en {}, de Kyle Scheuing y otros colaboradores."
 
 msgid "Diagnostics"
 msgstr "Diagnóstico"

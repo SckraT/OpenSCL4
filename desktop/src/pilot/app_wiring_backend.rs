@@ -24,6 +24,7 @@ use crate::pilot::{
     app_transfer,
     banner::{self, CommandToken, RetryAction, tone_of_outcome},
     devices::{self, DeviceEntry},
+    dialog_rows,
 };
 use crate::{
     Actions, AppState, AppWindow, Connection as ConnectionView, ControlSide, LayoutBlock,
@@ -519,13 +520,13 @@ impl Backend {
         self.overview_fingerprint = fingerprint;
         state.set_quick_toggle_note(crate::overview::quick_toggle_note(&quick.0).into());
         state.set_quick_toggles(ModelRc::new(VecModel::from(quick.0)));
-        state.set_all_toggles(crate::pilot::dialog_rows::refresh(
+        state.set_all_toggles(dialog_rows::refresh(
             state.get_all_toggles(),
             quick.1,
             |old, new| old.id == new.id,
         ));
         state.set_overview_rows(ModelRc::new(VecModel::from(rows)));
-        state.set_layout_blocks(crate::pilot::dialog_rows::refresh(
+        state.set_layout_blocks(dialog_rows::refresh(
             state.get_layout_blocks(),
             blocks,
             |old, new| old.kind == new.kind,
@@ -1266,7 +1267,7 @@ impl Backend {
         };
         if id == "caseLanguage" {
             self.settings.set_case_language(&window, selected);
-        } else if !self.settings.set_button(&window, id, selected) {
+        } else {
             self.settings.set_value(&window, id, RowEdit::Option(index));
         }
         self.publish_panels();
@@ -1345,7 +1346,11 @@ impl Backend {
         let Some(window) = self.window() else {
             return;
         };
-        window.global::<AppState>().set_controls_side(side);
+        let state = window.global::<AppState>();
+        if !state.get_has_sides() {
+            return;
+        }
+        state.set_controls_side(side);
         self.publish_panels();
     }
 
@@ -2010,10 +2015,10 @@ pub(super) fn install_actions(window: &AppWindow, clipboard: app_transfer::Clipb
             backend.render_tray();
         });
     });
-    actions.on_preset_delete(|name| {
+    actions.on_preset_delete(|selection| {
         with_backend(|backend| {
             if let Some(window) = backend.window_state() {
-                backend.library().delete_preset(&window, name.as_str());
+                backend.library().delete_preset(&window, &selection);
             }
             backend.render_tray();
         });
@@ -2160,12 +2165,12 @@ pub(super) fn install_actions(window: &AppWindow, clipboard: app_transfer::Clipb
             }
         });
     });
-    actions.on_preset_toggle(|name, id, enabled| {
+    actions.on_preset_toggle(|selection, id, enabled| {
         with_backend(|backend| {
             if let Some(window) = backend.window_state() {
                 backend
                     .library()
-                    .toggle_preset_field(&window, name.as_str(), id.as_str(), enabled);
+                    .toggle_preset_field(&window, &selection, id.as_str(), enabled);
             }
             backend.render_tray();
         });

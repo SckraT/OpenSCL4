@@ -192,6 +192,6 @@ cargo build --locked --bin openscl4
 
 ## Лицензия и благодарности
 
-OpenSCL4 распространяется по лицензии **GPL-3.0-or-later**; см. [LICENSE.txt](LICENSE.txt). Это независимый форк [OpenSCQ30](https://github.com/Oppzippy/OpenSCQ30), созданный **Кайлом Шойингом (Kyle Scheuing) и участниками проекта**; форк поддерживает SckraT. Исходные уведомления об авторских правах и лицензии зависимостей сохранены.
+OpenSCL4 вырос из [OpenSCQ30](https://github.com/Oppzippy/OpenSCQ30), который создали **Kyle Scheuing и соавторы**. Независимый форк OpenSCL4 поддерживает SckraT. Он распространяется по [лицензии GPL-3.0-or-later](LICENSE.txt). Исходные уведомления об авторских правах и лицензии зависимостей сохранены.
 
 Soundcore — товарный знак Anker Innovations. OpenSCL4 — независимый проект, не связанный с Anker и не одобренный компанией.

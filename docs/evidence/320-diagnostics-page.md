@@ -1,5 +1,7 @@
 # #320 Evidence: diagnostics page and the retired About panel
 
+Historical screenshot paths and filename patterns refer to the [UIA archive](screenshots.md).
+
 Product revision `f6d256c60` on `codex/320-diagnostics-page` (base `c10bea4f56da1664efafa490bc833af6a8812dd8`,
 origin/master after #319, #333 and #322). All results below belong to the virtual A3954 transport unless a line says
 otherwise; no physical device was used for this ticket. The three probes, their redaction, the manifest, the archive

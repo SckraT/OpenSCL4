@@ -477,7 +477,7 @@
                 "lib/src/devices/soundcore/common/modules/flag.rs"
             ],
             "evidence": "legacyFixture",
-            "reference": "core/data/a3947-pilot-state.bin",
+            "reference": "core/data/a3947-state.bin",
             "result": "confirmedReadBack",
             "test": "core/crates/session/tests/a3947_a3955.rs::confirms_liberty_sound_mode_gaming_and_equalizer_from_preset_replies",
             "inboundUpdates": [
@@ -496,7 +496,7 @@
                 "lib/src/devices/soundcore/common/modules/sound_modes_v2/migration_state_modifier.rs"
             ],
             "evidence": "legacyFixture",
-            "reference": "core/data/a3947-pilot-state.bin",
+            "reference": "core/data/a3947-state.bin",
             "result": "confirmedReadBack",
             "test": "core/crates/session/tests/a3947_a3955.rs::confirms_a_liberty_noise_canceling_submode_write_from_a_fresh_state",
             "missing": "Every extended field the legacy driver offers as a single migration step is encoded by the model: transparencyMode, noiseCancelingMode (Manual/Adaptive/Transportation), manualNoiseCanceling, transportationMode, windNoiseSuppression and environmentDetection; adaptiveNoiseCanceling is read-only. The session write+read-back path is proven end to end for noiseCancelingMode Adaptive, manualNoiseCanceling, transportationMode, windNoiseSuppression and environmentDetection; transparencyMode is covered only by the model test of the encoded body, and changing the noise-canceling sub-mode to a value other than Adaptive has no dedicated test while sharing the tested single-byte field write. The parent-state variants the ported fields need (noise-canceling Transportation for transportationMode, Adaptive for environmentDetection) are assembled by patching the documented sub-mode byte of the captured state, not separate captures; a read-back that keeps the old value is the typed CommandError::ExtendedSoundModeMismatch, never Applied. When the parent requirement of a field is not met, the legacy migration planner computes an ordered sequence of full 7-byte 06 81 writes (for example transparency while the ambient mode is NoiseCanceling needs a 06 81 ambient step and then the transparency step); the session returns the typed ModelError::AncSubmodeMigration(name) before any frame and the remaining variants stay parityPending until each step body and its state reply are recorded.",
@@ -533,7 +533,7 @@
                 "lib/src/devices/soundcore/a3953/modules/equalizer/state_modifier.rs"
             ],
             "evidence": "legacy",
-            "reference": "core/data/a3953-pilot-state.bin",
+            "reference": "core/data/a3953-state.bin",
             "result": "confirmedReadBack",
             "test": "core/crates/session/tests/a3953_a3957.rs::confirms_the_a3953_equalizer_from_the_measured_channel",
             "missing": "The measured A3953 state reports only the first equalizer channel with the second block absent (`FF`), so a write is confirmed from that channel's read-back and the absent second channel is not required. The outbound frame is a fixed legacy-format literal in the session test, and the reply used by the test is derived by applying the documented write effect to the captured state, not a separate capture."
@@ -676,7 +676,7 @@
                 "lib/src/devices/soundcore/a3954/modules/equalizer/state_modifier.rs"
             ],
             "evidence": "captureReplay",
-            "reference": "core/data/a3954-pilot-state.bin",
+            "reference": "core/data/a3954-state.bin",
             "result": "confirmedReadBack",
             "test": "core/crates/session/tests/a3954_parity.rs::confirms_the_measured_one_channel_a3954_equalizer_read_back",
             "missing": "The measured 04.29 pilot capture reports only the first equalizer channel with the second block absent (`FF`), so a write is confirmed from that channel's read-back and the absent second channel is not required. The outbound frame is a fixed literal assembled from the documented write layout and the pilot bytes, and the reply used by the session test is derived by applying the documented write effect to the captured state, not a post-write capture."
@@ -756,7 +756,7 @@
                 "lib/src/devices/soundcore/common/modules/sound_modes_v2/migration_state_modifier.rs"
             ],
             "evidence": "legacyFixture",
-            "reference": "core/data/a3955-pilot-state.bin",
+            "reference": "core/data/a3955-state.bin",
             "result": "confirmedReadBack",
             "test": "core/crates/session/tests/a3947_a3955.rs::confirms_the_p40i_transparency_write_from_a_fresh_state",
             "missing": "Every extended field the legacy driver offers as a single migration step is encoded by the model: transparencyMode, noiseCancelingMode (Manual/Adaptive/MultiScene), manualNoiseCanceling, multiSceneNoiseCanceling and windNoiseSuppression, plus the separate 03 90 ancPersonalizedToEarCanal write; adaptiveNoiseCanceling and the adaptive sensitivity level are read-only. The session write+read-back path is proven end to end for transparencyMode, multiSceneNoiseCanceling, windNoiseSuppression and ancPersonalizedToEarCanal; manualNoiseCanceling is covered only by the model test of the encoded body, and changing the noise-canceling sub-mode to a value other than Adaptive has no dedicated test while sharing the tested single-byte field write. The transparency-state variant is assembled by patching the documented ambient-mode byte of the captured state, not a separate capture; a read-back that keeps the old value is the typed CommandError::ExtendedSoundModeMismatch, never Applied. When the parent requirement of a field is not met, the legacy migration planner computes an ordered sequence of full 7-byte 06 81 writes (for example multi-scene while the noise-canceling mode is Manual needs a 06 81 mode step and then the multi-scene step); the session returns the typed ModelError::AncSubmodeMigration(name) before any frame and the remaining variants stay parityPending until each step body and its state reply are recorded.",
@@ -775,7 +775,7 @@
                 "lib/src/devices/soundcore/a3957/modules/equalizer/state_modifier.rs"
             ],
             "evidence": "legacy",
-            "reference": "core/data/a3957-pilot-state.bin",
+            "reference": "core/data/a3957-state.bin",
             "result": "confirmedReadBack",
             "test": "core/crates/session/tests/a3953_a3957.rs::confirms_the_a3957_equalizer_from_the_measured_channel",
             "missing": "The measured A3957 state reports only the first equalizer channel with the second block absent (`FF`), so a write is confirmed from that channel's read-back and the absent second channel is not required. The outbound frame is a fixed legacy-format literal in the session test, and the reply used by the test is derived by applying the documented write effect to the captured state, not a separate capture."
@@ -5356,7 +5356,7 @@
                 {
                     "operation": "identifyFromState",
                     "core": "captureReplay",
-                    "inbound": "core/data/a3062-pilot-state.bin",
+                    "inbound": "core/data/a3062-state.bin",
                     "implementation": "core/crates/models/src/registry.rs",
                     "result": "confirmedState",
                     "test": "core/crates/session/tests/a3062_parity.rs::reads_the_masked_multipoint_peer_capture"
@@ -5365,7 +5365,7 @@
                     "operation": "readState",
                     "core": "captureReplay",
                     "firmware": "04.39",
-                    "inbound": "core/data/a3062-pilot-state.bin",
+                    "inbound": "core/data/a3062-state.bin",
                     "result": "confirmedState",
                     "test": "core/crates/session/tests/a3062_parity.rs::reads_the_masked_multipoint_peer_capture"
                 },
@@ -5437,7 +5437,7 @@
                     "core": "protocolFixture",
                     "firmware": "04.39",
                     "outbound": "lib/src/devices/soundcore/a3062/packets/outbound.rs::set_button_double_press_action",
-                    "inbound": "core/data/a3062-pilot-state.bin",
+                    "inbound": "core/data/a3062-state.bin",
                     "command": "0481",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3062_parity.rs::confirms_every_legacy_a3062_setting_from_capture_derived_read_back"
@@ -5447,7 +5447,7 @@
                     "core": "protocolFixture",
                     "firmware": "04.39",
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_ambient_sound_mode_cycle.rs",
-                    "inbound": "core/data/a3062-pilot-state.bin",
+                    "inbound": "core/data/a3062-state.bin",
                     "command": "0682",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3062_parity.rs::confirms_every_legacy_a3062_setting_from_capture_derived_read_back"
@@ -5457,7 +5457,7 @@
                     "core": "protocolFixture",
                     "firmware": "04.39",
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_limit_high_volume.rs::set_limit_high_volume",
-                    "inbound": "core/data/a3062-pilot-state.bin",
+                    "inbound": "core/data/a3062-state.bin",
                     "command": "2082",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3062_parity.rs::confirms_every_legacy_a3062_setting_from_capture_derived_read_back"
@@ -5467,7 +5467,7 @@
                     "core": "protocolFixture",
                     "firmware": "04.39",
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_limit_high_volume.rs::set_limit_high_volume_refresh_rate",
-                    "inbound": "core/data/a3062-pilot-state.bin",
+                    "inbound": "core/data/a3062-state.bin",
                     "command": "2081",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3062_parity.rs::confirms_every_legacy_a3062_setting_from_capture_derived_read_back"
@@ -5477,7 +5477,7 @@
                     "core": "protocolFixture",
                     "firmware": "04.39",
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_auto_power_off.rs",
-                    "inbound": "core/data/a3062-pilot-state.bin",
+                    "inbound": "core/data/a3062-state.bin",
                     "command": "0186",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3062_parity.rs::confirms_every_legacy_a3062_setting_from_capture_derived_read_back"
@@ -5487,7 +5487,7 @@
                     "core": "protocolFixture",
                     "firmware": "04.39",
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::set_dual_connections_enabled",
-                    "inbound": "core/data/a3062-pilot-state.bin",
+                    "inbound": "core/data/a3062-state.bin",
                     "command": "0B84",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3062_parity.rs::confirms_every_legacy_a3062_setting_from_capture_derived_read_back",
@@ -5498,7 +5498,7 @@
                     "core": "protocolFixture",
                     "firmware": "04.39",
                     "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
-                    "inbound": "core/data/a3062-pilot-state.bin",
+                    "inbound": "core/data/a3062-state.bin",
                     "command": "01FF",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3062_parity.rs::confirms_every_legacy_a3062_setting_from_capture_derived_read_back"
@@ -5508,7 +5508,7 @@
                     "core": "protocolFixture",
                     "firmware": "04.39",
                     "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
-                    "inbound": "core/data/a3062-pilot-state.bin",
+                    "inbound": "core/data/a3062-state.bin",
                     "command": "1082",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3062_parity.rs::confirms_every_legacy_a3062_setting_from_capture_derived_read_back"
@@ -5518,7 +5518,7 @@
                     "core": "protocolFixture",
                     "firmware": "04.39",
                     "outbound": "lib/src/devices/soundcore/a3062/modules/flag.rs::add_a3062_dolby_audio",
-                    "inbound": "core/data/a3062-pilot-state.bin",
+                    "inbound": "core/data/a3062-state.bin",
                     "command": "0286",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3062_parity.rs::confirms_every_legacy_a3062_setting_from_capture_derived_read_back"
@@ -5528,7 +5528,7 @@
                     "core": "protocolFixture",
                     "firmware": "04.39",
                     "outbound": "lib/src/devices/soundcore/a3062/modules/flag.rs::add_a3062_side_tone",
-                    "inbound": "core/data/a3062-pilot-state.bin",
+                    "inbound": "core/data/a3062-state.bin",
                     "command": "0184",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3062_parity.rs::confirms_every_legacy_a3062_setting_from_capture_derived_read_back"
@@ -5538,7 +5538,7 @@
                     "core": "protocolFixture",
                     "firmware": "04.39",
                     "outbound": "lib/src/devices/soundcore/a3062/modules/flag.rs::add_a3062_ambient_sound_mode_voice_prompt",
-                    "inbound": "core/data/a3062-pilot-state.bin",
+                    "inbound": "core/data/a3062-state.bin",
                     "command": "01AE",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3062_parity.rs::confirms_every_legacy_a3062_setting_from_capture_derived_read_back"
@@ -7040,8 +7040,8 @@
                     "operation": "identify",
                     "core": "legacyFixture",
                     "firmware": "04.19",
-                    "outbound": "core/data/a3936-pilot-state.bin",
-                    "inbound": "core/data/a3936-pilot-state.bin",
+                    "outbound": "core/data/a3936-state.bin",
+                    "inbound": "core/data/a3936-state.bin",
                     "result": "confirmedState",
                     "test": "core/crates/models/tests/dual_battery_family.rs::identifies_every_registered_dual_battery_code_from_its_state"
                 },
@@ -7049,8 +7049,8 @@
                     "operation": "readState",
                     "core": "legacyFixture",
                     "firmware": "04.19",
-                    "outbound": "core/data/a3936-pilot-state.bin",
-                    "inbound": "core/data/a3936-pilot-state.bin",
+                    "outbound": "core/data/a3936-state.bin",
+                    "inbound": "core/data/a3936-state.bin",
                     "result": "confirmedState",
                     "test": "core/crates/session/tests/dual_battery_family.rs::reads_the_recorded_state_of_each_dual_battery_model"
                 },
@@ -7131,7 +7131,7 @@
                     "inbound": "core/crates/session/tests/a3936_a3952_a3968.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3936_a3952_a3968.rs::confirms_the_a3936_touch_tone_write",
-                    "missing": "Touch tone is state body 123. The confirming state is the recorded `a3936-pilot-state.bin` body with only the documented flag byte patched, so no hardware after-write capture exists."
+                    "missing": "Touch tone is state body 123. The confirming state is the recorded `a3936-state.bin` body with only the documented flag byte patched, so no hardware after-write capture exists."
                 },
                 {
                     "operation": "resetButtons",
@@ -7411,7 +7411,7 @@
                     "operation": "writeButton",
                     "core": "legacyFixture",
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
-                    "inbound": "core/data/a3944-pilot-state.bin",
+                    "inbound": "core/data/a3944-state.bin",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3944_family.rs::confirms_the_a3944_button_action"
                 },
@@ -7419,7 +7419,7 @@
                     "operation": "writeTouchTone",
                     "core": "legacyFixture",
                     "outbound": "lib/src/devices/soundcore/common/write.rs",
-                    "inbound": "core/data/a3944-pilot-state.bin",
+                    "inbound": "core/data/a3944-state.bin",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3944_family.rs::confirms_touch_tone_on_every_family_model"
                 }
@@ -7518,7 +7518,7 @@
                     "operation": "writeTouchTone",
                     "core": "legacyFixture",
                     "outbound": "lib/src/devices/soundcore/common/write.rs",
-                    "inbound": "core/data/a3945-pilot-state.bin",
+                    "inbound": "core/data/a3945-state.bin",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3944_family.rs::confirms_touch_tone_on_every_family_model"
                 },
@@ -7636,15 +7636,15 @@
                     "operation": "identify",
                     "core": "legacyFixture",
                     "firmware": "05.88",
-                    "outbound": "core/data/a3947-pilot-state.bin",
-                    "inbound": "core/data/a3947-pilot-state.bin",
+                    "outbound": "core/data/a3947-state.bin",
+                    "inbound": "core/data/a3947-state.bin",
                     "result": "confirmedState"
                 },
                 {
                     "operation": "readState",
                     "core": "legacyFixture",
-                    "outbound": "core/data/a3947-pilot-state.bin",
-                    "inbound": "core/data/a3947-pilot-state.bin",
+                    "outbound": "core/data/a3947-state.bin",
+                    "inbound": "core/data/a3947-state.bin",
                     "result": "confirmedState"
                 },
                 {
@@ -7652,7 +7652,7 @@
                     "core": "legacyFixture",
                     "firmware": "05.88",
                     "outbound": "core/crates/session/tests/a3947_a3955.rs",
-                    "inbound": "core/data/a3947-pilot-state.bin",
+                    "inbound": "core/data/a3947-state.bin",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3947_a3955.rs::submode_changes_run_the_ordered_legacy_migration_steps",
                     "missing": "The seven-byte `06 81` block at body 126-132 is decoded and written field by field. A sub-mode change runs the ordered legacy migration from `MigrationSteps` (transparency, NC Manual/Adaptive/Transportation, manual level, transportation, environment detection, wind suppression): every step waits for its ACK and `Applied` needs the requested field in a fresh read-back with the writable controls matched (the read-only wind-detector bit is masked). An unknown parent control byte is refused before any frame. The intermediate step bodies are derived protocol fixtures; no hardware capture of the sequence exists."
@@ -7662,7 +7662,7 @@
                     "core": "legacyFixture",
                     "firmware": "05.88",
                     "outbound": "lib/src/devices/soundcore/a3947/modules/flag.rs::add_a3947_gaming_mode",
-                    "inbound": "core/data/a3947-pilot-state.bin",
+                    "inbound": "core/data/a3947-state.bin",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3947_a3955.rs::confirms_liberty_sound_mode_gaming_and_equalizer_from_preset_replies"
                 },
@@ -7671,7 +7671,7 @@
                     "core": "legacyFixture",
                     "firmware": "05.88",
                     "outbound": "core/data/a3947-eq-write.bin",
-                    "inbound": "core/data/a3947-pilot-state.bin",
+                    "inbound": "core/data/a3947-state.bin",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3947_a3955.rs::confirms_liberty_sound_mode_gaming_and_equalizer_from_preset_replies",
                     "missing": "The measured A3947 state reports only the first equalizer channel; the second block starts with the absent marker (`FF`). No hardware `01 01` reply after `03 87` was captured, so the post-write reply of the second channel and the applied DRC curve are unmeasured; the confirmation reply reconstructs the recorded state at documented offsets. Confirmation uses the measured first channel; an absent second block (`FF`) is accepted, while a present contradictory second channel or a stale first channel is a typed `EqualizerMismatch` (`core/crates/session/tests/a3947_a3955.rs::rejects_contradictory_and_stale_equalizer_read_backs_for_the_liberty_and_p40i_family`)."
@@ -7684,7 +7684,7 @@
                     "inbound": "core/crates/session/tests/a3947_a3955.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3947_a3955.rs::a3947_residual_flag_writes_are_confirmed_from_a_fresh_state",
-                    "missing": "The touch tone flag is state body 144. The confirming state is the recorded `a3947-pilot-state.bin` body with only the documented flag byte patched, so no hardware after-write capture exists."
+                    "missing": "The touch tone flag is state body 144. The confirming state is the recorded `a3947-state.bin` body with only the documented flag byte patched, so no hardware after-write capture exists."
                 },
                 {
                     "operation": "writeAutoPlayPause",
@@ -7694,7 +7694,7 @@
                     "inbound": "core/crates/session/tests/a3947_a3955.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3947_a3955.rs::a3947_residual_flag_writes_are_confirmed_from_a_fresh_state",
-                    "missing": "The auto play/pause flag is state body 152. The confirming state is the recorded `a3947-pilot-state.bin` body with only the documented flag byte patched, so no hardware after-write capture exists."
+                    "missing": "The auto play/pause flag is state body 152. The confirming state is the recorded `a3947-state.bin` body with only the documented flag byte patched, so no hardware after-write capture exists."
                 },
                 {
                     "operation": "writeWearingTone",
@@ -7704,7 +7704,7 @@
                     "inbound": "core/crates/session/tests/a3947_a3955.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3947_a3955.rs::a3947_residual_flag_writes_are_confirmed_from_a_fresh_state",
-                    "missing": "The wearing tone flag is state body 153. The confirming state is the recorded `a3947-pilot-state.bin` body with only the documented flag byte patched, so no hardware after-write capture exists."
+                    "missing": "The wearing tone flag is state body 153. The confirming state is the recorded `a3947-state.bin` body with only the documented flag byte patched, so no hardware after-write capture exists."
                 },
                 {
                     "operation": "writeSoundLeakCompensation",
@@ -7714,7 +7714,7 @@
                     "inbound": "core/crates/session/tests/a3947_a3955.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3947_a3955.rs::a3947_residual_flag_writes_are_confirmed_from_a_fresh_state",
-                    "missing": "The sound leak compensation flag is state body 141. The confirming state is the recorded `a3947-pilot-state.bin` body with only the documented flag byte patched, so no hardware after-write capture exists."
+                    "missing": "The sound leak compensation flag is state body 141. The confirming state is the recorded `a3947-state.bin` body with only the documented flag byte patched, so no hardware after-write capture exists."
                 },
                 {
                     "operation": "writeTouchLock",
@@ -7724,7 +7724,7 @@
                     "inbound": "core/crates/session/tests/a3947_a3955.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3947_a3955.rs::a3947_residual_flag_writes_are_confirmed_from_a_fresh_state",
-                    "missing": "The touch lock flag is state body 156. The confirming state is the recorded `a3947-pilot-state.bin` body with only the documented flag byte patched, so no hardware after-write capture exists."
+                    "missing": "The touch lock flag is state body 156. The confirming state is the recorded `a3947-state.bin` body with only the documented flag byte patched, so no hardware after-write capture exists."
                 },
                 {
                     "operation": "writeLowBatteryPrompt",
@@ -7734,7 +7734,7 @@
                     "inbound": "core/crates/session/tests/a3947_a3955.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3947_a3955.rs::a3947_residual_flag_writes_are_confirmed_from_a_fresh_state",
-                    "missing": "The low battery prompt flag is state body 157. The confirming state is the recorded `a3947-pilot-state.bin` body with only the documented flag byte patched, so no hardware after-write capture exists."
+                    "missing": "The low battery prompt flag is state body 157. The confirming state is the recorded `a3947-state.bin` body with only the documented flag byte patched, so no hardware after-write capture exists."
                 },
                 {
                     "operation": "writeSurroundSound",
@@ -7744,7 +7744,7 @@
                     "inbound": "core/crates/session/tests/a3947_a3955.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3947_a3955.rs::a3947_residual_flag_writes_are_confirmed_from_a_fresh_state",
-                    "missing": "The surround sound flag is state body 148. The confirming state is the recorded `a3947-pilot-state.bin` body with only the documented flag byte patched, so no hardware after-write capture exists."
+                    "missing": "The surround sound flag is state body 148. The confirming state is the recorded `a3947-state.bin` body with only the documented flag byte patched, so no hardware after-write capture exists."
                 },
                 {
                     "operation": "writeLimitHighVolume",
@@ -7783,7 +7783,7 @@
                     "inbound": "core/crates/session/tests/a3947_a3955.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3947_a3955.rs::a3947_auto_power_off_sixty_minutes_is_confirmed_from_a_fresh_state",
-                    "missing": "The legacy writer sends `01 86` with the two-byte body `[enabled, duration index]`; the sixty-minute entry is index 3 and the confirmed state carries the pair at 154..156. The confirming reply is the recorded `a3947-pilot-state.bin` body with only those documented bytes patched, so no hardware after-write capture exists."
+                    "missing": "The legacy writer sends `01 86` with the two-byte body `[enabled, duration index]`; the sixty-minute entry is index 3 and the confirmed state carries the pair at 154..156. The confirming reply is the recorded `a3947-state.bin` body with only those documented bytes patched, so no hardware after-write capture exists."
                 }
             ]
         },
@@ -7866,7 +7866,7 @@
                     "operation": "writeButton",
                     "core": "legacyFixture",
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
-                    "inbound": "core/data/a3948-pilot-state.bin",
+                    "inbound": "core/data/a3948-state.bin",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3944_family.rs::confirms_the_a3948_button_and_touch_tone_writes"
                 },
@@ -7874,7 +7874,7 @@
                     "operation": "writeTouchTone",
                     "core": "legacyFixture",
                     "outbound": "lib/src/devices/soundcore/common/write.rs",
-                    "inbound": "core/data/a3948-pilot-state.bin",
+                    "inbound": "core/data/a3948-state.bin",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3944_family.rs::confirms_touch_tone_on_every_family_model"
                 },
@@ -7945,7 +7945,7 @@
                 {
                     "operation": "identifyFromState",
                     "core": "captureReplay",
-                    "inbound": "core/data/a3949-pilot-state.bin",
+                    "inbound": "core/data/a3949-state.bin",
                     "implementation": "core/crates/models/src/registry.rs",
                     "result": "confirmedState",
                     "test": "core/crates/models/tests/a3949_variants.rs::every_variant_identifies_as_a3949_and_keeps_the_measured_layout"
@@ -7954,7 +7954,7 @@
                     "operation": "readState",
                     "core": "captureReplay",
                     "firmware": "14.43",
-                    "inbound": "core/data/a3949-pilot-state.bin",
+                    "inbound": "core/data/a3949-state.bin",
                     "result": "confirmedState",
                     "test": "core/crates/models/tests/a3949_variants.rs::variants_record_the_confirmed_firmware_and_tws_differences"
                 },
@@ -7972,7 +7972,7 @@
                     "operation": "readStateExtensions",
                     "core": "captureReplay",
                     "firmware": "14.43",
-                    "inbound": "core/data/a3949-pilot-state.bin",
+                    "inbound": "core/data/a3949-state.bin",
                     "note": "TWS status, equalizer curve, six button entries and touch tone are decoded from the same measured body; the serial stays redacted."
                 },
                 {
@@ -8333,8 +8333,8 @@
                     "operation": "identify",
                     "core": "legacyFixture",
                     "firmware": "04.96",
-                    "outbound": "core/data/a3952-pilot-state.bin",
-                    "inbound": "core/data/a3952-pilot-state.bin",
+                    "outbound": "core/data/a3952-state.bin",
+                    "inbound": "core/data/a3952-state.bin",
                     "result": "confirmedState",
                     "test": "core/crates/models/tests/dual_battery_family.rs::identifies_every_registered_dual_battery_code_from_its_state"
                 },
@@ -8342,8 +8342,8 @@
                     "operation": "readState",
                     "core": "legacyFixture",
                     "firmware": "04.96",
-                    "outbound": "core/data/a3952-pilot-state.bin",
-                    "inbound": "core/data/a3952-pilot-state.bin",
+                    "outbound": "core/data/a3952-state.bin",
+                    "inbound": "core/data/a3952-state.bin",
                     "result": "confirmedState",
                     "test": "core/crates/session/tests/dual_battery_family.rs::reads_the_recorded_state_of_each_dual_battery_model"
                 },
@@ -8416,7 +8416,7 @@
                     "inbound": "core/crates/session/tests/a3936_a3952_a3968.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3936_a3952_a3968.rs::confirms_the_a3952_touch_tone_write",
-                    "missing": "Touch tone is state body 127. The confirming state is the recorded `a3952-pilot-state.bin` body with only the documented byte patched, so no hardware after-write capture exists."
+                    "missing": "Touch tone is state body 127. The confirming state is the recorded `a3952-state.bin` body with only the documented byte patched, so no hardware after-write capture exists."
                 },
                 {
                     "operation": "writeWearingDetection",
@@ -8426,7 +8426,7 @@
                     "inbound": "core/crates/session/tests/a3936_a3952_a3968.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3936_a3952_a3968.rs::confirms_the_a3952_wearing_detection_and_tone_writes",
-                    "missing": "Wearing detection is state body 128. The confirming state is the recorded `a3952-pilot-state.bin` body with only the documented byte patched, so no hardware after-write capture exists."
+                    "missing": "Wearing detection is state body 128. The confirming state is the recorded `a3952-state.bin` body with only the documented byte patched, so no hardware after-write capture exists."
                 },
                 {
                     "operation": "writeWearingTone",
@@ -8436,7 +8436,7 @@
                     "inbound": "core/crates/session/tests/a3936_a3952_a3968.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3936_a3952_a3968.rs::confirms_the_a3952_wearing_detection_and_tone_writes",
-                    "missing": "The wearing tone flag is state body 136. The confirming state is the recorded `a3952-pilot-state.bin` body with only the documented byte patched, so no hardware after-write capture exists."
+                    "missing": "The wearing tone flag is state body 136. The confirming state is the recorded `a3952-state.bin` body with only the documented byte patched, so no hardware after-write capture exists."
                 },
                 {
                     "operation": "resetButtons",
@@ -8562,15 +8562,15 @@
                     "core": "protocolFixture",
                     "firmware": "03.23",
                     "outbound": "lib/src/devices/soundcore/common/packet/inbound/serial_number_and_firmware_version.rs",
-                    "inbound": "core/data/a3953-pilot-state.bin",
+                    "inbound": "core/data/a3953-state.bin",
                     "result": "confirmedState"
                 },
                 {
                     "operation": "readState",
                     "core": "legacyFixture",
                     "firmware": "03.23",
-                    "outbound": "core/data/a3953-pilot-state.bin",
-                    "inbound": "core/data/a3953-pilot-state.bin",
+                    "outbound": "core/data/a3953-state.bin",
+                    "inbound": "core/data/a3953-state.bin",
                     "result": "confirmedState"
                 },
                 {
@@ -8743,7 +8743,7 @@
                 {
                     "operation": "readState",
                     "core": "captureReplay",
-                    "inbound": "core/data/a3954-pilot-state.bin",
+                    "inbound": "core/data/a3954-state.bin",
                     "hardware": "https://github.com/SckraT/OpenSCL4/issues/155",
                     "result": "confirmedState",
                     "test": "cli/tests/pilot_a3954.rs::pilot_reads_virtual_a3954"
@@ -8996,14 +8996,14 @@
                 {
                     "operation": "readAirPressure",
                     "core": "captureReplay",
-                    "inbound": "core/data/a3954-pilot-state.bin",
+                    "inbound": "core/data/a3954-state.bin",
                     "result": "confirmedState",
                     "test": "core/crates/session/tests/a3954_parity.rs::reads_the_air_pressure_and_easy_chat_from_the_measured_states"
                 },
                 {
                     "operation": "readEasyChat",
                     "core": "captureReplay",
-                    "inbound": "core/data/a3954-pilot-state.bin",
+                    "inbound": "core/data/a3954-state.bin",
                     "result": "confirmedState",
                     "test": "core/crates/session/tests/a3954_parity.rs::reads_the_air_pressure_and_easy_chat_from_the_measured_states"
                 },
@@ -9134,16 +9134,16 @@
                     "operation": "identify",
                     "core": "legacyFixture",
                     "firmware": "01.61",
-                    "outbound": "core/data/a3955-pilot-state.bin",
-                    "inbound": "core/data/a3955-pilot-state.bin",
+                    "outbound": "core/data/a3955-state.bin",
+                    "inbound": "core/data/a3955-state.bin",
                     "result": "confirmedState"
                 },
                 {
                     "operation": "readState",
                     "core": "legacyFixture",
                     "firmware": "01.61",
-                    "outbound": "core/data/a3955-pilot-state.bin",
-                    "inbound": "core/data/a3955-pilot-state.bin",
+                    "outbound": "core/data/a3955-state.bin",
+                    "inbound": "core/data/a3955-state.bin",
                     "result": "confirmedState"
                 },
                 {
@@ -9151,7 +9151,7 @@
                     "core": "legacyFixture",
                     "firmware": "01.61",
                     "outbound": "core/crates/session/tests/a3947_a3955.rs",
-                    "inbound": "core/data/a3955-pilot-state.bin",
+                    "inbound": "core/data/a3955-state.bin",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3947_a3955.rs::confirms_p40i_sound_mode_and_equalizer_from_preset_replies"
                 },
@@ -9163,14 +9163,14 @@
                     "inbound": "core/crates/session/tests/a3947_a3955.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3947_a3955.rs::confirms_the_p40i_ambient_sound_mode_cycle_from_a_fresh_state",
-                    "missing": "The legacy `06 82` body is the one-byte cycle mask: noise canceling, transparency and normal occupy bits 0, 1 and 2. The measured P40i state byte at body offset 118 is `0x35`; its reserved upper bits are outside the transferred setting. The confirming reply is the measured `a3955-pilot-state.bin` body with only those documented low bits patched, so no hardware after-write capture exists."
+                    "missing": "The legacy `06 82` body is the one-byte cycle mask: noise canceling, transparency and normal occupy bits 0, 1 and 2. The measured P40i state byte at body offset 118 is `0x35`; its reserved upper bits are outside the transferred setting. The confirming reply is the measured `a3955-state.bin` body with only those documented low bits patched, so no hardware after-write capture exists."
                 },
                 {
                     "operation": "writeEqualizer",
                     "core": "legacyFixture",
                     "firmware": "01.61",
                     "outbound": "core/data/a3955-eq-write.bin",
-                    "inbound": "core/data/a3955-pilot-state.bin",
+                    "inbound": "core/data/a3955-state.bin",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3947_a3955.rs::confirms_p40i_sound_mode_and_equalizer_from_preset_replies",
                     "missing": "The measured A3955 state reports only the first equalizer channel; the second block starts with the absent marker (`FF`). No hardware `01 01` reply after `03 87` was captured, so the post-write reply of the second channel and the applied DRC curve are unmeasured; the confirmation reply reconstructs the recorded state at documented offsets. Confirmation uses the measured first channel; an absent second block (`FF`) is accepted, while a present contradictory second channel or a stale first channel is a typed `EqualizerMismatch` (`core/crates/session/tests/a3947_a3955.rs::rejects_contradictory_and_stale_equalizer_read_backs_for_the_liberty_and_p40i_family`)."
@@ -9192,7 +9192,7 @@
                     "inbound": "core/crates/session/tests/a3947_a3955.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3947_a3955.rs::a3955_touch_tone_low_battery_and_limiter_are_confirmed_from_the_state",
-                    "missing": "Touch tone is state body 134. The confirming state is the recorded `a3955-pilot-state.bin` body with only the documented byte patched, so no hardware after-write capture exists."
+                    "missing": "Touch tone is state body 134. The confirming state is the recorded `a3955-state.bin` body with only the documented byte patched, so no hardware after-write capture exists."
                 },
                 {
                     "operation": "writeLowBatteryPrompt",
@@ -9202,7 +9202,7 @@
                     "inbound": "core/crates/session/tests/a3947_a3955.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3947_a3955.rs::a3955_touch_tone_low_battery_and_limiter_are_confirmed_from_the_state",
-                    "missing": "The low battery prompt is state body 142. The confirming state is the recorded `a3955-pilot-state.bin` body with only the documented byte patched, so no hardware after-write capture exists."
+                    "missing": "The low battery prompt is state body 142. The confirming state is the recorded `a3955-state.bin` body with only the documented byte patched, so no hardware after-write capture exists."
                 },
                 {
                     "operation": "writeLimitHighVolume",
@@ -9310,7 +9310,7 @@
                     "inbound": "core/crates/session/tests/a3947_a3955.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3947_a3955.rs::a3955_auto_power_off_sixty_minutes_is_confirmed_from_a_fresh_state",
-                    "missing": "The legacy writer sends `01 86` with the two-byte body `[enabled, duration index]`; the sixty-minute entry is index 3 and the confirmed state carries the pair at 139..141. The confirming reply is the recorded `a3955-pilot-state.bin` body with only those documented bytes patched, so no hardware after-write capture exists."
+                    "missing": "The legacy writer sends `01 86` with the two-byte body `[enabled, duration index]`; the sixty-minute entry is index 3 and the confirmed state carries the pair at 139..141. The confirming reply is the recorded `a3955-state.bin` body with only those documented bytes patched, so no hardware after-write capture exists."
                 },
                 {
                     "operation": "resetButtons",
@@ -9418,22 +9418,22 @@
                     "core": "protocolFixture",
                     "firmware": "03.90",
                     "outbound": "lib/src/devices/soundcore/common/packet/inbound/serial_number_and_firmware_version.rs",
-                    "inbound": "core/data/a3957-pilot-state.bin",
+                    "inbound": "core/data/a3957-state.bin",
                     "result": "confirmedState"
                 },
                 {
                     "operation": "readState",
                     "core": "legacyFixture",
                     "firmware": "03.90",
-                    "outbound": "core/data/a3957-pilot-state.bin",
-                    "inbound": "core/data/a3957-pilot-state.bin",
+                    "outbound": "core/data/a3957-state.bin",
+                    "inbound": "core/data/a3957-state.bin",
                     "result": "confirmedState"
                 },
                 {
                     "operation": "readSoundSettings",
                     "core": "legacyFixture",
-                    "outbound": "core/data/a3957-pilot-state.bin",
-                    "inbound": "core/data/a3957-pilot-state.bin",
+                    "outbound": "core/data/a3957-state.bin",
+                    "inbound": "core/data/a3957-state.bin",
                     "result": "confirmedState",
                     "test": "core/crates/models/src/a3957.rs::tests::reads_the_documented_sound_settings"
                 },
@@ -9577,7 +9577,7 @@
                     "inbound": "core/data/a3944-a3945-a3948-a3959-state-reference.json",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3944_family.rs::confirms_the_a3959_ambient_sound_mode_cycle_from_a_fresh_state",
-                    "missing": "The legacy `06 82` body is the one-byte cycle mask: noise canceling, transparency and normal occupy bits 0, 1 and 2. The measured A3959 state byte at body offset 63 is `0x33`; its reserved upper bits are outside the transferred setting. The confirming reply is the measured `a3959-pilot-state.bin` body with only those documented low bits patched, so no hardware after-write capture exists."
+                    "missing": "The legacy `06 82` body is the one-byte cycle mask: noise canceling, transparency and normal occupy bits 0, 1 and 2. The measured A3959 state byte at body offset 63 is `0x33`; its reserved upper bits are outside the transferred setting. The confirming reply is the measured `a3959-state.bin` body with only those documented low bits patched, so no hardware after-write capture exists."
                 },
                 {
                     "operation": "writeEqualizer",
@@ -9609,7 +9609,7 @@
                     "operation": "writeButton",
                     "core": "legacyFixture",
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
-                    "inbound": "core/data/a3959-pilot-state.bin",
+                    "inbound": "core/data/a3959-state.bin",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3944_family.rs::confirms_the_a3959_button_action_and_disabled_values"
                 },
@@ -9828,8 +9828,8 @@
                     "operation": "identify",
                     "core": "legacyFixture",
                     "firmware": "01.65",
-                    "outbound": "core/data/a3968-pilot-state.bin",
-                    "inbound": "core/data/a3968-pilot-state.bin",
+                    "outbound": "core/data/a3968-state.bin",
+                    "inbound": "core/data/a3968-state.bin",
                     "result": "confirmedState",
                     "test": "core/crates/models/tests/dual_battery_family.rs::identifies_every_registered_dual_battery_code_from_its_state"
                 },
@@ -9837,8 +9837,8 @@
                     "operation": "readState",
                     "core": "legacyFixture",
                     "firmware": "01.65",
-                    "outbound": "core/data/a3968-pilot-state.bin",
-                    "inbound": "core/data/a3968-pilot-state.bin",
+                    "outbound": "core/data/a3968-state.bin",
+                    "inbound": "core/data/a3968-state.bin",
                     "result": "confirmedState",
                     "test": "core/crates/session/tests/dual_battery_family.rs::reads_the_recorded_state_of_each_dual_battery_model"
                 },
@@ -9892,7 +9892,7 @@
                     "inbound": "core/crates/session/tests/a3936_a3952_a3968.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3936_a3952_a3968.rs::confirms_the_a3968_touch_tone_write",
-                    "missing": "Touch tone is state body 127. The confirming state is the recorded `a3968-pilot-state.bin` body with only the documented byte patched, so no hardware after-write capture exists."
+                    "missing": "Touch tone is state body 127. The confirming state is the recorded `a3968-state.bin` body with only the documented byte patched, so no hardware after-write capture exists."
                 },
                 {
                     "operation": "writeSurroundSound",
@@ -10295,8 +10295,8 @@
                 {
                     "operation": "identify",
                     "core": "legacyFixture",
-                    "outbound": "core/data/d1202-pilot-state.bin",
-                    "inbound": "core/data/d1202-pilot-state.bin",
+                    "outbound": "core/data/d1202-state.bin",
+                    "inbound": "core/data/d1202-state.bin",
                     "result": "confirmedState",
                     "metadata": "core/data/README.md#d1202-and-d1202c-pilot-states",
                     "firmware": "01.83"
@@ -10304,8 +10304,8 @@
                 {
                     "operation": "identifyWithoutMetadata",
                     "core": "legacyFixture",
-                    "outbound": "core/data/d1202-pilot-state.bin",
-                    "inbound": "core/data/d1202-pilot-state.bin",
+                    "outbound": "core/data/d1202-state.bin",
+                    "inbound": "core/data/d1202-state.bin",
                     "result": "readOnlyAmbiguous",
                     "test": "core/crates/session/tests/d1202_family.rs::identification_uses_only_the_recorded_connection_metadata",
                     "metadata": "core/data/README.md#d1202-and-d1202c-pilot-states",
@@ -10314,8 +10314,8 @@
                 {
                     "operation": "readState",
                     "core": "legacyFixture",
-                    "outbound": "core/data/d1202-pilot-state.bin",
-                    "inbound": "core/data/d1202-pilot-state.bin",
+                    "outbound": "core/data/d1202-state.bin",
+                    "inbound": "core/data/d1202-state.bin",
                     "result": "confirmedState",
                     "firmware": "01.83"
                 },
@@ -10572,8 +10572,8 @@
                 {
                     "operation": "identify",
                     "core": "legacyFixture",
-                    "outbound": "core/data/d1202c-pilot-state.bin",
-                    "inbound": "core/data/d1202c-pilot-state.bin",
+                    "outbound": "core/data/d1202c-state.bin",
+                    "inbound": "core/data/d1202c-state.bin",
                     "result": "confirmedState",
                     "metadata": "core/data/README.md#d1202-and-d1202c-pilot-states",
                     "firmware": "04.89"
@@ -10581,8 +10581,8 @@
                 {
                     "operation": "identifyWithoutMetadata",
                     "core": "legacyFixture",
-                    "outbound": "core/data/d1202c-pilot-state.bin",
-                    "inbound": "core/data/d1202c-pilot-state.bin",
+                    "outbound": "core/data/d1202c-state.bin",
+                    "inbound": "core/data/d1202c-state.bin",
                     "result": "readOnlyAmbiguous",
                     "test": "core/crates/session/tests/d1202_family.rs::identification_uses_only_the_recorded_connection_metadata",
                     "metadata": "core/data/README.md#d1202-and-d1202c-pilot-states",
@@ -10591,8 +10591,8 @@
                 {
                     "operation": "readState",
                     "core": "legacyFixture",
-                    "outbound": "core/data/d1202c-pilot-state.bin",
-                    "inbound": "core/data/d1202c-pilot-state.bin",
+                    "outbound": "core/data/d1202c-state.bin",
+                    "inbound": "core/data/d1202c-state.bin",
                     "result": "confirmedState",
                     "firmware": "04.89"
                 },

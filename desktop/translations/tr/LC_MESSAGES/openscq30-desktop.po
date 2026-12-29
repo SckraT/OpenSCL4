@@ -949,6 +949,9 @@ msgstr "Geçerli ayarlarınızı kaydedin ve birlikte uygulamak istediklerinizi 
 msgid "Create preset"
 msgstr "Ön ayar oluştur"
 
+msgid "The preset or connection changed. Select the preset again."
+msgstr "Ön ayar veya bağlantı değişti. Ön ayarı yeniden seçin."
+
 msgid "Settings in these presets are unavailable now, so they will not be applied."
 msgstr "Bu ön ayarlardaki bazı ayarlar şu anda kullanılamıyor ve uygulanmayacak."
 
@@ -1098,8 +1101,8 @@ msgstr "Hakkında"
 msgid "OpenSCL4 {} · free software under the GNU GPL 3."
 msgstr "OpenSCL4 {} · free software under the GNU GPL 3."
 
-msgid "More"
-msgstr "Daha fazla"
+msgid "Based on {} by Kyle Scheuing and contributors."
+msgstr "Kyle Scheuing ve katkıda bulunanların geliştirdiği {} temel alınmıştır."
 
 msgid "Diagnostics"
 msgstr "Tanılama"

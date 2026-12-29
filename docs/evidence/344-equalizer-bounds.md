@@ -1,5 +1,7 @@
 # #344 Desktop: the equalizer chart's right edge
 
+Historical screenshot paths and filename patterns refer to the [UIA archive](screenshots.md).
+
 The verified revision is `b0ffec927`, the code commit of `codex/344-equalizer-bounds` on top of
 `345b4ddc23b1ca78d6a967109db88c55cc1268cc` (`master` after the wave-2 merges). The ticket's triage comment chose
 variant (a): the drawn region is bounded by the first and the last band's centres, the fill and the curve keep those

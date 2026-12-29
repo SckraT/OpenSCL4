@@ -16,6 +16,7 @@ import com.oppzippy.openscq30.lib.bindings.ModularSessionService
 import com.oppzippy.openscq30.lib.bindings.ModularSessionView
 import com.oppzippy.openscq30.lib.bindings.ModularSoundModeSetting
 import com.oppzippy.openscq30.lib.bindings.ModularStoredPresetApply
+import com.oppzippy.openscq30.lib.bindings.ModularStoredPresetTarget
 import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
 import com.oppzippy.openscq30.lib.wrapper.Value
 import java.io.File
@@ -145,10 +146,6 @@ class ModularDeviceService internal constructor(
      */
     internal val subscriptionCount: Long
         get() = synchronized(lock) { nextRegistrationId }
-
-    /** The current snapshot of the active registration, if the service owns one. */
-    internal val activeSessionView: ModularSessionView?
-        get() = synchronized(lock) { session?.let { _sessionView.value } }
 
     /**
      * Identifies the session that is open now, or null while the service is closed.
@@ -305,8 +302,7 @@ class ModularDeviceService internal constructor(
     /** Toggles one stored quick-preset field bound to the displayed revision. */
     suspend fun toggleStoredQuickPresetField(
         store: String,
-        model: String,
-        name: String,
+        target: ModularStoredPresetTarget,
         settingId: String,
         enabled: Boolean,
         expectedRevision: Long,
@@ -317,8 +313,7 @@ class ModularDeviceService internal constructor(
             store = store,
             sessionToken = active.sessionToken,
             revision = expectedRevision.toULong(),
-            model = model,
-            name = name,
+            target = target,
             settingId = settingId,
             isEnabled = enabled,
         )
@@ -327,8 +322,7 @@ class ModularDeviceService internal constructor(
     /** Deletes one stored quick preset bound to the displayed revision. */
     suspend fun deleteStoredQuickPreset(
         store: String,
-        model: String,
-        name: String,
+        target: ModularStoredPresetTarget,
         expectedRevision: Long,
         expectedSession: ModularSessionToken,
     ): ModularWriteResult = withContext(NonCancellable + dispatcher) {
@@ -337,8 +331,7 @@ class ModularDeviceService internal constructor(
             store = store,
             sessionToken = active.sessionToken,
             revision = expectedRevision.toULong(),
-            model = model,
-            name = name,
+            target = target,
         )
     }
 

@@ -54,8 +54,8 @@ mod tests {
 
     /// The masked `01 01` state responses from `core/data` and the measured
     /// equalizer write bodies from the legacy golden tests.
-    const A3947_STATE: &[u8] = include_bytes!("../../../data/a3947-pilot-state.bin");
-    const A3955_STATE: &[u8] = include_bytes!("../../../data/a3955-pilot-state.bin");
+    const A3947_STATE: &[u8] = include_bytes!("../../../data/a3947-state.bin");
+    const A3955_STATE: &[u8] = include_bytes!("../../../data/a3955-state.bin");
     const A3947_EQ_WRITE: &[u8] = include_bytes!("../../../data/a3947-eq-write.bin");
     const A3955_EQ_WRITE: &[u8] = include_bytes!("../../../data/a3955-eq-write.bin");
     const BUTTON_COMMAND: [u8; 2] = [0x04, 0x81];

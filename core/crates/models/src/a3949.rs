@@ -282,118 +282,7 @@ pub type Preset = crate::FactoryPreset;
 /// setting handler can produce is one of these presets with the preset's own
 /// curve. Source:
 /// `lib/src/devices/soundcore/common/modules/equalizer.rs`.
-pub const PRESETS: [Preset; 22] = [
-    Preset {
-        id: 0,
-        name: "SoundcoreSignature",
-        volume_adjustments: [0, 0, 0, 0, 0, 0, 0, 0, 0, -120],
-    },
-    Preset {
-        id: 1,
-        name: "Acoustic",
-        volume_adjustments: [40, 10, 20, 20, 40, 40, 40, 20, 0, -120],
-    },
-    Preset {
-        id: 2,
-        name: "BassBooster",
-        volume_adjustments: [40, 30, 10, 0, 0, 0, 0, 0, 0, -120],
-    },
-    Preset {
-        id: 3,
-        name: "BassReducer",
-        volume_adjustments: [-40, -30, -10, 0, 0, 0, 0, 0, 0, -120],
-    },
-    Preset {
-        id: 4,
-        name: "Classical",
-        volume_adjustments: [30, 30, -20, -20, 0, 20, 30, 40, 0, -120],
-    },
-    Preset {
-        id: 5,
-        name: "Podcast",
-        volume_adjustments: [-30, 20, 40, 40, 30, 20, 0, -20, 0, -120],
-    },
-    Preset {
-        id: 6,
-        name: "Dance",
-        volume_adjustments: [20, -30, -10, 10, 20, 20, 10, -30, 0, -120],
-    },
-    Preset {
-        id: 7,
-        name: "Deep",
-        volume_adjustments: [20, 10, 30, 30, 20, -20, -40, -50, 0, -120],
-    },
-    Preset {
-        id: 8,
-        name: "Electronic",
-        volume_adjustments: [30, 20, -20, 20, 10, 20, 30, 30, 0, -120],
-    },
-    Preset {
-        id: 9,
-        name: "Flat",
-        volume_adjustments: [-20, -20, -10, 0, 0, 0, -20, -20, 0, -120],
-    },
-    Preset {
-        id: 10,
-        name: "HipHop",
-        volume_adjustments: [20, 30, -10, -10, 20, -10, 20, 30, 0, -120],
-    },
-    Preset {
-        id: 11,
-        name: "Jazz",
-        volume_adjustments: [20, 20, -20, -20, 0, 20, 30, 40, 0, -120],
-    },
-    Preset {
-        id: 12,
-        name: "Latin",
-        volume_adjustments: [0, 0, -20, -20, -20, 0, 30, 50, 0, -120],
-    },
-    Preset {
-        id: 13,
-        name: "Lounge",
-        volume_adjustments: [-10, 20, 40, 30, 0, -20, 20, 10, 0, -120],
-    },
-    Preset {
-        id: 14,
-        name: "Piano",
-        volume_adjustments: [0, 30, 30, 20, 40, 50, 30, 40, 0, -120],
-    },
-    Preset {
-        id: 15,
-        name: "Pop",
-        volume_adjustments: [-10, 10, 30, 30, 10, -10, -20, -30, 0, -120],
-    },
-    Preset {
-        id: 16,
-        name: "RnB",
-        volume_adjustments: [60, 20, -20, -20, 20, 30, 30, 40, 0, -120],
-    },
-    Preset {
-        id: 17,
-        name: "Rock",
-        volume_adjustments: [30, 20, -10, -10, 10, 30, 40, 50, 0, -120],
-    },
-    Preset {
-        id: 18,
-        name: "SmallSpeakers",
-        volume_adjustments: [40, 30, 10, 0, -20, -30, -40, -40, 0, -120],
-    },
-    Preset {
-        id: 19,
-        name: "SpokenWord",
-        volume_adjustments: [-30, -20, 10, 20, 20, 10, 0, -30, 0, -120],
-    },
-    Preset {
-        id: 20,
-        name: "TrebleBooster",
-        volume_adjustments: [-20, -20, -20, -10, 10, 20, 20, 40, 0, -120],
-    },
-    Preset {
-        id: 21,
-        name: "TrebleReducer",
-        volume_adjustments: [0, 0, 0, -20, -30, -40, -40, -60, 0, -120],
-    },
-];
+pub const PRESETS: [Preset; 22] = crate::presets::COMMON_SETTINGS_TYPE_2_PRESETS;
 
 /// Whether the curve is exactly one of the legacy A3949 preset-table entries.
 ///
@@ -434,7 +323,7 @@ mod tests {
             preset_id: 0x000e,
             volume_adjustments: PIANO_CURVE,
         };
-        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let state = include_bytes!("../../../data/a3949-state.bin");
         let body = &state[9..state.len() - 1];
         assert_eq!(
             equalizer_write_body(setting, body).expect("measured layout"),
@@ -593,7 +482,7 @@ mod tests {
 
     #[test]
     fn every_legacy_preset_matches_its_full_reference_write_body() {
-        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let state = include_bytes!("../../../data/a3949-state.bin");
         let body = &state[9..state.len() - 1];
         for (preset, expected) in PRESETS.iter().zip(PRESET_WRITE_BODIES.iter()) {
             let setting = EqualizerSetting {
@@ -611,7 +500,7 @@ mod tests {
 
     #[test]
     fn equalizer_write_rejects_an_arbitrary_curve() {
-        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let state = include_bytes!("../../../data/a3949-state.bin");
         let body = &state[9..state.len() - 1];
         for setting in [
             EqualizerSetting {
@@ -637,7 +526,7 @@ mod tests {
 
     #[test]
     fn equalizer_write_rejects_a_missing_band_block() {
-        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let state = include_bytes!("../../../data/a3949-state.bin");
         let mut body = state[9..state.len() - 1].to_vec();
         body[A3949_EQUALIZER_BANDS.start] = u8::MAX;
         let setting = EqualizerSetting {
@@ -652,7 +541,7 @@ mod tests {
 
     #[test]
     fn equalizer_write_rejects_a_disconnected_pair() {
-        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let state = include_bytes!("../../../data/a3949-state.bin");
         let mut body = state[9..state.len() - 1].to_vec();
         let setting = EqualizerSetting {
             preset_id: 0x000e,
@@ -675,7 +564,7 @@ mod tests {
     /// block is not present.
     #[test]
     fn absent_band_block_reports_no_curve() {
-        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let state = include_bytes!("../../../data/a3949-state.bin");
         let mut body = state[9..state.len() - 1].to_vec();
         body[A3949_EQUALIZER_BANDS.start] = u8::MAX;
         let decoded = decode_state(&body).expect("measured layout");
@@ -688,7 +577,7 @@ mod tests {
     /// band value that the legacy structure clamps to the highest gain.
     #[test]
     fn only_the_first_band_byte_marks_absence() {
-        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let state = include_bytes!("../../../data/a3949-state.bin");
         let mut body = state[9..state.len() - 1].to_vec();
         body[A3949_EQUALIZER_BANDS.start + 1] = u8::MAX;
         let decoded = decode_state(&body).expect("measured layout");
@@ -701,7 +590,7 @@ mod tests {
     /// preset-table curves are writable.
     #[test]
     fn equalizer_write_accepts_only_legacy_preset_curves() {
-        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let state = include_bytes!("../../../data/a3949-state.bin");
         let body = &state[9..state.len() - 1];
         let piano = EqualizerSetting {
             preset_id: 0x000e,
@@ -736,7 +625,7 @@ mod tests {
 
     #[test]
     fn every_legacy_preset_is_a_writable_curve() {
-        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let state = include_bytes!("../../../data/a3949-state.bin");
         let body = &state[9..state.len() - 1];
         for preset in PRESETS {
             let setting = EqualizerSetting {
@@ -757,7 +646,7 @@ mod tests {
 
     #[test]
     fn absent_band_block_refuses_the_equalizer_write() {
-        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let state = include_bytes!("../../../data/a3949-state.bin");
         let mut body = state[9..state.len() - 1].to_vec();
         body[A3949_EQUALIZER_BANDS.start] = u8::MAX;
         let setting = EqualizerSetting {
@@ -772,7 +661,7 @@ mod tests {
 
     #[test]
     fn button_writes_use_the_legacy_side_and_button_ids() {
-        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let state = include_bytes!("../../../data/a3949-state.bin");
         let body = &state[9..state.len() - 1];
         let decoded = decode_state(body).expect("measured layout");
         for (button, gesture, [side, button_id]) in BUTTON_CASES {
@@ -807,7 +696,7 @@ mod tests {
     /// the fresh TWS status and keeps the neighbouring half.
     #[test]
     fn button_writes_pack_the_selected_half_and_keep_the_neighbouring_half() {
-        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let state = include_bytes!("../../../data/a3949-state.bin");
         let body = state[9..state.len() - 1].to_vec();
         let connected = decode_state(&body).expect("measured layout");
         // The measured left long press entry is `32`: connected 2, disconnected 3.
@@ -854,7 +743,7 @@ mod tests {
     /// TWS status differs still compares that half instead of the other one.
     #[test]
     fn button_write_expectations_follow_the_write_time_tws_status() {
-        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let state = include_bytes!("../../../data/a3949-state.bin");
         let body = state[9..state.len() - 1].to_vec();
         let connected = decode_state(&body).expect("measured layout");
         let expected = connected
@@ -886,7 +775,7 @@ mod tests {
 
     #[test]
     fn button_actions_are_limited_to_the_legacy_a3949_assignments() {
-        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let state = include_bytes!("../../../data/a3949-state.bin");
         let body = &state[9..state.len() - 1];
         let decoded = decode_state(body).expect("measured layout");
         // `COMMON_ACTIONS_WITHOUT_SOUND_MODES` in the legacy A3949 registration.
@@ -919,7 +808,7 @@ mod tests {
 
     #[test]
     fn touch_tone_uses_the_measured_flag_body() {
-        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let state = include_bytes!("../../../data/a3949-state.bin");
         let body = &state[9..state.len() - 1];
         let decoded = decode_state(body).expect("measured layout");
         assert_eq!(

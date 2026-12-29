@@ -949,6 +949,9 @@ msgstr "Enregistrez vos réglages actuels et choisissez ceux à appliquer ensemb
 msgid "Create preset"
 msgstr "Créer un préréglage"
 
+msgid "The preset or connection changed. Select the preset again."
+msgstr "Le préréglage ou la connexion a changé. Sélectionnez à nouveau le préréglage."
+
 msgid "Settings in these presets are unavailable now, so they will not be applied."
 msgstr "Certains reglages de ces prereglages ne sont pas disponibles actuellement et ne seront pas appliques."
 
@@ -1098,8 +1101,8 @@ msgstr "À propos"
 msgid "OpenSCL4 {} · free software under the GNU GPL 3."
 msgstr "OpenSCL4 {} · free software under the GNU GPL 3."
 
-msgid "More"
-msgstr "En savoir plus"
+msgid "Based on {} by Kyle Scheuing and contributors."
+msgstr "Basé sur {}, créé par Kyle Scheuing et les contributeurs du projet."
 
 msgid "Diagnostics"
 msgstr "Diagnostic"

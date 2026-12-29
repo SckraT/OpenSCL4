@@ -12,7 +12,7 @@ mod tests {
     const A3388_STATE: &[u8] = include_bytes!("../../../data/a3388-paired-state.bin");
     const A3876_STATE: &[u8] = include_bytes!("../../../data/a3876-paired-state.bin");
     const D1101_STATE: &[u8] = include_bytes!("../../../data/d1101-paired-state.bin");
-    const A3062_STATE: &[u8] = include_bytes!("../../../data/a3062-pilot-state.bin");
+    const A3062_STATE: &[u8] = include_bytes!("../../../data/a3062-state.bin");
 
     /// The reference curve used by the legacy DRC test, extended with the two
     /// invisible bands' defaults.

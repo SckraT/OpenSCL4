@@ -41,6 +41,43 @@ class ModularPilotStoredPresetTargetTest {
     }
 
     @Test
+    fun applyingFromTheVirtualDeviceSurvivesReentryUntilTheRecordChanges() = runBlocking {
+        rig = StoredPresetRig(models = listOf("A3954"))
+        val record = StoredQuickPresetIdentity("В дороге", 7L)
+        val library = FakeStoredQuickPresetLibrary(
+            identitiesResult = StoredQuickPresetIdentities.Available(listOf(record)),
+            result = ModularPilotStoredPresetResult(
+                ModularPilotWriteOutcome.Applied(snapshot().toPilotSnapshot()),
+                omittedFields = 0,
+                presetRevision = record.revision,
+            ),
+        )
+        val first = rig.viewModel(library)
+        rig.awaitReady(first)
+        val displayed = awaitState(first) { it.storedPresetTargets.isNotEmpty() }
+        first.applyStoredPreset(displayed.storedPresetTargets.single())
+        awaitState(first) { it.storedPresetResult != null }
+        val published = rig.coordinator.pilotState.value
+        assertEquals(record, published.lastAppliedPreset)
+        assertTrue(published.sequence > displayed.sequence)
+
+        first.onScreenLeft()
+        val second = rig.viewModel(library)
+        val restored = awaitState(second) { it.storedPresetTargets.isNotEmpty() }
+        assertEquals(displayed.sessionToken, restored.sessionToken)
+        assertEquals(published.sequence, restored.sequence)
+        assertEquals(record, rig.coordinator.pilotState.value.lastAppliedPreset)
+        assertEquals(1, rig.sessions.created.size)
+        assertEquals(1, rig.sessions.last().subscribeCount)
+
+        library.identitiesResult = StoredQuickPresetIdentities.Available(listOf(record.copy(revision = 8L)))
+        library.emitStoreUpdate()
+        awaitState(second) { it.storedPresetRevisions[record.name] == 8L }
+        assertNull(rig.coordinator.pilotState.value.lastAppliedPreset)
+        assertEquals(listOf(7L), library.appliedPresetRevisions)
+    }
+
+    @Test
     fun aCardOfAnotherModelIsNotApplied() = runBlocking {
         rig = StoredPresetRig(models = listOf("A3954", "A3062"))
         val storedPresets = FakeStoredQuickPresetLibrary(
@@ -334,10 +371,10 @@ class ModularPilotStoredPresetTargetTest {
 
 /** One service, coordinator and session factory of a stored-preset identity test. */
 private class StoredPresetRig(models: List<String>) {
-    private val sessions = FakeModularSessions(models = models)
+    val sessions = FakeModularSessions(models = models)
     private val service = ModularDeviceService(Dispatchers.IO) { sessions() }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val coordinator = AutoConnectCoordinator(
+    val coordinator = AutoConnectCoordinator(
         session = service,
         isAutoConnectEnabled = { true },
         scope = scope,

@@ -58,7 +58,7 @@ import org.junit.Test
  * - [D1202C_STATE_FRAME] and [D1202_STATE_FRAME] are anonymized hardware captures. The first is built from
  *   the R60i NC state capture of upstream OpenSCQ30 issue #311, the second from the P31i state capture of
  *   issue #237. Both replace the captured serial with a synthetic one and recalculate the frame checksum;
- *   they are byte-identical to `core/data/d1202c-pilot-state.bin` and `core/data/d1202-pilot-state.bin`.
+ *   they are byte-identical to `core/data/d1202c-state.bin` and `core/data/d1202-state.bin`.
  * - [D1202_PEERS_PAGE_1] and [D1202_PEERS_PAGE_2] are reconstructions, not captures: no physical peer-list
  *   capture exists, so the pages are built from the legacy `DualConnectionsDevicePacket` container with
  *   synthetic identifiers. They are byte-identical to `core/data/d1202-peers-page-1.bin` and
@@ -455,7 +455,7 @@ class ModularLinkLossRecoveryTest {
 
         /**
          * Anonymized R60i NC state capture of upstream OpenSCQ30 issue #311 with a synthetic serial and a
-         * recalculated checksum; byte-identical to `core/data/d1202c-pilot-state.bin`.
+         * recalculated checksum; byte-identical to `core/data/d1202c-state.bin`.
          */
         val D1202C_STATE_FRAME: ByteArray = decodeFrame(
             "Cf8AAAEBAaIAAQEJCQAAMDQuODkwNC44OTEyMDJURVNUMDAwMDAwMDAwNC44OQn+/oOMiIB5e4iXeHj//////////////wD///////////8A////////////AAAAAAAA////////////AP///////////wAAAArx8GZm9PRCQzMAQQEAAQAAADIBAQABAQMAXwAAAAEAAAAAAAAA//////9t",
@@ -463,7 +463,7 @@ class ModularLinkLossRecoveryTest {
 
         /**
          * Anonymized P31i state capture of upstream OpenSCQ30 issue #237 with the same synthetic serial and a
-         * recalculated checksum; byte-identical to `core/data/d1202-pilot-state.bin`.
+         * recalculated checksum; byte-identical to `core/data/d1202-state.bin`.
          */
         val D1202_STATE_FRAME: ByteArray = decodeFrame(
             "Cf8AAAEBAaIAAQEJCQAAMDEuODMwMS44MzEyMDJURVNUMDAwMDAwMDAwMS44MwMAAHh4eHh4eHh4eHj///////////////////////////////////////////8AAAD///////////////////////////8AAAr//2Nm//9ERDMAUAAAAAAAADIBAQABAQIAWgAAAAAAAAAAAAAA//////8Y",

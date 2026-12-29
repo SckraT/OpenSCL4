@@ -11,10 +11,8 @@ What is checked automatically (source paths, not only Cargo packages)
 Protected consumer paths (Rust sources and their Cargo manifests):
   * core/crates/**           modular core (no legacy surface allowed)
   * transports/**            modular transports (no legacy surface allowed)
-  * lib/src/client/**        shared client rules inside openscq30-lib; the
-                             library also contains needed shared modules, so
-                             the crate as a whole is never forbidden
-  * desktop/src/pilot/**     current Slint desktop client
+  * lib/src/**               shared rules, API and infrastructure
+  * desktop/src/**           entire desktop client including window and tray
   * android/src/**           Android/UniFFI adapter
   * cli/**                   CLI, including its tests
 
@@ -209,8 +207,8 @@ ALLOWLIST_RELATIVE = "scripts/legacy_boundary_allowlist.json"
 PROTECTED_AREAS = (
     "core/crates/",
     "transports/",
-    "lib/src/client/",
-    "desktop/src/pilot/",
+    "lib/src/",
+    "desktop/src/",
     "android/src/",
     "cli/",
 )

@@ -42,9 +42,8 @@ pub struct ConnectTarget {
     /// The Soundcore RFCOMM service seen during discovery, when the platform
     /// reports it.
     ///
-    /// The D1202 family needs this connection metadata to select between its
-    /// two public codes: both report the same state serial and the same
-    /// protocol formats.
+    /// Discovery can be stale by the time the platform opens the link. Only
+    /// [`TransportLink::service_uuid`] supplies evidence for identification.
     pub service: Option<[u8; 16]>,
 }
 
@@ -105,6 +104,12 @@ pub trait TransportProvider: Send + Sync + 'static {
 
 /// An open device connection.
 pub trait TransportLink: Send + 'static {
+    /// RFCOMM service used for this open, in network byte order. Return `None`
+    /// if the service is unknown or ambiguous. Never substitute a saved hint.
+    fn service_uuid(&self) -> Option<[u8; 16]> {
+        None
+    }
+
     /// Splits the connection into independently usable send and receive halves.
     fn split(self: Box<Self>) -> (Box<dyn LinkTx>, Box<dyn LinkRx>);
 }

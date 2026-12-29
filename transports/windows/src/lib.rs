@@ -79,24 +79,15 @@ async fn soundcore_service_uuid(address: u64) -> Option<[u8; 16]> {
         .ok()?
         .await
         .ok()?;
-    let service = soundcore_service(&device).await.ok()?;
-    let uuid = service
-        .ServiceId()
-        .and_then(|id| id.Uuid())
-        .map_err(classify_error)
-        .ok()?;
-    Some(uuid.to_u128().to_be_bytes())
+    let (_, uuid) = soundcore_service(&device).await.ok()?;
+    Some(uuid.to_be_bytes())
 }
 
 /// Resolves an explicitly selected, connected Classic Bluetooth device by its
 /// saved address.
 ///
-/// The returned target carries the Soundcore RFCOMM service UUID seen during
-/// discovery, so the session selects a public code from the profile it actually
-/// found. The D1202 family reports one state serial for both public codes and
-/// is selected by that UUID; when no Soundcore service UUID is available, the
-/// hint stays absent and the session keeps the family read-only instead of
-/// guessing from the saved record.
+/// The returned service describes discovery only. Each open selects the
+/// RFCOMM service again and reports that selection on the link.
 pub async fn connected_target_by_address(
     mac: RedactedMac,
 ) -> Result<ConnectTarget, TransportError> {
@@ -112,9 +103,7 @@ pub async fn connected_target_by_address(
     let service = soundcore_service(&device)
         .await
         .ok()
-        .and_then(|service| service.ServiceId().map_err(classify_error).ok())
-        .and_then(|id| id.Uuid().map_err(classify_error).ok())
-        .and_then(|uuid| soundcore_service_id(uuid.to_u128()));
+        .and_then(|(_, uuid)| soundcore_service_id(uuid));
     Ok(ConnectTarget { mac, service })
 }
 
@@ -143,7 +132,7 @@ impl TransportProvider for WindowsRfcommTransport {
             .await
             .map_err(classify_error)?;
         tracing::debug!("resolved connected Bluetooth device");
-        let service = soundcore_service(&device).await?;
+        let (service, uuid) = soundcore_service(&device).await?;
         tracing::debug!("selected Bluetooth RFCOMM service");
         let socket = Socket(StreamSocket::new().map_err(classify_error)?);
         socket
@@ -157,13 +146,13 @@ impl TransportProvider for WindowsRfcommTransport {
             .await
             .map_err(classify_error)?;
         tracing::debug!("opened Bluetooth RFCOMM socket");
-        Ok(Box::new(WindowsLink::new(socket)?))
+        Ok(Box::new(WindowsLink::new(socket, uuid.to_be_bytes())?))
     }
 }
 
 async fn soundcore_service(
     device: &BluetoothDevice,
-) -> Result<RfcommDeviceService, TransportError> {
+) -> Result<(RfcommDeviceService, u128), TransportError> {
     let result = device
         .GetRfcommServicesAsync()
         .map_err(classify_error)?
@@ -187,10 +176,10 @@ async fn soundcore_service(
             .map_err(classify_error)?
             .to_u128();
         if uuid & SOUNDCORE_UUID_MASK == SOUNDCORE_UUID {
-            return Ok(service);
+            return Ok((service, uuid));
         }
         if uuid == SERIAL_PORT_UUID {
-            serial_port = Some(service);
+            serial_port = Some((service, uuid));
         }
     }
     serial_port.ok_or(TransportError::Unavailable)
@@ -206,22 +195,31 @@ impl Drop for Socket {
 }
 
 struct WindowsLink {
+    service_uuid: [u8; 16],
     socket: Socket,
     input: AgileReference<IInputStream>,
 }
 
 impl WindowsLink {
-    fn new(socket: Socket) -> Result<Self, TransportError> {
+    fn new(socket: Socket, service_uuid: [u8; 16]) -> Result<Self, TransportError> {
         let input = socket
             .0
             .InputStream()
             .and_then(|stream| AgileReference::new(&stream))
             .map_err(classify_error)?;
-        Ok(Self { socket, input })
+        Ok(Self {
+            service_uuid,
+            socket,
+            input,
+        })
     }
 }
 
 impl TransportLink for WindowsLink {
+    fn service_uuid(&self) -> Option<[u8; 16]> {
+        Some(self.service_uuid)
+    }
+
     fn split(self: Box<Self>) -> (Box<dyn LinkTx>, Box<dyn LinkRx>) {
         (
             Box::new(WindowsTx(Some(self.socket))),
@@ -370,7 +368,10 @@ mod tests {
                 )?
                 .await?;
             let (mut peer, _) = listener.accept().await?;
-            let (mut tx, mut rx) = Box::new(WindowsLink::new(socket)?).split();
+            let service = SERIAL_PORT_UUID.to_be_bytes();
+            let link = Box::new(WindowsLink::new(socket, service)?);
+            assert_eq!(link.service_uuid(), Some(service));
+            let (mut tx, mut rx) = link.split();
 
             tx.send(Bytes::from_static(b"request")).await?;
             let mut request = [0; 7];

@@ -1336,9 +1336,7 @@ fn a3954_restored_airplane_and_wind_controls_are_confirmed_and_reversible() {
             inner: VirtualSoundcoreDevice::with_a3954_sound_mode_controls(REPLIES[0]),
             rewrite: Arc::new(move |bytes| {
                 if bytes.get(5..7) == Some(&[0x01, 0x01]) {
-                    bytes.copy_from_slice(include_bytes!(
-                        "../../../core/data/a3954-pilot-state.bin"
-                    ));
+                    bytes.copy_from_slice(include_bytes!("../../../core/data/a3954-state.bin"));
                     let reply = REPLIES[recorded.with_command(SOUND_MODE_WRITE).len()];
                     for (offset, value) in reply.into_iter().enumerate() {
                         rewrite_state_body_byte(bytes, 125 + offset, value);

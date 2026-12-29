@@ -28,6 +28,31 @@ function Import-ScenarioFunctions([string]$path, [string[]]$names) {
 
 class WindowsUiaTargetTests(unittest.TestCase):
     @unittest.skipUnless(PWSH, "PowerShell is required for the Windows UIA script tests")
+    def test_runs_keep_separate_results_and_honour_explicit_output(self):
+        source = r"""
+$ErrorActionPreference = 'Stop'
+. './windows-uia-guard.ps1'
+$root = (Get-Location).Path
+$first = New-WindowsUiaResultsDirectory $root
+Set-Content -LiteralPath (Join-Path $first 'capture.png') -Value 'previous'
+$second = New-WindowsUiaResultsDirectory $root
+if ($first -eq $second -or (Test-Path (Join-Path $second 'capture.png'))) {
+    throw 'The second run reused the first run directory.'
+}
+foreach ($directory in $first, $second) {
+    if (-not (Test-Path -LiteralPath $directory -PathType Container) -or
+        (Split-Path -Parent $directory) -ne (Join-Path $root '.local/uia')) {
+        throw "Unexpected results directory $directory"
+    }
+}
+$custom = New-WindowsUiaResultsDirectory $root 'custom output'
+if ($custom -ne (Join-Path $root 'custom output')) { throw 'Lost explicit output directory.' }
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            shutil.copy(ROOT / "scripts/windows-uia-guard.ps1", directory)
+            self.run_ps(source, cwd=Path(directory))
+
+    @unittest.skipUnless(PWSH, "PowerShell is required for the Windows UIA script tests")
     def test_pilot_cleanup_cannot_touch_inherited_processes_or_paths(self):
         source = r"""
 Import-ScenarioFunctions 'scripts/pilot-app-check.ps1' @('Remove-OwnedPilotResources')

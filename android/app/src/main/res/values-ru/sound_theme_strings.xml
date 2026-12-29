@@ -16,14 +16,9 @@
     <string name="sound_diagnostics">Диагностика</string>
     <string name="sound_logs_description">Скопировать последние записи для поиска причины неполадок</string>
     <string name="sound_my_devices">Мои устройства</string>
-    <string name="sound_your_devices">Ваши устройства.</string>
-    <string name="sound_your_devices_description">Все знакомые наушники в одном месте.</string>
-    <string name="sound_no_devices_yet">Ваш звук начинается здесь.</string>
-    <string name="sound_add_first_device">Добавьте наушники, чтобы настроить звук и управление.</string>
     <string name="sound_add_device">Добавить устройство</string>
     <string name="sound_pairing_system_hint">Выберите модель наушников. Сопряжение продолжится в системном окне Android.</string>
     <string name="sound_device_actions">Действия с %1$s</string>
-    <string name="sound_saved_device">Сохранённое устройство</string>
     <string name="sound_open_device">Открыть</string>
     <string name="sound_find_your_model">Найдём вашу модель.</string>
     <string name="sound_find_your_model_description">Выберите точную модель, чтобы видеть доступные для неё настройки.</string>

@@ -16,14 +16,9 @@
     <string name="sound_diagnostics">Diagnostics</string>
     <string name="sound_logs_description">Copy recent app logs to help troubleshoot issues</string>
     <string name="sound_my_devices">My devices</string>
-    <string name="sound_your_devices">Your devices.</string>
-    <string name="sound_your_devices_description">All your familiar headphones in one place.</string>
-    <string name="sound_no_devices_yet">Your sound starts here.</string>
-    <string name="sound_add_first_device">Add your headphones to adjust sound and controls.</string>
     <string name="sound_add_device">Add device</string>
     <string name="sound_pairing_system_hint">Choose your headphone model. Pairing continues in the Android system dialog.</string>
     <string name="sound_device_actions">Actions for %1$s</string>
-    <string name="sound_saved_device">Saved device</string>
     <string name="sound_open_device">Open</string>
     <string name="sound_find_your_model">Find your model.</string>
     <string name="sound_find_your_model_description">Choose the exact model so you see the controls your device supports.</string>

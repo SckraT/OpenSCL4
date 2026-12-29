@@ -45,6 +45,27 @@ def cell(capability, surface):
 
 
 class ValidDocumentTest(unittest.TestCase):
+    def test_move_requires_live_reference_update_even_when_the_old_name_is_in_a_comment(self):
+        with tempfile.TemporaryDirectory() as directory:
+            gate = load_gate()
+            gate.root = Path(directory)
+            source = gate.root / "old.rs"
+            source.write_text("#[test]\nfn works() {}\n", encoding="utf-8")
+            old = "test:old.rs::works"
+            self.assertIsNone(gate._resolve_evidence(old, None, None))
+            source.rename(gate.root / "new.rs")
+            source.write_text("// fn works() {}\nuse crate::new::works;\n", encoding="utf-8")
+            self.assertIsNotNone(gate._resolve_evidence(old, None, None))
+            self.assertIsNotNone(gate._resolve_evidence("source:old.rs::works", None, None))
+            self.assertIsNone(gate._resolve_evidence("test:new.rs::works", None, None))
+            self.assertIsNone(gate._resolve_evidence("source:new.rs::works", None, None))
+            self.assertIsNotNone(gate._resolve_evidence("source:new.rs", None, None))
+            log = gate.root / "docs/evidence/example-checks.txt"
+            log.parent.mkdir(parents=True)
+            log.write_text("FAIL last result was PASS example\n", encoding="utf-8")
+            self.assertIsNotNone(gate._resolve_evidence("run:docs/evidence/example-checks.txt::PASS example", None, None))
+            self.assertIsNotNone(gate._resolve_evidence("source:../new.rs::works", None, None))
+
     def setUp(self):
         self.gate = load_gate()
 
@@ -220,7 +241,7 @@ class DriverTest(unittest.TestCase):
         self.assertEqual(0, report.returncode, report.stderr)
         self.assertIn("Readiness:", report.stdout)
         self.assertIn("3403/3403 = 100.0%", report.stdout)
-        self.assertIn("desktop-pilot", report.stdout)
+        self.assertIn("desktop-session", report.stdout)
         check = subprocess.run(
             [sys.executable, str(SCRIPT), "--check"],
             cwd=ROOT,
@@ -337,12 +358,12 @@ class InvalidDocumentTest(unittest.TestCase):
 
     def test_verified_without_evidence_is_reported(self):
         model = _model(self.gate.data, "A3004")
-        model["capabilities"][0]["release-desktop"] = {"status": "verified"}
+        model["capabilities"][0]["desktop-reference"] = {"status": "verified"}
         self.assertIn("verified needs evidence", self.errors())
 
     def test_verified_with_unresolvable_evidence_is_reported(self):
         model = _model(self.gate.data, "A3004")
-        model["capabilities"][0]["release-desktop"]["evidence"] = [
+        model["capabilities"][0]["desktop-reference"]["evidence"] = [
             "source:docs/does-not-exist.md"
         ]
         self.assertIn("does not exist", self.errors())
@@ -460,8 +481,8 @@ class InvalidDocumentTest(unittest.TestCase):
         self.gate.data["application"].append(
             {
                 "id": "app:unexpected",
-                "release-desktop": "unknown",
-                "desktop-pilot": "unknown",
+                "desktop-reference": "unknown",
+                "desktop-session": "unknown",
             }
         )
         self.assertIn("unexpected application capabilities", self.errors())

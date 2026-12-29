@@ -1,3 +1,10 @@
+function New-WindowsUiaResultsDirectory([string]$RepoRoot, [string]$OutDir) {
+    if (-not $OutDir) {
+        $OutDir = Join-Path $RepoRoot ".local/uia/$([guid]::NewGuid().ToString('n'))"
+    }
+    return (New-Item -ItemType Directory -Force -Path $OutDir).FullName
+}
+
 function Enter-WindowsUiaGuard {
     # The named mutex is scoped to the interactive Windows session, across both harnesses and worktrees.
     # Require a newly created mutex because a mutex already owned by this thread would allow a nested entry.

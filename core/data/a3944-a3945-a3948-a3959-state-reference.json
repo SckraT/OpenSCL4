@@ -193,22 +193,22 @@
         }
     },
     "fixtures": {
-        "a3944-pilot-state.bin": {
+        "a3944-state.bin": {
             "sha256": "f4229f6f9449cecd8f483e985e6d41fc9b31e1697d05df1f606c96c1a383f64c",
             "frameLength": 98,
             "bodyLength": 88
         },
-        "a3945-pilot-state.bin": {
+        "a3945-state.bin": {
             "sha256": "cb3956e551d585e79072980d9e8e67cd64be75ee225b67b76fb56161ca1ce91d",
             "frameLength": 82,
             "bodyLength": 72
         },
-        "a3948-pilot-state.bin": {
+        "a3948-state.bin": {
             "sha256": "002c1f6bf007aefd1abcbb85bd1915a11bc3754c506afe247e3e9f52db38aa0e",
             "frameLength": 98,
             "bodyLength": 88
         },
-        "a3959-pilot-state.bin": {
+        "a3959-state.bin": {
             "sha256": "7bb620e70a87b5ee10b56522e05ef6effd86109e5ff5d71437cd782db05cea64",
             "frameLength": 101,
             "bodyLength": 91
@@ -228,7 +228,7 @@
     },
     "gamingFirmwareBoundary": {
         "minimum": "01.60",
-        "available": "a3959-pilot-state.bin",
+        "available": "a3959-state.bin",
         "unavailable": "a3959-gaming-unavailable-state.bin"
     }
 }

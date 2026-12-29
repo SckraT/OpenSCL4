@@ -250,10 +250,14 @@ internal fun DeviceScreen(
                     viewModel::applyModularStoredPreset,
                 ),
                 onSaveStoredPreset = { viewModel.saveModularStoredPreset(it) },
-                onToggleStoredPresetField = { name, settingId, enabled ->
-                    viewModel.toggleModularStoredPresetField(name, settingId, enabled)
+                onToggleStoredPresetField = { preset, settingId, enabled ->
+                    displayedStoredPresets.storedPresetTarget(preset)?.let { target ->
+                        viewModel.toggleModularStoredPresetField(target, settingId, enabled)
+                    }
                 },
-                onDeleteStoredPreset = { viewModel.deleteModularStoredPreset(it) },
+                onDeleteStoredPreset = { preset ->
+                    displayedStoredPresets.storedPresetTarget(preset)?.let(viewModel::deleteModularStoredPreset)
+                },
                 onDismissStoredPresetFeedback = {
                     displayedStoredPresets.feedbackAttempt?.let(viewModel::dismissModularPresetFeedback)
                 },

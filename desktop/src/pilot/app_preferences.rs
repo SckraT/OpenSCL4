@@ -457,14 +457,16 @@ impl Preferences {
     }
 }
 
-/// The window's short confirmation of a copied message, as the release window shows it for a few seconds.
+/// A replacement of the same kind and count still owns a fresh three-second interval.
 pub(super) fn toast(window: &AppWindow, kind: ToastKind) {
     let state = window.global::<AppState>();
+    let revision = state.get_toast_revision().wrapping_add(1);
+    state.set_toast_revision(revision);
     state.set_toast(kind);
     let weak = window.as_weak();
     slint::Timer::single_shot(std::time::Duration::from_secs(3), move || {
         if let Some(window) = weak.upgrade()
-            && window.global::<AppState>().get_toast() == kind
+            && window.global::<AppState>().get_toast_revision() == revision
         {
             window.global::<AppState>().set_toast(ToastKind::None);
         }

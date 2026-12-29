@@ -1,6 +1,6 @@
 # OpenSCL4 changelog
 
-Changes below describe this fork. This is source history, not proof of publication; published packages belong in [OpenSCL4 Releases](https://github.com/SckraT/OpenSCL4/releases). The inherited OpenSCQ30 release notes are preserved in [upstream history](docs/history/upstream-changelog.md).
+This file records changes to OpenSCL4. See [OpenSCL4 Releases](https://github.com/SckraT/OpenSCL4/releases) for published packages and [project history](docs/history/upstream.md) for attribution.
 
 ## Unreleased
 

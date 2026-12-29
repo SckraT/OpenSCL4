@@ -1,5 +1,7 @@
 # Wave 4 integration: merged-tree acceptance
 
+Historical screenshot paths and filename patterns refer to the [UIA archive](screenshots.md).
+
 The verified revision is `f5176bb10874e0e1c1e634516f1ad8538efd779b` (branch `codex/wave4-integration`), the merged tree
 of the three wave-4 pull requests on base `d7f9eb8e4678f243882412131ed7e72c27e59c11` (`origin/master`, the wave-3
 merge, PR #353). The evidence commit adds the files this document and the UI Automation runs name; no product or test

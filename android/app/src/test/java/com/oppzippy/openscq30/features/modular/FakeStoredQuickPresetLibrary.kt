@@ -1,5 +1,6 @@
 package com.oppzippy.openscq30.features.modular
 
+import com.oppzippy.openscq30.lib.bindings.ModularStoredPresetTarget
 import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
 import com.oppzippy.openscq30.lib.wrapper.QuickPreset
 import kotlinx.coroutines.flow.Flow
@@ -110,28 +111,26 @@ internal class FakeStoredQuickPresetLibrary(
 
     override suspend fun toggleField(
         service: ModularDeviceService,
-        model: String,
-        name: String,
+        target: ModularStoredPresetTarget,
         settingId: String,
         enabled: Boolean,
         expectedRevision: Long,
         expectedSession: ModularSessionToken,
     ): ModularWriteResult {
         writeFailure?.let { throw it }
-        toggled += Triple(name, settingId, enabled)
+        toggled += Triple(target.name, settingId, enabled)
         writeHandler?.let { return it() }
         return nextWriteResult ?: ModularWriteResult.Applied(snapshot())
     }
 
     override suspend fun delete(
         service: ModularDeviceService,
-        model: String,
-        name: String,
+        target: ModularStoredPresetTarget,
         expectedRevision: Long,
         expectedSession: ModularSessionToken,
     ): ModularWriteResult {
         writeFailure?.let { throw it }
-        deleted += name
+        deleted += target.name
         writeHandler?.let { return it() }
         return nextWriteResult ?: ModularWriteResult.Applied(snapshot())
     }

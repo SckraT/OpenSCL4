@@ -1,5 +1,7 @@
 # Паритет wave 3: управляемые группы звуковых режимов
 
+Имена и шаблоны путей к снимкам в этом отчёте относятся к [архиву UIA](evidence/screenshots.md).
+
 **Фаза:** 0.2 плана дедупликации ([#312](https://github.com/SckraT/OpenSCL4/issues/312), план §2);
 задача дедупликации product-строк [#372](https://github.com/SckraT/OpenSCL4/issues/372).
 **База:** `origin/master` `f240a5537fc7fd9a8c41761c7919bb8e0d1dcf0e` (merge wave 2, PR #374).
@@ -55,7 +57,7 @@ A3947/A3955 и родственных семейств на странице п�
    выписаны из легаси-структур (`a3035/structures.rs`, `a3040/structures.rs`,
    `a3062/structures.rs`) и уже декодировались ядром в приватные контролы записи
    `06 81`; D1202 — из `d1202/structures.rs` и легаси-теста `settings_match_soundcore_app`
-   (состояние `core/data/d1202-pilot-state.bin` даёт ручную силу 5, `Weak`, `Manual`,
+   (состояние `core/data/d1202-state.bin` даёт ручную силу 5, `Weak`, `Manual`,
    `FullyTransparent`, ветер выключен, `Transport`, `realTimeAdaptiveNoiseCanceling=false`).
    Выравнивание по диапазонам повторяет легаси-декодеры: ручная сила 1..5, адаптивная
    1..5 у A3035/A3062 и 0..5 у A3040, именованная адаптивная сила D1202 0..2.

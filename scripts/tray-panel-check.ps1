@@ -32,7 +32,7 @@ param(
 #   pwsh scripts/tray-panel-check.ps1 -Mode pilot -Device A3949 -PilotOpener virtual-one-earbud -Language en -Theme light -EndWith panel
 #   pwsh scripts/tray-panel-check.ps1 -Mode pilot -Scenario fault -PilotOpener virtual-fault -Language en -Theme light
 #
-# Evidence is written to -OutDir. With `-EvidenceSet 446` the logs are named
+# Each run gets a separate results directory unless -OutDir is set. With `-EvidenceSet 446` the logs are named
 # `446-tray-<mode>[-<device>][-one-earbud|-fault]-<language>-<theme>-{checks,uia}.txt` and the screenshots
 # `446-tray-<mode>[-<device>][-one-earbud|-fault]-<language>-<theme>-<name>.png`. The log never contains the config directory, the
 # worktree path, the output directory, the temp directory, the user profile or the host name.
@@ -49,12 +49,7 @@ if (-not $ExePath) { $ExePath = Join-Path $repoRoot 'target/debug/openscl4.exe' 
 $ExePath = (Resolve-Path -LiteralPath $ExePath).Path
 $panelTitle = [IO.Path]::GetFileNameWithoutExtension($ExePath)
 $variantTag = if ($PilotOpener -eq 'virtual-one-earbud') { '-one-earbud' } elseif ($Scenario -eq 'fault') { '-fault' } else { '' }
-if (-not $OutDir) {
-    $deviceTag = if ($Device -eq 'A3954') { '' } else { "-$($Device.ToLowerInvariant())" }
-    $OutDir = Join-Path $repoRoot ".local/tray-446/$Mode$deviceTag$variantTag-$Language-$Theme"
-}
-New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-$OutDir = (Resolve-Path -LiteralPath $OutDir).Path
+$OutDir = New-WindowsUiaResultsDirectory $repoRoot $OutDir
 if (-not $EndWith) { $EndWith = if ($Mode -eq 'release') { 'panel' } else { 'menu' } }
 if ($PilotOpener -eq 'virtual-one-earbud' -and ($Mode -ne 'pilot' -or $Device -ne 'A3949')) {
     throw '-PilotOpener virtual-one-earbud is the debug pilot one-earbud A3949 responder; use -Mode pilot -Device A3949'

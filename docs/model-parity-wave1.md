@@ -1,5 +1,7 @@
 # Паритет wave 1: информация устройства из подтверждённого состояния
 
+Имена и шаблоны путей к снимкам в этом отчёте относятся к [архиву UIA](evidence/screenshots.md).
+
 **Фаза:** 0.2 плана дедупликации ([#312](https://github.com/SckraT/OpenSCL4/issues/312), план §2);
 задача дедупликации product-строк [#372](https://github.com/SckraT/OpenSCL4/issues/372).
 **База:** `origin/master` `3bbed55559964a8f721ef46996b1cf69425baf58` (merge batch 7, PR #371).
@@ -219,4 +221,4 @@ UIA-прогоны — это committed-логи `docs/evidence/parity-wave1-app
   [EN UIA](evidence/parity-wave1-app-check-en-uia.txt) ·
   [RU checks](evidence/parity-wave1-app-check-ru-checks.txt) ·
   [RU UIA](evidence/parity-wave1-app-check-ru-uia.txt) ·
-  [About EN](../docs/images/parity-wave1-about-en.png) · [About RU](../docs/images/parity-wave1-about-ru.png)
+  [About EN](https://github.com/SckraT/OpenSCL4/blob/c21232befddb64b595785837c6a867d760cdddca/docs/images/parity-wave1-about-en.png) · [About RU](https://github.com/SckraT/OpenSCL4/blob/c21232befddb64b595785837c6a867d760cdddca/docs/images/parity-wave1-about-ru.png)

@@ -39,7 +39,7 @@ component PresetCardView inherits Rectangle {
         HorizontalLayout {
             spacing: 8px;
             Text {
-                text: root.card.name;
+                text: root.card.target.name;
                 color: root.ink;
                 font-size: 20px;
                 font-weight: 600;
@@ -50,7 +50,7 @@ component PresetCardView inherits Rectangle {
             IconButton {
                 icon: Icons.more;
                 tint: root.ink;
-                label: @tr("More actions for {}", root.card.name);
+                label: @tr("More actions for {}", root.card.target.name);
                 clicked => { menu.show(); }
             }
         }
@@ -105,14 +105,14 @@ component PresetCardView inherits Rectangle {
                 has-icon: true;
                 icon: root.applied ? Icons.check : Icons.bolt;
                 enabled: root.card.enabled-count > 0 && !root.applied;
-                clicked => { Actions.apply-preset(root.card.name); }
+                clicked => { Actions.apply-preset(root.card.target.name); }
             }
             Button {
                 text: @tr("Edit");
                 kind: ButtonKind.ghost;
                 has-icon: true;
                 icon: Icons.edit;
-                clicked => { Actions.preset-edit(root.card.name); }
+                clicked => { Actions.preset-edit(root.card.target.name); }
             }
         }
     }
@@ -135,7 +135,7 @@ component PresetCardView inherits Rectangle {
                     danger: true;
                     clicked => {
                         menu.close();
-                        AppState.deleting-preset = root.card.name;
+                        AppState.deleting-preset = root.card.target;
                     }
                 }
             }
@@ -206,6 +206,10 @@ export component PresetsPage inherits VerticalLayout {
     }
     VerticalLayout {
         spacing: 16px;
+        if AppState.preset-selection-expired: Note {
+            text: @tr("The preset or connection changed. Select the preset again.");
+            warm: true;
+        }
         if AppState.presets-need-both-earbuds: Note {
             text: @tr("Settings in these presets are unavailable now, so they will not be applied.");
             warm: true;
@@ -290,7 +294,7 @@ component FieldRowView inherits Rectangle {
     accessible-label: field.label;
     accessible-checkable: true;
     accessible-checked: field.enabled;
-    accessible-action-default => { Actions.preset-toggle(AppState.editing-preset, field.id, !field.enabled); }
+    accessible-action-default => { Actions.preset-toggle(field.target, field.id, !field.enabled); }
     DialogItemFocus { viewport-height: root.viewport-height; activated => { root.accessible-action-default(); } }
     touch := TouchArea {
         mouse-cursor: pointer;
@@ -341,7 +345,9 @@ component FieldRowView inherits Rectangle {
 
 export component PresetEditorDialog inherits DialogFrame {
     title: AppState.editing-preset;
-    description: @tr("Only selected settings are applied with this preset. Changes to this selection are saved immediately.");
+    description: AppState.preset-selection-expired
+        ? @tr("The preset or connection changed. Select the preset again.")
+        : @tr("Only selected settings are applied with this preset. Changes to this selection are saved immediately.");
     dialog-width: 600px;
     close => { Actions.preset-edit(""); }
     body := DialogBody {
@@ -409,11 +415,11 @@ export component LoadPresetDialog inherits DialogFrame {
 
 export component DeletePresetDialog inherits ConfirmDialog {
     title: @tr("Delete preset?");
-    description: @tr("Delete “{}”? Your current device settings will be kept.", AppState.deleting-preset);
+    description: @tr("Delete “{}”? Your current device settings will be kept.", AppState.deleting-preset.name);
     action-label: @tr("Delete");
-    cancel => { AppState.deleting-preset = ""; }
+    cancel => { AppState.deleting-preset = { name: "", token: "" }; }
     confirm => {
         Actions.preset-delete(AppState.deleting-preset);
-        AppState.deleting-preset = "";
+        AppState.deleting-preset = { name: "", token: "" };
     }
 }

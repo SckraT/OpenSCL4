@@ -37,6 +37,7 @@ mod commands;
 mod connection;
 mod devices;
 mod diagnostics;
+#[path = "../bindings/dialog_rows.rs"]
 mod dialog_rows;
 mod lifecycle;
 mod migration;

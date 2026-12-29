@@ -1537,7 +1537,7 @@ class FixtureContractTest(unittest.TestCase):
                 "tws": "connected",
                 "flags": {"immersiveExperienceReadable": False},
                 "unknownOrAbsent": ["immersiveExperience actual value is unknown"],
-                "bytesReference": "core/data/a3955-pilot-state.bin",
+                "bytesReference": "core/data/a3955-state.bin",
             },
             "provenance": {
                 "kind": "legacy_reference",
@@ -1548,7 +1548,7 @@ class FixtureContractTest(unittest.TestCase):
                     "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3955/packets/outbound.rs",
                 },
                 "origin": (
-                    "State body: core/data/a3955-pilot-state.bin is the masked 155-byte body "
+                    "State body: core/data/a3955-state.bin is the masked 155-byte body "
                     "of the 165-byte legacy 01 01 test vector with_packet_from_firmware_1_6_1 "
                     "in lib/src/devices/soundcore/a3955.rs at legacy revision "
                     "1791f1518581271f95247272c05903b50df616b0 (firmware 01.61 on both earbuds). "
@@ -2051,7 +2051,7 @@ class FixtureContractTest(unittest.TestCase):
                 provenance = record["provenance"]
                 self.assertEqual(155, state["lengthBytes"])
                 self.assertEqual(
-                    "core/data/a3955-pilot-state.bin", state["bytesReference"]
+                    "core/data/a3955-state.bin", state["bytesReference"]
                 )
                 self.assertIn("155-byte", state["variant"])
                 self.assertIn("165-byte", state["variant"])
@@ -2059,7 +2059,7 @@ class FixtureContractTest(unittest.TestCase):
                 self.assertEqual("01.61", state["firmware"])
                 self.assertEqual("legacy_reference", provenance["kind"])
                 self.assertIn(
-                    "core/data/a3955-pilot-state.bin", provenance["origin"]
+                    "core/data/a3955-state.bin", provenance["origin"]
                 )
                 self.assertIn(
                     "with_packet_from_firmware_1_6_1", provenance["origin"]
@@ -2110,7 +2110,7 @@ class FixtureContractTest(unittest.TestCase):
             ),
             (
                 "parent-relative path",
-                "../core/data/a3955-pilot-state.bin",
+                "../core/data/a3955-state.bin",
                 "repository-relative",
             ),
             (
@@ -2141,7 +2141,7 @@ class FixtureContractTest(unittest.TestCase):
                     any(expected.lower() in error.lower() for error in errors),
                     errors,
                 )
-        frame = (ROOT / "core/data/a3955-pilot-state.bin").read_bytes()
+        frame = (ROOT / "core/data/a3955-state.bin").read_bytes()
         body, error = self.contract._decode_state_frame(frame)
         self.assertIsNone(error)
         self.assertEqual(155, len(body))
@@ -2962,6 +2962,44 @@ class InvalidDocumentTest(unittest.TestCase):
 
 class TestEvidenceReferenceTest(unittest.TestCase):
     """`test:` references must resolve to executable test definitions (#421)."""
+
+    def test_historical_source_cannot_validate_a_live_android_row(self):
+        gate = load_gate()
+        reference = "source:lib/src/devices/device_model.rs::pub async fn demo_device_registry"
+        self.assertIsNotNone(gate._resolve_reference(reference))
+        self.assertIsNone(gate._resolve_baseline_reference(reference))
+
+    def test_renamed_test_invalidates_a_previous_lookup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            gate = load_gate()
+            gate.root = Path(directory)
+            path = gate.root / "android/app/src/test/java/FixtureTest.kt"
+            path.parent.mkdir(parents=True)
+            reference = "test:android/app/src/test/java/FixtureTest.kt::correct"
+            path.write_text("@Test fun correct() {}", encoding="utf-8")
+            self.assertIsNone(gate._resolve_reference(reference))
+            path.write_text("@Test fun renamed() {}", encoding="utf-8")
+            self.assertIsNotNone(gate._resolve_reference(reference))
+
+    def test_commented_source_and_partial_log_line_are_not_live_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            gate = load_gate()
+            gate.root = Path(directory)
+            path = gate.root / "old.kt"
+            anchor = "source:old.kt::class LegacyProfileMigration"
+            path.write_text("// class LegacyProfileMigration\n", encoding="utf-8")
+            self.assertIsNotNone(gate._resolve_reference(anchor))
+            path.write_text("fun parseProfilesRenamed() = modularService.writeSettingOther()", encoding="utf-8")
+            for stale in ("parseProfiles", "modularService.writeSetting"):
+                self.assertIsNotNone(gate._resolve_reference("source:old.kt::" + stale))
+            path.write_text("class LegacyProfileMigrationRenamed\n", encoding="utf-8")
+            self.assertIsNotNone(gate._resolve_reference(anchor))
+            path.write_text("class LegacyProfileMigration\n", encoding="utf-8")
+            self.assertIsNone(gate._resolve_reference(anchor))
+            log = gate.root / "docs/evidence/example-checks.txt"
+            log.parent.mkdir(parents=True)
+            log.write_text("FAIL previous result was PASS example\n", encoding="utf-8")
+            self.assertIsNotNone(gate._resolve_reference("run:docs/evidence/example-checks.txt::PASS example"))
 
     def setUp(self):
         self.gate = load_gate()

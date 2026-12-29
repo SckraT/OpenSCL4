@@ -30,7 +30,6 @@ use std::{
 };
 
 use macaddr::MacAddr6;
-use openscl4_transport::RedactedMac as TransportRedactedMac;
 use openscq30_lib::{
     DeviceModel, DiscoveredDevice, Discovery, DiscoveryError, DiscoveryRequest, DiscoverySnapshot,
     DiscoverySource, RedactedMac, StubDiscoverySource,
@@ -132,7 +131,7 @@ pub(super) trait CatalogPath: Send + Sync + 'static {
     /// Writes the selected record into the app's catalog.
     fn save(&self, record: PairedDevice) -> CatalogFuture<Result<(), CatalogFailure>>;
     /// Removes the saved record. The address stays opaque to the window.
-    fn remove(&self, mac: TransportRedactedMac) -> CatalogFuture<Result<(), CatalogFailure>>;
+    fn remove(&self, mac: RedactedMac) -> CatalogFuture<Result<(), CatalogFailure>>;
 }
 
 /// The modular catalog path: shared discovery over the platform source and the shared saved-record store.
@@ -217,7 +216,7 @@ impl CatalogPath for ModularCatalog {
         })
     }
 
-    fn remove(&self, mac: TransportRedactedMac) -> CatalogFuture<Result<(), CatalogFailure>> {
+    fn remove(&self, mac: RedactedMac) -> CatalogFuture<Result<(), CatalogFailure>> {
         let store = self.store();
         Box::pin(async move {
             let address = MacAddr6::from(mac.octets());
@@ -634,7 +633,7 @@ impl CatalogBinding {
 
     /// Removes one saved record from the app's catalog. The window removes the card from the result's event, so a
     /// storage failure never drops a card the catalog still has.
-    pub(super) fn remove_record(&self, mac: TransportRedactedMac) {
+    pub(super) fn remove_record(&self, mac: RedactedMac) {
         let path = Arc::clone(&self.path);
         let dispatch = Arc::clone(&self.dispatch);
         self.runtime.spawn(async move {
@@ -736,8 +735,9 @@ mod tests {
             !database.exists(),
             "constructing the catalog creates no database"
         );
+        let address = RedactedMac::from_octets([0x02, 0, 0, 0, 0, 1]);
         let record = PairedDevice {
-            mac_address: MacAddr6::from([0x02, 0, 0, 0, 0, 1]),
+            mac_address: MacAddr6::from(address.octets()),
             model: DeviceModel::SoundcoreA3062,
             is_demo: false,
         };
@@ -751,7 +751,7 @@ mod tests {
                 .expect("the record reads")
         );
         catalog
-            .remove(TransportRedactedMac::from_octets([0x02, 0, 0, 0, 0, 1]))
+            .remove(address)
             .await
             .expect("the record is removed");
         assert_eq!(
@@ -764,7 +764,7 @@ mod tests {
         assert_eq!(
             Err(CatalogFailure::Storage),
             catalog
-                .remove(TransportRedactedMac::from_octets([0x02, 0, 0, 0, 0, 9]))
+                .remove(RedactedMac::from_octets([0x02, 0, 0, 0, 0, 9]))
                 .await,
             "removing a missing record is a typed storage failure"
         );
@@ -780,7 +780,7 @@ mod tests {
         assert_eq!(
             Err(CatalogFailure::Storage),
             catalog
-                .remove(TransportRedactedMac::from_octets([0x02, 0, 0, 0, 0, 9]))
+                .remove(RedactedMac::from_octets([0x02, 0, 0, 0, 0, 9]))
                 .await
         );
         assert!(
@@ -807,7 +807,7 @@ mod tests {
         assert_eq!(
             Err(CatalogFailure::Storage),
             catalog
-                .remove(TransportRedactedMac::from_octets([0x02, 0, 0, 0, 0, 1]))
+                .remove(RedactedMac::from_octets([0x02, 0, 0, 0, 0, 1]))
                 .await
         );
     }

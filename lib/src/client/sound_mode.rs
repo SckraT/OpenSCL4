@@ -174,15 +174,6 @@ fn mode_setting_rule(id: SettingId) -> Option<ModeSettingRule> {
     })
 }
 
-/// The settings of [`MODE_SETTING_IDS`] shown with the current mode and `scale`, in their shared order.
-pub fn visible_mode_setting_ids(settings: &SettingMap, scale: bool) -> Vec<SettingId> {
-    MODE_SETTING_IDS
-        .iter()
-        .copied()
-        .filter(|id| mode_setting_is_visible(settings, *id, scale))
-        .collect()
-}
-
 /// Whether a setting belongs with the current mode. The scale already contains the manual strength controls. A
 /// setting outside [`MODE_SETTING_IDS`] is not the rule's business and stays visible.
 pub fn mode_setting_is_visible(settings: &SettingMap, id: SettingId, scale: bool) -> bool {

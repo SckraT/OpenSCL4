@@ -2,6 +2,9 @@
 .gradle
 /.kotlin
 /local.properties
+/.idea/.name
+/.idea/deviceManager.xml
+/.idea/migrations.xml
 /.idea/caches
 /.idea/libraries
 /.idea/modules.xml

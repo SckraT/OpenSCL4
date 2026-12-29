@@ -466,7 +466,7 @@ mod tests {
 
     #[test]
     fn a_family_state_without_metadata_stays_ambiguous() {
-        let body = include_bytes!("../../../data/d1202-pilot-state.bin");
+        let body = include_bytes!("../../../data/d1202-state.bin");
         let body = &body[9..body.len() - 1];
         assert_eq!(
             identify_state(body),

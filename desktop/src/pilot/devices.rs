@@ -289,11 +289,8 @@ impl Catalog {
     /// left behind would let a later Add reuse a handle another card already names. This is the startup catalog,
     /// before the window names any card by a handle; the live list keeps its own handles when a card leaves.
     pub(super) fn without_saved(mut self, mac: RedactedMac) -> Self {
-        let octets = mac.octets();
-        self.entries
-            .retain(|entry| entry.saved_mac().map(|saved| saved.octets()) != Some(octets));
-        self.unavailable
-            .retain(|record| record.mac.octets() != octets);
+        self.entries.retain(|entry| entry.saved_mac() != Some(mac));
+        self.unavailable.retain(|record| record.mac != mac);
         for (id, entry) in self.entries.iter_mut().enumerate() {
             entry.id = id;
         }
@@ -823,13 +820,13 @@ mod tests {
         let state = |model| {
             let fixture = match model {
                 ModelDriver::A3954 => {
-                    include_bytes!("../../../core/data/a3954-pilot-state.bin").as_slice()
+                    include_bytes!("../../../core/data/a3954-state.bin").as_slice()
                 }
                 ModelDriver::A3062 => {
-                    include_bytes!("../../../core/data/a3062-pilot-state.bin").as_slice()
+                    include_bytes!("../../../core/data/a3062-state.bin").as_slice()
                 }
                 ModelDriver::A3949 => {
-                    include_bytes!("../../../core/data/a3949-pilot-state.bin").as_slice()
+                    include_bytes!("../../../core/data/a3949-state.bin").as_slice()
                 }
                 other => panic!("no fixture for {}", other.code()),
             };

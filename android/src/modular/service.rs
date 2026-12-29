@@ -61,9 +61,9 @@ use super::{
         ModularLiveEqualizerOutcome, ModularModeCycle, ModularPeer, ModularPeerAction,
         ModularPostSleepAudio, ModularProfileStoreFailure, ModularQuickPreset, ModularRejection,
         ModularServiceError, ModularSessionView, ModularSleepAudio, ModularSnapshot,
-        ModularSoundModeSetting, ModularStoredPresetApply, ModularWriteResult,
-        command_failure_with_readout_and_failure, quick_preset_values, session_failure,
-        snapshot_from_state_with_readout_and_failure,
+        ModularSoundModeSetting, ModularStoredPresetApply, ModularStoredPresetTarget,
+        ModularWriteResult, command_failure_with_readout_and_failure, quick_preset_values,
+        session_failure, snapshot_from_state_with_readout_and_failure,
         snapshot_from_state_with_readout_failure_and_peers, sound_mode_setting,
         view_from_session_with_readout_failure_and_peers,
     },
@@ -325,6 +325,38 @@ struct ServiceState {
     profile_model: Option<ModelDriver>,
     /// The last confirmed device state of the active session.
     last_confirmed: Option<DeviceState>,
+}
+
+/// One displayed selection checked against the session that will execute it.
+/// The live equalizer must use the generation of this same confirmed state.
+struct ActionState {
+    handle: SessionHandle,
+    device: DeviceState,
+    generation: u64,
+    readout: Readout,
+    profile_failure: Option<ModularProfileStoreFailure>,
+}
+
+impl ActionState {
+    fn dispatch(&self, runtime: &Runtime, command: SessionCommand) -> ModularWriteResult {
+        dispatch_write(
+            runtime,
+            &self.handle,
+            command,
+            &self.readout,
+            self.profile_failure,
+        )
+    }
+
+    fn local_preset_result(self) -> ModularWriteResult {
+        ModularWriteResult::Applied {
+            snapshot: snapshot_from_state_with_readout_and_failure(
+                self.device,
+                &self.readout,
+                self.profile_failure,
+            ),
+        }
+    }
 }
 
 struct Session {
@@ -696,99 +728,44 @@ impl ModularSessionService {
             .existing_runtime()
             .ok_or(ModularServiceError::NotOpen)?;
         let _write = lock(&self.inner.writes);
-        let (
-            current_token,
-            handle,
-            presented_revision,
-            based_on_raw_revision,
-            readout,
-            profile_failure,
-        ) = {
-            let state = lock(&self.inner.state);
-            let session = state.session.as_ref().ok_or(ModularServiceError::NotOpen)?;
-            (
-                state.accepted_epoch.unwrap_or(0),
-                session.handle.clone(),
-                state.view.revision,
-                state.raw_revision,
-                state.readout.clone(),
-                state.profile_store_failure,
-            )
-        };
-        if session_token != current_token {
-            return Ok(ModularStoredPresetApply {
-                result: ModularWriteResult::Rejected {
-                    reason: ModularRejection::StaleSession,
-                },
-                omitted_fields: 0,
-                preset_revision: 0,
-            });
-        }
-        let confirmed = {
-            let raw_view = handle.subscribe();
-            let raw = raw_view.borrow().clone();
-            if revision != presented_revision || raw.revision != based_on_raw_revision {
-                return Ok(ModularStoredPresetApply {
-                    result: ModularWriteResult::Rejected {
-                        reason: ModularRejection::StaleRevision,
-                    },
-                    omitted_fields: 0,
-                    preset_revision: 0,
-                });
+        let selected = match self.action_state(session_token, revision)? {
+            Ok(state) => state,
+            // Stored presets have always exposed every non-ready connection
+            // as a service error, while stale selections are typed refusals.
+            Err(
+                ModularRejection::ReadOnly | ModularRejection::Closed | ModularRejection::NotReady,
+            ) => {
+                return Err(ModularServiceError::NotReady);
             }
-            match &raw.connection {
-                ConnectionState::Ready(state) => *state,
-                _ => return Err(ModularServiceError::NotReady),
-            }
+            Err(reason) => return Ok(rejected_stored_preset(reason)),
         };
         let stored = profiles::stored_quick_preset(&store, &model, &name)
             .map_err(|_| ModularServiceError::ProfileStoreUnavailable)?
             .ok_or(ModularServiceError::StoredPresetNotFound)?;
         if stored.revision != preset_revision {
-            return Ok(ModularStoredPresetApply {
-                result: ModularWriteResult::Rejected {
-                    reason: ModularRejection::StaleStoredPreset,
-                },
-                omitted_fields: 0,
-                preset_revision: 0,
-            });
+            return Ok(rejected_stored_preset(ModularRejection::StaleStoredPreset));
         }
         let validated_revision = stored.revision;
         let preset = stored.preset;
-        if !profiles::models_match(&preset.key.model, confirmed.model.code()) {
+        if !profiles::models_match(&preset.key.model, selected.device.model.code()) {
             return Err(ModularServiceError::StoredPresetModelMismatch);
         }
-        let (values, omitted_fields) = profiles::quick_preset_values(&preset, confirmed.model);
-        let result = if values.sound_mode.is_some()
-            || values.ambient_sound_mode.is_some()
-            || values.equalizer.is_some()
+        let (values, omitted_fields) =
+            profiles::quick_preset_values(&preset, selected.device.model);
+        let result = if omitted_fields > 0
+            && values.sound_mode.is_none()
+            && values.ambient_sound_mode.is_none()
+            && values.equalizer.is_none()
         {
-            dispatch_write(
-                &runtime,
-                &handle,
-                SessionCommand::ApplyQuickPreset(values),
-                &readout,
-                profile_failure,
-            )
-        } else if omitted_fields > 0 {
-            // Every enabled field is outside the pilot projection; reporting the
-            // refusal is better than confirming the current state as if the
-            // preset had been applied.
+            // Every enabled field is outside the projection.
             ModularWriteResult::Rejected {
                 reason: ModularRejection::UnsupportedSetting,
             }
         } else {
-            // A preset without enabled fields confirms the current state without
-            // a frame, exactly as the session contract defines.
-            dispatch_write(
-                &runtime,
-                &handle,
-                SessionCommand::ApplyQuickPreset(values),
-                &readout,
-                profile_failure,
-            )
+            // The session also handles an empty preset without sending a frame.
+            selected.dispatch(&runtime, SessionCommand::ApplyQuickPreset(values))
         };
-        remember_confirmed_strengths(&self.inner, current_token, &handle);
+        remember_confirmed_strengths(&self.inner, session_token, &selected.handle);
         // Only a confirmed outcome names the record version it applied. A
         // refusal or a failure reports `0`, so the version is never read out
         // of a result that did not apply a record.
@@ -833,55 +810,10 @@ impl ModularSessionService {
             .existing_runtime()
             .ok_or(ModularServiceError::NotOpen)?;
         let _write = lock(&self.inner.writes);
-        let (
-            current_token,
-            handle,
-            presented_revision,
-            based_on_raw_revision,
-            readout,
-            profile_failure,
-        ) = {
-            let state = lock(&self.inner.state);
-            let session = state.session.as_ref().ok_or(ModularServiceError::NotOpen)?;
-            (
-                state.accepted_epoch.unwrap_or(0),
-                session.handle.clone(),
-                state.view.revision,
-                state.raw_revision,
-                state.readout.clone(),
-                state.profile_store_failure,
-            )
+        let selected = match self.action_state(session_token, revision)? {
+            Ok(state) => state,
+            Err(reason) => return Ok(ModularWriteResult::Rejected { reason }),
         };
-        if session_token != current_token {
-            return Ok(ModularWriteResult::Rejected {
-                reason: ModularRejection::StaleSession,
-            });
-        }
-        let raw_view = handle.subscribe();
-        let raw = raw_view.borrow().clone();
-        if revision != presented_revision || raw.revision != based_on_raw_revision {
-            return Ok(ModularWriteResult::Rejected {
-                reason: ModularRejection::StaleRevision,
-            });
-        }
-        match &raw.connection {
-            ConnectionState::Ready(_) => {}
-            ConnectionState::Unidentified(_) => {
-                return Ok(ModularWriteResult::Rejected {
-                    reason: ModularRejection::ReadOnly,
-                });
-            }
-            connection if connection.is_terminal() => {
-                return Ok(ModularWriteResult::Rejected {
-                    reason: ModularRejection::Closed,
-                });
-            }
-            _ => {
-                return Ok(ModularWriteResult::Rejected {
-                    reason: ModularRejection::NotReady,
-                });
-            }
-        }
         let Some(peer) = self.inner.peer_id_for_token(peer_id) else {
             return Ok(ModularWriteResult::Rejected {
                 reason: ModularRejection::PeerNotFound,
@@ -892,13 +824,7 @@ impl ModularSessionService {
             ModularPeerAction::Connect => SessionCommand::ConnectPeer { id: peer },
             ModularPeerAction::Disconnect => SessionCommand::DisconnectPeer { id: peer },
         };
-        Ok(dispatch_write(
-            &runtime,
-            &handle,
-            command,
-            &readout,
-            profile_failure,
-        ))
+        Ok(selected.dispatch(&runtime, command))
     }
 
     /// Re-reads the remembered multipoint source list of the displayed
@@ -919,62 +845,11 @@ impl ModularSessionService {
             .existing_runtime()
             .ok_or(ModularServiceError::NotOpen)?;
         let _write = lock(&self.inner.writes);
-        let (
-            current_token,
-            handle,
-            presented_revision,
-            based_on_raw_revision,
-            readout,
-            profile_failure,
-        ) = {
-            let state = lock(&self.inner.state);
-            let session = state.session.as_ref().ok_or(ModularServiceError::NotOpen)?;
-            (
-                state.accepted_epoch.unwrap_or(0),
-                session.handle.clone(),
-                state.view.revision,
-                state.raw_revision,
-                state.readout.clone(),
-                state.profile_store_failure,
-            )
+        let selected = match self.action_state(session_token, revision)? {
+            Ok(state) => state,
+            Err(reason) => return Ok(ModularWriteResult::Rejected { reason }),
         };
-        if session_token != current_token {
-            return Ok(ModularWriteResult::Rejected {
-                reason: ModularRejection::StaleSession,
-            });
-        }
-        let raw_view = handle.subscribe();
-        let raw = raw_view.borrow().clone();
-        if revision != presented_revision || raw.revision != based_on_raw_revision {
-            return Ok(ModularWriteResult::Rejected {
-                reason: ModularRejection::StaleRevision,
-            });
-        }
-        match &raw.connection {
-            ConnectionState::Ready(_) => {}
-            ConnectionState::Unidentified(_) => {
-                return Ok(ModularWriteResult::Rejected {
-                    reason: ModularRejection::ReadOnly,
-                });
-            }
-            connection if connection.is_terminal() => {
-                return Ok(ModularWriteResult::Rejected {
-                    reason: ModularRejection::Closed,
-                });
-            }
-            _ => {
-                return Ok(ModularWriteResult::Rejected {
-                    reason: ModularRejection::NotReady,
-                });
-            }
-        }
-        Ok(dispatch_write(
-            &runtime,
-            &handle,
-            SessionCommand::RefreshPeers,
-            &readout,
-            profile_failure,
-        ))
+        Ok(selected.dispatch(&runtime, SessionCommand::RefreshPeers))
     }
 
     /// Writes one setting from the confirmed catalog against its snapshot.
@@ -1024,54 +899,15 @@ impl ModularSessionService {
             .existing_runtime()
             .ok_or(ModularServiceError::NotOpen)?;
         let _write = lock(&self.inner.writes);
-        let (
-            current_token,
+        let ActionState {
             handle,
-            presented_revision,
-            based_on_raw_revision,
+            device: state,
             mut readout,
             profile_failure,
-        ) = {
-            let state = lock(&self.inner.state);
-            let session = state.session.as_ref().ok_or(ModularServiceError::NotOpen)?;
-            (
-                state.accepted_epoch.unwrap_or(0),
-                session.handle.clone(),
-                state.view.revision,
-                state.raw_revision,
-                state.readout.clone(),
-                state.profile_store_failure,
-            )
-        };
-        if session_token != current_token {
-            return Ok(ModularWriteResult::Rejected {
-                reason: ModularRejection::StaleSession,
-            });
-        }
-        let raw_view = handle.subscribe();
-        let raw = raw_view.borrow().clone();
-        if revision != presented_revision || raw.revision != based_on_raw_revision {
-            return Ok(ModularWriteResult::Rejected {
-                reason: ModularRejection::StaleRevision,
-            });
-        }
-        let state = match &raw.connection {
-            ConnectionState::Ready(state) => *state,
-            ConnectionState::Unidentified(_) => {
-                return Ok(ModularWriteResult::Rejected {
-                    reason: ModularRejection::ReadOnly,
-                });
-            }
-            connection if connection.is_terminal() => {
-                return Ok(ModularWriteResult::Rejected {
-                    reason: ModularRejection::Closed,
-                });
-            }
-            _ => {
-                return Ok(ModularWriteResult::Rejected {
-                    reason: ModularRejection::NotReady,
-                });
-            }
+            ..
+        } = match self.action_state(session_token, revision)? {
+            Ok(state) => state,
+            Err(reason) => return Ok(ModularWriteResult::Rejected { reason }),
         };
         let Ok(setting_id) = SettingId::from_str(&setting_id) else {
             return Ok(ModularWriteResult::Rejected {
@@ -1107,7 +943,7 @@ impl ModularSessionService {
                 reason: ModularRejection::InvalidValue,
             });
         }
-        let strengths = strengths_for(&self.inner, current_token, &state);
+        let strengths = strengths_for(&self.inner, session_token, &state);
         let command = match catalog::command(&state, &readout, setting_id, &value, &strengths) {
             Ok(command) => command,
             Err(_) => {
@@ -1122,7 +958,7 @@ impl ModularSessionService {
                     match dispatch_outcome(&runtime, &handle, command, &readout, profile_failure) {
                         Ok(outcome) => outcome,
                         Err(result) => {
-                            remember_confirmed_strengths(&self.inner, current_token, &handle);
+                            remember_confirmed_strengths(&self.inner, session_token, &handle);
                             return Ok(*result);
                         }
                     };
@@ -1132,7 +968,7 @@ impl ModularSessionService {
                         readout.auto_stop_timer_error = None;
                         let snapshot = confirm_targeted_write(
                             &self.inner,
-                            current_token,
+                            session_token,
                             &handle,
                             &readout,
                             &state,
@@ -1144,7 +980,7 @@ impl ModularSessionService {
                         readout.alarms_error = None;
                         let snapshot = confirm_targeted_write(
                             &self.inner,
-                            current_token,
+                            session_token,
                             &handle,
                             &readout,
                             &state,
@@ -1187,9 +1023,9 @@ impl ModularSessionService {
                     },
                 }
             }
-            Command::Local(local) => self.apply_local_write(current_token, &state, local)?,
+            Command::Local(local) => self.apply_local_write(session_token, &state, local)?,
         };
-        remember_confirmed_strengths(&self.inner, current_token, &handle);
+        remember_confirmed_strengths(&self.inner, session_token, &handle);
         Ok(result)
     }
 
@@ -1212,48 +1048,16 @@ impl ModularSessionService {
         value_json: String,
     ) -> Result<ModularLiveEqualizerOutcome, ModularServiceError> {
         let _write = lock(&self.inner.writes);
-        let (current_token, handle, presented_revision, based_on_raw_revision, readout) = {
-            let state = lock(&self.inner.state);
-            let session = state.session.as_ref().ok_or(ModularServiceError::NotOpen)?;
-            (
-                state.accepted_epoch.unwrap_or(0),
-                session.handle.clone(),
-                state.view.revision,
-                state.raw_revision,
-                state.readout.clone(),
-            )
+        let ActionState {
+            handle,
+            device: state,
+            generation,
+            readout,
+            ..
+        } = match self.action_state(session_token, revision)? {
+            Ok(state) => state,
+            Err(reason) => return Ok(ModularLiveEqualizerOutcome::Rejected { reason }),
         };
-        if session_token != current_token {
-            return Ok(ModularLiveEqualizerOutcome::Rejected {
-                reason: ModularRejection::StaleSession,
-            });
-        }
-        let raw_view = handle.subscribe();
-        let raw = raw_view.borrow().clone();
-        if revision != presented_revision || raw.revision != based_on_raw_revision {
-            return Ok(ModularLiveEqualizerOutcome::Rejected {
-                reason: ModularRejection::StaleRevision,
-            });
-        }
-        let state = match &raw.connection {
-            ConnectionState::Ready(state) => *state,
-            ConnectionState::Unidentified(_) => {
-                return Ok(ModularLiveEqualizerOutcome::Rejected {
-                    reason: ModularRejection::ReadOnly,
-                });
-            }
-            connection if connection.is_terminal() => {
-                return Ok(ModularLiveEqualizerOutcome::Rejected {
-                    reason: ModularRejection::Closed,
-                });
-            }
-            _ => {
-                return Ok(ModularLiveEqualizerOutcome::Rejected {
-                    reason: ModularRejection::NotReady,
-                });
-            }
-        };
-        let generation = raw.generation;
         let Ok(value) = serde_json::from_str::<Value>(&value_json) else {
             return Ok(ModularLiveEqualizerOutcome::Rejected {
                 reason: ModularRejection::InvalidValue,
@@ -1283,7 +1087,7 @@ impl ModularSessionService {
                 reason: ModularRejection::InvalidValue,
             });
         }
-        let strengths = strengths_for(&self.inner, current_token, &state);
+        let strengths = strengths_for(&self.inner, session_token, &state);
         let setting = match catalog::command(
             &state,
             &readout,
@@ -1412,37 +1216,21 @@ impl ModularSessionService {
         }
     }
 
-    /// Validates a session-bound local quick-preset action and reads its confirmed state.
-    #[allow(clippy::type_complexity)]
+    /// Callers hold the write right from selection through dispatch. A missing
+    /// session is a service error. The caller maps a refusal of an attached
+    /// session to its own boundary response.
     fn action_state(
         &self,
         session_token: u64,
         revision: u64,
-    ) -> Result<
-        Result<
-            (
-                u64,
-                SessionHandle,
-                DeviceState,
-                Readout,
-                Option<ModularProfileStoreFailure>,
-            ),
-            ModularWriteResult,
-        >,
-        ModularServiceError,
-    > {
-        let (
-            current_token,
-            handle,
-            presented_revision,
-            based_on_raw_revision,
-            readout,
-            profile_failure,
-        ) = {
+    ) -> Result<Result<ActionState, ModularRejection>, ModularServiceError> {
+        let (handle, presented_revision, based_on_raw_revision, readout, profile_failure) = {
             let state = lock(&self.inner.state);
             let session = state.session.as_ref().ok_or(ModularServiceError::NotOpen)?;
+            if session_token != state.accepted_epoch.unwrap_or(0) {
+                return Ok(Err(ModularRejection::StaleSession));
+            }
             (
-                state.accepted_epoch.unwrap_or(0),
                 session.handle.clone(),
                 state.view.revision,
                 state.raw_revision,
@@ -1450,43 +1238,24 @@ impl ModularSessionService {
                 state.profile_store_failure,
             )
         };
-        if session_token != current_token {
-            return Ok(Err(ModularWriteResult::Rejected {
-                reason: ModularRejection::StaleSession,
-            }));
-        }
         let raw_view = handle.subscribe();
-        let raw = raw_view.borrow().clone();
+        let raw = raw_view.borrow();
         if revision != presented_revision || raw.revision != based_on_raw_revision {
-            return Ok(Err(ModularWriteResult::Rejected {
-                reason: ModularRejection::StaleRevision,
-            }));
+            return Ok(Err(ModularRejection::StaleRevision));
         }
         let device = match &raw.connection {
             ConnectionState::Ready(device) => *device,
-            ConnectionState::Unidentified(_) => {
-                return Ok(Err(ModularWriteResult::Rejected {
-                    reason: ModularRejection::ReadOnly,
-                }));
-            }
-            connection if connection.is_terminal() => {
-                return Ok(Err(ModularWriteResult::Rejected {
-                    reason: ModularRejection::Closed,
-                }));
-            }
-            _ => {
-                return Ok(Err(ModularWriteResult::Rejected {
-                    reason: ModularRejection::NotReady,
-                }));
-            }
+            ConnectionState::Unidentified(_) => return Ok(Err(ModularRejection::ReadOnly)),
+            connection if connection.is_terminal() => return Ok(Err(ModularRejection::Closed)),
+            _ => return Ok(Err(ModularRejection::NotReady)),
         };
-        Ok(Ok((
-            current_token,
+        Ok(Ok(ActionState {
             handle,
             device,
+            generation: raw.generation,
             readout,
             profile_failure,
-        )))
+        }))
     }
 
     /// Executes one local profile command against the migrated versioned store.
@@ -1718,89 +1487,88 @@ impl ModularSessionService {
         name: String,
     ) -> Result<ModularWriteResult, ModularServiceError> {
         let _write = lock(&self.inner.writes);
-        let (_, _, device, readout, profile_failure) =
-            match self.action_state(session_token, revision)? {
-                Ok(state) => state,
-                Err(rejected) => return Ok(rejected),
-            };
-        let entries = catalog_from_state(&device, &readout);
+        let selected = match self.action_state(session_token, revision)? {
+            Ok(state) => state,
+            Err(reason) => return Ok(ModularWriteResult::Rejected { reason }),
+        };
+        let entries = catalog_from_state(&selected.device, &selected.readout);
         let fields = profiles::quick_preset_fields_from_catalog(&entries);
-        if let Err(error) = profiles::save_quick_preset(&store, device.model.code(), &name, fields)
+        if let Err(error) =
+            profiles::save_quick_preset(&store, selected.device.model.code(), &name, fields)
         {
             return local_write_error(error);
         }
-        Ok(ModularWriteResult::Applied {
-            snapshot: snapshot_from_state_with_readout_and_failure(
-                device,
-                &readout,
-                profile_failure,
-            ),
-        })
+        Ok(selected.local_preset_result())
     }
 
-    /// Toggles one stored field of a quick preset of the confirmed model.
-    #[allow(clippy::too_many_arguments)]
+    /// Toggles one field of the displayed record.
     pub fn toggle_stored_quick_preset_field(
         &self,
         store: String,
         session_token: u64,
         revision: u64,
-        model: String,
-        name: String,
+        target: ModularStoredPresetTarget,
         setting_id: String,
         is_enabled: bool,
     ) -> Result<ModularWriteResult, ModularServiceError> {
-        let _write = lock(&self.inner.writes);
-        let (_, _, device, readout, profile_failure) =
-            match self.action_state(session_token, revision)? {
-                Ok(state) => state,
-                Err(rejected) => return Ok(rejected),
-            };
-        if !profiles::models_match(&model, device.model.code()) {
-            return Err(ModularServiceError::StoredPresetModelMismatch);
-        }
-        if let Err(error) =
-            profiles::toggle_quick_preset_field(&store, &model, &name, &setting_id, is_enabled)
-        {
-            return local_write_error(error);
-        }
-        Ok(ModularWriteResult::Applied {
-            snapshot: snapshot_from_state_with_readout_and_failure(
-                device,
-                &readout,
-                profile_failure,
-            ),
+        self.edit_stored_preset(session_token, revision, &target, |connected| {
+            profiles::toggle_quick_preset_field(&store, &target, &setting_id, is_enabled, connected)
         })
     }
 
-    /// Deletes one stored quick preset of the confirmed model.
+    /// Deletes the displayed record, including the version seen before confirmation.
     pub fn delete_stored_quick_preset(
         &self,
         store: String,
         session_token: u64,
         revision: u64,
-        model: String,
-        name: String,
+        target: ModularStoredPresetTarget,
+    ) -> Result<ModularWriteResult, ModularServiceError> {
+        self.edit_stored_preset(session_token, revision, &target, |connected| {
+            profiles::delete_quick_preset(&store, &target, connected)
+        })
+    }
+}
+
+impl ModularSessionService {
+    fn edit_stored_preset(
+        &self,
+        session_token: u64,
+        revision: u64,
+        target: &ModularStoredPresetTarget,
+        edit: impl FnOnce(&dyn Fn() -> bool) -> Result<(), ProfileWriteError>,
     ) -> Result<ModularWriteResult, ModularServiceError> {
         let _write = lock(&self.inner.writes);
-        let (_, _, device, readout, profile_failure) =
-            match self.action_state(session_token, revision)? {
-                Ok(state) => state,
-                Err(rejected) => return Ok(rejected),
-            };
-        if !profiles::models_match(&model, device.model.code()) {
+        let selected = match self.action_state(session_token, revision)? {
+            Ok(state) => state,
+            Err(reason) => return Ok(ModularWriteResult::Rejected { reason }),
+        };
+        if !profiles::models_match(&target.model, selected.device.model.code()) {
             return Err(ModularServiceError::StoredPresetModelMismatch);
         }
-        if let Err(error) = profiles::delete_quick_preset(&store, &model, &name) {
+        if selected.generation != target.generation {
+            return Ok(ModularWriteResult::Rejected {
+                reason: ModularRejection::StaleSession,
+            });
+        }
+        // A reconnect can advance the runner while the file lock is held by a different client.
+        if let Err(error) = edit(&|| {
+            let view = selected.handle.subscribe();
+            let current = view.borrow();
+            current.generation == target.generation
+                && matches!(current.connection, ConnectionState::Ready(_))
+        }) {
             return local_write_error(error);
         }
-        Ok(ModularWriteResult::Applied {
-            snapshot: snapshot_from_state_with_readout_and_failure(
-                device,
-                &readout,
-                profile_failure,
-            ),
-        })
+        Ok(selected.local_preset_result())
+    }
+}
+
+fn rejected_stored_preset(reason: ModularRejection) -> ModularStoredPresetApply {
+    ModularStoredPresetApply {
+        result: ModularWriteResult::Rejected { reason },
+        omitted_fields: 0,
+        preset_revision: 0,
     }
 }
 
@@ -1815,6 +1583,12 @@ fn local_write_error(error: ProfileWriteError) -> Result<ModularWriteResult, Mod
             Err(ModularServiceError::ProfileStoreRevisionExhausted)
         }
         ProfileWriteError::PresetNotFound => Err(ModularServiceError::StoredPresetNotFound),
+        ProfileWriteError::StaleStoredPreset => Ok(ModularWriteResult::Rejected {
+            reason: ModularRejection::StaleStoredPreset,
+        }),
+        ProfileWriteError::StaleSession => Ok(ModularWriteResult::Rejected {
+            reason: ModularRejection::StaleSession,
+        }),
     }
 }
 

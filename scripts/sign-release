@@ -1,5 +1,0 @@
-#!/usr/bin/env bash
-set -euo pipefail
-
-printf '%s\n' 'OpenSCL4 signs Android packages during the release build.' 'Use scripts/release.py build android, then scripts/release.py verify; see docs/build-release.md.' >&2
-exit 1

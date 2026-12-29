@@ -24,7 +24,7 @@ mod tests {
 
     #[test]
     fn shared_61_byte_state_checks_a3027_then_a3030_before_a3004() {
-        let a3004 = suffix_body(include_bytes!("../../../data/a3004-pilot-state.bin"));
+        let a3004 = suffix_body(include_bytes!("../../../data/a3004-state.bin"));
         let a3027 = suffix_body(include_bytes!("../../../data/a3027-state.bin"));
         let a3030 = suffix_body(include_bytes!("../../../data/a3030-state.bin"));
         assert_eq!(a3004.len(), 61);
@@ -79,7 +79,7 @@ mod tests {
 
     #[test]
     fn a3949_and_a3951_overlap_at_88_bytes_but_state_discovery_needs_the_a3949_serial() {
-        let a3949 = suffix_body(include_bytes!("../../../data/a3949-pilot-state.bin"));
+        let a3949 = suffix_body(include_bytes!("../../../data/a3949-state.bin"));
         let a3951 = suffix_body(include_bytes!("../../../data/a3951-state.bin"));
         let a3951_identity = suffix_body(include_bytes!("../../../data/a3951-identity.bin"));
         assert_eq!(a3949.len(), 88);
@@ -149,7 +149,7 @@ mod tests {
 
     #[test]
     fn state_length_edges_for_a3004_a3027_a3949_and_a3062_are_fixed() {
-        let a3004 = suffix_body(include_bytes!("../../../data/a3004-pilot-state.bin"));
+        let a3004 = suffix_body(include_bytes!("../../../data/a3004-state.bin"));
         // 60 bytes is an earlier A3028 layout. Its serial read at 44-59 reaches
         // the truncated A3004 tail before the A3004 length check can run.
         assert_eq!(
@@ -184,7 +184,7 @@ mod tests {
         );
 
         // A3949 discovery has a lower bound of 88 bytes but no upper bound.
-        let a3949 = suffix_body(include_bytes!("../../../data/a3949-pilot-state.bin"));
+        let a3949 = suffix_body(include_bytes!("../../../data/a3949-state.bin"));
         assert_eq!(
             registry::identify_state(&resized(&a3949, 87)),
             Err(ModelError::UnknownModel)
@@ -198,7 +198,7 @@ mod tests {
         }
 
         // A3062 discovery also accepts trailing bytes after its measured state.
-        let a3062 = suffix_body(include_bytes!("../../../data/a3062-pilot-state.bin"));
+        let a3062 = suffix_body(include_bytes!("../../../data/a3062-state.bin"));
         assert_eq!(
             registry::identify_state(&resized(&a3062, 94)),
             Err(ModelError::UnknownModel)
@@ -256,7 +256,7 @@ mod tests {
                 .is_none()
         );
 
-        let a3936 = suffix_body(include_bytes!("../../../data/a3936-pilot-state.bin"));
+        let a3936 = suffix_body(include_bytes!("../../../data/a3936-state.bin"));
         assert_eq!(a3936.len(), 143);
         assert_eq!(
             registry::identify_state(&resized(&a3936, 31)),
@@ -361,7 +361,7 @@ mod tests {
 
     #[test]
     fn the_d1202_family_state_is_ambiguous_until_a_confirmed_code_hint_is_supplied() {
-        let d1202 = suffix_body(include_bytes!("../../../data/d1202-pilot-state.bin"));
+        let d1202 = suffix_body(include_bytes!("../../../data/d1202-state.bin"));
         assert_eq!(d1202.len(), 152);
         assert_eq!(
             registry::identify_state(&d1202),

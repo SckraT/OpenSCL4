@@ -961,6 +961,9 @@ msgstr "احفظ إعداداتك الحالية واختار اللي عايز 
 msgid "Create preset"
 msgstr "اعمل إعداد سريع"
 
+msgid "The preset or connection changed. Select the preset again."
+msgstr "الإعداد المحفوظ أو الاتصال اتغيّر. اختار الإعداد المحفوظ من تاني."
+
 msgid "Settings in these presets are unavailable now, so they will not be applied."
 msgstr "بعض الإعدادات في البرستات دي مش متاحة دلوقتي، فمش هتتطبق."
 
@@ -1110,8 +1113,8 @@ msgstr "عن التطبيق"
 msgid "OpenSCL4 {} · free software under the GNU GPL 3."
 msgstr "OpenSCL4 {} · free software under the GNU GPL 3."
 
-msgid "More"
-msgstr "المزيد"
+msgid "Based on {} by Kyle Scheuing and contributors."
+msgstr "مبني على {} من تطوير Kyle Scheuing والمساهمين."
 
 msgid "Diagnostics"
 msgstr "التشخيص"
