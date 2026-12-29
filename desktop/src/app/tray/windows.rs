@@ -1,10 +1,20 @@
-//! Checks the notification area registration that Slint 1.18.1 does not expose.
+//! Sizes the notification-area icon and checks the registration Slint 1.18.1 does not expose.
 
 use super::TrayStatus;
+use slint::{
+    Image,
+    private_unstable_api::re_exports::{IntSize, image_to_rgba8_with_target_size},
+};
 use windows::{
-    Win32::UI::{
-        Shell::{NOTIFYICONIDENTIFIER, Shell_NotifyIconGetRect},
-        WindowsAndMessaging::{FindWindowExW, FindWindowW, GetWindowThreadProcessId, HWND_MESSAGE},
+    Win32::{
+        Foundation::HWND,
+        UI::{
+            HiDpi::{GetDpiForSystem, GetDpiForWindow, GetSystemMetricsForDpi},
+            Shell::{NOTIFYICONIDENTIFIER, Shell_NotifyIconGetRect},
+            WindowsAndMessaging::{
+                FindWindowExW, FindWindowW, GetWindowThreadProcessId, HWND_MESSAGE, SM_CXSMICON,
+            },
+        },
     },
     core::{PCWSTR, w},
 };
@@ -12,6 +22,25 @@ use windows::{
 // Slint 1.18.1's Windows SystemTrayIcon uses this message-only window class and icon ID.
 const SLINT_TRAY_CLASS: PCWSTR = w!("SlintSystemTrayWindow");
 const SLINT_TRAY_ID: u32 = 1;
+
+fn taskbar_window() -> Option<HWND> {
+    // SAFETY: The class name is static, null-terminated UTF-16 and the title is null.
+    unsafe { FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()) }.ok()
+}
+
+pub(super) fn icon_size() -> u32 {
+    // SAFETY: These calls query DPI and size only. GetDpiForWindow returns zero if the taskbar disappeared.
+    unsafe {
+        let dpi = taskbar_window().map_or(0, |taskbar| GetDpiForWindow(taskbar));
+        let dpi = if dpi == 0 { GetDpiForSystem() } else { dpi };
+        GetSystemMetricsForDpi(SM_CXSMICON, dpi).max(16) as u32
+    }
+}
+
+pub(super) fn rasterize_icon(icon: &Image, size: u32) -> Option<Image> {
+    // Slint's Windows tray creates an HICON from the image at its intrinsic size.
+    image_to_rgba8_with_target_size(icon, IntSize::new(size, size)).map(Image::from_rgba8)
+}
 
 pub(super) struct Observation {
     host: Option<usize>,
@@ -28,10 +57,7 @@ impl Observation {
 }
 
 pub(super) fn observe() -> Observation {
-    // SAFETY: Both strings are static, null-terminated UTF-16 or a null pointer.
-    let host = unsafe { FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()) }
-        .ok()
-        .map(|hwnd| hwnd.0 as usize);
+    let host = taskbar_window().map(|hwnd| hwnd.0 as usize);
     Observation {
         host,
         registered: host.is_some() && registered(),
@@ -97,7 +123,23 @@ impl Retry {
 
 #[cfg(test)]
 mod tests {
-    use super::{Observation, Retry};
+    use super::{Image, Observation, Retry, rasterize_icon};
+
+    #[test]
+    fn tray_svg_rasterizes_at_the_requested_physical_size() {
+        let svg = Image::load_from_svg_data(include_bytes!("../../../ui/icons/app.svg"))
+            .expect("the app icon should be valid SVG");
+
+        for size in [16, 20, 24, 32] {
+            let icon = rasterize_icon(&svg, size).expect("the SVG should rasterize");
+            let pixels = icon
+                .to_rgba8()
+                .expect("the tray icon should contain pixels");
+            assert_eq!((pixels.width(), pixels.height()), (size, size));
+            assert!(pixels.as_slice()[0].a < 255);
+            assert!(pixels.as_slice().iter().any(|pixel| pixel.a == 255));
+        }
+    }
 
     #[test]
     fn retries_once_while_a_host_cannot_register_the_icon() {
