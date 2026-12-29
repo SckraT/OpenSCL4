@@ -603,6 +603,10 @@ CI runs for pull requests and pushes to `master`. A concurrency group covers one
 
 `cargo test --workspace` and `just test` also include legacy CLI/GUI targets. They are broader than the current release-client checks and may need legacy GUI dependencies. Most `just` recipes require bash; the current release entry point is Python and does not require `just`.
 
+### Windows notification area
+
+If `Shell_NotifyIconW(NIM_ADD)` fails or Explorer cannot confirm the OpenSCL4 icon, check the integrity levels of OpenSCL4 and Explorer. Explorer at Medium integrity can reject registration from an executable built in a directory that assigns Low integrity to new files. Set `CARGO_TARGET_DIR` to a normal Medium-integrity build directory, rebuild the executable and pass it with `-ExePath`. [Windows tray checks](../.agents/skills/openscl4-checks/SKILL.md#windows-tray)
+
 ## Documentation and model catalog
 
 `README.md.in` and `README.ru.md.in` are the sources of the prose in `README.md` and `README.ru.md`. Change the templates first. From the repository root, regenerate both catalogs and READMEs with:

@@ -21,7 +21,8 @@ param(
     # activation and their geometry are checked on it as well. Evidence keeps the pilot naming: `<set>-app-check-
     # <language>-{checks,uia}.txt` with `<set>-<screenshot>-<language>.png`, so a set such as `354-pilot` holds it
     # beside the release-window set of the same ticket.
-    [switch]$PilotSettings
+    [switch]$PilotSettings,
+    [switch]$TrayOnly
 )
 
 # Drives the closed pilot's existing OpenSCL4 window (`AppWindow` from desktop/ui/app.slint) through the modular
@@ -219,14 +220,23 @@ param(
 #   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet wave3 -ExePath D:\OpenSCL4-target\wave3-integration\debug\openscl4.exe
 #   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet wave3 -ReleaseWindow -ExePath D:\OpenSCL4-target\wave3-integration\debug\openscl4.exe
 #   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 354-pilot -PilotSettings -ExePath D:\OpenSCL4-target\354\debug\openscl4.exe
+#   pwsh scripts/pilot-app-check.ps1 -TrayOnly -ExePath <build>/debug/openscl4.exe -OutDir <evidence>
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'windows-uia-guard.ps1')
+$uiaGuard = Enter-WindowsUiaGuard
+try {
 # Shared postcondition helpers (#312): a deletion wait reports whether it really observed the condition and scans the
 # whole scrollable page instead of treating one viewport (or a timed-out wait) as proof of absence.
 . (Join-Path $PSScriptRoot 'uia-postconditions.ps1')
 if ($ReleaseSettingsOnly) {
     $ReleaseWindow = $true
     if (-not $EvidenceSet) { $EvidenceSet = 'settings-only' }
+}
+
+if ($TrayOnly) {
+    if ($ReleaseWindow -or $PilotSettings) { throw '-TrayOnly cannot be combined with a Settings or release-window scenario.' }
+    if (-not $EvidenceSet) { $EvidenceSet = 'tray-only' }
 }
 
 Add-Type -AssemblyName System.Drawing, UIAutomationClient, UIAutomationTypes
@@ -237,27 +247,67 @@ using System.Text;
 public class PilotApp {
     public delegate bool EnumWindowsProc(IntPtr window, IntPtr parameter);
     [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left; public int Top; public int Right; public int Bottom; }
+    [StructLayout(LayoutKind.Sequential)] public struct Point { public int X; public int Y; }
     [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc callback, IntPtr parameter);
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
-    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, IntPtr processId);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowTextW(IntPtr window, StringBuilder text, int count);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassNameW(IntPtr window, StringBuilder text, int count);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr window);
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int command);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rectangle);
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
-    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
-    [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint attach, uint attachTo, bool doAttach);
-    [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr window);
-    [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+    [DllImport("user32.dll")] private static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint message, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr window, IntPtr deviceContext, uint flags);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] public static extern bool GetCursorPos(out Point point);
+    [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Point point);
+    [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr window, uint flags);
     [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
     [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+
+    public static bool MatchesMainWindow(uint expectedPid, uint actualPid, string className, string title) {
+        return expectedPid != 0 && actualPid == expectedPid && className == "Window Class" &&
+            title.EndsWith(" \u2014 OpenSCL4", StringComparison.Ordinal);
+    }
+
+    public static bool IsMainWindow(IntPtr window, uint expectedPid) {
+        uint actualPid;
+        if (window == IntPtr.Zero || GetWindowThreadProcessId(window, out actualPid) == 0 || actualPid != expectedPid) {
+            return false;
+        }
+        var className = new StringBuilder(256);
+        var title = new StringBuilder(512);
+        GetClassNameW(window, className, className.Capacity);
+        GetWindowTextW(window, title, title.Capacity);
+        return MatchesMainWindow(expectedPid, actualPid, className.ToString(), title.ToString());
+    }
+
+    public static IntPtr FindMainWindow(uint expectedPid) {
+        IntPtr found = IntPtr.Zero;
+        EnumWindows((window, parameter) => {
+            if (!IsWindowVisible(window) || !IsMainWindow(window, expectedPid)) return true;
+            found = window;
+            return false;
+        }, IntPtr.Zero);
+        return found;
+    }
+
+    public static void RequireForeground(IntPtr window, uint expectedPid) {
+        if (!IsMainWindow(window, expectedPid) || !IsWindowVisible(window) || GetForegroundWindow() != window) {
+            throw new InvalidOperationException("Input stopped because the OpenSCL4 test window is not foreground.");
+        }
+    }
+
+    public static void TapKey(IntPtr window, uint expectedPid, byte key) {
+        RequireForeground(window, expectedPid);
+        keybd_event(key, 0, 0, UIntPtr.Zero);
+        keybd_event(key, 0, 2, UIntPtr.Zero);
+    }
 }
 '@
 # The wheel helper below turns window-relative points into screen coordinates, so the process must be DPI aware
@@ -267,27 +317,6 @@ if (-not [PilotApp]::SetProcessDpiAwarenessContext([IntPtr](-4))) {
     [PilotApp]::SetProcessDPIAware() | Out-Null
 }
 
-# The scenario drives the app through the system's keyboard input, so the pilot window has to be the foreground
-# window. Another OpenSCL4 pilot or another run of this harness on the same machine takes the foreground during the
-# drive and loses exactly the Tab/Space checks, so refuse to start instead of writing evidence that describes the
-# machine's window focus instead of the app. The one owner runs one harness at a time.
-$otherPilots = @(Get-Process -Name 'openscl4' -ErrorAction SilentlyContinue)
-# The shell that started this run names the script in its own command line, so it is not another harness: skip this
-# process and every ancestor that launched it.
-$ownTree = @($PID)
-$walker = $PID
-for ($depth = 0; $depth -lt 16; $depth++) {
-    $parent = (Get-CimInstance Win32_Process -Filter "ProcessId=$walker" -ErrorAction SilentlyContinue).ParentProcessId
-    if (-not $parent -or $ownTree -contains [int]$parent) { break }
-    $ownTree += [int]$parent
-    $walker = [int]$parent
-}
-$otherHarnesses = @(Get-CimInstance Win32_Process -Filter "Name='pwsh.exe'" -ErrorAction SilentlyContinue |
-    Where-Object { $ownTree -notcontains $_.ProcessId -and $_.CommandLine -match 'pilot-app-check' })
-if ($otherPilots.Count -gt 0 -or $otherHarnesses.Count -gt 0) {
-    $rivals = @($otherPilots | ForEach-Object { "openscl4:$($_.Id)" }) + @($otherHarnesses | ForEach-Object { "harness:$($_.ProcessId)" })
-    throw "another OpenSCL4 pilot or UI Automation run is active ($($rivals -join ', ')); this scenario needs the machine's window focus"
-}
 $repoRoot = Split-Path -Parent $PSScriptRoot
 if (-not $ExePath) { $ExePath = Join-Path $repoRoot 'target/debug/openscl4.exe' }
 $ExePath = (Resolve-Path -LiteralPath $ExePath).Path
@@ -305,10 +334,11 @@ language = "$Language"
 tray = $traySetting
 closeToTray = false
 "@ -Encoding utf8
-# The library phase's Equalizer-page files. The seam is given a file name, not an absolute path: the window never
-# shows the path (only the typed notes), and both files sit in the process's working directory, the repository.
-$profileImportName = "profiles-$Language-import.json"
-$profileExportName = "profiles-$Language-export.json"
+# Keep debug seam files under this run's unique temporary configuration.
+$profileImportPath = Join-Path $configDirectory "profiles-$Language-import.json"
+$profileExportPath = Join-Path $configDirectory "profiles-$Language-export.json"
+$diagnosticExportPath = Join-Path $configDirectory "diagnostics-$Language.zip"
+$diagnosticIssuePath = Join-Path $configDirectory "diagnostics-issue-$Language.txt"
 $profileName = '304 road'
 $altProfileName = '304 alt'
 $presetName = '304'
@@ -497,20 +527,27 @@ function Close-NewPresetEditor([string]$case = '') {
 function Save-Screenshot([string]$name, [IntPtr]$windowHandle = [IntPtr]::Zero) {
     if ($windowHandle -eq [IntPtr]::Zero) { $windowHandle = $handle }
     Ensure-Window
+    Assert-AppWindow $windowHandle $windowProcessId
     $rectangle = New-Object PilotApp+Rect
     [PilotApp]::GetWindowRect($windowHandle, [ref]$rectangle) | Out-Null
     $width = $rectangle.Right - $rectangle.Left
     $height = $rectangle.Bottom - $rectangle.Top
     if ($width -le 0 -or $height -le 0) { $log.Add("skipped $Language-$name.png: the window has no size"); return }
     $bitmap = New-Object System.Drawing.Bitmap $width, $height
-    $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-    $deviceContext = $graphics.GetHdc()
-    [PilotApp]::PrintWindow($windowHandle, $deviceContext, 2) | Out-Null
-    $graphics.ReleaseHdc($deviceContext)
-    $graphics.Dispose()
-    $path = Join-Path $OutDir (Screenshot-Name $name)
-    $bitmap.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
-    $bitmap.Dispose()
+    try {
+        $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+        try {
+            $deviceContext = $graphics.GetHdc()
+            try { $printed = [PilotApp]::PrintWindow($windowHandle, $deviceContext, 2) }
+            finally { $graphics.ReleaseHdc($deviceContext) }
+        } finally { $graphics.Dispose() }
+        if (-not $printed -or -not [PilotApp]::IsMainWindow($windowHandle, $windowProcessId)) {
+            $log.Add("skipped $Language-$name.png: PrintWindow failed or the OpenSCL4 capture target changed")
+            return
+        }
+        $path = Join-Path $OutDir (Screenshot-Name $name)
+        $bitmap.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+    } finally { $bitmap.Dispose() }
     # The log must be reproducible on another machine, so it names the file, not this machine's absolute path.
     $log.Add("saved " + (Screenshot-Name $name))
 }
@@ -559,7 +596,7 @@ function Focus-Named([string]$namePattern) {
         if ($null -eq $element) { Start-Sleep -Milliseconds 300; continue }
         try { $element.SetFocus() } catch { Start-Sleep -Milliseconds 300; continue }
         Start-Sleep -Milliseconds 300
-        $focused = [System.Windows.Automation.AutomationElement]::FocusedElement
+        $focused = Focused-Element
         if ($null -ne $focused -and $focused.Current.Name -match $namePattern) { return $true }
     }
     return $false
@@ -568,9 +605,7 @@ function Focus-Named([string]$namePattern) {
 # state instead of failing on a lost window. SHOW_RESTORE = 9, SHOW = 5.
 function Ensure-Window {
     if ($null -eq $window) { return }
-    $target = [IntPtr]::Zero
-    try { $target = [IntPtr]$window.Current.NativeWindowHandle } catch { return }
-    if ($target -eq [IntPtr]::Zero) { return }
+    $target = Get-InputWindow
     if ([PilotApp]::IsIconic($target)) {
         [PilotApp]::ShowWindow($target, 9) | Out-Null
         Start-Sleep -Milliseconds 400
@@ -579,29 +614,33 @@ function Ensure-Window {
         Start-Sleep -Milliseconds 400
     }
 }
-# Sends one keyboard event to the app: re-asserts the window's foreground right before the key, so a background
-# editor, the console or another window that took the foreground cannot swallow a navigation or a slider arrow.
+function Get-InputWindow {
+    if ($null -eq $window) { throw 'No OpenSCL4 test window is selected.' }
+    $target = [IntPtr]$window.Current.NativeWindowHandle
+    Assert-AppWindow $target $windowProcessId
+    return $target
+}
+
+function Set-AppForeground([IntPtr]$target, [uint32]$processId) {
+    Assert-AppWindow $target $processId
+    if (-not (Set-WindowsUiaForeground $target $processId)) {
+        throw 'The OpenSCL4 main window did not take the foreground.'
+    }
+    [PilotApp]::RequireForeground($target, $processId)
+}
+
 function Ensure-Foreground {
     Ensure-Window
-    if ($null -eq $window) { return }
-    $target = [IntPtr]::Zero
-    try { $target = [IntPtr]$window.Current.NativeWindowHandle } catch { return }
-    if ($target -eq [IntPtr]::Zero -or -not [PilotApp]::IsWindowVisible($target)) { return }
-    if ([PilotApp]::GetForegroundWindow() -eq $target) { return }
-    $currentThread = [PilotApp]::GetCurrentThreadId()
-    $windowThread = 0
-    [PilotApp]::GetWindowThreadProcessId($target, [ref]$windowThread) | Out-Null
-    [PilotApp]::AttachThreadInput($currentThread, $windowThread, $true) | Out-Null
-    [PilotApp]::SetForegroundWindow($target) | Out-Null
-    [PilotApp]::AttachThreadInput($currentThread, $windowThread, $false) | Out-Null
-    Start-Sleep -Milliseconds 150
+    Set-AppForeground (Get-InputWindow) $windowProcessId
+}
+
+function Send-AppKey([int]$key, [int]$settleMilliseconds = 250) {
+    [PilotApp]::TapKey((Get-InputWindow), $windowProcessId, [byte]$key)
+    Start-Sleep -Milliseconds $settleMilliseconds
 }
 function Press-Key([int]$key, [int]$times = 1) {
     for ($index = 0; $index -lt $times; $index++) {
-        [PilotApp]::keybd_event([byte]$key, 0, 0, [UIntPtr]::Zero)
-        Start-Sleep -Milliseconds 70
-        [PilotApp]::keybd_event([byte]$key, 0, 2, [UIntPtr]::Zero)
-        Start-Sleep -Milliseconds 180
+        Send-AppKey $key
     }
     Start-Sleep -Seconds 1
 }
@@ -860,7 +899,10 @@ function Open-Named([string]$namePattern) {
     return $false
 }
 function Focused-Element {
-    return [System.Windows.Automation.AutomationElement]::FocusedElement
+    if ($null -eq $window -or [PilotApp]::GetForegroundWindow() -ne (Get-InputWindow)) { return $null }
+    $focused = [System.Windows.Automation.AutomationElement]::FocusedElement
+    if ($null -ne $focused -and $focused.Current.ProcessId -eq $windowProcessId) { return $focused }
+    return $null
 }
 function Element-Value($element) {
     if ($null -eq $element) { return $null }
@@ -907,10 +949,7 @@ function Focused-Slider([string]$namePattern) {
 # reach. The loop still requires the keyboard focus itself to land on a band slider.
 function Tab-Until-Slider([string]$namePattern, [int]$times = 80) {
     for ($index = 0; $index -lt $times; $index++) {
-        [PilotApp]::keybd_event(0x09, 0, 0, [UIntPtr]::Zero)
-        Start-Sleep -Milliseconds 70
-        [PilotApp]::keybd_event(0x09, 0, 2, [UIntPtr]::Zero)
-        Start-Sleep -Milliseconds 180
+        Send-AppKey 0x09
         $slider = Focused-Slider $namePattern
         if ($null -ne $slider) { return $slider }
     }
@@ -929,21 +968,30 @@ function Wait-Element-Value($element, [double]$expected, [int]$timeoutSeconds = 
 # tree of a clipped page excludes the subtrees outside it, so a control the scenario means to use has to be scrolled
 # into view before it can be read or invoked. Positive notches travel down the page, negative ones up.
 function Scroll-Window([int]$notches) {
-    if ($notches -eq 0 -or $null -eq $handle -or $handle -eq [IntPtr]::Zero) { return }
+    if ($notches -eq 0) { return }
     Ensure-Foreground
+    $target = Get-InputWindow
     $rectangle = New-Object PilotApp+Rect
-    [PilotApp]::GetWindowRect($handle, [ref]$rectangle) | Out-Null
+    [PilotApp]::GetWindowRect($target, [ref]$rectangle) | Out-Null
     $width = $rectangle.Right - $rectangle.Left
     $height = $rectangle.Bottom - $rectangle.Top
     if ($width -le 0 -or $height -le 0) { return }
     # The pointer goes into the page column: away from the sidebar and from the scroll bar's gutter.
-    [PilotApp]::SetCursorPos($rectangle.Left + [int]($width * 0.55), $rectangle.Top + [int]($height * 0.6)) | Out-Null
+    if (-not [PilotApp]::SetCursorPos($rectangle.Left + [int]($width * 0.55), $rectangle.Top + [int]($height * 0.6))) {
+        throw 'Could not move the pointer into the OpenSCL4 test window.'
+    }
     Start-Sleep -Milliseconds 200
     $steps = [Math]::Abs($notches)
     $delta = if ($notches -gt 0) { -120 } else { 120 }
     # The data field is unsigned; one notch is 120, and a negative delta travels as its two's complement.
     $data = [BitConverter]::ToUInt32([BitConverter]::GetBytes([int32]$delta), 0)
     for ($index = 0; $index -lt $steps; $index++) {
+        $point = New-Object PilotApp+Point
+        if (-not [PilotApp]::GetCursorPos([ref]$point) -or
+            [PilotApp]::GetAncestor([PilotApp]::WindowFromPoint($point), 2) -ne $target) {
+            throw 'Input stopped because the pointer is outside the OpenSCL4 test window.'
+        }
+        [PilotApp]::RequireForeground($target, $windowProcessId)
         [PilotApp]::mouse_event(0x0800, 0, 0, $data, [UIntPtr]::Zero)
         Start-Sleep -Milliseconds 120
     }
@@ -1046,10 +1094,7 @@ function Set-Edit-Text([string]$value) {
     foreach ($character in $value.ToCharArray()) {
         $key = [int]$character
         if ($key -lt 0x30 -or $key -gt 0x39) { return $false }
-        [PilotApp]::keybd_event([byte]$key, 0, 0, [UIntPtr]::Zero)
-        Start-Sleep -Milliseconds 70
-        [PilotApp]::keybd_event([byte]$key, 0, 2, [UIntPtr]::Zero)
-        Start-Sleep -Milliseconds 180
+        Send-AppKey $key
     }
     return $true
 }
@@ -1171,24 +1216,24 @@ function Sidebar-In-Order([string]$tree, [string[]]$patterns) {
     }
     return $true
 }
-# The visible main window of one process. A phase that starts its own process finds its window by the process, never
-# by the title of another run's window.
-function Find-AppWindow([int]$processId) {
-    $script:foundWindow = [IntPtr]::Zero
-    $targetProcessId = $processId
-    $callback = [PilotApp+EnumWindowsProc]{
-        param($window, $parameter)
-        $windowProcessId = 0
-        [PilotApp]::GetWindowThreadProcessId($window, [ref]$windowProcessId) | Out-Null
-        if ($windowProcessId -eq $targetProcessId -and [PilotApp]::IsWindowVisible($window)) {
-            $title = New-Object System.Text.StringBuilder 256
-            [PilotApp]::GetWindowTextW($window, $title, 256) | Out-Null
-            if ($title.ToString() -like '*OpenSCL4*') { $script:foundWindow = $window; return $false }
-        }
-        return $true
+function Find-AppWindow([uint32]$processId) {
+    return [PilotApp]::FindMainWindow($processId)
+}
+
+function Assert-AppWindow([IntPtr]$target, [uint32]$processId) {
+    if (-not [PilotApp]::IsMainWindow($target, $processId)) {
+        throw 'The target is no longer the OpenSCL4 main window of the launched process.'
     }
-    [PilotApp]::EnumWindows($callback, [IntPtr]::Zero) | Out-Null
-    return $script:foundWindow
+}
+
+function Get-AppAutomationElement([IntPtr]$target, [uint32]$processId) {
+    Assert-AppWindow $target $processId
+    return [System.Windows.Automation.AutomationElement]::FromHandle($target)
+}
+
+function Close-AppWindow([IntPtr]$target, [uint32]$processId) {
+    Assert-AppWindow $target $processId
+    [PilotApp]::PostMessage($target, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
 }
 # Waits for a phase's process to open its window and drives it at the logical size the keyboard checks need.
 function Initialize-AppWindow([int]$processId) {
@@ -1200,19 +1245,13 @@ function Initialize-AppWindow([int]$processId) {
         $target = Find-AppWindow $processId
         if ($target -ne [IntPtr]::Zero) { break }
     }
-    if ($target -eq [IntPtr]::Zero) { throw 'no window appeared' }
+    if ($target -eq [IntPtr]::Zero) { throw 'The launched process did not open an OpenSCL4 main window.' }
     Start-Sleep -Seconds 8
+    Assert-AppWindow $target $processId
     $scale = [PilotApp]::GetDpiForWindow($target) / 96.0
     [PilotApp]::SetWindowPos($target, [IntPtr]::Zero, 20, 10, [int][Math]::Round(1280 * $scale) + 16, [int][Math]::Round(820 * $scale) + 40, 0x0040) | Out-Null
     Start-Sleep -Milliseconds 800
-    if ([PilotApp]::GetForegroundWindow() -ne $target) {
-        $currentThread = [PilotApp]::GetCurrentThreadId()
-        $windowThread = 0
-        [PilotApp]::GetWindowThreadProcessId($target, [ref]$windowThread) | Out-Null
-        [PilotApp]::AttachThreadInput($currentThread, $windowThread, $true) | Out-Null
-        [PilotApp]::SetForegroundWindow($target) | Out-Null
-        [PilotApp]::AttachThreadInput($currentThread, $windowThread, $false) | Out-Null
-    }
+    Set-AppForeground $target $processId
     Start-Sleep -Milliseconds 500
     return $target
 }
@@ -1221,10 +1260,7 @@ function Initialize-AppWindow([int]$processId) {
 function Press-Tab([int]$times = 1) {
     Ensure-Foreground
     for ($index = 0; $index -lt $times; $index++) {
-        [PilotApp]::keybd_event(0x09, 0, 0, [UIntPtr]::Zero)
-        Start-Sleep -Milliseconds 60
-        [PilotApp]::keybd_event(0x09, 0, 2, [UIntPtr]::Zero)
-        Start-Sleep -Milliseconds 140
+        Send-AppKey 0x09 200
     }
 }
 # Tabs until the focused element's accessible name matches, logging each step: the evidence then shows the chain the
@@ -1776,12 +1812,14 @@ closeToTray = false
 "@ -Encoding utf8
         $env:OPENSCL4_CONFIG_DIR = $confirmConfig
         Start-Sleep -Milliseconds 600
-        $confirmProcess = Start-Process -FilePath $ExePath -PassThru
+        $confirmProcess = $null
         $confirmHandle = [IntPtr]::Zero
         try {
+            $confirmProcess = Start-Process -NoNewWindow -FilePath $ExePath -PassThru
             $confirmHandle = Initialize-AppWindow $confirmProcess.Id
             $handle = $confirmHandle
-            $window = [System.Windows.Automation.AutomationElement]::FromHandle($confirmHandle)
+            $windowProcessId = $confirmProcess.Id
+            $window = Get-AppAutomationElement $confirmHandle $windowProcessId
             Open-ReleasePage $confirmMyDevices
             $confirmDpi = [PilotApp]::GetDpiForWindow($confirmHandle) / 96.0
             $confirmForgetPattern = "Button name='" + [regex]::Escape($confirmForgetDevice) + "'"
@@ -1994,16 +2032,12 @@ closeToTray = false
             ) -AbsentPatterns @($confirmSavedPattern)
             Check "Enter on the focused Forget action removes the saved A3954 record $confirmCase" ($confirmForgotten.Confirmed -and $confirmForgetScan.Complete -and $confirmForgetPost.Passed)
 
-            [PilotApp]::PostMessage($confirmHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+            Close-AppWindow $confirmHandle $confirmProcess.Id
             $confirmClosed = $confirmProcess.WaitForExit(20000)
             Check "the release confirm run closes with success $confirmCase" ($confirmClosed -and $confirmProcess.ExitCode -eq 0)
         }
         finally {
-            if ($null -ne $confirmProcess -and -not $confirmProcess.HasExited) {
-                $confirmProcess.Kill()
-                $confirmProcess.WaitForExit(5000) | Out-Null
-            }
-            Remove-Item -Recurse -Force $confirmConfig -ErrorAction SilentlyContinue
+            Remove-OwnedPilotResources -Processes @($confirmProcess) -Directories @($confirmConfig)
         }
         Start-Sleep -Milliseconds 600
     }
@@ -2017,10 +2051,12 @@ tray = false
 closeToTray = false
 "@ -Encoding utf8
     $env:OPENSCL4_CONFIG_DIR = $pageConfig
-    $script:releasePageProcess = Start-Process -FilePath $ExePath -PassThru
+    $releasePageProcess = $null
     try {
-        $handle = Initialize-AppWindow $script:releasePageProcess.Id
-        $window = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+        $releasePageProcess = Start-Process -NoNewWindow -FilePath $ExePath -PassThru
+        $handle = Initialize-AppWindow $releasePageProcess.Id
+        $windowProcessId = $releasePageProcess.Id
+        $window = Get-AppAutomationElement $handle $windowProcessId
         $comfortPage = if ($Language -eq 'ru') { 'Комфорт' } else { 'Comfort' }
         $wearingTitle = if ($Language -eq 'ru') { 'Обнаружение наушника в ухе' } else { 'Wearing detection' }
         Open-ReleasePage $comfortPage
@@ -2055,11 +2091,7 @@ closeToTray = false
         }
     }
     finally {
-        if ($null -ne $script:releasePageProcess -and -not $script:releasePageProcess.HasExited) {
-            $script:releasePageProcess.Kill()
-            $script:releasePageProcess.WaitForExit(5000) | Out-Null
-        }
-        Remove-Item -Recurse -Force $pageConfig -ErrorAction SilentlyContinue
+        Remove-OwnedPilotResources -Processes @($releasePageProcess) -Directories @($pageConfig)
     }
 
     # --- the Segmented focus ring follows the focused option at every content scale and in both themes (#354) ---
@@ -2091,11 +2123,13 @@ closeToTray = false
             # The previous run releases the app's single-instance claim as it leaves; give the next start its moment.
             Start-Sleep -Milliseconds 800
             $ringHandle = [IntPtr]::Zero
-            $ringProcess = Start-Process -FilePath $ExePath -PassThru
+            $ringProcess = $null
             try {
+                $ringProcess = Start-Process -NoNewWindow -FilePath $ExePath -PassThru
                 $ringHandle = Initialize-AppWindow $ringProcess.Id
                 $handle = $ringHandle
-                $window = [System.Windows.Automation.AutomationElement]::FromHandle($ringHandle)
+                $windowProcessId = $ringProcess.Id
+                $window = Get-AppAutomationElement $ringHandle $windowProcessId
                 Open-ReleasePage $settingsName
                 $ringDpi = [PilotApp]::GetDpiForWindow($ringHandle) / 96.0
                 # The demo session connects after the window opens and republishes the page, which drops a focus set
@@ -2116,18 +2150,18 @@ closeToTray = false
                 }
             }
             finally {
-                if ($null -ne $ringProcess -and -not $ringProcess.HasExited) {
-                    if ($ringHandle -ne [IntPtr]::Zero) {
-                        [PilotApp]::PostMessage($ringHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+                try {
+                    if ($null -ne $ringProcess -and -not $ringProcess.HasExited -and $ringHandle -ne [IntPtr]::Zero) {
+                        Close-AppWindow $ringHandle $ringProcess.Id
                         for ($attempt = 0; $attempt -lt 40; $attempt++) {
                             if ($ringProcess.HasExited) { break }
                             Start-Sleep -Milliseconds 250
                         }
                     }
-                    if (-not $ringProcess.HasExited) { $ringProcess.Kill(); $ringProcess.WaitForExit(5000) | Out-Null }
+                } finally {
+                    Remove-OwnedPilotResources -Processes @($ringProcess) -Directories @($ringConfig)
+                    $env:OPENSCL4_CONFIG_DIR = $configDirectory
                 }
-                Remove-Item -Recurse -Force $ringConfig -ErrorAction SilentlyContinue
-                $env:OPENSCL4_CONFIG_DIR = $configDirectory
             }
         }
     }
@@ -2150,10 +2184,12 @@ tray = false
 closeToTray = false
 "@ -Encoding utf8
     $env:OPENSCL4_CONFIG_DIR = $soundConfig
-    $script:releaseSoundProcess = Start-Process -FilePath $ExePath -PassThru
+    $releaseSoundProcess = $null
     try {
-        $handle = Initialize-AppWindow $script:releaseSoundProcess.Id
-        $window = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+        $releaseSoundProcess = Start-Process -NoNewWindow -FilePath $ExePath -PassThru
+        $handle = Initialize-AppWindow $releaseSoundProcess.Id
+        $windowProcessId = $releaseSoundProcess.Id
+        $window = Get-AppAutomationElement $handle $windowProcessId
         $soundMode = if ($Language -eq 'ru') { 'Режим звука' } else { 'Sound mode' }
         Open-ReleasePage $soundMode
         $soundTitle = if ($Language -eq 'ru') { 'Выбранная сила сохраняется.' } else { 'Your strength is remembered.' }
@@ -2217,11 +2253,7 @@ closeToTray = false
         Save-Screenshot 'release-sound-mode-800x700'
     }
     finally {
-        if ($null -ne $script:releaseSoundProcess -and -not $script:releaseSoundProcess.HasExited) {
-            $script:releaseSoundProcess.Kill()
-            $script:releaseSoundProcess.WaitForExit(5000) | Out-Null
-        }
-        Remove-Item -Recurse -Force $soundConfig -ErrorAction SilentlyContinue
+        Remove-OwnedPilotResources -Processes @($releaseSoundProcess) -Directories @($soundConfig)
     }
 }
 
@@ -2292,16 +2324,129 @@ function Invoke-PilotSettingsRingScenario {
     Check 'Enter on the theme-following Device color option clears the chosen colour in the pilot window' $cleared
 }
 
+function Remove-OwnedPilotResources([object[]]$processes, [string[]]$directories) {
+    foreach ($owned in $processes) {
+        if ($null -eq $owned) { continue }
+        try {
+            if (-not $owned.HasExited) {
+                $owned.Kill()
+                if (-not $owned.WaitForExit(5000)) { Write-Warning "Owned process $($owned.Id) did not exit after cleanup." }
+            }
+        } catch { Write-Warning "Could not stop owned process $($owned.Id) during cleanup." }
+    }
+    foreach ($directory in $directories) {
+        if ($directory) { Remove-Item -LiteralPath $directory -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+function Invoke-TrayRestoreScenario {
+    $trayConfig = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-pilot-tray-" + [guid]::NewGuid().ToString('n'))
+    $previousConfig = $env:OPENSCL4_CONFIG_DIR
+    $trayProcess = $null
+    $second = $null
+    try {
+        New-Item -ItemType Directory -Force $trayConfig | Out-Null
+        Set-Content -Path (Join-Path $trayConfig 'openscl4-config.toml') -Value @"
+language = "$Language"
+tray = true
+closeToTray = true
+"@ -Encoding utf8
+        $env:OPENSCL4_CONFIG_DIR = $trayConfig
+        $trayStderr = Join-Path $trayConfig 'tray-stderr.log'
+        $trayProcess = Start-Process -NoNewWindow -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru -RedirectStandardError $trayStderr
+        $trayHandle = [IntPtr]::Zero
+        for ($attempt = 0; $attempt -lt 120; $attempt++) {
+            Start-Sleep -Milliseconds 250
+            if ($trayProcess.HasExited) { throw 'the tray pilot exited before it opened its window' }
+            $trayHandle = Find-AppWindow $trayProcess.Id
+            if ($trayHandle -ne [IntPtr]::Zero) { break }
+        }
+        Check 'the tray phase opened its window' ($trayHandle -ne [IntPtr]::Zero)
+        Start-Sleep -Seconds 8
+        $trayRegistrationHint = 'Check the integrity levels of OpenSCL4 and Explorer. If the build runs at Low integrity, set CARGO_TARGET_DIR to a normal Medium-integrity build directory and rebuild.'
+        $trayRegistrationFailed = Select-String -LiteralPath $trayStderr -SimpleMatch 'Shell_NotifyIconW(NIM_ADD) failed' -Quiet
+        if ($trayRegistrationFailed) {
+            $message = "A Windows notification-area icon registration attempt failed (Shell_NotifyIconW(NIM_ADD)). $trayRegistrationHint"
+            $log.Add($message)
+            Write-Warning $message
+        }
+        Close-AppWindow $trayHandle $trayProcess.Id
+        Start-Sleep -Seconds 3
+        Check 'closing with a hosted tray keeps the app running' (-not $trayProcess.HasExited)
+        Check 'closing with a hosted tray hides the window' (-not [PilotApp]::IsWindowVisible($trayHandle))
+        if (-not $trayRegistrationFailed -and ($trayProcess.HasExited -or [PilotApp]::IsWindowVisible($trayHandle))) {
+            $message = "Closing the main window did not leave OpenSCL4 running in the notification area. $trayRegistrationHint"
+            $log.Add($message)
+            Write-Warning $message
+        }
+        # A second start of the same app asks the running window to show; it ends without a session of its own.
+        $second = Start-Process -NoNewWindow -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
+        $secondExited = $second.WaitForExit(20000)
+        Check 'the second app launch exits normally with code zero' ($secondExited -and $second.ExitCode -eq 0)
+        $restored = $false
+        for ($attempt = 0; $attempt -lt 60; $attempt++) {
+            Start-Sleep -Milliseconds 250
+            if ((Find-AppWindow $trayProcess.Id) -eq $trayHandle) { $restored = $true; break }
+        }
+        Check 'a second start restores the hidden window' $restored
+        Check 'the restore kept the one process and window' ($restored -and (-not $trayProcess.HasExited))
+        $trayLog = Join-Path $trayConfig 'logs/openscl4.log'
+        $traySessionEvents = @()
+        if (Test-Path $trayLog) {
+            $traySessionEvents = @(Get-Content -LiteralPath $trayLog | ForEach-Object {
+                if ($_ -match 'the pilot session opened') { 'opened' }
+                elseif ($_ -match 'the pilot session closed') { 'closed' }
+            })
+        }
+        $log.Add('=== tray phase session events from logs/openscl4.log ===')
+        $log.Add('session events: ' + ($traySessionEvents -join ','))
+        Check 'the restore opened no second session' ((($traySessionEvents -join ',') -eq 'opened'))
+        if ($restored) {
+            $windowProcessId = $trayProcess.Id
+            $window = Get-AppAutomationElement $trayHandle $windowProcessId
+            Save-Screenshot 'tray-restored' $trayHandle
+        }
+    } finally {
+        # The tray Quit path is covered by the dedicated tray scenario. This phase owns both launched processes.
+        Remove-OwnedPilotResources -Processes @($second, $trayProcess) -Directories @($trayConfig)
+        $env:OPENSCL4_CONFIG_DIR = $previousConfig
+    }
+}
+
+# Short modes leave some phases unstarted. Initialize their ownership in this script's scope.
+$process = $savedProcess = $modelsProcess = $libraryProcess = $heroProcess = $gridProcess = $null
+$scaleProcess = $crumbProcess = $devicesProcess = $null
+$heroConfig = $gridConfig = $scaleConfig = $crumbConfig = $devicesConfig = $null
+$savedConfigDirectory = $modelsConfig = $libraryConfig = $null
+$previousEnvironment = @{}
+foreach ($name in @(
+    'OPENSCL4_CONFIG_DIR', 'SLINT_BACKEND', 'OPENSCL4_PILOT_TEST_OPENER', 'OPENSCL4_PILOT_TEST_DISCOVERY',
+    'OPENSCL4_PILOT_TEST_EXPORT_PATH', 'OPENSCL4_PILOT_TEST_OPEN_URI_PATH',
+    'OPENSCL4_PILOT_TEST_PROFILE_IMPORT_PATH', 'OPENSCL4_PILOT_TEST_PROFILE_EXPORT_PATH'
+)) {
+    $previousEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+}
 try {
+    foreach ($name in $previousEnvironment.Keys) {
+        [Environment]::SetEnvironmentVariable($name, $null, 'Process')
+    }
     $env:OPENSCL4_CONFIG_DIR = $configDirectory
     $env:SLINT_BACKEND = 'winit-software'
+    if ($TrayOnly) {
+        $env:OPENSCL4_PILOT_TEST_OPENER = 'virtual'
+        Invoke-TrayRestoreScenario
+        Complete-Run
+        if ($failures.Count -gt 0) { Write-Output ('FAILED: ' + ($failures -join '; ')); exit 1 }
+        Write-Output "PASSED: $($checks.Count) checks; evidence in $OutDir"
+        exit 0
+    }
     if ($ReleaseWindow) {
         $env:OPENSCL4_PILOT_TEST_OPENER = 'virtual'
-        $process = Start-Process -FilePath $ExePath -PassThru
+        $process = Start-Process -NoNewWindow -FilePath $ExePath -PassThru
     } elseif ($PilotSettings) {
         # The focus-ring pass reads the app's own appearance settings, which need no device session: the window starts
         # on its fresh configuration's library and navigates to Settings on the keyboard.
-        $process = Start-Process -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
+        $process = Start-Process -NoNewWindow -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
     } else {
         # The debug-only seam: one saved Liberty 4 Pro record is added to the existing catalog and every entry answers
         # as the virtual responder of its own model, so the saved-record card path runs without Bluetooth.
@@ -2311,22 +2456,20 @@ try {
         # code whose discovery answers the typed not-found failure instead, so the dialog's translated failure state is
         # driven too; every other model still gets the synthetic paired device.
         $env:OPENSCL4_PILOT_TEST_DISCOVERY = 'A3005'
-        # The diagnostics export uses this path instead of a save dialog the scenario could not drive.
-        # The seam is given a file name, not an absolute path: the window's result row (and so the committed
-        # screenshot and UIA log) shows no machine path, and the archive is written to the process working directory,
-        # the repository.
-        $env:OPENSCL4_PILOT_TEST_EXPORT_PATH = "diagnostics-$Language.zip"
+        # The debug seams skip file dialogs while keeping their data in this run's temporary configuration.
+        $env:OPENSCL4_PILOT_TEST_EXPORT_PATH = $diagnosticExportPath
         # The diagnostics page's issue button records its prefilled URL here instead of opening a browser the scenario
         # cannot inspect; the file's contents prove the URL carries no address, serial number or user note.
-        $env:OPENSCL4_PILOT_TEST_OPEN_URI_PATH = "diagnostics-issue-$Language.txt"
+        $env:OPENSCL4_PILOT_TEST_OPEN_URI_PATH = $diagnosticIssuePath
         # The Equalizer page's profile import and export use these files instead of the platform dialogs the scenario
         # cannot drive; the library phase writes the import file before it starts its own process.
-        $env:OPENSCL4_PILOT_TEST_PROFILE_IMPORT_PATH = $profileImportName
-        $env:OPENSCL4_PILOT_TEST_PROFILE_EXPORT_PATH = $profileExportName
-        $process = Start-Process -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
+        $env:OPENSCL4_PILOT_TEST_PROFILE_IMPORT_PATH = $profileImportPath
+        $env:OPENSCL4_PILOT_TEST_PROFILE_EXPORT_PATH = $profileExportPath
+        $process = Start-Process -NoNewWindow -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
     }
     $handle = Initialize-AppWindow $process.Id
-    $window = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+    $windowProcessId = $process.Id
+    $window = Get-AppAutomationElement $handle $windowProcessId
     if ($ReleaseWindow) {
         # The release-window scenario ends through the same verdict and evidence code as the pilot run; `exit` lets
         # the finally block write the checks, the UIA log and the screenshots before the process leaves.
@@ -2345,7 +2488,6 @@ try {
         exit 0
     }
     # The pilot phases below re-find the one window they drive, by the process they started.
-    function Find-Window { return Find-AppWindow $process.Id }
 
     $openName = if ($Language -eq 'ru') { 'Открыть' } else { 'Open' }
     $addName = if ($Language -eq 'ru') { 'Добавить устройство' } else { 'Add device' }
@@ -2407,7 +2549,7 @@ try {
     Check 'the saved record connects through the existing catalog and the test opener' ($devicesConnected -match [regex]::Escape("Text name='$connectedLabel'"))
     Check 'the connected saved card shows its confirmed firmware' ($devicesAfterConnect -match $firmware)
     Check 'the virtual device card now offers Connect again' ($devicesAfterConnect -match [regex]::Escape("Button name='$connectName'"))
-    Check 'the saved-record switch kept the one window and process' (($null -ne (Find-Window)) -and (-not $process.HasExited))
+    Check 'the saved-record switch kept the one window and process' (((Find-AppWindow $process.Id) -eq $handle) -and (-not $process.HasExited))
 
     Check 'Open can be focused with the keyboard' (Focus-Named "^$openName$")
     Press-Key 0x0D
@@ -2648,7 +2790,7 @@ try {
             $log.Add($tree)
             $infoRow = {
                 param([string]$label, [string]$value)
-                "Text name='" + [regex]::Escape($label) + "'\r?\nText name='" + [regex]::Escape($value) + "'"
+                "Text name='" + [regex]::Escape($label) + "'?\nText name='" + [regex]::Escape($value) + "'"
             }
             $firmwareLabel = if ($Language -eq 'ru') { 'Версия прошивки' } else { 'Firmware Version' }
             Check 'the About page shows the confirmed firmware row' ($tree -match (& $infoRow $firmwareLabel '04.29 / 04.29 / 01.58'))
@@ -2686,10 +2828,8 @@ try {
     $openIssue = if ($Language -eq 'ru') { 'Открыть issue на GitHub' } else { 'Open GitHub issue' }
     $archiveSaved = if ($Language -eq 'ru') { 'Архив сохранён' } else { 'The archive is saved.' }
     $overviewName = if ($Language -eq 'ru') { 'Обзор' } else { 'Overview' }
-    $exportPath = Join-Path (Get-Location) $env:OPENSCL4_PILOT_TEST_EXPORT_PATH
-    if (Test-Path $exportPath) { Remove-Item -Force $exportPath }
-    $issuePath = Join-Path (Get-Location) $env:OPENSCL4_PILOT_TEST_OPEN_URI_PATH
-    if (Test-Path $issuePath) { Remove-Item -Force $issuePath }
+    $exportPath = $diagnosticExportPath
+    $issuePath = $diagnosticIssuePath
 
     # The modular Settings page no longer carries the old diagnostics panel: it has one compact way into the page.
     Check 'the sidebar Settings entry can be focused' (Focus-Named "^$settingsPage$")
@@ -2792,7 +2932,7 @@ try {
             Check 'the manifest keeps the redaction flags' (($manifest.redaction.serials -eq $true) -and ($manifest.redaction.addresses -eq $true) -and ($manifest.redaction.unreviewedResponses -eq $true))
             Check 'the archive carries the captured frames' ($manifest.frameCount -gt 0)
         } finally { $archive.Dispose() }
-        Remove-Item -Force $exportPath -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $exportPath -Force -ErrorAction SilentlyContinue
     }
 
     # The prefilled issue is opened only by its button, and its URL is built from the model and probe statuses only.
@@ -2805,7 +2945,7 @@ try {
         $issueUrl = (Get-Content -Raw $issuePath).Trim()
         Check 'the issue URL is prefilled from the model and the probe statuses' (($issueUrl -match 'github\.com/SckraT/OpenSCL4/issues/new') -and ($issueUrl -match 'A3954') -and ($issueUrl -match 'state'))
         Check 'the issue URL carries no control address, device name, serial or user note' ((-not ($issueUrl -match '00:00:00:00:00:01')) -and (-not ($issueUrl -match 'Liberty 4 Pro')) -and (-not ($issueUrl -match 'A3954DEMO0000000')) -and (-not ($issueUrl -match 'uia')))
-        Remove-Item -Force $issuePath -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $issuePath -Force -ErrorAction SilentlyContinue
     }
 
     # Copy logs moved from the Settings panel to the diagnostics page; its button is in the page heading.
@@ -3248,7 +3388,7 @@ try {
 
     # Closing the window ends the pilot: the event loop returns, the backend closes its one session and waits for the
     # transport release, and the process exits with success.
-    [PilotApp]::PostMessage($handle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+    Close-AppWindow $handle $process.Id
     $closed = $process.WaitForExit(20000)
     Check 'closing the window ends the pilot process' $closed
     Check 'the pilot exits with success after its window closes' ($closed -and $process.ExitCode -eq 0)
@@ -3301,33 +3441,21 @@ $heroSeededToggles
         Set-Content -Path $heroConfigPath -Value $heroConfigText -Encoding utf8
         $heroSeeded = Get-Content -LiteralPath $heroConfigPath -Raw
         $env:OPENSCL4_CONFIG_DIR = $heroConfig
-        $heroProcess = Start-Process -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
+        $heroProcess = Start-Process -NoNewWindow -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
         $heroHandle = [IntPtr]::Zero
         for ($attempt = 0; $attempt -lt 120; $attempt++) {
             Start-Sleep -Milliseconds 250
             if ($heroProcess.HasExited) { throw "the overview hero pilot at content scale $heroScale % exited before its window opened" }
-            $script:foundWindow = [IntPtr]::Zero
-            $heroTarget = $heroProcess.Id
-            $heroCallback = [PilotApp+EnumWindowsProc]{
-                param($windowHandle, $parameter)
-                $heroWindowProcessId = 0
-                [PilotApp]::GetWindowThreadProcessId($windowHandle, [ref]$heroWindowProcessId) | Out-Null
-                if ($heroWindowProcessId -eq $heroTarget -and [PilotApp]::IsWindowVisible($windowHandle)) {
-                    $title = New-Object System.Text.StringBuilder 256
-                    [PilotApp]::GetWindowTextW($windowHandle, $title, 256) | Out-Null
-                    if ($title.ToString() -like '*OpenSCL4*') { $script:foundWindow = $windowHandle; return $false }
-                }
-                return $true
-            }
-            [PilotApp]::EnumWindows($heroCallback, [IntPtr]::Zero) | Out-Null
-            if ($script:foundWindow -ne [IntPtr]::Zero) { $heroHandle = $script:foundWindow; break }
+            $heroHandle = Find-AppWindow $heroProcess.Id
+            if ($heroHandle -ne [IntPtr]::Zero) { break }
         }
         if ($heroHandle -eq [IntPtr]::Zero) { throw "the overview hero pilot at content scale $heroScale % opened no window" }
         Start-Sleep -Seconds 6
         $heroDpi = [PilotApp]::GetDpiForWindow($heroHandle) / 96.0
         [PilotApp]::SetWindowPos($heroHandle, [IntPtr]::Zero, 20, 10, [int][Math]::Round(1280 * $heroDpi) + 16, [int][Math]::Round(820 * $heroDpi) + 40, 0x0040) | Out-Null
         Start-Sleep -Milliseconds 800
-        $window = [System.Windows.Automation.AutomationElement]::FromHandle($heroHandle)
+        $windowProcessId = $heroProcess.Id
+        $window = Get-AppAutomationElement $heroHandle $windowProcessId
         Ensure-Foreground
         Start-Sleep -Milliseconds 500
         # The application's content scale multiplies the theme's tokens, so the dimension bounds scale with it.
@@ -3452,7 +3580,7 @@ $heroSeededToggles
         Check "the saved layout at content scale $heroScale % keeps the ids in order and the hidden marker" ($heroAfter -match [regex]::Escape("overviewLayout = `"$heroSavedLayout`""))
         Check "the quick-toggle choice at content scale $heroScale % is stored under the model name" ($heroAfter -match [regex]::Escape('SoundcoreA3954 = ["wearingDetection", "soundLeakCompensation", "ldac"]'))
 
-        [PilotApp]::PostMessage($heroHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+        Close-AppWindow $heroHandle $heroProcess.Id
         for ($attempt = 0; $attempt -lt 40; $attempt++) {
             if ($heroProcess.HasExited) { break }
             Start-Sleep -Milliseconds 250
@@ -3497,26 +3625,13 @@ $gridSeededToggles
         Set-Content -Path $gridConfigPath -Value $gridConfigText -Encoding utf8
         $gridSeeded = Get-Content -LiteralPath $gridConfigPath -Raw
         $env:OPENSCL4_CONFIG_DIR = $gridConfig
-        $gridProcess = Start-Process -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
+        $gridProcess = Start-Process -NoNewWindow -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
         $gridHandle = [IntPtr]::Zero
         for ($attempt = 0; $attempt -lt 120; $attempt++) {
             Start-Sleep -Milliseconds 250
             if ($gridProcess.HasExited) { throw "the overview grids pilot at content scale $gridScale % exited before its window opened" }
-            $script:foundWindow = [IntPtr]::Zero
-            $gridTarget = $gridProcess.Id
-            $gridCallback = [PilotApp+EnumWindowsProc]{
-                param($windowHandle, $parameter)
-                $gridWindowProcessId = 0
-                [PilotApp]::GetWindowThreadProcessId($windowHandle, [ref]$gridWindowProcessId) | Out-Null
-                if ($gridWindowProcessId -eq $gridTarget -and [PilotApp]::IsWindowVisible($windowHandle)) {
-                    $title = New-Object System.Text.StringBuilder 256
-                    [PilotApp]::GetWindowTextW($windowHandle, $title, 256) | Out-Null
-                    if ($title.ToString() -like '*OpenSCL4*') { $script:foundWindow = $windowHandle; return $false }
-                }
-                return $true
-            }
-            [PilotApp]::EnumWindows($gridCallback, [IntPtr]::Zero) | Out-Null
-            if ($script:foundWindow -ne [IntPtr]::Zero) { $gridHandle = $script:foundWindow; break }
+            $gridHandle = Find-AppWindow $gridProcess.Id
+            if ($gridHandle -ne [IntPtr]::Zero) { break }
         }
         if ($gridHandle -eq [IntPtr]::Zero) { throw "the overview grids pilot at content scale $gridScale % opened no window" }
         Start-Sleep -Seconds 6
@@ -3524,7 +3639,8 @@ $gridSeededToggles
         # The grids are measured at a narrower window, where a raised content scale really drops a column.
         [PilotApp]::SetWindowPos($gridHandle, [IntPtr]::Zero, 20, 10, [int][Math]::Round(900 * $gridDpi) + 16, [int][Math]::Round(820 * $gridDpi) + 40, 0x0040) | Out-Null
         Start-Sleep -Milliseconds 800
-        $window = [System.Windows.Automation.AutomationElement]::FromHandle($gridHandle)
+        $windowProcessId = $gridProcess.Id
+        $window = Get-AppAutomationElement $gridHandle $windowProcessId
         Ensure-Foreground
         Start-Sleep -Milliseconds 500
         $gridFactor = [double]$gridScale / 100.0
@@ -3703,7 +3819,7 @@ $gridSeededToggles
         Check "the quick-toggle choice keeps its stored format and order at content scale $gridScale %" ($gridAfter -match $gridTogglePattern)
         Check "the editor closes with Done at content scale $gridScale %" (Invoke-Named "^$doneName$")
 
-        [PilotApp]::PostMessage($gridHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+        Close-AppWindow $gridHandle $gridProcess.Id
         for ($attempt = 0; $attempt -lt 40; $attempt++) {
             if ($gridProcess.HasExited) { break }
             Start-Sleep -Milliseconds 250
@@ -3752,26 +3868,13 @@ closeToTray = false
 overviewLayout = "quickPresets,soundMode,equalizer,controls,comfort,spatial,power,connections,case"
 "@ -Encoding utf8
         $env:OPENSCL4_CONFIG_DIR = $scaleConfig
-        $scaleProcess = Start-Process -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
+        $scaleProcess = Start-Process -NoNewWindow -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
         $scaleHandle = [IntPtr]::Zero
         for ($attempt = 0; $attempt -lt 120; $attempt++) {
             Start-Sleep -Milliseconds 250
             if ($scaleProcess.HasExited) { throw "the content-scale pilot at $scalePercent % in the $scaleTheme theme exited before its window opened" }
-            $script:foundWindow = [IntPtr]::Zero
-            $scaleTarget = $scaleProcess.Id
-            $scaleCallback = [PilotApp+EnumWindowsProc]{
-                param($windowHandle, $parameter)
-                $scaleWindowProcessId = 0
-                [PilotApp]::GetWindowThreadProcessId($windowHandle, [ref]$scaleWindowProcessId) | Out-Null
-                if ($scaleWindowProcessId -eq $scaleTarget -and [PilotApp]::IsWindowVisible($windowHandle)) {
-                    $title = New-Object System.Text.StringBuilder 256
-                    [PilotApp]::GetWindowTextW($windowHandle, $title, 256) | Out-Null
-                    if ($title.ToString() -like '*OpenSCL4*') { $script:foundWindow = $windowHandle; return $false }
-                }
-                return $true
-            }
-            [PilotApp]::EnumWindows($scaleCallback, [IntPtr]::Zero) | Out-Null
-            if ($script:foundWindow -ne [IntPtr]::Zero) { $scaleHandle = $script:foundWindow; break }
+            $scaleHandle = Find-AppWindow $scaleProcess.Id
+            if ($scaleHandle -ne [IntPtr]::Zero) { break }
         }
         if ($scaleHandle -eq [IntPtr]::Zero) { throw "the content-scale pilot at $scalePercent % in the $scaleTheme theme opened no window" }
         $handle = $scaleHandle
@@ -3779,7 +3882,8 @@ overviewLayout = "quickPresets,soundMode,equalizer,controls,comfort,spatial,powe
         $scaleDpi = [PilotApp]::GetDpiForWindow($scaleHandle) / 96.0
         [PilotApp]::SetWindowPos($scaleHandle, [IntPtr]::Zero, 20, 10, [int][Math]::Round(1280 * $scaleDpi) + 16, [int][Math]::Round(820 * $scaleDpi) + 40, 0x0040) | Out-Null
         Start-Sleep -Milliseconds 800
-        $window = [System.Windows.Automation.AutomationElement]::FromHandle($scaleHandle)
+        $windowProcessId = $scaleProcess.Id
+        $window = Get-AppAutomationElement $scaleHandle $windowProcessId
         Ensure-Foreground
         Start-Sleep -Milliseconds 500
         $scaleWindowRect = New-Object PilotApp+Rect
@@ -3991,7 +4095,7 @@ overviewLayout = "quickPresets,soundMode,equalizer,controls,comfort,spatial,powe
         Check "the minimum window reaches every Sound mode aside line at $scalePercent % in the $scaleTheme theme (unreachable: $($scaleSoundMinMissing -join '; '))" ($scaleSoundMinMissing.Count -eq 0)
         Save-Screenshot "sound-mode-800x700-$scalePercent-$scaleTheme" $scaleHandle
 
-        [PilotApp]::PostMessage($scaleHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+        Close-AppWindow $scaleHandle $scaleProcess.Id
         for ($attempt = 0; $attempt -lt 40; $attempt++) {
             if ($scaleProcess.HasExited) { break }
             Start-Sleep -Milliseconds 250
@@ -4026,26 +4130,13 @@ tray = false
 closeToTray = false
 "@ -Encoding utf8
             $env:OPENSCL4_CONFIG_DIR = $crumbConfig
-            $crumbProcess = Start-Process -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
+            $crumbProcess = Start-Process -NoNewWindow -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
             $crumbHandle = [IntPtr]::Zero
             for ($attempt = 0; $attempt -lt 120; $attempt++) {
                 Start-Sleep -Milliseconds 250
                 if ($crumbProcess.HasExited) { throw "the breadcrumb pilot at $crumbCase exited before its window opened" }
-                $script:foundWindow = [IntPtr]::Zero
-                $crumbTarget = $crumbProcess.Id
-                $crumbCallback = [PilotApp+EnumWindowsProc]{
-                    param($windowHandle, $parameter)
-                    $crumbWindowProcessId = 0
-                    [PilotApp]::GetWindowThreadProcessId($windowHandle, [ref]$crumbWindowProcessId) | Out-Null
-                    if ($crumbWindowProcessId -eq $crumbTarget -and [PilotApp]::IsWindowVisible($windowHandle)) {
-                        $title = New-Object System.Text.StringBuilder 256
-                        [PilotApp]::GetWindowTextW($windowHandle, $title, 256) | Out-Null
-                        if ($title.ToString() -like '*OpenSCL4*') { $script:foundWindow = $windowHandle; return $false }
-                    }
-                    return $true
-                }
-                [PilotApp]::EnumWindows($crumbCallback, [IntPtr]::Zero) | Out-Null
-                if ($script:foundWindow -ne [IntPtr]::Zero) { $crumbHandle = $script:foundWindow; break }
+                $crumbHandle = Find-AppWindow $crumbProcess.Id
+                if ($crumbHandle -ne [IntPtr]::Zero) { break }
             }
             if ($crumbHandle -eq [IntPtr]::Zero) { throw "the breadcrumb pilot at $crumbCase opened no window" }
             Start-Sleep -Seconds 6
@@ -4053,7 +4144,8 @@ closeToTray = false
             # The default window is wide enough for the three breadcrumb elements at every content scale.
             [PilotApp]::SetWindowPos($crumbHandle, [IntPtr]::Zero, 20, 10, [int][Math]::Round(1280 * $crumbDpi) + 16, [int][Math]::Round(820 * $crumbDpi) + 40, 0x0040) | Out-Null
             Start-Sleep -Milliseconds 800
-            $window = [System.Windows.Automation.AutomationElement]::FromHandle($crumbHandle)
+            $windowProcessId = $crumbProcess.Id
+            $window = Get-AppAutomationElement $crumbHandle $windowProcessId
             Ensure-Foreground
             Start-Sleep -Milliseconds 500
             # UIA rectangles are physical pixels; the checks state logical px, divided by the window's DPI factor.
@@ -4146,7 +4238,7 @@ closeToTray = false
             if ($crumbScale -eq '125') { $null = Dump-Tree "Breadcrumb at $crumbCase" }
             Save-Screenshot "breadcrumb-$crumbScale-$crumbTheme" $crumbHandle
 
-            [PilotApp]::PostMessage($crumbHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+            Close-AppWindow $crumbHandle $crumbProcess.Id
             for ($attempt = 0; $attempt -lt 40; $attempt++) {
                 if ($crumbProcess.HasExited) { break }
                 Start-Sleep -Milliseconds 250
@@ -4170,32 +4262,17 @@ closeToTray = false
     # the scaled action still works. The element tree, like the real UI Automation tree, excludes clipped content, so
     # a card the viewport cuts keeps its measured rectangle while its action is measured where the viewport has it.
     $deviceCardNames = @('Liberty 4 Pro', 'Liberty 4 Pro · test', 'Space One Pro · test', 'P20i / P25i / R50i · test')
-    function Start-Devices-Pilot([string]$Configuration) {
-        $env:OPENSCL4_CONFIG_DIR = $Configuration
-        $devicesProcess = Start-Process -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
+    function Wait-DevicesPilotWindow([System.Diagnostics.Process]$devicesProcess) {
         $devicesHandle = [IntPtr]::Zero
         for ($attempt = 0; $attempt -lt 120; $attempt++) {
             Start-Sleep -Milliseconds 250
-            if ($devicesProcess.HasExited) { throw "the devices scale pilot in $Configuration exited before its window opened" }
-            $script:foundWindow = [IntPtr]::Zero
-            $devicesTarget = $devicesProcess.Id
-            $devicesCallback = [PilotApp+EnumWindowsProc]{
-                param($window, $parameter)
-                $devicesWindowProcessId = 0
-                [PilotApp]::GetWindowThreadProcessId($window, [ref]$devicesWindowProcessId) | Out-Null
-                if ($devicesWindowProcessId -eq $devicesTarget -and [PilotApp]::IsWindowVisible($window)) {
-                    $title = New-Object System.Text.StringBuilder 256
-                    [PilotApp]::GetWindowTextW($window, $title, 256) | Out-Null
-                    if ($title.ToString() -like '*OpenSCL4*') { $script:foundWindow = $window; return $false }
-                }
-                return $true
-            }
-            [PilotApp]::EnumWindows($devicesCallback, [IntPtr]::Zero) | Out-Null
-            if ($script:foundWindow -ne [IntPtr]::Zero) { $devicesHandle = $script:foundWindow; break }
+            if ($devicesProcess.HasExited) { throw 'the devices scale pilot exited before its window opened' }
+            $devicesHandle = Find-AppWindow $devicesProcess.Id
+            if ($devicesHandle -ne [IntPtr]::Zero) { break }
         }
         if ($devicesHandle -eq [IntPtr]::Zero) { throw 'the devices scale pilot opened no window' }
         Start-Sleep -Seconds 8
-        return [pscustomobject]@{ Process = $devicesProcess; Handle = $devicesHandle }
+        return $devicesHandle
     }
     # The card landmarks: every card is a region named after its device. The names are product names from the seeded
     # records, so they read the same in both languages.
@@ -4288,12 +4365,13 @@ contentScale = "$($run.Scale)"
 tray = false
 closeToTray = false
 "@ -Encoding utf8
-        $devicesPilot = Start-Devices-Pilot $devicesConfig
-        $devicesProcess = $devicesPilot.Process
-        $devicesHandle = $devicesPilot.Handle
+        $env:OPENSCL4_CONFIG_DIR = $devicesConfig
+        $devicesProcess = Start-Process -NoNewWindow -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
+        $devicesHandle = Wait-DevicesPilotWindow $devicesProcess
         $deviceDpi = [PilotApp]::GetDpiForWindow($devicesHandle) / 96.0
         $deviceFactor = [double]$run.Scale / 100.0
-        $window = [System.Windows.Automation.AutomationElement]::FromHandle($devicesHandle)
+        $windowProcessId = $devicesProcess.Id
+        $window = Get-AppAutomationElement $devicesHandle $windowProcessId
         $handle = $devicesHandle
         Ensure-Foreground
         $null = Wait-Tree-Condition {
@@ -4305,7 +4383,8 @@ closeToTray = false
             $logicalHeight = if ($sizeName -eq '800') { 700 } else { 820 }
             [PilotApp]::SetWindowPos($devicesHandle, [IntPtr]::Zero, 20, 10, [int][Math]::Round($logicalWidth * $deviceDpi) + 16, [int][Math]::Round($logicalHeight * $deviceDpi) + 40, 0x0040) | Out-Null
             Start-Sleep -Milliseconds 1000
-            $window = [System.Windows.Automation.AutomationElement]::FromHandle($devicesHandle)
+            $windowProcessId = $devicesProcess.Id
+            $window = Get-AppAutomationElement $devicesHandle $windowProcessId
             $handle = $devicesHandle
             Ensure-Foreground
             $null = Wait-Tree-Condition {
@@ -4348,7 +4427,8 @@ closeToTray = false
                 for ($notch = 0; $notch -lt 16 -and $null -eq $addCell; $notch++) {
                     Scroll-Window 1
                     Start-Sleep -Milliseconds 300
-                    $window = [System.Windows.Automation.AutomationElement]::FromHandle($devicesHandle)
+                    $windowProcessId = $devicesProcess.Id
+                    $window = Get-AppAutomationElement $devicesHandle $windowProcessId
                     $addCell = Find-Devices-Add-Cell $window $deviceDpi $deviceFactor
                 }
                 Check "the Add card $where is offered below the card rows" ($null -ne $addCell)
@@ -4387,7 +4467,7 @@ closeToTray = false
                 $clickConfirmed = $false
                 $deadline = (Get-Date).AddSeconds(25)
                 while ((Get-Date) -lt $deadline -and -not $clickConfirmed) {
-                    $cardsNow = @(Find-Devices-Cards ([System.Windows.Automation.AutomationElement]::FromHandle($devicesHandle)))
+                    $cardsNow = @(Find-Devices-Cards (Get-AppAutomationElement $devicesHandle $devicesProcess.Id))
                     foreach ($cardNow in $cardsNow) {
                         if ($cardNow.Current.Name -ne 'Liberty 4 Pro · test') { continue }
                         $actionNow = Find-Devices-Card-Action $cardNow
@@ -4403,7 +4483,7 @@ closeToTray = false
                 Save-Screenshot "devices-connected-$($run.Scale)" $devicesHandle
             }
         }
-        [PilotApp]::PostMessage($devicesHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+        Close-AppWindow $devicesHandle $devicesProcess.Id
         $devicesClosed = $devicesProcess.WaitForExit(20000)
         Check "the devices run at content scale $($run.Scale) % closes the pilot with success" ($devicesClosed -and $devicesProcess.ExitCode -eq 0)
         if (-not $devicesProcess.HasExited) { $devicesProcess.Kill(); $devicesProcess.WaitForExit(5000) | Out-Null }
@@ -4427,31 +4507,19 @@ closeToTray = false
 "@
     Set-Content -Path $savedConfigPath -Value $savedConfigText -Encoding utf8
     $env:OPENSCL4_CONFIG_DIR = $savedConfigDirectory
-    $savedProcess = Start-Process -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
+    $savedProcess = Start-Process -NoNewWindow -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
     $savedHandle = [IntPtr]::Zero
     for ($attempt = 0; $attempt -lt 120; $attempt++) {
         Start-Sleep -Milliseconds 250
         if ($savedProcess.HasExited) { throw 'the pilot on a saved configuration exited before its window opened' }
-        $script:foundWindow = [IntPtr]::Zero
-        $savedTarget = $savedProcess.Id
-        $savedCallback = [PilotApp+EnumWindowsProc]{
-            param($window, $parameter)
-            $savedWindowProcessId = 0
-            [PilotApp]::GetWindowThreadProcessId($window, [ref]$savedWindowProcessId) | Out-Null
-            if ($savedWindowProcessId -eq $savedTarget -and [PilotApp]::IsWindowVisible($window)) {
-                $title = New-Object System.Text.StringBuilder 256
-                [PilotApp]::GetWindowTextW($window, $title, 256) | Out-Null
-                if ($title.ToString() -like '*OpenSCL4*') { $script:foundWindow = $window; return $false }
-            }
-            return $true
-        }
-        [PilotApp]::EnumWindows($savedCallback, [IntPtr]::Zero) | Out-Null
-        if ($script:foundWindow -ne [IntPtr]::Zero) { $savedHandle = $script:foundWindow; break }
+        $savedHandle = Find-AppWindow $savedProcess.Id
+        if ($savedHandle -ne [IntPtr]::Zero) { break }
     }
     Check 'a start on a saved 1.x configuration opens its window' ($savedHandle -ne [IntPtr]::Zero)
     Start-Sleep -Seconds 8
     if ($savedHandle -ne [IntPtr]::Zero) {
-        $window = [System.Windows.Automation.AutomationElement]::FromHandle($savedHandle)
+        $windowProcessId = $savedProcess.Id
+        $window = Get-AppAutomationElement $savedHandle $windowProcessId
         $savedDevices = Dump-Tree 'My devices page of the saved 1.x configuration'
         $myDevicesSaved = if ($Language -eq 'ru') { 'Мои устройства' } else { 'My devices' }
         Check 'the saved language reaches the window at start' ($savedDevices -match [regex]::Escape($myDevicesSaved))
@@ -4488,31 +4556,19 @@ tray = false
 closeToTray = false
 "@ -Encoding utf8
     $env:OPENSCL4_CONFIG_DIR = $modelsConfig
-    $modelsProcess = Start-Process -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
+    $modelsProcess = Start-Process -NoNewWindow -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
     $modelsHandle = [IntPtr]::Zero
     for ($attempt = 0; $attempt -lt 120; $attempt++) {
         Start-Sleep -Milliseconds 250
         if ($modelsProcess.HasExited) { throw 'the model pages pilot exited before its window opened' }
-        $script:foundWindow = [IntPtr]::Zero
-        $modelsTarget = $modelsProcess.Id
-        $modelsCallback = [PilotApp+EnumWindowsProc]{
-            param($window, $parameter)
-            $windowProcessId = 0
-            [PilotApp]::GetWindowThreadProcessId($window, [ref]$windowProcessId) | Out-Null
-            if ($windowProcessId -eq $modelsTarget -and [PilotApp]::IsWindowVisible($window)) {
-                $title = New-Object System.Text.StringBuilder 256
-                [PilotApp]::GetWindowTextW($window, $title, 256) | Out-Null
-                if ($title.ToString() -like '*OpenSCL4*') { $script:foundWindow = $window; return $false }
-            }
-            return $true
-        }
-        [PilotApp]::EnumWindows($modelsCallback, [IntPtr]::Zero) | Out-Null
-        if ($script:foundWindow -ne [IntPtr]::Zero) { $modelsHandle = $script:foundWindow; break }
+        $modelsHandle = Find-AppWindow $modelsProcess.Id
+        if ($modelsHandle -ne [IntPtr]::Zero) { break }
     }
     Check 'the model pages phase opened its window' ($modelsHandle -ne [IntPtr]::Zero)
     Start-Sleep -Seconds 8
     if ($modelsHandle -ne [IntPtr]::Zero) {
-        $window = [System.Windows.Automation.AutomationElement]::FromHandle($modelsHandle)
+        $windowProcessId = $modelsProcess.Id
+        $window = Get-AppAutomationElement $modelsHandle $windowProcessId
         $handle = $modelsHandle
         $retryName = if ($Language -eq 'ru') { 'Повторить' } else { 'Retry' }
         $modelsDevices = Dump-Tree 'My devices page of the model records'
@@ -4650,8 +4706,8 @@ closeToTray = false
         $p20iOverview = Wait-Tree ([regex]::Escape($pianoLabel))
         Save-Screenshot 'a3949-preset-overview' $modelsHandle
         Check 'the confirmed factory preset is named on the overview after the chip applies' ($p20iOverview -match [regex]::Escape($pianoLabel))
-        Check 'the model pages phase kept the one window and process' (($null -ne (Find-Window)) -and (-not $modelsProcess.HasExited))
-        [PilotApp]::PostMessage($modelsHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+        Check 'the model pages phase kept the one window and process' (((Find-AppWindow $modelsProcess.Id) -eq $modelsHandle) -and (-not $modelsProcess.HasExited))
+        Close-AppWindow $modelsHandle $modelsProcess.Id
         $modelsClosed = $modelsProcess.WaitForExit(20000)
         Check 'the model pages phase closes the pilot with success' ($modelsClosed -and $modelsProcess.ExitCode -eq 0)
     }
@@ -4679,35 +4735,22 @@ overviewLayout = "soundMode,equalizer,quickPresets,controls,comfort,spatial,powe
     $importJson = '[' +
         '{"name": "' + $profileName + '", "volumeAdjustments": [' + (($profileGains | ForEach-Object { $_.ToString($invariant) }) -join ', ') + ']}, ' +
         '{"name": "' + $altProfileName + '", "volumeAdjustments": [' + (($altProfileGains | ForEach-Object { $_.ToString($invariant) }) -join ', ') + ']}]'
-    Set-Content -Path (Join-Path (Get-Location) $profileImportName) -Value $importJson -Encoding utf8
-    $exportPath = Join-Path (Get-Location) $profileExportName
-    if (Test-Path $exportPath) { Remove-Item -Force $exportPath }
+    Set-Content -LiteralPath $profileImportPath -Value $importJson -Encoding utf8
+    $exportPath = $profileExportPath
     $env:OPENSCL4_CONFIG_DIR = $libraryConfig
-    $libraryProcess = Start-Process -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
+    $libraryProcess = Start-Process -NoNewWindow -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
     $libraryHandle = [IntPtr]::Zero
     for ($attempt = 0; $attempt -lt 120; $attempt++) {
         Start-Sleep -Milliseconds 250
         if ($libraryProcess.HasExited) { throw 'the library pilot exited before its window opened' }
-        $script:foundWindow = [IntPtr]::Zero
-        $libraryTarget = $libraryProcess.Id
-        $libraryCallback = [PilotApp+EnumWindowsProc]{
-            param($window, $parameter)
-            $windowProcessId = 0
-            [PilotApp]::GetWindowThreadProcessId($window, [ref]$windowProcessId) | Out-Null
-            if ($windowProcessId -eq $libraryTarget -and [PilotApp]::IsWindowVisible($window)) {
-                $title = New-Object System.Text.StringBuilder 256
-                [PilotApp]::GetWindowTextW($window, $title, 256) | Out-Null
-                if ($title.ToString() -like '*OpenSCL4*') { $script:foundWindow = $window; return $false }
-            }
-            return $true
-        }
-        [PilotApp]::EnumWindows($libraryCallback, [IntPtr]::Zero) | Out-Null
-        if ($script:foundWindow -ne [IntPtr]::Zero) { $libraryHandle = $script:foundWindow; break }
+        $libraryHandle = Find-AppWindow $libraryProcess.Id
+        if ($libraryHandle -ne [IntPtr]::Zero) { break }
     }
     Check 'the library phase opened its window' ($libraryHandle -ne [IntPtr]::Zero)
     Start-Sleep -Seconds 8
     if ($libraryHandle -ne [IntPtr]::Zero) {
-        $window = [System.Windows.Automation.AutomationElement]::FromHandle($libraryHandle)
+        $windowProcessId = $libraryProcess.Id
+        $window = Get-AppAutomationElement $libraryHandle $windowProcessId
         $handle = $libraryHandle
         # The library page is taller than the main scenario's window: a taller window leaves most of the profile and
         # preset panel on screen, and the page is still scrolled for the part that stays below the viewport.
@@ -4763,7 +4806,7 @@ overviewLayout = "soundMode,equalizer,quickPresets,controls,comfort,spatial,powe
             [ordered]@{ name = $profileName; volumeAdjustments = @(0, 0, 0, 0, 0, 0, 0, 0, 0) },
             [ordered]@{ name = $altProfileName; volumeAdjustments = @(0, 0, 0, 0, 0, 0, 0, 0, 0) }
         ) | ConvertTo-Json -AsArray
-        Set-Content -Path (Join-Path (Get-Location) $profileImportName) -Value $blockedProfiles -Encoding utf8
+        Set-Content -LiteralPath $profileImportPath -Value $blockedProfiles -Encoding utf8
         $null = Scroll-Until-Tree ([regex]::Escape("Button name='$($words.openFile)'"))
         Check 'the import file action opens a second preview' (Invoke-Named "^$([regex]::Escape($words.openFile))$")
         $blockedTree = Wait-Tree ([regex]::Escape($words.importTitle)) 20
@@ -5033,7 +5076,7 @@ overviewLayout = "soundMode,equalizer,quickPresets,controls,comfort,spatial,powe
         Check 'the preset page stays after Delete preset' ($presetScan.Complete -and ($presetScan.Tree -match $presetEmptyPattern) -and ($presetScan.Tree -match $deletePresetCreatePattern))
 
         Check 'the library phase kept the one window and process' ([PilotApp]::IsWindowVisible($libraryHandle) -and (-not $libraryProcess.HasExited))
-        [PilotApp]::PostMessage($libraryHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+        Close-AppWindow $libraryHandle $libraryProcess.Id
         $libraryClosed = $libraryProcess.WaitForExit(20000)
         Check 'the library phase closes the pilot with success' ($libraryClosed -and $libraryProcess.ExitCode -eq 0)
         $libraryLog = Join-Path $libraryConfig 'logs/openscl4.log'
@@ -5053,70 +5096,7 @@ overviewLayout = "soundMode,equalizer,quickPresets,controls,comfort,spatial,powe
     Remove-Item -Recurse -Force $libraryConfig -ErrorAction SilentlyContinue
     $env:OPENSCL4_CONFIG_DIR = $configDirectory
 
-    # --- the notification area: closing hides, the second start restores, no second session appears ---
-    $trayConfig = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-pilot-tray-" + [guid]::NewGuid().ToString('n'))
-    New-Item -ItemType Directory -Force $trayConfig | Out-Null
-    Set-Content -Path (Join-Path $trayConfig 'openscl4-config.toml') -Value @"
-language = "$Language"
-tray = true
-closeToTray = true
-"@ -Encoding utf8
-    $env:OPENSCL4_CONFIG_DIR = $trayConfig
-    $trayProcess = Start-Process -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
-    $trayHandle = [IntPtr]::Zero
-    for ($attempt = 0; $attempt -lt 120; $attempt++) {
-        Start-Sleep -Milliseconds 250
-        if ($trayProcess.HasExited) { throw 'the tray pilot exited before it opened its window' }
-        $script:foundWindow = [IntPtr]::Zero
-        $trayTarget = $trayProcess.Id
-        $trayCallback = [PilotApp+EnumWindowsProc]{
-            param($window, $parameter)
-            $windowProcessId = 0
-            [PilotApp]::GetWindowThreadProcessId($window, [ref]$windowProcessId) | Out-Null
-            if ($windowProcessId -eq $trayTarget -and [PilotApp]::IsWindowVisible($window)) {
-                $title = New-Object System.Text.StringBuilder 256
-                [PilotApp]::GetWindowTextW($window, $title, 256) | Out-Null
-                if ($title.ToString() -like '*OpenSCL4*') { $script:foundWindow = $window; return $false }
-            }
-            return $true
-        }
-        [PilotApp]::EnumWindows($trayCallback, [IntPtr]::Zero) | Out-Null
-        if ($script:foundWindow -ne [IntPtr]::Zero) { $trayHandle = $script:foundWindow; break }
-    }
-    Check 'the tray phase opened its window' ($trayHandle -ne [IntPtr]::Zero)
-    Start-Sleep -Seconds 8
-    [PilotApp]::PostMessage($trayHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
-    Start-Sleep -Seconds 3
-    Check 'closing with a hosted tray keeps the app running' (-not $trayProcess.HasExited)
-    Check 'closing with a hosted tray hides the window' (-not [PilotApp]::IsWindowVisible($trayHandle))
-    # A second start of the same app asks the running window to show; it ends without a session of its own.
-    $second = Start-Process -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
-    $second.WaitForExit(20000) | Out-Null
-    $restored = $false
-    for ($attempt = 0; $attempt -lt 60; $attempt++) {
-        Start-Sleep -Milliseconds 250
-        if ([PilotApp]::IsWindowVisible($trayHandle)) { $restored = $true; break }
-    }
-    Check 'a second start restores the hidden window' $restored
-    Check 'the restore kept the one process and window' (-not $trayProcess.HasExited)
-    $trayLog = Join-Path $trayConfig 'logs/openscl4.log'
-    $traySessionEvents = @()
-    if (Test-Path $trayLog) {
-        $traySessionEvents = @(Get-Content -LiteralPath $trayLog | ForEach-Object {
-            if ($_ -match 'the pilot session opened') { 'opened' }
-            elseif ($_ -match 'the pilot session closed') { 'closed' }
-        })
-    }
-    $log.Add('=== tray phase session events from logs/openscl4.log ===')
-    $log.Add('session events: ' + ($traySessionEvents -join ','))
-    Check 'the restore opened no second session' ((($traySessionEvents -join ',') -eq 'opened'))
-    if ([PilotApp]::IsWindowVisible($trayHandle)) { Save-Screenshot 'tray-restored' $trayHandle }
-    # The quit item lives in the notification area, which UI Automation does not drive here; the quit path and its
-    # session release are covered headlessly (`pilot::app_wiring::tests` and the pilot window tests). The harness
-    # ends this phase's process itself.
-    $trayProcess.Kill()
-    $trayProcess.WaitForExit(5000) | Out-Null
-    Remove-Item -Recurse -Force $trayConfig -ErrorAction SilentlyContinue
+    Invoke-TrayRestoreScenario
 
     # The run's own verdict: the keyboard-focus failures are separated from everything the app can control, and a
     # run whose only failures are those checks is a blocked environment rather than a passing build (it still exits
@@ -5124,32 +5104,25 @@ closeToTray = true
     Complete-Run
 }
 finally {
-    if ($process -and -not $process.HasExited) { $process.Kill(); $process.WaitForExit(5000) | Out-Null }
-    # A phase that failed midway can leave its own process behind; only the harness's phases are ended here, never a
-    # process another pilot started.
-    foreach ($name in @('savedProcess', 'modelsProcess', 'libraryProcess', 'trayProcess', 'second', 'heroProcess', 'gridProcess', 'scaleProcess', 'devicesProcess', 'releasePageProcess', 'releaseSoundProcess', 'ringProcess', 'confirmProcess')) {
-        $extra = Get-Variable -Name $name -ValueOnly -ErrorAction SilentlyContinue
-        if ($null -ne $extra -and -not $extra.HasExited) {
-            $extra.Kill()
-            $extra.WaitForExit(5000) | Out-Null
+    try {
+        Remove-OwnedPilotResources -Processes @(
+            $process, $savedProcess, $modelsProcess, $libraryProcess, $heroProcess, $gridProcess,
+            $scaleProcess, $crumbProcess, $devicesProcess
+        ) -Directories @(
+            $heroConfig, $gridConfig, $scaleConfig, $crumbConfig, $devicesConfig, $savedConfigDirectory,
+            $modelsConfig, $libraryConfig, $configDirectory
+        )
+        Set-Content -Path (Join-Path $OutDir (Evidence-Name 'uia')) -Value (Scrub ($log -join "`r`n")) -Encoding utf8
+        Set-Content -Path (Join-Path $OutDir (Evidence-Name 'checks')) -Value (Scrub ($checks -join "`r`n")) -Encoding utf8
+    } finally {
+        foreach ($name in $previousEnvironment.Keys) {
+            [Environment]::SetEnvironmentVariable($name, $previousEnvironment[$name], 'Process')
         }
-    }
-    Remove-Item -Recurse -Force $configDirectory -ErrorAction SilentlyContinue
-    Set-Content -Path (Join-Path $OutDir (Evidence-Name 'uia')) -Value (Scrub ($log -join "`r`n")) -Encoding utf8
-    Set-Content -Path (Join-Path $OutDir (Evidence-Name 'checks')) -Value (Scrub ($checks -join "`r`n")) -Encoding utf8
-    $relativeExport = Join-Path (Get-Location) "diagnostics-$Language.zip"
-    if (Test-Path $relativeExport) { Remove-Item -Force $relativeExport -ErrorAction SilentlyContinue }
-    # The issue URL seam file is removed after its phase, so a failed phase does not leave it behind either. The
-    # release-window run sets no pilot seams, so it has no such file to remove.
-    if ($env:OPENSCL4_PILOT_TEST_OPEN_URI_PATH) {
-        $relativeIssue = Join-Path (Get-Location) $env:OPENSCL4_PILOT_TEST_OPEN_URI_PATH
-        if (Test-Path $relativeIssue) { Remove-Item -Force $relativeIssue -ErrorAction SilentlyContinue }
-    }
-    # The Equalizer page's seam files are named without a machine path, the same way as the diagnostics archive.
-    foreach ($relative in @($profileImportName, $profileExportName)) {
-        $path = Join-Path (Get-Location) $relative
-        if (Test-Path $path) { Remove-Item -Force $path -ErrorAction SilentlyContinue }
     }
 }
 if ($failures.Count -gt 0) { Write-Output ('FAILED: ' + ($failures -join '; ')); exit 1 }
 Write-Output "PASSED: $($checks.Count) checks; evidence in $OutDir"
+}
+finally {
+    Exit-WindowsUiaGuard $uiaGuard
+}

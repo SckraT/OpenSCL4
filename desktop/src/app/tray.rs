@@ -6,11 +6,13 @@ use crate::{
     config::{Settings, TrayCapabilities, TrayVisibility},
 };
 use slint::{ModelRc, SharedString, VecModel};
+
+#[cfg(windows)]
+mod windows;
+
 /// Whether the notification area is there and whether it shows this app's icon.
 ///
-/// Windows takes the icon as it is created and has no host to ask; Linux asks its StatusNotifier watcher, so the app
-/// must not hide its window on the strength of having created an icon. The pilot passes the report to
-/// [`TrayBinding::apply`], which owns what a close then means.
+/// The platform checks the registration after Slint creates the component.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TrayStatus {
     /// Whether a notification-area host is there at all.
@@ -71,13 +73,13 @@ impl TraySession {
     }
 }
 
-/// The presence a platform icon starts with: Windows takes the icon as it is created, while Linux waits for the
-/// StatusNotifier watcher to report a host.
+/// On Windows and Linux, a new icon waits for the first platform report.
 pub fn platform_presence(icon: bool) -> TrayPresence {
+    let hosted_immediately = !cfg!(any(windows, target_os = "linux"));
     TrayPresence {
         icon,
-        host: !cfg!(target_os = "linux"),
-        registered: icon && !cfg!(target_os = "linux"),
+        host: hosted_immediately,
+        registered: icon && hosted_immediately,
     }
 }
 
@@ -104,10 +106,8 @@ pub struct TrayHandlers {
 /// The notification area as the pilot's window sees it: the icon, what the shell says about it, the settings that
 /// decide what closing the window means and the session its menu shows.
 ///
-/// The window only asks [`Self::can_hide`], publishes its [`TraySession`] and passes the platform's reports along;
-/// the rules stay here. Windows takes the icon when it is created, while Linux has no guaranteed host: its
-/// StatusNotifier watcher says whether one registered the item, and a lost host is reported so a window the app hid
-/// there comes back instead of being left unreachable.
+/// The window asks [`Self::can_hide`], publishes its [`TraySession`] and passes the platform's reports along.
+/// A report that the icon was lost lets the window show itself again if the app hid it in the tray.
 pub struct TrayBinding {
     /// The icon, while the settings show it. Dropping it takes the icon away.
     icon: Option<Tray>,
@@ -117,53 +117,116 @@ pub struct TrayBinding {
     close_to_tray: bool,
     /// The session the menu last showed.
     session: TraySession,
+    #[cfg(windows)]
+    windows_watch: Option<WindowsWatch>,
+}
+
+#[cfg(windows)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum WindowsTrayCheck {
+    AfterAdd,
+    Periodic,
+}
+
+#[cfg(windows)]
+struct WindowsWatch {
+    _timer: slint::Timer,
+    make_handlers: fn() -> TrayHandlers,
+    poll: fn(WindowsTrayCheck),
+    retry: windows::Retry,
+    last_report: Option<TrayStatus>,
+}
+
+#[cfg(windows)]
+impl WindowsWatch {
+    fn new(make_handlers: fn() -> TrayHandlers, poll: fn(WindowsTrayCheck)) -> Self {
+        let timer = slint::Timer::default();
+        timer.start(
+            slint::TimerMode::Repeated,
+            std::time::Duration::from_secs(1),
+            move || poll(WindowsTrayCheck::Periodic),
+        );
+        Self {
+            _timer: timer,
+            make_handlers,
+            poll,
+            retry: windows::Retry::default(),
+            last_report: None,
+        }
+    }
+
+    fn confirm_after_add(&self, icon: &Tray) {
+        let icon = icon.as_weak();
+        let poll = self.poll;
+        // Slint runs due timers before its change handlers, which issue NIM_ADD.
+        // Post from the timer so confirmation runs after those handlers, even when the tray
+        // was built inside a timer itself. The weak handle cancels the check for a dropped tray.
+        slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+            if let Err(error) =
+                icon.upgrade_in_event_loop(move |_| poll(WindowsTrayCheck::AfterAdd))
+            {
+                tracing::warn!("could not schedule tray registration confirmation: {error}");
+            }
+        });
+    }
 }
 
 impl TrayBinding {
-    /// The pilot's tray. The icon is created when the settings show a notification area; the menu's device, mode,
-    /// preset and LDAC sections stay off until their own tickets publish them, and Linux learns from the watcher
-    /// whether a host registered the icon, so a close before that report ends the app instead of hiding an
-    /// unreachable window.
-    pub fn platform(settings: &Settings, handlers: TrayHandlers) -> Self {
+    /// Builds the tray from the saved settings. Windows checks it on the Slint thread after the deferred add.
+    pub fn platform(
+        settings: &Settings,
+        make_handlers: fn() -> TrayHandlers,
+        #[cfg(windows)] poll: fn(WindowsTrayCheck),
+    ) -> Self {
         let icon = if settings.tray {
-            match Tray::new() {
-                Ok(icon) => {
-                    icon.on_open(handlers.open);
-                    icon.on_toggle(handlers.toggle);
-                    icon.on_quit(handlers.quit);
-                    if let Some(connect) = handlers.connect {
-                        icon.on_connect(connect);
-                    }
-                    if let Some(choose_mode) = handlers.choose_mode {
-                        icon.on_choose_mode(choose_mode);
-                    }
-                    if let Some(apply_preset) = handlers.apply_preset {
-                        icon.on_apply_preset(move |name| apply_preset(name.as_str()));
-                    }
-                    if let Some(set_ldac) = handlers.set_ldac {
-                        icon.on_set_ldac(set_ldac);
-                    }
-                    Some(icon)
-                }
-                Err(err) => {
-                    tracing::warn!("could not make the tray icon: {err}");
-                    None
-                }
-            }
+            Self::make_icon(make_handlers())
         } else {
             None
         };
-        // Windows hands the icon to the shell as it is created; Linux waits for the watcher to report a host.
         let binding = Self {
             presence: platform_presence(icon.is_some()),
             icon,
             close_to_tray: settings.close_to_tray,
             session: TraySession::default(),
+            #[cfg(windows)]
+            windows_watch: settings
+                .tray
+                .then(|| WindowsWatch::new(make_handlers, poll)),
         };
         // The optional sections start off until the window publishes its view; every render_tray computes them with
         // the shared visibility rule and calls apply_visibility again, including after an icon is recreated.
         binding.apply_visibility(TrayVisibility::default());
+        #[cfg(windows)]
+        if let (Some(icon), Some(watch)) = (&binding.icon, &binding.windows_watch) {
+            watch.confirm_after_add(icon);
+        }
         binding
+    }
+
+    fn make_icon(handlers: TrayHandlers) -> Option<Tray> {
+        let icon = match Tray::new() {
+            Ok(icon) => icon,
+            Err(err) => {
+                tracing::warn!("could not make the tray icon: {err}");
+                return None;
+            }
+        };
+        icon.on_open(handlers.open);
+        icon.on_toggle(handlers.toggle);
+        icon.on_quit(handlers.quit);
+        if let Some(connect) = handlers.connect {
+            icon.on_connect(connect);
+        }
+        if let Some(choose_mode) = handlers.choose_mode {
+            icon.on_choose_mode(choose_mode);
+        }
+        if let Some(apply_preset) = handlers.apply_preset {
+            icon.on_apply_preset(move |name| apply_preset(name.as_str()));
+        }
+        if let Some(set_ldac) = handlers.set_ldac {
+            icon.on_set_ldac(set_ldac);
+        }
+        Some(icon)
     }
 
     /// A binding without a platform icon and with the given presence. Tests drive close, restore and quit with it,
@@ -179,6 +242,8 @@ impl TrayBinding {
             },
             close_to_tray,
             session: TraySession::default(),
+            #[cfg(windows)]
+            windows_watch: None,
         }
     }
 
@@ -201,8 +266,74 @@ impl TrayBinding {
     }
 
     /// Whether closing the window keeps the app and its session in the notification area instead of ending them.
-    pub fn can_hide(&self) -> bool {
+    pub fn can_hide(&mut self) -> bool {
+        #[cfg(windows)]
+        if self.close_to_tray
+            && let Some(status) = self.observe_windows()
+        {
+            return self.can_hide_after_report(status);
+        }
         self.presence.keeps_app(self.close_to_tray)
+    }
+
+    #[cfg(windows)]
+    fn can_hide_after_report(&mut self, status: TrayStatus) -> bool {
+        // The user can close before the first tick or immediately after the notification area disappears.
+        // Remember this observation so the next tick can report a loss even if no earlier tick saw the icon.
+        self.apply(status);
+        self.presence.keeps_app(self.close_to_tray)
+    }
+
+    pub fn set_close_to_tray(&mut self, close_to_tray: bool) {
+        self.close_to_tray = close_to_tray;
+    }
+
+    /// Checks the current component without attempting a retry from an icon callback.
+    #[cfg(windows)]
+    pub fn observe_windows(&mut self) -> Option<TrayStatus> {
+        let watch = self.windows_watch.as_mut()?;
+        let status = windows::observe().status();
+        if status.registered {
+            watch.retry = windows::Retry::default();
+        }
+        Some(status)
+    }
+
+    /// Gets the current notification-area status and whether Slint should try another NIM_ADD.
+    #[cfg(windows)]
+    pub fn poll_windows(&mut self, check: WindowsTrayCheck) -> Option<(TrayStatus, bool)> {
+        let watch = self.windows_watch.as_mut()?;
+        let observed = windows::observe();
+        let status = observed.status();
+        if check == WindowsTrayCheck::AfterAdd && !status.registered {
+            return None;
+        }
+        let changed = watch.last_report.replace(status) != Some(status);
+        let retry = watch.retry.should_retry(&observed);
+        (changed
+            || retry
+            || self.presence.host != status.host
+            || self.presence.registered != status.registered)
+            .then_some((status, retry))
+    }
+
+    /// The caller restores a hidden window before doing this. Dropping Slint's last keepalive
+    /// object would otherwise enqueue a quit request.
+    #[cfg(windows)]
+    pub fn retry_windows_registration(&mut self) {
+        let Some(watch) = &self.windows_watch else {
+            return;
+        };
+        tracing::warn!("Windows is not hosting the tray icon; retrying registration");
+        // Slint only tries NIM_ADD once per component. Drop the old tray before making another.
+        drop(self.icon.take());
+        self.icon = Self::make_icon((watch.make_handlers)());
+        if let Some(icon) = &self.icon {
+            watch.confirm_after_add(icon);
+        }
+        self.presence.icon = self.icon.is_some();
+        self.apply_visibility(TrayVisibility::default());
+        self.render_session();
     }
 
     /// Applies what the platform reports about the icon and says whether the shell stopped hosting it. A hidden
@@ -296,14 +427,17 @@ impl TrayBinding {
 
     /// Takes the icon away when the app ends.
     pub fn remove(&mut self) {
+        #[cfg(windows)]
+        {
+            self.windows_watch = None;
+        }
         self.icon = None;
         self.presence.icon = false;
         self.presence.registered = false;
     }
 }
 
-/// Starts the platform's report about the icon. Only Linux has a notification-area host to ask; elsewhere an icon
-/// that was created is hosted and no report follows.
+/// Starts the Linux StatusNotifier watcher. Windows checks the icon from the binding's Slint timer.
 pub fn watch_host(
     runtime: &tokio::runtime::Handle,
     report: impl Fn(TrayStatus) + Send + 'static,
@@ -368,21 +502,26 @@ mod tests {
         );
     }
 
+    #[cfg(windows)]
     #[test]
-    fn a_platform_icon_is_hosted_at_once_on_windows_and_waits_for_the_watcher_on_linux() {
+    fn closing_before_the_first_tick_records_registration_for_the_loss_watcher() {
+        let mut tray = TrayBinding::presence(false, false, true);
+        assert!(tray.can_hide_after_report(TrayStatus {
+            host: true,
+            registered: true,
+        }));
+        assert!(tray.apply(TrayStatus::default()));
+        assert!(!tray.can_hide());
+    }
+
+    #[test]
+    fn a_new_icon_waits_for_registration_on_windows_and_linux() {
         let with_icon = platform_presence(true);
         assert!(with_icon.icon);
-        assert_eq!(
-            with_icon.host,
-            !cfg!(target_os = "linux"),
-            "Windows always has a host; Linux asks the watcher"
-        );
-        assert_eq!(
-            with_icon.registered,
-            !cfg!(target_os = "linux"),
-            "Linux registers the icon only when the watcher reports it"
-        );
-        assert_eq!(with_icon.keeps_app(true), !cfg!(target_os = "linux"));
+        let hosted_immediately = !cfg!(any(windows, target_os = "linux"));
+        assert_eq!(with_icon.host, hosted_immediately);
+        assert_eq!(with_icon.registered, hosted_immediately);
+        assert_eq!(with_icon.keeps_app(true), hosted_immediately);
 
         let without_icon = platform_presence(false);
         assert!(!without_icon.icon);
@@ -551,7 +690,7 @@ mod tests {
             .expect("the test runtime starts");
         assert!(
             super::watch_host(runtime.handle(), |_| {}).is_none(),
-            "a created icon is hosted and no report follows"
+            "only Linux has a background watcher"
         );
     }
 }
