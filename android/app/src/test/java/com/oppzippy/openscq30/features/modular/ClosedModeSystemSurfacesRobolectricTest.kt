@@ -236,7 +236,13 @@ class ClosedModeSystemSurfacesRobolectricTest {
     @Test
     @Config(qualifiers = "en")
     fun englishReadyAndLostNotificationsKeepTheirTextAndActions() {
-        assertNotification(localizedReadySurface(), "Connected to A3954", "Mode: Normal\nLDAC: On", "Disconnect", "Preset 1")
+        assertNotification(
+            localizedReadySurface(),
+            "Connected to A3954",
+            "Mode: Normal\nLDAC: On",
+            "Disconnect",
+            "Preset 1",
+        )
         assertNotification(
             ModularPilotSurface.Lost("A3954", ModularPilotFailure.Closed),
             "A3954 is disconnected",
@@ -249,7 +255,13 @@ class ClosedModeSystemSurfacesRobolectricTest {
     @Test
     @Config(qualifiers = "es")
     fun anUntranslatedNotificationUsesEnglishFallback() {
-        assertNotification(localizedReadySurface(), "Connected to A3954", "Mode: Normal\nLDAC: On", "Disconnect", "Preset 1")
+        assertNotification(
+            localizedReadySurface(),
+            "Connected to A3954",
+            "Mode: Normal\nLDAC: On",
+            "Disconnect",
+            "Preset 1",
+        )
     }
 
     @Test
@@ -310,16 +322,13 @@ class ClosedModeSystemSurfacesRobolectricTest {
         assertEquals(listOf(channelId), manager.notificationChannels.map { it.id })
     }
 
-    private fun assertNotification(
-        surface: ModularPilotSurface,
-        title: String,
-        body: String,
-        vararg actions: String,
-    ) {
+    private fun assertNotification(surface: ModularPilotSurface, title: String, body: String, vararg actions: String) {
         val manager = context.getSystemService(NotificationManager::class.java)
         val revision = ModularPilotSurfaceRevision(7L, ModularSessionToken(3L), 9L)
         val content = ModularDeviceNotification.Content(
-            quickPresets = listOf(VersionedQuickPresetNotificationSlot(slotIndex = 0, name = "Preset 1", revision = 2L)),
+            quickPresets = listOf(
+                VersionedQuickPresetNotificationSlot(slotIndex = 0, name = "Preset 1", revision = 2L),
+            ),
         )
         ModularDeviceNotification.post(context, surface, revision, content)
         val notification = shadowOf(manager).getNotification(DeviceService.NOTIFICATION_ID)
@@ -330,8 +339,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
         assertEquals(actions.toList(), notification.actions.map { it.title.toString() })
     }
 
-    private fun localizedReadySurface(): ModularPilotSurface.Ready =
-        readySurface().copy(mode = ModularPilotMode.NORMAL)
+    private fun localizedReadySurface(): ModularPilotSurface.Ready = readySurface().copy(mode = ModularPilotMode.NORMAL)
 
     @Test
     fun all_forty_confirmed_model_catalogs_build_their_own_device_notification() {
