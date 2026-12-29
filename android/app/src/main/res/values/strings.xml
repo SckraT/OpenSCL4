@@ -15,6 +15,7 @@
     <string name="delete">Delete</string>
     <string name="back">Back</string>
     <string name="info">Info</string>
+    <string name="project_origin">OpenSCL4 is based on &lt;a href=https://github.com/Oppzippy/OpenSCQ30&gt;OpenSCQ30&lt;/a&gt; by Kyle Scheuing and contributors.</string>
     <string name="source_code" tools:ignore="TypographyOther">
         &lt;p>The source code and bug reports are available at &lt;a href="https://github.com/SckraT/OpenSCL4">https://github.com/SckraT/OpenSCL4&lt;/a>.&lt;/p>
         &lt;br>

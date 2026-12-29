@@ -13,8 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
-# Executable uses of the former command name. Prose about the inherited OpenSCQ30 project, internal crate names and
-# the preserved upstream changelog do not match these.
+# Match invocations of the former command without flagging attribution or internal crate names.
 STALE_COMMAND_PATTERNS = [
     re.compile(r"--bin openscq30\b"),
     re.compile(r"target/debug/openscq30\b"),
@@ -22,8 +21,6 @@ STALE_COMMAND_PATTERNS = [
     re.compile(r"\bopenscq30\.1\b"),
     re.compile(r"(?<![/\w-])openscq30 (?:list-models|pilot|device|paired-devices|completions)\b"),
 ]
-# The inherited release notes preserve the upstream command name as a historical record.
-STALE_COMMAND_EXEMPT = {"docs/history/upstream-changelog.md"}
 
 
 def documented_files() -> list[Path]:
@@ -85,8 +82,6 @@ class PublicCommandTest(unittest.TestCase):
         offenders = []
         for path in documented_files():
             relative = path.relative_to(ROOT).as_posix()
-            if relative in STALE_COMMAND_EXEMPT:
-                continue
             text = path.read_text(encoding="utf-8")
             for pattern in STALE_COMMAND_PATTERNS:
                 for match in pattern.finditer(text):

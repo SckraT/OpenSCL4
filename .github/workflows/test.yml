@@ -7,7 +7,6 @@ on:
       - "*.md"
       - docs/**
       - fastlane/**
-      - screenshots/**
       - tools/**
       - packaging/**
   pull_request:

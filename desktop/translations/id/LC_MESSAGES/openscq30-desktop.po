@@ -1095,8 +1095,8 @@ msgstr "Tentang"
 msgid "OpenSCL4 {} · free software under the GNU GPL 3."
 msgstr "OpenSCL4 {} · free software under the GNU GPL 3."
 
-msgid "More"
-msgstr "Selengkapnya"
+msgid "Based on {} by Kyle Scheuing and contributors."
+msgstr "Berdasarkan {} karya Kyle Scheuing dan para kontributor."
 
 msgid "Diagnostics"
 msgstr "Diagnostik"

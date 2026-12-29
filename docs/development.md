@@ -625,7 +625,7 @@ Screenshots in `docs/images/` are not generated assets. The release screenshots 
 
 ## Historical material
 
-[Origin and historical assets](history/upstream.md) distinguish inherited screenshots, store metadata, dependencies and release records from current OpenSCL4 deliverables. Preserve copyright and license notices when editing inherited code. Keep release keys and local data out of Git.
+[Project history](history/upstream.md) records the origin of OpenSCL4, its dependencies and the UI components adapted from SoundcoreNext. Preserve copyright and license notices when editing inherited code. Keep release keys and local data out of Git.
 
 The Liberty 4 NC pilot reports both earbud and case batteries, both firmware
 versions, the extended sound mode and gaming mode from the reference state in
