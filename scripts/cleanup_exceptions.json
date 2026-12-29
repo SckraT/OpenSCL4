@@ -23,11 +23,119 @@
     "review": "Recheck the credit and link whenever the text or location changes.",
     "sha256": "016fd9cf9001dbf6c150c2621ccfbc844ae5f0f933330d60620a1e393254017c"
   },
+  "android/app/src/androidTest/java/com/oppzippy/openscq30/ModularProfilesAndPresetsUiTest.kt": {
+    "owner": "#591",
+    "reason": "Test coverage. Preset selection and navigation use the current Android namespace.",
+    "review": "Remove with the Kotlin and namespace migration in #591.",
+    "sha256": "50957217593a66d2f83066bac325549d3b1ea7d719f920bfec67d3a389b89be4"
+  },
+  "android/app/src/androidTest/java/com/oppzippy/openscq30/SoundNavigationTest.kt": {
+    "owner": "#591",
+    "reason": "Test coverage. Preset selection and navigation use the current Android namespace.",
+    "review": "Remove with the Kotlin and namespace migration in #591.",
+    "sha256": "5ff03a29b656568c7714219513685a8f10707d461d24c69dccf5d0531db8c2d5"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/features/autoconnect/AutoConnectCoordinator.kt": {
+    "owner": "#587",
+    "reason": "The stored preset mark and record checks use existing session, publication and outcome types.",
+    "review": "Remove session references with #587 and reassess package imports for #591.",
+    "sha256": "3ca78f815994ab03288bfcb7198f9fea6019ecf3c1e47caf6864327c88d73347"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/features/modular/ModularDeviceService.kt": {
+    "owner": "#591",
+    "reason": "The displayed record and generation use the current generated UniFFI target import.",
+    "review": "Remove with the Kotlin and namespace migration in #591.",
+    "sha256": "e16d231c2eec3a188ab125378f15e3c7049232cb87ce8cd0927d0cb7522d78aa"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/features/modular/ModularPilotViewModel.kt": {
+    "owner": "#587",
+    "reason": "The stored preset mark and record checks use existing session, publication and outcome types.",
+    "review": "Remove session references with #587 and reassess package imports for #591.",
+    "sha256": "b6a059417e61f3d729e817d645ea4b59968da87f2d5bf6905172f4cf3927b267"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/features/modular/ModularSessionBridge.kt": {
+    "owner": "#591",
+    "reason": "The displayed record and generation use the current generated UniFFI target import.",
+    "review": "Remove with the Kotlin and namespace migration in #591.",
+    "sha256": "9a90133dac2bc4eab17cd5045fb5c2e11a3d6f20b1ce1fe4cb3a4d244fd68a0d"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/features/modular/StoredPresetApplications.kt": {
+    "owner": "#587",
+    "reason": "The stored preset mark and record checks use existing session, publication and outcome types.",
+    "review": "Remove session references with #587 and reassess package imports for #591.",
+    "sha256": "9bdb12b9c03a6d6d04138f7a04dfb3054764fbdaffb674338fe73023277d2864"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/features/modular/StoredQuickPresets.kt": {
+    "owner": "#591",
+    "reason": "The displayed record and generation use the current generated UniFFI target import.",
+    "review": "Remove with the Kotlin and namespace migration in #591.",
+    "sha256": "5d96e4929cab46dc134fa089515c05b9683c5ec47e297a7cafc00ff836d752c7"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/ui/OpenSCQ30RootViewModel.kt": {
+    "owner": "#587",
+    "reason": "The displayed record and generation use the current generated UniFFI target import.",
+    "review": "Remove session references with #587 and reassess package imports for #591.",
+    "sha256": "147c20a9fb020be35a4e3266cb3c935e450f21d47f485c0b20918c4803d46a3a"
+  },
   "android/app/src/main/res/values/strings.xml": {
     "owner": "#555",
     "reason": "One shared link credits the project by Kyle Scheuing and contributors in every locale.",
     "review": "Check the attribution and destination when changing the link or moving it.",
     "sha256": "a4adbf337852bb88a794e53763f69ad4b0f401c5378044552db3d66ccba87635"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ClosedModeSystemSurfacesRobolectricTest.kt": {
+    "owner": "#587",
+    "reason": "Test coverage. The stored preset mark and record checks use existing session, publication and outcome types.",
+    "review": "Remove session references with #587 and reassess package imports for #591.",
+    "sha256": "510b45787db9cff59d718748cece639d02f3f9bf101e391233ea76ed6a01468f"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/modular/FakeModularSessionBridge.kt": {
+    "owner": "#591",
+    "reason": "Test coverage. The displayed record and generation use the current generated UniFFI target import.",
+    "review": "Remove with the Kotlin and namespace migration in #591.",
+    "sha256": "d1b305770e9e4d817a0e8e1e530df1865f8a85639782c425055d2cdedb3f49e5"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/modular/FakeStoredQuickPresetLibrary.kt": {
+    "owner": "#591",
+    "reason": "Test coverage. The displayed record and generation use the current generated UniFFI target import.",
+    "review": "Remove with the Kotlin and namespace migration in #591.",
+    "sha256": "19fa2d5430fea1661875138072e4d0c352372227908ab5254f6f22b87168fec3"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularPilotStoredPresetTargetTest.kt": {
+    "owner": "#587",
+    "reason": "Test coverage. The stored preset mark and record checks use existing session, publication and outcome types.",
+    "review": "Remove session references with #587 and reassess package imports for #591.",
+    "sha256": "d57dd1e69ac26645f0a711cda5a9a37e0e63112578c623b110d5733274e2c04a"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularStoredProfileActionsTest.kt": {
+    "owner": "#591",
+    "reason": "Test coverage. The displayed record and generation use the current generated UniFFI target import.",
+    "review": "Remove with the Kotlin and namespace migration in #591.",
+    "sha256": "c7abb2bb7cf9cf55c0fe2cae01fca48f738913d19ef61f1c9d2133ae51556ace"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularSystemSurfacesTest.kt": {
+    "owner": "#587",
+    "reason": "Test coverage. The stored preset mark and record checks use existing session, publication and outcome types.",
+    "review": "Remove session references with #587 and reassess package imports for #591.",
+    "sha256": "9c53424a56f439b0997d8c15aef2ef46522d13243f9f169c333ef2d56136d7eb"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/modular/StoredPresetPublicationTest.kt": {
+    "owner": "#587",
+    "reason": "Test coverage. The stored preset mark and record checks use existing session, publication and outcome types.",
+    "review": "Remove session references with #587 and reassess package imports for #591.",
+    "sha256": "b707d78a16132acb0159610b420e383df04a4333d745cb225f51f0367ee24b19"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/ui/OpenSCQ30RootViewModelTest.kt": {
+    "owner": "#587",
+    "reason": "Test coverage. The stored preset mark and record checks use existing session, publication and outcome types.",
+    "review": "Remove session references with #587 and reassess package imports for #591.",
+    "sha256": "520e320cadc5f1cf2c8aaeef63a7c4f0c619e64c3c38d09e5723db456082c7fe"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/ui/StoredPresetSelectionRobolectricTest.kt": {
+    "owner": "#591",
+    "reason": "Test coverage. Preset selection and navigation use the current Android namespace.",
+    "review": "Remove with the Kotlin and namespace migration in #591.",
+    "sha256": "90c334cca0a7e61f382ae0f6af49548dcaf6eb1538b87b5902e3d51afb2cd262"
   },
   "desktop/ui/pages/settings.slint": {
     "owner": "#555",
