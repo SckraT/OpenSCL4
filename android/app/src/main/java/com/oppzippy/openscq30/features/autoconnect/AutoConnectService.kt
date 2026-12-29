@@ -66,6 +66,8 @@ class AutoConnectService : LifecycleService() {
             isAutoConnectEnabled = { preferences.autoConnect },
             associatedAddresses = ::associatedAddresses,
             savedDevices = { deviceCatalog.list() },
+            observationSequence = { sessionCoordinator.pilotState.value.sequence },
+            isObservationBlocked = sessionCoordinator::systemOpenBlocked,
             connect = ::startDeviceService,
         )
         receiver = BluetoothConnectionReceiver(
@@ -172,12 +174,14 @@ class AutoConnectService : LifecycleService() {
         return true
     }
 
-    private fun startDeviceService(macAddress: String) {
-        if (sessionCoordinator.systemOpenBlockedByAudio(macAddress)) return
+    private fun startDeviceService(macAddress: String, observedAt: Long): Boolean {
+        if (sessionCoordinator.systemOpenBlocked(macAddress, observedAt)) return false
         Log.d(TAG, "auto connecting to ${redactedMacAddress(macAddress)}")
         val serviceIntent = Intent(this, DeviceService::class.java)
         serviceIntent.putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, macAddress)
         serviceIntent.putExtra(DeviceService.INTENT_EXTRA_FROM_SYSTEM_EVENT, true)
+        serviceIntent.putExtra(DeviceService.INTENT_EXTRA_SYSTEM_OBSERVATION, observedAt)
         startForegroundService(serviceIntent)
+        return true
     }
 }

@@ -20,7 +20,8 @@ class AutoConnectReconcilerTest {
         isAutoConnectEnabled = { true },
         associatedAddresses = { listOf(liberty) },
         savedDevices = { listOf(PairedDevice(liberty, "model", false)) },
-        connect = { dispatched.add(it) },
+        observationSequence = { 0L },
+        connect = { address, _ -> dispatched.add(address) },
     )
 
     private fun TestScope.reconciler(coordinator: AutoConnectEventRouter = coordinator()) = AutoConnectReconciler(

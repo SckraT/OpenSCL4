@@ -2,6 +2,7 @@ package com.oppzippy.openscq30.features.soundcoredevice.service
 
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectEventRouter
+import com.oppzippy.openscq30.features.autoconnect.DisconnectOutcome
 import com.oppzippy.openscq30.features.modular.FakeModularSessions
 import com.oppzippy.openscq30.features.modular.ModularDeviceService
 import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
@@ -23,8 +24,11 @@ import io.mockk.junit4.MockKRule
 import io.mockk.mockk
 import java.util.UUID
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -87,7 +91,8 @@ class DeviceServiceConnectionsTest {
             isAutoConnectEnabled = { true },
             associatedAddresses = { listOf(ADDRESS) },
             savedDevices = { listOf(realA3954()) },
-            connect = { address -> started += address },
+            observationSequence = { fixture.coordinator.pilotState.value.sequence },
+            connect = { address, _ -> started.add(address) },
         )
         router.reconcileConnectedDevices(listOf(ADDRESS))
         router.handleConnectedProfile(ADDRESS)
@@ -139,6 +144,177 @@ class DeviceServiceConnectionsTest {
         // A second call is a no-op and touches nothing again.
         fixture.connections.stop()
         assertEquals(1, bridge.closeCount)
+    }
+
+    @Test
+    fun aManualStartReopensTheSessionAfterASurfaceStopKeepsTheBoundServiceAlive() = runTest {
+        val fixture = fixture(listOf(realA3954()))
+        fixture.connections.select(ADDRESS)
+        runCurrent()
+        val original = fixture.bridges.last()
+        original.emitReady()
+        runCurrent()
+        val state = fixture.coordinator.pilotState.value
+        val selection = requireNotNull(fixture.connections.modularSelectionForSurfaceDisconnect())
+        assertEquals(
+            DisconnectOutcome.DISCONNECTED,
+            fixture.coordinator.disconnectSession(state.sessionToken, state.sequence),
+        )
+        assertTrue(
+            fixture.connections.stopAfterSurfaceDisconnect(selection, fixture.coordinator.pilotState.value.sequence) {
+                true
+            },
+        )
+        assertEquals(ModularConnection.Closed, fixture.coordinator.sessionView.value.connection)
+        assertEquals(1, original.closeCount)
+
+        // stopSelfResult removed the started state, but a client is still bound. Android delivers
+        // the next manual onStartCommand to the same instance and does not call onCreate again.
+        fixture.connections.select(ADDRESS)
+        runCurrent()
+
+        assertEquals("the next manual start opens a new control session", 2, fixture.bridges.created.size)
+        val reopened = fixture.bridges.last()
+        reopened.emitReady()
+        runCurrent()
+        assertTrue(fixture.coordinator.sessionView.value.connection is ModularConnection.Ready)
+        assertEquals(0, original.activeRegistrations)
+        assertEquals(1, reopened.activeRegistrations)
+    }
+
+    @Test
+    fun aProfileReconciliationStartedBeforeDisconnectCannotReopenTheBoundService() = runTest {
+        val linked = PhoneLinkSignals(BluetoothAccess.Ready, profileAddresses = setOf(canonicalMacAddress(ADDRESS)))
+        val fixture =
+            fixture(listOf(realA3954(), realA3954(OTHER_ADDRESS)), phoneLinkMonitor = FakePhoneLinkMonitor(linked))
+        fixture.connections.select(ADDRESS)
+        runCurrent()
+        fixture.bridges.last().emitReady()
+        runCurrent()
+
+        val catalogRead = CompletableDeferred<List<PairedDevice>>()
+        val router = AutoConnectEventRouter(
+            isAutoConnectEnabled = { true },
+            associatedAddresses = { listOf(ADDRESS) },
+            savedDevices = { catalogRead.await() },
+            observationSequence = { fixture.coordinator.pilotState.value.sequence },
+            connect = { address, observedAt ->
+                fixture.connections.select(address, fromSystemEvent = true, systemObservation = observedAt)
+            },
+        )
+        backgroundScope.launch { router.reconcileConnectedDevices(listOf(ADDRESS)) }
+        runCurrent()
+
+        val ready = fixture.coordinator.pilotState.value
+        val selection = requireNotNull(fixture.connections.modularSelectionForSurfaceDisconnect())
+        assertEquals(
+            DisconnectOutcome.DISCONNECTED,
+            fixture.coordinator.disconnectSession(ready.sessionToken, ready.sequence),
+        )
+        val closed = fixture.coordinator.pilotState.value
+        assertTrue(fixture.connections.stopAfterSurfaceDisconnect(selection, closed.sequence) { true })
+
+        catalogRead.complete(listOf(realA3954()))
+        runCurrent()
+        assertEquals("the old Bluetooth observation opens no session", 1, fixture.bridges.created.size)
+        assertEquals(closed, fixture.coordinator.pilotState.value)
+
+        fixture.connections.select(OTHER_ADDRESS, fromSystemEvent = true, systemObservation = ready.sequence)
+        fixture.connections.select(ADDRESS, fromSystemEvent = true, systemObservation = ready.sequence)
+        runCurrent()
+        assertEquals(canonicalMacAddress(OTHER_ADDRESS), fixture.bridges.last().openRealTargets.single().macAddress)
+        assertEquals(DisconnectOutcome.DISCONNECTED, fixture.coordinator.disconnectSession())
+
+        router.handleConnectedDevice(ADDRESS)
+        runCurrent()
+        assertEquals("a new ACL event can still start a session", 3, fixture.bridges.created.size)
+        assertEquals(canonicalMacAddress(ADDRESS), fixture.bridges.last().openRealTargets.single().macAddress)
+    }
+
+    @Test
+    fun anOldSystemStartForTheClosingTargetCannotDisplaceAnotherPendingSystemTarget() = runTest {
+        val fixture = fixture(listOf(realA3954(), realA3954(OTHER_ADDRESS)))
+        fixture.connections.select(ADDRESS)
+        runCurrent()
+        fixture.bridges.last().emitReady()
+        runCurrent()
+
+        val ready = fixture.coordinator.pilotState.value
+        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            fixture.coordinator.disconnectSession(ready.sessionToken, ready.sequence)
+        }
+        // Disconnect is queued but the service still owns A and the coordinator still shows Ready.
+        assertEquals(ready, fixture.coordinator.pilotState.value)
+        fixture.connections.select(OTHER_ADDRESS, fromSystemEvent = true, systemObservation = ready.sequence)
+        fixture.connections.select(ADDRESS, fromSystemEvent = true, systemObservation = ready.sequence)
+        runCurrent()
+
+        assertEquals("the pending system start for B is preserved", 2, fixture.bridges.created.size)
+        assertEquals(canonicalMacAddress(OTHER_ADDRESS), fixture.bridges.last().openRealTargets.single().macAddress)
+    }
+
+    @Test
+    fun aFreshProfileForTheClosedTargetSupersedesAPendingSystemStartBlockedByAudio() = runTest {
+        val linked = PhoneLinkSignals(
+            BluetoothAccess.Ready,
+            profileAddresses = setOf(canonicalMacAddress(ADDRESS)),
+            audioDisconnectedAddresses = setOf(canonicalMacAddress(OTHER_ADDRESS)),
+        )
+        val fixture =
+            fixture(listOf(realA3954(), realA3954(OTHER_ADDRESS)), phoneLinkMonitor = FakePhoneLinkMonitor(linked))
+        fixture.connections.select(ADDRESS)
+        runCurrent()
+        fixture.bridges.last().emitReady()
+        runCurrent()
+
+        assertEquals(DisconnectOutcome.DISCONNECTED, fixture.coordinator.disconnectSession())
+        val closed = fixture.coordinator.pilotState.value
+        assertEquals(ModularConnection.Closed, fixture.coordinator.sessionView.value.connection)
+        // The surface stop has not arrived yet, so the bound service still reports its old owner.
+        assertEquals(canonicalMacAddress(ADDRESS), fixture.connections.modularTargetAddress.value)
+        fixture.connections.select(OTHER_ADDRESS, fromSystemEvent = true, systemObservation = closed.sequence)
+        fixture.connections.select(ADDRESS, fromSystemEvent = true, systemObservation = closed.sequence)
+        runCurrent()
+
+        assertEquals("the fresh observation starts a new session", 2, fixture.bridges.created.size)
+        assertEquals(canonicalMacAddress(ADDRESS), fixture.bridges.last().openRealTargets.single().macAddress)
+    }
+
+    @Test
+    fun aFreshProfileCanStartAfterThePreviousObservationWasRefusedInTheServiceQueue() = runTest {
+        val fixture = fixture(listOf(realA3954()))
+        fixture.connections.select(ADDRESS)
+        runCurrent()
+        fixture.bridges.last().emitReady()
+        runCurrent()
+        val ready = fixture.coordinator.pilotState.value
+        var delivered = 0
+        val router = AutoConnectEventRouter(
+            isAutoConnectEnabled = { true },
+            associatedAddresses = { listOf(ADDRESS) },
+            savedDevices = { listOf(realA3954()) },
+            observationSequence = { fixture.coordinator.pilotState.value.sequence },
+            isObservationBlocked = fixture.coordinator::systemOpenBlocked,
+            connect = { address, observedAt ->
+                delivered++
+                fixture.connections.select(address, fromSystemEvent = true, systemObservation = observedAt)
+            },
+        )
+
+        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            fixture.coordinator.disconnectSession(ready.sessionToken, ready.sequence)
+        }
+        router.handleConnectedProfile(ADDRESS)
+        runCurrent()
+        assertEquals(1, delivered)
+        assertEquals(ModularConnection.Closed, fixture.coordinator.sessionView.value.connection)
+
+        router.handleConnectedProfile(ADDRESS)
+        runCurrent()
+        assertEquals("a fresh profile observation can start control", 2, fixture.bridges.created.size)
+        router.handleConnectedProfile(ADDRESS)
+        runCurrent()
+        assertEquals("the second audio profile does not start another service", 2, delivered)
     }
 
     @Test
@@ -423,8 +599,8 @@ class DeviceServiceConnectionsTest {
     fun aRefusalQueuedForMainCannotStopANewerSelection() = runTest {
         val replies = mutableListOf<(Boolean) -> Boolean>()
         val coordinator = mockk<AutoConnectCoordinator> {
-            every { requestServiceStart(any(), any(), any()) } answers {
-                replies += thirdArg<(Boolean) -> Boolean>()
+            every { requestServiceStart(any(), any(), null, any()) } answers {
+                replies += lastArg<(Boolean) -> Boolean>()
             }
         }
         val connections = DeviceServiceConnections(coordinator, backgroundScope)

@@ -3,6 +3,7 @@ package com.oppzippy.openscq30.ui
 import android.content.Intent
 import android.content.ServiceConnection
 import android.util.Log
+import android.widget.Toast
 import androidx.lifecycle.ViewModelStore
 import com.oppzippy.openscq30.OpenSCQ30Application
 import com.oppzippy.openscq30.R
@@ -29,6 +30,7 @@ import com.oppzippy.openscq30.features.modular.ModularPilotView
 import com.oppzippy.openscq30.features.modular.ModularPilotWriteOutcome
 import com.oppzippy.openscq30.features.modular.ModularSavedTarget
 import com.oppzippy.openscq30.features.modular.ModularSessionToken
+import com.oppzippy.openscq30.features.modular.SavedDevicesCatalog
 import com.oppzippy.openscq30.features.modular.StoredQuickPresetsState
 import com.oppzippy.openscq30.features.modular.snapshot
 import com.oppzippy.openscq30.features.modular.snapshot as fakeSnapshot
@@ -56,6 +58,7 @@ import com.oppzippy.openscq30.ui.deviceselection.DeviceListPresenter
 import com.oppzippy.openscq30.ui.deviceselection.TapAction
 import com.oppzippy.openscq30.ui.deviceselection.modularListActiveDevice
 import com.oppzippy.openscq30.ui.deviceselection.toAppControlSnapshot
+import com.oppzippy.openscq30.ui.utils.ToastHandler
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -103,6 +106,8 @@ class OpenSCQ30RootViewModelTest {
     private lateinit var quickPresetSlotDao: QuickPresetSlotDao
     private lateinit var featuredSettingSlotDao: FeaturedSettingSlotDao
     private lateinit var storedPresets: FakeStoredQuickPresetLibrary
+    private lateinit var savedDevices: SavedDevicesCatalog
+    private lateinit var toastHandler: ToastHandler
     private lateinit var serviceRunning: MutableStateFlow<Boolean>
     private lateinit var phoneLinkSignals: MutableStateFlow<PhoneLinkSignals>
     private lateinit var intentFactory: IntentFactory
@@ -126,6 +131,9 @@ class OpenSCQ30RootViewModelTest {
         quickPresetSlotDao = mockk(relaxed = true)
         featuredSettingSlotDao = mockk(relaxed = true)
         storedPresets = FakeStoredQuickPresetLibrary()
+        savedDevices = mockk()
+        coEvery { savedDevices.list() } returns emptyList()
+        toastHandler = mockk(relaxed = true)
         serviceRunning = MutableStateFlow(false)
         phoneLinkSignals = MutableStateFlow(PhoneLinkSignals())
         mockkObject(DeviceService.Companion)
@@ -148,8 +156,10 @@ class OpenSCQ30RootViewModelTest {
         modularDeviceService = modularService,
         modularCoordinator = modularCoordinator,
         modularPilotSurfacePresenter = modularPilotSurfacePresenter,
+        savedDevices = savedDevices,
         storedPresets = storedPresets,
         version2BreakingChangesMessage = mockk(),
+        toastHandler = toastHandler,
     )
 
     private fun attachService() {
@@ -235,7 +245,7 @@ class OpenSCQ30RootViewModelTest {
     fun removingTheActiveDeviceStopsItsServiceAndClearsRetry() {
         viewModel.selectDevice("device")
         viewModel.onDeviceUnpaired("DEVICE")
-        viewModel.retryConnection()
+        viewModel.retryConnection("device")
         verify(exactly = 1) { application.stopService(any()) }
         verify(exactly = 1) { application.startForegroundService(any()) }
         assertNull(viewModel.connectingAddress.value)
@@ -270,7 +280,7 @@ class OpenSCQ30RootViewModelTest {
         binding.captured.onServiceDisconnected(null)
 
         verify(exactly = 1) { application.unbindService(any()) }
-        viewModel.retryConnection()
+        viewModel.retryConnection("device")
 
         verify(exactly = 2) { application.startForegroundService(any()) }
         verify(exactly = 2) { application.bindService(any(), any(), any<Int>()) }
@@ -284,7 +294,7 @@ class OpenSCQ30RootViewModelTest {
         every { application.bindService(any(), capture(binding), any<Int>()) } returns false
         viewModel.selectDevice("device")
         assertNull(viewModel.connectingAddress.value)
-        viewModel.retryConnection()
+        viewModel.retryConnection("device")
         store.clear()
 
         verify(exactly = 2) { application.bindService(any(), any(), any<Int>()) }
@@ -296,14 +306,15 @@ class OpenSCQ30RootViewModelTest {
     fun deniedForegroundServiceStartReturnsToDisconnectedAndCanRetry() {
         mockkStatic(Log::class)
         try {
-            every { Log.e(any(), any(), any()) } returns 0
+            every { Log.e(any(), any()) } returns 0
             every { application.startForegroundService(any()) } throws SecurityException("permission denied")
 
             viewModel.selectDevice("device")
             assertNull(viewModel.connectingAddress.value)
+            verify { toastHandler.add(R.string.session_reason_connection_failed, Toast.LENGTH_SHORT) }
 
             every { application.startForegroundService(any()) } returns null
-            viewModel.retryConnection()
+            viewModel.retryConnection("device")
             assertEquals("device", viewModel.connectingAddress.value)
             verify(exactly = 2) { application.startForegroundService(any()) }
         } finally {
@@ -604,10 +615,107 @@ class OpenSCQ30RootViewModelTest {
             token = 9,
         )
 
-        viewModel.retryConnection()
+        viewModel.retryModularConnection(requireNotNull(viewModel.modularScreenState.value))
 
         verify(exactly = 1) { modularCoordinator.requestSessionOpen(expectedRevision = 3L) }
         verify(exactly = 1) { application.startForegroundService(any()) }
+    }
+
+    @Test
+    fun retryAfterNotificationDisconnectStartsTheDeviceAdoptedWithoutASelection() {
+        val mac = "AA:BB:CC:DD:EE:FF"
+        serviceRunning.value = true
+        attachService()
+        modularTarget.value = mac
+        val ready = stateOf(
+            sequence = 2,
+            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
+            token = 9,
+        )
+        modularState.value = ready
+        assertEquals(mac, viewModel.modularScreenState.value?.address)
+        verify(exactly = 0) { application.startForegroundService(any()) }
+
+        modularState.value = ready.copy(
+            sequence = 3,
+            view = ready.view.copy(connection = ModularPilotConnection.Closed),
+            sessionToken = null,
+        )
+        serviceRunning.value = false
+        assertNull(viewModel.modularScreenState.value)
+
+        viewModel.retryConnection("11:22:33:44:55:66")
+        verify(exactly = 0) { application.startForegroundService(any()) }
+        viewModel.retryConnection(mac)
+
+        verify(exactly = 1) { application.startForegroundService(any()) }
+        verify(exactly = 1) { intent.putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, mac) }
+    }
+
+    @Test
+    fun retryFromRestoredNavigationStartsTheSavedDeviceInANewProcess() {
+        val mac = "AA:BB:CC:DD:EE:FF"
+        coEvery { savedDevices.list() } returns listOf(PairedDevice(mac, "SoundcoreA3954", false))
+        assertNull(viewModel.modularScreenState.value)
+
+        // A recreated activity restores the requested address, with no bound or live session yet.
+        viewModel.retryConnection(mac)
+
+        verify(exactly = 1) { application.startForegroundService(any()) }
+        verify(exactly = 1) { intent.putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, mac) }
+    }
+
+    @Test
+    fun restoredRetryCannotStartADeviceForgottenDuringTheCatalogRead() {
+        val mac = "AA:BB:CC:DD:EE:FF"
+        val catalogRead = CompletableDeferred<List<PairedDevice>>()
+        coEvery { savedDevices.list() } coAnswers { catalogRead.await() }
+
+        viewModel.retryConnection(mac)
+        viewModel.retryConnection(mac.lowercase())
+        coVerify(exactly = 1) { savedDevices.list() }
+        assertEquals(
+            "the restored screen shows progress during the saved-device read",
+            mac,
+            viewModel.connectingAddress.value,
+        )
+        viewModel.onDeviceUnpaired(mac)
+        assertNull(viewModel.connectingAddress.value)
+
+        catalogRead.complete(listOf(PairedDevice(mac, "SoundcoreA3954", false)))
+        verify(exactly = 0) { application.startForegroundService(any()) }
+    }
+
+    @Test
+    fun retryStartsTheSavedDeviceWhenCloseOvertakesASelectionOfItsFailedSession() {
+        val mac = "AA:BB:CC:DD:EE:FF"
+        viewModel.selectDevice(mac)
+        attachService()
+        modularTarget.value = mac
+        val failed = stateOf(
+            sequence = 4,
+            connection = ModularPilotConnection.Failed(
+                failure = ModularPilotFailure.Timeout(ModularPilotIoStage.RECEIVE),
+                lastConfirmed = readySnapshot("A3954"),
+            ),
+            token = 9,
+        )
+        modularState.value = failed
+
+        // The list requests retry at this revision. Close wins the coordinator queue, so the
+        // retry of the old revision opens nothing and Closed still belongs to the same selection.
+        viewModel.selectDevice(mac)
+        verify(exactly = 1) { modularCoordinator.requestSessionOpen(expectedRevision = failed.sequence) }
+        modularState.value = failed.copy(
+            sequence = 5,
+            view = failed.view.copy(connection = ModularPilotConnection.Closed),
+            sessionToken = null,
+        )
+
+        viewModel.retryConnection(mac)
+
+        verify(exactly = 2) { application.startForegroundService(any()) }
+        verify(exactly = 2) { intent.putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, mac) }
     }
 
     @Test
@@ -634,7 +742,7 @@ class OpenSCQ30RootViewModelTest {
         verify(exactly = 1) { application.startForegroundService(any()) }
         verify(exactly = 0) { application.unbindService(any()) }
 
-        viewModel.retryConnection()
+        viewModel.retryModularConnection(requireNotNull(viewModel.modularScreenState.value))
 
         verify(exactly = 1) { modularCoordinator.requestSessionReopen(expectedRevision = 5L) }
         verify(exactly = 0) { modularCoordinator.requestSessionOpen(any()) }
@@ -687,7 +795,7 @@ class OpenSCQ30RootViewModelTest {
         // A manual open from an unbound Activity republishes the live campaign, without reopening it.
         modularState.value = modularState.value.copy(sequence = 5L, targetKey = 2L)
         assertEquals(connection, viewModel.modularScreenState.value?.pilotState?.view?.connection)
-        viewModel.retryConnection()
+        viewModel.retryModularConnection(requireNotNull(viewModel.modularScreenState.value))
 
         verify(exactly = 1) { modularCoordinator.requestSessionReopen(expectedRevision = 5L) }
         verify(exactly = 0) { modularCoordinator.requestSessionOpen(any()) }
@@ -707,7 +815,7 @@ class OpenSCQ30RootViewModelTest {
         )
         modularState.value = state.copy(view = state.view.copy(peerReadRequiresReconnect = true))
 
-        viewModel.retryConnection()
+        viewModel.retryModularConnection(requireNotNull(viewModel.modularScreenState.value))
 
         verify(exactly = 1) { modularCoordinator.requestSessionReopen(expectedRevision = 5L) }
         verify(exactly = 0) { modularCoordinator.requestSessionOpen(any()) }

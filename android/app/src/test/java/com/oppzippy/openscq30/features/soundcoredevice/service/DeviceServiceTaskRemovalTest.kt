@@ -315,6 +315,7 @@ class DeviceServiceTaskRemovalTest {
             modularDeviceService = modularService,
             modularCoordinator = coordinator,
             modularPilotSurfacePresenter = mockk<ModularPilotSurfacePresenter>(relaxed = true),
+            savedDevices = mockk(relaxed = true),
             storedPresets = FakeStoredQuickPresetLibrary(),
             version2BreakingChangesMessage = mockk<Version2BreakingChangesMessage>(relaxed = true),
         )

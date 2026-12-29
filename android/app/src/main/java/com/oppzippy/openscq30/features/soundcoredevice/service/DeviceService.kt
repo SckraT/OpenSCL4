@@ -50,6 +50,7 @@ class DeviceService : LifecycleService() {
 
         /** Intent extra for a service start that AutoConnectService requested for an OS event. */
         const val INTENT_EXTRA_FROM_SYSTEM_EVENT = "com.oppzippy.openscq30.fromSystemEvent"
+        internal const val INTENT_EXTRA_SYSTEM_OBSERVATION = "com.oppzippy.openscq30.systemObservation"
 
         const val NOTIFICATION_CHANNEL_ID = "com.oppzippy.openscq30.notification.DeviceServiceChannel"
         const val NOTIFICATION_ID = 1
@@ -173,11 +174,15 @@ class DeviceService : LifecycleService() {
 
         val macAddress = intent?.getStringExtra(INTENT_EXTRA_MAC_ADDRESS)
         if (macAddress != null) {
-            connections.select(
+            // A new start can reach a service that is still bound after it stopped its previous start.
+            _isRunning.value = true
+            val selected = connections.select(
                 macAddress,
                 fromSystemEvent = intent.getBooleanExtra(INTENT_EXTRA_FROM_SYSTEM_EVENT, false),
+                systemObservation = intent.getLongExtra(INTENT_EXTRA_SYSTEM_OBSERVATION, -1L).takeIf { it >= 0L },
                 stopIfRefused = { stopRefusedStart(startId) },
             )
+            if (!selected) stopRefusedStart(startId)
         }
 
         return START_NOT_STICKY

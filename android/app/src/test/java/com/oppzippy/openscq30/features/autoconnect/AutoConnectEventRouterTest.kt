@@ -20,7 +20,8 @@ class AutoConnectEventRouterTest {
         isAutoConnectEnabled = { autoConnect },
         associatedAddresses = { associated },
         savedDevices = { saved },
-        connect = { dispatched.add(it) },
+        observationSequence = { 0L },
+        connect = { address, _ -> dispatched.add(address) },
     )
 
     @Test
@@ -95,7 +96,8 @@ class AutoConnectEventRouterTest {
                 autoConnect = false
                 listOf(PairedDevice("AA:BB:CC:DD:EE:FF", "model", false))
             },
-            connect = { dispatched.add(it) },
+            observationSequence = { 0L },
+            connect = { address, _ -> dispatched.add(address) },
         )
 
         coordinator.reconcileConnectedDevices(listOf("AA:BB:CC:DD:EE:FF"))
@@ -111,9 +113,10 @@ class AutoConnectEventRouterTest {
             isAutoConnectEnabled = { true },
             associatedAddresses = { listOf(liberty, q30) },
             savedDevices = { saved },
-            connect = {
+            observationSequence = { 0L },
+            connect = { address, _ ->
                 if (connectFails) throw IllegalStateException("startForegroundService not allowed")
-                dispatched.add(it)
+                dispatched.add(address)
             },
         )
         try {
