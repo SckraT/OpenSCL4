@@ -101,6 +101,25 @@ class DeviceServiceForegroundNotificationTest {
     }
 
     @Test
+    @Config(qualifiers = "ru")
+    fun theForegroundStartupPlaceholderUsesTheAppLanguageBeforeTheFirstRevision() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        state.value = ModularPilotState(sequence = 1L, view = closedView(1uL).toPilotView())
+        val intent = Intent(context, DeviceService::class.java)
+            .putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, address)
+
+        deviceService.onStartCommand(intent, 0, 1)
+
+        val notification = shadowOf(deviceService).lastForegroundNotification
+        assertEquals(
+            "Подключение: Устройство",
+            notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString(),
+        )
+        assertEquals("Подключение…", notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString())
+        assertEquals(listOf("Отключить"), notificationActionTitles(notification))
+    }
+
+    @Test
     fun aRefusedDuplicateForegroundStartUsesTheLatestStartIdOnMain() {
         state.value = ModularPilotState(sequence = 1L, view = closedView(1uL).toPilotView())
         val replies = mutableListOf<(Boolean) -> Boolean>()

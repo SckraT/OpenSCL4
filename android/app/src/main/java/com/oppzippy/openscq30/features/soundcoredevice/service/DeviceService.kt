@@ -1,8 +1,6 @@
 package com.oppzippy.openscq30.features.soundcoredevice.service
 
 import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -14,7 +12,6 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import com.oppzippy.openscq30.BuildConfig
-import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.features.modular.ModularDeviceNotification
 import com.oppzippy.openscq30.features.modular.ModularPilotConnection
@@ -127,7 +124,7 @@ class DeviceService : LifecycleService() {
 
     override fun onCreate() {
         super.onCreate()
-        createNotificationChannel()
+        ModularDeviceNotification.ensureChannel(applicationContext)
         ContextCompat.registerReceiver(
             this,
             broadcastReceiver,
@@ -230,19 +227,6 @@ class DeviceService : LifecycleService() {
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
         super.onTaskRemoved(rootIntent)
-    }
-
-    private fun createNotificationChannel() {
-        val channel = NotificationChannel(
-            NOTIFICATION_CHANNEL_ID,
-            getString(R.string.modular_pilot_notification_channel),
-            NotificationManager.IMPORTANCE_LOW,
-        )
-        channel.enableVibration(false)
-        channel.enableLights(false)
-        channel.setSound(null, null)
-        val manager = getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(channel)
     }
 
     /**

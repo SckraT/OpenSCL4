@@ -1,8 +1,11 @@
 package com.oppzippy.openscq30
 
 import android.app.Application
+import android.content.res.Configuration
+import android.os.LocaleList
 import com.oppzippy.openscq30.features.autoconnect.startAutoConnectServiceIfEnabled
 import com.oppzippy.openscq30.features.migration.LegacyProfileMigration
+import com.oppzippy.openscq30.features.modular.ModularDeviceNotification
 import com.oppzippy.openscq30.features.modular.ModularPilotSurfacePresenter
 import com.oppzippy.openscq30.features.preferences.Preferences
 import com.oppzippy.openscq30.lib.bindings.LanguageIdentifier
@@ -21,13 +24,15 @@ class OpenSCQ30Application : Application() {
     @Inject
     lateinit var legacyProfileMigration: LegacyProfileMigration
 
+    private var appliedLocales: LocaleList? = null
+
     init {
         Native.initialize()
     }
 
     override fun onCreate() {
         super.onCreate()
-        initializeI18n()
+        applyLocalization(resources.configuration.locales)
         // The first launch after the update imports the 1.x profiles and quick
         // presets; the retained snapshot and the versioned store make a repeated
         // start an idempotent activation of the same data.
@@ -38,8 +43,15 @@ class OpenSCQ30Application : Application() {
         startAutoConnectServiceIfEnabled(this, preferences)
     }
 
-    private fun initializeI18n() {
-        val locales = resources.configuration.locales
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (newConfig.locales != appliedLocales) {
+            applyLocalization(newConfig.locales)
+            modularPilotSurfacePresenter.refresh()
+        }
+    }
+
+    private fun applyLocalization(locales: LocaleList) {
         val languageIdentifiers = (0..<locales.size()).map { i ->
             val locale = locales[i]
             LanguageIdentifier(
@@ -50,5 +62,7 @@ class OpenSCQ30Application : Application() {
             )
         }
         Native.initializeI18n(languageIdentifiers)
+        appliedLocales = locales
+        ModularDeviceNotification.ensureChannel(this, createIfMissing = false)
     }
 }

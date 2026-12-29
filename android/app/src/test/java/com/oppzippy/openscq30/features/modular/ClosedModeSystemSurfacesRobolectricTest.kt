@@ -3,6 +3,7 @@ package com.oppzippy.openscq30.features.modular
 import android.Manifest
 import android.app.Application
 import android.app.Notification
+import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -58,6 +59,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
@@ -155,6 +157,181 @@ class ClosedModeSystemSurfacesRobolectricTest {
             shadowOf(manager).getNotification(DeviceService.NOTIFICATION_ID),
         )
     }
+
+    @Test
+    @Config(qualifiers = "ru")
+    fun theAppLanguageLocalizesReadyModeValuesLdacAndDisconnect() {
+        val modes = mapOf(
+            ModularPilotMode.NORMAL to "Обычный",
+            ModularPilotMode.NOISE_CANCELING to "Шумоподавление",
+            ModularPilotMode.TRANSPARENCY to "Прозрачность",
+            ModularPilotMode.AIRPLANE_MODE to "Режим полёта",
+        )
+
+        for ((mode, label) in modes) {
+            assertNotification(
+                localizedReadySurface().copy(mode = mode),
+                "Подключено: A3954",
+                "Режим: $label\nLDAC: Включено",
+                "Отключить",
+                "Preset 1",
+            )
+        }
+        assertNotification(
+            localizedReadySurface().copy(writable = false, ldac = false),
+            "Подключено: A3954",
+            "Режим: Обычный\nLDAC: Выключено",
+            "Отключить",
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "ru")
+    fun aRussianConnectionKeepsLocalizedTextAndActionsThroughRecoveryAndLoss() {
+        val lost = ModularPilotSurface.Lost("A3954", ModularPilotFailure.Closed)
+        assertNotification(
+            ModularPilotSurface.Connecting("A3954"),
+            "Подключение: A3954",
+            "Подключение…",
+            "Отключить",
+        )
+        assertNotification(
+            ModularPilotSurface.Reconnecting(
+                deviceLabel = "A3954",
+                firmware = null,
+                mode = ModularPilotMode.NORMAL,
+                equalizerGains = null,
+                ldac = true,
+                failure = ModularPilotFailure.Closed,
+            ),
+            "Переподключение: A3954",
+            "Режим: Обычный\nLDAC: Включено\n\nСессия неожиданно закрылась\nПереподключение…",
+            "Отключить",
+        )
+        assertNotification(
+            lost.copy(canRetry = false),
+            "A3954 отключено",
+            "Наушники не подключены к этому телефону по Bluetooth. Управление недоступно до восстановления связи.",
+            "Отключить",
+        )
+        assertNotification(lost, "A3954 отключено", "Сессия завершилась с ошибкой", "Отключить", "Повторить")
+        assertNotification(
+            localizedReadySurface(),
+            "Подключено: A3954",
+            "Режим: Обычный\nLDAC: Включено",
+            "Отключить",
+            "Preset 1",
+        )
+
+        val manager = context.getSystemService(NotificationManager::class.java)
+        ModularDeviceNotification.post(
+            context,
+            ModularPilotSurface.Inactive,
+            ModularPilotSurfaceRevision(7L, ModularSessionToken(3L), 9L),
+            ModularDeviceNotification.Content(),
+        )
+        assertNull(shadowOf(manager).getNotification(DeviceService.NOTIFICATION_ID))
+    }
+
+    @Test
+    @Config(qualifiers = "en")
+    fun englishReadyAndLostNotificationsKeepTheirTextAndActions() {
+        assertNotification(localizedReadySurface(), "Connected to A3954", "Mode: Normal\nLDAC: On", "Disconnect", "Preset 1")
+        assertNotification(
+            ModularPilotSurface.Lost("A3954", ModularPilotFailure.Closed),
+            "A3954 is disconnected",
+            "Session failed",
+            "Disconnect",
+            "Retry",
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "es")
+    fun anUntranslatedNotificationUsesEnglishFallback() {
+        assertNotification(localizedReadySurface(), "Connected to A3954", "Mode: Normal\nLDAC: On", "Disconnect", "Preset 1")
+    }
+
+    @Test
+    fun aFeaturedToggleShowsLocalizedOnAndOffValues() {
+        val revision = ModularPilotSurfaceRevision(7L, ModularSessionToken(3L), 9L)
+        val content = ModularDeviceNotification.Content(featuredSettingIds = listOf("ldac"))
+        val cases = listOf(
+            Triple("ru", true, "LDAC: Включено"),
+            Triple("ru", false, "LDAC: Выключено"),
+            Triple("en", true, "LDAC: On"),
+            Triple("en", false, "LDAC: Off"),
+            Triple("es", true, "LDAC: On"),
+        )
+        for ((language, enabled, expected) in cases) {
+            RuntimeEnvironment.setQualifiers(language)
+            val entry = ModularPilotCatalogEntry(
+                settingId = "ldac",
+                category = "soundMode",
+                kind = ModularPilotSettingKind.CONTROL,
+                setting = Setting.ToggleSetting(enabled),
+                availability = ModularPilotAvailability.Available,
+            )
+            val surface = localizedReadySurface().copy(mode = null, ldac = null, catalog = listOf(entry))
+            val notification = ModularDeviceNotification.build(context, surface, revision, content)
+            assertEquals(expected, notification?.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString())
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en")
+    fun changingTheAppLanguageRenamesTheExistingChannelAndKeepsItsSettings() {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val revision = ModularPilotSurfaceRevision(7L, ModularSessionToken(3L), 9L)
+        val content = ModularDeviceNotification.Content()
+        val channelId = DeviceService.NOTIFICATION_CHANNEL_ID
+        val existing = NotificationChannel(channelId, "Device connection", NotificationManager.IMPORTANCE_NONE)
+            .apply {
+                setShowBadge(false)
+                enableLights(true)
+                enableVibration(true)
+            }
+        manager.createNotificationChannel(existing)
+
+        RuntimeEnvironment.setQualifiers("ru")
+        ModularDeviceNotification.post(context, localizedReadySurface(), revision, content)
+        val russian = manager.getNotificationChannel(channelId)
+        assertEquals("Подключение устройства", russian.name.toString())
+        assertEquals(NotificationManager.IMPORTANCE_NONE, russian.importance)
+        assertFalse(russian.canShowBadge())
+        assertTrue(russian.shouldShowLights())
+        assertTrue(russian.shouldVibrate())
+
+        RuntimeEnvironment.setQualifiers("en")
+        ModularDeviceNotification.post(context, localizedReadySurface(), revision, content)
+        val english = manager.getNotificationChannel(channelId)
+        assertEquals("Device connection", english.name.toString())
+        assertEquals(NotificationManager.IMPORTANCE_NONE, english.importance)
+        assertEquals(listOf(channelId), manager.notificationChannels.map { it.id })
+    }
+
+    private fun assertNotification(
+        surface: ModularPilotSurface,
+        title: String,
+        body: String,
+        vararg actions: String,
+    ) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val revision = ModularPilotSurfaceRevision(7L, ModularSessionToken(3L), 9L)
+        val content = ModularDeviceNotification.Content(
+            quickPresets = listOf(VersionedQuickPresetNotificationSlot(slotIndex = 0, name = "Preset 1", revision = 2L)),
+        )
+        ModularDeviceNotification.post(context, surface, revision, content)
+        val notification = shadowOf(manager).getNotification(DeviceService.NOTIFICATION_ID)
+        assertNotNull(notification)
+        assertEquals(DeviceService.NOTIFICATION_CHANNEL_ID, notification.channelId)
+        assertEquals(title, notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
+        assertEquals(body, notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString())
+        assertEquals(actions.toList(), notification.actions.map { it.title.toString() })
+    }
+
+    private fun localizedReadySurface(): ModularPilotSurface.Ready =
+        readySurface().copy(mode = ModularPilotMode.NORMAL)
 
     @Test
     fun all_forty_confirmed_model_catalogs_build_their_own_device_notification() {
