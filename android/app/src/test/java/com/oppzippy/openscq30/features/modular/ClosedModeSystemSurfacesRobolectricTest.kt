@@ -14,6 +14,7 @@ import android.net.Uri
 import android.os.Looper
 import android.os.Parcel
 import androidx.test.core.app.ApplicationProvider
+import com.oppzippy.openscq30.Native
 import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectService
@@ -31,6 +32,7 @@ import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceServiceConnections
 import com.oppzippy.openscq30.features.soundcoredevice.service.VersionedQuickPresetNotificationSlot
 import com.oppzippy.openscq30.features.whatsnew.WhatsNewStore
+import com.oppzippy.openscq30.lib.bindings.LanguageIdentifier
 import com.oppzippy.openscq30.lib.bindings.ModularIoStage
 import com.oppzippy.openscq30.lib.bindings.ModularSessionFailure
 import com.oppzippy.openscq30.lib.bindings.ModularTransportFailure
@@ -288,6 +290,127 @@ class ClosedModeSystemSurfacesRobolectricTest {
             val notification = ModularDeviceNotification.build(context, surface, revision, content)
             assertEquals(expected, notification?.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString())
         }
+    }
+
+    @Test
+    fun featuredValuesFollowTheAppLanguageWithoutANewSnapshot() {
+        val surface = featuredSurface(
+            "ambientSoundMode" to Setting.SelectSetting(Select(listOf("Normal"), listOf("Normal")), "Normal"),
+            "twsStatus" to Setting.InformationSetting("Connected", "Connected"),
+            "easyChatWaitTime" to Setting.SelectSetting(Select(listOf("10s"), listOf("10 seconds")), "10s"),
+            "limitHighVolumeRefreshRate" to
+                Setting.SelectSetting(Select(listOf("10s"), listOf("Every 10 seconds")), "10s"),
+        )
+        val russianSurface = featuredSurface(
+            "ambientSoundMode" to Setting.SelectSetting(
+                Select(listOf("NoiseCanceling"), listOf("Шумоподавление")),
+                "NoiseCanceling",
+            ),
+            "autoPowerOff" to Setting.SelectSetting(Select(listOf("TenMinutes"), listOf("10 минут")), "TenMinutes"),
+            "customEqualizerProfile" to Setting.ModifiableSelectSetting(
+                Select(listOf("Обычный"), listOf("Обычный")),
+                "Обычный",
+            ),
+        )
+        val english = listOf("Normal", "Connected", "10 seconds", "Every 10 seconds")
+        val russian = listOf("Обычный", "Подключено", "10 секунд", "Каждые 10 секунд")
+
+        try {
+            setNotificationLanguage("en")
+            assertEquals(english, featuredNotificationValues(surface))
+            setNotificationLanguage("ru")
+            assertEquals(russian, featuredNotificationValues(surface))
+            assertEquals(listOf("Шумоподавление", "10 минут", "Обычный"), featuredNotificationValues(russianSurface))
+        } finally {
+            setNotificationLanguage("en")
+        }
+        assertEquals(english, featuredNotificationValues(surface))
+        assertEquals(listOf("Noise canceling", "10 minutes", "Обычный"), featuredNotificationValues(russianSurface))
+    }
+
+    @Test
+    fun featuredWindDetectionUsesLocalizedYesAndNoOnRussianStartup() {
+        try {
+            setNotificationLanguage("ru")
+            for ((value, label) in listOf("true" to "Да", "false" to "Нет")) {
+                val surface = featuredSurface(
+                    "windNoiseDetected" to Setting.InformationSetting(value, if (value == "true") "Yes" else "No"),
+                )
+                assertEquals(listOf(label), featuredNotificationValues(surface))
+            }
+        } finally {
+            setNotificationLanguage("en")
+        }
+    }
+
+    @Test
+    fun featuredActionsShowThatTheCurrentValueIsUnknown() {
+        try {
+            setNotificationLanguage("ru")
+            val surface = featuredSurface(
+                "resetButtonsToDefault" to Setting.Action(),
+                "immersiveExperience" to Setting.ActionSelectSetting(Select(listOf("Disabled"), listOf("Disabled"))),
+            )
+            assertEquals(
+                listOf("Текущее значение неизвестно", "Текущее значение неизвестно"),
+                featuredNotificationValues(surface),
+            )
+        } finally {
+            setNotificationLanguage("en")
+        }
+    }
+
+    @Test
+    fun featuredUserNamesAndOpaqueValuesStayAsReportedInRussian() {
+        try {
+            setNotificationLanguage("ru")
+            val surface = featuredSurface(
+                "customEqualizerProfile" to Setting.ModifiableSelectSetting(
+                    Select(listOf("Normal"), listOf("Normal")),
+                    "Normal",
+                ),
+                "firmwareVersion" to Setting.InformationSetting("Connected", "Connected"),
+                "ambientSoundMode" to Setting.SelectSetting(
+                    Select(listOf("NewCode"), listOf("New display")),
+                    "NewCode",
+                ),
+            )
+            assertEquals(listOf("Normal", "Connected", "New display"), featuredNotificationValues(surface))
+        } finally {
+            setNotificationLanguage("en")
+        }
+    }
+
+    private fun setNotificationLanguage(language: String) {
+        RuntimeEnvironment.setQualifiers(language)
+        Native.initializeI18n(listOf(LanguageIdentifier(language, null, null, emptyList())))
+    }
+
+    private fun featuredSurface(vararg settings: Pair<String, Setting>): ModularPilotSurface.Ready =
+        localizedReadySurface().copy(
+            mode = null,
+            ldac = null,
+            catalog = settings.map { (id, value) ->
+                val kind = when (value) {
+                    is Setting.InformationSetting -> ModularPilotSettingKind.INFORMATION
+                    is Setting.Action, is Setting.ActionSelectSetting -> ModularPilotSettingKind.ACTION
+                    else -> ModularPilotSettingKind.CONTROL
+                }
+                ModularPilotCatalogEntry(id, "soundMode", kind, value, ModularPilotAvailability.Available)
+            },
+        )
+
+    private fun featuredNotificationValues(surface: ModularPilotSurface.Ready): List<String> {
+        val notification = checkNotNull(
+            ModularDeviceNotification.build(
+                context,
+                surface,
+                ModularPilotSurfaceRevision(7L, ModularSessionToken(3L), 9L),
+                ModularDeviceNotification.Content(featuredSettingIds = surface.catalog.map { it.settingId }),
+            ),
+        )
+        return notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString().lines()
+            .map { it.substringAfter(": ") }
     }
 
     @Test

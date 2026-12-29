@@ -86,6 +86,7 @@ use helpers::{
     wind_noise_detected, wind_noise_suppression,
 };
 pub use helpers::{displayed_option, sleep_audio_code};
+pub use labels::localize_catalog_value;
 pub use sleep_audio::{CatalogWriteFailure, SleepAudioWriteError, write_sleep_audio};
 
 /// The measured band frequencies of the common eight-band curve and the legacy ten-band family are the shared table

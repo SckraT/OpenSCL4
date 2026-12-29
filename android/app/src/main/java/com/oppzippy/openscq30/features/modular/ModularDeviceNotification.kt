@@ -12,10 +12,9 @@ import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
 import com.oppzippy.openscq30.features.soundcoredevice.service.VersionedQuickPresetNotificationSlot
 import com.oppzippy.openscq30.features.soundcoredevice.service.versionedQuickPresetNotificationSlots
+import com.oppzippy.openscq30.lib.bindings.translateCatalogValue
 import com.oppzippy.openscq30.lib.bindings.translateSettingId
-import com.oppzippy.openscq30.lib.bindings.translateValue
 import com.oppzippy.openscq30.lib.wrapper.Setting
-import com.oppzippy.openscq30.lib.wrapper.toValue
 
 /**
  * The one device notification of the shared modular surface state.
@@ -225,9 +224,12 @@ internal object ModularDeviceNotification {
         return settingIds.filterNotNull().mapNotNull { settingId ->
             val entry = catalog.firstOrNull { it.settingId == settingId } ?: return@mapNotNull null
             val value = when (val setting = entry.setting) {
-                is Setting.ActionSelectSetting -> context.getString(R.string.modular_action_current_unknown)
+                is Setting.Action, is Setting.ActionSelectSetting ->
+                    context.getString(R.string.modular_action_current_unknown)
+
                 is Setting.ToggleSetting -> toggleValueLabel(context, setting.value)
-                else -> translateValue(setting, setting.toValue())
+
+                else -> translateCatalogValue(settingId, setting)
             }
             context.getString(
                 R.string.setting_id_with_value,

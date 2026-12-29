@@ -7,6 +7,105 @@
 //! without copying a translation table into Kotlin or another client.
 
 use crate::i18n::{LANGUAGE_LOADER, fl};
+use crate::settings::{Setting, SettingId, Value, localize_value};
+
+use super::{
+    A3116_AUTO_POWER_OFF_DURATIONS, A3116_AUTO_POWER_OFF_LABELS, EASY_CHAT_WAIT_LABELS,
+    EASY_CHAT_WAIT_OPTIONS, FIVE_TO_SIXTY_MINUTES, FIVE_TO_SIXTY_MINUTES_LABELS,
+    HALF_HOUR_INCREMENTS, HALF_HOUR_INCREMENTS_LABELS, LIMIT_HIGH_VOLUME_REFRESH_LABELS,
+    LIMIT_HIGH_VOLUME_REFRESH_OPTIONS, TEN_TO_SIXTY_MINUTES, TEN_TO_SIXTY_MINUTES_LABELS,
+    displayed_option,
+};
+
+/// Formats a catalog value in the current locale, even when the catalog was captured in another language.
+/// Values without a known translation keep the original catalog's formatting.
+pub fn localize_catalog_value(id: SettingId, setting: Setting) -> String {
+    if let Setting::Information {
+        value,
+        translated_value,
+    } = setting
+    {
+        return current_information_label(id, &value).unwrap_or(translated_value);
+    }
+
+    let value = match &setting {
+        Setting::Select { setting, value }
+        | Setting::OptionalSelect {
+            setting,
+            value: Some(value),
+        } => {
+            if setting.options.contains(value)
+                && let Some(label) = current_option_label(id, value)
+            {
+                return label;
+            }
+            Value::String(value.clone())
+        }
+        Setting::ModifiableSelect { value, .. } => Value::OptionalString(value.clone()),
+        Setting::OptionalSelect { value: None, .. } | Setting::ActionSelect { .. } => {
+            Value::OptionalString(None)
+        }
+        _ => return localize_value(None, &setting.into()),
+    };
+    localize_value(Some(&setting), &value)
+}
+
+fn current_option_label(id: SettingId, code: &str) -> Option<String> {
+    let special_label = match id {
+        SettingId::EasyChatWaitTime => {
+            table_label(code, &EASY_CHAT_WAIT_OPTIONS, &EASY_CHAT_WAIT_LABELS)
+        }
+        SettingId::LimitHighVolumeRefreshRate => table_label(
+            code,
+            &LIMIT_HIGH_VOLUME_REFRESH_OPTIONS,
+            &LIMIT_HIGH_VOLUME_REFRESH_LABELS,
+        ),
+        SettingId::AutoPowerOff if code == "disabled" => Some("Disabled"),
+        SettingId::AutoPowerOff => [
+            (
+                &A3116_AUTO_POWER_OFF_DURATIONS,
+                &A3116_AUTO_POWER_OFF_LABELS,
+            ),
+            (&FIVE_TO_SIXTY_MINUTES, &FIVE_TO_SIXTY_MINUTES_LABELS),
+            (&TEN_TO_SIXTY_MINUTES, &TEN_TO_SIXTY_MINUTES_LABELS),
+            (&HALF_HOUR_INCREMENTS, &HALF_HOUR_INCREMENTS_LABELS),
+        ]
+        .into_iter()
+        .find_map(|(codes, labels)| table_label(code, codes, labels)),
+        _ => None,
+    };
+    let label = match special_label {
+        Some(label) => label,
+        None => displayed_option(code),
+    };
+    (label != code || message_key(label).is_some()).then(|| localized_option_label(label))
+}
+
+fn table_label<'a>(code: &str, codes: &[&str], labels: &[&'a str]) -> Option<&'a str> {
+    codes
+        .iter()
+        .zip(labels)
+        .find_map(|(&option, &label)| (option == code).then_some(label))
+}
+
+fn current_information_label(id: SettingId, value: &str) -> Option<String> {
+    use SettingId as Id;
+
+    Some(match (id, value) {
+        (Id::WindNoiseDetected, "true") => fl!("yes"),
+        (Id::WindNoiseDetected, "false") => fl!("no"),
+        (Id::SinglePress, "AmbientSoundMode") => fl!("ambient-sound-mode"),
+        (Id::IsCharging | Id::IsChargingLeft | Id::IsChargingRight, "Charging") => fl!("charging"),
+        (Id::IsCharging | Id::IsChargingLeft | Id::IsChargingRight, "NotCharging") => {
+            fl!("not-charging")
+        }
+        (Id::TwsStatus, "Connected") => fl!("connected"),
+        (Id::TwsStatus, "Disconnected") => fl!("disconnected"),
+        (Id::HostDevice, "Left") => fl!("left"),
+        (Id::HostDevice, "Right") => fl!("right"),
+        _ => return None,
+    })
+}
 
 fn is_english() -> bool {
     let languages = LANGUAGE_LOADER.current_languages();
@@ -113,4 +212,28 @@ pub(super) fn localized_option_label(label: &str) -> String {
         return fl!("x-seconds", seconds = seconds).replace(['\u{2068}', '\u{2069}'], "");
     }
     message_key(label).map_or_else(|| label.to_owned(), |key| LANGUAGE_LOADER.get(key))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::client::catalog::localize_catalog_value;
+    use crate::settings::{Select, Setting, SettingId};
+
+    #[test]
+    fn current_catalog_labels_distinguish_the_same_code_for_different_settings() {
+        let cases = [
+            (SettingId::EasyChatWaitTime, "10 seconds"),
+            (SettingId::LimitHighVolumeRefreshRate, "Every 10 seconds"),
+        ];
+        for (id, label) in cases {
+            let setting = Setting::Select {
+                setting: Select {
+                    options: vec!["10s".into()],
+                    localized_options: vec!["Saved label".to_owned()],
+                },
+                value: "10s".into(),
+            };
+            assert_eq!(localize_catalog_value(id, setting), label);
+        }
+    }
 }
