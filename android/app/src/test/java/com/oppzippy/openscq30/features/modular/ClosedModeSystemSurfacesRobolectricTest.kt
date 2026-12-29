@@ -48,6 +48,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -1285,6 +1286,10 @@ class ClosedModeSystemSurfacesRobolectricTest {
                     ).toPilotStoredPresetResult()
                 }
             }
+            val applications = StoredPresetApplications(
+                service,
+                MutableStateFlow(ModularPilotState(revision.sequence, published.view.toPilotView(), token)),
+            )
             var applied: ModularPilotStoredPresetResult? = null
             val handler = ModularPilotActionHandler(
                 currentSequence = { revision.sequence },
@@ -1292,7 +1297,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
                 disconnect = {},
                 retry = {},
                 quickPreset = { request ->
-                    applied = applySurfaceQuickPreset(request, library, service)
+                    applied = applySurfaceQuickPreset(request, library, applications)
                 },
                 currentViewRevision = { revision.viewRevision },
                 currentSessionGeneration = { token.generation },
@@ -1336,6 +1341,24 @@ class ClosedModeSystemSurfacesRobolectricTest {
                 "the refused old-format notification never reaches the bridge",
                 bridge.storedPresetApplyCalls.size == 1,
             )
+
+            assertNull(applications.current.lastAppliedPreset)
+            val updated = requireNotNull(
+                ModularDeviceNotification.build(
+                    context,
+                    readySurface(),
+                    revision,
+                    content.copy(quickPresets = listOf(VersionedQuickPresetNotificationSlot(0, "Поездка", 2L))),
+                ),
+            )
+            val fresh = updated.actions.orEmpty().single { it.title.toString() == "Поездка" }
+            val freshRequest = requireNotNull(
+                ModularPilotActionReceiver.requestFromIntent(shadowOf(fresh.actionIntent).savedIntent),
+            )
+            assertEquals(ModularPilotActionHandler.Result.Accepted, handler.handle(freshRequest))
+            assertEquals(StoredQuickPresetIdentity("Поездка", 2L), applications.current.lastAppliedPreset)
+            assertEquals(revision.sequence + 1, applications.current.sequence)
+            assertEquals(listOf("A3954" to "Поездка"), bridge.storedPresetApplies)
         } finally {
             service.closeSession()
         }
@@ -1385,6 +1408,10 @@ class ClosedModeSystemSurfacesRobolectricTest {
                     ).toPilotStoredPresetResult()
                 }
             }
+            val applications = StoredPresetApplications(
+                service,
+                MutableStateFlow(ModularPilotState(revision.sequence, published.view.toPilotView(), token)),
+            )
             var applied: ModularPilotStoredPresetResult? = null
             val handler = ModularPilotActionHandler(
                 currentSequence = { revision.sequence },
@@ -1392,7 +1419,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
                 disconnect = {},
                 retry = {},
                 quickPreset = { queued ->
-                    applied = applySurfaceQuickPreset(queued, library, service)
+                    applied = applySurfaceQuickPreset(queued, library, applications)
                 },
                 currentViewRevision = { revision.viewRevision },
                 currentSessionGeneration = { token.generation },

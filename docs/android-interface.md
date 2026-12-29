@@ -623,22 +623,24 @@ retires pending applications even if the last confirmed snapshot, token and gene
 The pilot publishes action results and typed failures only for the displayed model, session token
 and connection generation that started the action. Replacing the connection clears previous results.
 
-## Deferred: the applied mark across surfaces
+## Last applied preset across Android surfaces
 
-The standard screen records the last successfully applied stored preset in its own
-`OpenSCQ30RootViewModel` state. An application started from the notification or the modular pilot
-screen runs through the same coordinator and session, but it does not publish that mark to the standard
-screen, so the standard screen keeps showing the record it applied itself until its own next
-application, a change of that record or a change of session.
+`AutoConnectCoordinator` publishes the last confirmed stored preset with the session view in
+`ModularPilotState`. The standard screen, the virtual device screen and notification actions use
+the same application path. A changed mark advances the surface sequence even when the device view
+stays at the same revision. Returning to the screen reads the shared state and the stored records
+without opening another session or subscribing to UniFFI again.
 
-This is a known gap of state ownership, not of record identity: every surface applies the record
-version it displayed, and the Rust session checks that version before a frame. Closing it needs one
-owner of the mark for all surfaces, which is a separate change of state ownership between the standard
-screen, the pilot screen and the system surfaces. PR #481 keeps one session owner and one UniFFI
-subscription and does not start that change.
+Each attempt carries the model, name, stored revision, session token and connection generation.
+Only `Applied` and `AlreadyInState` for the requested record version can set the mark. A callback
+may arrive before or after a newer view, and the subscription may skip intermediate revisions.
+The coordinator keeps the newest view when the result arrives. If overlapping confirmations
+leave the execution order ambiguous, the coordinator clears the mark. Refusals, partial results
+and `Accepted` cannot assign a new mark. Losing the phone link during a write makes its apparent
+success unconfirmed. A retry requires a new user action.
 
-Follow-up task (not started): publish the applied record and its stored revision through the existing
-coordinator surface revision, so every surface derives the mark from the shared state instead of from
-its own apply path, and the standard screen reconciles the mark with the published record version
-instead of only with its own attempts. Until then the mark of the standard screen describes its own
-applications only.
+The screen shows the mark only for the same stored version. A library refresh invalidates an
+edited, deleted or replaced record while preserving the mark across unrelated edits. Leaving Ready
+or changing the target, session or generation retires pending attempts and clears the mark.
+The shared Rust presentation rule checks each preset against current settings independently,
+so several records can match while at most one is shown as last applied.
