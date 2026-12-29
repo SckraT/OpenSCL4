@@ -32,7 +32,7 @@ use openscq30_lib::settings::SettingId;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::{
-    AppState, AppWindow, EqProfile, PresetCard, PresetItem, ToastKind, TransferNote,
+    AppState, AppWindow, EqProfile, PresetCard, PresetItem, PresetTarget, ToastKind, TransferNote,
     app::tray::{
         TrayNoticeClock, TrayPanelNotice, TrayPanelPreset, TrayPresetField, TrayPresetProgress,
         TrayPresetState, TrayPresetStopReason,
@@ -251,6 +251,8 @@ impl LibraryBinding {
         state.set_importing(false);
         state.set_import_blocked(false);
         state.set_editing_preset("".into());
+        state.set_deleting_preset(PresetTarget::default());
+        state.set_preset_selection_expired(false);
         state.set_preset_groups(ModelRc::new(VecModel::default()));
         state.set_preset_skipped(0);
         state.set_preset_partial(false);
@@ -570,7 +572,7 @@ impl LibraryBinding {
                 // "matches the current settings" mark can remain (for a preset that does match).
                 let status = self.preset_state(&preset.key.name, matches);
                 PresetCard {
-                    name: preset.key.name.clone().into(),
+                    target: self.preset_target(model, &preset.key.name),
                     status: match status {
                         TrayPresetState::NotApplied => 0,
                         TrayPresetState::MatchesCurrent => 1,
@@ -588,7 +590,7 @@ impl LibraryBinding {
             .map(|card| {
                 format!(
                     "{}:{}:{}:{}:{}:{},",
-                    card.name,
+                    card.target.token,
                     card.status,
                     card.enabled_count,
                     card.more,
@@ -608,7 +610,7 @@ impl LibraryBinding {
         let items: Vec<PresetItem> = cards
             .iter()
             .map(|card| PresetItem {
-                name: card.name.clone(),
+                name: card.target.name.clone(),
                 detail: card
                     .fields
                     .iter()
@@ -643,6 +645,7 @@ impl LibraryBinding {
         let (on, off) = (words.get_on(), words.get_off());
         let groups = app_transfer::editor_groups(
             preset,
+            &self.preset_target(model, &name),
             crate::equalizer::core_equalizer(model).as_ref(),
             on.as_str(),
             off.as_str(),
@@ -932,27 +935,107 @@ impl LibraryBinding {
                 }
                 state.set_creating_preset(false);
                 state.set_preset_create_problem(0);
+                state.set_preset_selection_expired(false);
                 self.publish(window);
             }
             Err(error) => self.show_store_error(window, &error),
         }
     }
 
-    /// Deletes a saved quick preset.
-    pub(super) fn delete_preset(&mut self, window: &AppWindow, name: &str) {
+    /// Keep the full-width record and connection versions in Rust. Slint copies this
+    /// token with the card or editor row and never parses or rebuilds it.
+    fn preset_target(&self, model: ModelDriver, name: &str) -> PresetTarget {
+        let Some(stored) = self.library.preset_version(model, name) else {
+            return PresetTarget::default();
+        };
+        let local = self.preset_revision(model, name);
+        PresetTarget {
+            name: name.into(),
+            token: format!(
+                "{}:{}:{}:{local}:{}:{name}",
+                self.epoch,
+                self.generation,
+                model.code(),
+                stored.revision
+            )
+            .into(),
+        }
+    }
+
+    pub(super) fn delete_preset(&mut self, window: &AppWindow, shown: &PresetTarget) {
+        self.edit_saved_preset(window, shown, profiles::PresetEdit::Delete);
+    }
+
+    fn edit_saved_preset(
+        &mut self,
+        window: &AppWindow,
+        shown: &PresetTarget,
+        edit: profiles::PresetEdit,
+    ) {
+        let name = shown.name.as_str();
         let Some(model) = self.model else {
+            self.reject_preset_selection(window);
             return;
         };
-        match self.library.delete_preset(model, name) {
-            Ok(_) => {
-                self.preset_changed(model, name);
-                if self.editing.as_deref() == Some(name) {
+        let before = self.library.preset_versions(model);
+        let selected = self
+            .library
+            .preset_version(model, name)
+            .filter(|_| self.connection_ready && *shown == self.preset_target(model, name));
+
+        // The worker can replace a connection before its view reaches the UI thread.
+        // Check the live handle again once the store has acquired its mutation lock.
+        let generation = self.generation;
+        let session = &self.session;
+        let still_connected = || {
+            session.handle().is_some_and(|handle| {
+                let views = handle.subscribe();
+                let view = views.borrow();
+                view.generation == generation
+                    && matches!(view.connection, ConnectionState::Ready(device) if device.model == model)
+            })
+        };
+        let result = match selected {
+            Some(record) => self.library.edit_preset(&record, edit, still_connected),
+            None => self
+                .library
+                .refresh()
+                .and(Err(profiles::LibraryError::UnknownPreset)),
+        };
+
+        // A refresh can discover replacements even on a refused click. Revoke
+        // their local tray, retry and pending-application revisions, preserving
+        // every unchanged record's mark and outstanding requests.
+        let now = self.library.preset_versions(model);
+        for (previous, revision) in before {
+            if now.get(&previous) != Some(&revision) || (result.is_ok() && previous == name) {
+                self.preset_changed(model, &previous);
+            }
+        }
+        match result {
+            Ok(()) => {
+                if matches!(edit, profiles::PresetEdit::Delete)
+                    && self.editing.as_deref() == Some(name)
+                {
                     self.editing = None;
                 }
+                window
+                    .global::<AppState>()
+                    .set_preset_selection_expired(false);
                 self.publish(window);
             }
+            Err(profiles::LibraryError::UnknownPreset) => self.reject_preset_selection(window),
             Err(error) => self.show_store_error(window, &error),
         }
+    }
+
+    fn reject_preset_selection(&mut self, window: &AppWindow) {
+        // A delayed callback can arrive in an already reopened editor. Keep the
+        // latest rows visible. publish_editor closes it if its record is gone.
+        window
+            .global::<AppState>()
+            .set_preset_selection_expired(true);
+        self.publish(window);
     }
 
     /// Saves the confirmed curve as an equalizer profile, or replaces an existing name's values.
@@ -1110,6 +1193,9 @@ impl LibraryBinding {
 
     /// Opens or closes the preset editor; an empty name closes it.
     pub(super) fn edit_preset(&mut self, window: &AppWindow, name: &str) {
+        window
+            .global::<AppState>()
+            .set_preset_selection_expired(false);
         self.editing = (!name.is_empty()).then(|| name.to_owned());
         self.publish(window);
     }
@@ -1118,26 +1204,18 @@ impl LibraryBinding {
     pub(super) fn toggle_preset_field(
         &mut self,
         window: &AppWindow,
-        name: &str,
+        shown: &PresetTarget,
         setting_id: &str,
         enabled: bool,
     ) {
-        let Some(model) = self.model else {
-            return;
-        };
         let Ok(setting_id) = setting_id.parse::<SettingId>() else {
             return;
         };
-        match self
-            .library
-            .set_preset_field_enabled(model, name, setting_id, enabled)
-        {
-            Ok(()) => {
-                self.preset_changed(model, name);
-                self.publish(window);
-            }
-            Err(error) => self.show_store_error(window, &error),
-        }
+        self.edit_saved_preset(
+            window,
+            shown,
+            profiles::PresetEdit::Toggle(setting_id, enabled),
+        );
     }
 
     /// Replaces the open preset's saved values with the confirmed settings, keeping its enabled fields.

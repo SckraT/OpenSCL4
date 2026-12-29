@@ -253,6 +253,7 @@ pub(super) fn export_text(profiles: &[TransferProfile]) -> String {
 /// being written out, exactly as the release editor does.
 pub(super) fn editor_groups(
     preset: &QuickPreset,
+    target: &crate::PresetTarget,
     equalizer: Option<&Equalizer>,
     on: &str,
     off: &str,
@@ -266,6 +267,7 @@ pub(super) fn editor_groups(
                 .copied()
                 .filter(|field| group_of(field.setting_id.as_str()) == *group)
                 .map(|field| PresetFieldRow {
+                    target: target.clone(),
                     id: field.setting_id.clone().into(),
                     label: field_label(&field.setting_id).into(),
                     value: value_text(field, on, off).into(),
@@ -581,7 +583,13 @@ mod tests {
             ),
             field(SettingId::Ldac, PresetValue::Bool(true), false),
         ]);
-        let groups = editor_groups(&preset, Some(&a3954_equalizer()), "on", "off");
+        let groups = editor_groups(
+            &preset,
+            &crate::PresetTarget::default(),
+            Some(&a3954_equalizer()),
+            "on",
+            "off",
+        );
         let rows: Vec<PresetFieldRow> = groups
             .iter()
             .flat_map(|group| group.fields.iter())
@@ -641,7 +649,13 @@ mod tests {
                 true,
             ),
         ]);
-        let groups = editor_groups(&preset, Some(&a3954_equalizer()), "on", "off");
+        let groups = editor_groups(
+            &preset,
+            &crate::PresetTarget::default(),
+            Some(&a3954_equalizer()),
+            "on",
+            "off",
+        );
         let other: Vec<PresetFieldRow> = groups
             .iter()
             .filter(|group| group.page == crate::Page::Other)
@@ -668,7 +682,13 @@ mod tests {
             ),
             field(SettingId::ManualTransparency, PresetValue::I32(2), false),
         ]);
-        let groups = editor_groups(&preset, Some(&a3954_equalizer()), "on", "off");
+        let groups = editor_groups(
+            &preset,
+            &crate::PresetTarget::default(),
+            Some(&a3954_equalizer()),
+            "on",
+            "off",
+        );
         // The two mode fields share the sound-mode page in their stored order; the curve is on the equalizer page.
         let sound_modes: Vec<String> = groups
             .iter()
