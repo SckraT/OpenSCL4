@@ -41,7 +41,7 @@ class ModularPilotStoredPresetTargetTest {
     }
 
     @Test
-    fun applyingFromThePilotSurvivesReentryOnTheSameSessionUntilTheRecordChanges() = runBlocking {
+    fun applyingFromTheVirtualDeviceSurvivesReentryUntilTheRecordChanges() = runBlocking {
         rig = StoredPresetRig(models = listOf("A3954"))
         val record = StoredQuickPresetIdentity("В дороге", 7L)
         val library = FakeStoredQuickPresetLibrary(
