@@ -50,7 +50,8 @@ internal class DeviceServiceConnections(
                     (systemObservation ?: 0L) <= (previous.systemObservation ?: 0L)
                 val promotesToManual = !fromSystemEvent && sameTarget && !previous.submitted
                 // A duplicate report for the owner can arrive before its queued Disconnect publishes Closed.
-                val duplicatesOwner = fromSystemEvent && !sameTarget && address == _modularTargetAddress.value
+                val duplicatesOwner = fromSystemEvent && !sameTarget && address == _modularTargetAddress.value &&
+                    modular.pilotState.value.view.connection !is ModularPilotConnection.Closed
                 val staleSystemStart = fromSystemEvent && systemObservation != null &&
                     modular.systemOpenBlocked(address, systemObservation)
                 if (joinsManual || joinsSystem || promotesToManual || duplicatesOwner || staleSystemStart) {

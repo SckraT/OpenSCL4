@@ -254,6 +254,33 @@ class DeviceServiceConnectionsTest {
     }
 
     @Test
+    fun aFreshProfileForTheClosedTargetSupersedesAPendingSystemStartBlockedByAudio() = runTest {
+        val linked = PhoneLinkSignals(
+            BluetoothAccess.Ready,
+            profileAddresses = setOf(canonicalMacAddress(ADDRESS)),
+            audioDisconnectedAddresses = setOf(canonicalMacAddress(OTHER_ADDRESS)),
+        )
+        val fixture =
+            fixture(listOf(realA3954(), realA3954(OTHER_ADDRESS)), phoneLinkMonitor = FakePhoneLinkMonitor(linked))
+        fixture.connections.select(ADDRESS)
+        runCurrent()
+        fixture.bridges.last().emitReady()
+        runCurrent()
+
+        assertEquals(DisconnectOutcome.DISCONNECTED, fixture.coordinator.disconnectSession())
+        val closed = fixture.coordinator.pilotState.value
+        assertEquals(ModularConnection.Closed, fixture.coordinator.sessionView.value.connection)
+        // The surface stop has not arrived yet, so the bound service still reports its old owner.
+        assertEquals(canonicalMacAddress(ADDRESS), fixture.connections.modularTargetAddress.value)
+        fixture.connections.select(OTHER_ADDRESS, fromSystemEvent = true, systemObservation = closed.sequence)
+        fixture.connections.select(ADDRESS, fromSystemEvent = true, systemObservation = closed.sequence)
+        runCurrent()
+
+        assertEquals("the fresh observation starts a new session", 2, fixture.bridges.created.size)
+        assertEquals(canonicalMacAddress(ADDRESS), fixture.bridges.last().openRealTargets.single().macAddress)
+    }
+
+    @Test
     fun aFreshProfileCanStartAfterThePreviousObservationWasRefusedInTheServiceQueue() = runTest {
         val fixture = fixture(listOf(realA3954()))
         fixture.connections.select(ADDRESS)

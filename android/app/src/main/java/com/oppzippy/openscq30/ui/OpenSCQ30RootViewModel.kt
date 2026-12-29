@@ -208,11 +208,20 @@ class OpenSCQ30RootViewModel @Inject constructor(
 ) : AndroidViewModel(application) {
     private var isDeviceServiceBound = false
     private var lastSelectedMacAddress: String? = null
-    private val restoredRetry = MutableStateFlow<RestoredRetry?>(null)
-    private val pendingSelectionAddress = MutableStateFlow<String?>(null)
-    val connectingAddress: StateFlow<String?> = combine(pendingSelectionAddress, restoredRetry) { pending, restored ->
-        pending ?: restored?.address
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    private val _connectingAddress = MutableStateFlow<String?>(null)
+    val connectingAddress: StateFlow<String?> = _connectingAddress.asStateFlow()
+
+    // Both transitions run on Main. Publish immediately so onCleared can reset progress after its scope is canceled.
+    private var restoredRetry: RestoredRetry? = null
+        set(value) {
+            field = value
+            _connectingAddress.value = pendingSelectionAddress ?: value?.address
+        }
+    private var pendingSelectionAddress: String? = null
+        set(value) {
+            field = value
+            _connectingAddress.value = value ?: restoredRetry?.address
+        }
     private val deviceServiceConnection = DeviceServiceConnection { unbindDeviceService() }
     private val modularSelectionState = MutableStateFlow<ModularSelection?>(null)
 
@@ -427,8 +436,8 @@ class OpenSCQ30RootViewModel @Inject constructor(
 
         viewModelScope.launch {
             modularCoordinator.pilotState.collect { state ->
-                val retry = restoredRetry.value
-                if (retry != null && state.sequence > retry.sequence) restoredRetry.value = null
+                val retry = restoredRetry
+                if (retry != null && state.sequence > retry.sequence) restoredRetry = null
                 val selection = modularSelectionState.value
                 if (selection != null && state.targetKey > selection.startTargetKey &&
                     state.savedTarget?.matches(selection.address) == true &&
@@ -437,7 +446,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
                             state.view.connection is ModularPilotConnection.Closed
                         )
                 ) {
-                    pendingSelectionAddress.value = null
+                    pendingSelectionAddress = null
                 }
             }
         }
@@ -454,17 +463,17 @@ class OpenSCQ30RootViewModel @Inject constructor(
                 }
                 // A service started by Android can reach this screen without a manual selection in this view model.
                 lastSelectedMacAddress = address
-                if (sameModularTarget(address, pendingSelectionAddress.value)) {
-                    pendingSelectionAddress.value = null
+                if (sameModularTarget(address, pendingSelectionAddress)) {
+                    pendingSelectionAddress = null
                 }
             }
         }
     }
 
     fun selectDevice(macAddress: String) {
-        val pendingAddress = pendingSelectionAddress.value
+        val pendingAddress = pendingSelectionAddress
         if (sameModularTarget(pendingAddress, macAddress)) {
-            restoredRetry.value = null
+            restoredRetry = null
             return
         }
         val current = modularCoordinator.pilotState.value
@@ -475,7 +484,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
         // The binding can still report this target while a different service start is in flight.
         // Send a new start to supersede the pending request before adopting the bound target.
         if (pendingAddress == null && sameTarget && current.view.connection !is ModularPilotConnection.Closed) {
-            restoredRetry.value = null
+            restoredRetry = null
             // Keep the bound state until the coordinator publishes the result of a retry. The revision guard may
             // refuse a queued retry after a close, so it must not leave a local Connecting marker behind.
             modularSelectionState.value = ModularSelection(macAddress, current.sequence - 1, current.targetKey - 1)
@@ -491,8 +500,8 @@ class OpenSCQ30RootViewModel @Inject constructor(
         modularSelectionState.value = ModularSelection(macAddress, current.sequence, current.targetKey)
         modularWriter.resetForNewSelection()
         lastSelectedMacAddress = macAddress
-        pendingSelectionAddress.value = macAddress
-        restoredRetry.value = null
+        pendingSelectionAddress = macAddress
+        restoredRetry = null
         val intent = intentFactory(application, DeviceService::class.java)
         intent.putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, macAddress)
         try {
@@ -1000,7 +1009,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
     }
 
     fun onDeviceUnpaired(macAddress: String) {
-        if (sameModularTarget(macAddress, restoredRetry.value?.address)) restoredRetry.value = null
+        if (sameModularTarget(macAddress, restoredRetry?.address)) restoredRetry = null
         val activeModularAddress = modularScreenState.value?.address
             ?: deviceServiceConnection.modularTargetAddressFlow.value
         if (modularSelectionState.value?.address.equals(macAddress, ignoreCase = true) ||
@@ -1022,17 +1031,17 @@ class OpenSCQ30RootViewModel @Inject constructor(
 
     private fun retryRestoredDevice(address: String) {
         val state = modularCoordinator.pilotState.value
-        if (restoredRetry.value != null || state.view.connection !is ModularPilotConnection.Closed ||
+        if (restoredRetry != null || state.view.connection !is ModularPilotConnection.Closed ||
             state.savedTarget?.matches(address) == false
         ) {
             return
         }
         val request = RestoredRetry(address, state.sequence)
-        restoredRetry.value = request
+        restoredRetry = request
         viewModelScope.launch {
             try {
                 val saved = savedDevices.list().firstOrNull { sameModularTarget(it.macAddress, request.address) }
-                if (restoredRetry.value !== request ||
+                if (restoredRetry !== request ||
                     modularCoordinator.pilotState.value.sequence != request.sequence
                 ) {
                     return@launch
@@ -1043,13 +1052,13 @@ class OpenSCQ30RootViewModel @Inject constructor(
                     toastHandler.add(R.string.session_reason_device_not_found, Toast.LENGTH_SHORT)
                 }
             } catch (_: SavedDevicesCatalogException) {
-                if (restoredRetry.value === request &&
+                if (restoredRetry === request &&
                     modularCoordinator.pilotState.value.sequence == request.sequence
                 ) {
                     toastHandler.add(R.string.session_reason_connection_failed, Toast.LENGTH_SHORT)
                 }
             } finally {
-                if (restoredRetry.value === request) restoredRetry.value = null
+                if (restoredRetry === request) restoredRetry = null
             }
         }
     }
@@ -1071,7 +1080,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
     }
 
     private fun handleServiceStartFailure(ex: Exception) {
-        pendingSelectionAddress.value = null
+        pendingSelectionAddress = null
         modularSelectionState.value = null
         modularWriter.resetForNewSelection()
         Log.e(TAG, "failed to start service: ${ex.javaClass.simpleName}")
@@ -1086,15 +1095,15 @@ class OpenSCQ30RootViewModel @Inject constructor(
                 deviceServiceConnection,
                 0,
             )
-            if (!isDeviceServiceBound) pendingSelectionAddress.value = null
+            if (!isDeviceServiceBound) pendingSelectionAddress = null
         } catch (ex: SecurityException) {
-            pendingSelectionAddress.value = null
+            pendingSelectionAddress = null
             Log.e(TAG, "failed to bind service", ex)
         }
     }
 
     private fun unbindDeviceService() {
-        pendingSelectionAddress.value = null
+        pendingSelectionAddress = null
         modularSelectionState.value = null
         modularWriter.resetForNewSelection()
         if (isDeviceServiceBound) {
@@ -1106,13 +1115,14 @@ class OpenSCQ30RootViewModel @Inject constructor(
 
     override fun onCleared() {
         phoneLinkMonitor.stop()
+        restoredRetry = null
         unbindDeviceService()
         super.onCleared()
     }
 
     fun stopDeviceService() {
-        restoredRetry.value = null
-        pendingSelectionAddress.value = null
+        restoredRetry = null
+        pendingSelectionAddress = null
         modularSelectionState.value = null
         modularWriter.resetForNewSelection()
         // stopService alone leaves the native connection open if a widget screen is also bound.
