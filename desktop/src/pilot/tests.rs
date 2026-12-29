@@ -191,6 +191,8 @@ struct Behavior {
     silent_next_write: AtomicBool,
     /// How long every reconnect waits before the transport opens, so recovery is observable.
     reconnect_delay: Mutex<Duration>,
+    /// Lets a test inspect the recovering window before the next connection can open.
+    reconnect_permit: Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
     /// The open fails before a session exists, with this typed platform result.
     fail_open: Mutex<Option<TransportError>>,
     /// The opener never answers, as a platform discovery that hangs does.
@@ -362,6 +364,15 @@ impl TransportProvider for TestProvider {
         }
         // A reconnect waits, so the recovering stage is visible on the card instead of being coalesced away.
         if self.connects.fetch_add(1, SeqCst) > 0 {
+            let permit = self
+                .behavior
+                .reconnect_permit
+                .lock()
+                .expect("the behavior is not poisoned")
+                .take();
+            if let Some(permit) = permit {
+                permit.await.expect("the test releases the reconnect");
+            }
             let delay = self.behavior.reconnect_delay();
             if !delay.is_zero() {
                 tokio::time::sleep(delay).await;
@@ -5074,10 +5085,11 @@ fn a_lost_link_keeps_the_confirmed_settings_visible_and_disables_their_inputs() 
     let ledger = Arc::new(Ledger::default());
     let opener = TestOpener::new(Arc::clone(&ledger));
     let behavior = opener.behavior(EntryKey::Virtual);
+    let (resume, permit) = tokio::sync::oneshot::channel();
     *behavior
-        .reconnect_delay
+        .reconnect_permit
         .lock()
-        .expect("the behavior is not poisoned") = Duration::from_secs(5);
+        .expect("the behavior is not poisoned") = Some(permit);
     with_headless_pilot(catalog(Vec::new()), opener, move |window, events| {
         wait_for_ready(window, events);
         wait(window, events, "the remembered sources", |window| {
@@ -5194,6 +5206,7 @@ fn a_lost_link_keeps_the_confirmed_settings_visible_and_disables_their_inputs() 
         );
 
         // the session reconnects, synchronizes fresh state and only then offers writes again
+        resume.send(()).expect("the reconnect has not timed out");
         wait(window, events, "the recovered writable session", |window| {
             window.global::<PilotConnection>().get_ready()
                 && window.global::<PilotSettings>().get_writable()
