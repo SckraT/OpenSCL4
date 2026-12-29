@@ -43,6 +43,7 @@ import com.oppzippy.openscq30.lib.wrapper.Setting
 import com.oppzippy.openscq30.ui.OpenSCQ30RootViewModel
 import com.oppzippy.openscq30.ui.deviceselection.splitBrand
 import com.oppzippy.openscq30.ui.sound.localizedOption
+import com.oppzippy.openscq30.ui.storedPresetTarget
 import dagger.hilt.android.testing.HiltAndroidTest
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -182,8 +183,9 @@ class SoundNavigationTest : OpenSCQ30RootTestBase() {
 
         // The native test database can survive an instrumentation rerun. Remove only this test's preset.
         composeRule.runOnIdle {
-            if (rootViewModel.modularStoredPresets.value.presets.any { it.name == presetName }) {
-                rootViewModel.deleteModularStoredPreset(presetName)
+            val displayed = rootViewModel.modularStoredPresets.value
+            displayed.presets.singleOrNull { it.name == presetName }?.let { preset ->
+                rootViewModel.deleteModularStoredPreset(requireNotNull(displayed.storedPresetTarget(preset)))
             }
         }
         composeRule.waitUntil(uiTimeoutMillis()) {

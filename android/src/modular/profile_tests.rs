@@ -1140,6 +1140,20 @@ fn a_preset_outside_the_projection_is_a_typed_refusal() {
 /// refuses such a request because the record itself is missing. A store that
 /// cannot be read forms no version at all and reports `0` as well: the service
 /// refuses that request with its own typed cause instead.
+fn displayed_preset(
+    store: &str,
+    model: &str,
+    name: &str,
+    view: &ModularSessionView,
+) -> super::types::ModularStoredPresetTarget {
+    super::types::ModularStoredPresetTarget {
+        model: model.to_owned(),
+        name: name.to_owned(),
+        generation: view.generation,
+        preset_revision: stored_revision(store, model, name),
+    }
+}
+
 fn stored_revision(store: &str, model: &str, name: &str) -> u64 {
     let identities = match stored_quick_preset_identities(store.to_owned(), model.to_owned()) {
         Ok(identities) => identities,
@@ -1891,8 +1905,7 @@ fn stored_quick_presets_are_saved_edited_applied_and_deleted_with_typed_lifecycl
             store.clone(),
             ready.session_token,
             ready.revision - 1,
-            MODEL.to_owned(),
-            "Новый".to_owned(),
+            displayed_preset(&store, MODEL, "Новый", &ready),
             "ambientSoundMode".to_owned(),
             true,
         )
@@ -1908,8 +1921,7 @@ fn stored_quick_presets_are_saved_edited_applied_and_deleted_with_typed_lifecycl
             store.clone(),
             ready.session_token,
             ready.revision,
-            MODEL.to_owned(),
-            "Новый".to_owned(),
+            displayed_preset(&store, MODEL, "Новый", &ready),
             "ambientSoundMode".to_owned(),
             true,
         )
@@ -1920,8 +1932,7 @@ fn stored_quick_presets_are_saved_edited_applied_and_deleted_with_typed_lifecycl
             store.clone(),
             ready.session_token,
             ready.revision,
-            MODEL.to_owned(),
-            "Новый".to_owned(),
+            displayed_preset(&store, MODEL, "Новый", &ready),
             "volumeAdjustments".to_owned(),
             true,
         )
@@ -1931,8 +1942,7 @@ fn stored_quick_presets_are_saved_edited_applied_and_deleted_with_typed_lifecycl
             store.clone(),
             ready.session_token,
             ready.revision,
-            MODEL.to_owned(),
-            "Новый".to_owned(),
+            displayed_preset(&store, MODEL, "Новый", &ready),
             "presetEqualizerProfile".to_owned(),
             true,
         )
@@ -1958,8 +1968,7 @@ fn stored_quick_presets_are_saved_edited_applied_and_deleted_with_typed_lifecycl
             store.clone(),
             ready.session_token,
             ready.revision,
-            MODEL.to_owned(),
-            "Новый".to_owned(),
+            displayed_preset(&store, MODEL, "Новый", &ready),
             "volumeAdjustments".to_owned(),
             true,
         )
@@ -1969,8 +1978,7 @@ fn stored_quick_presets_are_saved_edited_applied_and_deleted_with_typed_lifecycl
             store.clone(),
             ready.session_token,
             ready.revision,
-            MODEL.to_owned(),
-            "Новый".to_owned(),
+            displayed_preset(&store, MODEL, "Новый", &ready),
             "presetEqualizerProfile".to_owned(),
             false,
         )
@@ -2053,8 +2061,7 @@ fn stored_quick_presets_are_saved_edited_applied_and_deleted_with_typed_lifecycl
             store.clone(),
             after_apply.session_token,
             after_apply.revision,
-            MODEL.to_owned(),
-            "Новый".to_owned(),
+            displayed_preset(&store, MODEL, "Новый", &after_apply),
         )
         .expect("deleting a stored preset is a typed result");
     assert!(matches!(deleted, ModularWriteResult::Applied { .. }));
@@ -2077,8 +2084,7 @@ fn stored_quick_presets_are_saved_edited_applied_and_deleted_with_typed_lifecycl
             store.clone(),
             after_apply.session_token,
             after_apply.revision,
-            MODEL.to_owned(),
-            "Новый".to_owned(),
+            displayed_preset(&store, MODEL, "Новый", &after_apply),
             "ambientSoundMode".to_owned(),
             true,
         )
@@ -2086,11 +2092,10 @@ fn stored_quick_presets_are_saved_edited_applied_and_deleted_with_typed_lifecycl
     assert!(matches!(missing, ModularServiceError::StoredPresetNotFound));
     let mismatch = service
         .delete_stored_quick_preset(
-            store,
+            store.clone(),
             after_apply.session_token,
             after_apply.revision,
-            "SoundcoreA3062".to_owned(),
-            "Новый".to_owned(),
+            displayed_preset(&store, "SoundcoreA3062", "Новый", &after_apply),
         )
         .expect_err("another model cannot delete the preset");
     assert!(matches!(
@@ -2498,8 +2503,12 @@ fn deleting_raw_1_x_key_records_blocks_the_normalized_merge() {
             paths.destination.display().to_string(),
             ready.session_token,
             ready.revision,
-            "A3954".to_owned(),
-            PRESET.to_owned(),
+            displayed_preset(
+                &paths.destination.display().to_string(),
+                "A3954",
+                PRESET,
+                &ready,
+            ),
         )
         .expect("the raw-key preset is deleted through its model alias");
     assert!(matches!(deleted_preset, ModularWriteResult::Applied { .. }));
@@ -2556,6 +2565,97 @@ fn deleting_raw_1_x_key_records_blocks_the_normalized_merge() {
     let _ = service.close_session();
 }
 
+#[test]
+fn local_edit_rechecks_the_connection_inside_the_store_update() {
+    use super::{
+        profiles::{PresetEdit, ProfileWriteError, edit_quick_preset},
+        types::ModularStoredPresetTarget,
+    };
+
+    let paths = Paths::new();
+    let store = ProfileStore::new(&paths.destination);
+    store_with_one_record(&store);
+    let path = paths.destination.display().to_string();
+    let target = ModularStoredPresetTarget {
+        model: MODEL.to_owned(),
+        name: PRESET.to_owned(),
+        generation: 1,
+        preset_revision: stored_revision(&path, MODEL, PRESET),
+    };
+    let before = fs::read(&paths.destination).unwrap();
+    for edit in [
+        PresetEdit::Delete,
+        PresetEdit::Toggle {
+            setting_id: "ambientSoundMode",
+            enabled: false,
+        },
+    ] {
+        let result = edit_quick_preset(&path, &target, edit, || false);
+        assert!(matches!(result, Err(ProfileWriteError::StaleSession)));
+        assert_eq!(fs::read(&paths.destination).unwrap(), before);
+    }
+}
+
+#[test]
+fn stale_local_delete_cannot_remove_a_recreated_preset() {
+    check_stale_local_preset_action(true);
+}
+
+#[test]
+fn stale_local_toggle_cannot_change_a_recreated_preset() {
+    check_stale_local_preset_action(false);
+}
+
+fn check_stale_local_preset_action(delete: bool) {
+    let paths = Paths::new();
+    let store = ProfileStore::new(&paths.destination);
+    store_with_one_record(&store);
+    let path = paths.destination.display().to_string();
+    with_recording_session(
+        virtual_a3954_target(),
+        SentFrames::default(),
+        |service, frames, updates| {
+            let view = wait_for_ready(updates);
+            let held_target = displayed_preset(&path, MODEL, PRESET, &view);
+            let held = held_target.preset_revision;
+            store.replace(&ProfileSnapshot::default()).unwrap();
+            store_with_one_record(&store);
+            assert_ne!(held, stored_revision(&path, MODEL, PRESET));
+            let before = std::fs::read(&paths.destination).unwrap();
+            let sent = frames.count();
+            let result = if delete {
+                service.delete_stored_quick_preset(
+                    path.clone(),
+                    view.session_token,
+                    view.revision,
+                    held_target.clone(),
+                )
+            } else {
+                service.toggle_stored_quick_preset_field(
+                    path.clone(),
+                    view.session_token,
+                    view.revision,
+                    held_target.clone(),
+                    "ambientSoundMode".to_owned(),
+                    false,
+                )
+            }
+            .unwrap();
+            assert!(
+                matches!(
+                    result,
+                    ModularWriteResult::Rejected {
+                        reason: ModularRejection::StaleStoredPreset
+                    }
+                ),
+                "stale action reached the replacement"
+            );
+            assert_eq!(before, std::fs::read(&paths.destination).unwrap());
+            assert_eq!(sent, frames.count());
+        },
+    );
+}
+
 /// A request formed from an older version of the record must not apply the
 /// version the store holds now.
 ///
@@ -2603,8 +2703,7 @@ fn a_request_formed_before_a_local_edit_is_refused_before_any_frame() {
             store_path.clone(),
             token,
             revision,
-            MODEL.to_owned(),
-            PRESET.to_owned(),
+            displayed_preset(&store_path, MODEL, PRESET, &ready),
             "ambientSoundMode".to_owned(),
             false,
         )
@@ -2976,8 +3075,7 @@ fn a_deleted_record_is_refused_without_any_fallback() {
                     store_path.clone(),
                     ready.session_token,
                     ready.revision,
-                    MODEL.to_owned(),
-                    PRESET.to_owned(),
+                    displayed_preset(&store_path, MODEL, PRESET, &ready),
                 )
                 .expect("the delete is a typed result");
             assert!(matches!(deleted, ModularWriteResult::Applied { .. }));
@@ -3030,8 +3128,7 @@ fn a_record_created_again_with_other_content_is_refused_for_the_held_action() {
                     store_path.clone(),
                     ready.session_token,
                     ready.revision,
-                    MODEL.to_owned(),
-                    PRESET.to_owned(),
+                    displayed_preset(&store_path, MODEL, PRESET, &ready),
                 )
                 .expect("the delete is a typed result");
             assert!(matches!(deleted, ModularWriteResult::Applied { .. }));
@@ -3102,8 +3199,7 @@ fn a_record_created_again_with_identical_content_is_refused_for_the_held_action(
                     store_path.clone(),
                     ready.session_token,
                     ready.revision,
-                    MODEL.to_owned(),
-                    PRESET.to_owned(),
+                    displayed_preset(&store_path, MODEL, PRESET, &ready),
                 )
                 .expect("the delete is a typed result");
             assert!(matches!(deleted, ModularWriteResult::Applied { .. }));
@@ -4076,8 +4172,19 @@ fn a_bridge_delete_during_migration_is_not_overwritten_by_the_merge() {
             .is_some(),
         "the merge has not committed before the bridge delete"
     );
-    super::profiles::delete_quick_preset(&paths.destination.display().to_string(), MODEL, "X")
-        .expect("the bridge delete is stored");
+    let path = paths.destination.display().to_string();
+    super::profiles::edit_quick_preset(
+        &path,
+        &super::types::ModularStoredPresetTarget {
+            model: MODEL.into(),
+            name: "X".into(),
+            preset_revision: stored_revision(&path, MODEL, "X"),
+            generation: 1,
+        },
+        super::profiles::PresetEdit::Delete,
+        || true,
+    )
+    .expect("the bridge delete is stored");
     assert_eq!(
         store
             .load_library()

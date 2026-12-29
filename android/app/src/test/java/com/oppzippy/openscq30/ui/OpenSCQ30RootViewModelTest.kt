@@ -34,6 +34,8 @@ import com.oppzippy.openscq30.features.modular.ModularSavedTarget
 import com.oppzippy.openscq30.features.modular.ModularSessionToken
 import com.oppzippy.openscq30.features.modular.SavedDevicesCatalog
 import com.oppzippy.openscq30.features.modular.StoredPresetApplications
+import com.oppzippy.openscq30.features.modular.StoredQuickPresetIdentities
+import com.oppzippy.openscq30.features.modular.StoredQuickPresetIdentity
 import com.oppzippy.openscq30.features.modular.StoredQuickPresetsState
 import com.oppzippy.openscq30.features.modular.applySurfaceQuickPreset
 import com.oppzippy.openscq30.features.modular.snapshot
@@ -1749,13 +1751,34 @@ class OpenSCQ30RootViewModelTest {
         showModularReady()
     }
 
-    /** Applies the record the list shows now, exactly as a card composed from this state does. */
-    private fun clickDisplayed(name: String) {
+    private fun displayedTarget(name: String): ModularStoredPresetActionTarget {
         val state = viewModel.modularStoredPresets.value
-        val shown = requireNotNull(state.presets.firstOrNull { it.name == name }) {
-            "the displayed list does not show $name"
-        }
-        viewModel.applyModularStoredPreset(requireNotNull(state.storedPresetTarget(shown)))
+        return requireNotNull(state.storedPresetTarget(state.presets.single { it.name == name }))
+    }
+
+    private fun clickDisplayed(name: String) = viewModel.applyModularStoredPreset(displayedTarget(name))
+
+    @Test
+    fun replacingThePresetWhileTheDialogIsOpenRefusesBothOldActionsWithoutClearingSlots() = runBlocking {
+        showModularWithPresets("Работа", 7L)
+        val old = displayedTarget("Работа")
+        storedPresets.presetsResult = presetsOf("Работа" to 8L)
+        storedPresets.emitStoreUpdate()
+        storedPresets.result = confirmedApply(8L)
+        clickDisplayed("Работа")
+
+        viewModel.toggleModularStoredPresetField(old, "ambientSoundMode", true)
+        viewModel.deleteModularStoredPreset(old)
+        val current = viewModel.modularStoredPresets.value
+        assertEquals(8L, current.lastAppliedRevision)
+        assertEquals(8L, current.presets.single().revision)
+        assertEquals(
+            ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_STORED_PRESET),
+            (current.feedback as ModularStoredPresetFeedback.Result).result.outcome,
+        )
+        assertTrue(storedPresets.toggled.isEmpty())
+        assertTrue(storedPresets.deleted.isEmpty())
+        coVerify(exactly = 0) { quickPresetSlotDao.deleteByName(any(), any()) }
     }
 
     private suspend fun applyFromNotification(name: String, revision: Long): ModularPilotStoredPresetResult? {
@@ -1914,7 +1937,7 @@ class OpenSCQ30RootViewModelTest {
 
         // Editing the applied record publishes a new stored revision; the reloaded list must clear the mark.
         storedPresets.presetsResult = presetsOf("Поездка" to 2L)
-        viewModel.toggleModularStoredPresetField("Поездка", "ambientSoundMode", true)
+        viewModel.toggleModularStoredPresetField(displayedTarget("Поездка"), "ambientSoundMode", true)
 
         val state = viewModel.modularStoredPresets.value
         assertEquals(2L, state.presets.single().revision)
@@ -1930,7 +1953,7 @@ class OpenSCQ30RootViewModelTest {
         clickDisplayed("Поездка")
 
         storedPresets.presetsResult = presetsOf("Поездка" to 1L, "Ночь" to 6L)
-        viewModel.toggleModularStoredPresetField("Ночь", "ambientSoundMode", true)
+        viewModel.toggleModularStoredPresetField(displayedTarget("Ночь"), "ambientSoundMode", true)
 
         val state = viewModel.modularStoredPresets.value
         assertEquals("Поездка", state.lastApplied)
@@ -1948,7 +1971,7 @@ class OpenSCQ30RootViewModelTest {
         clickDisplayed("Поездка")
 
         storedPresets.presetsResult = StoredQuickPresetsState.Available(emptyList())
-        viewModel.deleteModularStoredPreset("Поездка")
+        viewModel.deleteModularStoredPreset(displayedTarget("Поездка"))
         assertNull(viewModel.modularStoredPresets.value.lastApplied)
 
         storedPresets.presetsResult = presetsOf("Поездка" to 3L)
@@ -2186,9 +2209,42 @@ class OpenSCQ30RootViewModelTest {
     }
 
     @Test
+    fun lateDeleteAcknowledgementPreservesSlotsOfARecreatedPreset() = runBlocking {
+        showModularWithPresets("Travel", 7L)
+        val delayed = CompletableDeferred<ModularWriteResult>()
+        storedPresets.writeHandler = { delayed.await() }
+        viewModel.deleteModularStoredPreset(displayedTarget("Travel"))
+
+        storedPresets.presetsResult = presetsOf("Travel" to 8L)
+        storedPresets.identitiesResult = StoredQuickPresetIdentities.Available(
+            listOf(StoredQuickPresetIdentity("Travel", 8L)),
+        )
+        delayed.complete(ModularWriteResult.Applied(fakeSnapshot()))
+
+        assertEquals(8L, viewModel.modularStoredPresets.value.presets.single().revision)
+        coVerify(exactly = 0) { quickPresetSlotDao.deleteByName(any(), any()) }
+    }
+
+    @Test
+    fun aLocalSaveAndSlotAssignmentWaitForBothSpellingsOfTheOldNameToBeCleared() = runBlocking {
+        showModularWithPresets("Travel", 7L)
+        val finishingCleanup = CompletableDeferred<Unit>()
+        coEvery { quickPresetSlotDao.deleteByName("A3954", "Travel") } coAnswers { finishingCleanup.await() }
+        viewModel.deleteModularStoredPreset(displayedTarget("Travel"))
+        viewModel.saveModularStoredPreset("Travel")
+        viewModel.setModularQuickPresetSlot(0, "Travel")
+        assertTrue(storedPresets.saved.isEmpty())
+        coVerify(exactly = 0) { quickPresetSlotDao.upsert(any()) }
+
+        finishingCleanup.complete(Unit)
+        assertEquals(listOf("Travel"), storedPresets.saved)
+        coVerify(exactly = 1) { quickPresetSlotDao.upsert(QuickPresetSlot("SoundcoreA3954", 0, "Travel")) }
+    }
+
+    @Test
     fun deletingStoredPresetClearsNotificationSlotsOfBothModelSpellings() = runBlocking {
-        showModularReady()
-        viewModel.deleteModularStoredPreset("В дороге")
+        showModularWithPresets("В дороге", 1L)
+        viewModel.deleteModularStoredPreset(displayedTarget("В дороге"))
         coVerify(exactly = 1) { quickPresetSlotDao.deleteByName("SoundcoreA3954", "В дороге") }
         coVerify(exactly = 1) { quickPresetSlotDao.deleteByName("A3954", "В дороге") }
         verify(exactly = 1) { modularPilotSurfacePresenter.refresh() }
@@ -2200,9 +2256,9 @@ class OpenSCQ30RootViewModelTest {
 
     @Test
     fun aFailedNotificationSlotCleanupIsReportedInsteadOfSwallowed() = runBlocking {
-        showModularReady()
+        showModularWithPresets("В дороге", 1L)
         coEvery { quickPresetSlotDao.deleteByName(any(), any()) } throws IllegalStateException("disk")
-        viewModel.deleteModularStoredPreset("В дороге")
+        viewModel.deleteModularStoredPreset(displayedTarget("В дороге"))
         verify(exactly = 1) { modularPilotSurfacePresenter.refresh() }
         assertEquals(
             ModularStoredPresetFeedback.Failure(
@@ -2717,7 +2773,7 @@ class OpenSCQ30RootViewModelTest {
         storedPresets.presetsHandler = {
             if (reads++ == 0) delayed.await() else presetsOf("A" to 2L)
         }
-        viewModel.deleteModularStoredPreset("A")
+        viewModel.deleteModularStoredPreset(displayedTarget("A"))
         assertEquals(1, reads)
         viewModel.saveModularStoredPreset("A")
         storedPresets.result = confirmedApply(2L)
@@ -2772,8 +2828,8 @@ class OpenSCQ30RootViewModelTest {
         blockPhoneLinkForDisplayedTarget()
 
         viewModel.saveModularStoredPreset("A")
-        viewModel.toggleModularStoredPresetField("A", "ambientSoundMode", true)
-        viewModel.deleteModularStoredPreset("A")
+        viewModel.toggleModularStoredPresetField(displayedTarget("A"), "ambientSoundMode", true)
+        viewModel.deleteModularStoredPreset(displayedTarget("A"))
 
         assertTrue("save never reaches the library", storedPresets.saved.isEmpty())
         assertTrue("toggle never reaches the library", storedPresets.toggled.isEmpty())
@@ -2829,6 +2885,26 @@ class OpenSCQ30RootViewModelTest {
     }
 
     @Test
+    fun anEditCommittedDuringPhoneLinkLossRefreshesTheListWithoutClaimingSuccess() = runBlocking {
+        showModularWithPresets("Travel", 7L)
+        every { modularCoordinator.activeTargetAddress() } returns DISPLAYED_TARGET
+        val delayed = CompletableDeferred<ModularWriteResult>()
+        storedPresets.writeHandler = { delayed.await() }
+        viewModel.toggleModularStoredPresetField(displayedTarget("Travel"), "ambientSoundMode", false)
+        storedPresets.presetsResult = presetsOf("Travel" to 8L)
+        blockPhoneLinkForDisplayedTarget()
+        delayed.complete(ModularWriteResult.Applied(fakeSnapshot()))
+
+        val after = viewModel.modularStoredPresets.value
+        assertEquals(8L, after.presets.single().revision)
+        assertEquals(
+            ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.Unconfirmed),
+            (after.feedback as ModularStoredPresetFeedback.Result).result.outcome,
+        )
+        verify(exactly = 1) { modularPilotSurfacePresenter.refresh() }
+    }
+
+    @Test
     fun deletingAStoredPresetAcrossPhoneLinkLossStillClearsItsSlotAndReloadsTheLibrary() = runBlocking {
         val name = "Travel"
         val storedSlot = MutableStateFlow<List<String?>>(emptyList())
@@ -2849,7 +2925,7 @@ class OpenSCQ30RootViewModelTest {
 
             val delayed = CompletableDeferred<ModularWriteResult>()
             storedPresets.writeHandler = { delayed.await() }
-            viewModel.deleteModularStoredPreset(name)
+            viewModel.deleteModularStoredPreset(displayedTarget(name))
             storedPresets.presetsResult = StoredQuickPresetsState.Available(emptyList())
             blockPhoneLinkForDisplayedTarget()
             delayed.complete(ModularWriteResult.Applied(fakeSnapshot()))
