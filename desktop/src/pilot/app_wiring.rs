@@ -1582,7 +1582,6 @@ mod tests {
         VirtualD1202, VirtualD1202C, VirtualD1301, VirtualSoundcoreDevice,
     };
     use openscq30_i18n::Translate;
-    use openscq30_lib::client::equalizer::{TransferProfile, parse_profiles, profiles_json};
     use openscq30_lib::{client::sound_mode::SCALE_NORMAL, settings::SettingId};
 
     use slint::{ComponentHandle, Model};
@@ -10132,6 +10131,19 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             .collect()
     }
 
+    fn profile_file(rows: impl IntoIterator<Item = (String, Vec<f64>)>) -> String {
+        use openscq30_lib::client::equalizer::{TransferProfile, profiles_json};
+
+        let profiles: Vec<_> = rows
+            .into_iter()
+            .map(|(name, volume_adjustments)| TransferProfile {
+                name,
+                volume_adjustments,
+            })
+            .collect();
+        profiles_json(&profiles)
+    }
+
     #[test]
     fn import_feedback_reports_the_committed_count_in_both_languages() {
         use i_slint_backend_testing::mock_elapsed_time;
@@ -10153,13 +10165,8 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         assert!(state.get_has_saved_profiles());
         let actions = window.global::<Actions>();
         let preview = |count: usize| {
-            let profiles: Vec<_> = (0..count)
-                .map(|index| TransferProfile {
-                    name: format!("Test {index}"),
-                    volume_adjustments: vec![1.0; 8],
-                })
-                .collect();
-            *seams.clipboard.lock().unwrap() = Some(profiles_json(&profiles));
+            let rows = (0..count).map(|index| (format!("Test {index}"), vec![1.0; 8]));
+            *seams.clipboard.lock().unwrap() = Some(profile_file(rows));
             actions.invoke_eq_import_paste();
             assert!(state.get_importing() && !state.get_import_blocked());
         };
@@ -10236,6 +10243,8 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     fn a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow() {
         use crate::pilot::migration::{DATABASE_FILE, destination, fixture::legacy_database};
         use openscl4_profiles::ProfileStore;
+
+        use openscq30_lib::client::equalizer::{TransferProfile, parse_profiles, profiles_json};
 
         // The ordinary start opens the existing OpenSCL4 window; no developer variable selects the old pilot window.
         assert_eq!(Interface::Window, interface_from(false));
@@ -10640,6 +10649,8 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     #[test]
     fn the_joint_appwindow_smoke_opens_a_saved_record_changes_a_setting_and_applies_an_imported_preset()
      {
+        use openscq30_lib::client::equalizer::{TransferProfile, profiles_json};
+
         // The ordinary start opens the existing window; the developer opt-in never selects the old pilot window.
         assert_eq!(Interface::Window, interface_from(false));
 
@@ -10882,14 +10893,8 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             ),
         ] {
             let path = directory.path().join(format!("{name}.json"));
-            std::fs::write(
-                &path,
-                profiles_json(&[TransferProfile {
-                    name: name.to_owned(),
-                    volume_adjustments: gains,
-                }]),
-            )
-            .expect("the test writes the profiles file");
+            std::fs::write(&path, profile_file([(name.to_owned(), gains)]))
+                .expect("the test writes the profiles file");
             seams.choose_import(&path);
             window.global::<Actions>().invoke_eq_import_file();
             wait(&window, &events, "the blocked import preview", |window| {
@@ -10923,10 +10928,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let backup = directory.path().join("before.json");
         std::fs::rename(&store_path, &backup).unwrap();
         std::fs::create_dir(&store_path).unwrap();
-        *seams.clipboard.lock().unwrap() = Some(profiles_json(&[TransferProfile {
-            name: "Refused".into(),
-            volume_adjustments: vec![0.0; 8],
-        }]));
+        *seams.clipboard.lock().unwrap() = Some(profile_file([("Refused".into(), vec![0.0; 8])]));
         let actions = window.global::<Actions>();
         actions.invoke_eq_import_paste();
         assert!(!window.global::<AppState>().get_import_blocked());
