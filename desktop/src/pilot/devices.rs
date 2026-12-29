@@ -289,11 +289,8 @@ impl Catalog {
     /// left behind would let a later Add reuse a handle another card already names. This is the startup catalog,
     /// before the window names any card by a handle; the live list keeps its own handles when a card leaves.
     pub(super) fn without_saved(mut self, mac: RedactedMac) -> Self {
-        let octets = mac.octets();
-        self.entries
-            .retain(|entry| entry.saved_mac().map(|saved| saved.octets()) != Some(octets));
-        self.unavailable
-            .retain(|record| record.mac.octets() != octets);
+        self.entries.retain(|entry| entry.saved_mac() != Some(mac));
+        self.unavailable.retain(|record| record.mac != mac);
         for (id, entry) in self.entries.iter_mut().enumerate() {
             entry.id = id;
         }

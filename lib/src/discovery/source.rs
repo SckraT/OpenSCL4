@@ -5,42 +5,7 @@ use std::fmt;
 use async_trait::async_trait;
 use uuid::Uuid;
 
-/// A device address whose diagnostic formatting hides the address.
-///
-/// This is a deliberate local duplicate of `openscl4_transport::RedactedMac`.
-/// `openscq30-lib` does not depend on `openscl4-transport` directly and the
-/// library manifest is out of scope for #489, so the portable discovery module
-/// keeps the same redaction contract without changing manifests. Keep
-/// `from_octets`, `octets`, `Debug` and `Display` identical to
-/// `core/crates/transport/src/lib.rs`; the golden test
-/// `redacted_mac_matches_the_transport_golden_contract` pins the literal
-/// outputs so the two copies cannot drift silently.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub struct RedactedMac([u8; 6]);
-
-impl RedactedMac {
-    /// Wraps the six bytes returned by Bluetooth discovery.
-    pub const fn from_octets(octets: [u8; 6]) -> Self {
-        Self(octets)
-    }
-
-    /// Returns the bytes needed by a transport to address the device.
-    pub const fn octets(self) -> [u8; 6] {
-        self.0
-    }
-}
-
-impl fmt::Debug for RedactedMac {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("<redacted-mac>")
-    }
-}
-
-impl fmt::Display for RedactedMac {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Debug::fmt(self, f)
-    }
-}
+pub use openscl4_transport::RedactedMac;
 
 /// Typed reason a discovery search could not return connection variants.
 ///
