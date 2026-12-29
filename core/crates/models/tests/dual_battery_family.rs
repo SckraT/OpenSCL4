@@ -21,9 +21,9 @@ mod tests {
 
     fn fixture(model: ModelDriver) -> &'static [u8] {
         match model {
-            ModelDriver::A3936 => include_bytes!("../../../data/a3936-pilot-state.bin"),
-            ModelDriver::A3952 => include_bytes!("../../../data/a3952-pilot-state.bin"),
-            ModelDriver::A3968 => include_bytes!("../../../data/a3968-pilot-state.bin"),
+            ModelDriver::A3936 => include_bytes!("../../../data/a3936-state.bin"),
+            ModelDriver::A3952 => include_bytes!("../../../data/a3952-state.bin"),
+            ModelDriver::A3968 => include_bytes!("../../../data/a3968-state.bin"),
             _ => unreachable!("dual-battery model"),
         }
     }

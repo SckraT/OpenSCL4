@@ -1624,7 +1624,7 @@ mod tests {
             ModelDriver::A3062,
             include_bytes!(concat!(
                 env!("CARGO_MANIFEST_DIR"),
-                "/../core/data/a3062-pilot-state.bin"
+                "/../core/data/a3062-state.bin"
             )),
         );
         assert_eq!(Some(SoundMode::Normal), state.sound_mode);
@@ -1935,7 +1935,7 @@ mod tests {
             ModelDriver::A3062,
             include_bytes!(concat!(
                 env!("CARGO_MANIFEST_DIR"),
-                "/../core/data/a3062-pilot-state.bin"
+                "/../core/data/a3062-state.bin"
             )),
         );
         modes.apply_view(&ready(state));
@@ -2244,7 +2244,7 @@ mod tests {
                 ModelDriver::A3947,
                 include_bytes!(concat!(
                     env!("CARGO_MANIFEST_DIR"),
-                    "/../core/data/a3947-pilot-state.bin"
+                    "/../core/data/a3947-state.bin"
                 )),
                 &[
                     "noiseCancelingMode",
@@ -2259,7 +2259,7 @@ mod tests {
                 ModelDriver::A3955,
                 include_bytes!(concat!(
                     env!("CARGO_MANIFEST_DIR"),
-                    "/../core/data/a3955-pilot-state.bin"
+                    "/../core/data/a3955-state.bin"
                 )),
                 &[
                     "noiseCancelingMode",
@@ -2274,7 +2274,7 @@ mod tests {
                 ModelDriver::A3959,
                 include_bytes!(concat!(
                     env!("CARGO_MANIFEST_DIR"),
-                    "/../core/data/a3959-pilot-state.bin"
+                    "/../core/data/a3959-state.bin"
                 )),
                 &[
                     "noiseCancelingMode",
@@ -2298,7 +2298,7 @@ mod tests {
                 ModelDriver::D1202,
                 include_bytes!(concat!(
                     env!("CARGO_MANIFEST_DIR"),
-                    "/../core/data/d1202-pilot-state.bin"
+                    "/../core/data/d1202-state.bin"
                 )),
                 &[
                     "noiseCancelingMode",
@@ -2313,7 +2313,7 @@ mod tests {
                 ModelDriver::D1202C,
                 include_bytes!(concat!(
                     env!("CARGO_MANIFEST_DIR"),
-                    "/../core/data/d1202c-pilot-state.bin"
+                    "/../core/data/d1202c-state.bin"
                 )),
                 &[
                     "noiseCancelingMode",
@@ -2355,7 +2355,7 @@ mod tests {
                 ModelDriver::A3062,
                 include_bytes!(concat!(
                     env!("CARGO_MANIFEST_DIR"),
-                    "/../core/data/a3062-pilot-state.bin"
+                    "/../core/data/a3062-state.bin"
                 )),
                 &[
                     "noiseCancelingMode",
@@ -2368,7 +2368,7 @@ mod tests {
                 ModelDriver::A3004,
                 include_bytes!(concat!(
                     env!("CARGO_MANIFEST_DIR"),
-                    "/../core/data/a3004-pilot-state.bin"
+                    "/../core/data/a3004-state.bin"
                 )),
                 &[],
             ),
@@ -2384,7 +2384,7 @@ mod tests {
                 ModelDriver::A3953,
                 include_bytes!(concat!(
                     env!("CARGO_MANIFEST_DIR"),
-                    "/../core/data/a3953-pilot-state.bin"
+                    "/../core/data/a3953-state.bin"
                 )),
                 // The A3953 registration exposes only the wind-noise toggle of
                 // its six-byte block.
@@ -2394,7 +2394,7 @@ mod tests {
                 ModelDriver::A3957,
                 include_bytes!(concat!(
                     env!("CARGO_MANIFEST_DIR"),
-                    "/../core/data/a3957-pilot-state.bin"
+                    "/../core/data/a3957-state.bin"
                 )),
                 &[
                     "noiseCancelingMode",
@@ -2720,7 +2720,7 @@ mod tests {
         let mut decoder = FrameDecoder::default();
         decoder.push(include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../core/data/a3954-pilot-state.bin"
+            "/../core/data/a3954-state.bin"
         )));
         let mut body = decoder
             .next_frame()

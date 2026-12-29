@@ -28,34 +28,34 @@ mod tests {
             .unwrap_or_else(|| panic!("{model:?} rejected its fixture"))
     }
 
-    const A3004: &[u8] = include_bytes!("../../../data/a3004-pilot-state.bin");
-    const A3005: &[u8] = include_bytes!("../../../data/a3005-pilot-state.bin");
+    const A3004: &[u8] = include_bytes!("../../../data/a3004-state.bin");
+    const A3005: &[u8] = include_bytes!("../../../data/a3005-state.bin");
     const A3027: &[u8] = include_bytes!("../../../data/a3027-state.bin");
     const A3030: &[u8] = include_bytes!("../../../data/a3030-state.bin");
-    const A3033: &[u8] = include_bytes!("../../../data/a3033-pilot-state.bin");
-    const A3062: &[u8] = include_bytes!("../../../data/a3062-pilot-state.bin");
-    const A3116: &[u8] = include_bytes!("../../../data/a3116-pilot-state.bin");
+    const A3033: &[u8] = include_bytes!("../../../data/a3033-state.bin");
+    const A3062: &[u8] = include_bytes!("../../../data/a3062-state.bin");
+    const A3116: &[u8] = include_bytes!("../../../data/a3116-state.bin");
 
     const A3031: &[u8] = include_bytes!("../../../data/a3031-state.bin");
     const A3909: &[u8] = include_bytes!("../../../data/a3909-state.bin");
     const A3926: &[u8] = include_bytes!("../../../data/a3926-state.bin");
     const A3930: &[u8] = include_bytes!("../../../data/a3930-state.bin");
-    const A3936: &[u8] = include_bytes!("../../../data/a3936-pilot-state.bin");
-    const A3944: &[u8] = include_bytes!("../../../data/a3944-pilot-state.bin");
-    const A3945: &[u8] = include_bytes!("../../../data/a3945-pilot-state.bin");
-    const A3947: &[u8] = include_bytes!("../../../data/a3947-pilot-state.bin");
-    const A3948: &[u8] = include_bytes!("../../../data/a3948-pilot-state.bin");
-    const A3949: &[u8] = include_bytes!("../../../data/a3949-pilot-state.bin");
+    const A3936: &[u8] = include_bytes!("../../../data/a3936-state.bin");
+    const A3944: &[u8] = include_bytes!("../../../data/a3944-state.bin");
+    const A3945: &[u8] = include_bytes!("../../../data/a3945-state.bin");
+    const A3947: &[u8] = include_bytes!("../../../data/a3947-state.bin");
+    const A3948: &[u8] = include_bytes!("../../../data/a3948-state.bin");
+    const A3949: &[u8] = include_bytes!("../../../data/a3949-state.bin");
     const A3951: &[u8] = include_bytes!("../../../data/a3951-state.bin");
-    const A3952: &[u8] = include_bytes!("../../../data/a3952-pilot-state.bin");
-    const A3953: &[u8] = include_bytes!("../../../data/a3953-pilot-state.bin");
-    const A3954: &[u8] = include_bytes!("../../../data/a3954-pilot-state.bin");
-    const A3955: &[u8] = include_bytes!("../../../data/a3955-pilot-state.bin");
-    const A3957: &[u8] = include_bytes!("../../../data/a3957-pilot-state.bin");
-    const A3959: &[u8] = include_bytes!("../../../data/a3959-pilot-state.bin");
-    const A3968: &[u8] = include_bytes!("../../../data/a3968-pilot-state.bin");
-    const D1202: &[u8] = include_bytes!("../../../data/d1202-pilot-state.bin");
-    const D1202C: &[u8] = include_bytes!("../../../data/d1202c-pilot-state.bin");
+    const A3952: &[u8] = include_bytes!("../../../data/a3952-state.bin");
+    const A3953: &[u8] = include_bytes!("../../../data/a3953-state.bin");
+    const A3954: &[u8] = include_bytes!("../../../data/a3954-state.bin");
+    const A3955: &[u8] = include_bytes!("../../../data/a3955-state.bin");
+    const A3957: &[u8] = include_bytes!("../../../data/a3957-state.bin");
+    const A3959: &[u8] = include_bytes!("../../../data/a3959-state.bin");
+    const A3968: &[u8] = include_bytes!("../../../data/a3968-state.bin");
+    const D1202: &[u8] = include_bytes!("../../../data/d1202-state.bin");
+    const D1202C: &[u8] = include_bytes!("../../../data/d1202c-state.bin");
 
     #[test]
     fn the_single_battery_models_report_the_measured_charging_flag() {

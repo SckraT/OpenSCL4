@@ -73,6 +73,10 @@ def snapshot(files: dict[str, bytes]) -> Snapshot:
             fingerprints[path] = hashlib.sha256(raw).hexdigest()
             if {"target", "node_modules"}.intersection(name.parts):
                 outside.add(path)
+            # The historical library metric includes build.rs. Runtime Rust is guarded in lib/src.
+            if (path.startswith("lib/") and name.suffix == ".rs"
+                    and not path.startswith(("lib/src/", "lib/tests/"))):
+                outside.add(path)
             for area, suffix in AREAS.items():
                 if path.startswith(area + "/") and name.suffix == suffix:
                     if not text and raw:

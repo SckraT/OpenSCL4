@@ -49,8 +49,8 @@ const IMMERSIVE_EXPERIENCE_CHOICES: [(&str, u8); 3] = [
     ("GamingMode", 0x01),
     ("MovieMode", 0x02),
 ];
-const A3955_STATE_FIXTURE: &[u8] = include_bytes!("../../../core/data/a3955-pilot-state.bin");
-const A3947_STATE_FIXTURE: &[u8] = include_bytes!("../../../core/data/a3947-pilot-state.bin");
+const A3955_STATE_FIXTURE: &[u8] = include_bytes!("../../../core/data/a3955-state.bin");
+const A3947_STATE_FIXTURE: &[u8] = include_bytes!("../../../core/data/a3947-state.bin");
 
 fn decoded_state(model: ModelDriver, frame_bytes: &[u8]) -> DeviceState {
     let mut decoder = FrameDecoder::default();

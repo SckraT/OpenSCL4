@@ -33,10 +33,10 @@ mod tests {
         }
     }
 
-    /// The measured P31i state from `core/data/d1202-pilot-state.bin`.
-    const D1202_STATE: &[u8] = include_bytes!("../../../data/d1202-pilot-state.bin");
-    /// The measured R60i NC state from `core/data/d1202c-pilot-state.bin`.
-    const D1202C_STATE: &[u8] = include_bytes!("../../../data/d1202c-pilot-state.bin");
+    /// The measured P31i state from `core/data/d1202-state.bin`.
+    const D1202_STATE: &[u8] = include_bytes!("../../../data/d1202-state.bin");
+    /// The measured R60i NC state from `core/data/d1202c-state.bin`.
+    const D1202C_STATE: &[u8] = include_bytes!("../../../data/d1202c-state.bin");
 
     /// The legacy `set_preset_eq` state body from
     /// `lib/src/devices/soundcore/d1202.rs`, with the serial replaced by the

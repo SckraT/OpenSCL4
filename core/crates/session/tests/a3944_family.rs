@@ -44,10 +44,10 @@ mod tests {
     const A3959_EQUALIZER_COMMAND: [u8; 2] = [0x02, 0x83];
     const AUTO_POWER_OFF_COMMAND: [u8; 2] = [0x01, 0x86];
 
-    const A3944_FRAME: &[u8] = include_bytes!("../../../data/a3944-pilot-state.bin");
-    const A3945_FRAME: &[u8] = include_bytes!("../../../data/a3945-pilot-state.bin");
-    const A3948_FRAME: &[u8] = include_bytes!("../../../data/a3948-pilot-state.bin");
-    const A3959_FRAME: &[u8] = include_bytes!("../../../data/a3959-pilot-state.bin");
+    const A3944_FRAME: &[u8] = include_bytes!("../../../data/a3944-state.bin");
+    const A3945_FRAME: &[u8] = include_bytes!("../../../data/a3945-state.bin");
+    const A3948_FRAME: &[u8] = include_bytes!("../../../data/a3948-state.bin");
+    const A3959_FRAME: &[u8] = include_bytes!("../../../data/a3959-state.bin");
 
     const SOUND_MODE_CYCLE_COMMAND: [u8; 2] = [0x06, 0x82];
     /// The legacy `SetAmbientSoundModeCycle` body for noise canceling and normal:

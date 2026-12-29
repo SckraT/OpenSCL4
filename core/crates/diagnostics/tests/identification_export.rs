@@ -233,7 +233,7 @@ mod tests {
         let fixtures = [
             StateFixture {
                 model: ModelDriver::A3004,
-                fixture: include_bytes!("../../../data/a3004-pilot-state.bin"),
+                fixture: include_bytes!("../../../data/a3004-state.bin"),
                 mask: Some((7, 23)),
                 serial: Some(b"3004TEST00000000"),
             },
@@ -323,7 +323,7 @@ mod tests {
 
     #[test]
     fn a3949_export_is_exact_while_state_discovery_accepts_trailing_bytes() {
-        let a3949 = suffix_body(include_bytes!("../../../data/a3949-pilot-state.bin"));
+        let a3949 = suffix_body(include_bytes!("../../../data/a3949-state.bin"));
         let a3951 = suffix_body(include_bytes!("../../../data/a3951-state.bin"));
         let a3951_identity = suffix_body(include_bytes!("../../../data/a3951-identity.bin"));
         assert_eq!(a3949.len(), 88);
@@ -485,8 +485,8 @@ mod tests {
         a3028[44..60].copy_from_slice(b"3028TEST00000000");
         let a3035 = suffix_body(include_bytes!("../../../data/a3035-state-reference.bin"));
         let a3040 = suffix_body(include_bytes!("../../../data/a3040-state-reference.bin"));
-        let a3936 = suffix_body(include_bytes!("../../../data/a3936-pilot-state.bin"));
-        let mut a3062 = suffix_body(include_bytes!("../../../data/a3062-pilot-state.bin"));
+        let a3936 = suffix_body(include_bytes!("../../../data/a3936-state.bin"));
+        let mut a3062 = suffix_body(include_bytes!("../../../data/a3062-state.bin"));
         a3062.resize(96, 0);
 
         let cases: [(&str, ModelDriver, Vec<u8>, &[u8]); 5] = [
@@ -570,7 +570,7 @@ mod tests {
         const UNKNOWN_SERIAL: &[u8] = b"9999UNKNOWN00000";
         const A3949_SERIAL: &[u8] = b"3949TEST00000000";
 
-        let mut marked_state = suffix_body(include_bytes!("../../../data/a3954-pilot-state.bin"));
+        let mut marked_state = suffix_body(include_bytes!("../../../data/a3954-state.bin"));
         marked_state[16..32].copy_from_slice(DEVICE_SERIAL);
         marked_state[38..44].copy_from_slice(CASE_SERIAL);
         let mut truncated_state = marked_state.clone();
@@ -752,7 +752,7 @@ mod tests {
         assert_eq!(CASE_SERIAL.len(), 6);
         assert_eq!(MAC.len(), 6);
 
-        let mut state_body = suffix_body(include_bytes!("../../../data/a3954-pilot-state.bin"));
+        let mut state_body = suffix_body(include_bytes!("../../../data/a3954-state.bin"));
         assert_eq!(state_body.len(), 165);
         state_body[16..32].copy_from_slice(DEVICE_SERIAL);
         state_body[38..44].copy_from_slice(CASE_SERIAL);

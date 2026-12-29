@@ -87,7 +87,7 @@ mod tests {
     const DUAL_CONNECTIONS_COMMAND: [u8; 2] = [0x0b, 0x84];
 
     /// Complete inbound `01 01` frames from `core/data`.
-    const A3005_STATE: &[u8] = include_bytes!("../../../data/a3005-pilot-state.bin");
+    const A3005_STATE: &[u8] = include_bytes!("../../../data/a3005-state.bin");
     const A3035_STATE: &[u8] = include_bytes!("../../../data/a3035-state-reference.bin");
     const A3040_STATE: &[u8] = include_bytes!("../../../data/a3040-state-reference.bin");
 

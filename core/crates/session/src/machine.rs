@@ -556,16 +556,16 @@ mod tests {
 
     use super::*;
 
-    const STATE: &[u8] = include_bytes!("../../../data/a3954-pilot-state.bin");
-    const A3062_STATE: &[u8] = include_bytes!("../../../data/a3062-pilot-state.bin");
+    const STATE: &[u8] = include_bytes!("../../../data/a3954-state.bin");
+    const A3062_STATE: &[u8] = include_bytes!("../../../data/a3062-state.bin");
     const A3062_PEERS: &[u8] = include_bytes!("../../../data/a3062-dual-connections.bin");
     const A3062_NORMAL: &[u8] = include_bytes!("../../../data/a3062-mode-normal.bin");
     const A3062_TRANSPARENCY: &[u8] = include_bytes!("../../../data/a3062-mode-transparency.bin");
     // The a3062-anc/transparency frame from conformance.json.
     const A3062_TRANSPARENCY_WRITE: &[u8] =
         b"\x08\xee\0\0\0\x06\x81\x10\0\x01\x51\x01\x01\0\x05\xe6";
-    const A3949_STATE: &[u8] = include_bytes!("../../../data/a3949-pilot-state.bin");
-    const A3116_STATE: &[u8] = include_bytes!("../../../data/a3116-pilot-state.bin");
+    const A3949_STATE: &[u8] = include_bytes!("../../../data/a3949-state.bin");
+    const A3116_STATE: &[u8] = include_bytes!("../../../data/a3116-state.bin");
     /// The published A3028 body from `core/data/a3028-a3029-mode-reference.json`.
     const A3028_STATE: &[u8] = &[
         0x05, 0x00, 0xfe, 0xfe, 0x3c, 0xb4, 0x8f, 0xa0, 0x8e, 0xb4, 0x74, 0x88, 0x00, 0x00, 0x00,

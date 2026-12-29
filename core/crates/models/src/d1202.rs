@@ -631,10 +631,10 @@ fn spatial_audio_enable_command(mode: SpatialAudioMode) -> Result<SpatialAudioCo
 mod tests {
     use super::*;
 
-    /// The measured P31i state body from `core/data/d1202-pilot-state.bin`.
-    const P31I: &[u8] = include_bytes!("../../../data/d1202-pilot-state.bin");
-    /// The measured R60i NC state body from `core/data/d1202c-pilot-state.bin`.
-    const R60I: &[u8] = include_bytes!("../../../data/d1202c-pilot-state.bin");
+    /// The measured P31i state body from `core/data/d1202-state.bin`.
+    const P31I: &[u8] = include_bytes!("../../../data/d1202-state.bin");
+    /// The measured R60i NC state body from `core/data/d1202c-state.bin`.
+    const R60I: &[u8] = include_bytes!("../../../data/d1202c-state.bin");
 
     fn body(fixture: &[u8]) -> &[u8] {
         &fixture[9..fixture.len() - 1]

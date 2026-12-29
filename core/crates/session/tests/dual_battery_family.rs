@@ -60,9 +60,9 @@ mod tests {
     const A3936_LEFT_DOUBLE_ACTION: usize = A3936_BUTTONS + 5;
     const A3968_LEFT_SINGLE_ACTION: usize = A3968_BUTTONS;
 
-    const A3936_FRAME: &[u8] = include_bytes!("../../../data/a3936-pilot-state.bin");
-    const A3952_FRAME: &[u8] = include_bytes!("../../../data/a3952-pilot-state.bin");
-    const A3968_FRAME: &[u8] = include_bytes!("../../../data/a3968-pilot-state.bin");
+    const A3936_FRAME: &[u8] = include_bytes!("../../../data/a3936-state.bin");
+    const A3952_FRAME: &[u8] = include_bytes!("../../../data/a3952-state.bin");
+    const A3968_FRAME: &[u8] = include_bytes!("../../../data/a3968-state.bin");
 
     // Golden `04 83` enabled-flag and `04 81` action bodies from the legacy
     // `SetButtonConfigurationEnabled` and `SetButtonConfiguration` builders.

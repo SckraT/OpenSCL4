@@ -175,7 +175,7 @@ mod tests {
 
     #[test]
     fn the_a3062_serial_is_masked_before_the_manifest() {
-        let body = frame_body(include_bytes!("../../../data/a3062-pilot-state.bin"));
+        let body = frame_body(include_bytes!("../../../data/a3062-state.bin"));
         let mut body = body;
         body[7..23].copy_from_slice(A3062_SERIAL);
         let mut session = DiagnosticSession::new(ModelDriver::A3062);
@@ -202,7 +202,7 @@ mod tests {
 
     #[test]
     fn the_a3954_device_and_case_serials_are_masked_before_the_manifest() {
-        let mut body = frame_body(include_bytes!("../../../data/a3954-pilot-state.bin"));
+        let mut body = frame_body(include_bytes!("../../../data/a3954-state.bin"));
         body[16..32].copy_from_slice(A3954_SERIAL);
         body[38..44].copy_from_slice(A3954_CASE_SERIAL);
         let mut session = DiagnosticSession::new(ModelDriver::A3954);
@@ -292,7 +292,7 @@ mod tests {
         let mut tap = openscl4_diagnostics::WireTap::new(NonZeroUsize::new(4).unwrap());
         tap.set_enabled(true);
         let mut decoder = FrameDecoder::default();
-        decoder.push(include_bytes!("../../../data/a3062-pilot-state.bin"));
+        decoder.push(include_bytes!("../../../data/a3062-state.bin"));
         let state = decoder.next_frame().unwrap().unwrap();
         tap.record_frame(
             Duration::ZERO,
@@ -315,7 +315,7 @@ mod tests {
 
     #[test]
     fn the_issue_url_names_only_the_model_and_probe_statuses() {
-        let mut body = frame_body(include_bytes!("../../../data/a3062-pilot-state.bin"));
+        let mut body = frame_body(include_bytes!("../../../data/a3062-state.bin"));
         body[7..23].copy_from_slice(A3062_SERIAL);
         let mut session = DiagnosticSession::new(ModelDriver::A3062);
         session.record_probe(ProbeResult::from_reply(
@@ -342,7 +342,7 @@ mod tests {
 
     #[test]
     fn the_export_contains_the_three_entries_and_the_sanitized_capture() {
-        let mut body = frame_body(include_bytes!("../../../data/a3062-pilot-state.bin"));
+        let mut body = frame_body(include_bytes!("../../../data/a3062-state.bin"));
         body[7..23].copy_from_slice(A3062_SERIAL);
         let frame = openscl4_protocol::Frame {
             direction: Direction::Inbound,

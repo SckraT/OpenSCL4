@@ -28,7 +28,7 @@ fn a3949_state() -> DeviceState {
         ModelDriver::A3949,
         include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../core/data/a3949-pilot-state.bin"
+            "/../core/data/a3949-state.bin"
         )),
     )
 }
@@ -38,7 +38,7 @@ fn a3954_state() -> DeviceState {
         ModelDriver::A3954,
         include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../core/data/a3954-pilot-state.bin"
+            "/../core/data/a3954-state.bin"
         )),
     )
 }
@@ -48,7 +48,7 @@ fn a3955_state() -> DeviceState {
         ModelDriver::A3955,
         include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../core/data/a3955-pilot-state.bin"
+            "/../core/data/a3955-state.bin"
         )),
     )
 }

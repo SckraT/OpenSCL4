@@ -24,14 +24,14 @@ mod tests {
         vec![
             ReviewedFixture {
                 model: ModelDriver::A3004,
-                fixture: include_bytes!("../../../data/a3004-pilot-state.bin"),
+                fixture: include_bytes!("../../../data/a3004-state.bin"),
                 framing: ChecksumKind::Suffix,
                 length: 61,
                 masks: &[(7, 23)],
             },
             ReviewedFixture {
                 model: ModelDriver::A3005,
-                fixture: include_bytes!("../../../data/a3005-pilot-state.bin"),
+                fixture: include_bytes!("../../../data/a3005-state.bin"),
                 framing: ChecksumKind::Suffix,
                 length: 55,
                 masks: &[(7, 23)],
@@ -59,21 +59,21 @@ mod tests {
             },
             ReviewedFixture {
                 model: ModelDriver::A3033,
-                fixture: include_bytes!("../../../data/a3033-pilot-state.bin"),
+                fixture: include_bytes!("../../../data/a3033-state.bin"),
                 framing: ChecksumKind::Suffix,
                 length: 34,
                 masks: &[(17, 33)],
             },
             ReviewedFixture {
                 model: ModelDriver::A3062,
-                fixture: include_bytes!("../../../data/a3062-pilot-state.bin"),
+                fixture: include_bytes!("../../../data/a3062-state.bin"),
                 framing: ChecksumKind::Suffix,
                 length: 95,
                 masks: &[(7, 23)],
             },
             ReviewedFixture {
                 model: ModelDriver::A3116,
-                fixture: include_bytes!("../../../data/a3116-pilot-state.bin"),
+                fixture: include_bytes!("../../../data/a3116-state.bin"),
                 framing: ChecksumKind::None,
                 length: 36,
                 masks: &[(10, 26)],
@@ -108,84 +108,84 @@ mod tests {
             },
             ReviewedFixture {
                 model: ModelDriver::A3944,
-                fixture: include_bytes!("../../../data/a3944-pilot-state.bin"),
+                fixture: include_bytes!("../../../data/a3944-state.bin"),
                 framing: ChecksumKind::Suffix,
                 length: 88,
                 masks: &[(16, 32)],
             },
             ReviewedFixture {
                 model: ModelDriver::A3945,
-                fixture: include_bytes!("../../../data/a3945-pilot-state.bin"),
+                fixture: include_bytes!("../../../data/a3945-state.bin"),
                 framing: ChecksumKind::Suffix,
                 length: 72,
                 masks: &[(16, 32)],
             },
             ReviewedFixture {
                 model: ModelDriver::A3947,
-                fixture: include_bytes!("../../../data/a3947-pilot-state.bin"),
+                fixture: include_bytes!("../../../data/a3947-state.bin"),
                 framing: ChecksumKind::Suffix,
                 length: 159,
                 masks: &[(16, 32)],
             },
             ReviewedFixture {
                 model: ModelDriver::A3948,
-                fixture: include_bytes!("../../../data/a3948-pilot-state.bin"),
+                fixture: include_bytes!("../../../data/a3948-state.bin"),
                 framing: ChecksumKind::Suffix,
                 length: 88,
                 masks: &[(16, 32)],
             },
             ReviewedFixture {
                 model: ModelDriver::A3949,
-                fixture: include_bytes!("../../../data/a3949-pilot-state.bin"),
+                fixture: include_bytes!("../../../data/a3949-state.bin"),
                 framing: ChecksumKind::Suffix,
                 length: 88,
                 masks: &[(16, 32)],
             },
             ReviewedFixture {
                 model: ModelDriver::A3953,
-                fixture: include_bytes!("../../../data/a3953-pilot-state.bin"),
+                fixture: include_bytes!("../../../data/a3953-state.bin"),
                 framing: ChecksumKind::Suffix,
                 length: 158,
                 masks: &[(16, 32)],
             },
             ReviewedFixture {
                 model: ModelDriver::A3954,
-                fixture: include_bytes!("../../../data/a3954-pilot-state.bin"),
+                fixture: include_bytes!("../../../data/a3954-state.bin"),
                 framing: ChecksumKind::Suffix,
                 length: 165,
                 masks: &[(16, 32), (38, 44)],
             },
             ReviewedFixture {
                 model: ModelDriver::A3955,
-                fixture: include_bytes!("../../../data/a3955-pilot-state.bin"),
+                fixture: include_bytes!("../../../data/a3955-state.bin"),
                 framing: ChecksumKind::Suffix,
                 length: 155,
                 masks: &[(16, 32)],
             },
             ReviewedFixture {
                 model: ModelDriver::A3957,
-                fixture: include_bytes!("../../../data/a3957-pilot-state.bin"),
+                fixture: include_bytes!("../../../data/a3957-state.bin"),
                 framing: ChecksumKind::Suffix,
                 length: 154,
                 masks: &[(16, 32)],
             },
             ReviewedFixture {
                 model: ModelDriver::A3959,
-                fixture: include_bytes!("../../../data/a3959-pilot-state.bin"),
+                fixture: include_bytes!("../../../data/a3959-state.bin"),
                 framing: ChecksumKind::Suffix,
                 length: 91,
                 masks: &[(16, 32)],
             },
             ReviewedFixture {
                 model: ModelDriver::D1202,
-                fixture: include_bytes!("../../../data/d1202-pilot-state.bin"),
+                fixture: include_bytes!("../../../data/d1202-state.bin"),
                 framing: ChecksumKind::Suffix,
                 length: 152,
                 masks: &[(16, 32)],
             },
             ReviewedFixture {
                 model: ModelDriver::D1202C,
-                fixture: include_bytes!("../../../data/d1202c-pilot-state.bin"),
+                fixture: include_bytes!("../../../data/d1202c-state.bin"),
                 framing: ChecksumKind::Suffix,
                 length: 152,
                 masks: &[(16, 32)],
@@ -300,7 +300,7 @@ mod tests {
 
     #[test]
     fn a_decoder_accepted_length_outside_the_reviewed_policy_stays_metadata_only() {
-        let mut extended = suffix_body(include_bytes!("../../../data/a3944-pilot-state.bin"));
+        let mut extended = suffix_body(include_bytes!("../../../data/a3944-state.bin"));
         assert_eq!(extended.len(), 88);
         extended.resize(89, 0);
 
@@ -452,7 +452,7 @@ mod tests {
             ),
             (
                 ModelDriver::A3936,
-                suffix_body(include_bytes!("../../../data/a3936-pilot-state.bin")),
+                suffix_body(include_bytes!("../../../data/a3936-state.bin")),
             ),
             (
                 ModelDriver::A3939,
@@ -464,11 +464,11 @@ mod tests {
             ),
             (
                 ModelDriver::A3952,
-                suffix_body(include_bytes!("../../../data/a3952-pilot-state.bin")),
+                suffix_body(include_bytes!("../../../data/a3952-state.bin")),
             ),
             (
                 ModelDriver::A3968,
-                suffix_body(include_bytes!("../../../data/a3968-pilot-state.bin")),
+                suffix_body(include_bytes!("../../../data/a3968-state.bin")),
             ),
         ];
         assert_eq!(cases.len(), 15);
@@ -539,7 +539,7 @@ mod tests {
 
     #[test]
     fn discovery_and_alternative_formats_do_not_grant_export_permission() {
-        let a3949 = suffix_body(include_bytes!("../../../data/a3949-pilot-state.bin"));
+        let a3949 = suffix_body(include_bytes!("../../../data/a3949-state.bin"));
         for length in [89, 120] {
             let mut extended = a3949.clone();
             extended.resize(length, 0);
@@ -556,7 +556,7 @@ mod tests {
             );
         }
 
-        let mut a3062 = suffix_body(include_bytes!("../../../data/a3062-pilot-state.bin"));
+        let mut a3062 = suffix_body(include_bytes!("../../../data/a3062-state.bin"));
         a3062.resize(96, 0);
         assert_eq!(registry::identify_state(&a3062), Ok(ModelDriver::A3062));
         assert_metadata_only(
@@ -644,7 +644,7 @@ mod tests {
 
     #[test]
     fn a3954_and_d1301_extra_identifier_ranges_are_masked_before_any_encoding() {
-        let mut a3954 = suffix_body(include_bytes!("../../../data/a3954-pilot-state.bin"));
+        let mut a3954 = suffix_body(include_bytes!("../../../data/a3954-state.bin"));
         assert_eq!(a3954.len(), 165);
         a3954[16..32].copy_from_slice(b"3954LEAKSERIAL12");
         a3954[38..44].copy_from_slice(b"CASE99");
@@ -876,7 +876,7 @@ mod tests {
 
     #[test]
     fn serial_variants_and_model_conflicts_are_reviewed() {
-        let mut zero_serial = suffix_body(include_bytes!("../../../data/a3954-pilot-state.bin"));
+        let mut zero_serial = suffix_body(include_bytes!("../../../data/a3954-state.bin"));
         zero_serial[16..32].copy_from_slice(b"0000000000000000");
         zero_serial[38..44].copy_from_slice(b"CASE99");
         assert!(
@@ -901,7 +901,7 @@ mod tests {
         assert_eq!(probe.status(), ProbeStatus::Ok);
         assert_eq!(probe_body(&probe, ChecksumKind::Suffix), expected);
 
-        let a3944 = suffix_body(include_bytes!("../../../data/a3944-pilot-state.bin"));
+        let a3944 = suffix_body(include_bytes!("../../../data/a3944-state.bin"));
         let mut foreign_serial = a3944.clone();
         foreign_serial[16..32].copy_from_slice(b"3948TEST00000000");
         assert_metadata_only(

@@ -823,13 +823,13 @@ mod tests {
         let state = |model| {
             let fixture = match model {
                 ModelDriver::A3954 => {
-                    include_bytes!("../../../core/data/a3954-pilot-state.bin").as_slice()
+                    include_bytes!("../../../core/data/a3954-state.bin").as_slice()
                 }
                 ModelDriver::A3062 => {
-                    include_bytes!("../../../core/data/a3062-pilot-state.bin").as_slice()
+                    include_bytes!("../../../core/data/a3062-state.bin").as_slice()
                 }
                 ModelDriver::A3949 => {
-                    include_bytes!("../../../core/data/a3949-pilot-state.bin").as_slice()
+                    include_bytes!("../../../core/data/a3949-state.bin").as_slice()
                 }
                 other => panic!("no fixture for {}", other.code()),
             };

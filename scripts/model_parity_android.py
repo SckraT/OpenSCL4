@@ -39,6 +39,11 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
+try:
+    from parity_sources import mask_test_source, rust_test_names, skip_balanced
+except ModuleNotFoundError:
+    from scripts.parity_sources import mask_test_source, rust_test_names, skip_balanced
+
 ROOT = Path(__file__).resolve().parents[1]
 DATA_RELATIVE = "docs/model-parity-android.json"
 REGISTRY_RELATIVE = "docs/model-parity-1.2.json"
@@ -67,13 +72,6 @@ RUN_EVIDENCE_PATH = re.compile(
 RUN_EVIDENCE_ANCHOR = re.compile(r"^(?:PASS|FAIL)(?:\([^)]*\))? ")
 MAC_LITERAL = re.compile(r"(?<![0-9A-Fa-f:])(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}(?![0-9A-Fa-f:])")
 TEST_LANGUAGES = {".rs": "rust", ".kt": "kotlin", ".py": "python"}
-RUST_TEST_ATTRIBUTE = re.compile(
-    r"#\[\s*(?:[A-Za-z_][A-Za-z0-9_]*::)*(?:test|rstest)\b"
-)
-RUST_TEST_FN = re.compile(
-    r"\s*(?:pub(?:\s*\([^)]*\))?\s+)?(?:default\s+)?(?:const\s+)?(?:async\s+)?"
-    r"(?:unsafe\s+)?(?:extern\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)\s*[<(]"
-)
 KOTLIN_TEST_ANNOTATION = re.compile(r"@(?:[A-Za-z_][A-Za-z0-9_]*\.)*Test\b")
 KOTLIN_TEST_FN = re.compile(
     r"fun\s+(?:<[^>{}()]*>\s*)?(?:`([^`\n]+)`|([A-Za-z_][A-Za-z0-9_]*))\s*\("
@@ -237,133 +235,9 @@ class GateError(Exception):
 # -- test references -------------------------------------------------------
 
 
-def _skip_balanced(text: str, start: int, opening: str, closing: str) -> int:
-    """Returns the offset just after a balanced group, or the text length."""
-    depth = 0
-    index = start
-    while index < len(text):
-        if text[index] == opening:
-            depth += 1
-        elif text[index] == closing:
-            depth -= 1
-            if depth == 0:
-                return index + 1
-        index += 1
-    return len(text)
-
-
-def _mask_test_source(text: str, language: str) -> str:
-    """Blanks comments and literals of a test source while keeping offsets.
-
-    A `test:` reference has to resolve to a real declaration, never to a word
-    that merely occurs in a comment, a doc line or a string literal.
-    """
-    chars = list(text)
-    length = len(text)
-
-    def blank(start: int, end: int) -> None:
-        for position in range(start, min(end, length)):
-            if chars[position] not in "\r\n":
-                chars[position] = " "
-
-    def block_comment_end(start: int) -> int:
-        depth = 0
-        index = start
-        while index < length:
-            if text.startswith("/*", index):
-                depth += 1
-                index += 2
-            elif text.startswith("*/", index):
-                depth -= 1
-                index += 2
-                if depth == 0:
-                    return index
-            else:
-                index += 1
-        return length
-
-    index = 0
-    while index < length:
-        char = text[index]
-        if text.startswith("//", index):
-            end = text.find("\n", index)
-            end = length if end == -1 else end
-            blank(index, end)
-            index = end
-            continue
-        if text.startswith("/*", index):
-            end = block_comment_end(index)
-            blank(index, end)
-            index = end
-            continue
-        if language == "rust" and char in "rbc":
-            raw = re.match(r"(?:b|c)?r(#*)\"", text[index:])
-            if raw is not None and (
-                index == 0 or not (text[index - 1].isalnum() or text[index - 1] == "_")
-            ):
-                closing = '"' + raw.group(1)
-                end = text.find(closing, index + raw.end())
-                end = length if end == -1 else end + len(closing)
-                blank(index, end)
-                index = end
-                continue
-        if language == "kotlin" and text.startswith('"""', index):
-            end = text.find('"""', index + 3)
-            end = length if end == -1 else end + 3
-            blank(index, end)
-            index = end
-            continue
-        if char in ('"', "'"):
-            if language == "rust" and char == "'":
-                literal = re.match(
-                    r"'(?:\\(?:x[0-9A-Fa-f]{2}|u\{[0-9A-Fa-f]+\}|.)|[^'\\\n])'",
-                    text[index:],
-                )
-                if literal is None:
-                    index += 1
-                    continue
-                end = index + literal.end()
-            else:
-                end = index + 1
-                while end < length:
-                    if text[end] == "\\":
-                        end += 2
-                        continue
-                    if text[end] == char:
-                        end += 1
-                        break
-                    if text[end] in "\r\n":
-                        break
-                    end += 1
-            blank(index, end)
-            index = end
-            continue
-        index += 1
-    return "".join(chars)
-
-
-def _rust_test_names(text: str) -> set[str]:
-    """Names of Rust functions that carry a literal `#[test]`/`#[tokio::test]`."""
-    masked = _mask_test_source(text, "rust")
-    names: set[str] = set()
-    for attribute in RUST_TEST_ATTRIBUTE.finditer(masked):
-        opening = masked.find("#[", attribute.start())
-        end = _skip_balanced(masked, opening + 1, "[", "]")
-        while True:
-            while end < len(masked) and masked[end].isspace():
-                end += 1
-            if not masked.startswith("#[", end):
-                break
-            end = _skip_balanced(masked, end + 1, "[", "]")
-        function = RUST_TEST_FN.match(masked, end)
-        if function is not None:
-            names.add(function.group(1))
-    return names
-
-
 def _kotlin_test_names(text: str) -> set[str]:
     """Names of Kotlin functions annotated with a JUnit-style `@Test`."""
-    masked = _mask_test_source(text, "kotlin")
+    masked = mask_test_source(text, "kotlin")
     names: set[str] = set()
     for annotation in KOTLIN_TEST_ANNOTATION.finditer(masked):
         end = annotation.end()
@@ -373,7 +247,7 @@ def _kotlin_test_names(text: str) -> set[str]:
             if end >= len(masked):
                 break
             if masked[end] == "(":
-                end = _skip_balanced(masked, end, "(", ")")
+                end = skip_balanced(masked, end, "(", ")")
                 continue
             if masked[end] == "@":
                 other = re.match(r"@[A-Za-z_][A-Za-z0-9_.]*", masked[end:])
@@ -419,7 +293,7 @@ def _is_test_source_path(path_text: str, language: str, text: str) -> bool:
     if language == "rust":
         if "tests" in directories or name.endswith(("_test.rs", "_tests.rs")):
             return True
-        return "#[cfg(test)]" in _mask_test_source(text, "rust")
+        return "#[cfg(test)]" in mask_test_source(text, "rust")
     if language == "kotlin":
         return any(
             directories[index] == "src"
@@ -1112,7 +986,7 @@ class AndroidGate:
                 capability_id = capability.get("id")
                 statuses = []
                 exceptions = set()
-                for surface in ("desktop-pilot", "cli"):
+                for surface in ("desktop-session", "cli"):
                     status, exception = _cell_status(capability.get(surface, "unknown"))
                     statuses.append(status)
                     if exception:
@@ -1293,6 +1167,12 @@ class AndroidGate:
     def _resolve_baseline_reference(self, reference: str) -> str | None:
         """Only legacy rows and their historical call sites may use the source archive."""
         contract = _contract_module()
+        if reference.startswith("source:lib/src/devices/"):
+            path, _, anchor = reference.removeprefix("source:").partition("::")
+            error = contract.resolve_historical_source(
+                self.root, path, anchor or None, self.data.get("sourceRevision")
+            )
+            return f"evidence target {path} does not exist: {error}" if error else None
         citation = contract.historical_android_source_reference(reference)
         if citation is None:
             if reference.startswith("source:"):
@@ -1323,29 +1203,27 @@ class AndroidGate:
         if kind == "matrix":
             return self._resolve_matrix(rest, model_code, capability_id)
         path_text, _, anchor = rest.partition("::")
+        if not path_text or "\\" in path_text or ".." in path_text.split("/") or Path(path_text).is_absolute():
+            return f"evidence needs a repository-relative path: {path_text!r}"
         if kind == "run":
             return self._resolve_run(path_text, anchor)
         if kind == "test":
             return self._resolve_test(path_text, anchor)
         path = self.root / path_text
         if not path.is_file():
-            if path_text.startswith("lib/src/devices/"):
-                error = _contract_module().resolve_historical_source(
-                    self.root,
-                    path_text,
-                    anchor or None,
-                    self.data.get("sourceRevision"),
-                )
-                if error is None:
-                    return None
-                return f"evidence target {path_text} does not exist: {error}"
             return f"evidence target {path_text} does not exist"
         if not anchor:
+            if kind == "source":
+                return f"source evidence {path_text} needs an anchor"
             return None
         try:
             text = path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as error:
             return f"evidence target {path_text} is unreadable: {error}"
+        if kind == "source" and path.suffix in (".rs", ".kt"):
+            # A few storage references identify a SQL query embedded in a literal.
+            sql = anchor.startswith(("INSERT ", "DELETE ", "SELECT "))
+            text = mask_test_source(text, TEST_LANGUAGES[path.suffix], keep_strings=sql)
         if anchor not in text:
             return f"evidence target {path_text} does not contain {anchor!r}"
         return None
@@ -1388,11 +1266,11 @@ class AndroidGate:
         if cache is None:
             cache = {}
             self._test_names_cache = cache
-        cache_key = (language, str(path))
+        cache_key = (language, str(path), text)
         if language == "rust":
             names = cache.get(cache_key)
             if names is None:
-                names = _rust_test_names(text)
+                names = rust_test_names(text)
                 cache[cache_key] = names
             if name not in names:
                 return (
@@ -1460,7 +1338,7 @@ class AndroidGate:
             text = path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as error:
             return f"evidence target {path_text} is unreadable: {error}"
-        if anchor not in text:
+        if anchor not in text.splitlines():
             return f"evidence target {path_text} does not contain {anchor!r}"
         return None
 

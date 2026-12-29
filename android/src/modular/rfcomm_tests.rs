@@ -46,7 +46,7 @@ use super::{
 const TIMEOUT: Duration = Duration::from_secs(15);
 const A3954_IDENTITY_REPLY: &[u8] =
     b"\x09\xff\0\0\x01\x01\x05\x24\x0004.2904.29A3954DEMO0000000\xb8";
-const A3954_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3954-pilot-state.bin");
+const A3954_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3954-state.bin");
 /// A Soundcore vendor-prefixed Service UUID used by a test A3954 target.
 const TEST_SERVICE_UUID: &str = "0cf12d31-fac3-4553-bd80-d6832e703954";
 

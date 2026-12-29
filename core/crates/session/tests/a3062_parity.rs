@@ -1,7 +1,7 @@
 //! Exercises the A3062 parity operations of the modular session.
 //!
 //! Every write is checked against the frame the legacy driver builds and a
-//! read-back derived from the measured `core/data/a3062-pilot-state.bin`
+//! read-back derived from the measured `core/data/a3062-state.bin`
 //! capture. The peer list replay is the masked `0B 01` capture.
 
 #![forbid(unsafe_code)]
@@ -41,7 +41,7 @@ mod tests {
 
     use super::capture_replay::{Exchange, Replay};
 
-    const STATE_FRAME: &[u8] = include_bytes!("../../../data/a3062-pilot-state.bin");
+    const STATE_FRAME: &[u8] = include_bytes!("../../../data/a3062-state.bin");
     const PEERS_FRAME: &[u8] = include_bytes!("../../../data/a3062-dual-connections.bin");
     /// The captured list with its first record only: the page a device reports
     /// after the second remembered peer was forgotten. Derived from

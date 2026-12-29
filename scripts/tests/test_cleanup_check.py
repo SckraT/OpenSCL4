@@ -45,6 +45,7 @@ class CleanupCheckTest(unittest.TestCase):
             ("desktop/src/win.rs", "android/buildSrc/src/win.rs"),
             ("android/app/src/main/Win.kt", "android/app/src/test/foo/Win.kt"),
             ("lib/src/worker.rs", "lib/tests/worker.rs"),
+            ("lib/src/worker.rs", "lib/shared/worker.rs"),
         ]:
             with self.subTest(dst=dst):
                 body = b"// previously measured source"

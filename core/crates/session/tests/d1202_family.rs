@@ -29,10 +29,10 @@ mod tests {
     use openscl4_transport_mock::VirtualA3028;
     use tokio::sync::mpsc;
 
-    /// The measured P31i state from `core/data/d1202-pilot-state.bin`.
-    const D1202_STATE: &[u8] = include_bytes!("../../../data/d1202-pilot-state.bin");
-    /// The measured R60i NC state from `core/data/d1202c-pilot-state.bin`.
-    const D1202C_STATE: &[u8] = include_bytes!("../../../data/d1202c-pilot-state.bin");
+    /// The measured P31i state from `core/data/d1202-state.bin`.
+    const D1202_STATE: &[u8] = include_bytes!("../../../data/d1202-state.bin");
+    /// The measured R60i NC state from `core/data/d1202c-state.bin`.
+    const D1202C_STATE: &[u8] = include_bytes!("../../../data/d1202c-state.bin");
 
     const IDENTITY_COMMAND: [u8; 2] = [0x01, 0x05];
     const STATE_COMMAND: [u8; 2] = [0x01, 0x01];

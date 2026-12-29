@@ -133,7 +133,7 @@ mod tests {
     /// stay read-only and must not send any outbound write.
     #[tokio::test(start_paused = true)]
     async fn an_extended_a3944_state_stays_read_only() {
-        const A3944_STATE: &[u8] = include_bytes!("../../../data/a3944-pilot-state.bin");
+        const A3944_STATE: &[u8] = include_bytes!("../../../data/a3944-state.bin");
         let mut body = A3944_STATE[9..A3944_STATE.len() - 1].to_vec();
         body.extend_from_slice(b"SYNTHETIC-TAIL");
         let state = encode_frame(Direction::Inbound, STATE_COMMAND, &body).expect("state frame");

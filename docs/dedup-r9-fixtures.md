@@ -59,7 +59,7 @@ Product-строки не изменились. Новый `test_fixtures.rs` о
 ## 3. Поведение и риски
 
 - `a3954_state()` и `a3949_state()` возвращают тот же `DeviceState`: те же
-  `core/data/*-pilot-state.bin`, тот же драйвер и тот же `FrameDecoder`.
+  `core/data/*-state.bin`, тот же драйвер и тот же `FrameDecoder`.
   У общего декодера общее `expect`-сообщение при повреждённой фикстуре; успешные
   сценарии и проверки не менялись.
 - `app_settings.rs` получает окно без seed, как и раньше; `app_wiring.rs` —
