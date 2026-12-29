@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 """Fail-closed architectural boundary check for the modular OpenSCL4 clients.
 
-The migration keeps the legacy protocol drivers, the former session API and
-the monolithic desktop controller available as release paths.  The modular
-clients must not grow new dependencies on them.  This check scans the modular
-source paths and stops on any occurrence that is not covered by an explicit,
-hand-maintained exception in scripts/legacy_boundary_allowlist.json.
+The previous protocol drivers, session API and monolithic desktop controller
+have been retired. This check scans the modular source paths and workspace
+manifests for dependencies on them. Any uncovered occurrence fails the gate.
+The reviewed exception registry is scripts/legacy_boundary_allowlist.json.
 
 What is checked automatically (source paths, not only Cargo packages)
 ---------------------------------------------------------------------
@@ -93,6 +92,8 @@ and lib/src/devices/** are skipped, see the human review notes below):
                             legacy modules or the openscq30-lib crate root
   * legacy-gui              libcosmic / the openscq30-gui package from any
                             protected crate (manifest or source)
+  * legacy-package          retired openscq30-lib-has / openscq30-lib-macros
+  * legacy-feature          retired legacy-protocol declaration
 
 Allowed shared surfaces (not legacy dependencies):
   * openscq30_lib::storage (including 1.x migration helpers such as
@@ -208,10 +209,13 @@ import argparse
 import json
 import re
 import sys
+import tomllib
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterable
+
+from check_cargo_boundaries import RETIRED_FEATURE, RETIRED_PACKAGES
 
 ROOT = Path(__file__).resolve().parents[1]
 ALLOWLIST_RELATIVE = "scripts/legacy_boundary_allowlist.json"
@@ -226,6 +230,7 @@ PROTECTED_AREAS = (
 )
 
 PROTECTED_MANIFESTS = (
+    "Cargo.toml",
     "lib/Cargo.toml",
     "desktop/Cargo.toml",
     "android/Cargo.toml",
@@ -251,6 +256,8 @@ RULES = {
     "legacy-android-adapter",
     "legacy-reexport",
     "legacy-gui",
+    "legacy-package",
+    "legacy-feature",
 }
 
 TARGET_DESCRIPTIONS = {
@@ -2144,13 +2151,43 @@ def scan_rust_source(
     return occurrences
 
 
+def parse_manifest(relative: str, text: str) -> dict:
+    try:
+        return tomllib.loads(text)
+    except tomllib.TOMLDecodeError as error:
+        raise ConfigError(f"cannot parse {relative}: {error}") from error
+
+
 def scan_manifest(relative: str, text: str) -> list[Occurrence]:
-    occurrences: list[Occurrence] = []
-    for number, raw_line in enumerate(text.splitlines(), 1):
-        line = raw_line.split("#", 1)[0]
-        for target in ("libcosmic", "openscq30-gui"):
-            if re.search(rf"(?<![A-Za-z0-9_-]){re.escape(target)}(?![A-Za-z0-9_-])", line):
-                occurrences.append(Occurrence(relative, number, "legacy-gui", target))
+    manifest = parse_manifest(relative, text)
+    packages = set()
+    name = manifest.get("package", {}).get("name")
+    if isinstance(name, str):
+        packages.add(name)
+    tables = [manifest, manifest.get("workspace", {}), *manifest.get("target", {}).values()]
+    dependencies = [
+        table.get(section, {})
+        for table in tables
+        for section in ("dependencies", "build-dependencies", "dev-dependencies")
+    ]
+    dependencies.extend(manifest.get("patch", {}).values())
+    for table in dependencies:
+        for name, spec in table.items():
+            packages.add(spec.get("package", name) if isinstance(spec, dict) else name)
+    forbidden = [(RETIRED_PACKAGES[name], name) for name in sorted(packages & RETIRED_PACKAGES.keys())]
+    if RETIRED_FEATURE in manifest.get("features", {}):
+        forbidden.append(("legacy-feature", RETIRED_FEATURE))
+
+
+    occurrences = []
+    for rule, name in forbidden:
+        name_token = re.compile(rf"(?<![A-Za-z0-9_-]){re.escape(name)}(?![A-Za-z0-9_-])")
+        line = next(
+            (number for number, line in enumerate(text.splitlines(), 1)
+             if name_token.search(line.split("#", 1)[0])),
+            1,
+        )
+        occurrences.append(Occurrence(relative, line, rule, name))
     return occurrences
 
 
@@ -2479,6 +2516,16 @@ def _protected_manifests(root: Path) -> list[Path]:
                     f"protected manifest is missing or renamed: {relative} must exist"
                 )
             manifests.append(manifest)
+    try:
+        workspace = parse_manifest("Cargo.toml", (root / "Cargo.toml").read_text(encoding="utf-8")).get("workspace", {})
+    except (OSError, UnicodeDecodeError) as error:
+        raise ConfigError(f"cannot read Cargo.toml: {error}") from error
+    excluded = {path for pattern in workspace.get("exclude", []) for path in root.glob(pattern)}
+    for pattern in workspace.get("members", []):
+        for directory in root.glob(pattern):
+            manifest = directory / "Cargo.toml"
+            if directory not in excluded and manifest.is_file():
+                manifests.append(manifest)
     return sorted(set(manifests))
 
 

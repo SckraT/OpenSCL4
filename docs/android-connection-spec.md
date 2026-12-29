@@ -209,16 +209,15 @@ with an inline error. `UnsupportedInState` shows the current value and the avail
 `Disconnected` hands over to the connection UI. A newer write supersedes an older pending entry;
 stale outcomes are ignored. Quick tile and widget read confirmed state only.
 
-Desktop/Slint emits the confirmed snapshot after every write and a typed failure event for non-
-`Applied` outcomes. CLI prints one line per outcome and exits non-zero if any is not `Applied`.
-Legacy GUI maps non-`Applied` to its existing error path.
+Desktop and CLI consume the same typed session outcomes. Preserve the difference between
+an acknowledged action and a setting confirmed by a fresh read.
 
 ### 4.5 API impact
 
-Breaking change is allowed. Update the trait in `lib/src/api/device.rs`, the implementation, UniFFI
-(`android/src/device.rs` and serializable records), Android view model/editor/tile, desktop
-controller/settings event handling, CLI and legacy GUI. Update model/demo tests, `SettingTest.kt`
-(remove optimistic assertions) and every test that maps SET commands to empty ACKs.
+Trace the command and its confirmation through [SessionHandle](../core/crates/session/src/),
+the [UniFFI bridge](../android/src/modular/) and the [Android service](android-interface.md).
+Regenerate bindings when the exported contract changes. Cover read-back, ACK-only actions
+and interrupted writes in the session and affected clients.
 
 ## 5. Setting availability (decisions #21, #26, #27)
 
@@ -309,9 +308,9 @@ starts a second retry loop for the same device.
 4. An explicit disconnect, device switch or service shutdown cancels pending recovery for
    the old target. Late callbacks cannot take control away from the newly selected device.
 
-### 6.1 Module and states
+### 6.1 Module and states (historical)
 
-Add a shared Rust `ConnectionSession` between `RfcommConnection` and `PacketIOController`. It owns
+The previous design placed a Rust `ConnectionSession` between `RfcommConnection` and `PacketIOController`. It owned
 the durable session across sockets: state machine, reconnect, backoff, deadlines, stable read
 channel and status.
 

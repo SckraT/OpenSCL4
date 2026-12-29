@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts/legacy_boundary_check.py"
 ALLOWLIST = ROOT / "scripts/legacy_boundary_allowlist.json"
 OPENSCQ30_LIB = "openscq30_" + "lib"
+sys.path.insert(0, str(SCRIPT.parent))
 
 
 def load_module():
@@ -58,6 +59,7 @@ PROTECTED_FIXTURE_FILES = {
 }
 
 PROTECTED_FIXTURE_MANIFESTS = (
+    "Cargo.toml",
     "lib/Cargo.toml",
     "desktop/Cargo.toml",
     "android/Cargo.toml",
@@ -864,6 +866,30 @@ class NegativeExamples(Fixture):
                 self.assertNotIn("add a reviewed narrow entry", message)
                 self.assertIn("cannot be allowlisted", message)
 
+    def test_empty_retired_feature_fails(self):
+        relative = "lib/Cargo.toml"
+        violations = self.violations(relative, '[features]\n"legacy-protocol" = []\n')
+        self.assert_violation(violations, relative, 2, "legacy-protocol")
+
+    def test_retired_packages_cannot_return_under_dependency_aliases(self):
+        cases = (
+            ("lib/Cargo.toml", "[dependencies]", "openscq30-lib-has"),
+            ("Cargo.toml", "[workspace.dependencies]", "openscq30-lib-macros"),
+            ("desktop/Cargo.toml", "[target.'cfg(windows)'.dev-dependencies]", "openscq30-gui"),
+        )
+        for relative, section, package in cases:
+            with self.subTest(manifest=relative, package=package):
+                violations = self.violations(
+                    relative, f'{section}\nretired_alias = {{ package = "{package}", path = "../old" }}\n'
+                )
+                self.assert_violation(violations, relative, 2, package)
+
+    def test_renamed_workspace_member_cannot_restore_a_retired_package(self):
+        write(self.root, "Cargo.toml", '[workspace]\nmembers = ["replacements/*"]\n')
+        relative = "replacements/helper/Cargo.toml"
+        violations = self.violations(relative, '[package]\nname = "openscq30-lib-has"\n')
+        self.assert_violation(violations, relative, 2, "openscq30-lib-has")
+
     def test_relative_super_legacy_driver_path_from_lib_client_fails(self):
         cases = (
             ("lib/src/client/catalog/helpers.rs", "use super::super::super::devices::soundcore::a3954;\n"),
@@ -1273,6 +1299,13 @@ class PositiveExamples(Fixture):
             [(relative, 2, "crate::devices")],
             [(v.path, v.line, v.target) for v in violations],
         )
+
+    def test_historical_package_names_in_manifest_metadata_are_not_dependencies(self):
+        violations = self.violations(
+            "desktop/Cargo.toml",
+            '[package.metadata.history]\nformer-client = "openscq30-gui"\n',
+        )
+        self.assertEqual([], violations)
 
     def test_legacy_package_manifests_and_legacy_clients_are_not_checked(self):
         write(self.root, "gui/Cargo.toml", "[dependencies]\nlibcosmic = { workspace = true }\n")

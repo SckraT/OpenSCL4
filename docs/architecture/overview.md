@@ -1,6 +1,6 @@
-# OpenSCL4 during migration
+# OpenSCL4 architecture
 
-Start at the [client entry point](../development.md#device-control-during-the-migration). A single window can serve two backends. Check the actual launch mode, service selection and target on the branch under review. Work towards the modular route without redirecting the shipping client as a side effect.
+Desktop, Android and CLI control devices through the same modular core. Start at the [client entry point](../development.md#device-control) and trace one request through its session to the transport and back. The target, firmware and transport determine what a test can establish.
 
 ## Modular path
 
@@ -35,7 +35,7 @@ Share the existing session across surfaces. Observe the latest snapshot through 
 
 ## Android
 
-Follow [#420](https://github.com/SckraT/OpenSCL4/issues/420) and the [interface contract](../android-interface.md). Check which stages exist on the selected branch. A virtual pilot alone cannot establish that the standard screen or real RFCOMM path is wired.
+Follow the [interface contract](../android-interface.md) from the standard Compose screen to the service and its generated bindings. Record whether the session uses Android RFCOMM or a virtual responder.
 
 - Keep Kotlin, Compose, Room, navigation, permissions and Bluetooth socket ownership on Android. Use [the modular bridge](../../android/src/modular/) for typed session calls. Regenerate bindings on exported API changes.
 - `DeviceService` owns the lifecycle for every saved target. Upgrades ignore the former `modularSession` preference. `AutoConnectCoordinator` coordinates openings and recovery with `ReconnectPolicy::External`. A screen re-entry observes the existing session. No second reconnect timer, socket or subscription per screen.
@@ -44,10 +44,12 @@ Follow [#420](https://github.com/SckraT/OpenSCL4/issues/420) and the [interface 
 
 ## Desktop and CLI
 
-Trace both `openscl4` and its standalone `--desktop-pilot` alias through the same [session bindings](../../desktop/src/pilot/) into the existing [Slint UI](../../desktop/ui/). A tray action uses its window's backend, even while hidden. Keep native menus, placement and lifecycle platform-specific. Check [Windows tray scope](https://github.com/SckraT/OpenSCL4/issues/438) before changing Linux behavior.
+Trace both `openscl4` and its standalone `--desktop-pilot` alias through the same [session bindings](../../desktop/src/pilot/) into the existing [Slint UI](../../desktop/ui/). The tray and the window share one session, even while the window is hidden. Keep native menus, placement and lifecycle platform-specific. Check [Windows tray scope](https://github.com/SckraT/OpenSCL4/issues/438) before changing Linux behavior.
 
 The [CLI](../../cli/src/) also consumes shared settings. Test public commands and virtual pilots independently. Check the other clients when a shared catalog entry, setting type or acceptance rule changes.
 
-## Legacy coexistence
+## Historical evidence
 
-Use [legacy drivers](../../lib/src/devices/) as compatibility references and maintain release behavior when the issue requires it. Preserve migration of stored profiles and shared settings. Verify each remaining consumer before removing a path. [Default activation](https://github.com/SckraT/OpenSCL4/issues/278) precedes [cleanup](https://github.com/SckraT/OpenSCL4/issues/279).
+[Client acceptance](https://github.com/SckraT/OpenSCL4/issues/278#issuecomment-8169048203) established the baseline for [driver removal](https://github.com/SckraT/OpenSCL4/pull/543). For a historical comparison, inspect the [archived implementation](https://github.com/SckraT/OpenSCL4/tree/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src) or the exact revision recorded in the [provenance ledger](../model-parity-provenance.json). Each fixture retains its own source revision. Current code and test references must resolve in the checkout.
+
+The [device catalog](../../lib/src/device_model.rs) retains user-facing names and stored identifiers. [Discovery](../../lib/src/discovery/rules.rs) maps them to [registered drivers](../../core/crates/models/src/registry.rs). [Storage](../../lib/src/storage/) and [profile migration](../../lib/src/storage/profile_migration.rs) preserve upgrade compatibility independently of the retired wire protocol. See [client isolation](../development.md#client-isolation) for the checks.

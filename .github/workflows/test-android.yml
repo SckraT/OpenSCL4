@@ -66,14 +66,8 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 -m unittest discover -s scripts/tests -v
 
-      - name: Check Android feature isolation
-        shell: bash
-        run: |
-          tree=$(cargo tree --locked -p openscq30-android --prefix none --format '{p} [{f}]')
-          if grep -Fq 'legacy-protocol' <<< "$tree"; then
-            echo "Android enabled legacy-protocol" >&2
-            exit 1
-          fi
+      - name: Check the Android dependency graph
+        run: python3 -B scripts/check_cargo_boundaries.py openscq30-android --target aarch64-linux-android
 
       - name: Run Android Rust boundary tests
         if: ${{ !cancelled() }}

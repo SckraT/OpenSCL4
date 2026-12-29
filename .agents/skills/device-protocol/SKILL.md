@@ -1,13 +1,13 @@
 ---
 name: device-protocol
-description: "Add or verify Soundcore models, packet formats, capabilities, device writes and acknowledgements. Choose the modular SessionHandle route or an explicitly requested legacy path."
+description: "Add or verify Soundcore models, packet formats, capabilities, device writes and acknowledgements. Trace session behavior through SessionHandle, model codecs and virtual transport."
 ---
 
 # Soundcore device protocol
 
 ## Choose the entry point
 
-Trace the issue's caller on this branch. Start new device behavior in the [modular path](../../../docs/architecture/overview.md#modular-path). Use legacy packets as independent references. Follow the [legacy route](#legacy-route) for a requested release-path change. If shared settings change, check every affected consumer.
+Trace the caller through the [modular path](../../../docs/architecture/overview.md#modular-path). Use recorded packets and [archived sources](../../../docs/architecture/overview.md#historical-evidence) as independent references. If shared settings change, check every affected consumer.
 
 ## Establish evidence
 
@@ -23,28 +23,9 @@ Trace the issue's caller on this branch. Start new device behavior in the [modul
 4. Expose confirmed settings or write-only actions through the shared catalog and the requested client adapter. Check Android through generated UniFFI calls when in scope. Preserve sibling models' settings, single-earbud restrictions and unrelated EQ or mode fields.
 5. Update the affected fixture records, evidence references and matrix on the assigned integration branch. Run [core, pilot and parity checks](../openscl4-checks/SKILL.md). An isolated CLI demo alone cannot establish Android acceptance.
 
-## Legacy route
+## Register a model
 
-Use [device development](../../../docs/device-development.md) and the existing driver family for explicit legacy work. For a setting on an existing model, skip registration. Read through `OpenSCQ30Device`, subscribe with `watch_for_changes` and write with `set_setting_values`. Reproduce through the release entry point.
-
-### Register a legacy model
-
-- Add the variant to `DeviceModel` in `lib/src/device_model.rs`.
-- Add its name to the English catalog `lib/i18n/en/openscq30-lib.ftl`.
-- Match arms go in `device_registry` and `demo_device_registry` in `lib/src/devices/device_model.rs`.
-
-Done when `cargo run -q --locked -p openscq30-cli --bin openscl4-cli -- list-models --json` contains the new model.
-
-### Implement legacy state and packets
-
-Create the module under `lib/src/devices/soundcore/<model>/`, following a neighbouring device:
-
-- State struct with `#[derive(Has, Clone)]` (see `lib/src/devices/soundcore/a3035/state.rs`).
-- State update packet implementing `Default`, `InboundPacket` and `OutboundPacket`; the `OutboundPacket` implementation is what demo devices replay.
-- Conversion from the state update packet into the state struct.
-- The `soundcore_device!` macro, with settings added through its builder. Category order in the UI follows the first builder call that adds a category, so order the calls deliberately.
-
-Done when a demo device for the model connects, reads its settings, and writes one setting back.
+Follow the [device guide](../../../docs/device-development.md#register-and-test-the-model). Keep saved model identities stable. Verify that [discovery](../../../lib/src/discovery/rules.rs) resolves the exact code to the registered driver and that the [public catalog](../../../lib/src/device_model.rs) includes the new model. Regenerate both READMEs with `bash scripts/generate-readme`.
 
 ## Shared client rules
 
@@ -59,7 +40,7 @@ cargo test --locked -p openscq30-lib
 cargo clippy --locked -p openscq30-lib -p openscq30-desktop --all-targets -- -D warnings
 ```
 
-For CLI changes, set `TEMP_DB` to a fresh temporary database path in your shell and exercise a supported demo device with that isolated database. Check the actual session path separately from legacy driver tests.
+For CLI changes, set `TEMP_DB` to a fresh temporary database path in your shell and exercise a supported demo device with that isolated database. Exercise the public command as well as the virtual pilot.
 
 ```sh
 cargo run --locked -p openscq30-cli --bin openscl4-cli -- list-models
@@ -72,6 +53,6 @@ The CLI's default database is the legacy `openscq30` directory; set `OPENSCQ30_D
 
 - The device is the source of truth. Keep acknowledged actions distinct from readable settings.
 - "The preset was applied successfully" and "current settings match the preset" are different states; the applied mark lasts only for the current connection and clears on disconnect.
-- Native types and Kotlin wrappers move together; setting values still cross the UniFFI boundary as JSON.
+- Update typed UniFFI records and Kotlin mappings together. Regenerate the bindings and check the standard service path.
 - One-earbud TWS states gate some settings; enforce availability in the shared client rules, not inside a single client.
 - Use `tdd` at the boundary that exposes the failure. Cover packet parsing with model tests and request ordering with `SessionHandle` tests.

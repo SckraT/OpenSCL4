@@ -2,7 +2,7 @@
 
 OpenSCL4 uses Compose on Android and Slint in `desktop/` on Windows and Linux.
 
-This guide describes implemented release tooling and required gates, not a completed stable release. At the 2026-10-19 audit, local Android ARM64 and Windows x64 preview packages had been built, no GitHub releases were published, and Linux session/hardware QA remained open. See the [current platform status](../README.md#platform-status).
+Build the [release clients](development.md#release-clients) from a single revision. See [platform status](../README.md#platforms) for published support and the [client isolation checks](development.md#client-isolation) for the dependency and virtual acceptance gates.
 
 ## Inputs and tools
 
@@ -15,11 +15,12 @@ Build Linux packages on x86_64 Ubuntu 24.04, including when targeting Ubuntu 26.
 For desktop development:
 
 ```text
-cargo build --locked --bin openscl4
+cargo build --locked -p openscq30-desktop --bin openscl4
+cargo run --locked -p openscq30-cli --bin openscl4-cli -- list-models --json
 cargo test --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android
 ```
 
-The executable is `target/debug/openscl4[.exe]`. It opens the window without arguments and runs the command line for every subcommand, so the packaged desktop program is also the CLI. The Windows release build is a console program, so a terminal waits for a subcommand and keeps its exit code; a window start releases the console again before the window opens and leaves a console shared with the terminal untouched. Set `OPENSCL4_CONFIG_DIR` to isolate test data. The normal data directory is the platform configuration directory followed by `openscl4`. Android's release application ID is `io.github.sckrat.openscl4`, with `.debug` appended for debug builds. OpenSCQ30 data is not imported automatically.
+The executable is `target/debug/openscl4[.exe]`. It opens the window without arguments and runs the command line for every subcommand, so the packaged desktop program is also the CLI. The Windows release build is a console program, so a terminal waits for a subcommand and keeps its exit code; a window start releases the console again before the window opens and leaves a console shared with the terminal untouched. Set `OPENSCL4_CONFIG_DIR` for the window and `OPENSCQ30_DATABASE_PATH` for CLI database tests. Use fresh temporary locations for both. The normal data directory is the platform configuration directory followed by `openscl4`. Android's release application ID is `io.github.sckrat.openscl4`, with `.debug` appended for debug builds. OpenSCQ30 data is not imported automatically.
 
 ## Version and platform builds
 
