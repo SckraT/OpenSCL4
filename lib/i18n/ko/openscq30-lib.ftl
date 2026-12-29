@@ -229,6 +229,9 @@ gaming = 게임
 
 case = 케이스
 case-language = 케이스 언어
+case-language-english = 영어
+case-language-japanese = 일본어
+case-language-chinese = 중국어
 atmospheric = 공간감
 remote-camera = 원격 카메라
 find-device = 기기 찾기

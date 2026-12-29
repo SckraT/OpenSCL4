@@ -16,13 +16,12 @@ object Native {
         }
     }
 
-    private var isI18nInitialized = false
+    private var i18nLanguages: List<LanguageIdentifier>? = null
 
     @Synchronized
     fun initializeI18n(languageIdentifiers: List<LanguageIdentifier>) {
-        if (!isI18nInitialized) {
-            initNativeI18n(languageIdentifiers)
-            isI18nInitialized = true
-        }
+        if (i18nLanguages == languageIdentifiers) return
+        initNativeI18n(languageIdentifiers)
+        i18nLanguages = languageIdentifiers
     }
 }

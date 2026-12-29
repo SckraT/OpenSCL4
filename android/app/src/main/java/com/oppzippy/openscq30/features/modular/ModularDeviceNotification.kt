@@ -12,10 +12,9 @@ import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
 import com.oppzippy.openscq30.features.soundcoredevice.service.VersionedQuickPresetNotificationSlot
 import com.oppzippy.openscq30.features.soundcoredevice.service.versionedQuickPresetNotificationSlots
+import com.oppzippy.openscq30.lib.bindings.translateCatalogValue
 import com.oppzippy.openscq30.lib.bindings.translateSettingId
-import com.oppzippy.openscq30.lib.bindings.translateValue
 import com.oppzippy.openscq30.lib.wrapper.Setting
-import com.oppzippy.openscq30.lib.wrapper.toValue
 
 /**
  * The one device notification of the shared modular surface state.
@@ -30,18 +29,24 @@ internal object ModularDeviceNotification {
     private const val ACTION_REQUEST_RETRY = 2
     private const val ACTION_REQUEST_QUICK_PRESET = 100
 
-    /** The channel of the legacy service is also the channel of the modular device notification. */
-    fun ensureChannel(context: Context) {
+    fun ensureChannel(context: Context, createIfMissing: Boolean = true) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        if (manager.getNotificationChannel(DeviceService.NOTIFICATION_CHANNEL_ID) != null) return
-        val channel = NotificationChannel(
-            DeviceService.NOTIFICATION_CHANNEL_ID,
-            context.getString(R.string.modular_pilot_notification_channel),
-            NotificationManager.IMPORTANCE_LOW,
-        )
-        channel.enableVibration(false)
-        channel.enableLights(false)
-        channel.setSound(null, null)
+        val channelId = DeviceService.NOTIFICATION_CHANNEL_ID
+        val name = context.getString(R.string.modular_pilot_notification_channel)
+        val existing = manager.getNotificationChannel(channelId)
+        if (existing != null) {
+            if (existing.name.toString() != name) {
+                existing.name = name
+                manager.createNotificationChannel(existing)
+            }
+            return
+        }
+        if (!createIfMissing) return
+        val channel = NotificationChannel(channelId, name, NotificationManager.IMPORTANCE_LOW).apply {
+            enableVibration(false)
+            enableLights(false)
+            setSound(null, null)
+        }
         manager.createNotificationChannel(channel)
     }
 
@@ -196,10 +201,7 @@ internal object ModularDeviceNotification {
             context.getString(R.string.modular_pilot_notification_mode, context.getString(it.summaryRes()))
         },
         ldac?.let {
-            context.getString(
-                R.string.modular_pilot_notification_ldac,
-                context.getString(if (it) R.string.modular_pilot_ldac_on else R.string.modular_pilot_ldac_off),
-            )
+            context.getString(R.string.modular_pilot_notification_ldac, toggleValueLabel(context, it))
         },
     )
 
@@ -208,10 +210,7 @@ internal object ModularDeviceNotification {
             context.getString(R.string.modular_pilot_notification_mode, context.getString(it.summaryRes()))
         },
         ldac?.let {
-            context.getString(
-                R.string.modular_pilot_notification_ldac,
-                context.getString(if (it) R.string.modular_pilot_ldac_on else R.string.modular_pilot_ldac_off),
-            )
+            context.getString(R.string.modular_pilot_notification_ldac, toggleValueLabel(context, it))
         },
     )
 
@@ -224,9 +223,13 @@ internal object ModularDeviceNotification {
         }
         return settingIds.filterNotNull().mapNotNull { settingId ->
             val entry = catalog.firstOrNull { it.settingId == settingId } ?: return@mapNotNull null
-            val value = when (entry.setting) {
-                is Setting.ActionSelectSetting -> context.getString(R.string.modular_action_current_unknown)
-                else -> translateValue(entry.setting, entry.setting.toValue())
+            val value = when (val setting = entry.setting) {
+                is Setting.Action, is Setting.ActionSelectSetting ->
+                    context.getString(R.string.modular_action_current_unknown)
+
+                is Setting.ToggleSetting -> toggleValueLabel(context, setting.value)
+
+                else -> translateCatalogValue(settingId, setting)
             }
             context.getString(
                 R.string.setting_id_with_value,
@@ -235,6 +238,9 @@ internal object ModularDeviceNotification {
             )
         }
     }
+
+    private fun toggleValueLabel(context: Context, enabled: Boolean): String =
+        context.getString(if (enabled) R.string.modular_pilot_ldac_on else R.string.modular_pilot_ldac_off)
 
     private fun ModularPilotFailure.failureLine(context: Context): String = "\n" + context.getString(summaryRes())
 }

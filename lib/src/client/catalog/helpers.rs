@@ -309,7 +309,7 @@ pub(super) fn action_select(options: &[&'static str], labels: &[&'static str]) -
 ///
 /// The shared catalog and the desktop pilot's Sound modes page read their displayed values from this one table, so
 /// the release clients and the window cannot show different words for the same code.
-pub fn displayed_option(code: &'static str) -> &'static str {
+pub fn displayed_option(code: &str) -> &str {
     match code {
         // the button-action identifiers
         "VolumeUp" => "Volume up",

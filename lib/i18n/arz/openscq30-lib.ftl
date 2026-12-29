@@ -74,3 +74,7 @@ environment-detection = اكتشاف البيئة
 transportation = المواصلات
 transportation-mode = وضع المواصلات
 power-on-battery-notice = إشعار البطارية عند التشغيل
+
+case-language-english = الإنجليزية
+case-language-japanese = اليابانية
+case-language-chinese = الصينية

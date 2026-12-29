@@ -248,6 +248,9 @@ gaming = Gaming
 
 case = Case
 case-language = Case Language
+case-language-english = English
+case-language-japanese = Japanese
+case-language-chinese = Chinese
 atmospheric = Atmospheric
 remote-camera = Remote Camera
 find-device = Find Device

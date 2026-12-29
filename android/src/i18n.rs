@@ -1,5 +1,5 @@
 use openscq30_i18n::Translate;
-use openscq30_lib::settings;
+use openscq30_lib::{client::catalog::localize_catalog_value, settings};
 
 use crate::serializable;
 
@@ -24,4 +24,12 @@ pub fn translate_value(
     value: &serializable::Value,
 ) -> String {
     settings::localize_value(setting.map(|setting| setting.0).as_ref(), &value.0)
+}
+
+#[uniffi::export]
+pub fn translate_catalog_value(
+    setting_id: serializable::SettingId,
+    setting: serializable::Setting,
+) -> String {
+    localize_catalog_value(setting_id.0, setting.0)
 }

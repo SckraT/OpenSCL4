@@ -121,3 +121,7 @@ export-custom-equalizer-profiles = カスタムプロファイルをエクスポ
 export-custom-equalizer-profiles-output = カスタムプロファイルをエクスポートの出力
 adaptive = アダプティブ
 power-on-battery-notice = 電源オン時のバッテリー通知
+
+case-language-english = 英語
+case-language-japanese = 日本語
+case-language-chinese = 中国語

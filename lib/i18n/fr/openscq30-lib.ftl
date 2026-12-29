@@ -31,3 +31,7 @@ general = Général
 sound-modes = Modes sonore
 equalizer = Egaliseur
 power-on-battery-notice = Annonce du niveau de batterie à l'allumage
+
+case-language-english = Anglais
+case-language-japanese = Japonais
+case-language-chinese = Chinois
