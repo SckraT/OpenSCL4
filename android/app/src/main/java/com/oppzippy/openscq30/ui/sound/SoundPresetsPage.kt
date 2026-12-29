@@ -61,6 +61,10 @@ internal fun presetsUseBlockedSettings(quickPresets: List<QuickPreset>, settings
 
 internal enum class SoundPresetStatus { Applied, MatchesCurrent, NotApplied }
 
+// Keep the confirmation bound to the record and connection that opened the dialog.
+// Recreating the composition must never restore a destructive action by name alone.
+private data class PendingDeletion(val name: String, val confirm: () -> Unit)
+
 @Composable
 fun SoundPresetsPage(
     quickPresets: List<QuickPreset>,
@@ -69,12 +73,12 @@ fun SoundPresetsPage(
     onActivate: (String) -> Unit,
     onCreate: (String) -> Unit,
     onEdit: (String) -> Unit,
-    onDelete: (String) -> Unit,
+    onDelete: (QuickPreset) -> Unit,
     notice: (@Composable () -> Unit)? = null,
 ) {
     val settingsById = remember(settings) { settings.toMap() }
     var showCreate by rememberSaveable { mutableStateOf(false) }
-    var deleteName by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingDeletion by remember { mutableStateOf<PendingDeletion?>(null) }
     // Saving, editing or deleting a preset writes to the device session, so the phone-link gate
     // (published through LocalSettingsReadOnly) disables every preset control that starts a write.
     val readOnly = LocalSettingsReadOnly.current
@@ -91,22 +95,22 @@ fun SoundPresetsPage(
         )
     }
 
-    deleteName?.let { name ->
+    pendingDeletion?.let { deletion ->
         AlertDialog(
-            onDismissRequest = { deleteName = null },
+            onDismissRequest = { pendingDeletion = null },
             title = { Text(stringResource(R.string.sound_preset_delete_title)) },
-            text = { Text(stringResource(R.string.sound_preset_delete_message, name)) },
+            text = { Text(stringResource(R.string.sound_preset_delete_message, deletion.name)) },
             confirmButton = {
                 TextButton(
                     enabled = !readOnly,
                     onClick = {
-                        deleteName = null
-                        onDelete(name)
+                        pendingDeletion = null
+                        deletion.confirm()
                     },
                 ) { Text(stringResource(R.string.delete)) }
             },
             dismissButton = {
-                TextButton(onClick = { deleteName = null }) { Text(stringResource(R.string.cancel)) }
+                TextButton(onClick = { pendingDeletion = null }) { Text(stringResource(R.string.cancel)) }
             },
         )
     }
@@ -167,7 +171,7 @@ fun SoundPresetsPage(
                     status = SoundPresetStatus.valueOf(summary.status),
                     onActivate = { onActivate(preset.name) },
                     onEdit = { onEdit(preset.name) },
-                    onDelete = { deleteName = preset.name },
+                    onDelete = { pendingDeletion = PendingDeletion(preset.name) { onDelete(preset) } },
                 )
             }
             item {
@@ -359,7 +363,7 @@ private fun SoundCreatePresetDialog(
 fun SoundPresetEditorPage(
     quickPreset: QuickPreset,
     settings: Map<String, Setting>,
-    onToggleSetting: (String, String, Boolean) -> Unit,
+    onToggleSetting: (QuickPreset, String, Boolean) -> Unit,
     onLoadCurrentSettings: () -> Unit,
 ) {
     val fields = remember(quickPreset) { soundPresetFields(quickPreset) }
@@ -415,7 +419,7 @@ fun SoundPresetEditorPage(
                     value = field.isEnabled,
                     enabled = !readOnly,
                     role = Role.Switch,
-                    onValueChange = { enabled -> onToggleSetting(quickPreset.name, field.settingId, enabled) },
+                    onValueChange = { enabled -> onToggleSetting(quickPreset, field.settingId, enabled) },
                 ),
                 shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),

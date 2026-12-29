@@ -399,6 +399,10 @@ pub(super) enum ProfileWriteError {
     RevisionExhausted,
     /// The requested stored quick preset does not exist.
     PresetNotFound,
+    /// The displayed record was replaced before confirmation.
+    StaleStoredPreset,
+    /// The session moved on while waiting for the store.
+    StaleSession,
 }
 
 /// Reads the saved equalizer profiles of one model from the versioned store.
@@ -700,65 +704,61 @@ pub(super) fn save_quick_preset(
     })
 }
 
-/// Enables or disables one stored quick-preset field.
-///
-/// Enabling one equalizer field disables the other equalizer fields, as the
-/// shared legacy toggle rule does; disabling a field leaves its neighbors alone.
-pub(super) fn toggle_quick_preset_field(
+pub(super) enum PresetEdit<'a> {
+    Delete,
+    Toggle { setting_id: &'a str, enabled: bool },
+}
+
+/// Validate against the same locked library we commit. In particular, two
+/// records with equal fields on either side of a deletion are distinct.
+pub(super) fn edit_quick_preset(
     store: &str,
-    model: &str,
-    name: &str,
-    setting_id: &str,
-    is_enabled: bool,
+    target: &super::types::ModularStoredPresetTarget,
+    edit: PresetEdit<'_>,
+    still_connected: impl FnOnce() -> bool,
 ) -> Result<(), ProfileWriteError> {
-    let mut failure = None;
+    let mut result = Err(ProfileWriteError::PresetNotFound);
     update_library(store, |current| {
-        let mut library = current
-            .map(|versioned| versioned.library.clone())
-            .unwrap_or_default();
-        let Some(preset) = library
+        let current = current?;
+        let index = current
+            .library
             .snapshot
             .quick_presets
-            .iter_mut()
-            .find(|preset| models_match(&preset.key.model, model) && preset.key.name == name)
-        else {
-            failure = Some(ProfileWriteError::PresetNotFound);
+            .iter()
+            .position(|p| models_match(&p.key.model, &target.model) && p.key.name == target.name)?;
+        let key = &current.library.snapshot.quick_presets[index].key;
+        if current
+            .quick_preset_at_revision(key, target.preset_revision)
+            .is_none()
+        {
+            result = Err(ProfileWriteError::StaleStoredPreset);
             return None;
-        };
-        if !apply_preset_field_toggle(&mut preset.fields, setting_id, is_enabled) {
+        }
+        if !still_connected() {
+            result = Err(ProfileWriteError::StaleSession);
             return None;
+        }
+        let mut library = current.library.clone();
+        result = Ok(());
+        match edit {
+            PresetEdit::Toggle {
+                setting_id,
+                enabled,
+            } => {
+                let preset = &mut library.snapshot.quick_presets[index];
+                if !apply_preset_field_toggle(&mut preset.fields, setting_id, enabled) {
+                    return None;
+                }
+            }
+            PresetEdit::Delete => {
+                let removed = library.snapshot.quick_presets.remove(index);
+                clear_preset_deletion(&mut library, &target.model, &target.name);
+                library.deleted_quick_presets.push(removed.key);
+            }
         }
         Some(library)
     })?;
-    match failure {
-        Some(error) => Err(error),
-        None => Ok(()),
-    }
-}
-
-/// Deletes the named stored quick preset and records its key as deleted.
-pub(super) fn delete_quick_preset(
-    store: &str,
-    model: &str,
-    name: &str,
-) -> Result<(), ProfileWriteError> {
-    update_library(store, |current| {
-        let mut library = current?.library.clone();
-        let mut removed = Vec::new();
-        library.snapshot.quick_presets.retain(|preset| {
-            let matches = models_match(&preset.key.model, model) && preset.key.name == name;
-            if matches {
-                removed.push(preset.key.clone());
-            }
-            !matches
-        });
-        if removed.is_empty() {
-            return None;
-        }
-        clear_preset_deletion(&mut library, model, name);
-        library.deleted_quick_presets.extend(removed);
-        Some(library)
-    })
+    result
 }
 
 /// Builds one quick preset for the bridge tests.

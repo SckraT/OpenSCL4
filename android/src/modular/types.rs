@@ -784,6 +784,19 @@ pub enum ModularWriteResult {
     UnsupportedOutcome,
 }
 
+/// The exact stored record and connection displayed when an editor or dialog was opened.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ModularStoredPresetTarget {
+    /// Public or legacy spelling of the displayed model.
+    pub model: String,
+    /// Name on the selected card.
+    pub name: String,
+    /// Version of this record, independent of the session snapshot.
+    pub preset_revision: u64,
+    /// Connection generation inside the selected session.
+    pub generation: u64,
+}
+
 /// Result of applying one quick preset loaded from the migrated profile store.
 ///
 /// The pilot projection writes the stored sound mode and equalizer; every other

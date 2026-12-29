@@ -285,8 +285,12 @@ the existing manual import banner and submit the same validated import document.
 `SoundPresetsPage` and its editor for the migrated quick presets: saving captures the writable readable
 catalog controls as disabled 1.x fields (overwriting a preset keeps its enabled flags and stored
 unavailable fields), toggling applies the shared equalizer-field exclusion, and deleting removes the
-stored preset and its Room quick-preset slots. Applying a saved preset keeps the session's typed outcome;
-a multi-field preset that stops reports `PresetStopped { confirmed, reason }` with the confirmed fields
+stored preset and its Room quick-preset slots. Toggle and delete carry the displayed model, name,
+record revision and connection generation through UniFFI alongside the session token and device
+revision. The store checks the record revision under its write lock. A stale selection refreshes the
+list, and a delayed deletion result leaves slots intact if the name has already been reused.
+Applying a saved preset keeps the session's typed outcome.
+A multi-field preset that stops reports `PresetStopped { confirmed, reason }` with the confirmed fields
 and stop cause. The editor's "load current settings" keeps the existing overwrite path
 (`saveStoredQuickPreset`) and introduces no separate load-current command. Notification-slot
 configuration is the #430 status-notification settings page: the notification renders

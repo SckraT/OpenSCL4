@@ -5748,26 +5748,25 @@ fn assert_selection_refused(
         service.save_stored_quick_preset(String::new(), token, revision, "saved".into()),
         Ok(refused.clone())
     );
+    let target = super::types::ModularStoredPresetTarget {
+        model: "A3062".into(),
+        name: "saved".into(),
+        preset_revision: 1,
+        generation: 1,
+    };
     assert_eq!(
         service.toggle_stored_quick_preset_field(
             String::new(),
             token,
             revision,
-            "A3062".into(),
-            "saved".into(),
+            target.clone(),
             "ldac".into(),
             false,
         ),
         Ok(refused.clone())
     );
     assert_eq!(
-        service.delete_stored_quick_preset(
-            String::new(),
-            token,
-            revision,
-            "A3062".into(),
-            "saved".into(),
-        ),
+        service.delete_stored_quick_preset(String::new(), token, revision, target,),
         Ok(refused.clone())
     );
     let stored = service.apply_stored_quick_preset(

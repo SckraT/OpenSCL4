@@ -3,6 +3,7 @@ package com.oppzippy.openscq30.features.modular
 import com.oppzippy.openscq30.features.migration.LegacyProfileMigration
 import com.oppzippy.openscq30.features.migration.LegacyProfileMigrationState
 import com.oppzippy.openscq30.lib.bindings.ModularProfileStoreException
+import com.oppzippy.openscq30.lib.bindings.ModularStoredPresetTarget
 import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
 import com.oppzippy.openscq30.lib.bindings.storedQuickPresetIdentities
 import com.oppzippy.openscq30.lib.bindings.storedQuickPresetNames
@@ -143,22 +144,20 @@ interface StoredQuickPresetLibrary {
         expectedSession: ModularSessionToken,
     ): ModularWriteResult
 
-    /** Toggles one stored field of [name]. */
+    /** Toggles one field of the displayed [target]. */
     suspend fun toggleField(
         service: ModularDeviceService,
-        model: String,
-        name: String,
+        target: ModularStoredPresetTarget,
         settingId: String,
         enabled: Boolean,
         expectedRevision: Long,
         expectedSession: ModularSessionToken,
     ): ModularWriteResult
 
-    /** Deletes the stored preset [name]. */
+    /** Deletes the displayed version of [target]. */
     suspend fun delete(
         service: ModularDeviceService,
-        model: String,
-        name: String,
+        target: ModularStoredPresetTarget,
         expectedRevision: Long,
         expectedSession: ModularSessionToken,
     ): ModularWriteResult
@@ -276,8 +275,7 @@ class MigratedStoredQuickPresets internal constructor(
 
     override suspend fun toggleField(
         service: ModularDeviceService,
-        model: String,
-        name: String,
+        target: ModularStoredPresetTarget,
         settingId: String,
         enabled: Boolean,
         expectedRevision: Long,
@@ -285,8 +283,7 @@ class MigratedStoredQuickPresets internal constructor(
     ): ModularWriteResult = withContext(dispatcher) {
         service.toggleStoredQuickPresetField(
             store = storePath,
-            model = model,
-            name = name,
+            target = target,
             settingId = settingId,
             enabled = enabled,
             expectedRevision = expectedRevision,
@@ -296,12 +293,11 @@ class MigratedStoredQuickPresets internal constructor(
 
     override suspend fun delete(
         service: ModularDeviceService,
-        model: String,
-        name: String,
+        target: ModularStoredPresetTarget,
         expectedRevision: Long,
         expectedSession: ModularSessionToken,
     ): ModularWriteResult = withContext(dispatcher) {
-        service.deleteStoredQuickPreset(storePath, model, name, expectedRevision, expectedSession)
+        service.deleteStoredQuickPreset(storePath, target, expectedRevision, expectedSession)
     }
 }
 

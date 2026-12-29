@@ -12,6 +12,7 @@ import com.oppzippy.openscq30.lib.bindings.ModularSessionSubscription
 import com.oppzippy.openscq30.lib.bindings.ModularSessionView
 import com.oppzippy.openscq30.lib.bindings.ModularSoundModeSetting
 import com.oppzippy.openscq30.lib.bindings.ModularStoredPresetApply
+import com.oppzippy.openscq30.lib.bindings.ModularStoredPresetTarget
 import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
 
 /**
@@ -57,8 +58,7 @@ internal interface ModularSessionBridge {
         store: String,
         sessionToken: ULong,
         revision: ULong,
-        model: String,
-        name: String,
+        target: ModularStoredPresetTarget,
         settingId: String,
         isEnabled: Boolean,
     ): ModularWriteResult
@@ -67,8 +67,7 @@ internal interface ModularSessionBridge {
         store: String,
         sessionToken: ULong,
         revision: ULong,
-        model: String,
-        name: String,
+        target: ModularStoredPresetTarget,
     ): ModularWriteResult
 
     fun setLdac(enabled: Boolean): ModularWriteResult
@@ -134,20 +133,18 @@ internal class UniFfiModularSessionBridge(private val service: ModularSessionSer
         store: String,
         sessionToken: ULong,
         revision: ULong,
-        model: String,
-        name: String,
+        target: ModularStoredPresetTarget,
         settingId: String,
         isEnabled: Boolean,
     ): ModularWriteResult =
-        service.toggleStoredQuickPresetField(store, sessionToken, revision, model, name, settingId, isEnabled)
+        service.toggleStoredQuickPresetField(store, sessionToken, revision, target, settingId, isEnabled)
 
     override fun deleteStoredQuickPreset(
         store: String,
         sessionToken: ULong,
         revision: ULong,
-        model: String,
-        name: String,
-    ): ModularWriteResult = service.deleteStoredQuickPreset(store, sessionToken, revision, model, name)
+        target: ModularStoredPresetTarget,
+    ): ModularWriteResult = service.deleteStoredQuickPreset(store, sessionToken, revision, target)
 
     override fun setLdac(enabled: Boolean): ModularWriteResult = service.setLdac(enabled)
 
