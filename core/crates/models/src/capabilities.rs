@@ -61,14 +61,9 @@ pub struct Capabilities {
     pub dual_connections_peer_read: bool,
     /// The session can forget a peer and confirm it from a fresh list read.
     pub dual_connections_peer_forget: bool,
-    /// The session can connect and disconnect a peer and confirm the action
-    /// from the peer's flag on a fresh list read.
-    ///
-    /// The A3062, A3953, A3954 and A3957 admit these actions: their legacy
-    /// drivers send `0B 81`/`0B 82` without waiting for a response, so the
-    /// session confirms the action by re-reading the list and checking the
-    /// addressed peer's connection flag. Every other peer-list model keeps
-    /// rejecting the actions until the contract is confirmed on its own firmware.
+    /// The session can connect or disconnect a peer (`0B 81`/`0B 82`).
+    /// Without a direct reply, it confirms the addressed peer's connection
+    /// flag on a fresh complete list.
     pub dual_connections_peer_connect: bool,
     /// The session can confirm writes of the LDAC flag.
     pub ldac_write: bool,
