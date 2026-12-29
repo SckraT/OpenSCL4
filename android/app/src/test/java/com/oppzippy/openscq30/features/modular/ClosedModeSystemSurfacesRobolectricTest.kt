@@ -479,6 +479,26 @@ class ClosedModeSystemSurfacesRobolectricTest {
         assertEquals(english, surfaces.flatMap(::featuredNotificationValues))
     }
 
+    @Test
+    fun a3953FeaturedSettingNamesAndValuesUseTheAppLanguage() {
+        val surface = loadParitySurfaces().getValue("A3953")
+        val settingIds = listOf("ambientSoundPrompt", "pressSensitivity")
+
+        try {
+            setNotificationLanguage("ru")
+            assertEquals(
+                listOf("Подсказка о режиме окружающего звука: Включено", "Чувствительность нажатия: 0"),
+                featuredNotificationLines(surface, settingIds),
+            )
+        } finally {
+            setNotificationLanguage("en")
+        }
+        assertEquals(
+            listOf("Ambient Sound Prompt: On", "Press Sensitivity: 0"),
+            featuredNotificationLines(surface, settingIds),
+        )
+    }
+
     private fun setNotificationLanguage(language: String) {
         RuntimeEnvironment.setQualifiers(language)
         Native.initializeI18n(listOf(LanguageIdentifier(language, null, null, emptyList())))
@@ -498,17 +518,19 @@ class ClosedModeSystemSurfacesRobolectricTest {
             },
         )
 
-    private fun featuredNotificationValues(surface: ModularPilotSurface.Ready): List<String> {
+    private fun featuredNotificationValues(surface: ModularPilotSurface.Ready): List<String> =
+        featuredNotificationLines(surface, surface.catalog.map { it.settingId }).map { it.substringAfter(": ") }
+
+    private fun featuredNotificationLines(surface: ModularPilotSurface.Ready, settingIds: List<String>): List<String> {
         val notification = checkNotNull(
             ModularDeviceNotification.build(
                 context,
                 surface,
                 ModularPilotSurfaceRevision(7L, ModularSessionToken(3L), 9L),
-                ModularDeviceNotification.Content(featuredSettingIds = surface.catalog.map { it.settingId }),
+                ModularDeviceNotification.Content(featuredSettingIds = settingIds),
             ),
         )
         return notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString().lines()
-            .map { it.substringAfter(": ") }
     }
 
     @Test
