@@ -20,7 +20,7 @@ mod tests {
         tap.set_enabled(true);
 
         let mut decoder = FrameDecoder::default();
-        decoder.push(include_bytes!("../../../data/a3954-pilot-state.bin"));
+        decoder.push(include_bytes!("../../../data/a3954-state.bin"));
         let state = decoder.next_frame().unwrap().unwrap();
         let mut body = state.body.to_vec();
         body[16..32].copy_from_slice(b"3954SERIALABC123");
@@ -155,7 +155,7 @@ mod tests {
             ChecksumKind::None,
             &decoder.next_frame().unwrap().unwrap(),
         );
-        decoder.push(include_bytes!("../../../data/a3116-pilot-state.bin"));
+        decoder.push(include_bytes!("../../../data/a3116-state.bin"));
         tap.record_frame(
             Duration::from_millis(2),
             Some(ModelDriver::A3116),

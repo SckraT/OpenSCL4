@@ -1730,7 +1730,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn rejects_case_settings_on_a_model_that_does_not_report_them() {
         // The A3949 state carries none of the A3954 case fields.
-        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let state = include_bytes!("../../../data/a3949-state.bin");
         let mut decoder = FrameDecoder::default();
         decoder.push(state);
         let body = decoder.next_frame().expect("frame").expect("state").body;
@@ -3257,7 +3257,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn rejects_multipoint_on_a_model_that_does_not_report_it() {
-        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let state = include_bytes!("../../../data/a3949-state.bin");
         let mut decoder = FrameDecoder::default();
         decoder.push(state);
         let body = decoder.next_frame().expect("frame").expect("state").body;
@@ -3330,7 +3330,7 @@ mod tests {
     /// The measured A3954 pilot capture body shared with the virtual device.
     fn pilot_body() -> Vec<u8> {
         let mut decoder = FrameDecoder::default();
-        decoder.push(include_bytes!("../../../data/a3954-pilot-state.bin"));
+        decoder.push(include_bytes!("../../../data/a3954-state.bin"));
         decoder
             .next_frame()
             .expect("decoded pilot frame")

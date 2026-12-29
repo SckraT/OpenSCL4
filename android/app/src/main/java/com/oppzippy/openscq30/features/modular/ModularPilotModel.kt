@@ -81,6 +81,8 @@ data class ModularPilotState(
     val awaitingAudioProfile: Boolean = false,
     /** In-process attribution for a saved campaign, including while its transport is unresolved. */
     internal val savedTarget: ModularSavedTarget? = null,
+    /** The last confirmed stored record of this connection, independently of any current settings match. */
+    val lastAppliedPreset: StoredQuickPresetIdentity? = null,
 )
 
 /** Compares a saved device with a campaign without exposing the campaign address. */

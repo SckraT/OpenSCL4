@@ -43,5 +43,4 @@
     <string name="sound_device_bluetooth_retry">Retry</string>
     <string name="sound_device_link_state_description">Bluetooth state: %1$s</string>
     <string name="sound_device_control_state_description">App control: %1$s</string>
-    <string name="sound_device_row_state_description">Status: %1$s</string>
 </resources>

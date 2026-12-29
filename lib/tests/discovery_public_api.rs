@@ -7,17 +7,19 @@
 #[cfg(test)]
 mod tests {
     use std::{
-        collections::VecDeque,
+        collections::{HashSet, VecDeque},
         sync::{Arc, Mutex, PoisonError},
     };
 
     use async_trait::async_trait;
     use openscl4_models::ModelDriver;
+    use openscl4_transport::ConnectTarget;
     use openscq30_lib::{
         DeviceModel, DiscoveredDevice, Discovery, DiscoveryError, DiscoveryRequest,
         DiscoverySource, ModelResolution, RedactedMac, SERIAL_PORT_UUID, StubDiscoveryGate,
-        StubDiscoverySource, available_models, driver_for_model, is_soundcore_vendor_service,
-        matches_name_query, model_code, model_matches_name, resolve_model, select_service,
+        StubDiscoverySource, available_models, discovery, driver_for_model,
+        is_soundcore_vendor_service, matches_name_query, model_code, model_matches_name,
+        resolve_model, select_service,
     };
     use uuid::{Uuid, uuid};
 
@@ -75,6 +77,43 @@ mod tests {
             tokio::task::yield_now().await;
         }
         panic!("stub source was not polled {expected} times");
+    }
+
+    #[tokio::test]
+    async fn discovery_passes_the_same_redacted_address_to_the_transport() {
+        let octets = [0x02, 0xab, 0xcd, 0xef, 0x54, 0x76];
+        let address: discovery::RedactedMac = RedactedMac::from_octets(octets);
+        let name = "Synthetic private soundcore P20i";
+        let discovery = Discovery::new(ExternalSource::new([
+            Ok(vec![DiscoveredDevice::new(address, name, [VENDOR_A3949])]),
+            Err(DiscoveryError::PermissionDenied),
+        ]));
+        let snapshot = discovery.search(DiscoveryRequest::new()).await.unwrap();
+        let variant = snapshot.variant_for_address(address).unwrap();
+        let target =
+            ConnectTarget::from_mac(variant.address()).with_service(*variant.service().as_bytes());
+        assert_eq!(target.mac, address);
+        assert_eq!(target.mac.octets(), octets);
+        assert_eq!(target.service, Some(*VENDOR_A3949.as_bytes()));
+        assert!(HashSet::from([address]).contains(&target.mac));
+
+        let denied = discovery.search(DiscoveryRequest::new()).await.unwrap_err();
+        assert_eq!(denied, DiscoveryError::PermissionDenied);
+        let report = format!("{snapshot:?} {denied:?} {denied} {:?}", target.mac).to_lowercase();
+        assert!(report.contains("<redacted-mac>"));
+        assert!(report.contains("<redacted-name>"));
+        for secret in [
+            "synthetic private",
+            "02:ab:cd:ef:54:76",
+            "02-ab-cd-ef-54-76",
+            "02abcdef5476",
+            "[2, 171, 205, 239, 84, 118]",
+        ] {
+            assert!(
+                !report.contains(secret),
+                "a discovery report exposed private data"
+            );
+        }
     }
 
     #[tokio::test]

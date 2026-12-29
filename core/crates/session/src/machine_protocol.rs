@@ -469,24 +469,7 @@ impl SessionMachine {
             Ok(resolved) => {
                 let write = ActiveWrite {
                     stage: WriteStage::Ack,
-                    expected_auto_power_off: resolved.expected_auto_power_off,
-                    expected_easy_chat: resolved.expected_easy_chat,
-                    expected_ambient_noise_canceling: resolved.expected_ambient_noise_canceling,
-                    expected_managed_sound_mode: resolved.expected_managed_sound_mode,
-                    expected_ambient_transparency: resolved.expected_ambient_transparency,
-                    expected_spatial_audio: resolved.expected_spatial_audio,
-                    expected_equalizer: resolved.expected_equalizer,
-                    expected_button: resolved.expected_button,
-                    expected_paired_button: resolved.expected_paired_button,
-                    expected_colorful_lights: resolved.expected_colorful_lights,
-                    expected_volume_balance: resolved.expected_volume_balance,
-                    expected_family_button: resolved.expected_family_button,
-                    expected_dual_button: resolved.expected_dual_button,
-                    expected_cycle: resolved.expected_cycle,
-                    expected_limit_high_volume: resolved.expected_limit_high_volume,
-                    expected_extended_sound_mode: resolved.expected_extended_sound_mode,
-                    expected_a3959_submode: resolved.expected_a3959_submode,
-                    expected_anc_personalized: resolved.expected_anc_personalized,
+                    expected: resolved.expected,
                     requests: resolved.requests,
                     next_request: 0,
                     ..write
@@ -684,7 +667,7 @@ impl SessionMachine {
         if write.target.confirms_with_ack() {
             return self.finish_write(now, write, state);
         }
-        if write.target.matches(state, write.expectations()) {
+        if write.target.matches(state, write.expected) {
             return self.finish_write(now, write, state);
         }
 
@@ -792,7 +775,7 @@ impl SessionMachine {
             command,
             body: request_body.clone(),
         };
-        write.expected_spatial_audio = resolved.expected_spatial_audio;
+        write.expected.spatial_audio = resolved.expected.spatial_audio;
         self.active = Some(ActiveWrite {
             stage: WriteStage::Ack,
             ..write
@@ -826,7 +809,7 @@ impl SessionMachine {
             };
         }
 
-        if !write.target.matches(state, write.expectations()) {
+        if !write.target.matches(state, write.expected) {
             // A confirmed toggle that observed multipoint disabled cannot keep
             // the list of an earlier enabled session, even when the write
             // itself did not confirm.
@@ -856,30 +839,13 @@ impl SessionMachine {
             && let Some((target, rest)) = rest.first_field()
         {
             // The preset confirmed this field; the next one starts fresh.
-            self.active = Some(ActiveWrite {
+            self.active = Some(ActiveWrite::start(
+                write.id,
+                write.model,
                 target,
-                preset: Some(rest),
-                confirmed_preset: Some(state),
-                stage: WriteStage::ReadCurrent,
-                may_have_written: false,
-                ack_received: false,
-                expected_auto_power_off: None,
-                expected_easy_chat: None,
-                expected_ambient_noise_canceling: None,
-                expected_managed_sound_mode: None,
-                expected_spatial_audio: None,
-                expected_equalizer: None,
-                expected_button: None,
-                expected_paired_button: None,
-                expected_colorful_lights: None,
-                expected_volume_balance: None,
-                expected_family_button: None,
-                expected_dual_button: None,
-                expected_cycle: None,
-                requests: Vec::new(),
-                next_request: 0,
-                ..write
-            });
+                Some(rest),
+                Some(state),
+            ));
             return Effect::read(now, write.model.state_command());
         }
 
@@ -975,7 +941,7 @@ impl SessionMachine {
             return self.next_effect(now);
         };
         let state = self.apply_evidence(state);
-        if write.target.matches(state, write.expectations()) {
+        if write.target.matches(state, write.expected) {
             self.transition(ConnectionState::Ready(state));
             return self.finish_confirmed(now, write, state);
         }

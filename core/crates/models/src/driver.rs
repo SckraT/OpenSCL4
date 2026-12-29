@@ -130,6 +130,29 @@ impl ModelDriver {
 
     /// Operations implemented in the new session for this model.
     pub const fn capabilities(self) -> Capabilities {
+        // These operations share a model group today. The session checks each
+        // capability separately when admitting a command.
+        let dual_connections = matches!(
+            self,
+            Self::A3005
+                | Self::A3035
+                | Self::A3040
+                | Self::A3062
+                | Self::A3330
+                | Self::A3388
+                | Self::A3876
+                | Self::A3936
+                | Self::A3953
+                | Self::A3954
+                | Self::A3955
+                | Self::A3957
+                | Self::A3959
+                | Self::A3968
+                | Self::D1101
+                | Self::D1202
+                | Self::D1202C
+        );
+
         Capabilities {
             positioned_sound_mode_write: matches!(self, Self::A3954),
             ambient_sound_mode_write: matches!(
@@ -418,91 +441,10 @@ impl ModelDriver {
                     | Self::D1202
                     | Self::D1202C
             ),
-            dual_connections_write: matches!(
-                self,
-                Self::A3005
-                    | Self::A3035
-                    | Self::A3040
-                    | Self::A3062
-                    | Self::A3330
-                    | Self::A3388
-                    | Self::A3876
-                    | Self::A3936
-                    | Self::A3953
-                    | Self::A3954
-                    | Self::A3955
-                    | Self::A3957
-                    | Self::A3959
-                    | Self::A3968
-                    | Self::D1101
-                    | Self::D1202
-                    | Self::D1202C
-            ),
-            dual_connections_peer_read: matches!(
-                self,
-                Self::A3005
-                    | Self::A3035
-                    | Self::A3040
-                    | Self::A3062
-                    | Self::A3330
-                    | Self::A3388
-                    | Self::A3876
-                    | Self::A3936
-                    | Self::A3953
-                    | Self::A3954
-                    | Self::A3955
-                    | Self::A3957
-                    | Self::A3959
-                    | Self::A3968
-                    | Self::D1101
-                    | Self::D1202
-                    | Self::D1202C
-            ),
-            dual_connections_peer_forget: matches!(
-                self,
-                Self::A3005
-                    | Self::A3035
-                    | Self::A3040
-                    | Self::A3062
-                    | Self::A3330
-                    | Self::A3388
-                    | Self::A3876
-                    | Self::A3936
-                    | Self::A3953
-                    | Self::A3954
-                    | Self::A3955
-                    | Self::A3957
-                    | Self::A3959
-                    | Self::A3968
-                    | Self::D1101
-                    | Self::D1202
-                    | Self::D1202C
-            ),
-            // The legacy drivers that register the shared dual-connections
-            // module (the donor models and the paired family) send 0B 81/0B 82
-            // without waiting for a response. The session confirms the addressed
-            // PeerId from a fresh complete list; models without the module keep
-            // the typed rejection.
-            dual_connections_peer_connect: matches!(
-                self,
-                Self::A3005
-                    | Self::A3035
-                    | Self::A3040
-                    | Self::A3062
-                    | Self::A3330
-                    | Self::A3388
-                    | Self::A3876
-                    | Self::A3936
-                    | Self::A3953
-                    | Self::A3954
-                    | Self::A3955
-                    | Self::A3957
-                    | Self::A3959
-                    | Self::A3968
-                    | Self::D1101
-                    | Self::D1202
-                    | Self::D1202C
-            ),
+            dual_connections_write: dual_connections,
+            dual_connections_peer_read: dual_connections,
+            dual_connections_peer_forget: dual_connections,
+            dual_connections_peer_connect: dual_connections,
             ldac_write: matches!(
                 self,
                 Self::A3035
@@ -874,10 +816,7 @@ impl ModelDriver {
 
     /// Decodes one `0B 01` peer-list page for a model that reports the list.
     ///
-    /// The page container is shared by the models that register the legacy
-    /// dual-connections module — the A3035/A3040 family and the A3005 — so the
-    /// page, list and opaque command body are one shared type for all of them. A
-    /// model without that module rejects the body.
+    /// All drivers with peer-list reads use the same page format.
     pub fn decode_dual_connections_page(
         self,
         body: &[u8],

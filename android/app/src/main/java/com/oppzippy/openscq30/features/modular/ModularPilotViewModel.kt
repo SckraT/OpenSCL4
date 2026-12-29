@@ -385,21 +385,19 @@ class ModularPilotViewModel @Inject constructor(
             return
         }
         // A null token stays a typed refusal of the action itself, so it is passed on to runAction.
-        val name = target.name
-        val presetRevision = target.revision
-        val revision = state.view.revision
         runAction(
-            perform = { session ->
-                storedPresets.apply(service, model, name, presetRevision, session, revision)
+            perform = {
+                coordinator.presetApplications.apply(storedPresets, target, state.view.revision, ::phoneLinkBlockedNow)
             },
             store = { current, result ->
+                if (result == null) return@runAction current
                 val refusal = result.outcome as? ModularPilotWriteOutcome.Rejected
                 if (refusal?.reason == ModularPilotRejection.STALE_STORED_PRESET) {
                     // Reload the displayed identities before the next attempt.
                     storedPresetsModel = null
                     loadStoredPresets(model)
                 }
-                current.copy(storedPresetResult = result.copy(outcome = guardOutcome(result.outcome)))
+                current.copy(storedPresetResult = result)
             },
         )
     }
@@ -410,6 +408,8 @@ class ModularPilotViewModel @Inject constructor(
         storedPresetsModel = model
         val load = ++storedPresetsLoadGeneration
         viewModelScope.launch {
+            val applications = coordinator.presetApplications
+            val through = applications.beforeLibraryRead()
             val result = try {
                 storedPresets.identities(model)
             } catch (cancellation: CancellationException) {
@@ -422,6 +422,9 @@ class ModularPilotViewModel @Inject constructor(
                         ?: StoredQuickPresetFailure.UNEXPECTED,
                 )
             }
+            if (load != storedPresetsLoadGeneration || _uiState.value.snapshot?.model != model) return@launch
+            val records = (result as? StoredQuickPresetIdentities.Available)?.identities.orEmpty()
+            applications.reconcile(model, through) { it in records }
             _uiState.update { state ->
                 // A newer read of this session, or a replaced connection, published meanwhile.
                 if (load != storedPresetsLoadGeneration || state.snapshot?.model != model) return@update state
@@ -597,17 +600,8 @@ class ModularPilotViewModel @Inject constructor(
     }
 
     /** A write that completed across a phone-link loss is never presented as applied. */
-    private fun guardOutcome(outcome: ModularPilotWriteOutcome): ModularPilotWriteOutcome {
-        if (!phoneLinkBlockedNow()) return outcome
-        return when (outcome) {
-            is ModularPilotWriteOutcome.Applied,
-            is ModularPilotWriteOutcome.AlreadyInState,
-            is ModularPilotWriteOutcome.Accepted,
-            -> ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.Unconfirmed)
-
-            else -> outcome
-        }
-    }
+    private fun guardOutcome(outcome: ModularPilotWriteOutcome): ModularPilotWriteOutcome =
+        outcome.unconfirmedOnPhoneLinkBlock(phoneLinkBlockedNow())
 
     private fun guardCycle(cycle: ModularPilotCycle): ModularPilotCycle = cycle.copy(
         changed = guardOutcome(cycle.changed),

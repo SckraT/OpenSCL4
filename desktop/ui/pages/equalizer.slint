@@ -628,6 +628,7 @@ component ImportBlock inherits VerticalLayout {
     }
     if AppState.transfer-note != TransferNote.none: Text {
         text: EqText.note(AppState.transfer-note, AppState.transfer-count);
+        accessible-label: self.text;
         color: root.good ? Theme.green : Theme.error;
         font-size: Theme.font-small;
         wrap: word-wrap;

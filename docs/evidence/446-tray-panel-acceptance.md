@@ -1,5 +1,7 @@
 # #446 W8 — Windows tray panel acceptance, live transitions and Linux preservation
 
+Historical screenshot paths and filename patterns refer to the [UIA archive](screenshots.md).
+
 End-to-end acceptance of the Windows tray panel (#439–#445) on the integrated W7 revision, including the W7 debug
 seams for a one-earbud A3949, a live target switch between saved virtual records, deterministic link loss and
 recovery on a live pilot session, the legacy release lifecycle log, and the polished panel UI with its optional
@@ -35,11 +37,11 @@ remain tied to their original builds.
 The eight completed runs passed 574 checks. Each used a fresh app configuration and ended with explicit Quit.
 The first A3949 RU run lost foreground during menu restoration while the console test also ran OpenSCL4.
 The harness stopped that run and detected a second process. That attempt is excluded. The isolated rerun passed.
-[English panel](446-b5b2b000/446-tray-pilot-en-light-panel-preset-applied.png) ·
-[Russian panel](446-b5b2b000/446-tray-pilot-ru-dark-panel-preset-applied.png) ·
-[Space One Pro](446-b5b2b000/446-tray-pilot-a3062-en-light-panel-open.png) ·
-[P20i pair](446-b5b2b000/446-tray-pilot-a3949-ru-dark-panel-open.png) ·
-[P20i single](446-b5b2b000/446-tray-pilot-a3949-one-earbud-en-light-panel-open.png)
+[English panel](https://github.com/SckraT/OpenSCL4/blob/c21232befddb64b595785837c6a867d760cdddca/docs/evidence/446-b5b2b000/446-tray-pilot-en-light-panel-preset-applied.png) ·
+[Russian panel](https://github.com/SckraT/OpenSCL4/blob/c21232befddb64b595785837c6a867d760cdddca/docs/evidence/446-b5b2b000/446-tray-pilot-ru-dark-panel-preset-applied.png) ·
+[Space One Pro](https://github.com/SckraT/OpenSCL4/blob/c21232befddb64b595785837c6a867d760cdddca/docs/evidence/446-b5b2b000/446-tray-pilot-a3062-en-light-panel-open.png) ·
+[P20i pair](https://github.com/SckraT/OpenSCL4/blob/c21232befddb64b595785837c6a867d760cdddca/docs/evidence/446-b5b2b000/446-tray-pilot-a3949-ru-dark-panel-open.png) ·
+[P20i single](https://github.com/SckraT/OpenSCL4/blob/c21232befddb64b595785837c6a867d760cdddca/docs/evidence/446-b5b2b000/446-tray-pilot-a3949-one-earbud-en-light-panel-open.png)
 
 | Run                               | Passed | Evidence                                                                                                                                          |
 | --------------------------------- | -----: | ------------------------------------------------------------------------------------------------------------------------------------------------- |

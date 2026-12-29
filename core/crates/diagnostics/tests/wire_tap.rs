@@ -27,7 +27,7 @@ mod tests {
     #[test]
     fn captures_only_while_enabled() {
         let mut tap = WireTap::new(NonZeroUsize::new(2).unwrap());
-        let state = decode(include_bytes!("../../../data/a3954-pilot-state.bin"));
+        let state = decode(include_bytes!("../../../data/a3954-state.bin"));
         let model = Some(ModelDriver::A3954);
 
         tap.record_frame(Duration::ZERO, model, ChecksumKind::Suffix, &state);
@@ -58,7 +58,7 @@ mod tests {
     #[test]
     fn clears_device_and_case_serials_before_preserving_a_valid_frame() {
         let mut tap = WireTap::new(NonZeroUsize::new(1).unwrap());
-        let fixture = decode(include_bytes!("../../../data/a3954-pilot-state.bin"));
+        let fixture = decode(include_bytes!("../../../data/a3954-state.bin"));
         let mut body = fixture.body.to_vec();
         body[16..32].copy_from_slice(b"3954SERIALABC123");
         body[38..44].copy_from_slice(b"CASE12");
@@ -91,12 +91,12 @@ mod tests {
         for (model, fixture, start) in [
             (
                 ModelDriver::A3062,
-                include_bytes!("../../../data/a3062-pilot-state.bin").as_slice(),
+                include_bytes!("../../../data/a3062-state.bin").as_slice(),
                 7,
             ),
             (
                 ModelDriver::A3949,
-                include_bytes!("../../../data/a3949-pilot-state.bin").as_slice(),
+                include_bytes!("../../../data/a3949-state.bin").as_slice(),
                 16,
             ),
         ] {
@@ -118,11 +118,11 @@ mod tests {
         for (model, fixture) in [
             (
                 ModelDriver::A3953,
-                include_bytes!("../../../data/a3953-pilot-state.bin").as_slice(),
+                include_bytes!("../../../data/a3953-state.bin").as_slice(),
             ),
             (
                 ModelDriver::A3957,
-                include_bytes!("../../../data/a3957-pilot-state.bin").as_slice(),
+                include_bytes!("../../../data/a3957-state.bin").as_slice(),
             ),
         ] {
             let frame = decode(fixture);
@@ -144,14 +144,14 @@ mod tests {
         let mut tap = WireTap::new(NonZeroUsize::new(3).unwrap());
         tap.set_enabled(true);
         // A state body of the other model's measured length.
-        let a3957 = decode(include_bytes!("../../../data/a3957-pilot-state.bin"));
+        let a3957 = decode(include_bytes!("../../../data/a3957-state.bin"));
         tap.record_frame(
             Duration::ZERO,
             Some(ModelDriver::A3953),
             ChecksumKind::Suffix,
             &a3957,
         );
-        let a3953 = decode(include_bytes!("../../../data/a3953-pilot-state.bin"));
+        let a3953 = decode(include_bytes!("../../../data/a3953-state.bin"));
         tap.record_frame(
             Duration::ZERO,
             Some(ModelDriver::A3957),
@@ -179,17 +179,17 @@ mod tests {
         let fixtures = [
             (
                 ModelDriver::A3004,
-                include_bytes!("../../../data/a3004-pilot-state.bin").as_slice(),
+                include_bytes!("../../../data/a3004-state.bin").as_slice(),
                 7,
             ),
             (
                 ModelDriver::A3005,
-                include_bytes!("../../../data/a3005-pilot-state.bin").as_slice(),
+                include_bytes!("../../../data/a3005-state.bin").as_slice(),
                 7,
             ),
             (
                 ModelDriver::A3033,
-                include_bytes!("../../../data/a3033-pilot-state.bin").as_slice(),
+                include_bytes!("../../../data/a3033-state.bin").as_slice(),
                 17,
             ),
         ];
@@ -229,22 +229,22 @@ mod tests {
         for (model, fixture, serial) in [
             (
                 ModelDriver::A3944,
-                include_bytes!("../../../data/a3944-pilot-state.bin").as_slice(),
+                include_bytes!("../../../data/a3944-state.bin").as_slice(),
                 "3944TEST00000000",
             ),
             (
                 ModelDriver::A3945,
-                include_bytes!("../../../data/a3945-pilot-state.bin").as_slice(),
+                include_bytes!("../../../data/a3945-state.bin").as_slice(),
                 "3945TEST00000000",
             ),
             (
                 ModelDriver::A3948,
-                include_bytes!("../../../data/a3948-pilot-state.bin").as_slice(),
+                include_bytes!("../../../data/a3948-state.bin").as_slice(),
                 "3948TEST00000000",
             ),
             (
                 ModelDriver::A3959,
-                include_bytes!("../../../data/a3959-pilot-state.bin").as_slice(),
+                include_bytes!("../../../data/a3959-state.bin").as_slice(),
                 "3959TEST00000000",
             ),
         ] {
@@ -269,7 +269,7 @@ mod tests {
     fn sanitizes_only_the_complete_dual_state_layouts() {
         let mut tap = WireTap::new(NonZeroUsize::new(6).unwrap());
         tap.set_enabled(true);
-        let fixture = decode(include_bytes!("../../../data/a3944-pilot-state.bin"));
+        let fixture = decode(include_bytes!("../../../data/a3944-state.bin"));
 
         // The complete measured response is sanitized with its serial masked.
         tap.record_frame(
@@ -382,11 +382,11 @@ mod tests {
         for (model, fixture) in [
             (
                 ModelDriver::D1202,
-                include_bytes!("../../../data/d1202-pilot-state.bin").as_slice(),
+                include_bytes!("../../../data/d1202-state.bin").as_slice(),
             ),
             (
                 ModelDriver::D1202C,
-                include_bytes!("../../../data/d1202c-pilot-state.bin").as_slice(),
+                include_bytes!("../../../data/d1202c-state.bin").as_slice(),
             ),
         ] {
             let frame = decode(fixture);
@@ -404,7 +404,7 @@ mod tests {
         assert!(!debug.contains("1202TEST00000000"));
 
         // The shared state serial is only cleared for the measured layout.
-        let frame = decode(include_bytes!("../../../data/d1202-pilot-state.bin"));
+        let frame = decode(include_bytes!("../../../data/d1202-state.bin"));
         let truncated = make_frame(
             Direction::Inbound,
             [0x01, 0x01],
@@ -487,7 +487,7 @@ mod tests {
     fn retains_metadata_for_unconfirmed_unknown_and_incomplete_layouts() {
         let mut tap = WireTap::new(NonZeroUsize::new(8).unwrap());
         tap.set_enabled(true);
-        let state = decode(include_bytes!("../../../data/a3954-pilot-state.bin"));
+        let state = decode(include_bytes!("../../../data/a3954-state.bin"));
         tap.record_frame(Duration::ZERO, None, ChecksumKind::Suffix, &state);
         tap.record_frame(
             Duration::ZERO,
@@ -612,7 +612,7 @@ mod tests {
         tap.set_enabled(true);
         let frame = decode_with(
             ChecksumKind::None,
-            include_bytes!("../../../data/a3116-pilot-state.bin"),
+            include_bytes!("../../../data/a3116-state.bin"),
         );
         tap.record_frame(
             Duration::ZERO,
@@ -702,12 +702,12 @@ mod tests {
         for (model, fixture, serial) in [
             (
                 ModelDriver::A3947,
-                include_bytes!("../../../data/a3947-pilot-state.bin").as_slice(),
+                include_bytes!("../../../data/a3947-state.bin").as_slice(),
                 b"3947TEST00000000".as_slice(),
             ),
             (
                 ModelDriver::A3955,
-                include_bytes!("../../../data/a3955-pilot-state.bin").as_slice(),
+                include_bytes!("../../../data/a3955-state.bin").as_slice(),
                 b"3955TEST00000000".as_slice(),
             ),
         ] {
@@ -735,8 +735,8 @@ mod tests {
     fn keeps_state_metadata_when_the_body_or_model_does_not_match() {
         let mut tap = WireTap::new(NonZeroUsize::new(3).unwrap());
         tap.set_enabled(true);
-        let liberty = decode(include_bytes!("../../../data/a3947-pilot-state.bin"));
-        let p40i = decode(include_bytes!("../../../data/a3955-pilot-state.bin"));
+        let liberty = decode(include_bytes!("../../../data/a3947-state.bin"));
+        let p40i = decode(include_bytes!("../../../data/a3955-state.bin"));
 
         // The two measured body lengths are fixed, so a mismatched pair is
         // fail-closed instead of clearing an unknown layout.

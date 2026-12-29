@@ -1454,12 +1454,6 @@ fn overview_summary(
     data
 }
 
-/// The path of `desktop/src/pilot/app_wiring.rs`'s library on disk, for the first-start import; the store itself is
-/// opened by the caller.
-fn _library_path(config_dir: &Path) -> std::path::PathBuf {
-    super::migration::destination(config_dir)
-}
-
 /// The shape of a set of settings panels, so publishing the same rows again is skipped instead of replacing the
 /// elements a user may be focusing.
 fn panels_fingerprint(panels: &[SettingsPanel]) -> String {
@@ -1554,14 +1548,18 @@ fn overview_fingerprint(
 }
 
 #[cfg(test)]
+#[path = "../bindings/tests"]
 mod tests {
+    mod sidebar;
+
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 
     use async_trait::async_trait;
     use bytes::Bytes;
     use openscl4_models::{
-        D1202_SERVICE_ID, D1202C_SERVICE_ID, EQUALIZER_COMMAND, ModelDriver, SOUND_MODE_COMMAND,
+        BUTTON_CONFIGURATION_COMMAND, BUTTON_ENABLED_COMMAND, D1202_SERVICE_ID, D1202C_SERVICE_ID,
+        EQUALIZER_COMMAND, ModelDriver, SOUND_MODE_COMMAND, STATE_COMMAND,
     };
     use openscl4_protocol::{FrameDecoder, encode_frame};
     use openscl4_session::{
@@ -1608,7 +1606,7 @@ mod tests {
             ModelDriver::A3062,
             include_bytes!(concat!(
                 env!("CARGO_MANIFEST_DIR"),
-                "/../core/data/a3062-pilot-state.bin"
+                "/../core/data/a3062-state.bin"
             )),
         )
     }
@@ -1639,12 +1637,23 @@ mod tests {
         AppWindow,
         std::sync::mpsc::Receiver<Event>,
     ) {
+        migrated_window_on(seeded_headless_window(), transfer, opener)
+    }
+
+    fn migrated_window_on(
+        window: AppWindow,
+        transfer: app_transfer::Setup,
+        opener: Arc<dyn SessionOpener>,
+    ) -> (
+        tempfile::TempDir,
+        AppWindow,
+        std::sync::mpsc::Receiver<Event>,
+    ) {
         use crate::pilot::migration::{DATABASE_FILE, fixture::legacy_database};
 
         let directory = tempfile::tempdir().expect("temporary configuration directory");
         drop(legacy_database(&directory.path().join(DATABASE_FILE)));
         let library = crate::pilot::open_library(directory.path());
-        let window = seeded_headless_window();
         let events = start_for_test_with(
             &window,
             opener,
@@ -4278,6 +4287,292 @@ mod tests {
         super::stop();
     }
 
+    fn a3945_controls(
+        window: &AppWindow,
+        opener: Arc<RecordingOpener>,
+    ) -> std::sync::mpsc::Receiver<Event> {
+        let catalog = catalog_with(vec![saved_entry(ModelDriver::A3945, "A3945", 1)]);
+        let events = start_for_test_with_catalog(window, opener, catalog, test_setup());
+        wait_for_connected(window, &events);
+        window.global::<Actions>().invoke_connect("1".into());
+        wait(window, &events, "the connected A3945", |window| {
+            let state = window.global::<AppState>();
+            state.get_device_code() == "A3945"
+                && state.get_connection() == ConnectionView::Connected
+        });
+        window.global::<Actions>().invoke_navigate(Page::Controls);
+        events
+    }
+
+    fn displayed_double_press(window: &AppWindow) -> slint::SharedString {
+        i_slint_backend_testing::ElementHandle::find_by_accessible_label(window, "Double press")
+            .find_map(|element| element.accessible_value())
+            .expect("the visible Double press selector publishes its selection")
+    }
+
+    #[test]
+    fn a3945_shows_the_disabled_double_press_even_with_volume_up_stored() {
+        let window = seeded_headless_window();
+        let _events = a3945_controls(&window, Arc::new(RecordingOpener::new()));
+        window.show().expect("the test window opens");
+        window
+            .window()
+            .set_size(slint::LogicalSize::new(1280., 820.));
+        let row = setting_row(&window, Page::Controls, "leftDoublePress")
+            .expect("the disabled gesture is still selectable");
+        assert!(row.enabled);
+        assert_eq!("Disabled", displayed_double_press(&window).as_str());
+        super::stop();
+    }
+
+    fn left_double_press(window: &AppWindow) -> crate::SettingRow {
+        setting_row(window, Page::Controls, "leftDoublePress")
+            .expect("the left double press is still offered")
+    }
+
+    fn choose_double_press(window: &AppWindow, label: &str) -> i32 {
+        let row = left_double_press(window);
+        let index = row
+            .options
+            .iter()
+            .position(|option| option == label)
+            .unwrap_or_else(|| {
+                panic!(
+                    "missing {label} in {:?}",
+                    row.options.iter().collect::<Vec<_>>()
+                )
+            }) as i32;
+        window.global::<Actions>().invoke_set_option(row.id, index);
+        index
+    }
+
+    #[test]
+    fn a3945_enables_next_song_in_order_and_reports_action_zero_only_when_enabled() {
+        let window = seeded_headless_window();
+        let opener = Arc::new(RecordingOpener::new());
+        let ledger = opener.ledger();
+        let events = a3945_controls(&window, opener);
+        let before = ledger.frames().len();
+        let next = choose_double_press(&window, "Next song");
+        assert_eq!(
+            0,
+            left_double_press(&window).index,
+            "no optimistic selection"
+        );
+        wait(&window, &events, "confirmed Next song", |window| {
+            let row = left_double_press(window);
+            row.index == next && row.enabled
+        });
+        let frames = ledger.frames();
+        let commands = &frames[before..];
+        assert_eq!(
+            [
+                SentFrame {
+                    command: BUTTON_CONFIGURATION_COMMAND,
+                    body: vec![0, 0, 3]
+                },
+                SentFrame {
+                    command: BUTTON_ENABLED_COMMAND,
+                    body: vec![0, 0, 1]
+                },
+            ],
+            ledger.button_frames().as_slice(),
+        );
+        let enable = commands
+            .iter()
+            .position(|frame| frame.command == BUTTON_ENABLED_COMMAND)
+            .expect("the second write enables the gesture");
+        assert!(
+            commands[enable + 1..]
+                .iter()
+                .any(|frame| frame.command == STATE_COMMAND),
+            "the enable acknowledgement alone cannot confirm the action"
+        );
+        let volume = choose_double_press(&window, "Volume up");
+        assert_ne!(
+            0, volume,
+            "the disabled choice is distinct from wire action 0"
+        );
+        wait(&window, &events, "confirmed Volume up", |window| {
+            left_double_press(window).index == volume
+        });
+        assert_eq!(
+            vec![0, 0, 0],
+            ledger
+                .button_frames()
+                .last()
+                .expect("the Volume up write")
+                .body
+        );
+        super::stop();
+    }
+
+    #[test]
+    fn a3945_does_not_confirm_the_action_if_read_back_keeps_the_gesture_disabled() {
+        let window = seeded_headless_window();
+        let opener = Arc::new(RecordingOpener::new());
+        let ledger = opener.ledger();
+        let events = a3945_controls(&window, opener);
+        ledger.override_state_byte(openscl4_models::A3945_BUTTONS.start, 0);
+        choose_double_press(&window, "Next song");
+        wait(&window, &events, "unconfirmed gesture", |window| {
+            !window
+                .global::<AppState>()
+                .get_error_message()
+                .key
+                .is_empty()
+        });
+        assert_eq!(2, ledger.button_frames().len());
+        assert_eq!(0, left_double_press(&window).index);
+        super::stop();
+    }
+
+    #[test]
+    fn a3945_rejects_a_tws_change_between_selection_and_the_fresh_state_read() {
+        let window = seeded_headless_window();
+        let opener = Arc::new(RecordingOpener::new());
+        let ledger = opener.ledger();
+        let events = a3945_controls(&window, opener);
+        let before = ledger.frames().len();
+        // Only the fresh state reply says that the earbuds separated. The choice was for both.
+        ledger.override_state_byte(1, 0);
+        choose_double_press(&window, "Next song");
+        wait(&window, &events, "rejected stale gesture", |window| {
+            let state = window.global::<AppState>();
+            state.get_one_earbud() && !state.get_error_message().key.is_empty()
+        });
+        assert!(
+            ledger.frames()[before..]
+                .iter()
+                .any(|frame| frame.command == STATE_COMMAND)
+        );
+        assert!(ledger.button_frames().is_empty());
+        assert_eq!(0, left_double_press(&window).index);
+
+        // A retry is still the old selection. It must not retarget the other TWS half.
+        window.global::<Actions>().invoke_retry();
+        dispatch(wait_event(&events, "the stale retry to finish", |event| {
+            matches!(event, Event::SettingsFinished { .. })
+        }));
+        assert!(ledger.button_frames().is_empty());
+        assert_eq!(0, left_double_press(&window).index);
+        super::stop();
+    }
+
+    #[test]
+    fn a3949_controls_follow_the_only_earbud_and_restore_the_side_selector() {
+        let window = seeded_headless_window();
+        let opener = Arc::new(RecordingOpener::new());
+        let ledger = opener.ledger();
+        let catalog = catalog_with(vec![saved_entry(ModelDriver::A3949, "A3949", 1)]);
+        let events = start_for_test_with_catalog(&window, opener, catalog, test_setup());
+        wait_for_connected(&window, &events);
+        let actions = window.global::<Actions>();
+        let state = window.global::<AppState>();
+        actions.invoke_connect("1".into());
+        wait(&window, &events, "the connected A3949", |_| {
+            state.get_device_code() == "A3949"
+                && state.get_connection() == ConnectionView::Connected
+        });
+        actions.invoke_navigate(Page::Controls);
+        let row = |id| setting_row(&window, Page::Controls, id);
+        // A3949 reports the host at byte 0 and TWS at byte 1. Change an unrelated
+        // toggle to deliver the new configuration through a real state read.
+        let report = |host, connected| {
+            ledger.override_state_byte(0, host);
+            ledger.override_state_byte(1, connected);
+            let target = !row("touchTone").unwrap().checked;
+            actions.invoke_set_toggle("touchTone".into(), target);
+            // Deliver the command result before any queued ViewChanged. The published rows
+            // and selector must already agree when the result reaches the window first.
+            let deadline = std::time::Instant::now() + Duration::from_secs(20);
+            let mut held = Vec::new();
+            loop {
+                let event = events
+                    .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+                    .expect("the touch tone write completes");
+                if matches!(&event, Event::SettingsFinished { .. }) {
+                    dispatch(event);
+                    break;
+                }
+                held.push(event);
+            }
+            assert!(row("touchTone").is_some_and(|tone| tone.checked == target && tone.enabled));
+            held
+        };
+        use ControlSide::{Left, Right};
+        for (host, present, missing, visible, hidden) in [
+            (0, Left, Right, "leftSinglePress", "rightSinglePress"),
+            (1, Right, Left, "rightSinglePress", "leftSinglePress"),
+        ] {
+            assert!(state.get_has_sides());
+            actions.invoke_set_side(missing);
+            assert!(row(hidden).is_some());
+            let held = report(host, 0);
+            assert_eq!(present, state.get_controls_side());
+            assert!(!state.get_has_sides());
+            assert!(row(hidden).is_none());
+            assert!(row(visible).is_some());
+            held.into_iter().for_each(dispatch);
+            let before = ledger.button_frames().len();
+            actions.invoke_set_side(missing);
+            assert_eq!(present, state.get_controls_side());
+            actions.invoke_set_option(hidden.into(), 1);
+            assert!(row(visible).is_some_and(|gesture| gesture.enabled && gesture.index == 0));
+            actions.invoke_set_option(visible.into(), 1);
+            wait(&window, &events, "the remaining earbud's gesture", |_| {
+                row(visible).is_some_and(|gesture| gesture.enabled && gesture.index == 1)
+            });
+            let writes = ledger.button_frames();
+            assert_eq!(before + 1, writes.len());
+            assert_eq!(host, writes[before].body[0]);
+            let held = report(host, 1);
+            assert!(state.get_has_sides());
+            assert_eq!(present, state.get_controls_side());
+            held.into_iter().for_each(dispatch);
+            actions.invoke_set_side(missing);
+            assert!(row(hidden).is_some());
+            assert!(row(visible).is_none());
+        }
+        let held = report(u8::MAX, 0);
+        assert!(!state.get_has_sides());
+        assert!(row("leftSinglePress").is_none());
+        assert!(row("rightSinglePress").is_none());
+        held.into_iter().for_each(dispatch);
+        super::stop();
+    }
+
+    #[test]
+    fn a3954_only_hides_the_unknown_gesture_and_keeps_the_other_side_separate() {
+        let window = seeded_headless_window();
+        let opener = Arc::new(RecordingOpener::new());
+        let ledger = opener.ledger();
+        ledger.override_state_byte(openscl4_models::A3954_BUTTONS_MAIN.start, 0x69);
+        let events = start_for_test(&window, opener);
+        wait_for_connected(&window, &events);
+        assert!(setting_row(&window, Page::Controls, "leftSinglePress").is_none());
+        let next = choose_double_press(&window, "Next song");
+        wait(&window, &events, "the unaffected neighbour", |window| {
+            let row = left_double_press(window);
+            row.index == next && row.enabled
+        });
+        assert!(setting_row(&window, Page::Controls, "leftSinglePress").is_none());
+        let writes = ledger.button_frames();
+        assert_eq!(1, writes.len());
+        assert_eq!([0, 0], writes[0].body[..2]);
+        let actions = window.global::<Actions>();
+        actions.invoke_set_side(ControlSide::Right);
+        assert!(setting_row(&window, Page::Controls, "rightSinglePress").is_some());
+        assert!(setting_row(&window, Page::Controls, "leftDoublePress").is_none());
+        actions.invoke_set_option("leftDoublePress".into(), 0);
+        assert!(
+            setting_row(&window, Page::Controls, "rightDoublePress").is_some_and(|row| row.enabled),
+            "the stale selection did not start a pending write"
+        );
+        assert_eq!(writes, ledger.button_frames());
+        super::stop();
+    }
+
     /// Every gesture the confirmed A3954 state reports is a row on the Controls page of the side it
     /// belongs to, and the acknowledged reset is offered beside them. The parity matrix lists the
     /// twelve gesture ids individually, so this test names them instead of trusting a row count.
@@ -6165,7 +6460,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             let presets: Vec<String> = state
                 .get_preset_cards()
                 .iter()
-                .map(|preset| preset.name.to_string())
+                .map(|preset| preset.target.name.to_string())
                 .collect();
             assert_eq!(vec![PRESET.to_string()], presets);
         }
@@ -6440,6 +6735,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                 app.get_preset_cards()
                     .row_data(0)
                     .expect("the unchanged preset card is published again")
+                    .target
                     .name
                     .as_str()
             );
@@ -7136,6 +7432,8 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     struct RecordingLedger {
         opens: AtomicUsize,
         frames: Mutex<Vec<SentFrame>>,
+        /// Override selected bytes in each complete virtual state reply, including the read-back.
+        state_bytes: Mutex<std::collections::BTreeMap<usize, u8>>,
         links: Mutex<Vec<tokio::sync::watch::Sender<bool>>>,
         drop_after_next_mode_write: AtomicBool,
         /// Drops the next sound-mode write before it reaches the device, so no acknowledgement or read-back of
@@ -7149,6 +7447,25 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     }
 
     impl RecordingLedger {
+        fn override_state_byte(&self, offset: usize, value: u8) {
+            self.state_bytes
+                .lock()
+                .expect("the state override is not poisoned")
+                .insert(offset, value);
+        }
+
+        fn button_frames(&self) -> Vec<SentFrame> {
+            self.frames()
+                .into_iter()
+                .filter(|frame| {
+                    matches!(
+                        frame.command,
+                        BUTTON_CONFIGURATION_COMMAND | BUTTON_ENABLED_COMMAND
+                    )
+                })
+                .collect()
+        }
+
         fn frames(&self) -> Vec<SentFrame> {
             self.frames
                 .lock()
@@ -7270,6 +7587,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             let inner: Box<dyn TransportProvider> = match self.model {
                 ModelDriver::A3954 => Box::new(VirtualSoundcoreDevice),
                 ModelDriver::A3062 => Box::new(VirtualA3062),
+                ModelDriver::A3945 => Box::new(VirtualA3945),
                 ModelDriver::A3949 => Box::new(VirtualA3949),
                 ModelDriver::A3936 => Box::new(VirtualA3936),
                 _ => return Err(TransportError::DeviceNotFound),
@@ -7327,7 +7645,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             }
             let mut drop_after = false;
             let mut swallow = false;
-            if let Some(frame) = record_sent(&data) {
+            if let Some(frame) = recorded_frame(&data) {
                 if frame.command == SOUND_MODE_COMMAND {
                     if self.ledger.arm_next_mode_reply.swap(false, SeqCst) {
                         self.ledger.gate_next_mode_reply.store(true, SeqCst);
@@ -7389,12 +7707,32 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                     let _ = gate.await;
                 }
             }
-            data
+            let data = data?;
+            let overrides = self
+                .ledger
+                .state_bytes
+                .lock()
+                .expect("the state override is not poisoned");
+            if !overrides.is_empty()
+                && let Some(mut state) = recorded_frame(&data)
+                && state.command == STATE_COMMAND
+            {
+                for (&offset, &value) in overrides.iter() {
+                    state.body[offset] = value;
+                }
+                return Ok(encode_frame(
+                    openscl4_protocol::Direction::Inbound,
+                    STATE_COMMAND,
+                    &state.body,
+                )
+                .expect("changing state bytes keeps the virtual frame encodable"));
+            }
+            Ok(data)
         }
     }
 
-    /// The command and body of a complete outbound frame the transport saw.
-    fn record_sent(data: &[u8]) -> Option<SentFrame> {
+    /// The command and body of one complete frame the recording transport saw.
+    fn recorded_frame(data: &[u8]) -> Option<SentFrame> {
         let mut decoder = FrameDecoder::default();
         decoder.push(data);
         decoder.next_frame().ok().flatten().map(|frame| SentFrame {
@@ -8816,7 +9154,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let removed = listed
             .admit(TrayPanelAction::ApplyPreset("Второй".into()))
             .expect("the ready view admits the other saved preset");
-        actions.invoke_preset_delete("Второй".into());
+        actions.invoke_preset_delete(displayed_preset(&window, "Второй"));
         wait(
             &window,
             &events,
@@ -8845,6 +9183,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let stale = tray_panel_view()
             .admit(TrayPanelAction::ApplyPreset(PRESET.into()))
             .expect("the first record's ready view admits the preset");
+        let previous_device = displayed_preset(&window, PRESET);
         actions.invoke_connect("1".into());
         wait(
             &window,
@@ -8861,6 +9200,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         assert!(!second_target.still_admits(&stale));
         assert!(!tray_apply_preset_request(&stale));
         assert_eq!(None, second_target.pending_preset);
+        assert_stale_edits_refused(&window, previous_device);
         assert!(
             second_target
                 .presets
@@ -10111,19 +10451,138 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     }
 
     /// The published preset cards as their names and marks.
+    fn displayed_preset(window: &AppWindow, name: &str) -> crate::PresetTarget {
+        window
+            .global::<AppState>()
+            .get_preset_cards()
+            .iter()
+            .map(|card| card.target)
+            .find(|target| target.name.as_str() == name)
+            .expect("the displayed preset")
+    }
+
     fn preset_marks(window: &AppWindow) -> Vec<(String, i32)> {
         window
             .global::<AppState>()
             .get_preset_cards()
             .iter()
-            .map(|card| (card.name.to_string(), card.status))
+            .map(|card| (card.target.name.to_string(), card.status))
             .collect()
+    }
+
+    fn profile_file(rows: impl IntoIterator<Item = (String, Vec<f64>)>) -> String {
+        use openscq30_lib::client::equalizer::{TransferProfile, profiles_json};
+
+        let profiles: Vec<_> = rows
+            .into_iter()
+            .map(|(name, volume_adjustments)| TransferProfile {
+                name,
+                volume_adjustments,
+            })
+            .collect();
+        profiles_json(&profiles)
+    }
+
+    #[test]
+    fn import_feedback_reports_the_committed_count_in_both_languages() {
+        use i_slint_backend_testing::mock_elapsed_time;
+
+        element_platform();
+        let files = tempfile::tempdir().unwrap();
+        let seams = TransferSeams::new(files.path());
+        let (_directory, window, _events) = migrated_window_on(
+            element_window(true, |_| {}),
+            seams.setup(),
+            Arc::new(VirtualTestOpener::new()),
+        );
+        let state = window.global::<AppState>();
+        state.set_page(Page::Equalizer);
+        // Slint omits clipped items from the accessibility tree. Keep the transfer panel in view.
+        window
+            .window()
+            .set_size(slint::LogicalSize::new(1680., 3000.));
+        assert!(state.get_has_saved_profiles());
+        let actions = window.global::<Actions>();
+        let preview = |count: usize| {
+            let rows = (0..count).map(|index| (format!("Test {index}"), vec![1.0; 8]));
+            *seams.clipboard.lock().unwrap() = Some(profile_file(rows));
+            actions.invoke_eq_import_paste();
+            assert!(state.get_importing() && !state.get_import_blocked());
+        };
+        // Cancel closes the dialog. A late confirmation must leave the library intact.
+        preview(1);
+        state.set_importing(false);
+        actions.invoke_eq_import();
+        assert_eq!(vec![PROFILE.to_owned()], saved_profile_names(&window));
+        assert_eq!(crate::ToastKind::None, state.get_toast());
+        for (count, en, ru) in [
+            (1, "Imported 1 profile", "Импортирован 1 профиль"),
+            (2, "Imported 2 profiles", "Импортировано 2 профиля"),
+            (2, "Imported 2 profiles", "Импортировано 2 профиля"),
+            (5, "Imported 5 profiles", "Импортировано 5 профилей"),
+        ] {
+            preview(count);
+            actions.invoke_eq_import();
+            assert_eq!(TransferNote::Imported, state.get_transfer_note());
+            assert_eq!(crate::ToastKind::Imported, state.get_toast());
+            assert_eq!(count + 1, saved_profile_names(&window).len());
+            mock_elapsed_time(Duration::from_secs(1));
+            for (locale, text) in [("en", en), ("ru", ru)] {
+                slint::select_bundled_translation(locale).unwrap();
+                let labels =
+                    i_slint_backend_testing::ElementHandle::find_by_accessible_label(&window, text);
+                assert_eq!(
+                    2,
+                    labels.count(),
+                    "panel and toast must both say {text}, page {:?}, transfer panel {}, count {}",
+                    state.get_page(),
+                    has_label(&window, "Import and export"),
+                    state.get_toast_count()
+                );
+            }
+        }
+        slint::select_bundled_translation("en").unwrap();
+        with_backend(|backend| backend.library.detach(&window));
+        assert_eq!(crate::ToastKind::None, state.get_toast());
+        assert_eq!(TransferNote::None, state.get_transfer_note());
+        super::stop();
+    }
+
+    #[test]
+    fn import_feedback_survives_the_previous_notifications_deadline() {
+        use super::super::app_preferences::toast;
+        use crate::ToastKind;
+        use i_slint_backend_testing::mock_elapsed_time;
+
+        element_platform();
+        let window = element_window(true, |_| {});
+        let state = window.global::<AppState>();
+        for (count, kind) in [
+            (2, ToastKind::Imported),
+            (1, ToastKind::Imported),
+            (0, ToastKind::Copied),
+            (0, ToastKind::PresetApplied),
+        ] {
+            state.set_toast_count(1);
+            toast(&window, ToastKind::Imported);
+            mock_elapsed_time(Duration::from_secs(1));
+            state.set_toast_count(count);
+            toast(&window, kind);
+            mock_elapsed_time(Duration::from_secs(2));
+            assert_eq!(kind, state.get_toast());
+            assert_eq!(count, state.get_toast_count());
+            mock_elapsed_time(Duration::from_millis(999));
+            assert_eq!(kind, state.get_toast());
+            mock_elapsed_time(Duration::from_millis(1));
+            assert_eq!(ToastKind::None, state.get_toast());
+        }
     }
 
     #[test]
     fn a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow() {
         use crate::pilot::migration::{DATABASE_FILE, destination, fixture::legacy_database};
         use openscl4_profiles::ProfileStore;
+
         use openscq30_lib::client::equalizer::{TransferProfile, parse_profiles, profiles_json};
 
         // The ordinary start opens the existing OpenSCL4 window; no developer variable selects the old pilot window.
@@ -10234,6 +10693,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                 && app.get_transfer_note() == TransferNote::Imported
                 && app.get_transfer_count() == 1
         });
+        assert_eq!(1, window.global::<AppState>().get_toast_count());
         assert_eq!(
             vec![PROFILE.to_owned(), "Импорт".to_owned()],
             saved_profile_names(&window)
@@ -10289,6 +10749,8 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         });
 
         // A file that is not a profiles file is a typed note and leaves the library as it was.
+        assert_eq!(2, window.global::<AppState>().get_toast_count());
+        let last_success = window.global::<AppState>().get_toast_revision();
         seams.choose_import(&corrupt_path);
         actions.invoke_eq_import_file();
         wait(&window, &events, "the not-a-profiles-file note", |window| {
@@ -10298,6 +10760,10 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             vec![PROFILE.to_owned(), "Импорт".to_owned()],
             saved_profile_names(&window),
             "a bad file changes no saved profile"
+        );
+        assert_eq!(
+            last_success,
+            window.global::<AppState>().get_toast_revision()
         );
 
         super::stop();
@@ -10320,6 +10786,302 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             reopened.equalizer_profile("A3954", "Импорт").is_some(),
             "the imported profile is still there after the window left"
         );
+    }
+
+    fn assert_stale_edits_refused(window: &AppWindow, stale: crate::PresetTarget) {
+        let state = window.global::<AppState>();
+        let actions = window.global::<Actions>();
+        let current = displayed_preset(window, PRESET);
+        assert_ne!(current, stale);
+        let before = tray_panel_view().presets;
+        let marks = preset_marks(window);
+
+        actions.invoke_preset_edit(PRESET.into());
+        actions.invoke_preset_toggle(stale.clone(), "manualNoiseCanceling".into(), false);
+        assert!(state.get_preset_selection_expired());
+        assert_eq!(state.get_editing_preset().as_str(), PRESET);
+        assert_eq!(current, displayed_preset(window, PRESET));
+        assert_eq!(before, tray_panel_view().presets);
+        assert_eq!(marks, preset_marks(window));
+
+        actions.invoke_preset_edit("".into());
+        assert!(!state.get_preset_selection_expired());
+        actions.invoke_preset_delete(stale);
+        assert!(state.get_preset_selection_expired());
+        assert_eq!(current, displayed_preset(window, PRESET));
+        assert_eq!(before, tray_panel_view().presets);
+        assert_eq!(marks, preset_marks(window));
+    }
+
+    #[test]
+    fn a_stale_edit_preserves_the_applied_mark_on_an_identical_local_replacement() {
+        let (directory, window, events, _opener) = migrated_window();
+        let actions = window.global::<Actions>();
+        let store = openscl4_profiles::ProfileStore::new(super::super::migration::destination(
+            directory.path(),
+        ));
+        let read = || store.load_versioned_library().unwrap().unwrap();
+        actions.invoke_preset_create(PRESET.into(), true);
+        let stale = displayed_preset(&window, PRESET);
+        let before = read();
+        actions.invoke_preset_create(PRESET.into(), true);
+        assert_eq!(before.library, read().library);
+        actions.invoke_apply_preset(PRESET.into());
+        wait(
+            &window,
+            &events,
+            "the current preset marked as applied",
+            |w| preset_card_status(w, PRESET) == Some(2),
+        );
+        let latest = read();
+        assert_stale_edits_refused(&window, stale);
+        assert_eq!(read(), latest);
+        super::stop();
+    }
+
+    fn show_seventh_revision(
+        window: &AppWindow,
+        store: &openscl4_profiles::ProfileStore,
+    ) -> openscl4_profiles::VersionedLibrary {
+        // The migrated preset starts at revision one. Six edits restore the original settings.
+        let actions = window.global::<Actions>();
+        for edit in 0..6 {
+            actions.invoke_preset_toggle(
+                displayed_preset(window, PRESET),
+                "manualNoiseCanceling".into(),
+                edit % 2 == 1,
+            );
+        }
+        let shown = store.load_versioned_library().unwrap().unwrap();
+        let old = shown
+            .library
+            .snapshot
+            .quick_preset("A3954", PRESET)
+            .unwrap();
+        assert_eq!(shown.quick_preset_revision(&old.key), Some(7));
+        shown
+    }
+
+    fn recreate_preset_externally(store: &openscl4_profiles::ProfileStore, name: &str) {
+        let saved = store.load_versioned_library().unwrap().unwrap().library;
+        let mut removed = saved.clone();
+        removed
+            .snapshot
+            .quick_presets
+            .retain(|p| p.key.model != "A3954" || p.key.name != name);
+        store.replace_library(&removed).unwrap();
+        store.replace_library(&saved).unwrap();
+    }
+
+    #[test]
+    fn a_recreated_preset_refuses_the_previous_records_retry_after_refresh() {
+        let (directory, window, events, _opener, ledger) = standard_fault_window();
+        fail_prepared_preset(&window, &events, &ledger);
+        let target = displayed_preset(&window, PRESET);
+        let store = openscl4_profiles::ProfileStore::new(
+            directory.path().join("preset-fault-profiles.json"),
+        );
+        recreate_preset_externally(&store, PRESET);
+        window.global::<Actions>().invoke_preset_delete(target);
+        assert!(window.global::<AppState>().get_preset_selection_expired());
+        let frames_before = ledger.frames().len();
+        press_stale_retry(&window, &ledger, frames_before);
+        assert_preset_mark(&window, Some(TrayPresetState::NotApplied));
+        super::stop();
+    }
+
+    #[test]
+    fn a_recreated_preset_cannot_inherit_the_applied_mark_or_tray_request() {
+        check_recreated_preset_mark(false);
+    }
+
+    #[test]
+    fn a_recreated_preset_cannot_inherit_an_in_flight_confirmation() {
+        check_recreated_preset_mark(true);
+    }
+
+    fn check_recreated_preset_mark(in_flight: bool) {
+        let (directory, window, events, _opener) = migrated_window();
+        let actions = window.global::<Actions>();
+        let store = openscl4_profiles::ProfileStore::new(super::super::migration::destination(
+            directory.path(),
+        ));
+        let read = || store.load_versioned_library().unwrap().unwrap();
+        let shown = show_seventh_revision(&window, &store);
+        let old = shown
+            .library
+            .snapshot
+            .quick_preset("A3954", PRESET)
+            .unwrap();
+        let target = displayed_preset(&window, PRESET);
+        let admitted = tray_panel_view()
+            .admit(TrayPanelAction::ApplyPreset(PRESET.into()))
+            .unwrap();
+        assert!(tray_apply_preset_request(&admitted));
+        if in_flight {
+            assert!(tray_panel_view().pending_preset.is_some());
+        } else {
+            wait(&window, &events, "the applied record", |w| {
+                preset_card_status(w, PRESET) == Some(2)
+            });
+        }
+        recreate_preset_externally(&store, PRESET);
+        let newer = read();
+        assert_eq!(newer.quick_preset_revision(&old.key), Some(8));
+        actions.invoke_preset_delete(target);
+        assert!(window.global::<AppState>().get_preset_selection_expired());
+        assert_eq!(newer, read());
+        wait(&window, &events, "the first record's confirmation", |_| {
+            tray_panel_view().pending_preset.is_none()
+        });
+        assert_preset_mark(&window, Some(TrayPresetState::MatchesCurrent));
+        assert!(!tray_panel_view().still_admits(&admitted));
+        assert!(!tray_apply_preset_request(&admitted));
+        super::stop();
+    }
+
+    #[test]
+    fn a_stale_edit_of_another_record_keeps_the_applied_mark_and_revision() {
+        let (directory, window, events, _opener) = migrated_window();
+        let actions = window.global::<Actions>();
+        let store = openscl4_profiles::ProfileStore::new(super::super::migration::destination(
+            directory.path(),
+        ));
+        actions.invoke_preset_create("Другой".into(), false);
+        actions.invoke_preset_edit("".into());
+        actions.invoke_apply_preset(PRESET.into());
+        wait(&window, &events, "the applied record", |w| {
+            preset_card_status(w, PRESET) == Some(2)
+        });
+        let applied = displayed_preset(&window, PRESET);
+        let other = displayed_preset(&window, "Другой");
+        recreate_preset_externally(&store, "Другой");
+        actions.invoke_preset_delete(other.clone());
+        assert!(window.global::<AppState>().get_preset_selection_expired());
+        assert_ne!(other, displayed_preset(&window, "Другой"));
+        assert_eq!(applied, displayed_preset(&window, PRESET));
+        assert_preset_mark(&window, Some(TrayPresetState::AppliedLast));
+        super::stop();
+    }
+
+    #[test]
+    fn a_stale_delete_cannot_remove_a_replaced_preset() {
+        assert_stale_preset_action(true, false);
+    }
+
+    #[test]
+    fn a_stale_toggle_cannot_edit_a_replaced_preset() {
+        assert_stale_preset_action(false, false);
+    }
+
+    #[test]
+    fn a_stale_delete_cannot_remove_an_identical_recreated_preset() {
+        assert_stale_preset_action(true, true);
+    }
+
+    #[test]
+    fn a_stale_toggle_cannot_edit_an_identical_recreated_preset() {
+        assert_stale_preset_action(false, true);
+    }
+
+    fn assert_stale_preset_action(delete: bool, recreate: bool) {
+        use openscl4_profiles::ProfileStore;
+
+        let (directory, window, _events, _opener) = migrated_window();
+        let state = window.global::<AppState>();
+        state.set_page(Page::Presets);
+        let actions = window.global::<Actions>();
+        let store = ProfileStore::new(super::super::migration::destination(directory.path()));
+        let read = || store.load_versioned_library().unwrap().unwrap();
+        actions.invoke_preset_edit(PRESET.into());
+        let shown = show_seventh_revision(&window, &store);
+        let old = shown
+            .library
+            .snapshot
+            .quick_preset("A3954", PRESET)
+            .unwrap();
+        let selected = displayed_preset(&window, PRESET);
+        let row = state
+            .get_preset_groups()
+            .iter()
+            .flat_map(|group| group.fields.iter().collect::<Vec<_>>())
+            .find(|field| field.id.as_str() == "manualNoiseCanceling")
+            .unwrap();
+        assert_eq!(row.target, selected);
+        if delete {
+            actions.invoke_preset_edit("".into());
+            state.set_deleting_preset(selected.clone());
+        }
+
+        // A second writer changes the store without changing the session snapshot.
+        if recreate {
+            recreate_preset_externally(&store, PRESET);
+        } else {
+            let mut replacement = shown.library.clone();
+            let fields = &mut replacement
+                .snapshot
+                .quick_presets
+                .iter_mut()
+                .find(|p| p.key == old.key)
+                .unwrap()
+                .fields;
+            fields
+                .iter_mut()
+                .find(|field| field.setting_id == "volumeAdjustments")
+                .unwrap()
+                .is_enabled = false;
+            store.replace_library(&replacement).unwrap();
+        }
+        let newer = read();
+        assert_eq!(newer.quick_preset_revision(&old.key), Some(8));
+
+        if delete {
+            actions.invoke_preset_delete(state.get_deleting_preset());
+        } else {
+            actions.invoke_preset_toggle(row.target, row.id, false);
+        }
+        assert_eq!(
+            read(),
+            newer,
+            "the newer preset must survive a stale action"
+        );
+        assert!(state.get_preset_selection_expired());
+        let current = displayed_preset(&window, PRESET);
+        assert_ne!(current, selected);
+
+        let submit = || {
+            if delete {
+                actions.invoke_preset_delete(current.clone());
+            } else {
+                actions.invoke_preset_toggle(current.clone(), "manualNoiseCanceling".into(), false);
+            }
+        };
+        submit();
+        assert!(!state.get_preset_selection_expired());
+        let once = read();
+        let saved = once.library.snapshot.quick_preset("A3954", PRESET);
+        if delete {
+            assert!(saved.is_none());
+        } else {
+            assert_eq!(once.quick_preset_revision(&old.key), Some(9));
+            assert!(
+                !saved
+                    .unwrap()
+                    .fields
+                    .iter()
+                    .find(|f| f.setting_id == "manualNoiseCanceling")
+                    .unwrap()
+                    .is_enabled
+            );
+        }
+        submit();
+        assert!(state.get_preset_selection_expired());
+        assert_eq!(
+            read(),
+            once,
+            "a repeated action cannot edit a later version"
+        );
+        super::stop();
     }
 
     #[test]
@@ -10370,7 +11132,11 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         );
 
         // The user's choice is saved immediately and is part of the preset the session would apply.
-        actions.invoke_preset_toggle(PRESET.into(), "manualNoiseCanceling".into(), false);
+        actions.invoke_preset_toggle(
+            displayed_preset(&window, PRESET),
+            "manualNoiseCanceling".into(),
+            false,
+        );
         assert_eq!(0, window.global::<AppState>().get_preset_skipped());
         let rows: Vec<crate::PresetFieldRow> = window
             .global::<AppState>()
@@ -10590,7 +11356,11 @@ volume_offsets = [999,0,0,0,0,0,0,0]
 
         // The migrated preset's stored field is edited and the preset is applied through the same session.
         actions.invoke_preset_edit(PRESET.into());
-        actions.invoke_preset_toggle(PRESET.into(), "manualNoiseCanceling".into(), false);
+        actions.invoke_preset_toggle(
+            displayed_preset(&window, PRESET),
+            "manualNoiseCanceling".into(),
+            false,
+        );
         actions.invoke_preset_load(PRESET.into());
         actions.invoke_preset_edit("".into());
         actions.invoke_apply_preset(PRESET.into());
@@ -10731,7 +11501,6 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     fn a_file_with_profiles_the_device_cannot_use_is_a_typed_note_and_keeps_the_library() {
         use crate::pilot::migration::{DATABASE_FILE, destination, fixture::legacy_database};
         use openscl4_profiles::ProfileStore;
-        use openscq30_lib::client::equalizer::{TransferProfile, profiles_json};
 
         let directory = tempfile::tempdir().expect("temporary configuration directory");
         drop(legacy_database(&directory.path().join(DATABASE_FILE)));
@@ -10767,14 +11536,8 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             ),
         ] {
             let path = directory.path().join(format!("{name}.json"));
-            std::fs::write(
-                &path,
-                profiles_json(&[TransferProfile {
-                    name: name.to_owned(),
-                    volume_adjustments: gains,
-                }]),
-            )
-            .expect("the test writes the profiles file");
+            std::fs::write(&path, profile_file([(name.to_owned(), gains)]))
+                .expect("the test writes the profiles file");
             seams.choose_import(&path);
             window.global::<Actions>().invoke_eq_import_file();
             wait(&window, &events, "the blocked import preview", |window| {
@@ -10798,9 +11561,26 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                 saved_profile_names(&window),
                 "a blocked file adds no profile"
             );
+            assert_eq!(
+                crate::ToastKind::None,
+                window.global::<AppState>().get_toast()
+            );
         }
 
-        let after = ProfileStore::new(store_path)
+        // A directory in place of the store makes replacement fail on both Windows and Unix.
+        let backup = directory.path().join("before.json");
+        std::fs::rename(&store_path, &backup).unwrap();
+        std::fs::create_dir(&store_path).unwrap();
+        *seams.clipboard.lock().unwrap() = Some(profile_file([("Refused".into(), vec![0.0; 8])]));
+        let actions = window.global::<Actions>();
+        actions.invoke_eq_import_paste();
+        assert!(!window.global::<AppState>().get_import_blocked());
+        actions.invoke_eq_import();
+        let state = window.global::<AppState>();
+        assert_eq!(TransferNote::StoreFailed, state.get_transfer_note());
+        assert_eq!(crate::ToastKind::None, state.get_toast());
+        assert_eq!(vec![PROFILE.to_owned()], saved_profile_names(&window));
+        let after = ProfileStore::new(backup)
             .load()
             .expect("the store still reads")
             .expect("the store still exists");
@@ -13582,7 +14362,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             "Load republishes the menu's cleared applied mark immediately"
         );
 
-        actions.invoke_preset_delete("Work".into());
+        actions.invoke_preset_delete(displayed_preset(&window, "Work"));
         wait(
             &window,
             &events,
@@ -13674,7 +14454,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             tray_panel_view().pending_preset.is_none()
                 && state() == Some(TrayPresetState::AppliedLast)
         });
-        actions.invoke_preset_delete(name.into());
+        actions.invoke_preset_delete(displayed_preset(&window, name));
         wait(&window, &events, "the applied preset deleted", |_| {
             state().is_none()
         });
@@ -13704,13 +14484,17 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                 .iter()
                 .any(|preset| preset.name == "Другой")
         });
-        actions.invoke_preset_toggle("Другой".into(), "manualNoiseCanceling".into(), false);
+        actions.invoke_preset_toggle(
+            displayed_preset(&window, "Другой"),
+            "manualNoiseCanceling".into(),
+            false,
+        );
         assert_eq!(
             Some(TrayPresetState::AppliedLast),
             state(),
             "editing another preset keeps the applied record's mark"
         );
-        actions.invoke_preset_delete("Другой".into());
+        actions.invoke_preset_delete(displayed_preset(&window, "Другой"));
         wait(&window, &events, "the other preset deleted", |_| {
             tray_panel_view()
                 .presets
@@ -13803,7 +14587,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let stale_delete = tray_panel_view()
             .admit(TrayPanelAction::ApplyPreset(name.into()))
             .expect("the saved record is offered before deletion");
-        actions.invoke_preset_delete(name.into());
+        actions.invoke_preset_delete(displayed_preset(&window, name));
         assert!(
             tray_panel_view()
                 .presets
@@ -14726,7 +15510,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         fail_prepared_preset(&window, &events, &ledger);
         window
             .global::<Actions>()
-            .invoke_preset_delete(PRESET.into());
+            .invoke_preset_delete(displayed_preset(&window, PRESET));
         assert_preset_mark(&window, None);
 
         let frames_before = ledger.frames().len();
@@ -14743,7 +15527,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         fail_prepared_preset(&window, &events, &ledger);
         window
             .global::<Actions>()
-            .invoke_preset_delete(PRESET.into());
+            .invoke_preset_delete(displayed_preset(&window, PRESET));
         assert_preset_mark(&window, None);
         window
             .global::<Actions>()
@@ -14769,7 +15553,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let (_directory, window, events, opener, ledger) = standard_fault_window();
         fail_prepared_preset(&window, &events, &ledger);
         window.global::<Actions>().invoke_preset_toggle(
-            PRESET.into(),
+            displayed_preset(&window, PRESET),
             "manualNoiseCanceling".into(),
             true,
         );
@@ -14825,7 +15609,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             .revision;
         fail_prepared_preset(&window, &events, &ledger);
         window.global::<Actions>().invoke_preset_toggle(
-            "Другой".into(),
+            displayed_preset(&window, "Другой"),
             "volumeAdjustments".into(),
             false,
         );
@@ -14950,6 +15734,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         fail_prepared_preset(&window, &events, &ledger);
         let stale_token = banner_preset_token();
         let generation_before = tray_generation();
+        let previous_link = displayed_preset(&window, PRESET);
         let frames_before_reconnect = ledger.frames().len();
         let links_before = ledger.links_opened();
 
@@ -14980,6 +15765,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             generation_after > generation_before,
             "the reconnect moved the session to a new generation"
         );
+        assert_stale_edits_refused(&window, previous_link);
         assert!(
             ledger.links_opened() > links_before,
             "the session opened a fresh link on the same attempt"
@@ -15046,7 +15832,11 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let actions = window.global::<Actions>();
         actions.invoke_apply_preset(PRESET.into());
         // The record is edited before the queued completion event is applied to the library.
-        actions.invoke_preset_toggle(PRESET.into(), "manualNoiseCanceling".into(), false);
+        actions.invoke_preset_toggle(
+            displayed_preset(&window, PRESET),
+            "manualNoiseCanceling".into(),
+            false,
+        );
         wait(
             &window,
             &events,
@@ -15098,7 +15888,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         assert!(tray_apply_preset(PRESET));
         // The record is edited while the accepted application is still waiting for its typed result.
         window.global::<Actions>().invoke_preset_toggle(
-            PRESET.into(),
+            displayed_preset(&window, PRESET),
             "manualNoiseCanceling".into(),
             true,
         );
@@ -16307,7 +17097,11 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let (directory, window, events, _opener) = migrated_window();
         let actions = window.global::<Actions>();
         actions.invoke_preset_edit(PRESET.into());
-        actions.invoke_preset_toggle(PRESET.into(), "volumeAdjustments".into(), false);
+        actions.invoke_preset_toggle(
+            displayed_preset(&window, PRESET),
+            "volumeAdjustments".into(),
+            false,
+        );
         actions.invoke_preset_edit("".into());
 
         actions.invoke_eq_apply(PROFILE.into());

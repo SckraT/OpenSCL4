@@ -27,7 +27,10 @@ import com.oppzippy.openscq30.features.modular.ModularSettingsWriter
 import com.oppzippy.openscq30.features.modular.SavedDevicesCatalog
 import com.oppzippy.openscq30.features.modular.SavedDevicesCatalogException
 import com.oppzippy.openscq30.features.modular.StoredQuickPresetFailure
+import com.oppzippy.openscq30.features.modular.StoredQuickPresetIdentities
+import com.oppzippy.openscq30.features.modular.StoredQuickPresetIdentity
 import com.oppzippy.openscq30.features.modular.StoredQuickPresetLibrary
+import com.oppzippy.openscq30.features.modular.StoredQuickPresetTarget
 import com.oppzippy.openscq30.features.modular.StoredQuickPresetsState
 import com.oppzippy.openscq30.features.modular.confirmedSnapshot
 import com.oppzippy.openscq30.features.modular.legacyDeviceModelKey
@@ -46,6 +49,7 @@ import com.oppzippy.openscq30.features.statusnotification.storage.QuickPresetSlo
 import com.oppzippy.openscq30.features.statusnotification.storage.QuickPresetSlotDao
 import com.oppzippy.openscq30.features.whatsnew.Version2BreakingChangesMessage
 import com.oppzippy.openscq30.lib.bindings.ModularServiceException
+import com.oppzippy.openscq30.lib.bindings.ModularStoredPresetTarget
 import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
 import com.oppzippy.openscq30.lib.wrapper.QuickPreset
 import com.oppzippy.openscq30.lib.wrapper.Value
@@ -66,6 +70,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * A modular session shown by the UI, together with its address: the session owned by the bound service
@@ -132,8 +138,13 @@ internal fun ModularStoredPresetsUiState.reconciledAppliedMark(
     }
 }
 
+private fun ModularStoredPresetsUiState.withAppliedPreset(
+    record: StoredQuickPresetIdentity?,
+): ModularStoredPresetsUiState = copy(lastApplied = record?.name, lastAppliedRevision = record?.revision)
+    .reconciledAppliedMark(presets)
+
 /**
- * The stored record one displayed apply action was built for.
+ * The stored record one displayed apply, toggle, or delete action was built for.
  *
  * The identity is fixed when the card is composed: the model, the record name and its stored revision,
  * and the session the list was loaded for. A callback of an older card keeps this identity, so the
@@ -178,7 +189,7 @@ internal fun ModularStoredPresetsUiState.storedPresetApplyAction(
 ): (QuickPreset) -> Unit = { preset -> storedPresetTarget(preset)?.let(apply) }
 
 /**
- * Whether the screen still shows the session and the record one apply action was composed for.
+ * Whether the screen still shows the session and the record a card action was composed for.
  *
  * The view model and the Compose boundary share this one rule, so a callback of an older card cannot be
  * admitted by a check the production code does not perform itself.
@@ -248,29 +259,8 @@ class OpenSCQ30RootViewModel @Inject constructor(
     private val _modularStoredPresets = MutableStateFlow(ModularStoredPresetsUiState())
     val modularStoredPresets: StateFlow<ModularStoredPresetsUiState> = _modularStoredPresets.asStateFlow()
 
-    /**
-     * Monotonic identity of the latest stored-preset apply attempt.
-     *
-     * A result carries the attempt it belongs to, so a late result of an older attempt can never
-     * overwrite the feedback or the applied mark of a newer attempt.
-     */
-    private var presetApplyAttempt = 0L
-
-    // All preset actions share one feedback area. A newer store action supersedes
-    // feedback, but only a newer apply can supersede an in-flight device confirmation.
+    // A newer store action supersedes screen feedback, independently of a session confirmation.
     private var presetFeedbackAttempt = 0L
-
-    /**
-     * Every apply attempt that has not reported yet.
-     *
-     * An older attempt can still be admitted after a newer one when the newer one changed no
-     * device revision, so the device may end up holding the older attempt's values. A mark is
-     * therefore not set while an older attempt is still in flight, and a confirmed result of an
-     * older attempt clears the mark when it reports, so no mark names a record the device may not
-     * hold. The screen calls this on the main thread, which is also the dispatcher of the view-model
-     * scope, so the set needs no further synchronisation.
-     */
-    private val pendingPresetApplyAttempts = mutableSetOf<Long>()
 
     /**
      * The newest reload of the stored preset list.
@@ -403,13 +393,19 @@ class OpenSCQ30RootViewModel @Inject constructor(
         }
     }
 
+    // A name can be reused as soon as the Rust store commits a deletion. Finish both Room
+    // deletions before a local save or slot assignment can reuse that name.
+    private val presetWrites = Mutex()
+
     fun setModularQuickPresetSlot(index: Int, name: String?) {
         val model = modularSlotModel() ?: return
         viewModelScope.launch {
-            if (name == null) {
-                quickPresetSlotDao.delete(model, index)
-            } else {
-                quickPresetSlotDao.upsert(QuickPresetSlot(model, index, name))
+            presetWrites.withLock {
+                if (name == null) {
+                    quickPresetSlotDao.delete(model, index)
+                } else {
+                    quickPresetSlotDao.upsert(QuickPresetSlot(model, index, name))
+                }
             }
             modularPilotSurfacePresenter.refresh()
         }
@@ -582,12 +578,6 @@ class OpenSCQ30RootViewModel @Inject constructor(
                 val current = _modularStoredPresets.value
                 val replaced = model != current.model || token != current.sessionToken ||
                     generation != current.generation
-                // Keep observing the link while a library read suspends. A failed link
-                // can retain its last confirmed snapshot, token and generation.
-                // Retire its attempts even if no record had been marked yet.
-                if (replaced || connection !is ModularPilotConnection.Ready) {
-                    pendingPresetApplyAttempts.clear()
-                }
                 if (model != current.model) {
                     _modularStoredPresets.value = ModularStoredPresetsUiState(
                         model = model,
@@ -609,12 +599,8 @@ class OpenSCQ30RootViewModel @Inject constructor(
                     // The new connection reads its own list: a read of the previous connection must not
                     // publish the list it read into this state.
                     if (model != null) launch { reloadStoredPresets(model) }
-                } else if (connection !is ModularPilotConnection.Ready &&
-                    (current.lastApplied != null || current.lastAppliedRevision != null)
-                ) {
-                    _modularStoredPresets.update {
-                        it.copy(lastApplied = null, lastAppliedRevision = null)
-                    }
+                } else {
+                    _modularStoredPresets.update { it.withAppliedPreset(screen?.pilotState?.lastAppliedPreset) }
                 }
             }
         }
@@ -631,29 +617,25 @@ class OpenSCQ30RootViewModel @Inject constructor(
         // publish its list into the state of the current one.
         val token = _modularStoredPresets.value.sessionToken
         val generation = _modularStoredPresets.value.generation
+        val applications = modularCoordinator.presetApplications
+        val through = applications.beforeLibraryRead()
         val loaded = storedPresets.presets(model)
+        val current = _modularStoredPresets.value
+        if (reload != presetReloadGeneration || current.model != model ||
+            current.sessionToken != token || current.generation != generation
+        ) {
+            return
+        }
+        val records = (loaded as? StoredQuickPresetsState.Available)?.presets.orEmpty()
+        applications.reconcile(model, through) { record ->
+            records.any { it.name == record.name && it.revision == record.revision }
+        }
+        val mark = modularScreenState.value?.pilotState?.lastAppliedPreset
         _modularStoredPresets.update { state ->
-            if (reload != presetReloadGeneration ||
-                state.model != model ||
-                state.sessionToken != token ||
-                state.generation != generation
-            ) {
-                state
-            } else {
-                when (loaded) {
-                    is StoredQuickPresetsState.Available ->
-                        state.copy(presets = loaded.presets, failure = null)
-                            .reconciledAppliedMark(loaded.presets)
-
-                    is StoredQuickPresetsState.Failed ->
-                        state.copy(
-                            presets = emptyList(),
-                            failure = loaded.failure,
-                            lastApplied = null,
-                            lastAppliedRevision = null,
-                        )
-                }
-            }
+            state.copy(
+                presets = records,
+                failure = (loaded as? StoredQuickPresetsState.Failed)?.failure,
+            ).withAppliedPreset(mark)
         }
     }
 
@@ -680,119 +662,35 @@ class OpenSCQ30RootViewModel @Inject constructor(
         if (target.model != model || target.sessionToken != token || target.generation != generation) return
         if (!_modularStoredPresets.value.admitsStoredPresetTarget(target)) return
         val name = target.name
-        val requestedPresetRevision = target.revision
         val attempt = ++presetFeedbackAttempt
-        presetApplyAttempt = attempt
-        pendingPresetApplyAttempts += attempt
         viewModelScope.launch {
-            try {
-                val feedback = try {
-                    val applied = storedPresets.apply(
-                        modularDeviceService,
-                        model,
-                        name,
-                        requestedPresetRevision,
-                        token,
-                        screen.pilotState.view.revision,
-                    )
-                    val guarded = applied.outcome.unconfirmedOnPhoneLinkBlock(modularPhoneLinkBlocked())
-                    val result = if (guarded === applied.outcome) {
-                        applied
-                    } else {
-                        applied.copy(outcome = guarded, presetRevision = 0L)
-                    }
-                    _modularStoredPresets.update { state ->
-                        val confirmed = result.outcome is ModularPilotWriteOutcome.Applied ||
-                            result.outcome is ModularPilotWriteOutcome.AlreadyInState
-                        if (!isPendingOnReadyConnection(attempt, target)) {
-                            state
-                        } else if (attempt != presetApplyAttempt) {
-                            // A displaced attempt: a newer attempt already reported. A confirmed result of
-                            // this attempt means the device may hold its values while the newer attempt
-                            // confirmed nothing, so a mark that names another record cannot be trusted. The
-                            // feedback stays with the newer attempt.
-                            if (confirmed) {
-                                state.copy(lastApplied = null, lastAppliedRevision = null)
-                            } else {
-                                state
-                            }
-                        } else {
-                            // The mark belongs to one exact record version: the request must have asked
-                            // for the version the session applied, and the displayed list must still show
-                            // it. An older attempt that is still in flight may be admitted after this one
-                            // and leave the device holding its own values, so no mark is set while it is
-                            // in flight; a confirmed result of that older attempt clears the mark when it
-                            // reports, so the mark stays absent.
-                            val markApplies = confirmed &&
-                                result.presetRevision == requestedPresetRevision &&
-                                state.presets.any { it.name == name && it.revision == result.presetRevision } &&
-                                pendingPresetApplyAttempts.none { it < attempt }
-                            // A confirmed result that cannot name the record the device holds now makes a
-                            // previous mark unreliable: an older attempt may still be admitted after this
-                            // one and leave the device holding its own values. Such a mark is cleared
-                            // instead of kept, so the screen never shows a record as applied by guess.
-                            val clearsPreviousMark = confirmed && !markApplies
-                            val nextLastApplied = when {
-                                markApplies -> name
-                                clearsPreviousMark -> null
-                                else -> state.lastApplied
-                            }
-                            val nextLastAppliedRevision = when {
-                                markApplies -> result.presetRevision
-                                clearsPreviousMark -> null
-                                else -> state.lastAppliedRevision
-                            }
-                            state.copy(
-                                lastApplied = nextLastApplied,
-                                lastAppliedRevision = nextLastAppliedRevision,
-                            ).withLatestFeedback(
-                                attempt,
-                                ModularStoredPresetFeedback.Result(name, ModularStoredPresetAction.APPLY, result),
-                            )
-                        }
-                    }
-                    val refusal = result.outcome as? ModularPilotWriteOutcome.Rejected
-                    if (refusal?.reason == ModularPilotRejection.STALE_STORED_PRESET &&
-                        isCurrentPresetAttempt(attempt, target)
-                    ) {
-                        // The displayed list is behind the store: read it again so the next attempt is
-                        // formed from the version the store holds now. A result of a replaced attempt,
-                        // session or model must not invalidate the list the current state is loading.
-                        // This attempt has reported, so it must not keep a newer attempt from marking
-                        // while the list is read again.
-                        pendingPresetApplyAttempts -= attempt
-                        reloadStoredPresets(model)
-                    }
-                    return@launch
-                } catch (cancellation: CancellationException) {
-                    throw cancellation
-                } catch (failure: Throwable) {
-                    presetOperationFailure(name, ModularStoredPresetAction.APPLY, failure)
-                }
-                _modularStoredPresets.update { state ->
-                    if (isCurrentPresetAttempt(attempt, target)) {
-                        state.withLatestFeedback(attempt, feedback)
-                    } else {
-                        state
-                    }
-                }
-            } finally {
-                pendingPresetApplyAttempts -= attempt
+            val feedback = try {
+                val result = modularCoordinator.presetApplications.apply(
+                    storedPresets,
+                    StoredQuickPresetTarget(model, name, target.revision, token, generation),
+                    screen.pilotState.view.revision,
+                    ::modularPhoneLinkBlocked,
+                ) ?: return@launch
+                ModularStoredPresetFeedback.Result(name, ModularStoredPresetAction.APPLY, result)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (failure: Throwable) {
+                presetOperationFailure(name, ModularStoredPresetAction.APPLY, failure)
+            }
+            if (attempt != presetFeedbackAttempt || readyModularScreen() == null ||
+                !isCurrentStoredPresetSession(model, token, generation)
+            ) {
+                return@launch
+            }
+            _modularStoredPresets.update { it.withLatestFeedback(attempt, feedback) }
+            val outcome = (feedback as? ModularStoredPresetFeedback.Result)?.result?.outcome
+            if (outcome is ModularPilotWriteOutcome.Rejected &&
+                outcome.reason == ModularPilotRejection.STALE_STORED_PRESET
+            ) {
+                reloadStoredPresets(model)
             }
         }
     }
-
-    private fun isPendingOnReadyConnection(attempt: Long, target: ModularStoredPresetActionTarget): Boolean {
-        if (attempt !in pendingPresetApplyAttempts) return false
-        val (screen, model) = readyModularScreen() ?: return false
-        val token = screen.pilotState.sessionToken ?: return false
-        val generation = screen.pilotState.view.generation
-        return model == target.model && token == target.sessionToken && generation == target.generation &&
-            isCurrentStoredPresetSession(model, token, generation)
-    }
-
-    private fun isCurrentPresetAttempt(attempt: Long, target: ModularStoredPresetActionTarget): Boolean =
-        attempt == presetApplyAttempt && isPendingOnReadyConnection(attempt, target)
 
     /**
      * Whether the screen still shows the session a store write was started for.
@@ -824,12 +722,11 @@ class OpenSCQ30RootViewModel @Inject constructor(
         )
     }
 
-    fun toggleModularStoredPresetField(name: String, settingId: String, enabled: Boolean) =
-        runPresetWrite(name, ModularStoredPresetAction.TOGGLE) { screen, model, token ->
+    fun toggleModularStoredPresetField(target: ModularStoredPresetActionTarget, settingId: String, enabled: Boolean) =
+        runPresetWrite(target.name, ModularStoredPresetAction.TOGGLE, target) { screen, _, token ->
             storedPresets.toggleField(
                 modularDeviceService,
-                model,
-                name,
+                target.toBridgeTarget(),
                 settingId,
                 enabled,
                 screen.pilotState.view.revision,
@@ -837,16 +734,22 @@ class OpenSCQ30RootViewModel @Inject constructor(
             )
         }
 
-    fun deleteModularStoredPreset(name: String) =
-        runPresetWrite(name, ModularStoredPresetAction.DELETE, delete = true) { screen, model, token ->
+    fun deleteModularStoredPreset(target: ModularStoredPresetActionTarget) =
+        runPresetWrite(target.name, ModularStoredPresetAction.DELETE, target) { screen, _, token ->
             storedPresets.delete(
                 modularDeviceService,
-                model,
-                name,
+                target.toBridgeTarget(),
                 screen.pilotState.view.revision,
                 token,
             )
         }
+
+    private fun ModularStoredPresetActionTarget.toBridgeTarget() = ModularStoredPresetTarget(
+        model = model,
+        name = name,
+        presetRevision = revision.toULong(),
+        generation = requireNotNull(generation).toULong(),
+    )
 
     private fun ModularStoredPresetsUiState.withLatestFeedback(
         attempt: Long,
@@ -868,10 +771,23 @@ class OpenSCQ30RootViewModel @Inject constructor(
         }
     }
 
+    /** A delayed acknowledgement must not clear the Room slots of a replacement with the same name. */
+    private suspend fun clearSlotsIfStillDeleted(model: String, name: String): Boolean =
+        when (val records = storedPresets.identities(model)) {
+            is StoredQuickPresetIdentities.Failed -> false
+
+            is StoredQuickPresetIdentities.Available -> {
+                if (records.identities.none { it.name == name }) {
+                    clearQuickPresetSlots(quickPresetSlotDao, model, name)
+                }
+                true
+            }
+        }
+
     private fun runPresetWrite(
         name: String,
         action: ModularStoredPresetAction,
-        delete: Boolean = false,
+        target: ModularStoredPresetActionTarget? = null,
         write: suspend (ModularDeviceScreenState, String, ModularSessionToken) -> ModularWriteResult,
     ) {
         val (screen, model) = readyModularScreen() ?: return
@@ -879,34 +795,46 @@ class OpenSCQ30RootViewModel @Inject constructor(
         val token = screen.pilotState.sessionToken ?: return
         val generation = screen.pilotState.view.generation
         val attempt = ++presetFeedbackAttempt
+        val delete = action == ModularStoredPresetAction.DELETE
         viewModelScope.launch {
             val feedback = try {
-                val appliedToStore = write(screen, model, token).toPilotWriteOutcome()
-                val outcome = appliedToStore.unconfirmedOnPhoneLinkBlock(modularPhoneLinkBlocked())
                 var cleanupFailed = false
-                // A confirmed store deletion invalidates its slots even if the link went away before
-                // the callback. The gate still controls what feedback the screen can show.
-                if (outcome is ModularPilotWriteOutcome.Applied ||
-                    (delete && appliedToStore is ModularPilotWriteOutcome.Applied)
-                ) {
-                    if (delete) {
+                val appliedToStore = presetWrites.withLock {
+                    val wrongConnection = target != null &&
+                        (target.model != model || target.sessionToken != token || target.generation != generation)
+                    if (wrongConnection || !isCurrentStoredPresetSession(model, token, generation)) {
+                        return@withLock ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_SESSION)
+                    }
+                    if (target != null && !_modularStoredPresets.value.admitsStoredPresetTarget(target)) {
+                        return@withLock ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_STORED_PRESET)
+                    }
+                    if (modularPhoneLinkBlocked()) return@launch
+                    val result = write(screen, model, token).toPilotWriteOutcome()
+                    if (delete && result is ModularPilotWriteOutcome.Applied) {
                         try {
-                            clearQuickPresetSlots(quickPresetSlotDao, model, name)
+                            cleanupFailed = !clearSlotsIfStillDeleted(model, name)
                         } catch (cancellation: CancellationException) {
                             throw cancellation
                         } catch (_: Throwable) {
                             cleanupFailed = true
                         }
                     }
-                    // A saved, edited or deleted record publishes a new record version without a
-                    // device revision. Even if slot cleanup failed, the notification filters names
-                    // against the updated library, so its buttons are rebuilt from it. A result of a
-                    // replaced session must not rebuild the surfaces or the list of the current one, but
-                    // a reconnect of the same session still shows this session's store.
-                    if (isCurrentStoredPresetStore(model, token)) {
-                        modularPilotSurfacePresenter.refresh()
-                        reloadStoredPresets(model)
-                    }
+                    result
+                }
+                if (appliedToStore is ModularPilotWriteOutcome.Rejected &&
+                    appliedToStore.reason == ModularPilotRejection.STALE_STORED_PRESET &&
+                    attempt == presetFeedbackAttempt && isCurrentStoredPresetSession(model, token, generation)
+                ) {
+                    reloadStoredPresets(model)
+                }
+                val outcome = appliedToStore.unconfirmedOnPhoneLinkBlock(modularPhoneLinkBlocked())
+                // A confirmed local edit still invalidates the displayed record and notification
+                // even if the phone link went away before the result reached the screen.
+                val confirmedEdit = target != null && appliedToStore is ModularPilotWriteOutcome.Applied
+                val shouldReload = confirmedEdit || outcome is ModularPilotWriteOutcome.Applied
+                if (shouldReload && isCurrentStoredPresetStore(model, token)) {
+                    modularPilotSurfacePresenter.refresh()
+                    reloadStoredPresets(model)
                 }
                 if (cleanupFailed) {
                     ModularStoredPresetFeedback.Failure(
@@ -924,6 +852,11 @@ class OpenSCQ30RootViewModel @Inject constructor(
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (failure: Throwable) {
+                if (target != null && failure is ModularServiceException.StoredPresetNotFound &&
+                    attempt == presetFeedbackAttempt && isCurrentStoredPresetSession(model, token, generation)
+                ) {
+                    reloadStoredPresets(model)
+                }
                 presetOperationFailure(name, action, failure)
             }
             _modularStoredPresets.update { state ->

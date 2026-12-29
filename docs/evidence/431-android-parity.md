@@ -227,7 +227,7 @@ OD-001 (#138).
    проверяет допустимые варианты соседних полей. Для Normal используется
    позиция 6. Каждый вариант требует `Applied` и ровно один кадр с ожидаемыми
    четырьмя байтами. Для цикла записи и возврата ответы `01 01` воспроизводятся
-   из `a3954-pilot-state.bin` с фиксированной последовательностью состояний
+   из `a3954-state.bin` с фиксированной последовательностью состояний
    независимо от содержимого исходящей команды.
 3. **S4 — `test:`-ссылки: только реальные определения тестов.**
    `scripts/model_parity_android.py` получил `_resolve_test` и разборщики
@@ -1077,7 +1077,7 @@ capabilityGaps, 123 AEXC-001, OD-001**; `--check` A0, `--check --strict` и
 1. **A3955: тело, кадр и происхождение.** Все четыре записи
    (`ack-disabled`, `ack-gaming`, `ack-movie`, `unconfirmed-movie`) теперь имеют
    `state.lengthBytes: 155` и
-   `state.bytesReference: core/data/a3955-pilot-state.bin`; `variant` прямо
+   `state.bytesReference: core/data/a3955-state.bin`; `variant` прямо
    различает 155-байтное тело и 165-байтный полный кадр `01 01`. `origin`
    указывает legacy-источник state `a3955.rs::with_packet_from_firmware_1_6_1`
    на ревизии `1791f1518581271f95247272c05903b50df616b0`, модель A3955, прошивку
@@ -1100,7 +1100,7 @@ capabilityGaps, 123 AEXC-001, OD-001**; `--check` A0, `--check --strict` и
     | A3909        |       8 | 36                     | `core/data/a3909-state.bin`: 46-байтный полный `01 01` кадр; 8 записей получили `state.bytesReference`, captured state сохраняет 36-байтное тело, identity serial синтетический                                                         |
     | A3931, A3935 |      36 | 44                     | `core/data/a3931-a3935-state-reference.json`: `stateLength: 44` и 54-байтный полный кадр `inbound.state`; disabled — legacy reference, enabled/mixed — явные реконструкции с синтетическими флагами, faker MAC/серийник не публикуются  |
     | A3951        |       4 | 84                     | `core/data/a3951-state.bin`: 94-байтный полный `01 01` кадр; реконструкции патчат offsets 77–80 производного layout, физического захвата нет                                                                                            |
-    | A3955        |       4 | 155                    | `core/data/a3955-pilot-state.bin`: 165-байтный полный `01 01` кадр; masked legacy test vector, не новый hardware capture                                                                                                                |
+    | A3955        |       4 | 155                    | `core/data/a3955-state.bin`: 165-байтный полный `01 01` кадр; masked legacy test vector, не новый hardware capture                                                                                                                |
 
     Для A3028/A3029 `masking` уточнён: 16-байтный serial в offsets 44–59 заменён
     синтетическим model-prefixed значением из `core/data/README.md`, checksum

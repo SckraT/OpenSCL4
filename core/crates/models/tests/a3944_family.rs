@@ -15,10 +15,10 @@ mod tests {
         SoundMode, StereoEqualizer, registry,
     };
 
-    const A3944_FRAME: &[u8] = include_bytes!("../../../data/a3944-pilot-state.bin");
-    const A3945_FRAME: &[u8] = include_bytes!("../../../data/a3945-pilot-state.bin");
-    const A3948_FRAME: &[u8] = include_bytes!("../../../data/a3948-pilot-state.bin");
-    const A3959_FRAME: &[u8] = include_bytes!("../../../data/a3959-pilot-state.bin");
+    const A3944_FRAME: &[u8] = include_bytes!("../../../data/a3944-state.bin");
+    const A3945_FRAME: &[u8] = include_bytes!("../../../data/a3945-state.bin");
+    const A3948_FRAME: &[u8] = include_bytes!("../../../data/a3948-state.bin");
+    const A3959_FRAME: &[u8] = include_bytes!("../../../data/a3959-state.bin");
     const A3959_OLD_FIRMWARE_FRAME: &[u8] =
         include_bytes!("../../../data/a3959-gaming-unavailable-state.bin");
 

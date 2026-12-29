@@ -264,19 +264,24 @@ tasks.withType<Test>().configureEach {
 // plain-JVM modular session in the same process cannot reach the virtual device
 // afterwards. Run the Robolectric test class in its own test JVM so the native
 // session tests that share the worker are unaffected.
+val robolectricClasses = listOf(
+    "*MigratedRoomQuickPresetSlotTest",
+    "*ClosedModeSystemSurfacesRobolectricTest",
+    "*LdacTileServicePhoneLinkTest",
+    "*AndroidPhoneLinkMonitorTest",
+    "*ModularA3028A3029RobolectricTest",
+    "*ModularA3951SubmodesRobolectricTest",
+    "*DeviceServiceTaskRemovalTest",
+    "*DeviceServiceForegroundNotificationTest",
+    "*ModularOverviewSystemBatteryRobolectricTest",
+    "*StoredPresetSelectionRobolectricTest",
+)
+
 val robolectricTest = tasks.register<Test>("testX86_64DebugUnitTestRobolectric") {
     description = "Runs the app's Robolectric host-JVM tests."
     group = "verification"
     filter {
-        includeTestsMatching("*MigratedRoomQuickPresetSlotTest")
-        includeTestsMatching("*ClosedModeSystemSurfacesRobolectricTest")
-        includeTestsMatching("*LdacTileServicePhoneLinkTest")
-        includeTestsMatching("*AndroidPhoneLinkMonitorTest")
-        includeTestsMatching("*ModularA3028A3029RobolectricTest")
-        includeTestsMatching("*ModularA3951SubmodesRobolectricTest")
-        includeTestsMatching("*DeviceServiceTaskRemovalTest")
-        includeTestsMatching("*DeviceServiceForegroundNotificationTest")
-        includeTestsMatching("*ModularOverviewSystemBatteryRobolectricTest")
+        robolectricClasses.forEach { includeTestsMatching(it) }
     }
 }
 
@@ -289,15 +294,7 @@ afterEvaluate {
     unitTest.configure {
         dependsOn(robolectricTest)
         filter {
-            excludeTestsMatching("*MigratedRoomQuickPresetSlotTest")
-            excludeTestsMatching("*ClosedModeSystemSurfacesRobolectricTest")
-            excludeTestsMatching("*LdacTileServicePhoneLinkTest")
-            excludeTestsMatching("*AndroidPhoneLinkMonitorTest")
-            excludeTestsMatching("*ModularA3028A3029RobolectricTest")
-            excludeTestsMatching("*ModularA3951SubmodesRobolectricTest")
-            excludeTestsMatching("*DeviceServiceTaskRemovalTest")
-            excludeTestsMatching("*DeviceServiceForegroundNotificationTest")
-            excludeTestsMatching("*ModularOverviewSystemBatteryRobolectricTest")
+            robolectricClasses.forEach { excludeTestsMatching(it) }
         }
     }
 }

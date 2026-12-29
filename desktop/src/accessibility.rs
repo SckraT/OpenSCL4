@@ -115,7 +115,10 @@ mod confirm_dialogs {
                     state.set_confirm_forget_name(FORGET_NAME.into());
                 }
                 Self::Profile => state.set_eq_deleting(PROFILE_NAME.into()),
-                Self::Preset => state.set_deleting_preset(PRESET_NAME.into()),
+                Self::Preset => state.set_deleting_preset(crate::PresetTarget {
+                    name: PRESET_NAME.into(),
+                    token: "displayed".into(),
+                }),
             }
         }
 
@@ -129,6 +132,7 @@ mod confirm_dialogs {
                 Self::Preset => window
                     .global::<AppState>()
                     .get_deleting_preset()
+                    .name
                     .to_string(),
             }
         }
@@ -156,7 +160,7 @@ mod confirm_dialogs {
         let state = window.global::<AppState>();
         state.set_confirm_forget_mac("".into());
         state.set_eq_deleting("".into());
-        state.set_deleting_preset("".into());
+        state.set_deleting_preset(crate::PresetTarget::default());
         dialog.write_open_state(window);
         settle(window);
     }
@@ -314,7 +318,10 @@ mod confirm_dialogs {
             let target = preset_deletes.clone();
             window
                 .global::<Actions>()
-                .on_preset_delete(move |name| target.borrow_mut().push(name.to_string()));
+                .on_preset_delete(move |selection| {
+                    assert_eq!("displayed", selection.token.as_str());
+                    target.borrow_mut().push(selection.name.to_string());
+                });
         }
 
         let baseline_buttons = button_labels(&window);

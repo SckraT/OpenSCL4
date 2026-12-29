@@ -29,12 +29,12 @@ use openscq30_lib::settings::Setting;
 
 use super::{
     catalog::{ModularCatalogEntry, ModularSettingKind},
-    service::{ModularSessionService, virtual_a3954_target},
+    service::{ModularSessionListener, ModularSessionService, virtual_a3954_target},
     types::{
-        ModularCommandFailure, ModularConnection, ModularIoStage, ModularLiveEqualizerOutcome,
-        ModularPeerAction, ModularPostSleepAudio, ModularRejection, ModularServiceError,
-        ModularSessionFailure, ModularSessionView, ModularSleepAudio, ModularSnapshot,
-        ModularTransportFailure, ModularWriteResult,
+        ModularCommandFailure, ModularConnection, ModularIoStage, ModularListenerError,
+        ModularLiveEqualizerOutcome, ModularPeerAction, ModularPostSleepAudio, ModularRejection,
+        ModularServiceError, ModularSessionFailure, ModularSessionView, ModularSleepAudio,
+        ModularSnapshot, ModularStoredPresetApply, ModularTransportFailure, ModularWriteResult,
     },
 };
 use crate::{client::ClientSettingAvailability, serializable::AvailabilityReason};
@@ -136,6 +136,10 @@ struct RecordingLink {
 }
 
 impl TransportLink for RecordingLink {
+    fn service_uuid(&self) -> Option<[u8; 16]> {
+        self.inner.service_uuid()
+    }
+
     fn split(self: Box<Self>) -> (Box<dyn LinkTx>, Box<dyn LinkRx>) {
         let (tx, rx) = self.inner.split();
         (
@@ -2013,6 +2017,7 @@ fn an_unknown_model_stays_read_only_without_a_catalog_or_a_write() {
         "no state is invented for an unknown model"
     );
     assert!(read_only.session_token > 0);
+    assert_selection_refused(&service, &frames, &read_only, ModularRejection::ReadOnly);
     let before = frames.count();
     let result = service
         .write_setting(
@@ -2943,9 +2948,10 @@ fn a_live_equalizer_requires_the_displayed_token_revision_and_a_well_formed_curv
 
 #[test]
 fn a_live_equalizer_before_the_first_confirmed_state_is_not_ready() {
-    let (service, _frames) = open_recorded(PendingProvider, virtual_a3954_target());
+    let (service, frames) = open_recorded(PendingProvider, virtual_a3954_target());
     let opening = wait_for(&service, |view| view.revision > 0);
     assert!(matches!(opening.connection, ModularConnection::Connecting));
+    assert_selection_refused(&service, &frames, &opening, ModularRejection::NotReady);
     assert_eq!(
         service
             .set_equalizer_live(
@@ -5459,6 +5465,7 @@ fn a3062_last_confirmed_sources_survive_link_loss_and_close() {
         "the interrupted request is not shown as confirmed"
     );
 
+    assert_selection_refused(&service, &frames, &failed, ModularRejection::Closed);
     let before_action = frames.count();
     let refused = write_peer(&service, &failed, initial[0].id, ModularPeerAction::Forget);
     assert_eq!(
@@ -5716,6 +5723,149 @@ fn a3062_source_that_disappeared_from_the_list_is_refused_before_any_frame() {
     assert_eq!(frames.count(), before_action);
     assert_eq!(frames.with_command(PEER_DISCONNECT_WRITE).len(), 0);
     let _ = service.close_session();
+}
+
+/// The selection check precedes peer lookup, catalog decoding and any store access.
+fn assert_selection_refused(
+    service: &ModularSessionService,
+    frames: &SentFrames,
+    view: &ModularSessionView,
+    reason: ModularRejection,
+) {
+    let before = frames.count();
+    let (token, revision) = (view.session_token, view.revision);
+    let refused = ModularWriteResult::Rejected { reason };
+    assert_eq!(service.refresh_peers(token, revision), Ok(refused.clone()));
+    assert_eq!(
+        service.write_peer(token, revision, 0, ModularPeerAction::Forget),
+        Ok(refused.clone())
+    );
+    assert_eq!(
+        service.write_setting(token, revision, "ldac".into(), bool_json(true)),
+        Ok(refused.clone())
+    );
+    assert_eq!(
+        service.set_equalizer_live(token, revision, String::new()),
+        Ok(ModularLiveEqualizerOutcome::Rejected { reason })
+    );
+    assert_eq!(
+        service.save_stored_quick_preset(String::new(), token, revision, "saved".into()),
+        Ok(refused.clone())
+    );
+    let target = super::types::ModularStoredPresetTarget {
+        model: "A3062".into(),
+        name: "saved".into(),
+        preset_revision: 1,
+        generation: 1,
+    };
+    assert_eq!(
+        service.toggle_stored_quick_preset_field(
+            String::new(),
+            token,
+            revision,
+            target.clone(),
+            "ldac".into(),
+            false,
+        ),
+        Ok(refused.clone())
+    );
+    assert_eq!(
+        service.delete_stored_quick_preset(String::new(), token, revision, target,),
+        Ok(refused.clone())
+    );
+    let stored = service.apply_stored_quick_preset(
+        token,
+        revision,
+        String::new(),
+        "A3062".into(),
+        "saved".into(),
+        1,
+    );
+    match reason {
+        ModularRejection::StaleRevision | ModularRejection::StaleSession => assert_eq!(
+            stored,
+            Ok(ModularStoredPresetApply {
+                result: refused,
+                omitted_fields: 0,
+                preset_revision: 0,
+            })
+        ),
+        _ => assert_eq!(stored, Err(ModularServiceError::NotReady)),
+    }
+    assert_eq!(frames.count(), before, "a refusal must not reach the link");
+}
+
+#[test]
+fn a_replaced_session_takes_precedence_over_a_stale_displayed_revision() {
+    let (service, frames) = open_a3062();
+    let selected = wait_for_ready(&service);
+    service.close_session().expect("the old session closes");
+    assert_eq!(
+        service.refresh_peers(selected.session_token, selected.revision),
+        Err(ModularServiceError::NotOpen)
+    );
+    service
+        .open_with(
+            RecordingProvider {
+                inner: VirtualA3062,
+                frames: frames.clone(),
+            },
+            model_target(),
+        )
+        .expect("the replacement opens");
+    let ready = wait_for_ready(&service);
+    assert_ne!(selected.session_token, ready.session_token);
+    assert_selection_refused(&service, &frames, &selected, ModularRejection::StaleSession);
+    let mut stale = ready;
+    stale.revision += 1;
+    assert_selection_refused(&service, &frames, &stale, ModularRejection::StaleRevision);
+    stale.session_token = selected.session_token;
+    assert_selection_refused(&service, &frames, &stale, ModularRejection::StaleSession);
+    service.close_session().expect("the replacement closes");
+}
+
+#[test]
+fn a_new_core_revision_refuses_the_still_displayed_selection() {
+    // The initial callback holds publication of the next view until it returns.
+    // The runner can still complete the real source read in the meantime.
+    struct RefreshOnFirstView {
+        service: std::sync::Weak<ModularSessionService>,
+        frames: SentFrames,
+        first: AtomicBool,
+    }
+    impl ModularSessionListener for RefreshOnFirstView {
+        fn on_view(&self, view: ModularSessionView) -> Result<(), ModularListenerError> {
+            if self.first.swap(false, Ordering::SeqCst) {
+                let service = self.service.upgrade().expect("the service stays open");
+                assert!(matches!(
+                    service.refresh_peers(view.session_token, view.revision),
+                    Ok(ModularWriteResult::Applied { .. })
+                ));
+                assert_eq!(service.current_view().revision, view.revision);
+                assert_selection_refused(
+                    &service,
+                    &self.frames,
+                    &view,
+                    ModularRejection::StaleRevision,
+                );
+            }
+            Ok(())
+        }
+    }
+
+    let (service, frames) = open_a3062();
+    let ready = wait_for_ready(&service);
+    let before = frames.count();
+    let subscription = service.subscribe(Arc::new(RefreshOnFirstView {
+        service: Arc::downgrade(&service),
+        frames: frames.clone(),
+        first: AtomicBool::new(true),
+    }));
+    subscription.unsubscribe();
+    assert_eq!(frames.count(), before + 1);
+    assert_eq!(frames.frames()[before][5..7], PEERS_READ);
+    wait_for(&service, |view| view.revision > ready.revision);
+    service.close_session().expect("the session closes");
 }
 
 #[test]

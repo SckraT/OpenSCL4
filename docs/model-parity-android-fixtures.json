@@ -3817,7 +3817,7 @@
         "unknownOrAbsent": [
           "immersiveExperience actual value is unknown"
         ],
-        "bytesReference": "core/data/a3955-pilot-state.bin"
+        "bytesReference": "core/data/a3955-state.bin"
       },
       "provenance": {
         "kind": "legacy_reference",
@@ -3827,7 +3827,7 @@
           "revision": "1791f1518581271f95247272c05903b50df616b0",
           "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3955/packets/outbound.rs"
         },
-        "origin": "State body: core/data/a3955-pilot-state.bin is the masked 155-byte body of the 165-byte legacy 01 01 test vector with_packet_from_firmware_1_6_1 in lib/src/devices/soundcore/a3955.rs at legacy revision 1791f1518581271f95247272c05903b50df616b0 (firmware 01.61 on both earbuds). Write: legacy OpenSCL4 builder set_immersive_experience at the same revision for command 12 81 with a one-byte body; no readable field exists. The acknowledged choice is Disabled, wire value 0, and the actual current mode stays unknown.",
+        "origin": "State body: core/data/a3955-state.bin is the masked 155-byte body of the 165-byte legacy 01 01 test vector with_packet_from_firmware_1_6_1 in lib/src/devices/soundcore/a3955.rs at legacy revision 1791f1518581271f95247272c05903b50df616b0 (firmware 01.61 on both earbuds). Write: legacy OpenSCL4 builder set_immersive_experience at the same revision for command 12 81 with a one-byte body; no readable field exists. The acknowledged choice is Disabled, wire value 0, and the actual current mode stays unknown.",
         "masking": "The legacy test vector's real serial at body offsets 16-31 is replaced with the synthetic model-prefixed value documented in core/data/README.md and the frame checksum is recalculated; no real serial, MAC or peer identifier is published. The state is a 155-byte body inside a 165-byte full 01 01 frame (5-byte header, 2-byte command, 2-byte frame-length field A5 00, 155-byte body, 1-byte checksum). The 12 81 write body is one byte and contains no identifiers; its full outbound frame is 11 bytes (5-byte header, 2-byte command, 2-byte frame-length field 0B 00, 1-byte body, 1-byte checksum).",
         "basis": [
           "doc:core/data/README.md::A3947 and A3955 state reference",
@@ -3873,7 +3873,7 @@
         "unknownOrAbsent": [
           "immersiveExperience actual value is unknown"
         ],
-        "bytesReference": "core/data/a3955-pilot-state.bin"
+        "bytesReference": "core/data/a3955-state.bin"
       },
       "provenance": {
         "kind": "legacy_reference",
@@ -3883,7 +3883,7 @@
           "revision": "1791f1518581271f95247272c05903b50df616b0",
           "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3955/packets/outbound.rs"
         },
-        "origin": "State body: core/data/a3955-pilot-state.bin is the masked 155-byte body of the 165-byte legacy 01 01 test vector with_packet_from_firmware_1_6_1 in lib/src/devices/soundcore/a3955.rs at legacy revision 1791f1518581271f95247272c05903b50df616b0 (firmware 01.61 on both earbuds). Write: legacy OpenSCL4 builder set_immersive_experience at the same revision for command 12 81 with a one-byte body; no readable field exists. The acknowledged choice is GamingMode, wire value 1, and the actual current mode stays unknown.",
+        "origin": "State body: core/data/a3955-state.bin is the masked 155-byte body of the 165-byte legacy 01 01 test vector with_packet_from_firmware_1_6_1 in lib/src/devices/soundcore/a3955.rs at legacy revision 1791f1518581271f95247272c05903b50df616b0 (firmware 01.61 on both earbuds). Write: legacy OpenSCL4 builder set_immersive_experience at the same revision for command 12 81 with a one-byte body; no readable field exists. The acknowledged choice is GamingMode, wire value 1, and the actual current mode stays unknown.",
         "masking": "The legacy test vector's real serial at body offsets 16-31 is replaced with the synthetic model-prefixed value documented in core/data/README.md and the frame checksum is recalculated; no real serial, MAC or peer identifier is published. The state is a 155-byte body inside a 165-byte full 01 01 frame (5-byte header, 2-byte command, 2-byte frame-length field A5 00, 155-byte body, 1-byte checksum). The 12 81 write body is one byte and contains no identifiers; its full outbound frame is 11 bytes (5-byte header, 2-byte command, 2-byte frame-length field 0B 00, 1-byte body, 1-byte checksum).",
         "basis": [
           "doc:core/data/README.md::A3947 and A3955 state reference",
@@ -3929,7 +3929,7 @@
         "unknownOrAbsent": [
           "immersiveExperience actual value is unknown"
         ],
-        "bytesReference": "core/data/a3955-pilot-state.bin"
+        "bytesReference": "core/data/a3955-state.bin"
       },
       "provenance": {
         "kind": "legacy_reference",
@@ -3939,7 +3939,7 @@
           "revision": "1791f1518581271f95247272c05903b50df616b0",
           "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3955/packets/outbound.rs"
         },
-        "origin": "State body: core/data/a3955-pilot-state.bin is the masked 155-byte body of the 165-byte legacy 01 01 test vector with_packet_from_firmware_1_6_1 in lib/src/devices/soundcore/a3955.rs at legacy revision 1791f1518581271f95247272c05903b50df616b0 (firmware 01.61 on both earbuds). Write: legacy OpenSCL4 builder set_immersive_experience at the same revision for command 12 81 with a one-byte body; no readable field exists. The acknowledged choice is MovieMode, wire value 2, and the actual current mode stays unknown.",
+        "origin": "State body: core/data/a3955-state.bin is the masked 155-byte body of the 165-byte legacy 01 01 test vector with_packet_from_firmware_1_6_1 in lib/src/devices/soundcore/a3955.rs at legacy revision 1791f1518581271f95247272c05903b50df616b0 (firmware 01.61 on both earbuds). Write: legacy OpenSCL4 builder set_immersive_experience at the same revision for command 12 81 with a one-byte body; no readable field exists. The acknowledged choice is MovieMode, wire value 2, and the actual current mode stays unknown.",
         "masking": "The legacy test vector's real serial at body offsets 16-31 is replaced with the synthetic model-prefixed value documented in core/data/README.md and the frame checksum is recalculated; no real serial, MAC or peer identifier is published. The state is a 155-byte body inside a 165-byte full 01 01 frame (5-byte header, 2-byte command, 2-byte frame-length field A5 00, 155-byte body, 1-byte checksum). The 12 81 write body is one byte and contains no identifiers; its full outbound frame is 11 bytes (5-byte header, 2-byte command, 2-byte frame-length field 0B 00, 1-byte body, 1-byte checksum).",
         "basis": [
           "doc:core/data/README.md::A3947 and A3955 state reference",
@@ -3985,7 +3985,7 @@
         "unknownOrAbsent": [
           "immersiveExperience actual value is unknown"
         ],
-        "bytesReference": "core/data/a3955-pilot-state.bin"
+        "bytesReference": "core/data/a3955-state.bin"
       },
       "provenance": {
         "kind": "legacy_reference",
@@ -3995,7 +3995,7 @@
           "revision": "1791f1518581271f95247272c05903b50df616b0",
           "link": "https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3955/packets/outbound.rs"
         },
-        "origin": "State body: core/data/a3955-pilot-state.bin is the masked 155-byte body of the 165-byte legacy 01 01 test vector with_packet_from_firmware_1_6_1 in lib/src/devices/soundcore/a3955.rs at legacy revision 1791f1518581271f95247272c05903b50df616b0 (firmware 01.61 on both earbuds). Write: legacy OpenSCL4 builder set_immersive_experience at the same revision for command 12 81 with a one-byte body; no readable field exists. The MovieMode frame, wire value 2, is sent but no matching acknowledgement arrives, so the outcome is Unconfirmed and the actual current mode stays unknown.",
+        "origin": "State body: core/data/a3955-state.bin is the masked 155-byte body of the 165-byte legacy 01 01 test vector with_packet_from_firmware_1_6_1 in lib/src/devices/soundcore/a3955.rs at legacy revision 1791f1518581271f95247272c05903b50df616b0 (firmware 01.61 on both earbuds). Write: legacy OpenSCL4 builder set_immersive_experience at the same revision for command 12 81 with a one-byte body; no readable field exists. The MovieMode frame, wire value 2, is sent but no matching acknowledgement arrives, so the outcome is Unconfirmed and the actual current mode stays unknown.",
         "masking": "The legacy test vector's real serial at body offsets 16-31 is replaced with the synthetic model-prefixed value documented in core/data/README.md and the frame checksum is recalculated; no real serial, MAC or peer identifier is published. The state is a 155-byte body inside a 165-byte full 01 01 frame (5-byte header, 2-byte command, 2-byte frame-length field A5 00, 155-byte body, 1-byte checksum). The 12 81 write body is one byte and contains no identifiers; its full outbound frame is 11 bytes (5-byte header, 2-byte command, 2-byte frame-length field 0B 00, 1-byte body, 1-byte checksum).",
         "basis": [
           "doc:core/data/README.md::A3947 and A3955 state reference",

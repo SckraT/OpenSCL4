@@ -192,6 +192,6 @@ Please keep signing keys, passwords and captured logs with personal data out of 
 
 ## License and credits
 
-OpenSCL4 is licensed under **GPL-3.0-or-later**; see [LICENSE.txt](LICENSE.txt). It is an independent fork of [OpenSCQ30](https://github.com/Oppzippy/OpenSCQ30) by **Kyle Scheuing and contributors**, maintained by SckraT. Original copyright notices and dependency licenses are retained.
+OpenSCL4 is an independent fork of [OpenSCQ30](https://github.com/Oppzippy/OpenSCQ30), originally developed by **Kyle Scheuing and contributors**. SckraT maintains OpenSCL4 under the [GPL-3.0-or-later license](LICENSE.txt). Original copyright notices and dependency licenses are retained.
 
 Soundcore is a trademark of Anker Innovations. OpenSCL4 is an independent project and is not affiliated with or endorsed by Anker.

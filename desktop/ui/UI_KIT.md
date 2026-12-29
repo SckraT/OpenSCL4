@@ -375,6 +375,9 @@ The content scale choices are 100 %, 110 % and 125 % (`Settings` → Content sca
 
 Rules:
 
+- In the sidebar, the device switch and the bottom actions stay in place. Only Overview and the device’s sections
+  scroll, independently of the page. The scrollbar uses the right padding when the list overflows. Keep the whole
+  focused row visible during keyboard navigation and reveal the selected section after a shortcut or resize.
 - Wide and narrow arrangements render the same domain content in a different arrangement. A responsive branch
   changes arrangement, not what the device supports.
 - A two-column page's breakpoint grows with the content scale: the width the scaled main column and aside need is
@@ -484,7 +487,8 @@ window on Linux. The panel shows the app icon and name; the device card (art, mo
 battery tiles and Connect/Retry as offered); up to three sound-mode tiles and quick-preset pills per row, wrapped for
 more entries or long labels; the command notice; and the “Open OpenSCL4” / “Quit” footer. It is compiled as its own
 Slint unit, exports `Theme` and `PaletteChoice`, and uses the same 15 translation documents as the window. The
-screenshots of the component are `docs/images/441-*.png`; its headless tests are `desktop/tests/tray_panel.rs` and
+[UIA archive](../../docs/evidence/screenshots.md) contains the `441-*.png` series. Headless tests are in
+`desktop/tests/tray_panel.rs` and
 `desktop/tests/tray_panel_visual.rs`.
 
 ### Release window and closed pilot

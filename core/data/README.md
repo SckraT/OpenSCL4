@@ -51,7 +51,7 @@ run is part of first-wave acceptance. [First-wave acceptance criteria](https://g
 
 ## A3954 pilot state
 
-[a3954-pilot-state.bin](a3954-pilot-state.bin) is the 175-byte inbound `01 01`
+[a3954-state.bin](a3954-state.bin) is the 175-byte inbound `01 01`
 frame from `core/data/a3954-state.json` at the SoundcoreNext revision above.
 The source JSON SHA-256 is `a58f290aedfc9e06de4bec1d63c5d3ac7bdaf4e84ed6724ea2b1bbe509379947`.
 The 16-byte device serial and six-byte case serial were masked again at body
@@ -257,7 +257,7 @@ while preserving their identities, names, lengths and two-page split.
 
 ## A3062 pilot state
 
-[a3062-pilot-state.bin](a3062-pilot-state.bin) contains the 105-byte inbound
+[a3062-state.bin](a3062-state.bin) contains the 105-byte inbound
 `01 01` frame from `core/data/a3062-state.json` at the SoundcoreNext revision
 above. The source JSON SHA-256 is
 `f4a9c23808cad91278a0a8bf85282159b7f93ad3d236c84736638ba068e33ed9`.
@@ -382,7 +382,7 @@ the legacy builders; each write is confirmed by a fresh `01 01` response, and
 the `01 FF` LDAC write is confirmed by the dedicated `01 7F` request, whose
 following `01 01` snapshot must report the same flag. The
 read-back fixtures in the session tests derive the expected body from
-[a3062-pilot-state.bin](a3062-pilot-state.bin) by changing the documented offset,
+[a3062-state.bin](a3062-state.bin) by changing the documented offset,
 independently of the new codec. No new physical run was made for these writes.
 
 | Setting                         | Body offset | Write command    | Wire body                       |
@@ -646,7 +646,7 @@ at 10–25, the equalizer preset id at 26 and nine whole-dB band bytes at 27–3
 The legacy volume scale ends at 16, and the auto power off byte is one-based over
 the 5, 10, 30 and 60 minute table.
 
-[The pilot fixture](a3116-pilot-state.bin) is a 45-byte inbound `01 01` frame
+[The state fixture](a3116-state.bin) is a 45-byte inbound `01 01` frame
 with the synthetic serial and firmware 38.39; its SHA-256 is
 `270d6caba495808d2ffea3cb89e9f4711493c209277a09acbc5182c047c8db7d`.
 [The old-firmware fixture](a3116-old-firmware-state.bin) changes only the five
@@ -1115,9 +1115,9 @@ MAC-derived serial; no real serial or MAC remains.
 
 | Fixture                                        | Source                                                                          | SHA-256                                                            |
 | ---------------------------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| [a3004-pilot-state.bin](a3004-pilot-state.bin) | captured Q20i state in `tools/soundcore-device-faker/devices/a3004.toml`        | `1627262a78d6f2fe37b5769f5da5351efc9b932662b0e9965618c61b3d1f06a4` |
-| [a3005-pilot-state.bin](a3005-pilot-state.bin) | captured example in `lib/src/devices/soundcore/a3005.rs::matches_soundcore_app` | `1645021f2bf9c8ce44d068f0ba491dcb15bb681abb3db8d9aca788ba22c820eb` |
-| [a3033-pilot-state.bin](a3033-pilot-state.bin) | derived from the legacy serializer                                              | `636b097acc75a5626fa3612de4812ecbc6321d2ac22699cdfc44ecc72a1d5f66` |
+| [a3004-state.bin](a3004-state.bin) | captured Q20i state in `tools/soundcore-device-faker/devices/a3004.toml`        | `1627262a78d6f2fe37b5769f5da5351efc9b932662b0e9965618c61b3d1f06a4` |
+| [a3005-state.bin](a3005-state.bin) | captured example in `lib/src/devices/soundcore/a3005.rs::matches_soundcore_app` | `1645021f2bf9c8ce44d068f0ba491dcb15bb681abb3db8d9aca788ba22c820eb` |
+| [a3033-state.bin](a3033-state.bin) | derived from the legacy serializer                                              | `636b097acc75a5626fa3612de4812ecbc6321d2ac22699cdfc44ecc72a1d5f66` |
 
 The A3004 body is 61 bytes and the legacy parser consumes a 39-byte prefix: a
 single battery at 0, firmware `00.26` at 2–6, the 16-byte serial at 7–22, the
@@ -1262,10 +1262,10 @@ the derived frames.
 
 | Fixture                                                                  | Body | SHA-256                                                            |
 | ------------------------------------------------------------------------ | ---- | ------------------------------------------------------------------ |
-| [a3944-pilot-state.bin](a3944-pilot-state.bin)                           | 88   | `f4229f6f9449cecd8f483e985e6d41fc9b31e1697d05df1f606c96c1a383f64c` |
-| [a3945-pilot-state.bin](a3945-pilot-state.bin)                           | 72   | `cb3956e551d585e79072980d9e8e67cd64be75ee225b67b76fb56161ca1ce91d` |
-| [a3948-pilot-state.bin](a3948-pilot-state.bin)                           | 88   | `002c1f6bf007aefd1abcbb85bd1915a11bc3754c506afe247e3e9f52db38aa0e` |
-| [a3959-pilot-state.bin](a3959-pilot-state.bin)                           | 91   | `7bb620e70a87b5ee10b56522e05ef6effd86109e5ff5d71437cd782db05cea64` |
+| [a3944-state.bin](a3944-state.bin)                           | 88   | `f4229f6f9449cecd8f483e985e6d41fc9b31e1697d05df1f606c96c1a383f64c` |
+| [a3945-state.bin](a3945-state.bin)                           | 72   | `cb3956e551d585e79072980d9e8e67cd64be75ee225b67b76fb56161ca1ce91d` |
+| [a3948-state.bin](a3948-state.bin)                           | 88   | `002c1f6bf007aefd1abcbb85bd1915a11bc3754c506afe247e3e9f52db38aa0e` |
+| [a3959-state.bin](a3959-state.bin)                           | 91   | `7bb620e70a87b5ee10b56522e05ef6effd86109e5ff5d71437cd782db05cea64` |
 | [a3959-gaming-unavailable-state.bin](a3959-gaming-unavailable-state.bin) | 91   | `078a978829b855c2b13356f725ff75925a2f9ba06e606b27326970c04e6ca63d` |
 
 The family shares the serial, firmware and battery fields at offsets 16–31,
@@ -1584,7 +1584,7 @@ matrix records only its read as `confirmedState` instead of an invented write.
 
 ## A3949 pilot state
 
-[a3949-pilot-state.bin](a3949-pilot-state.bin) is a 98-byte `01 01` state response
+[a3949-state.bin](a3949-state.bin) is a 98-byte `01 01` state response
 captured from a P20i. The source JSON SHA-256 is
 `e69afee67c36b283420fda162dc0d5b877bf6dd7d188c1ed0336c037e0914af8`.
 [Source capture](https://github.com/SckraT/SoundcoreNext/blob/c1bf3e6881d2806972bf1fbe7f52fd5589997462/core/data/a3949-state.json)
@@ -1725,8 +1725,8 @@ all four examples, and P20i/R50i/P25i share the same 88-byte layout.
 
 ## A3936, A3952 and A3968 state references
 
-[a3936-pilot-state.bin](a3936-pilot-state.bin), [a3952-pilot-state.bin](a3952-pilot-state.bin)
-and [a3968-pilot-state.bin](a3968-pilot-state.bin) are 153-, 163- and 153-byte inbound `01 01`
+[a3936-state.bin](a3936-state.bin), [a3952-state.bin](a3952-state.bin)
+and [a3968-state.bin](a3968-state.bin) are 153-, 163- and 153-byte inbound `01 01`
 frames rebuilt from the legacy test vectors at revision
 `7e90bb787a6f7a4f925f1c10a98f48f4b5006413`. No physical capture of the new session exists for
 these models: the bodies are the ones the legacy parsers assert on, not frames measured by this
@@ -1734,9 +1734,9 @@ pilot.
 
 | Fixture                                        | Legacy source                                                                                      | State body | Unread tail                       | SHA-256                                                            |
 | ---------------------------------------------- | -------------------------------------------------------------------------------------------------- | ---------- | --------------------------------- | ------------------------------------------------------------------ |
-| [a3936-pilot-state.bin](a3936-pilot-state.bin) | [`a3936.rs`](../../lib/src/devices/soundcore/a3936.rs) `it_parses_settings_correctly`              | 143 bytes  | 12 reserved zero bytes            | `77c56dbf998c1c770273eb0514cadace4ba21fb7282904cea463308537f3a162` |
-| [a3952-pilot-state.bin](a3952-pilot-state.bin) | [`a3952.rs`](../../lib/src/devices/soundcore/a3952.rs) `with_packet_from_github_issue_134`         | 153 bytes  | 13 bytes the parser does not read | `733df93735def45c77e9260322cb7349bbe3b049cf9ccc92b13b01a900c3903f` |
-| [a3968-pilot-state.bin](a3968-pilot-state.bin) | [`a3968.rs`](../../lib/src/devices/soundcore/a3968.rs) `parses_state_update_packet_from_issue_170` | 143 bytes  | 13 reserved bytes                 | `a4eeb3043f7ffe523b3fbacb6626ecc597918a294b4d892903060bd0fb9449fb` |
+| [a3936-state.bin](a3936-state.bin) | [`a3936.rs`](../../lib/src/devices/soundcore/a3936.rs) `it_parses_settings_correctly`              | 143 bytes  | 12 reserved zero bytes            | `77c56dbf998c1c770273eb0514cadace4ba21fb7282904cea463308537f3a162` |
+| [a3952-state.bin](a3952-state.bin) | [`a3952.rs`](../../lib/src/devices/soundcore/a3952.rs) `with_packet_from_github_issue_134`         | 153 bytes  | 13 bytes the parser does not read | `733df93735def45c77e9260322cb7349bbe3b049cf9ccc92b13b01a900c3903f` |
+| [a3968-state.bin](a3968-state.bin) | [`a3968.rs`](../../lib/src/devices/soundcore/a3968.rs) `parses_state_update_packet_from_issue_170` | 143 bytes  | 13 reserved bytes                 | `a4eeb3043f7ffe523b3fbacb6626ecc597918a294b4d892903060bd0fb9449fb` |
 
 Each fixture replaces the 16-character serial at body offsets 16–32 with the synthetic
 `3936TEST00000000`, `3952TEST00000000` or `3968TEST00000000` value and recalculates the frame
@@ -1841,7 +1841,7 @@ the fresh `01 01` read-back.
 
 ## A3953 pilot state
 
-[a3953-pilot-state.bin](a3953-pilot-state.bin) is the 158-byte `01 01` body from
+[a3953-state.bin](a3953-state.bin) is the 158-byte `01 01` body from
 the legacy A3953 driver's `parses_known_packet` capture
 ([driver](../../lib/src/devices/soundcore/a3953.rs), capture of firmware 03.23).
 There is no separate JSON export; the capture is checked in as the legacy test's
@@ -1946,7 +1946,7 @@ the after-state patches only offset 125; no physical write acceptance exists.
 
 ## A3957 pilot state
 
-[a3957-pilot-state.bin](a3957-pilot-state.bin) is the 154-byte `01 01` body from
+[a3957-state.bin](a3957-state.bin) is the 154-byte `01 01` body from
 the legacy A3957 driver's `with_liberty5_packet_from_issue_226` capture
 ([driver](../../lib/src/devices/soundcore/a3957.rs), Liberty 5 firmware 03.90
 from issue #226).
@@ -2055,8 +2055,8 @@ command acceptance and again on the fresh state before the write, and no
 
 ## A3947 and A3955 state reference
 
-[a3947-pilot-state.bin](a3947-pilot-state.bin) and
-[a3955-pilot-state.bin](a3955-pilot-state.bin) are `01 01` state frames derived
+[a3947-state.bin](a3947-state.bin) and
+[a3955-state.bin](a3955-state.bin) are `01 01` state frames derived
 from the legacy driver tests at base `1791f151`, not new hardware captures. The
 A3947 body comes from
 [the Liberty 4 NC test](https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3947.rs)
@@ -2087,8 +2087,8 @@ serial, MAC or peer identifier.
 
 | Fixture                                        | SHA-256                                                            |
 | ---------------------------------------------- | ------------------------------------------------------------------ |
-| [a3947-pilot-state.bin](a3947-pilot-state.bin) | `78ac405cbc82c3a29e8771a4543631db6d0a446480fe1fc7658f8ea178c0258f` |
-| [a3955-pilot-state.bin](a3955-pilot-state.bin) | `0d56b7d575cf9c9e8b3ec9af02fdddd7554aea828b2477ff1f438876a5cbc44e` |
+| [a3947-state.bin](a3947-state.bin) | `78ac405cbc82c3a29e8771a4543631db6d0a446480fe1fc7658f8ea178c0258f` |
+| [a3955-state.bin](a3955-state.bin) | `0d56b7d575cf9c9e8b3ec9af02fdddd7554aea828b2477ff1f438876a5cbc44e` |
 
 The A3947 body layout is the TWS status at 0–1, the two batteries at 2–3, both
 firmware versions at 6–15, the serial at 16–31, the equalizer preset at 37–38
@@ -2317,7 +2317,7 @@ confirmed by a fresh targeted read and returns the confirmed timer or list. See
 
 ## D1202 and D1202C pilot states
 
-[d1202-pilot-state.bin](d1202-pilot-state.bin) is a 152-byte inbound `01 01`
+[d1202-state.bin](d1202-state.bin) is a 152-byte inbound `01 01`
 frame built from the P31i state capture reported in upstream OpenSCQ30
 [issue #237](https://github.com/Oppzippy/OpenSCQ30/issues/237). The source
 body SHA-256 is
@@ -2329,7 +2329,7 @@ recalculates the frame checksum; the masked body SHA-256 is
 resulting frame SHA-256 is
 `8fb597056759f1f5a4ff3485f2067a86d3d87e82c7fe39bc7748802347004cbc`.
 
-[d1202c-pilot-state.bin](d1202c-pilot-state.bin) is a 152-byte inbound `01 01`
+[d1202c-state.bin](d1202c-state.bin) is a 152-byte inbound `01 01`
 frame built from the R60i NC state capture reported in upstream OpenSCQ30
 [issue #311](https://github.com/Oppzippy/OpenSCQ30/issues/311). The source
 body SHA-256 is

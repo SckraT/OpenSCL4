@@ -313,7 +313,7 @@ mod tests {
     use super::*;
     use crate::{DualConnectionsPeers, decode_dual_connections_page};
 
-    const STATE: &[u8] = include_bytes!("../../../data/a3062-pilot-state.bin");
+    const STATE: &[u8] = include_bytes!("../../../data/a3062-state.bin");
     const PEERS: &[u8] = include_bytes!("../../../data/a3062-dual-connections.bin");
 
     /// One complete inbound frame is nine header bytes, the body, and a checksum.

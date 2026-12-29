@@ -1258,7 +1258,7 @@ impl Backend {
         };
         if id == "caseLanguage" {
             self.settings.set_case_language(&window, selected);
-        } else if !self.settings.set_button(&window, id, selected) {
+        } else {
             self.settings.set_value(&window, id, RowEdit::Option(index));
         }
         self.publish_panels();
@@ -1337,7 +1337,11 @@ impl Backend {
         let Some(window) = self.window() else {
             return;
         };
-        window.global::<AppState>().set_controls_side(side);
+        let state = window.global::<AppState>();
+        if !state.get_has_sides() {
+            return;
+        }
+        state.set_controls_side(side);
         self.publish_panels();
     }
 
@@ -2002,10 +2006,10 @@ pub(super) fn install_actions(window: &AppWindow, clipboard: app_transfer::Clipb
             backend.render_tray();
         });
     });
-    actions.on_preset_delete(|name| {
+    actions.on_preset_delete(|selection| {
         with_backend(|backend| {
             if let Some(window) = backend.window_state() {
-                backend.library().delete_preset(&window, name.as_str());
+                backend.library().delete_preset(&window, &selection);
             }
             backend.render_tray();
         });
@@ -2152,12 +2156,12 @@ pub(super) fn install_actions(window: &AppWindow, clipboard: app_transfer::Clipb
             }
         });
     });
-    actions.on_preset_toggle(|name, id, enabled| {
+    actions.on_preset_toggle(|selection, id, enabled| {
         with_backend(|backend| {
             if let Some(window) = backend.window_state() {
                 backend
                     .library()
-                    .toggle_preset_field(&window, name.as_str(), id.as_str(), enabled);
+                    .toggle_preset_field(&window, &selection, id.as_str(), enabled);
             }
             backend.render_tray();
         });

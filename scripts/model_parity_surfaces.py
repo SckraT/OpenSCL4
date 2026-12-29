@@ -35,6 +35,11 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
+try:
+    from parity_sources import mask_test_source, rust_test_names
+except ModuleNotFoundError:
+    from scripts.parity_sources import mask_test_source, rust_test_names
+
 ROOT = Path(__file__).resolve().parents[1]
 DATA_PATH = ROOT / "docs/model-parity-surfaces.json"
 MATRIX_PATH = ROOT / "docs/model-parity-1.2.json"
@@ -42,8 +47,8 @@ EXCEPTIONS_PATH = ROOT / "docs/model-parity-exceptions.md"
 
 MATRIX_RELATIVE = "docs/model-parity-1.2.json"
 EXCEPTIONS_RELATIVE = "docs/model-parity-exceptions.md"
-SURFACES = ("release-desktop", "desktop-pilot", "cli")
-APPLICATION_SURFACES = ("release-desktop", "desktop-pilot")
+SURFACES = ("desktop-reference", "desktop-session", "cli")
+APPLICATION_SURFACES = ("desktop-reference", "desktop-session")
 APPLICATION_CAPABILITIES = (
     "app:quick-presets-page",
     "app:profile-migration",
@@ -95,10 +100,12 @@ class Gate:
     def validate(self) -> list[str]:
         """Return every structural error in the gate; empty means valid."""
         self.errors = []
+        self._live_sources = {}
         self._check_header()
         self._check_models()
         exceptions_by_id = self._check_exceptions_registry()
         self._check_exception_usage(exceptions_by_id)
+        self._live_sources = None
         return self.errors
 
     def report(self) -> dict:
@@ -475,7 +482,7 @@ def _check_cell(
                 self.errors.append(f"{label}/{surface}: {error}")
         if (
             status == "verified"
-            and surface != "release-desktop"
+            and surface != "desktop-reference"
             and not any(
                 reference.startswith(("test:", "run:")) for reference in evidence
             )
@@ -508,18 +515,40 @@ def _resolve_evidence(self: Gate, reference: str, code: str | None, capability_i
     if kind == "matrix":
         return self._resolve_matrix_evidence(rest, code, capability_id)
     path_text, _, anchor = rest.partition("::")
+    if not path_text or "\\" in path_text or ".." in path_text.split("/") or Path(path_text).is_absolute():
+        return f"evidence needs a repository-relative path: {path_text!r}"
     if kind == "run":
         return self._resolve_run_evidence(path_text, anchor)
     path = self.root / path_text
     if not path.is_file():
         return f"evidence target {path_text} does not exist"
     if not anchor:
+        if kind in ("source", "test"):
+            return f"{kind} evidence {path_text} needs an exact symbol after ::"
         return None
     try:
-        text = path.read_text(encoding="utf-8")
+        # A matrix can cite the same test hundreds of times. Never reuse evidence across validations.
+        cache = getattr(self, "_live_sources", None)
+        if cache is None:
+            cache = {}
+        if path not in cache:
+            cache[path] = path.read_text(encoding="utf-8")
+        text = cache[path]
     except (OSError, UnicodeDecodeError) as error:
         return f"evidence target {path_text} is unreadable: {error}"
-    if anchor not in text:
+    if kind == "test":
+        if path.suffix != ".rs" or anchor not in rust_test_names(text):
+            return f"test evidence {path_text} does not contain a declared test {anchor!r}"
+    elif kind == "source":
+        if path.suffix == ".rs":
+            if (path, "symbols") not in cache:
+                cache[path, "symbols"] = mask_test_source(text, "rust")
+            text = cache[path, "symbols"]
+        if path.suffix != ".rs" or not anchor.isidentifier() or not re.search(
+            rf"\b(?:fn|struct|const|enum|trait|type|static)\s+{re.escape(anchor)}\b", text
+        ):
+            return f"source evidence {path_text} does not contain symbol {anchor!r}"
+    elif anchor not in text:
         return f"evidence target {path_text} does not contain {anchor!r}"
     return None
 
@@ -543,7 +572,7 @@ def _resolve_run_evidence(self: Gate, path_text: str, anchor: str) -> str | None
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as error:
         return f"evidence target {path_text} is unreadable: {error}"
-    if anchor not in text:
+    if anchor not in text.splitlines():
         return f"evidence target {path_text} does not contain {anchor!r}"
     return None
 

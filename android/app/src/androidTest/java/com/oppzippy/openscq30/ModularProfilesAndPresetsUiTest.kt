@@ -56,6 +56,7 @@ import com.oppzippy.openscq30.ui.devicesettings.ModularDeviceSettingsScreen
 import com.oppzippy.openscq30.ui.displayedStoredPresetAction
 import com.oppzippy.openscq30.ui.reconciledAppliedMark
 import com.oppzippy.openscq30.ui.storedPresetApplyAction
+import com.oppzippy.openscq30.ui.storedPresetTarget
 import com.oppzippy.openscq30.ui.theme.OpenSCQ30Theme
 import dagger.hilt.android.testing.HiltAndroidTest
 import java.util.Locale
@@ -202,10 +203,10 @@ class ModularProfilesAndPresetsUiTest : EmptyActivityTestBase() {
                             storedPresetFeedback = feedback,
                             onApplyStoredPreset = { test.applied += it },
                             onSaveStoredPreset = { test.saved += it },
-                            onToggleStoredPresetField = { name, settingId, enabled ->
-                                test.toggled += Triple(name, settingId, enabled)
+                            onToggleStoredPresetField = { preset, settingId, enabled ->
+                                test.toggled += Triple(preset.name, settingId, enabled)
                             },
-                            onDeleteStoredPreset = { test.deleted += it },
+                            onDeleteStoredPreset = { test.deleted += it.name },
                             onDismissStoredPresetFeedback = onDismissFeedback,
                             legacyEqualizerProfiles = legacyProfiles,
                         )
@@ -386,9 +387,10 @@ class ModularProfilesAndPresetsUiTest : EmptyActivityTestBase() {
         )
         val edited = preset.copy(revision = 5L)
         val state = mutableStateOf(
-            ModularStoredPresetsUiState(model = "A3954", presets = listOf(preset)),
+            ModularStoredPresetsUiState(model = "A3954", presets = listOf(preset), generation = 1L),
         )
         val admitted = mutableListOf<ModularStoredPresetActionTarget>()
+        val confirmedDeletes = mutableListOf<ModularStoredPresetActionTarget>()
         // Every composition keeps the action it built, exactly like a card that is still on screen: the
         // screen resolves the name in the list that composition displays, and the action carries the
         // identity of that record.
@@ -419,7 +421,9 @@ class ModularProfilesAndPresetsUiTest : EmptyActivityTestBase() {
                     onApplyStoredPreset = onApply,
                     onSaveStoredPreset = {},
                     onToggleStoredPresetField = { _, _, _ -> },
-                    onDeleteStoredPreset = {},
+                    onDeleteStoredPreset = { shown ->
+                        confirmedDeletes += requireNotNull(displayed.storedPresetTarget(shown))
+                    },
                     onDismissStoredPresetFeedback = {},
                     legacyEqualizerProfiles = emptyList(),
                 )
@@ -431,9 +435,17 @@ class ModularProfilesAndPresetsUiTest : EmptyActivityTestBase() {
         composeRule.onNodeWithText(getString(R.string.sound_preset_apply)).performScrollTo().performClick()
         assertEquals(listOf(3L), admitted.map { it.revision })
 
-        // The store publishes a new version of the same record and the screen recomposes.
-        state.value = state.value.copy(presets = listOf(edited))
+        composeRule.onNodeWithContentDescription(getString(R.string.sound_preset_more, "Пресет")).performClick()
+        waitFor(hasText(getString(R.string.delete)))
+        composeRule.onNodeWithText(getString(R.string.delete)).performClick()
+        waitFor(hasText(getString(R.string.sound_preset_delete_title)))
+
+        // Replace the record while confirmation is open. The callback keeps both original identities.
+        state.value = state.value.copy(presets = listOf(edited), generation = 2L)
         composeRule.waitForIdle()
+        composeRule.onAllNodesWithText(getString(R.string.delete)).onLast().performClick()
+        assertEquals(3L, confirmedDeletes.single().revision)
+        assertEquals(1L, confirmedDeletes.single().generation)
 
         // The action of the older composition still resolves the version it displayed, so the admission
         // rule refuses it instead of applying the record the store holds now.
@@ -481,7 +493,8 @@ class ModularProfilesAndPresetsUiTest : EmptyActivityTestBase() {
                     lastAppliedStoredPreset = state.value.lastApplied,
                     onApplyStoredPreset = {},
                     onSaveStoredPreset = {},
-                    onToggleStoredPresetField = { name, settingId, enabled ->
+                    onToggleStoredPresetField = { preset, settingId, enabled ->
+                        val name = preset.name
                         toggled += Triple(name, settingId, enabled)
                         // The edited record publishes a new version. The reloaded state is reconciled
                         // by the production rule, so this check cannot pass on a clearing the screen

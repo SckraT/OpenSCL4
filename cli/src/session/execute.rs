@@ -1788,7 +1788,7 @@ mod tests {
     fn liberty_5_reports_adaptive_as_current_even_when_it_is_not_selectable() {
         let model = ModelDriver::A3957;
         let mut decoder = openscl4_protocol::FrameDecoder::new(model.framing());
-        decoder.push(include_bytes!("../../../core/data/a3957-pilot-state.bin"));
+        decoder.push(include_bytes!("../../../core/data/a3957-state.bin"));
         let mut body = decoder
             .next_frame()
             .expect("valid fixture")

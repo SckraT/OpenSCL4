@@ -14,7 +14,7 @@ mod tests {
     use tokio::{sync::mpsc, time::sleep};
 
     const IDENTITY: &[u8] = b"\x09\xff\0\0\x01\x01\x05\x24\x0004.2904.29A3954DEMO0000000\xb8";
-    const STATE: &[u8] = include_bytes!("../../../data/a3954-pilot-state.bin");
+    const STATE: &[u8] = include_bytes!("../../../data/a3954-state.bin");
     /// One empty dual-connections page; the measured state enables multipoint,
     /// so the session reads the conditional peer list after confirming it.
     const PEER_PAGE: &[u8] = b"\x09\xff\0\0\x01\x0b\x01\x0c\0\x01\x01\x23";

@@ -6,6 +6,7 @@ import com.oppzippy.openscq30.features.migration.LegacyProfilePaths
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
 import com.oppzippy.openscq30.lib.bindings.ModularRejection
 import com.oppzippy.openscq30.lib.bindings.ModularSessionService
+import com.oppzippy.openscq30.lib.bindings.ModularStoredPresetTarget
 import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
 import com.oppzippy.openscq30.lib.bindings.mergeLegacyProfileStore
 import com.oppzippy.openscq30.lib.wrapper.ModifiableSelectCommandInner
@@ -181,8 +182,7 @@ class ModularStoredProfileActionsTest {
 
             val enabled = library.toggleField(
                 service,
-                "A3954",
-                "Новый",
+                ModularStoredPresetTarget("A3954", "Новый", presets.single().revision.toULong(), ready.view.generation),
                 "volumeAdjustments",
                 true,
                 ready.view.revision.toLong(),
@@ -196,8 +196,12 @@ class ModularStoredProfileActionsTest {
             )
             library.toggleField(
                 service,
-                "A3954",
-                "Новый",
+                ModularStoredPresetTarget(
+                    "A3954",
+                    "Новый",
+                    afterCurve.presets.single().revision.toULong(),
+                    ready.view.generation,
+                ),
                 "presetEqualizerProfile",
                 true,
                 ready.view.revision.toLong(),
@@ -210,8 +214,12 @@ class ModularStoredProfileActionsTest {
 
             library.toggleField(
                 service,
-                "A3954",
-                "Новый",
+                ModularStoredPresetTarget(
+                    "A3954",
+                    "Новый",
+                    afterFactory.presets.single().revision.toULong(),
+                    ready.view.generation,
+                ),
                 "ambientSoundMode",
                 true,
                 ready.view.revision.toLong(),
@@ -236,8 +244,7 @@ class ModularStoredProfileActionsTest {
             val afterApply = awaitReady(service, ready.view.revision.toLong())
             val deleted = library.delete(
                 service,
-                "A3954",
-                "Новый",
+                ModularStoredPresetTarget("A3954", "Новый", identity.revision.toULong(), afterApply.view.generation),
                 afterApply.view.revision.toLong(),
                 requireNotNull(afterApply.token),
             )
@@ -271,10 +278,16 @@ class ModularStoredProfileActionsTest {
             service.openSession()
             val ready = awaitReady(service)
             val token = requireNotNull(ready.token)
+            val legacyRevision = (library.identities(fixture.model) as StoredQuickPresetIdentities.Available)
+                .identities.single { it.name == fixture.preset }.revision
             val deleted = library.delete(
                 service,
-                fixture.model,
-                fixture.preset,
+                ModularStoredPresetTarget(
+                    fixture.model,
+                    fixture.preset,
+                    legacyRevision.toULong(),
+                    ready.view.generation,
+                ),
                 ready.view.revision.toLong(),
                 token,
             )
@@ -337,8 +350,7 @@ class ModularStoredProfileActionsTest {
 
             val toggled = library.toggleField(
                 service,
-                "A3954",
-                "Поездка",
+                ModularStoredPresetTarget("A3954", "Поездка", identity1.revision.toULong(), ready.view.generation),
                 "ambientSoundMode",
                 true,
                 ready.view.revision.toLong(),
@@ -368,8 +380,7 @@ class ModularStoredProfileActionsTest {
 
             val deleted = library.delete(
                 service,
-                "A3954",
-                "Поездка",
+                ModularStoredPresetTarget("A3954", "Поездка", identity2.revision.toULong(), afterApply.view.generation),
                 afterApply.view.revision.toLong(),
                 afterApplyToken,
             )
@@ -467,8 +478,7 @@ class ModularStoredProfileActionsTest {
             // the old version and must be refused as a typed stale record instead of writing its values.
             val editedBySurfaceB = library.toggleField(
                 service,
-                "A3954",
-                "Гонка",
+                ModularStoredPresetTarget("A3954", "Гонка", surfaceARevision.toULong(), ready.view.generation),
                 "ambientSoundMode",
                 true,
                 ready.view.revision.toLong(),
@@ -483,6 +493,38 @@ class ModularStoredProfileActionsTest {
             assertNotEquals(surfaceARevision, editedRevision)
 
             val publishedBefore = service.publishedSession.value.view.revision
+            val previous = ModularStoredPresetTarget(
+                "A3954",
+                "Гонка",
+                surfaceARevision.toULong(),
+                ready.view.generation,
+            )
+            val differentConnection = previous.copy(
+                presetRevision = editedRevision.toULong(),
+                generation = ready.view.generation + 1uL,
+            )
+            assertEquals(
+                ModularWriteResult.Rejected(ModularRejection.STALE_SESSION),
+                library.delete(service, differentConnection, ready.view.revision.toLong(), token),
+            )
+            val expected = ModularWriteResult.Rejected(ModularRejection.STALE_STORED_PRESET)
+            assertEquals(
+                expected,
+                library.toggleField(
+                    service,
+                    previous,
+                    "ambientSoundMode",
+                    false,
+                    ready.view.revision.toLong(),
+                    token,
+                ),
+            )
+            assertEquals(expected, library.delete(service, previous, ready.view.revision.toLong(), token))
+            assertEquals(
+                editedRevision,
+                (library.identities("A3954") as StoredQuickPresetIdentities.Available)
+                    .identities.single { it.name == "Гонка" }.revision,
+            )
             val staleFromSurfaceA = library.apply(
                 service,
                 "A3954",

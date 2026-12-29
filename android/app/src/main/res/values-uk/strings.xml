@@ -15,6 +15,7 @@
     <string name="delete">Видалити</string>
     <string name="back">Назад</string>
     <string name="info">Інформація</string>
+    <string name="project_origin">В основі OpenSCL4 лежить проєкт %1$s, який створили Kyle Scheuing та інші учасники.</string>
     <string name="source_code" tools:ignore="TypographyOther">
         &lt;p&gt;Вихідний код та звіти про помилки доступні за адресою &lt;a href="https://github.com/SckraT/OpenSCL4"&gt;https://github.com/SckraT/OpenSCL4&lt;/a&gt;.&lt;/p&gt;
         &lt;br&gt;
@@ -32,11 +33,8 @@
     </string>
     <string name="khz">%s кГц</string>
     <string name="replace">Замінити</string>
-    <string name="connected_to">Підключено до %s</string>
-    <string name="connecting_to">Підключення до %s</string>
     <string name="disconnected">Відключено</string>
     <string name="disconnect">Відключити</string>
-    <string name="awaiting_connection">Очікування підключення</string>
     <string name="quick_presets">Швидкі налаштування</string>
     <string name="auto_connect">Автопідключення</string>
     <string name="settings">Налаштування</string>
@@ -47,30 +45,17 @@
     <string name="copy_logs_to_clipboard">Копіювати логи до буфера обміну</string>
     <string name="unknown">Невідомо</string>
     <string name="demo">Демо</string>
-    <string name="select_device_model">Вибрати модель пристрою</string>
     <string name="select_x">Вибрати %s</string>
     <string name="demo_mode">Демонстраційний режим</string>
-    <string name="activate">Активувати</string>
-    <string name="edit">Редагувати</string>
-    <string name="no_quick_presets">Немає швидких налаштувань</string>
-    <string name="create_quick_preset">Створити швидке налаштування</string>
     <string name="quick_preset_slot_x">Слот швидкого налаштування %d</string>
     <string name="notification_permission_is_required">Потрібен доступ до сповіщень</string>
-    <string name="status_notification">Сповіщення про статус</string>
     <string name="featured_setting_x">Вибране налаштування %d</string>
     <string name="setting_id_with_value">%s: %s</string>
-    <string name="load_current_settings">Завантажити поточні налаштування</string>
-    <string name="information">Інформація</string>
-    <string name="load_current_settings_help">Завантаження поточних налаштувань замінить усі швидкі налаштування поточними значеннями. Це не вплине на те, що саме увімкнено як частина швидкого налаштування.</string>
     <string name="close">Закрити</string>
-    <string name="migrate_legacy_equalizer_profiles">Мігрувати застарілі профілі еквалайзера</string>
     <string name="migrate">Мігрувати</string>
     <string name="error_pairing">Помилка підключення</string>
-    <string name="error_migrating_legacy_profile">Помилка міграції старого профілю</string>
-    <string name="error_saving_quick_preset">Помилка збереження швидкого налаштування</string>
     <string name="error_activating_quick_preset">Помилка активації швидкого налаштування</string>
     <string name="error_changing_settings">Помилка зміни налаштувань</string>
-    <string name="error_connecting">Помилка підключення</string>
     <string name="copy_x_to_clipboard">Копіювати %s до буфера обміну</string>
     <string name="confirm">Підтвердити</string>
     <string name="import_">Імпорт</string>
@@ -87,23 +72,15 @@
         &lt;/ul&gt;
         &lt;p&gt;Детальніше дивись у &lt;a href="https://github.com/SckraT/OpenSCL4/blob/master/CHANGELOG.md"&gt;CHANGELOG.md&lt;/a&gt;.&lt;/p&gt;
     </string>
-    <string name="delete_quick_preset">Видалити швидке налаштування</string>
-    <string name="error_deleting_quick_preset">Помилка видалення швидкого налаштування</string>
     <string name="connected">Підключено</string>
-    <string name="connecting">Підключення</string>
     <string name="configure_widget">Налаштувати віджет</string>
     <string name="connect_to_a_device_to_configure_the_widget">Підключіть пристрій для налаштування віджета</string>
     <string name="configure_later">Налаштувати пізніше</string>
-    <string name="headphones">Навушники</string>
-    <string name="earbuds">Вкладиші</string>
     <string name="theme">Тема</string>
     <string name="system_theme">Системна</string>
     <string name="light">Світла</string>
     <string name="dark">Темна</string>
     <string name="dynamic_color">Мінливий колір</string>
     <string name="copy_logs_to_clipboard_unfiltered">Копіювати записи до буфера обміну (без фільтрації)</string>
-    <string name="audio_speaker">Гучномовець</string>
     <string name="custom">Власні</string>
-    <string name="selected">Вибрано</string>
-    <string name="preset">Задані</string>
 </resources>

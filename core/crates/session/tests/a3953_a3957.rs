@@ -35,9 +35,9 @@ mod tests {
     use super::capture_replay::Replay;
 
     /// The measured `01 01` body with the synthetic model-prefixed serial.
-    const A3953_STATE: &[u8] = include_bytes!("../../../data/a3953-pilot-state.bin");
+    const A3953_STATE: &[u8] = include_bytes!("../../../data/a3953-state.bin");
     /// The measured `01 01` body with the synthetic model-prefixed serial.
-    const A3957_STATE: &[u8] = include_bytes!("../../../data/a3957-pilot-state.bin");
+    const A3957_STATE: &[u8] = include_bytes!("../../../data/a3957-state.bin");
 
     const A3953_IDENTITY: &str =
         "09FF0000010105240030332E323330332E323333393533544553543030303030303030B3";

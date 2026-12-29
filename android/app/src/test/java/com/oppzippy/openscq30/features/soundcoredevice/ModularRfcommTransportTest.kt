@@ -72,7 +72,7 @@ import org.junit.rules.TemporaryFolder
 private const val TEST_ADDRESS = "02:00:00:00:00:01"
 private const val TEST_SERVICE_UUID = "0cf12d31-fac3-4553-bd80-d6832e703954"
 
-/** The measured A3954 `01 01` state frame from `core/data/a3954-pilot-state.bin`. */
+/** The measured A3954 `01 01` state frame from `core/data/a3954-state.bin`. */
 private const val A3954_STATE_BASE64 =
     "Cf8AAAEBAa8AAQFgYgAAMDQuMjkwNC4yOTAwMDAwMDAwMDAwMDAwMDAwMS41OAkAAAAAAAD+/oqA" +
         "eHh4eHh4eHj/////////////AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +

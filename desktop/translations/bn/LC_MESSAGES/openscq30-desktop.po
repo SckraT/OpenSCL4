@@ -949,6 +949,9 @@ msgstr "বর্তমান সেটিংস সংরক্ষণ করু
 msgid "Create preset"
 msgstr "প্রিসেট তৈরি করুন"
 
+msgid "The preset or connection changed. Select the preset again."
+msgstr "প্রিসেট বা সংযোগ বদলে গেছে। প্রিসেটটি আবার নির্বাচন করুন।"
+
 msgid "Settings in these presets are unavailable now, so they will not be applied."
 msgstr "এই প্রিসেটগুলির কিছু সেটিংস এখন উপলব্ধ নয়, তাই প্রয়োগ করা হবে না।"
 
@@ -1098,8 +1101,8 @@ msgstr "সম্পর্কে"
 msgid "OpenSCL4 {} · free software under the GNU GPL 3."
 msgstr "OpenSCL4 {} · free software under the GNU GPL 3."
 
-msgid "More"
-msgstr "আরও জানুন"
+msgid "Based on {} by Kyle Scheuing and contributors."
+msgstr "Kyle Scheuing ও অন্যান্য অবদানকারীর তৈরি {} অবলম্বনে।"
 
 msgid "Diagnostics"
 msgstr "ডায়াগনস্টিক"

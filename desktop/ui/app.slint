@@ -2,7 +2,7 @@ import "fonts/onest.ttf";
 import { Palette } from "std-widgets.slint";
 import { Theme, PaletteChoice } from "theme.slint";
 import { Icons } from "icons.slint";
-import { AppState, Actions, Page, Connection, FailureKind, DeviceUnavailable, ToastKind, DeviceCard, ModelOption, PairedOption } from "types.slint";
+import { AppState, Actions, Page, Connection, FailureKind, DeviceUnavailable, ToastKind, TransferNote, DeviceCard, ModelOption, PairedOption } from "types.slint";
 import { Strings } from "strings.slint";
 import { Messages, MessageParts } from "messages.slint";
 import { Button, ButtonKind, Banner } from "components/basics.slint";
@@ -12,7 +12,7 @@ import { DevicesPage, ConnectionState } from "pages/devices.slint";
 import { AddDeviceDialog, ConfirmForgetDialog } from "pages/add_device.slint";
 import { SectionPage } from "pages/sections.slint";
 import { OverviewPage, LayoutDialog, QuickTogglesDialog } from "pages/overview.slint";
-import { EqualizerPage, SaveProfileDialog, DeleteProfileDialog, ImportDialog } from "pages/equalizer.slint";
+import { EqText, EqualizerPage, SaveProfileDialog, DeleteProfileDialog, ImportDialog } from "pages/equalizer.slint";
 import { SettingsPage } from "pages/settings.slint";
 import { DiagnosticsPage } from "pages/diagnostics.slint";
 import { PresetsPage, CreatePresetDialog, PresetEditorDialog, LoadPresetDialog, DeletePresetDialog } from "pages/presets.slint";
@@ -20,6 +20,7 @@ import { PresetsPage, CreatePresetDialog, PresetEditorDialog, LoadPresetDialog, 
 export { Theme, PaletteChoice, AppState, Actions, Page, Connection, FailureKind, DeviceUnavailable, DeviceCard, ModelOption, PairedOption, Strings }
 export { Messages, MessageParts }
 export { RowKind, SettingRow, PanelKind, SettingsPanel, ModeOption, ToastKind, BlockKind, Battery, QuickToggle, OverviewBlockData, OverviewRow, LayoutBlock, PresetItem, EqBand, EqLine, EqProfile, ImportItem, TransferNote, PresetCard, PresetFieldRow, PresetGroup, SystemPage, EqOutcome, ConnectionActions, PilotText, DiagnosticStep, DiagnosticProbe, ProbeState, DiagnosticFailure } from "types.slint";
+export { PresetTarget } from "types.slint";
 export { LocalizedText } from "components/localized.slint";
 
 export component AppWindow inherits Window {
@@ -139,7 +140,7 @@ export component AppWindow inherits Window {
     if AppState.creating-preset: CreatePresetDialog { }
     if AppState.editing-preset != "": PresetEditorDialog { }
     if AppState.loading-preset: LoadPresetDialog { }
-    if AppState.deleting-preset != "": DeletePresetDialog { }
+    if AppState.deleting-preset.name != "": DeletePresetDialog { }
     if AppState.toast != ToastKind.none: Rectangle {
         y: root.height - 80px;
         x: (root.width - self.width) / 2;
@@ -148,11 +149,13 @@ export component AppWindow inherits Window {
         border-radius: 14px;
         background: Theme.text;
         toast-text := Text {
+            accessible-role: text;
+            accessible-label: self.text;
             text: AppState.toast == ToastKind.copied ? @tr("Copied")
                 : AppState.toast == ToastKind.profile-saved ? @tr("Profile saved")
                 : AppState.toast == ToastKind.profile-deleted ? @tr("Profile deleted")
-                : AppState.toast == ToastKind.file-saved ? @tr("Saved to the file")
-                : AppState.toast == ToastKind.imported ? @tr("Imported {n} profile" | "Imported {n} profiles" % AppState.toast-count)
+                : AppState.toast == ToastKind.file-saved ? EqText.note(TransferNote.file-saved, 0)
+                : AppState.toast == ToastKind.imported ? EqText.note(TransferNote.imported, AppState.toast-count)
                 : AppState.toast == ToastKind.migrated ? @tr("Moved {n} profile" | "Moved {n} profiles" % AppState.toast-count)
                 : AppState.toast == ToastKind.preset-applied ? @tr("Preset “{}” applied", AppState.toast-name)
                 : AppState.toast == ToastKind.preset-deleted ? @tr("Preset deleted")

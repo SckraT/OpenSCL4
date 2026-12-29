@@ -16,7 +16,7 @@ mod tests {
     use serde_json::{Value, json};
 
     /// The state the virtual Liberty 4 Pro serves from
-    /// `core/data/a3954-pilot-state.bin`.
+    /// `core/data/a3954-state.bin`.
     fn snapshot_state() -> Value {
         json!({
             "model": "A3954",

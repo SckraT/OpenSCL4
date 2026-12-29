@@ -59,14 +59,10 @@ impl SessionMachine {
         }
     }
 
-    /// Records the connection metadata that selects an overlapping public code.
-    ///
-    /// The D1202 family reports one state serial for both public codes, so the
-    /// Soundcore RFCOMM service seen during discovery selects the code. A
-    /// missing or unrelated value leaves the family on its ambiguous result and
-    /// the session read-only instead of defaulting to the canonical code.
-    pub fn set_model_hint(&mut self, hint: Option<ModelDriver>) {
-        self.model_hint = hint;
+    /// D1202 and D1202C share a wire format. Only this link's service may
+    /// disambiguate them, and a fresh probe must still confirm the family.
+    pub fn set_opened_service(&mut self, service: Option<[u8; 16]>) {
+        self.model_hint = service.as_ref().and_then(registry::identify_service);
     }
 
     pub fn view(&self) -> SessionView {
@@ -109,7 +105,8 @@ impl SessionMachine {
     pub fn open(&mut self, now: Duration) -> Effect {
         self.view.generation += 1;
         self.view.peer_read_requires_reconnect = false;
-        // Firmware and LDAC evidence belong to one connection.
+        // A failed attempt must not retain evidence from the previous link.
+        self.model_hint = None;
         self.identity_firmware = None;
         self.ldac = None;
         self.transition(ConnectionState::Connecting);
@@ -722,37 +719,13 @@ impl SessionMachine {
                     unreachable!("refresh peers is resolved before a write")
                 }
             };
-            self.active = Some(ActiveWrite {
-                id: Some(command.id),
+            self.active = Some(ActiveWrite::start(
+                Some(command.id),
+                device.model,
                 target,
                 preset,
-                confirmed_preset: None,
-                model: device.model,
-                stage: WriteStage::ReadCurrent,
-                may_have_written: false,
-                ack_received: false,
-                expected_auto_power_off: None,
-                expected_easy_chat: None,
-                expected_ambient_noise_canceling: None,
-                expected_managed_sound_mode: None,
-                expected_ambient_transparency: None,
-                expected_spatial_audio: None,
-                requests: Vec::new(),
-                next_request: 0,
-                expected_equalizer: None,
-                expected_button: None,
-                expected_paired_button: None,
-                expected_colorful_lights: None,
-                expected_volume_balance: None,
-                expected_family_button: None,
-                expected_dual_button: None,
-                expected_cycle: None,
-                expected_limit_high_volume: None,
-                expected_extended_sound_mode: None,
-                expected_a3959_submode: None,
-                expected_anc_personalized: None,
-                targeted_observed: None,
-            });
+                None,
+            ));
             return Effect::read(now, device.model.state_command());
         }
 
@@ -784,37 +757,13 @@ impl SessionMachine {
                 && let ConnectionState::Ready(device) = self.view.connection
                 && let Some(pending) = self.pending_eq.take_if(|pending| now >= pending.ready_at)
             {
-                self.active = Some(ActiveWrite {
-                    id: None,
-                    target: WriteTarget::Equalizer(pending.setting),
-                    preset: None,
-                    confirmed_preset: None,
-                    model: device.model,
-                    stage: WriteStage::ReadCurrent,
-                    may_have_written: false,
-                    ack_received: false,
-                    expected_auto_power_off: None,
-                    expected_easy_chat: None,
-                    expected_ambient_noise_canceling: None,
-                    expected_managed_sound_mode: None,
-                    expected_ambient_transparency: None,
-                    expected_spatial_audio: None,
-                    requests: Vec::new(),
-                    next_request: 0,
-                    expected_equalizer: None,
-                    expected_button: None,
-                    expected_paired_button: None,
-                    expected_colorful_lights: None,
-                    expected_volume_balance: None,
-                    expected_family_button: None,
-                    expected_dual_button: None,
-                    expected_cycle: None,
-                    expected_limit_high_volume: None,
-                    expected_extended_sound_mode: None,
-                    expected_a3959_submode: None,
-                    expected_anc_personalized: None,
-                    targeted_observed: None,
-                });
+                self.active = Some(ActiveWrite::start(
+                    None,
+                    device.model,
+                    WriteTarget::Equalizer(pending.setting),
+                    None,
+                    None,
+                ));
                 return Effect::read(now, device.model.state_command());
             }
             return self.next_effect(now);

@@ -306,29 +306,9 @@ impl WriteTarget {
         state: DeviceState,
         raw_state: &[u8],
     ) -> Result<ResolvedWrite, ModelError> {
-        let mut resolved = ResolvedWrite {
-            requests: Vec::new(),
-            expected_auto_power_off: None,
-            expected_easy_chat: None,
-            expected_ambient_noise_canceling: None,
-            expected_managed_sound_mode: None,
-            expected_ambient_transparency: None,
-            expected_spatial_audio: None,
-            expected_equalizer: None,
-            expected_button: None,
-            expected_paired_button: None,
-            expected_colorful_lights: None,
-            expected_volume_balance: None,
-            expected_family_button: None,
-            expected_dual_button: None,
-            expected_cycle: None,
-            expected_limit_high_volume: None,
-            expected_extended_sound_mode: None,
-            expected_a3959_submode: None,
-            expected_anc_personalized: None,
-        };
+        let mut expected = ExpectedValues::default();
         let request = |command: [u8; 2], body: Vec<u8>| vec![WriteStep::frame(command, body)];
-        resolved.requests = match self {
+        let requests = match self {
             Self::SoundMode(setting) | Self::SoundModeStrength(setting) => request(
                 SOUND_MODE_COMMAND,
                 state.sound_mode_write(setting)?.bytes().to_vec(),
@@ -388,7 +368,7 @@ impl WriteTarget {
                 request(SOUND_MODE_COMMAND, state.ambient_sound_mode_write(mode)?)
             }
             Self::ManagedSoundMode(write) => {
-                resolved.expected_managed_sound_mode = Some(write);
+                expected.managed_sound_mode = Some(write);
                 request(SOUND_MODE_COMMAND, state.managed_sound_mode_write(write)?)
             }
             Self::AmbientNoiseCancelingMode(mode) => {
@@ -399,13 +379,12 @@ impl WriteTarget {
                 // A request for the reported sub-mode sends no frame; the fresh
                 // pre-read already reports the target block.
                 let block = bodies.last().copied().unwrap_or(current_block);
-                resolved.expected_ambient_noise_canceling =
-                    Some(AmbientNoiseCancelingExpectation {
-                        ambient: state
-                            .sound_mode
-                            .ok_or(ModelError::InvalidNoiseCancelingModeWrite)?,
-                        block,
-                    });
+                expected.ambient_noise_canceling = Some(AmbientNoiseCancelingExpectation {
+                    ambient: state
+                        .sound_mode
+                        .ok_or(ModelError::InvalidNoiseCancelingModeWrite)?,
+                    block,
+                });
                 bodies
                     .into_iter()
                     .map(|body| WriteStep::frame(SOUND_MODE_COMMAND, body.to_vec()))
@@ -417,8 +396,7 @@ impl WriteTarget {
                     .ok_or(ModelError::InvalidSoundModeWrite)?;
                 let bodies = state.ambient_custom_noise_canceling_write_steps(level)?;
                 let block = bodies.last().copied().unwrap_or(current_block);
-                resolved.expected_ambient_transparency =
-                    Some(AmbientTransparencyExpectation { block });
+                expected.ambient_transparency = Some(AmbientTransparencyExpectation { block });
                 bodies
                     .into_iter()
                     .map(|body| WriteStep::frame(SOUND_MODE_COMMAND, body.to_vec()))
@@ -430,7 +408,7 @@ impl WriteTarget {
             ),
             Self::AutoPowerOff(setting) => {
                 let write = state.auto_power_off_write(setting)?;
-                resolved.expected_auto_power_off = Some(write.expected());
+                expected.auto_power_off = Some(write.expected());
                 request(write.command(), write.body().to_vec())
             }
             Self::CaseFeatures(setting) => request(
@@ -439,12 +417,12 @@ impl WriteTarget {
             ),
             Self::SpatialAudio(write) => {
                 let commands = state.spatial_audio_commands(write, raw_state)?;
-                resolved.expected_spatial_audio = Some(spatial_audio_expectation(&commands)?);
+                expected.spatial_audio = Some(spatial_audio_expectation(&commands)?);
                 spatial_audio_steps(commands, write)
             }
             Self::SpatialAudioContent(content) => {
                 let commands = state.spatial_audio_content_commands(content, raw_state)?;
-                resolved.expected_spatial_audio = Some(spatial_audio_expectation(&commands)?);
+                expected.spatial_audio = Some(spatial_audio_expectation(&commands)?);
                 // The disable step keeps the requested profile and the
                 // confirmed stage variant, and forces the enabled flag off.
                 let disable = SpatialAudioWrite {
@@ -464,7 +442,7 @@ impl WriteTarget {
                     music_mode: Some(tracking),
                 };
                 let commands = state.spatial_audio_commands(write, raw_state)?;
-                resolved.expected_spatial_audio = Some(spatial_audio_expectation(&commands)?);
+                expected.spatial_audio = Some(spatial_audio_expectation(&commands)?);
                 spatial_audio_steps(commands, write)
             }
             Self::SoundLeakCompensation(enabled) => {
@@ -496,7 +474,7 @@ impl WriteTarget {
                 // confirmed state supplies the field this change keeps. A state
                 // without recognized values admits no frame.
                 let current = state.easy_chat.ok_or(ModelError::InvalidEasyChatWrite)?;
-                resolved.expected_easy_chat = Some(setting.expected(current));
+                expected.easy_chat = Some(setting.expected(current));
                 request(EASY_CHAT_COMMAND, setting.write_body(current).to_vec())
             }
             Self::PressSensitivity(value) => request(
@@ -531,8 +509,7 @@ impl WriteTarget {
             }
             Self::Equalizer(setting) => {
                 if !self.is_ack_only(state.model) {
-                    resolved.expected_equalizer =
-                        Some(state.model.equalizer_expected_channels(setting));
+                    expected.equalizer = Some(state.model.equalizer_expected_channels(setting));
                 }
                 state
                     .model
@@ -556,11 +533,11 @@ impl WriteTarget {
                 if state.model.has_paired_layout() {
                     let action = action.ok_or(ModelError::InvalidButtonWrite)?;
                     let write = state.paired_button_write(button, gesture, action)?;
-                    resolved.expected_paired_button = Some(write.expected());
+                    expected.paired_button = Some(write.expected());
                     request(BUTTON_CONFIGURATION_COMMAND, write.body().to_vec())
                 } else {
                     let write = state.button_write(button, gesture, action)?;
-                    resolved.expected_button = Some(write.expected());
+                    expected.button = Some(write.expected());
                     let mut requests = vec![WriteStep::frame(
                         BUTTON_CONFIGURATION_COMMAND,
                         write.body().to_vec(),
@@ -582,12 +559,12 @@ impl WriteTarget {
                 action,
             } => {
                 let write = state.call_button_write(button, gesture, action)?;
-                resolved.expected_paired_button = Some(write.expected());
+                expected.paired_button = Some(write.expected());
                 request(CALL_BUTTON_CONFIGURATION_COMMAND, write.body().to_vec())
             }
             Self::DualButtonAction { button, action } => {
                 let write = state.dual_button_write(button, action)?;
-                resolved.expected_dual_button = Some(write.expected);
+                expected.dual_button = Some(write.expected);
                 let mut requests = vec![WriteStep::frame(write.command, write.body.to_vec())];
                 if let Some(follow_up) = write.follow_up {
                     requests.push(WriteStep::frame(follow_up.command, follow_up.body.to_vec()));
@@ -617,7 +594,7 @@ impl WriteTarget {
                     // The dual-battery models report a TWS-aware cycle and
                     // preserve the variant of the other TWS state.
                     let write = state.ambient_sound_mode_cycle_write(cycle)?;
-                    resolved.expected_cycle = Some(write.expected);
+                    expected.cycle = Some(write.expected);
                     request(SOUND_MODE_CYCLE_COMMAND, write.body.to_vec())
                 } else {
                     if state.settings.ambient_sound_mode_cycle.is_none() {
@@ -634,7 +611,7 @@ impl WriteTarget {
                 if !state.model.high_volume_limit_is_writable(db_limit) {
                     return Err(ModelError::InvalidLimitHighVolumeWrite);
                 }
-                resolved.expected_limit_high_volume = Some(LimitHighVolume {
+                expected.limit_high_volume = Some(LimitHighVolume {
                     enabled,
                     db_limit,
                     refresh_rate: current.refresh_rate,
@@ -646,7 +623,7 @@ impl WriteTarget {
                     .settings
                     .limit_high_volume
                     .ok_or(ModelError::InvalidLimitHighVolumeWrite)?;
-                resolved.expected_limit_high_volume = Some(LimitHighVolume {
+                expected.limit_high_volume = Some(LimitHighVolume {
                     enabled: current.enabled,
                     db_limit: current.db_limit,
                     refresh_rate,
@@ -733,7 +710,7 @@ impl WriteTarget {
                 request(TOUCH_TONE_COMMAND, body.to_vec())
             }
             Self::A3959Submode(setting) => {
-                resolved.expected_a3959_submode = Some(A3959SubmodeExpectation {
+                expected.a3959_submode = Some(A3959SubmodeExpectation {
                     setting,
                     controls: state
                         .a3959_submode_write_target(setting)?
@@ -747,7 +724,7 @@ impl WriteTarget {
             }
             Self::FamilyButtonAction { button, action, .. } => {
                 let write = state.family_button_write(button, action)?;
-                resolved.expected_family_button = Some(write.expected());
+                expected.family_button = Some(write.expected());
                 let mut requests = vec![WriteStep::frame(
                     BUTTON_CONFIGURATION_COMMAND,
                     write.body().to_vec(),
@@ -766,12 +743,12 @@ impl WriteTarget {
             }
             Self::ColorfulLights(setting) => {
                 let write = state.colorful_lights_write(setting)?;
-                resolved.expected_colorful_lights = Some(write);
+                expected.colorful_lights = Some(write);
                 request(setting.command(), write.body().to_vec())
             }
             Self::VolumeBalance(balance) => {
                 let write = state.volume_balance_write(balance)?;
-                resolved.expected_volume_balance = Some(write);
+                expected.volume_balance = Some(write);
                 request(VOLUME_BALANCE_COMMAND, write.body().to_vec())
             }
             Self::ImmersiveExperience(experience) => request(
@@ -792,14 +769,13 @@ impl WriteTarget {
                     // A request for the reported sub-mode sends no frame; the
                     // fresh pre-read already reports the target block.
                     let block = bodies.last().copied().unwrap_or(current_block);
-                    resolved.expected_ambient_transparency =
-                        Some(AmbientTransparencyExpectation { block });
+                    expected.ambient_transparency = Some(AmbientTransparencyExpectation { block });
                     bodies
                         .into_iter()
                         .map(|body| WriteStep::frame(SOUND_MODE_COMMAND, body.to_vec()))
                         .collect()
                 } else {
-                    resolved.expected_extended_sound_mode = Some(ExtendedSoundModeExpectation {
+                    expected.extended_sound_mode = Some(ExtendedSoundModeExpectation {
                         setting,
                         writable_controls: state.extended_submode_write_target(setting)?,
                     });
@@ -811,7 +787,7 @@ impl WriteTarget {
                 }
             }
             Self::AncPersonalized(enabled) => {
-                resolved.expected_anc_personalized = Some(enabled);
+                expected.anc_personalized = Some(enabled);
                 request(
                     ANC_PERSONALIZED_TO_EAR_CANAL_COMMAND,
                     state.anc_personalized_to_ear_canal_write(enabled)?.to_vec(),
@@ -830,7 +806,7 @@ impl WriteTarget {
                 }
             }
         };
-        Ok(resolved)
+        Ok(ResolvedWrite { requests, expected })
     }
 
     /// Whether the confirmed state already carries this write's requested value.

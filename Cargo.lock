@@ -4266,6 +4266,7 @@ dependencies = [
  "openscl4-profiles",
  "openscl4-protocol",
  "openscl4-session",
+ "openscl4-transport",
  "openscq30-i18n",
  "openscq30-i18n-macros",
  "palette",

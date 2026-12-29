@@ -24,6 +24,7 @@ import com.oppzippy.openscq30.lib.bindings.ModularSnapshot
 import com.oppzippy.openscq30.lib.bindings.ModularSoundMode
 import com.oppzippy.openscq30.lib.bindings.ModularSoundModeSetting
 import com.oppzippy.openscq30.lib.bindings.ModularStoredPresetApply
+import com.oppzippy.openscq30.lib.bindings.ModularStoredPresetTarget
 import com.oppzippy.openscq30.lib.bindings.ModularToggleSetting
 import com.oppzippy.openscq30.lib.bindings.ModularTransportFailure
 import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
@@ -416,28 +417,26 @@ internal class FakeModularSessionBridge(
         store: String,
         sessionToken: ULong,
         revision: ULong,
-        model: String,
-        name: String,
+        target: ModularStoredPresetTarget,
         settingId: String,
         isEnabled: Boolean,
     ): ModularWriteResult {
-        storedPresetToggles += Triple(name, settingId, isEnabled)
+        storedPresetToggles += Triple(target.name, settingId, isEnabled)
         awaitWriteGate()
         return nextWriteResult
-            ?: ModularWriteResult.Applied(snapshot(readyMode(), readyPosition(), model = model))
+            ?: ModularWriteResult.Applied(snapshot(readyMode(), readyPosition(), model = target.model))
     }
 
     override fun deleteStoredQuickPreset(
         store: String,
         sessionToken: ULong,
         revision: ULong,
-        model: String,
-        name: String,
+        target: ModularStoredPresetTarget,
     ): ModularWriteResult {
-        storedPresetDeletes += model to name
+        storedPresetDeletes += target.model to target.name
         awaitWriteGate()
         return nextWriteResult
-            ?: ModularWriteResult.Applied(snapshot(readyMode(), readyPosition(), model = model))
+            ?: ModularWriteResult.Applied(snapshot(readyMode(), readyPosition(), model = target.model))
     }
 
     override fun setLdac(enabled: Boolean): ModularWriteResult {

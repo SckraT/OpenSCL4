@@ -1,6 +1,6 @@
 //! Shared-catalog page grouping, row builders and quick toggles for the AppWindow device-settings pages.
 
-use openscl4_models::{CaseLanguage, FamilyButton};
+use openscl4_models::CaseLanguage;
 use openscl4_session::DeviceState;
 use openscq30_i18n::Translate;
 use openscq30_lib::client::availability::{self, SettingAvailability};
@@ -109,15 +109,15 @@ pub(super) fn setting_group_of(page: Page) -> Option<SettingGroup> {
     }
 }
 
-/// Whether a side-specific row belongs to the earbud side the Controls page shows.
-pub(super) fn side_matches(id: &str, side: crate::ControlSide) -> bool {
+/// The side-specific ids in the Controls catalog use the same prefixes on both clients.
+pub(super) fn control_side(id: &str) -> Option<crate::ControlSide> {
     if id.starts_with("left") {
-        return side != crate::ControlSide::Right;
+        Some(crate::ControlSide::Left)
+    } else if id.starts_with("right") {
+        Some(crate::ControlSide::Right)
+    } else {
+        None
     }
-    if id.starts_with("right") {
-        return side != crate::ControlSide::Left;
-    }
-    true
 }
 
 /// The ids of the rows a page already built, so the catalog rows do not show them a second time.
@@ -167,10 +167,14 @@ pub(super) fn split_catalog_panels(page: Page, rows: Vec<SettingRow>) -> Vec<Set
             .collect()
         }
         Page::Controls => {
-            let (cycle, plain): (Vec<_>, Vec<_>) = rows
+            let (presses, rest): (Vec<_>, Vec<_>) = rows
+                .into_iter()
+                .partition(|row| row.id == "doublePress" || control_side(&row.id).is_some());
+            let (cycle, plain): (Vec<_>, Vec<_>) = rest
                 .into_iter()
                 .partition(|row| MODE_CYCLE_IDS.contains(&row.id.as_str()));
             [
+                panel(PanelKind::Presses, presses),
                 panel(PanelKind::Cycle, cycle),
                 panel(PanelKind::Plain, plain),
             ]
@@ -215,49 +219,6 @@ const MODE_CYCLE_IDS: [&str; 3] = [
 /// The shared setting id's stable string, which is what a row id and the release window's translation key use.
 pub(super) fn setting_id_str(setting: SettingId) -> &'static str {
     setting.into()
-}
-
-/// The side of a family button layout.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Side {
-    Left,
-    Right,
-}
-
-/// The setting id of one family button.
-pub(super) fn family_setting_id(button: FamilyButton) -> SettingId {
-    match button {
-        FamilyButton::LeftSinglePress => SettingId::LeftSinglePress,
-        FamilyButton::RightSinglePress => SettingId::RightSinglePress,
-        FamilyButton::LeftDoublePress => SettingId::LeftDoublePress,
-        FamilyButton::RightDoublePress => SettingId::RightDoublePress,
-        FamilyButton::LeftTriplePress => SettingId::LeftTriplePress,
-        FamilyButton::RightTriplePress => SettingId::RightTriplePress,
-        FamilyButton::LeftLongPress => SettingId::LeftLongPress,
-        FamilyButton::RightLongPress => SettingId::RightLongPress,
-        FamilyButton::LeftSlideUp => SettingId::LeftSlideUp,
-        FamilyButton::RightSlideUp => SettingId::RightSlideUp,
-        FamilyButton::LeftSlideDown => SettingId::LeftSlideDown,
-        FamilyButton::RightSlideDown => SettingId::RightSlideDown,
-    }
-}
-
-/// The side a family button belongs to.
-pub(super) fn button_side(button: FamilyButton) -> Side {
-    match button {
-        FamilyButton::LeftSinglePress
-        | FamilyButton::LeftDoublePress
-        | FamilyButton::LeftTriplePress
-        | FamilyButton::LeftLongPress
-        | FamilyButton::LeftSlideUp
-        | FamilyButton::LeftSlideDown => Side::Left,
-        FamilyButton::RightSinglePress
-        | FamilyButton::RightDoublePress
-        | FamilyButton::RightTriplePress
-        | FamilyButton::RightLongPress
-        | FamilyButton::RightSlideUp
-        | FamilyButton::RightSlideDown => Side::Right,
-    }
 }
 
 /// The index of a confirmed prompt language in the measured order the select row shows.
@@ -339,29 +300,6 @@ pub(super) fn list_row(
         reason: reason.into(),
         checked: false,
         options: ModelRc::new(VecModel::from(options)),
-        index: 0,
-        minimum: 0,
-        maximum: 0,
-        step: 0,
-        value: 0,
-        text: slint::SharedString::default(),
-    }
-}
-
-pub(super) fn action_row(
-    localized: &LocalizedText,
-    setting: SettingId,
-    enabled: bool,
-    reason: &str,
-) -> SettingRow {
-    SettingRow {
-        id: setting_id_str(setting).into(),
-        kind: RowKind::Action,
-        label: row_label(localized, setting),
-        enabled,
-        reason: reason.into(),
-        checked: false,
-        options: ModelRc::new(VecModel::default()),
         index: 0,
         minimum: 0,
         maximum: 0,

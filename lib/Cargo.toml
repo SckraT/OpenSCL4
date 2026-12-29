@@ -20,6 +20,7 @@ openscq30-i18n-macros = { workspace = true }
 openscl4-profiles = { workspace = true }
 openscl4-models = { workspace = true }
 openscl4-session = { workspace = true }
+openscl4-transport = { workspace = true }
 tokio = { workspace = true, features = ["sync", "time", "rt", "macros"] }
 futures = { workspace = true }
 uuid = { workspace = true }
