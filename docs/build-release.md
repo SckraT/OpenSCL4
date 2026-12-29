@@ -24,14 +24,18 @@ The executable is `target/debug/openscl4[.exe]`. It opens the window without arg
 
 ## Version and platform builds
 
-Choose the first published version during release preparation; the source version in `Cargo.toml` is not proof of publication. Do not reset it without accounting for Android's monotonically increasing version codes. Change the common version with:
+The version in `Cargo.toml` records the source version. See [OpenSCL4 Releases](https://github.com/SckraT/OpenSCL4/releases) for published packages. Change the common version with:
 
 ```text
-python scripts/release.py set-version 2.14.0
+python scripts/release.py set-version 1.1.0
 cargo check -p openscq30-desktop -p openscq30-android
 ```
 
 Review and include the resulting Cargo lockfile changes with the source. The setter also replaces the first `Unreleased` changelog heading. Commit the complete source before a release build and use one `v<version>` tag. A platform hotfix increments the common patch version and rebuilds every platform.
+
+OpenSCL4 1.1.0 follows the public 1.0.2 and can replace installed 2.14.0 builds. Android keeps `versionName` at `1.1.0` and uses `2_000_000 + major * 1_000_000 + minor * 1_000 + patch` for `versionCode`. The resulting code, `3001000`, is above `1000002` and `2014000`. The packager checks both values in Gradle's `output-metadata.json`. Check the package ID and signing certificate when verifying an in-place update with `adb install -r`.
+
+The Debian package uses epoch `1:` in its control `Version` field, so `1:1.1.0` sorts after `1.0.2` and `2.14.0`. Keep that epoch for future Debian builds. Use `dpkg-deb -f openscl4_1.1.0_amd64.deb Version` to check the packaged field. The filename, build report and other packages use the common version `1.1.0`.
 
 Run each command on its matching host, from the same commit:
 

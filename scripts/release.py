@@ -42,12 +42,18 @@ def version() -> str:
     return value
 
 
-def set_version(value: str) -> None:
-    if not re.fullmatch(r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)", value):
-        raise ValueError("Version must have the form major.minor.patch")
+def android_version_code(value: str) -> int:
     major, minor, patch = map(int, value.split("."))
     if major > 2000 or minor > 999 or patch > 999 or major + minor + patch == 0:
         raise ValueError("Version does not fit the Android versionCode scheme")
+    # Match android/app/build.gradle.kts and allow upgrades from 2.14.0 (2014000).
+    return 2_000_000 + major * 1_000_000 + minor * 1_000 + patch
+
+
+def set_version(value: str) -> None:
+    if not re.fullmatch(r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)", value):
+        raise ValueError("Version must have the form major.minor.patch")
+    android_version_code(value)
     path = ROOT / "Cargo.toml"
     text = path.read_text(encoding="utf-8")
     before, marker, after = text.partition("[workspace.package]\n")
@@ -215,13 +221,17 @@ def build_android(output: Path, abi: str, unsigned: bool) -> list[Path]:
     if metadata["applicationId"] != APP_ID:
         raise ValueError("APK has the wrong application ID")
     element = metadata["elements"][0]
-    if element["versionName"] != version():
+    product_version = version()
+    if element["versionName"] != product_version:
         raise ValueError("APK version does not match Cargo.toml")
+    expected_code = android_version_code(product_version)
+    if element.get("versionCode") != expected_code:
+        raise ValueError(f"APK versionCode does not match Cargo.toml (expected {expected_code})")
     source = apk_dir / element["outputFile"]
     if unsigned != ("unsigned" in source.name):
         raise ValueError("APK signing state does not match the requested build")
     suffix = "-unsigned" if unsigned else ""
-    target = output / f"openscl4-{version()}-android-{abi}{suffix}.apk"
+    target = output / f"openscl4-{product_version}-android-{abi}{suffix}.apk"
     shutil.copy2(source, target)
     return [target]
 

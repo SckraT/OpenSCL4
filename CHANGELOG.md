@@ -2,10 +2,11 @@
 
 Changes below describe this fork. This is source history, not proof of publication; published packages belong in [OpenSCL4 Releases](https://github.com/SckraT/OpenSCL4/releases). The inherited OpenSCQ30 release notes are preserved in [upstream history](docs/history/upstream-changelog.md).
 
-## Unreleased
+## v1.1.0
 
 ### Clients
 
+- Run the Android client and the Slint desktop client on the modular core.
 - Make `openscl4` the single public command: started without arguments it opens the Slint window, and every subcommand runs the command line (`list-models`, `paired-devices`, `device`, `pilot`, `completions`). The Windows release program is a console application, so `cmd` and PowerShell wait for a subcommand and keep its exit code; a window start releases the console again before the window opens, without touching a console that the terminal shares. The headless `openscl4-cli` build keeps the command line testable without graphics dependencies and presents its own name; the README generator, manual page, completions, README and CI use the matching name.
 
 ### Shared behavior

@@ -1,5 +1,5 @@
 Package: openscl4
-Version: @VERSION@
+Version: 1:@VERSION@
 Section: sound
 Priority: optional
 Architecture: amd64

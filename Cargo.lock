@@ -4016,7 +4016,7 @@ dependencies = [
 
 [[package]]
 name = "openscl4-diagnostics"
-version = "2.14.0"
+version = "1.1.0"
 dependencies = [
  "bytes",
  "hex",
@@ -4031,7 +4031,7 @@ dependencies = [
 
 [[package]]
 name = "openscl4-models"
-version = "2.14.0"
+version = "1.1.0"
 dependencies = [
  "openscl4-protocol",
  "pathfinding",
@@ -4040,7 +4040,7 @@ dependencies = [
 
 [[package]]
 name = "openscl4-profiles"
-version = "2.14.0"
+version = "1.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -4050,7 +4050,7 @@ dependencies = [
 
 [[package]]
 name = "openscl4-protocol"
-version = "2.14.0"
+version = "1.1.0"
 dependencies = [
  "bytes",
  "hex",
@@ -4061,7 +4061,7 @@ dependencies = [
 
 [[package]]
 name = "openscl4-session"
-version = "2.14.0"
+version = "1.1.0"
 dependencies = [
  "async-trait",
  "bytes",
@@ -4079,7 +4079,7 @@ dependencies = [
 
 [[package]]
 name = "openscl4-transport"
-version = "2.14.0"
+version = "1.1.0"
 dependencies = [
  "async-trait",
  "bytes",
@@ -4088,7 +4088,7 @@ dependencies = [
 
 [[package]]
 name = "openscl4-transport-bluez"
-version = "2.14.0"
+version = "1.1.0"
 dependencies = [
  "async-trait",
  "bluer",
@@ -4102,7 +4102,7 @@ dependencies = [
 
 [[package]]
 name = "openscl4-transport-mock"
-version = "2.14.0"
+version = "1.1.0"
 dependencies = [
  "async-trait",
  "bytes",
@@ -4114,7 +4114,7 @@ dependencies = [
 
 [[package]]
 name = "openscl4-transport-windows"
-version = "2.14.0"
+version = "1.1.0"
 dependencies = [
  "async-trait",
  "bytes",
@@ -4126,7 +4126,7 @@ dependencies = [
 
 [[package]]
 name = "openscq30-android"
-version = "2.14.0"
+version = "1.1.0"
 dependencies = [
  "android_logger",
  "async-trait",
@@ -4156,7 +4156,7 @@ dependencies = [
 
 [[package]]
 name = "openscq30-cli"
-version = "2.14.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4195,7 +4195,7 @@ dependencies = [
 
 [[package]]
 name = "openscq30-desktop"
-version = "2.14.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -4238,11 +4238,11 @@ dependencies = [
 
 [[package]]
 name = "openscq30-i18n"
-version = "2.14.0"
+version = "1.1.0"
 
 [[package]]
 name = "openscq30-i18n-macros"
-version = "2.14.0"
+version = "1.1.0"
 dependencies = [
  "heck",
  "openscq30-i18n",
@@ -4253,7 +4253,7 @@ dependencies = [
 
 [[package]]
 name = "openscq30-lib"
-version = "2.14.0"
+version = "1.1.0"
 dependencies = [
  "async-trait",
  "futures",
@@ -6334,7 +6334,7 @@ dependencies = [
 
 [[package]]
 name = "uniffi-bindgen"
-version = "2.14.0"
+version = "1.1.0"
 dependencies = [
  "uniffi",
 ]

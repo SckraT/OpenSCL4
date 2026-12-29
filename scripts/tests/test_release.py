@@ -221,19 +221,22 @@ class ReleaseVerificationTest(unittest.TestCase):
             ), self.assertRaisesRegex(ValueError, "exactly one signing certificate"):
                 release.android_certificate(self.output / "app.apk")
 
-    def _android_build_fixture(self, abi: str, *, signed: bool) -> None:
+    def _android_build_fixture(
+        self, abi: str, *, signed: bool, version_name: str = "1.1.0", version_code: int | None = 3_001_000,
+    ) -> None:
         """Lay out what build_android reads, relative to a patched ROOT."""
-        (self.output / "Cargo.toml").write_text(
-            f'[workspace.package]\nversion = "{release.version()}"\n',
-        )
+        (self.output / "Cargo.toml").write_text(f'[workspace.package]\nversion = "{version_name}"\n')
         apk_dir = self.output / f"android/app/build/outputs/apk/{abi}/release"
         apk_dir.mkdir(parents=True, exist_ok=True)
         suffix = "" if signed else "-unsigned"
-        apk = apk_dir / f"openscl4-{release.version()}-android-{abi}{suffix}.apk"
+        apk = apk_dir / f"openscl4-{version_name}-android-{abi}{suffix}.apk"
         apk.write_bytes(b"apk")
+        element = {"versionName": version_name, "outputFile": apk.name}
+        if version_code is not None:
+            element["versionCode"] = version_code
         (apk_dir / "output-metadata.json").write_text(json.dumps({
             "applicationId": release.APP_ID,
-            "elements": [{"versionName": release.version(), "outputFile": apk.name}],
+            "elements": [element],
         }))
 
     def test_android_build_asks_gradle_for_the_abi_release_task(self) -> None:
@@ -248,7 +251,27 @@ class ReleaseVerificationTest(unittest.TestCase):
             ["./gradlew", "assembleArm64-v8aRelease", "-Popenscl4Unsigned=false"],
             run.call_args_list[0].args[0],
         )
-        self.assertEqual(self.output / f"openscl4-{release.version()}-android-arm64-v8a.apk", artifacts[0])
+        self.assertEqual(self.output / "openscl4-1.1.0-android-arm64-v8a.apk", artifacts[0])
+
+    def test_android_build_rejects_an_unexpected_version_code_for_1_1_0(self) -> None:
+        # 1.0.2 and 2.14.0 are installed builds. The old scheme would give 1.1.0 code 1001000.
+        for version_code in (1_000_002, 2_014_000, 1_001_000, 3_001_001, None):
+            with self.subTest(version_code=version_code):
+                self._android_build_fixture("arm64-v8a", signed=True, version_code=version_code)
+                with patch.object(release.sys, "platform", "linux"), patch.object(
+                    release, "ROOT", self.output,
+                ), patch.object(release, "run"), self.assertRaisesRegex(ValueError, "versionCode"):
+                    release.build_android(self.output, "arm64-v8a", unsigned=False)
+
+    def test_android_build_accepts_the_next_patch_version_code(self) -> None:
+        self._android_build_fixture("arm64-v8a", signed=True, version_name="1.1.1", version_code=3_001_001)
+
+        with patch.object(release.sys, "platform", "linux"), patch.object(
+            release, "ROOT", self.output,
+        ), patch.object(release, "run"):
+            artifacts = release.build_android(self.output, "arm64-v8a", unsigned=False)
+
+        self.assertEqual([self.output / "openscl4-1.1.1-android-arm64-v8a.apk"], artifacts)
 
     def test_android_build_rejects_a_mis_signed_apk(self) -> None:
         self._android_build_fixture("arm64-v8a", signed=False)
@@ -417,6 +440,7 @@ class LinuxBuildTest(unittest.TestCase):
         (self.root / ".build-tool-versions").write_text("".join(f"{name} {value}\n" for name, value in self.pins.items()))
         self.output = self.root / "build-output"
         self.appimagetool = None
+        self.deb_control = None
 
     def download_tool(self, url: str, destination: Path) -> None:
         destination.write_bytes(self.TOOLS["appimagetool" if "/appimagetool/" in url else "appimage-runtime"])
@@ -435,6 +459,7 @@ class LinuxBuildTest(unittest.TestCase):
             binary.parent.mkdir(parents=True, exist_ok=True)
             binary.write_bytes(b"\x7fELF openscl4")
         elif args[:2] == ["dpkg-deb", "--root-owner-group"]:
+            self.deb_control = (Path(args[-2]) / "DEBIAN/control").read_text(encoding="utf-8")
             Path(args[-1]).write_bytes(b"deb")
         elif command.is_absolute() and command.read_bytes() == self.TOOLS["appimagetool"]:
             # appimagetool [OPTION...] SOURCE DESTINATION
@@ -469,6 +494,18 @@ class LinuxBuildTest(unittest.TestCase):
         )
         self.assertTrue(all((self.output / artifact["file"]).is_file() for artifact in report["artifacts"]))
         self.assertIsNone(self.appimagetool)
+
+    def test_deb_version_allows_upgrade_from_1_0_2_and_2_14_0(self) -> None:
+        (self.root / "Cargo.toml").write_text('[workspace.package]\nversion = "1.1.0"\n')
+
+        report = self.build("linux")
+
+        self.assertIn("Version: 1:1.1.0", self.deb_control.splitlines())
+        self.assertEqual("1.1.0", report["version"])
+        self.assertEqual(
+            {"openscl4-1.1.0-linux-x86_64.tar.gz", "openscl4_1.1.0_amd64.deb"},
+            {artifact["file"] for artifact in report["artifacts"]},
+        )
 
     def test_appimage_has_its_own_report_with_its_checksum(self) -> None:
         report = self.build("linux-appimage")
