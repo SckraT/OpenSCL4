@@ -381,6 +381,104 @@ class ClosedModeSystemSurfacesRobolectricTest {
         }
     }
 
+    @Test
+    fun featuredFactoryPresetAndAlarmDaysFollowTheSameSnapshotAcrossLanguages() {
+        val catalog = loadParitySurfaces().getValue("A3954").catalog
+        val preset = catalog.first { it.settingId == "presetEqualizerProfile" }
+            .setting as Setting.PresetEqualizerProfileSelect
+        val days = listOf("Monday", "Friday")
+        val surface = featuredSurface(
+            "presetEqualizerProfile" to preset.copy(value = "SoundcoreSignature"),
+            "alarm1Repeat" to Setting.MultiSelectSetting(Select(days, days), days),
+            "alarm2Repeat" to Setting.MultiSelectSetting(Select(days, days), emptyList()),
+            "alarm5Repeat" to Setting.MultiSelectSetting(
+                Select(listOf("Monday", "FutureDay"), listOf("Monday", "FutureDay")),
+                listOf("Monday", "FutureDay"),
+            ),
+            "exportCustomEqualizerProfiles" to Setting.MultiSelectSetting(Select(days, days), days),
+        )
+        val withoutPreset = featuredSurface("presetEqualizerProfile" to preset.copy(value = null))
+        assertFeaturedValuesAfterLanguageChange(
+            listOf(surface, withoutPreset),
+            russian = listOf(
+                "Фирменное звучание Soundcore",
+                "Понедельник, Пятница",
+                "Нет",
+                "Понедельник, FutureDay",
+                "Monday, Friday",
+                "Нет",
+            ),
+            english = listOf(
+                "Soundcore Signature",
+                "Monday, Friday",
+                "None",
+                "Monday, FutureDay",
+                "Monday, Friday",
+                "None",
+            ),
+        )
+    }
+
+    @Test
+    fun featuredAdaptiveNoiseLevelsTranslateNamesAndKeepNumericValues() {
+        val levels = listOf(
+            Triple("Weak", "Слабый", "Weak"),
+            Triple("Moderate", "Умеренный", "Moderate"),
+            Triple("Strong", "Сильный", "Strong"),
+            Triple("LowNoise", "Низкий уровень шума", "Low Noise"),
+            Triple("MediumNoise", "Средний уровень шума", "Medium Noise"),
+            Triple("HighNoise", "Высокий уровень шума", "High Noise"),
+            Triple("3/5", "3/5", "3/5"),
+        )
+        assertFeaturedValuesAfterLanguageChange(
+            levels.map { (code) ->
+                featuredSurface("adaptiveNoiseCanceling" to Setting.InformationSetting(code, code))
+            },
+            russian = levels.map { it.second },
+            english = levels.map { it.third },
+        )
+    }
+
+    @Test
+    fun featuredCaseLanguagesAndAudioOptionsUseLocalizedLabels() {
+        val cases = listOf(
+            Triple("caseLanguage" to "English", "Английский", "English"),
+            Triple("caseLanguage" to "Japanese", "Японский", "Japanese"),
+            Triple("caseLanguage" to "Chinese", "Китайский", "Chinese"),
+            Triple("spatialAudioMode" to "Podcast", "Подкасты", "Podcast"),
+            Triple("leftDoublePress" to "Lights", "Подсветка", "Lights"),
+            Triple("listeningMode" to "Bluetooth", "Bluetooth", "Bluetooth"),
+        )
+        assertFeaturedValuesAfterLanguageChange(
+            cases.map { (entry) ->
+                val (id, value) = entry
+                val options = Select(listOf(value), listOf(value))
+                val setting = if (id == "leftDoublePress") {
+                    Setting.OptionalSelectSetting(options, value)
+                } else {
+                    Setting.SelectSetting(options, value)
+                }
+                featuredSurface(id to setting)
+            },
+            russian = cases.map { it.second },
+            english = cases.map { it.third },
+        )
+    }
+
+    private fun assertFeaturedValuesAfterLanguageChange(
+        surfaces: List<ModularPilotSurface.Ready>,
+        russian: List<String>,
+        english: List<String>,
+    ) {
+        try {
+            setNotificationLanguage("ru")
+            assertEquals(russian, surfaces.flatMap(::featuredNotificationValues))
+        } finally {
+            setNotificationLanguage("en")
+        }
+        assertEquals(english, surfaces.flatMap(::featuredNotificationValues))
+    }
+
     private fun setNotificationLanguage(language: String) {
         RuntimeEnvironment.setQualifiers(language)
         Native.initializeI18n(listOf(LanguageIdentifier(language, null, null, emptyList())))
@@ -465,6 +563,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
     private fun localizedReadySurface(): ModularPilotSurface.Ready = readySurface().copy(mode = ModularPilotMode.NORMAL)
 
     @Test
+    @Config(qualifiers = "en")
     fun all_forty_confirmed_model_catalogs_build_their_own_device_notification() {
         val surfaces = loadParitySurfaces()
         assertEquals(40, surfaces.size)
@@ -485,9 +584,15 @@ class ClosedModeSystemSurfacesRobolectricTest {
             val title = notification?.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
             assertTrue("$model: the title carries the model label: $title", title.contains(model))
             val text = notification?.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+            val expectedValues = when (info.settingId to setting.value) {
+                "adaptiveNoiseCanceling" to "LowNoise" -> listOf("Low Noise")
+                "adaptiveNoiseCanceling" to "MediumNoise" -> listOf("Medium Noise")
+                "adaptiveNoiseCanceling" to "HighNoise" -> listOf("High Noise")
+                else -> listOf(setting.value, setting.translatedValue)
+            }
             assertTrue(
                 "$model: notification must render its own ${info.settingId} row, got: $text",
-                text.contains(setting.value) || text.contains(setting.translatedValue),
+                expectedValues.any { text.contains(it) },
             )
         }
     }

@@ -6,9 +6,11 @@
 //! catalog here, so every client of the shared catalog shows the same words
 //! without copying a translation table into Kotlin or another client.
 
+use crate::client::equalizer::factory_preset_label;
 use crate::i18n::{LANGUAGE_LOADER, fl};
 use crate::settings::{Setting, SettingId, Value, localize_value};
 
+use super::alarms::localized_alarm_repeat;
 use super::{
     A3116_AUTO_POWER_OFF_DURATIONS, A3116_AUTO_POWER_OFF_LABELS, EASY_CHAT_WAIT_LABELS,
     EASY_CHAT_WAIT_OPTIONS, FIVE_TO_SIXTY_MINUTES, FIVE_TO_SIXTY_MINUTES_LABELS,
@@ -28,7 +30,20 @@ pub fn localize_catalog_value(id: SettingId, setting: Setting) -> String {
         return current_information_label(id, &value).unwrap_or(translated_value);
     }
 
+    if let Setting::MultiSelect { values, .. } = &setting
+        && let Some(label) = localized_alarm_repeat(id, values)
+    {
+        return label;
+    }
+
     let value = match &setting {
+        Setting::PresetEqualizerProfileSelect {
+            select,
+            value: Some(value),
+            ..
+        } if select.options.contains(value) => {
+            return factory_preset_label(value).unwrap_or_else(|| value.to_string());
+        }
         Setting::Select { setting, value }
         | Setting::OptionalSelect {
             setting,
@@ -51,17 +66,22 @@ pub fn localize_catalog_value(id: SettingId, setting: Setting) -> String {
 }
 
 fn current_option_label(id: SettingId, code: &str) -> Option<String> {
-    let special_label = match id {
-        SettingId::EasyChatWaitTime => {
+    let special_label = match (id, code) {
+        (SettingId::CaseLanguage, "English") => return Some(fl!("case-language-english")),
+        (SettingId::CaseLanguage, "Japanese") => return Some(fl!("case-language-japanese")),
+        (SettingId::CaseLanguage, "Chinese") => return Some(fl!("case-language-chinese")),
+        (SettingId::SpatialAudioMode, "Podcast") => return Some(fl!("podcast")),
+        (_, "Lights") => return Some(fl!("lights")),
+        (SettingId::EasyChatWaitTime, _) => {
             table_label(code, &EASY_CHAT_WAIT_OPTIONS, &EASY_CHAT_WAIT_LABELS)
         }
-        SettingId::LimitHighVolumeRefreshRate => table_label(
+        (SettingId::LimitHighVolumeRefreshRate, _) => table_label(
             code,
             &LIMIT_HIGH_VOLUME_REFRESH_OPTIONS,
             &LIMIT_HIGH_VOLUME_REFRESH_LABELS,
         ),
-        SettingId::AutoPowerOff if code == "disabled" => Some("Disabled"),
-        SettingId::AutoPowerOff => [
+        (SettingId::AutoPowerOff, "disabled") => Some("Disabled"),
+        (SettingId::AutoPowerOff, _) => [
             (
                 &A3116_AUTO_POWER_OFF_DURATIONS,
                 &A3116_AUTO_POWER_OFF_LABELS,
@@ -95,6 +115,12 @@ fn current_information_label(id: SettingId, value: &str) -> Option<String> {
         (Id::WindNoiseDetected, "true") => fl!("yes"),
         (Id::WindNoiseDetected, "false") => fl!("no"),
         (Id::SinglePress, "AmbientSoundMode") => fl!("ambient-sound-mode"),
+        (Id::AdaptiveNoiseCanceling, "Weak" | "Moderate" | "Strong") => {
+            localized_option_label(value)
+        }
+        (Id::AdaptiveNoiseCanceling, "LowNoise") => fl!("low-noise"),
+        (Id::AdaptiveNoiseCanceling, "MediumNoise") => fl!("medium-noise"),
+        (Id::AdaptiveNoiseCanceling, "HighNoise") => fl!("high-noise"),
         (Id::IsCharging | Id::IsChargingLeft | Id::IsChargingRight, "Charging") => fl!("charging"),
         (Id::IsCharging | Id::IsChargingLeft | Id::IsChargingRight, "NotCharging") => {
             fl!("not-charging")

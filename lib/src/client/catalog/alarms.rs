@@ -2,9 +2,14 @@
 
 use std::borrow::Cow;
 
-use crate::settings::{Select, Setting, SettingId, Value};
+use itertools::Itertools;
 use openscl4_models::{Alarm, AlarmRepeat, AlarmWakeUpTune, AutoStopTimerSetting};
 use openscl4_session::SessionCommand;
+
+use crate::{
+    i18n::fl,
+    settings::{Select, Setting, SettingId, Value},
+};
 
 use super::labels::localized_option_label;
 use super::{CommandTranslationError, MAX_ALARMS, Readout, i32_range, select, toggle};
@@ -187,6 +192,30 @@ const ALARM_DAYS: [&str; 7] = [
     "Friday",
     "Saturday",
 ];
+
+pub(super) fn localized_alarm_repeat(
+    setting_id: SettingId,
+    days: &[Cow<'_, str>],
+) -> Option<String> {
+    let (_, AlarmField::Repeat) = alarm_field(setting_id)? else {
+        return None;
+    };
+    if days.is_empty() {
+        return Some(fl!("none"));
+    }
+    Some(
+        days.iter()
+            .map(|day| {
+                if ALARM_DAYS.contains(&day.as_ref()) {
+                    localized_option_label(day)
+                } else {
+                    day.to_string()
+                }
+            })
+            .join(", "),
+    )
+}
+
 /// The repeat bit of every alarm day, in [`ALARM_DAYS`] order.
 const ALARM_DAY_BITS: [AlarmRepeat; 7] = [
     AlarmRepeat::SUNDAY,
