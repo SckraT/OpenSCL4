@@ -1258,7 +1258,7 @@ impl Backend {
         };
         if id == "caseLanguage" {
             self.settings.set_case_language(&window, selected);
-        } else if !self.settings.set_button(&window, id, selected) {
+        } else {
             self.settings.set_value(&window, id, RowEdit::Option(index));
         }
         self.publish_panels();

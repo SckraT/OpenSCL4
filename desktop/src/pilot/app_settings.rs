@@ -27,10 +27,10 @@
 
 use std::sync::Arc;
 
-use openscl4_models::{Alarm, AutoStopTimer, CaseLanguage, DISABLED_ACTION, PostSleepAudio};
+use openscl4_models::{Alarm, AutoStopTimer, CaseLanguage, PostSleepAudio};
 use openscl4_session::{
-    A3954_BUTTONS, CommandOutcome, ConnectionState, DeviceState, DispatchError,
-    DoublePressConfiguration, PeerId, SessionCommand, SessionView,
+    CommandOutcome, ConnectionState, DeviceState, DispatchError, PeerId, SessionCommand,
+    SessionView,
 };
 use openscq30_i18n::Translate;
 use openscq30_lib::client::availability::{self, SettingAvailability};
@@ -61,9 +61,8 @@ pub(super) use self::pages::{
 pub(super) use self::requests::{CaseFeature, RowEdit, SettingRequest};
 
 use self::pages::{
-    Side, action_row, button_side, case_language_index, displayed_label, family_setting_id,
-    ldac_availability, list_row, panel_row_ids, select_row, setting_group_of, setting_id_str,
-    side_matches, split_catalog_panels, toggle_row,
+    case_language_index, control_side, displayed_label, ldac_availability, list_row, panel_row_ids,
+    select_row, setting_group_of, setting_id_str, split_catalog_panels, toggle_row,
 };
 use self::requests::SettingCommand;
 
@@ -348,18 +347,16 @@ impl SettingsBinding {
 
     /// Whether the model reports both earbud sides, so the Controls page offers the side choice.
     fn has_sides(&self) -> bool {
-        self.confirmed.is_some_and(|state| {
-            A3954_BUTTONS.into_iter().any(|button| {
-                button_side(button) == Side::Right && state.model.button_supported(button)
-            })
-        })
+        self.catalog_ids(SettingGroup::Controls)
+            .into_iter()
+            .any(|id| control_side(setting_id_str(id)) == Some(ControlSide::Right))
     }
 
     /// The panels of one page; called when the page changes and after every confirmed snapshot.
     pub(super) fn panels(&self, window: &AppWindow, page: Page) -> Vec<SettingsPanel> {
         match page {
-            Page::Controls => self.control_panels(window),
-            Page::Comfort
+            Page::Controls
+            | Page::Comfort
             | Page::Power
             | Page::Sleep
             | Page::Lights
@@ -431,108 +428,6 @@ impl SettingsBinding {
         )
     }
 
-    /// The buttons and gestures of the Controls page, for the side the page shows.
-    fn control_panels(&self, window: &AppWindow) -> Vec<SettingsPanel> {
-        let Some(confirmed) = self.confirmed else {
-            return Vec::new();
-        };
-        let writable = self.write_ready();
-        let side = if window.global::<AppState>().get_controls_side() == ControlSide::Right {
-            Side::Right
-        } else {
-            Side::Left
-        };
-        let texts = window.global::<PilotText>();
-        let localized = window.global::<LocalizedText>();
-        let mut rows = Vec::new();
-        if let (Some(buttons), Some(tws_connected)) =
-            (confirmed.family_buttons, confirmed.tws_connected)
-        {
-            for button in A3954_BUTTONS {
-                if !confirmed.model.button_supported(button) || button_side(button) != side {
-                    continue;
-                }
-                let Some(status) = buttons.status(button) else {
-                    continue;
-                };
-                let Some(actions) = confirmed.model.family_button_actions(button) else {
-                    continue;
-                };
-                let mut options: Vec<u8> = actions.to_vec();
-                options.push(DISABLED_ACTION);
-                let current = status.action(tws_connected);
-                let position = options
-                    .iter()
-                    .position(|action| *action == current)
-                    .unwrap_or(options.len() - 1);
-                let labels: Vec<slint::SharedString> = options
-                    .iter()
-                    .map(|action| {
-                        displayed_label(
-                            &localized,
-                            texts.invoke_action_name(i32::from(*action)).as_str(),
-                        )
-                    })
-                    .collect();
-                let setting = family_setting_id(button);
-                rows.push(select_row(
-                    &localized,
-                    setting,
-                    labels,
-                    i32::try_from(position).unwrap_or_default(),
-                    writable,
-                    self.blocked_text(),
-                ));
-            }
-        }
-        if confirmed.model.capabilities().button_double_press_write
-            && let Some(configuration) = confirmed.settings.button_double_press
-        {
-            let disabled = matches!(configuration, DoublePressConfiguration::Disabled);
-            let labels = vec![
-                displayed_label(&localized, texts.invoke_action_name(7).as_str()),
-                displayed_label(
-                    &localized,
-                    texts
-                        .invoke_action_name(i32::from(DISABLED_ACTION))
-                        .as_str(),
-                ),
-            ];
-            rows.push(select_row(
-                &localized,
-                SettingId::DoublePress,
-                labels,
-                i32::from(disabled),
-                writable,
-                self.blocked_text(),
-            ));
-        }
-        let mut panels = Vec::new();
-        if !rows.is_empty() {
-            panels.push(SettingsPanel {
-                kind: PanelKind::Presses,
-                rows: ModelRc::new(VecModel::from(rows)),
-            });
-            if confirmed.model.capabilities().button_reset {
-                panels.push(SettingsPanel {
-                    kind: PanelKind::Plain,
-                    rows: ModelRc::new(VecModel::from(vec![action_row(
-                        &localized,
-                        SettingId::ResetButtonsToDefault,
-                        writable,
-                        self.blocked_text(),
-                    )])),
-                });
-            }
-        }
-        // The shared catalog adds the controls this binding does not build itself: the ambient-mode cycle, touch
-        // tones and locks, the press sensitivity, the disable-all-buttons flag and the button layouts of the
-        // families whose gestures the catalog translates. The rows already built above keep their ids excluded.
-        let built = panel_row_ids(&panels);
-        panels.extend(self.catalog_page_panels(window, Page::Controls, &built));
-        panels
-    }
-
     /// The multipoint flag and the remembered sources of the Connections page.
     fn connection_panels(&self, window: &AppWindow) -> Vec<SettingsPanel> {
         let Some(confirmed) = self.confirmed else {
@@ -583,8 +478,8 @@ impl SettingsBinding {
     /// The catalog is the one mapping the command line and this window share: it lists a setting only while the
     /// confirmed state reports it and the session exposes the command that writes it, and its per-setting entry
     /// gives the row's value, options and range. The same entry translates an edited row back into the typed
-    /// command, so a row and its write cannot disagree. A page's bespoke rows (the earbud gesture table, the
-    /// multipoint flag and peer list) keep their own binding, and their ids are excluded here.
+    /// command, so a row and its write cannot disagree. Rows with their own binding, such as the LDAC
+    /// switch, have their ids excluded here.
     fn catalog_page_panels(
         &self,
         window: &AppWindow,
@@ -605,7 +500,8 @@ impl SettingsBinding {
                 continue;
             }
             // The Controls page shows one earbud side at a time, like the release window.
-            if page == Page::Controls && !side_matches(name, side) {
+            if page == Page::Controls && control_side(name).is_some_and(|required| required != side)
+            {
                 continue;
             }
             let Some(reported) = catalog::setting(&confirmed, &self.readout, id) else {
@@ -1178,7 +1074,21 @@ impl SettingsBinding {
         let Ok(setting) = id.parse::<SettingId>() else {
             return;
         };
-        self.submit(window, SettingRequest::Catalog { setting, edit }, None);
+        if control_side(id)
+            .is_some_and(|side| side != window.global::<AppState>().get_controls_side())
+        {
+            return;
+        }
+        let tws_connected = self.confirmed.and_then(|state| state.tws_connected);
+        self.submit(
+            window,
+            SettingRequest::Catalog {
+                setting,
+                edit,
+                tws_connected,
+            },
+            None,
+        );
     }
 
     /// Enables or disables LDAC through the session.
@@ -1213,50 +1123,6 @@ impl SettingsBinding {
     /// Enables or disables simultaneous connections to two devices.
     pub(super) fn set_dual_connections(&mut self, window: &AppWindow, enabled: bool) {
         self.submit(window, SettingRequest::DualConnections(enabled), None);
-    }
-
-    /// Sets one button gesture from the option index its row shows.
-    ///
-    /// Returns whether this binding owns the row: the earbud gesture table and the single double-press choice do,
-    /// so their rows keep the window's own translation of the action names; every other button layout is a shared
-    /// catalog row.
-    pub(super) fn set_button(&mut self, window: &AppWindow, id: &str, index: usize) -> bool {
-        let Some(confirmed) = self.confirmed else {
-            return false;
-        };
-        let setting: &'static str = SettingId::DoublePress.into();
-        if id == setting {
-            let action = if index == 0 { Some(7) } else { None };
-            self.submit(window, SettingRequest::DoublePress(action), None);
-            return true;
-        }
-        let Some(button) = A3954_BUTTONS.into_iter().find(|button| {
-            let button: &'static str = family_setting_id(*button).into();
-            button == id
-        }) else {
-            return false;
-        };
-        let Some(tws_connected) = confirmed.tws_connected else {
-            return true;
-        };
-        let Some(actions) = confirmed.model.family_button_actions(button) else {
-            return true;
-        };
-        let mut options: Vec<u8> = actions.to_vec();
-        options.push(DISABLED_ACTION);
-        let Some(action) = options.get(index).copied() else {
-            return true;
-        };
-        self.submit(
-            window,
-            SettingRequest::Button {
-                button,
-                action: (action != DISABLED_ACTION).then_some(action),
-                tws_connected,
-            },
-            None,
-        );
-        true
     }
 
     /// Resets every button gesture to the device's defaults.

@@ -1555,7 +1555,8 @@ mod tests {
     use async_trait::async_trait;
     use bytes::Bytes;
     use openscl4_models::{
-        D1202_SERVICE_ID, D1202C_SERVICE_ID, EQUALIZER_COMMAND, ModelDriver, SOUND_MODE_COMMAND,
+        BUTTON_CONFIGURATION_COMMAND, BUTTON_ENABLED_COMMAND, D1202_SERVICE_ID, D1202C_SERVICE_ID,
+        EQUALIZER_COMMAND, ModelDriver, SOUND_MODE_COMMAND, STATE_COMMAND,
     };
     use openscl4_protocol::{FrameDecoder, encode_frame};
     use openscl4_session::{
@@ -4280,6 +4281,209 @@ mod tests {
             !information.contains_key("isCharging"),
             "a pair reports its charging per side, not as one flag"
         );
+        super::stop();
+    }
+
+    fn a3945_controls(
+        window: &AppWindow,
+        opener: Arc<RecordingOpener>,
+    ) -> std::sync::mpsc::Receiver<Event> {
+        let catalog = catalog_with(vec![saved_entry(ModelDriver::A3945, "A3945", 1)]);
+        let events = start_for_test_with_catalog(window, opener, catalog, test_setup());
+        wait_for_connected(window, &events);
+        window.global::<Actions>().invoke_connect("1".into());
+        wait(window, &events, "the connected A3945", |window| {
+            let state = window.global::<AppState>();
+            state.get_device_code() == "A3945"
+                && state.get_connection() == ConnectionView::Connected
+        });
+        window.global::<Actions>().invoke_navigate(Page::Controls);
+        events
+    }
+
+    fn displayed_double_press(window: &AppWindow) -> slint::SharedString {
+        i_slint_backend_testing::ElementHandle::find_by_accessible_label(window, "Double press")
+            .find_map(|element| element.accessible_value())
+            .expect("the visible Double press selector publishes its selection")
+    }
+
+    #[test]
+    fn a3945_shows_the_disabled_double_press_even_with_volume_up_stored() {
+        let window = seeded_headless_window();
+        let _events = a3945_controls(&window, Arc::new(RecordingOpener::new()));
+        window.show().expect("the test window opens");
+        window
+            .window()
+            .set_size(slint::LogicalSize::new(1280., 820.));
+        let row = setting_row(&window, Page::Controls, "leftDoublePress")
+            .expect("the disabled gesture is still selectable");
+        assert!(row.enabled);
+        assert_eq!("Disabled", displayed_double_press(&window).as_str());
+        super::stop();
+    }
+
+    fn left_double_press(window: &AppWindow) -> crate::SettingRow {
+        setting_row(window, Page::Controls, "leftDoublePress")
+            .expect("the left double press is still offered")
+    }
+
+    fn choose_double_press(window: &AppWindow, label: &str) -> i32 {
+        let row = left_double_press(window);
+        let index = row
+            .options
+            .iter()
+            .position(|option| option == label)
+            .unwrap_or_else(|| {
+                panic!(
+                    "missing {label} in {:?}",
+                    row.options.iter().collect::<Vec<_>>()
+                )
+            }) as i32;
+        window.global::<Actions>().invoke_set_option(row.id, index);
+        index
+    }
+
+    #[test]
+    fn a3945_enables_next_song_in_order_and_reports_action_zero_only_when_enabled() {
+        let window = seeded_headless_window();
+        let opener = Arc::new(RecordingOpener::new());
+        let ledger = opener.ledger();
+        let events = a3945_controls(&window, opener);
+        let before = ledger.frames().len();
+        let next = choose_double_press(&window, "Next song");
+        assert_eq!(
+            0,
+            left_double_press(&window).index,
+            "no optimistic selection"
+        );
+        wait(&window, &events, "confirmed Next song", |window| {
+            let row = left_double_press(window);
+            row.index == next && row.enabled
+        });
+        let frames = ledger.frames();
+        let commands = &frames[before..];
+        assert_eq!(
+            [
+                SentFrame {
+                    command: BUTTON_CONFIGURATION_COMMAND,
+                    body: vec![0, 0, 3]
+                },
+                SentFrame {
+                    command: BUTTON_ENABLED_COMMAND,
+                    body: vec![0, 0, 1]
+                },
+            ],
+            ledger.button_frames().as_slice(),
+        );
+        let enable = commands
+            .iter()
+            .position(|frame| frame.command == BUTTON_ENABLED_COMMAND)
+            .expect("the second write enables the gesture");
+        assert!(
+            commands[enable + 1..]
+                .iter()
+                .any(|frame| frame.command == STATE_COMMAND),
+            "the enable acknowledgement alone cannot confirm the action"
+        );
+        let volume = choose_double_press(&window, "Volume up");
+        assert_ne!(
+            0, volume,
+            "the disabled choice is distinct from wire action 0"
+        );
+        wait(&window, &events, "confirmed Volume up", |window| {
+            left_double_press(window).index == volume
+        });
+        assert_eq!(
+            vec![0, 0, 0],
+            ledger
+                .button_frames()
+                .last()
+                .expect("the Volume up write")
+                .body
+        );
+        super::stop();
+    }
+
+    #[test]
+    fn a3945_does_not_confirm_the_action_if_read_back_keeps_the_gesture_disabled() {
+        let window = seeded_headless_window();
+        let opener = Arc::new(RecordingOpener::new());
+        let ledger = opener.ledger();
+        let events = a3945_controls(&window, opener);
+        ledger.override_state_byte(openscl4_models::A3945_BUTTONS.start, 0);
+        choose_double_press(&window, "Next song");
+        wait(&window, &events, "unconfirmed gesture", |window| {
+            !window
+                .global::<AppState>()
+                .get_error_message()
+                .key
+                .is_empty()
+        });
+        assert_eq!(2, ledger.button_frames().len());
+        assert_eq!(0, left_double_press(&window).index);
+        super::stop();
+    }
+
+    #[test]
+    fn a3945_rejects_a_tws_change_between_selection_and_the_fresh_state_read() {
+        let window = seeded_headless_window();
+        let opener = Arc::new(RecordingOpener::new());
+        let ledger = opener.ledger();
+        let events = a3945_controls(&window, opener);
+        let before = ledger.frames().len();
+        // Only the fresh state reply says that the earbuds separated. The choice was for both.
+        ledger.override_state_byte(1, 0);
+        choose_double_press(&window, "Next song");
+        wait(&window, &events, "rejected stale gesture", |window| {
+            let state = window.global::<AppState>();
+            state.get_one_earbud() && !state.get_error_message().key.is_empty()
+        });
+        assert!(
+            ledger.frames()[before..]
+                .iter()
+                .any(|frame| frame.command == STATE_COMMAND)
+        );
+        assert!(ledger.button_frames().is_empty());
+        assert_eq!(0, left_double_press(&window).index);
+
+        // A retry is still the old selection. It must not retarget the other TWS half.
+        window.global::<Actions>().invoke_retry();
+        dispatch(wait_event(&events, "the stale retry to finish", |event| {
+            matches!(event, Event::SettingsFinished { .. })
+        }));
+        assert!(ledger.button_frames().is_empty());
+        assert_eq!(0, left_double_press(&window).index);
+        super::stop();
+    }
+
+    #[test]
+    fn a3954_only_hides_the_unknown_gesture_and_keeps_the_other_side_separate() {
+        let window = seeded_headless_window();
+        let opener = Arc::new(RecordingOpener::new());
+        let ledger = opener.ledger();
+        ledger.override_state_byte(openscl4_models::A3954_BUTTONS_MAIN.start, 0x69);
+        let events = start_for_test(&window, opener);
+        wait_for_connected(&window, &events);
+        assert!(setting_row(&window, Page::Controls, "leftSinglePress").is_none());
+        let next = choose_double_press(&window, "Next song");
+        wait(&window, &events, "the unaffected neighbour", |window| {
+            let row = left_double_press(window);
+            row.index == next && row.enabled
+        });
+        assert!(setting_row(&window, Page::Controls, "leftSinglePress").is_none());
+        let writes = ledger.button_frames();
+        assert_eq!(1, writes.len());
+        assert_eq!([0, 0], writes[0].body[..2]);
+        let actions = window.global::<Actions>();
+        actions.invoke_set_side(ControlSide::Right);
+        assert!(setting_row(&window, Page::Controls, "rightSinglePress").is_some());
+        assert!(setting_row(&window, Page::Controls, "leftDoublePress").is_none());
+        actions.invoke_set_option("leftDoublePress".into(), 0);
+        assert!(
+            setting_row(&window, Page::Controls, "rightDoublePress").is_some_and(|row| row.enabled),
+            "the stale selection did not start a pending write"
+        );
+        assert_eq!(writes, ledger.button_frames());
         super::stop();
     }
 
@@ -7141,6 +7345,8 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     struct RecordingLedger {
         opens: AtomicUsize,
         frames: Mutex<Vec<SentFrame>>,
+        /// Change a single byte in each complete virtual state reply, including the read-back.
+        state_byte: Mutex<Option<(usize, u8)>>,
         links: Mutex<Vec<tokio::sync::watch::Sender<bool>>>,
         drop_after_next_mode_write: AtomicBool,
         /// Drops the next sound-mode write before it reaches the device, so no acknowledgement or read-back of
@@ -7154,6 +7360,25 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     }
 
     impl RecordingLedger {
+        fn override_state_byte(&self, offset: usize, value: u8) {
+            *self
+                .state_byte
+                .lock()
+                .expect("the state override is not poisoned") = Some((offset, value));
+        }
+
+        fn button_frames(&self) -> Vec<SentFrame> {
+            self.frames()
+                .into_iter()
+                .filter(|frame| {
+                    matches!(
+                        frame.command,
+                        BUTTON_CONFIGURATION_COMMAND | BUTTON_ENABLED_COMMAND
+                    )
+                })
+                .collect()
+        }
+
         fn frames(&self) -> Vec<SentFrame> {
             self.frames
                 .lock()
@@ -7275,6 +7500,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             let inner: Box<dyn TransportProvider> = match self.model {
                 ModelDriver::A3954 => Box::new(VirtualSoundcoreDevice),
                 ModelDriver::A3062 => Box::new(VirtualA3062),
+                ModelDriver::A3945 => Box::new(VirtualA3945),
                 ModelDriver::A3949 => Box::new(VirtualA3949),
                 ModelDriver::A3936 => Box::new(VirtualA3936),
                 _ => return Err(TransportError::DeviceNotFound),
@@ -7332,7 +7558,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             }
             let mut drop_after = false;
             let mut swallow = false;
-            if let Some(frame) = record_sent(&data) {
+            if let Some(frame) = recorded_frame(&data) {
                 if frame.command == SOUND_MODE_COMMAND {
                     if self.ledger.arm_next_mode_reply.swap(false, SeqCst) {
                         self.ledger.gate_next_mode_reply.store(true, SeqCst);
@@ -7394,12 +7620,29 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                     let _ = gate.await;
                 }
             }
-            data
+            let data = data?;
+            if let Some((offset, value)) = *self
+                .ledger
+                .state_byte
+                .lock()
+                .expect("the state override is not poisoned")
+                && let Some(mut state) = recorded_frame(&data)
+                && state.command == STATE_COMMAND
+            {
+                state.body[offset] = value;
+                return Ok(encode_frame(
+                    openscl4_protocol::Direction::Inbound,
+                    STATE_COMMAND,
+                    &state.body,
+                )
+                .expect("changing one byte keeps the virtual state frame encodable"));
+            }
+            Ok(data)
         }
     }
 
-    /// The command and body of a complete outbound frame the transport saw.
-    fn record_sent(data: &[u8]) -> Option<SentFrame> {
+    /// The command and body of one complete frame the recording transport saw.
+    fn recorded_frame(data: &[u8]) -> Option<SentFrame> {
         let mut decoder = FrameDecoder::default();
         decoder.push(data);
         decoder.next_frame().ok().flatten().map(|frame| SentFrame {
