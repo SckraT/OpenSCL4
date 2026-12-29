@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "legacyRevision": "7e90bb787a6f7a4f925f1c10a98f48f4b5006413",
-  "description": "Committed, offline provenance for historical parity sources and oracles (issue #487). Each source entry preserves the full commit SHA, original path, symbol, minimal non-executable excerpt and hash, transformations, authorship, masking and a verifiable link to a live test plus an independent fixture or doc oracle. Evidence entries classify sanitized captures, reconstructions, synthetic replies and legacy references; no executable copy of the legacy protocol is stored. The androidSources section records exact excerpts for historical Android call sites and row anchors at sourceRevision. These excerpts are separate from live test evidence.",
+  "description": "Committed, offline provenance for historical parity sources and oracles (issue #487). Each source entry preserves the full commit SHA, original path, symbol, minimal non-executable excerpt and hash, transformations, authorship, masking and a verifiable link to a live test plus an independent fixture or doc oracle. Evidence entries classify sanitized captures, reconstructions, synthetic replies and legacy references; no executable copy of the legacy protocol is stored. The androidSources section records exact Kotlin and retired Rust API excerpts for historical Android call sites and row anchors at sourceRevision. These excerpts are separate from live test evidence.",
   "sourceTypes": {
     "legacy_source": "A reference to a preserved legacy protocol source path and symbol at a recorded commit; the ledger stores no executable legacy code.",
     "sanitized_capture": "A recorded example or captured state whose identifiers were replaced with synthetic values and whose checksum was recomputed.",
@@ -18937,6 +18937,48 @@
         "setSettingIdEnabled": {
           "excerpt": "setSettingIdEnabled(",
           "sha256": "d41f3b8fd087285193876c66a2901d2e6cb611d09e1074951f20010fbd2f3409"
+        }
+      },
+      "lib/src/api/device.rs": {
+        "set_setting_values": {
+          "excerpt": "async fn set_setting_values(",
+          "sha256": "819cc96587aae808e148423b9832f584bc72804c24f53242347ee83ddcccccfd"
+        },
+        "settings_by_category": {
+          "excerpt": "fn settings_by_category(&self) -> IndexMap<CategoryId, IndexMap<SettingId, Setting>> {",
+          "sha256": "be5efbc10118d0b1f8530edd351c29365560dde1e1df22f66694e3c8cb1ba35a"
+        }
+      },
+      "lib/src/api/quick_presets.rs": {
+        "pub async fn activate": {
+          "excerpt": "pub async fn activate(",
+          "sha256": "20c29b9cba8e6796d2973db9c74e64fd21a72860020fb85fd63ef2119568d8cb"
+        },
+        "pub async fn save": {
+          "excerpt": "pub async fn save(",
+          "sha256": "60a41e3f4b76c1ca014e792f9391e49960d103ca83badf4797c237c9d8eb2e29"
+        },
+        "pub async fn toggle_field": {
+          "excerpt": "pub async fn toggle_field(",
+          "sha256": "2bb853e48e29de84dabc24eb46b41a5c3077139533546287caa138d459284f55"
+        }
+      },
+      "lib/src/api/session.rs": {
+        "pub async fn connect_with_backends": {
+          "excerpt": "pub async fn connect_with_backends(",
+          "sha256": "44fd12fc6f7a089e29b35f997b19027745d3fc791d9ca2b16131c456330082ba"
+        },
+        "pub async fn list_devices_with_backends": {
+          "excerpt": "pub async fn list_devices_with_backends(",
+          "sha256": "f5f43bb234f37c966b450769ec73d63c2675da2e95d199d8d0e10b99c4a9ed94"
+        },
+        "pub async fn pair": {
+          "excerpt": "pub async fn pair(&self, paired_device: PairedDevice) -> device::Result<()> {",
+          "sha256": "b6cdb58ca8b2f49efda9ca4a5b5f95d779e0113573089b949be655a8f84557bc"
+        },
+        "pub async fn unpair": {
+          "excerpt": "pub async fn unpair(&self, mac_address: MacAddr6) -> device::Result<()> {",
+          "sha256": "412475074b3e225dc46653a054de0d7070cd9a5050f945c13e75d33f6d2a397f"
         }
       }
     }

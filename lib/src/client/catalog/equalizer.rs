@@ -2,9 +2,9 @@
 
 use std::borrow::Cow;
 
+use crate::client::equalizer::factory_preset_label;
+use crate::settings::{Equalizer, Select, Setting};
 use openscl4_models::{A3116_CUSTOM_PRESET_ID, DeviceState, EqualizerSetting, ModelDriver};
-use openscq30_lib::client::equalizer::factory_preset_label;
-use openscq30_lib::settings::{Equalizer, Select, Setting};
 
 use super::{CUSTOM_PRESET_ID, CommandTranslationError, NINE_BAND_HZ, Readout};
 
@@ -16,7 +16,7 @@ pub fn equalizer_bands(model: ModelDriver) -> Option<&'static [u16]> {
     // layout is this client's own.
     match model.equalizer_bands() {
         9 => Some(&NINE_BAND_HZ),
-        stored => openscq30_lib::client::equalizer::visible_equalizer_bands(stored),
+        stored => crate::client::equalizer::visible_equalizer_bands(stored),
     }
 }
 
@@ -105,16 +105,13 @@ pub(super) fn export_profiles_json(
         .iter()
         .filter(|(name, _)| selection.contains(name))
         .map(
-            |(name, values)| openscq30_lib::equalizer_profiles::TransferProfile {
+            |(name, values)| crate::equalizer_profiles::TransferProfile {
                 name: name.clone(),
-                volume_adjustments: openscq30_lib::equalizer_profiles::decibels(
-                    values,
-                    fraction_digits,
-                ),
+                volume_adjustments: crate::equalizer_profiles::decibels(values, fraction_digits),
             },
         )
         .collect::<Vec<_>>();
-    openscq30_lib::equalizer_profiles::profiles_json(&transferred)
+    crate::equalizer_profiles::profiles_json(&transferred)
 }
 
 /// The local profile selected when the reported curve matches a stored one.
@@ -203,11 +200,11 @@ pub(super) fn custom_curve(
 
 /// The preset table the model exposes through `presetEqualizerProfile`.
 ///
-/// The table comes from the shared client rule in `openscq30_lib::client::equalizer`, the same one the
+/// The table comes from the shared client rule in `crate::client::equalizer`, the same one the
 /// desktop pilot's chips use: it reads the modular core's own factory table for the model, so the CLI
 /// contract and the page cannot list different presets.
 fn preset_table(model: ModelDriver) -> Option<Vec<(&'static str, EqualizerSetting)>> {
-    let shared = openscq30_lib::client::equalizer::factory_presets(model);
+    let shared = crate::client::equalizer::factory_presets(model);
     (!shared.is_empty()).then(|| {
         shared
             .into_iter()

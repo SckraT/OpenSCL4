@@ -609,7 +609,7 @@ def valid_exception_for(gate, code="A3004", operation="write-settings"):
     row.pop("gap", None)
     row["status"] = "exception"
     row["exception"] = "AEXC-099"
-    row["evidence"] = ["source:lib/src/api/device.rs::set_setting_values"]
+    row["evidence"] = ["source:lib/src/api/settings.rs::is_writable"]
     gate.data.setdefault("ownerDecisions", {})["OD-099"] = {
         "owner": "SckraT",
         "decidedAt": "2026-12-15",
@@ -626,7 +626,7 @@ def valid_exception_for(gate, code="A3004", operation="write-settings"):
             "call_sites": row["callSite"],
             "decision": "OD-099",
             "reason": "A test-only exception.",
-            "evidence": "source:lib/src/api/device.rs::set_setting_values",
+            "evidence": "source:lib/src/api/settings.rs::is_writable",
         },
     )
     return row
@@ -1305,7 +1305,7 @@ class CurrentProgressTest(unittest.TestCase):
             item for item in model["capabilityGaps"] if item["capability"] == "autoPowerOff"
         )
         entry["status"] = "resolved"
-        entry["evidence"] = ["source:lib/src/api/device.rs::set_setting_values"]
+        entry["evidence"] = ["source:lib/src/api/settings.rs::is_writable"]
         errors = progress_errors(gate, self.baseline)
         self.assertTrue(any("needs test: or run: evidence" in error for error in errors), errors)
         self.assertTrue(any("lacks test/run evidence" in error for error in errors), errors)
@@ -1429,7 +1429,7 @@ class FinalA61StateTest(unittest.TestCase):
         gate = load_gate()
         gate.data = copy.deepcopy(gate.data)
         row = _row(_model(gate.data, "A3955"), "write-settings", "device-settings-write")
-        row["evidence"] = ["source:lib/src/api/device.rs::set_setting_values"]
+        row["evidence"] = ["source:lib/src/api/settings.rs::is_writable"]
         errors = progress_errors(gate, load_baseline())
         self.assertTrue(
             any("verified needs test: or run: evidence" in error for error in errors),
@@ -1452,7 +1452,7 @@ class FinalA61StateTest(unittest.TestCase):
         row = _row(_model(gate.data, "A3951"), "write-settings", "device-settings-write")
         row["status"] = "exception"
         row["exception"] = "AEXC-099"
-        row["evidence"] = ["source:lib/src/api/device.rs::set_setting_values"]
+        row["evidence"] = ["source:lib/src/api/settings.rs::is_writable"]
         errors = progress_errors(gate, load_baseline())
         self.assertTrue(
             any("AEXC-099" in error or "exception" in error for error in errors), errors
@@ -2301,7 +2301,7 @@ class HandoffContractTest(unittest.TestCase):
             ("unknown row", lambda p: p["models"][0]["rows"][0].__setitem__("operation", "write-settings")),
             ("wrong call site", lambda p: p["models"][0]["rows"][0].__setitem__("callSite", "notification")),
             ("deceptive test", lambda p: p["models"][0]["rows"][0].__setitem__("evidence", ["test:docs/development.md::Android"])),
-            ("source-only evidence", lambda p: p["models"][0]["rows"][0].__setitem__("evidence", ["source:lib/src/api/device.rs::set_setting_values"])),
+            ("source-only evidence", lambda p: p["models"][0]["rows"][0].__setitem__("evidence", ["source:lib/src/api/settings.rs::is_writable"])),
             ("empty evidence", lambda p: p["models"][0]["rows"][0].__setitem__("evidence", [])),
             ("bad cap evidence", lambda p: p["models"][0]["capabilityGaps"][0].__setitem__("evidence", ["test:scripts/tests/test_model_parity_android.py::ValidDocumentTest.test_document_is_structurally_valid"])),
             ("unknown capability gap", lambda p: p["models"][0]["capabilityGaps"][0].__setitem__("capability", "notACapability")),
@@ -2541,7 +2541,7 @@ class InvalidDocumentTest(unittest.TestCase):
         entry["status"] = "resolved"
         entry.pop("evidence", None)
         self.assertIn("resolved capabilityGap needs evidence", self.errors())
-        entry["evidence"] = ["source:lib/src/api/device.rs::set_setting_values"]
+        entry["evidence"] = ["source:lib/src/api/settings.rs::is_writable"]
         self.assertIn(
             "resolved capabilityGap needs test: or run: evidence", self.errors()
         )
@@ -2554,7 +2554,7 @@ class InvalidDocumentTest(unittest.TestCase):
     def test_open_capability_gap_with_evidence_is_reported(self):
         entry = _model(self.gate.data, "A3004")["capabilityGaps"][0]
         entry["status"] = "gap"
-        entry["evidence"] = ["source:lib/src/api/device.rs::set_setting_values"]
+        entry["evidence"] = ["source:lib/src/api/settings.rs::is_writable"]
         self.assertIn("gap capabilityGap must not claim evidence", self.errors())
 
     # -- keys -----------------------------------------------------------
@@ -2642,7 +2642,7 @@ class InvalidDocumentTest(unittest.TestCase):
         row = _row(model, "read-settings", "device-settings-read")
         row.pop("gap", None)
         row["status"] = "verified"
-        row["evidence"] = ["source:lib/src/api/device.rs::set_setting_values"]
+        row["evidence"] = ["source:lib/src/api/settings.rs::is_writable"]
         self.assertIn("verified needs test: or run: evidence", self.errors())
 
     def test_missing_legacy_evidence_is_reported(self):
@@ -2664,7 +2664,7 @@ class InvalidDocumentTest(unittest.TestCase):
     def test_missing_evidence_anchor_is_reported(self):
         model = _model(self.gate.data, "A3004")
         row = _row(model, "read-settings", "device-settings-read")
-        row["legacy"] = ["source:lib/src/api/device.rs::definitelyNotAFunction"]
+        row["legacy"] = ["source:lib/src/api/settings.rs::definitelyNotAFunction"]
         self.assertIn("does not contain", self.errors())
 
     def test_bad_matrix_anchor_is_reported(self):
@@ -2703,7 +2703,7 @@ class InvalidDocumentTest(unittest.TestCase):
         row = _row(model, "read-settings", "device-settings-read")
         row.pop("gap", None)
         row["status"] = "unknown"
-        row["evidence"] = ["source:lib/src/api/device.rs::set_setting_values"]
+        row["evidence"] = ["source:lib/src/api/settings.rs::is_writable"]
         self.assertIn("unknown must not claim evidence", self.errors())
 
     # -- exceptions -----------------------------------------------------
@@ -2714,7 +2714,7 @@ class InvalidDocumentTest(unittest.TestCase):
         row.pop("gap", None)
         row["status"] = "exception"
         row["exception"] = "AEXC-999"
-        row["evidence"] = ["source:lib/src/api/device.rs::set_setting_values"]
+        row["evidence"] = ["source:lib/src/api/settings.rs::is_writable"]
         errors = self.errors()
         self.assertIn("AEXC-999", errors)
         self.assertIn("is not declared", errors)
@@ -2725,7 +2725,7 @@ class InvalidDocumentTest(unittest.TestCase):
         row.pop("gap", None)
         row["status"] = "exception"
         row["exception"] = "EXC-001"
-        row["evidence"] = ["source:lib/src/api/device.rs::set_setting_values"]
+        row["evidence"] = ["source:lib/src/api/settings.rs::is_writable"]
         self.assertIn("exception needs an AEXC-NNN id", self.errors())
 
     def test_exception_outside_its_model_scope_is_reported(self):
@@ -2759,7 +2759,7 @@ class InvalidDocumentTest(unittest.TestCase):
                 "call_sites": "all",
                 "decision": "Owner decision in #421.",
                 "reason": "a test-only unused exception",
-                "evidence": "source:lib/src/api/device.rs::set_setting_values",
+                "evidence": "source:lib/src/api/settings.rs::is_writable",
             }
         ]
         self.assertIn("is declared but never used", self.errors())
@@ -2875,7 +2875,7 @@ class InvalidDocumentTest(unittest.TestCase):
             _model(self.gate.data, "A3004"), "read-settings", "device-settings-read"
         )
         self.assertIn("serialNumber", row["capabilityExceptions"])
-        row["evidence"] = ["source:lib/src/api/device.rs::set_setting_values"]
+        row["evidence"] = ["source:lib/src/api/settings.rs::is_writable"]
         errors = self.errors()
         self.assertIn("verified needs test: or run: evidence", errors)
 
@@ -3014,7 +3014,7 @@ class TestEvidenceReferenceTest(unittest.TestCase):
             f"test:{path}::missingA6ParityTest": "is not a declared #[test] function",
             f"test:{path}::a3954_four_byte_golden_detects_every_neighbour": "is not a declared #[test] function",
             # A source file whose anchor is not an executable test definition.
-            "test:lib/src/api/device.rs::set_setting_values": "is not a declared #[test] function",
+            "test:lib/src/api/settings.rs::is_writable": "is not a declared #[test] function",
             # Wrong language/zone: documentation and a source file outside src/test.
             "test:docs/model-parity-android.md::Document": "must point at a .rs, .kt or .py test source file",
         }

@@ -2,9 +2,9 @@
 
 use std::borrow::Cow;
 
+use crate::settings::{Select, Setting, SettingId, Value};
 use openscl4_models::{Alarm, AlarmRepeat, AlarmWakeUpTune, AutoStopTimerSetting};
 use openscl4_session::SessionCommand;
-use openscq30_lib::settings::{Select, Setting, SettingId, Value};
 
 use super::labels::localized_option_label;
 use super::{CommandTranslationError, MAX_ALARMS, Readout, i32_range, select, toggle};

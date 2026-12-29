@@ -3,9 +3,7 @@
 //! A platform adapter implements [`DiscoverySource`] and reports devices with
 //! their names, addresses and RFCOMM service UUIDs; this module applies the
 //! shared model and service selection rules and returns typed connection
-//! variants. It is separate from reading saved devices and from opening a
-//! management session: it never creates `OpenSCQ30Session`, builds a legacy
-//! device registry or opens a connection.
+//! variants. Reading the saved records and opening a management session are separate operations.
 //!
 //! Every search has a generation bound to its [`Discovery`] instance. Cancelling
 //! or starting another search invalidates the previous result, and

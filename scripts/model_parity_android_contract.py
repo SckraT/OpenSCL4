@@ -1173,6 +1173,11 @@ PROVENANCE_RELATIVE = "docs/model-parity-provenance.json"
 PROVENANCE_SCHEMA_VERSION = 1
 HISTORICAL_SOURCE_PREFIX = "lib/src/devices/"
 ANDROID_SOURCE_PREFIX = "android/app/src/main/java/com/oppzippy/openscq30/"
+ANDROID_HISTORICAL_RUST_PATHS = frozenset({
+    "lib/src/api/device.rs",
+    "lib/src/api/quick_presets.rs",
+    "lib/src/api/session.rs",
+})
 ANDROID_BASELINE_CITATION = re.compile(
     r"\.callSites\[\d+\]\.ref|\.(?:models\[\d+\]\.rows|application)\[\d+\]\.legacy\[\d+\]"
 )
@@ -1244,12 +1249,13 @@ def _safe_repository_path(path_text, prefix: str | None = None) -> bool:
 
 
 def historical_android_source_reference(reference: str) -> tuple[str, str] | None:
-    """Identify Kotlin source citations in the legacy rows and call-site inventory."""
-    prefix = "source:android/app/src/main/"
-    if not reference.startswith(prefix):
+    """Identify archived source citations in the legacy rows and call-site inventory."""
+    if not reference.startswith("source:"):
         return None
     path, _, anchor = reference.removeprefix("source:").partition("::")
-    return path, anchor
+    if path.startswith("android/app/src/main/") or path in ANDROID_HISTORICAL_RUST_PATHS:
+        return path, anchor
+    return None
 
 
 def android_excerpt_sha256(revision: str, path: str, anchor: str, excerpt: str) -> str:
@@ -1311,8 +1317,11 @@ def validate_historical_android_sources(
     errors = []
     verify_git = _git_has_revision(root, revision)
     for path, anchors in files.items():
-        if not _safe_repository_path(path, ANDROID_SOURCE_PREFIX) or not path.endswith(".kt"):
-            errors.append(f"androidSources has an invalid Kotlin path {path!r}")
+        rust_source = path in ANDROID_HISTORICAL_RUST_PATHS
+        if not rust_source and (
+            not _safe_repository_path(path, ANDROID_SOURCE_PREFIX) or not path.endswith(".kt")
+        ):
+            errors.append(f"androidSources has an invalid historical source path {path!r}")
             continue
         if not isinstance(anchors, dict) or not anchors:
             errors.append(f"androidSources {path} needs at least one anchor")
@@ -1335,6 +1344,12 @@ def validate_historical_android_sources(
             ):
                 errors.append(f"{label} needs an exact anchor on a single historical source line")
                 continue
+            if rust_source:
+                declaration, separator, _ = excerpt.partition("(")
+                function = re.fullmatch(r"(?:pub )?(?:async )?fn ([A-Za-z_][A-Za-z0-9_]*)", declaration)
+                if not separator or function is None or anchor not in (declaration, function[1]):
+                    errors.append(f"{label} must name the exact historical Rust function")
+                    continue
             if entry["sha256"] != android_excerpt_sha256(revision, path, anchor, excerpt):
                 errors.append(f"{label} historical source digest mismatch")
                 continue

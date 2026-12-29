@@ -1,7 +1,5 @@
 use std::borrow::Cow;
 
-#[cfg(feature = "legacy-protocol")]
-use openscq30_i18n::Translate;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -9,21 +7,4 @@ use serde::{Deserialize, Serialize};
 pub struct Select {
     pub options: Vec<Cow<'static, str>>,
     pub localized_options: Vec<String>,
-}
-
-#[cfg(feature = "legacy-protocol")]
-impl Select {
-    pub(crate) fn from_enum<T>(variants: impl IntoIterator<Item = T>) -> Self
-    where
-        T: Into<&'static str> + Translate,
-    {
-        let (localized_options, options) = variants
-            .into_iter()
-            .map(|variant| (variant.translate(), Cow::from(variant.into())))
-            .collect();
-        Self {
-            options,
-            localized_options,
-        }
-    }
 }

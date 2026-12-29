@@ -12,9 +12,16 @@ cleanup() {
     fi
 }
 trap cleanup EXIT
-git archive HEAD -- . ':(exclude)lib/src/devices/**' | tar -xf - -C "$work"
+git archive HEAD | tar -xf - -C "$work"
 cd "$work"
-test ! -e lib/src/devices
+
+# Test the shipped tree. Filtering drivers out of the archive would hide a reintroduction.
+for retired in lib/src/{devices,connection_backend}{,.rs} lib/src/api/{device,session,connection,quick_presets}.rs; do
+    if [[ -e "$retired" ]]; then
+        echo "Retired protocol path is back: $retired" >&2
+        exit 1
+    fi
+done
 
 # Run each root independently. Feature unification can obscure which client requested a feature.
 graph() {
@@ -54,6 +61,7 @@ python=${PYTHON:-python3}
 
 cargo check --locked -p openscq30-android --all-targets
 cargo test --locked -p openscq30-lib --no-default-features
+cargo check --locked -p openscq30-lib --all-targets --all-features
 # Includes the virtual device list-settings and setting --json contracts.
 cargo test --locked -p openscq30-cli
 dbus-run-session -- cargo test --locked -p openscq30-desktop

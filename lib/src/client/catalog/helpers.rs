@@ -2,6 +2,7 @@
 
 use std::borrow::Cow;
 
+use crate::settings::{ModifiableSelectCommand, Range, Select, Setting, SettingId, Value};
 use openscl4_models::{
     A3959MultiScene, A3959NoiseCancelingMode, AmbientNoiseCancelingMode, AmbientSoundModeCycle,
     AmbientSoundModeCycleState, AutoPowerOffSetting, ButtonAction, CaseFeatures, CaseLanguage,
@@ -13,7 +14,6 @@ use openscl4_models::{
     VolumeLimitRefreshRate,
 };
 use openscl4_session::SessionCommand;
-use openscq30_lib::settings::{ModifiableSelectCommand, Range, Select, Setting, SettingId, Value};
 use palette::{Hsv, IntoColor, Srgb, rgb::Rgb};
 
 use crate::i18n::fl;
@@ -349,9 +349,9 @@ pub(super) fn sound_mode_options(state: &DeviceState) -> Vec<&'static str> {
         return vec!["Normal", "NoiseCanceling", "Transparency"];
     }
     // The ambient choices, their order and the model filter are the shared client rule
-    // (`openscq30_lib::client::sound_mode::ambient_mode_choices`), the same one the desktop pilot draws its tiles
+    // (`crate::client::sound_mode::ambient_mode_choices`), the same one the desktop pilot draws its tiles
     // from, so the CLI contract and the page cannot offer different modes for one model.
-    openscq30_lib::client::sound_mode::ambient_mode_choices(state.model)
+    crate::client::sound_mode::ambient_mode_choices(state.model)
         .into_iter()
         .map(SoundMode::code)
         .collect()

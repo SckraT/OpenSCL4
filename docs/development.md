@@ -552,11 +552,11 @@ sources, and the pages and dialogs the release window has. `desktop/ui/GUIDE.md`
 
 ### Isolate the previous protocol
 
-Run `bash scripts/check-modular-clients.sh` from the repository root on Linux. The `test-modular-clients` job uses the same command. It exports **HEAD** into a temporary directory without `lib/src/devices/`. Commit changes before testing them. The original checkout stays intact. The script needs Git, Bash, tar, Python 3 and the Desktop build prerequisites and D-Bus in [test.yml](../.github/workflows/test.yml).
+Run `bash scripts/check-modular-clients.sh` from the repository root on Linux. The `test-modular-clients` job uses the same command. It exports the complete **HEAD** into a temporary directory and fails if retired driver paths have returned. Commit changes before testing them. The original checkout stays intact. The script needs Git, Bash, tar, Python 3 and the Desktop build prerequisites and D-Bus in [test.yml](../.github/workflows/test.yml).
 
 The check inspects each dependency graph separately and forces the old feature in a negative probe. It runs the boundary scanner, strict Android parity, surface checks and the script suite including provenance. It then tests Desktop in a private D-Bus session, the library and standalone CLI including virtual settings JSON, and compares `list-models --json` with the README. No Bluetooth device or emulator is required.
 
-`openscq30-lib` leaves `legacy-protocol` off by default. All clients build without it. The shared catalog, settings, preset rules, discovery, translations, 1.x migration and storage are available in either build.
+The [accepted pre-removal revision](https://github.com/SckraT/OpenSCL4/issues/278#issuecomment-8169048203) preserves the old protocol sources and their last comparison with the Android demo catalog. The shared catalog, settings, preset rules, discovery, translations, 1.x migration and storage remain in `openscq30-lib`.
 
 Cargo unifies features across selected packages. Check the library, CLI and Desktop separately from Android, even with `--no-default-features`:
 
@@ -566,12 +566,12 @@ cargo test --locked -p openscq30-cli
 cargo tree --locked -p openscq30-cli -e features -i openscq30-lib
 cargo tree --locked -p openscq30-desktop -e features -i openscq30-lib
 cargo tree --locked -p openscq30-android -e features -i openscq30-lib
-cargo test --locked -p openscq30-lib --features legacy-protocol
+cargo test --locked -p openscq30-lib --all-features
 ```
 
-None of the four trees should show `legacy-protocol`. Only the explicit reference test enables the previous drivers to compare the historical Android demo catalog until #529.
+None of the four default trees should show `legacy-protocol`. The empty feature is retained solely for the negative dependency probe. Enabling it cannot restore the retired drivers.
 
-In #530 retire the feature probe together with the flag. Keep the driver exclusion, boundary checks and separate client tests.
+In #530 retire the feature probe together with the flag. Keep the check for retired paths, boundary checks and separate client tests.
 
 ### Release clients
 
