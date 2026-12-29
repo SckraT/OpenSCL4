@@ -3,8 +3,7 @@
 //! Linux has no guaranteed icon: the shell may run no StatusNotifier host, or may not have registered the app's
 //! item yet, so a hidden window would be unreachable there. [`watch`] reports what the session bus says; the tray
 //! binding ([`crate::app::tray`]) starts it for both windows through its single `watch_host` entry and decides from
-//! the report whether closing a window may leave the app in the notification area. Windows has no host to ask, so
-//! its tray binding takes a created icon as hosted.
+//! the report whether closing a window may leave the app in the notification area.
 
 #[cfg(target_os = "linux")]
 use crate::app::tray::TrayStatus;

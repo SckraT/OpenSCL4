@@ -283,7 +283,7 @@ trait PilotEnvironment {
     /// Claims the one app for the config folder; a later start asks the running window to show itself and ends.
     fn claim(&self, config_dir: &Path, show: fn()) -> bool;
     /// The notification area for the settings, with its menu wired to `handlers`.
-    fn tray(&self, settings: &Settings, handlers: TrayHandlers) -> TrayBinding;
+    fn tray(&self, settings: &Settings, make_handlers: fn() -> TrayHandlers) -> TrayBinding;
     /// Starts the platform's report about the icon; `None` where the platform does not report.
     fn watch_tray(
         &self,
@@ -307,8 +307,13 @@ impl PilotEnvironment for PlatformEnvironment {
         crate::single_instance::claim(config_dir, show)
     }
 
-    fn tray(&self, settings: &Settings, handlers: TrayHandlers) -> TrayBinding {
-        TrayBinding::platform(settings, handlers)
+    fn tray(&self, settings: &Settings, make_handlers: fn() -> TrayHandlers) -> TrayBinding {
+        TrayBinding::platform(
+            settings,
+            make_handlers,
+            #[cfg(windows)]
+            || with_pilot(Pilot::poll_windows_tray),
+        )
     }
 
     fn watch_tray(
@@ -362,18 +367,15 @@ fn launch(
     let (library, catalog) = runtime.block_on(devices::load_startup(config_dir));
     // The icon's menu keeps the app: Open shows the window, Connect opens the selected session again and Quit ends
     // the session after the event loop returns.
-    let tray = environment.tray(
-        &config.settings,
-        TrayHandlers {
-            open: Box::new(show_from_elsewhere),
-            toggle: Box::new(show_from_elsewhere),
-            quit: Box::new(quit_from_tray),
-            connect: Some(Box::new(reconnect_from_tray)),
-            choose_mode: None,
-            apply_preset: None,
-            set_ldac: None,
-        },
-    );
+    let tray = environment.tray(&config.settings, || TrayHandlers {
+        open: Box::new(show_from_elsewhere),
+        toggle: Box::new(show_from_elsewhere),
+        quit: Box::new(quit_from_tray),
+        connect: Some(Box::new(reconnect_from_tray)),
+        choose_mode: None,
+        apply_preset: None,
+        set_ldac: None,
+    });
     start(
         window,
         runtime,
@@ -634,6 +636,16 @@ impl Pilot {
             }
         } else {
             self.quit();
+        }
+    }
+
+    #[cfg(windows)]
+    fn poll_windows_tray(&mut self) {
+        if let Some((status, retry)) = self.tray.poll_windows() {
+            self.on_event(Event::TrayStatus(status));
+            if retry {
+                self.tray.retry_windows_registration();
+            }
         }
     }
 

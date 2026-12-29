@@ -383,7 +383,7 @@ impl Preferences {
         }
         self.config.settings.close_to_tray = on;
         self.config.save();
-        self.rebuild_tray();
+        self.tray.set_close_to_tray(on);
         self.publish_tray(&window.global::<AppState>());
     }
 
