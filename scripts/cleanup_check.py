@@ -1,0 +1,145 @@
+"""Report product metrics and reject newly introduced historical names in Git trees."""
+
+import argparse
+import hashlib
+import io
+import json
+import subprocess
+import sys
+import zipfile
+from collections import Counter
+from dataclasses import dataclass
+from pathlib import Path
+
+from dedup_metrics import AREAS, ROOT, AreaMetrics, count_sources, require_coverage
+
+NAMES = ("pilot", "openscq30")
+REGISTER = "scripts/cleanup_exceptions.json"
+
+
+@dataclass
+class Snapshot:
+    areas: dict[str, AreaMetrics]
+    groups: dict[str, str]
+    matches: dict[str, Counter[str]]
+    outside: set[str]
+    exceptions: dict
+
+    def counts(self, group=None):
+        paths = {path for path in self.matches if not group or self.groups[path] == group}
+        return {
+            name: sum(any(name in line.lower() for line in self.matches[path]) for path in paths)
+            for name in NAMES
+        } | {"union": len(paths)}
+
+    def digest(self, path):
+        # Bind the exception to the exact lines, including repetitions, independent of line numbers.
+        content = "\n".join(sorted(self.matches.get(path, Counter()).elements()))
+        return hashlib.sha256(content.encode()).hexdigest()
+
+
+def snapshot(files: dict[str, bytes]) -> Snapshot:
+    sources = {area: {} for area in AREAS}
+    matches = {}
+    groups = {}
+    outside = set()
+    for path, raw in files.items():
+        name = Path(path)
+        lines = Counter()
+        if any(word in path.lower() for word in NAMES):
+            lines["path: " + path] += 1
+        text = ""
+        if b"\0" not in raw:
+            try:
+                text = raw.decode("utf-8")
+            except UnicodeDecodeError:
+                pass
+        if any(word in text.lower() for word in NAMES):
+            lines.update(line for line in text.splitlines() if any(word in line.lower() for word in NAMES))
+        if lines:
+            matches[path] = lines
+        if {"tests", "test", "androidTest"}.intersection(name.parts) or name.name.startswith("test_"):
+            groups[path] = "tests"
+        elif path.startswith("docs/") or ".md" in name.suffixes:
+            groups[path] = "docs"
+        else:
+            groups[path] = "active"
+        if name.suffix in AREAS.values():
+            for area, suffix in AREAS.items():
+                if path.startswith(area + "/") and name.suffix == suffix:
+                    if not text and raw:
+                        raise ValueError(f"Invalid source encoding: {path}")
+                    sources[area][name] = text
+                    break
+            else:
+                if not path.startswith(("android/app/src/test/", "android/app/src/androidTest/",
+                                        "android/buildSrc/src/", "desktop/tests/")):
+                    outside.add(path)
+    areas = require_coverage({area: count_sources(items) for area, items in sources.items()})
+    for area, items in sources.items():
+        for path in items:
+            if path.as_posix() not in areas[area].files:
+                groups[path.as_posix()] = "tests"
+    return Snapshot(areas, groups, matches, outside, json.loads(files.get(REGISTER, b"{}")))
+
+
+def violations(before: Snapshot, after: Snapshot) -> list[str]:
+    errors = [f"New source outside measured areas: {path}" for path in sorted(after.outside - before.outside)]
+    for path, entry in after.exceptions.items():
+        if (not all(entry.get(key) for key in ("owner", "reason", "review"))
+                or path not in after.matches or entry.get("sha256") != after.digest(path)):
+            errors.append(f"Invalid or stale name exception: {path}")
+    for path, lines in after.matches.items():
+        added = lines - before.matches.get(path, Counter())
+        if added and path not in after.exceptions:
+            errors.append(f"{path}: {sum(added.values())} new name references (sha256 {after.digest(path)})")
+    return errors
+
+
+def read_tree(revision: str) -> Snapshot:
+    sha = subprocess.check_output(
+        ["git", "rev-parse", "--verify", "--end-of-options", revision + "^{commit}"], cwd=ROOT, text=True
+    ).strip()
+    print(sha)
+    paths = subprocess.check_output(["git", "ls-tree", "-rz", "--name-only", sha], cwd=ROOT)
+    archive = subprocess.check_output(["git", "archive", "--format=zip", "-0", sha], cwd=ROOT)
+    with zipfile.ZipFile(io.BytesIO(archive)) as tree:
+        files = {entry.filename: tree.read(entry) for entry in tree.infolist() if not entry.is_dir()}
+        if set(files) != set(paths.decode().rstrip("\0").split("\0")):
+            raise ValueError("Git archive differs from tracked paths, check export-ignore and submodules")
+        return snapshot(files)
+
+
+def report(current: Snapshot, base: Snapshot | None):
+    total = delta = 0
+    for area, data in current.areas.items():
+        change = data.product_lines - base.areas[area].product_lines if base else 0
+        total += data.product_lines
+        delta += change
+        print(f"{area}: {data.product_lines} product lines ({change:+}), "
+              f"{data.product_files} product files, {data.test_files} test files")
+    print(f"Total: {total} product lines ({delta:+})")
+    for group in ("active", "docs", "tests", None):
+        old = base.counts(group) if base else current.counts(group)
+        print(group or "all", *(f"{key}={value} ({value-old[key]:+})"
+                                for key, value in current.counts(group).items()))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--base", help="reject regressions against this Git revision")
+    parser.add_argument("--revision", default="HEAD")
+    args = parser.parse_args()
+    base = read_tree(args.base) if args.base else None
+    current = read_tree(args.revision)
+    report(current, base)
+    if base:
+        errors = violations(base, current)
+        for error in errors:
+            print(error, file=sys.stderr)
+        return bool(errors)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

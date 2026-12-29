@@ -1,0 +1,58 @@
+"""Exercise the change gate on two independent snapshots, including binary paths."""
+
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import cleanup_check as check
+from dedup_metrics import AREAS
+
+
+class CleanupCheckTest(unittest.TestCase):
+    def setUp(self):
+        self.files = {f"{area}/source{suffix}": b"// content\n" for area, suffix in AREAS.items()}
+
+    def test_inventory_counts_a_path_once_and_skips_binary_content(self):
+        first, second = check.NAMES
+        data = {
+            f"docs/{first.upper()}.md": second.upper().encode(),
+            "binary.png": b"\x00" + first.encode(),
+            f"tests/{second}.bin": b"\xff",
+        }
+        report = check.snapshot(self.files | data)
+        self.assertEqual(report.counts(), {first: 1, second: 2, "union": 2})
+        self.assertEqual(report.counts("docs")["union"], 1)
+        self.assertEqual(report.counts("tests")["union"], 1)
+        self.assertEqual(report.counts("active")["union"], 0)
+
+    def test_new_path_and_added_line_fail_even_when_total_drops(self):
+        word = check.NAMES[0]
+        before = self.files | {"old.txt": (word + "\n").encode() * 2, "gone.txt": word.encode()}
+        for additions in ({f"{word}.bin": b"\x00"}, {"old.txt": f"new {word}".encode()}):
+            with self.subTest(additions=additions):
+                after = self.files | additions
+                self.assertTrue(check.violations(check.snapshot(before), check.snapshot(after)))
+
+    def test_move_outside_the_counted_sources_is_not_a_reduction(self):
+        before = self.files | {"desktop/src/window.rs": b"fn window() {}"}
+        after = self.files | {"outside/window.rs": b"fn window() {}"}
+        self.assertTrue(check.violations(check.snapshot(before), check.snapshot(after)))
+
+    def test_exception_accepts_only_reviewed_lines_in_the_named_file(self):
+        name = "docs/history.md"
+        word = check.NAMES[1].encode()
+        current = check.snapshot(self.files | {name: word})
+        current.exceptions[name] = dict(owner="docs", reason="credit", review="on removal",
+                                        sha256=current.digest(name))
+        base = check.snapshot(self.files)
+        self.assertEqual(check.violations(base, current), [])
+        current.matches[name][word.decode()] += 1
+        self.assertTrue(check.violations(base, current))
+        del current.matches[name]
+        self.assertTrue(check.violations(base, current))
+
+    def test_no_source_files_in_an_area_is_an_error(self):
+        del self.files["cli/src/source.rs"]
+        with self.assertRaisesRegex(ValueError, "cli/src"):
+            check.snapshot(self.files)
