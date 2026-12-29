@@ -3,6 +3,7 @@
 // docs/history/upstream.md.
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
+import { ScrollFocus } from "scrollarea.slint";
 import { AppState } from "../types.slint";
 
 export enum ButtonKind { normal, primary, soft, ghost, danger }
@@ -373,6 +374,7 @@ export component Chip inherits Rectangle {
 
 // The on/off switch of the mockup.
 export component Toggle inherits Rectangle {
+    in property <length> viewport-height;
     in property <bool> checked;
     in property <bool> enabled: true;
     in property <string> label;
@@ -391,7 +393,13 @@ export component Toggle inherits Rectangle {
     accessible-checked: checked;
     accessible-action-default => { if enabled { toggled(!checked); } }
     forward-focus: focus;
-    focus := FocusScope {
+    focus := ScrollFocus {
+        viewport-height: root.viewport-height;
+        // Reveal the full keyboard ring when a dialog scrolls to this switch.
+        x: -3px;
+        y: -3px;
+        width: root.width + 6px;
+        height: root.height + 6px;
         enabled: root.enabled && AppState.app-controls-focusable;
         key-pressed(event) => {
             if event.text == " " || event.text == "\n" { root.toggled(!root.checked); return accept; }

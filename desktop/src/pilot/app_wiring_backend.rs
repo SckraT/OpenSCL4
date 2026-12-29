@@ -519,9 +519,15 @@ impl Backend {
         self.overview_fingerprint = fingerprint;
         state.set_quick_toggle_note(crate::overview::quick_toggle_note(&quick.0).into());
         state.set_quick_toggles(ModelRc::new(VecModel::from(quick.0)));
-        state.set_all_toggles(ModelRc::new(VecModel::from(quick.1)));
+        state.set_all_toggles(crate::pilot::dialog_rows::refresh(
+            state.get_all_toggles(),
+            quick.1,
+        ));
         state.set_overview_rows(ModelRc::new(VecModel::from(rows)));
-        state.set_layout_blocks(ModelRc::new(VecModel::from(blocks)));
+        state.set_layout_blocks(crate::pilot::dialog_rows::refresh(
+            state.get_layout_blocks(),
+            blocks,
+        ));
         state.set_layout_preset(preset);
     }
 

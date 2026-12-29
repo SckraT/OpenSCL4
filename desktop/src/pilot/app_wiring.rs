@@ -1602,6 +1602,8 @@ mod tests {
     use crate::pilot::test_fixtures::{a3949_state, a3954_state, state_from_fixture};
     use crate::test_window::hold_window;
 
+    mod dialogs;
+
     /// The measured virtual Soundcore A3062 state from `core/data`, decoded by its own driver.
     fn a3062_state() -> DeviceState {
         state_from_fixture(

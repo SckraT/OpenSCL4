@@ -5,6 +5,18 @@
 // card. It stays a thin line until the pointer reaches it, then widens and darkens, as the Windows 11 bar does.
 import { Theme } from "../theme.slint";
 
+// Slint reveals a control when it gains focus. Repeat that reveal after its viewport is resized,
+// without fighting wheel movement while the viewport stays the same size.
+export component ScrollFocus inherits FocusScope {
+    in property <length> viewport-height;
+    changed viewport-height => {
+        if self.has-focus {
+            self.clear-focus();
+            self.focus();
+        }
+    }
+}
+
 export component ScrollArea inherits Rectangle {
     // The gutter the bar lives in. The content gives up this much width, so nothing is drawn underneath the bar.
     in property <length> bar-width: 12px;

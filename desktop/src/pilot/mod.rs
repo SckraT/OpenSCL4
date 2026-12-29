@@ -37,6 +37,7 @@ mod commands;
 mod connection;
 mod devices;
 mod diagnostics;
+mod dialog_rows;
 mod lifecycle;
 mod migration;
 mod profiles;

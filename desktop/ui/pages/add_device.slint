@@ -5,80 +5,7 @@ import { AppState, Actions, ModelOption, PairedOption, FailureKind, SystemPage }
 import { Messages } from "../messages.slint";
 import { Icon, Button, ButtonKind, IconButton, Chip, Toggle, Banner, TextField } from "../components/basics.slint";
 import { ScrollArea } from "../components/scrollarea.slint";
-
-export component DialogFrame inherits Rectangle {
-    in property <string> title;
-    in property <string> description;
-    in property <length> dialog-width: 680px;
-    callback close();
-    background: Theme.scrim;
-    TouchArea { }
-    card := Rectangle {
-        width: min(root.dialog-width, root.width - 48px);
-        height: min(layout.preferred-height, root.height - 60px);
-        background: Theme.bg;
-        border-radius: 25px;
-        border-width: 1px;
-        border-color: Theme.line;
-        drop-shadow-blur: 40px;
-        drop-shadow-color: #00000033;
-        layout := VerticalLayout {
-            padding: 26px;
-            spacing: 10px;
-            HorizontalLayout {
-                Text {
-                    text: root.title;
-                    color: Theme.text;
-                    font-size: 24px;
-                    font-weight: 600;
-                    wrap: word-wrap;
-                    horizontal-stretch: 1;
-                }
-                IconButton {
-                    icon: Icons.close;
-                    label: @tr("Close");
-                    clicked => { root.close(); }
-                }
-            }
-            if root.description != "": Text {
-                text: root.description;
-                color: Theme.muted;
-                font-size: Theme.font-small;
-                wrap: word-wrap;
-            }
-            Rectangle { height: 8px; }
-            @children
-        }
-    }
-}
-
-// The shared shell of the destructive confirmations: the 520 px card and the Cancel → action row. Each page
-// keeps its own words and its own state: cancel clears the dialog's field, confirm performs its action and
-// clears it. The Close button follows the same cancel path.
-export component ConfirmDialog inherits DialogFrame {
-    in property <string> action-label;
-    in property <ButtonKind> action-kind: ButtonKind.danger;
-    in property <image> action-icon: Icons.trash;
-    callback cancel();
-    callback confirm();
-    dialog-width: 520px;
-    close => { root.cancel(); }
-    HorizontalLayout {
-        alignment: end;
-        spacing: 8px;
-        Button {
-            text: @tr("Cancel");
-            clicked => { root.cancel(); }
-        }
-        Button {
-            text: root.action-label;
-            kind: root.action-kind;
-            has-icon: true;
-            icon: root.action-icon;
-            clicked => { root.confirm(); }
-        }
-    }
-}
+import { DialogFrame, DialogBody, DialogActions, DialogItemFocus, ConfirmDialog } from "../components/dialog.slint";
 
 component KindChips inherits HorizontalLayout {
     spacing: 7px;
@@ -94,6 +21,7 @@ component KindChips inherits HorizontalLayout {
 }
 
 component ModelCard inherits Rectangle {
+    in property <length> viewport-height;
     in property <ModelOption> model;
     border-radius: 16px;
     background: Theme.surface;
@@ -102,6 +30,7 @@ component ModelCard inherits Rectangle {
     accessible-role: button;
     accessible-label: model.name;
     accessible-action-default => { Actions.choose-model(model.code); }
+    DialogItemFocus { viewport-height: root.viewport-height; activated => { root.accessible-action-default(); } }
     VerticalLayout {
         padding: 12px;
         spacing: 4px;
@@ -125,11 +54,12 @@ component ModelCard inherits Rectangle {
     }
     touch := TouchArea {
         mouse-cursor: pointer;
-        clicked => { Actions.choose-model(root.model.code); }
+        clicked => { root.accessible-action-default(); }
     }
 }
 
 component PairedRow inherits Rectangle {
+    in property <length> viewport-height;
     in property <PairedOption> option;
     border-radius: 16px;
     background: touch.has-hover ? Theme.hover : Theme.surface;
@@ -137,6 +67,7 @@ component PairedRow inherits Rectangle {
     accessible-role: button;
     accessible-label: option.name;
     accessible-action-default => { Actions.pair(option.mac, option.name); }
+    DialogItemFocus { viewport-height: root.viewport-height; activated => { root.accessible-action-default(); } }
     HorizontalLayout {
         padding-left: 13px;
         padding-right: 13px;
@@ -180,7 +111,7 @@ component PairedRow inherits Rectangle {
     }
     touch := TouchArea {
         mouse-cursor: pointer;
-        clicked => { Actions.pair(root.option.mac, root.option.name); }
+        clicked => { root.accessible-action-default(); }
     }
 }
 
@@ -192,7 +123,7 @@ export component AddDeviceDialog inherits DialogFrame {
         : @tr("Choose the device paired with Windows. If it is not listed, pair it in Bluetooth settings first.");
     close => { AppState.adding = false; }
 
-    if AppState.add-step == 0: VerticalLayout {
+    if root.showing && AppState.add-step == 0: VerticalLayout {
         spacing: 12px;
         search := TextField {
             placeholder: @tr("Model name or code, such as A3954");
@@ -202,7 +133,7 @@ export component AddDeviceDialog inherits DialogFrame {
         }
         KindChips { }
         model-scroll := ScrollArea {
-            min-height: 200px;
+            min-height: 0px;
             preferred-height: 340px;
             vertical-stretch: 1;
             // DialogFrame pads by 26px; sitting 22px out puts the bar 4px from the dialog's edge, as in the window.
@@ -219,6 +150,7 @@ export component AddDeviceDialog inherits DialogFrame {
                 private property <length> cell-height: 128px;
                 height: ceil(AppState.models.length / columns) * (cell-height + gap);
                 for model[index] in AppState.models: ModelCard {
+                    viewport-height: model-scroll.visible-height;
                     model: model;
                     x: mod(index, models.columns) * (models.cell-width + models.gap);
                     y: floor(index / models.columns) * (models.cell-height + models.gap);
@@ -233,8 +165,7 @@ export component AddDeviceDialog inherits DialogFrame {
         }
     }
 
-    if AppState.add-step == 1: VerticalLayout {
-        spacing: 12px;
+    if AppState.add-step == 1: body := DialogBody {
         Rectangle {
             border-radius: 16px;
             background: Theme.primary-container;
@@ -328,15 +259,7 @@ export component AddDeviceDialog inherits DialogFrame {
             color: Theme.muted;
             wrap: word-wrap;
         }
-        ScrollArea {
-            preferred-height: min(paired-list.preferred-height, 300px);
-            bar-outset: 22px;
-            content-height: paired-list.preferred-height;
-            paired-list := VerticalLayout {
-                spacing: 8px;
-                for option in AppState.paired-options: PairedRow { option: option; }
-            }
-        }
+        for option in AppState.paired-options: PairedRow { viewport-height: body.visible-height; option: option; }
         if AppState.add-failure-kind != FailureKind.none: Text {
             // The model sends the dialect's own sentence as a catalog message; the dialog adds its own lead-in, so
             // the failure the user sees is translated without a second copy of the cause in Rust (#319).
@@ -351,20 +274,18 @@ export component AddDeviceDialog inherits DialogFrame {
             font-size: 10px;
             wrap: word-wrap;
         }
-        HorizontalLayout {
-            alignment: end;
-            spacing: 8px;
-            if AppState.system-settings-available: Button {
-                text: @tr("Bluetooth settings");
-                kind: ButtonKind.ghost;
-                has-icon: true;
-                icon: Icons.external;
-                clicked => { Actions.open-system-settings(SystemPage.bluetooth); }
-            }
-            Button {
-                text: @tr("Back");
-                clicked => { AppState.add-step = 0; }
-            }
+    }
+    if AppState.add-step == 1: DialogActions {
+        if AppState.system-settings-available: Button {
+            text: @tr("Bluetooth settings");
+            kind: ButtonKind.ghost;
+            has-icon: true;
+            icon: Icons.external;
+            clicked => { Actions.open-system-settings(SystemPage.bluetooth); }
+        }
+        Button {
+            text: @tr("Back");
+            clicked => { AppState.add-step = 0; }
         }
     }
 }
