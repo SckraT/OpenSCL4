@@ -2989,6 +2989,9 @@ class TestEvidenceReferenceTest(unittest.TestCase):
             anchor = "source:old.kt::class LegacyProfileMigration"
             path.write_text("// class LegacyProfileMigration\n", encoding="utf-8")
             self.assertIsNotNone(gate._resolve_reference(anchor))
+            path.write_text("fun parseProfilesRenamed() = modularService.writeSettingOther()", encoding="utf-8")
+            for stale in ("parseProfiles", "modularService.writeSetting"):
+                self.assertIsNotNone(gate._resolve_reference("source:old.kt::" + stale))
             path.write_text("class LegacyProfileMigrationRenamed\n", encoding="utf-8")
             self.assertIsNotNone(gate._resolve_reference(anchor))
             path.write_text("class LegacyProfileMigration\n", encoding="utf-8")
