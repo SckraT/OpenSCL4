@@ -4483,9 +4483,22 @@ mod tests {
             ledger.override_state_byte(1, connected);
             let target = !row("touchTone").unwrap().checked;
             actions.invoke_set_toggle("touchTone".into(), target);
-            wait(&window, &events, "the new earbud configuration", |_| {
-                row("touchTone").is_some_and(|tone| tone.checked == target && tone.enabled)
-            });
+            // Deliver the command result before any queued ViewChanged. The published rows
+            // and selector must already agree when the result reaches the window first.
+            let deadline = std::time::Instant::now() + Duration::from_secs(20);
+            let mut held = Vec::new();
+            loop {
+                let event = events
+                    .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+                    .expect("the touch tone write completes");
+                if matches!(&event, Event::SettingsFinished { .. }) {
+                    dispatch(event);
+                    break;
+                }
+                held.push(event);
+            }
+            assert!(row("touchTone").is_some_and(|tone| tone.checked == target && tone.enabled));
+            held
         };
         use ControlSide::{Left, Right};
         for (host, present, missing, visible, hidden) in [
@@ -4495,10 +4508,12 @@ mod tests {
             assert!(state.get_has_sides());
             actions.invoke_set_side(missing);
             assert!(row(hidden).is_some());
-            report(host, 0);
+            let held = report(host, 0);
             assert_eq!(present, state.get_controls_side());
             assert!(!state.get_has_sides());
             assert!(row(hidden).is_none());
+            assert!(row(visible).is_some());
+            held.into_iter().for_each(dispatch);
             let before = ledger.button_frames().len();
             actions.invoke_set_side(missing);
             assert_eq!(present, state.get_controls_side());
@@ -4511,17 +4526,19 @@ mod tests {
             let writes = ledger.button_frames();
             assert_eq!(before + 1, writes.len());
             assert_eq!(host, writes[before].body[0]);
-            report(host, 1);
+            let held = report(host, 1);
             assert!(state.get_has_sides());
             assert_eq!(present, state.get_controls_side());
+            held.into_iter().for_each(dispatch);
             actions.invoke_set_side(missing);
             assert!(row(hidden).is_some());
             assert!(row(visible).is_none());
         }
-        report(u8::MAX, 0);
+        let held = report(u8::MAX, 0);
         assert!(!state.get_has_sides());
         assert!(row("leftSinglePress").is_none());
         assert!(row("rightSinglePress").is_none());
+        held.into_iter().for_each(dispatch);
         super::stop();
     }
 

@@ -40,8 +40,8 @@ use openscq30_lib::settings::{Setting as LibrarySetting, SettingId};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use crate::{
-    AppState, AppWindow, ControlSide, LocalizedText, Page, PanelKind, PilotText, QuickToggle,
-    RowKind, SettingRow, SettingsPanel,
+    AppState, AppWindow, LocalizedText, Page, PanelKind, PilotText, QuickToggle, RowKind,
+    SettingRow, SettingsPanel,
 };
 
 use super::{
@@ -1032,17 +1032,14 @@ impl SettingsBinding {
         }
         match &report.end {
             End::Outcome(outcome) => match outcome.as_ref() {
-                CommandOutcome::Applied(state) | CommandOutcome::AlreadyInState(state) => {
+                CommandOutcome::Applied(state)
+                | CommandOutcome::AlreadyInState(state)
+                | CommandOutcome::Accepted(state) => {
+                    // Accepted acknowledges only the action. Display the confirmed snapshot,
+                    // never the requested value, even when the report precedes ViewChanged.
                     if report.revision >= self.revision {
                         self.confirmed = Some(*state);
-                    }
-                    self.banner.succeed(window, token);
-                }
-                CommandOutcome::Accepted(state) => {
-                    // The device acknowledged the action; it reports no value, so the page keeps whatever the
-                    // confirmed state says and never echoes the requested one.
-                    if report.revision >= self.revision {
-                        self.confirmed = Some(*state);
+                        self.publish_control_sides(&window.global::<AppState>());
                     }
                     self.banner.succeed(window, token);
                 }
