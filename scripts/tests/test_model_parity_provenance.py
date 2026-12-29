@@ -130,6 +130,14 @@ class ProvenanceCase(unittest.TestCase):
 
 
 class ProvenanceRegistryTest(ProvenanceCase):
+    def test_legacy_demo_fixture_is_frozen(self):
+        # Git blob at ce7b9725052a5eb54859ada28749911bbc4c8944, where
+        # android_parity_demo_catalog last matched all 40 legacy demo models.
+        self.assertEqual(
+            contract.oracle_sha256(ROOT, "docs/model-parity-android-legacy-demo.json"),
+            "4f4cdfa793960ef5d7957f48b980f83b1bb97a0045352dd4158189ede772df07",
+        )
+
     def test_local_provenance_registry_is_valid_without_network_or_git(self):
         self.assertTrue((ROOT / LEDGER_RELATIVE).is_file())
         self.assertEqual([], contract.validate_provenance(ROOT))
@@ -164,12 +172,20 @@ class ProvenanceRegistryTest(ProvenanceCase):
         revision = archive["revision"]
         if not contract._git_has_revision(ROOT, revision):
             self.skipTest("the historical commit is unavailable in this source checkout")
-        path, anchors = next(iter(archive["files"].items()))
-        anchor, entry = next(iter(anchors.items()))
-        entry["excerpt"] += " /* altered after sourceRevision */"
-        entry["sha256"] = contract.android_excerpt_sha256(revision, path, anchor, entry["excerpt"])
-
-        self.assert_error(contract.validate_provenance_data(data, ROOT), f"excerpt is not in the file at {revision}")
+        kotlin_path = next(path for path in archive["files"] if path.endswith(".kt"))
+        for path in (kotlin_path, "lib/src/api/session.rs"):
+            with self.subTest(path=path):
+                tampered = copy.deepcopy(data)
+                anchors = tampered["androidSources"]["files"][path]
+                anchor, entry = next(iter(anchors.items()))
+                entry["excerpt"] += " /* altered after sourceRevision */"
+                entry["sha256"] = contract.android_excerpt_sha256(
+                    revision, path, anchor, entry["excerpt"]
+                )
+                self.assert_error(
+                    contract.validate_provenance_data(tampered, ROOT),
+                    f"{path}::{anchor} excerpt is not in the file at {revision}",
+                )
 
     def test_inventory_deduplicates_consumer_references(self):
         summary, errors = contract.historical_reference_inventory(ROOT)
@@ -766,6 +782,86 @@ class IsolatedTreeProvenanceTest(ProvenanceCase):
         self.assertIsNone(gate._resolve_reference(partial))
         self.assertIn("not covered", gate._resolve_baseline_reference(partial))
         self.assertIn("not covered", gate._resolve_baseline_reference(f"source:{path}"))
+
+    def test_android_baseline_resolves_retired_rust_api_without_git(self):
+        root = self.isolated_copy()
+        self.assertFalse((root / ".git").exists())
+        gate = android.AndroidGate(root)
+        paths = {
+            "lib/src/api/device.rs",
+            "lib/src/api/quick_presets.rs",
+            "lib/src/api/session.rs",
+        }
+        archive = ledger_data(root)["androidSources"]
+        retired_api = {
+            "revision": archive["revision"],
+            "files": {path: archive["files"][path] for path in paths},
+        }
+        canonical = json.dumps(
+            retired_api, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        ).encode("utf-8")
+        # Nine entries checked against git show at sourceRevision 6ffbed9c3f25.
+        self.assertEqual(
+            hashlib.sha256(canonical).hexdigest(),
+            "0fd736373d2dcc9e60441cffb3e229ed180743f15c457d2101cb656ed4b84978",
+        )
+        sources = {
+            (path, reference)
+            for reference in walk_strings(gate.data)
+            if reference.startswith("source:")
+            and (path := reference.removeprefix("source:").split("::")[0]) in paths
+        }
+        self.assertEqual(paths, {path for path, _ in sources})
+        for path, reference in sorted(sources):
+            with self.subTest(reference=reference):
+                self.assertFalse((root / path).exists())
+                self.assertIsNone(gate._resolve_baseline_reference(reference))
+                self.assertIn("does not exist", gate._resolve_reference(reference))
+
+    def test_retired_rust_api_archive_requires_an_exact_anchor_and_intact_excerpt(self):
+        root = self.isolated_copy()
+        path = "lib/src/api/device.rs"
+        anchor = "settings_by_category"
+        reference = f"source:{path}::{anchor}"
+        gate = android.AndroidGate(root)
+        ledger = ledger_data(root)
+        archive = ledger["androidSources"]
+        anchors = archive["files"][path]
+        entry = anchors[anchor]
+        partial_anchor = anchor[:-1]
+        partial_reference = f"source:{path}::{partial_anchor}"
+        anchors[partial_anchor] = {
+            "excerpt": entry["excerpt"],
+            "sha256": contract.android_excerpt_sha256(
+                archive["revision"], path, partial_anchor, entry["excerpt"]
+            ),
+        }
+        unknown_path = "lib/src/api/unlisted.rs"
+        archive["files"][unknown_path] = {anchor: dict(entry)}
+        entry["excerpt"] += " /* modified */"
+        write_json(root / LEDGER_RELATIVE, ledger)
+        errors = gate.validate()
+        self.assert_error(errors, "historical source digest mismatch")
+        self.assert_error(errors, "must name the exact historical Rust function")
+        self.assert_error(errors, f"invalid historical source path '{unknown_path}'")
+        self.assertIn("not covered", gate._resolve_baseline_reference(reference))
+        self.assertIn("not covered", gate._resolve_baseline_reference(partial_reference))
+        self.assertIn(
+            "does not exist",
+            gate._resolve_baseline_reference(f"source:{unknown_path}::{anchor}"),
+        )
+
+    def test_retired_rust_api_archive_does_not_hide_a_broken_live_citation(self):
+        root = self.isolated_copy()
+        path = "lib/src/api/session.rs"
+        target = root / path
+        target.parent.mkdir(parents=True)
+        target.write_text("pub async fn unrelated() {}\n", encoding="utf-8")
+        gate = android.AndroidGate(root)
+        self.assertIn(
+            "does not contain 'pub async fn pair'",
+            gate._resolve_baseline_reference(f"source:{path}::pub async fn pair"),
+        )
 
     def test_android_source_archive_rejects_mismatched_revision_and_modified_excerpt(self):
         root = self.isolated_copy()

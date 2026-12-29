@@ -35,7 +35,7 @@
 | [`scripts/model_parity_android_contract.py`](../scripts/model_parity_android_contract.py)                     | Валидатор формата фикстур/доказательств и структурированной передачи строк матрицы интегратору #471.                             |
 | [`android/src/modular/parity_contract.rs`](../android/src/modular/parity_contract.rs)                         | Общий harness виртуального транспорта/моста и явный контракт отсутствующих capability по варианту состояния (#465).              |
 | [`model-parity-android-legacy-demo.json`](model-parity-android-legacy-demo.json)                              | Санитизированная фикстура legacy-демо на ROOT_SHA: 40 кодов, 1131 тип/диапазон/опция.                                            |
-| [`lib/tests/android_parity_demo_catalog.rs`](../lib/tests/android_parity_demo_catalog.rs)                     | Проверяет фикстуру против живых legacy-демо-драйверов; умеет перегенерировать её.                                                |
+| [Архивный тест каталога][demo-check]                                                                          | Последняя сверка фикстуры с прежними драйверами перед их удалением в #529.                                                       |
 | [`model-parity-1.2.json`](model-parity-1.2.json)                                                              | Независимый источник перечня возможностей (`demoSettings`) и операций ядра.                                                      |
 
 ## Что зафиксировано на ROOT_SHA
@@ -84,13 +84,15 @@ ROOT_SHA и закоммичены в [`model-parity-android-legacy-demo.json`](
 (`settingsByCategory()` — те же 1131 id, что и `demoSettings` реестра; типы,
 диапазоны, варианты, `optionCount`, demo-значения Toggle/Select для контроля
 зависимостей, списки `hidden`/`disabled` по общему правилу `setting_control`).
-Rust-тест [`lib/tests/android_parity_demo_catalog.rs`](../lib/tests/android_parity_demo_catalog.rs)
-сверяет фикстуру с живыми legacy-демо-драйверами; Python-тест
-[`scripts/tests/test_model_parity_android_fixture.py`](../scripts/tests/test_model_parity_android_fixture.py)
-пересчитывает из неё `values`/`availability` всех 160 модельных строк,
-`Hidden`/`Disabled` и проверяет отсутствие MAC-литералов. Перегенерировать
-фикстуру после намеренного изменения legacy-драйверов:
-`ANDROID_PARITY_WRITE_FIXTURE=1 cargo test --locked -p openscq30-lib --features legacy-protocol --test android_parity_demo_catalog`.
+Перед удалением прежних драйверов [архивный Rust-тест](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/tests/android_parity_demo_catalog.rs)
+сверил фикстуру со всеми 40 демо-устройствами на [принятой ревизии](https://github.com/SckraT/OpenSCL4/issues/278#issuecomment-8169048203).
+Чтобы воспроизвести сверку, в отдельной копии `ce7b9725052a5eb54859ada28749911bbc4c8944`
+выполните `cargo test --locked -p openscq30-lib --features legacy-protocol --test android_parity_demo_catalog`
+без переменной `ANDROID_PARITY_WRITE_FIXTURE`. Исходная ревизия данных ROOT_SHA остаётся прежней.
+В текущем дереве [тест происхождения данных](../scripts/tests/test_model_parity_provenance.py)
+проверяет SHA-256 исторической фикстуры с окончаниями строк LF и отпечаток девяти объявлений Rust.
+[Проверка каталога](../scripts/tests/test_model_parity_android_fixture.py) пересчитывает
+`values`/`availability` всех 160 модельных строк, `Hidden`/`Disabled` и проверяет отсутствие MAC-литералов.
 
 Например, A3954 не содержит `HueColorPicker`/`TimeOfDay` (их нет в его
 `demoSettings`), `lightsColor` с `HueColorPicker` есть только у A3876, а у
@@ -359,8 +361,11 @@ sub-modes; `A3955` `immersiveExperience`; `A3909` `batteryLevelLeft`). Эти
 
 ### Потребители legacy для согласования с Ф0
 
-Текущие потребители общего legacy-слоя, которые #422/#423/#426 и Ф0 Desktop
-должны согласовать:
+Ниже приведены потребители на исходной ревизии ROOT_SHA до перехода на модульное ядро.
+В [реестре происхождения](model-parity-provenance.json) раздел `androidSources`
+сохраняет девять ссылок на объявления функций в удалённых `lib/src/api/device.rs`,
+`quick_presets.rs` и `session.rs`. Проверка использует их только для исходных
+строк и мест вызова. Ссылки на действующие настройки и тесты проверяются по текущим файлам.
 
 - **`OpenScq30Session`** (`android/src/api.rs`, `lib/src/api/session.rs`) —
   `pair`/`unpair`/`paired_devices`, `list_devices_with_backends`,
@@ -427,8 +432,9 @@ python -m unittest discover -s scripts/tests
 # Desktop/CLI-проверка сохраняется без изменений (3403 строки)
 python scripts/model_parity_surfaces.py --check
 
-# Проверка фикстуры против живых legacy-демо-драйверов
-cargo test --locked -p openscq30-lib --features legacy-protocol --test android_parity_demo_catalog
+# Проверка исторического каталога и значений всех модельных строк
+python -m unittest discover -s scripts/tests -p test_model_parity_provenance.py
+python -m unittest discover -s scripts/tests -p test_model_parity_android_fixture.py
 ```
 
 В CI #431 обязательна строгая команда `--check --strict` (шаг
@@ -1174,3 +1180,5 @@ SHA не заявляется).
 
 Полные причины, исправления, RED/GREEN-результаты, списки тестов и ограничения —
 в [`docs/evidence/431-android-parity.md`](evidence/431-android-parity.md#исправления-по-независимому-ревью-codex).
+
+[demo-check]: https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/tests/android_parity_demo_catalog.rs

@@ -1291,7 +1291,7 @@ class AndroidGate:
         return self._legacy_android_sources
 
     def _resolve_baseline_reference(self, reference: str) -> str | None:
-        """Only legacy rows and their historical call sites may use archived Kotlin sources."""
+        """Only legacy rows and their historical call sites may use the source archive."""
         contract = _contract_module()
         citation = contract.historical_android_source_reference(reference)
         if citation is None:
@@ -1302,6 +1302,9 @@ class AndroidGate:
             return self._resolve_reference(reference)
         attestations, _ = self._android_source_archive()
         if citation in attestations:
+            path, _ = citation
+            if path in contract.ANDROID_HISTORICAL_RUST_PATHS and (self.root / path).exists():
+                return self._resolve_reference(reference)
             return None
         return (
             f"historical Android source {citation[0]}::{citation[1]}@"

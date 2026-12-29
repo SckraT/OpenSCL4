@@ -1,14 +1,10 @@
 use std::borrow::Cow;
 
 pub use equalizer::*;
-#[cfg(feature = "legacy-protocol")]
-use openscq30_i18n::Translate;
 use openscq30_i18n_macros::Translate;
 pub use range::*;
 pub use select::*;
 use serde::{Deserialize, Serialize};
-#[cfg(feature = "legacy-protocol")]
-use strum::IntoEnumIterator;
 use strum::{Display, EnumString, IntoStaticStr, VariantArray};
 pub use value::*;
 
@@ -391,40 +387,6 @@ impl Setting {
 
     pub(crate) fn matches_value(&self, requested: &Value) -> bool {
         self.read_back_form(requested).as_ref() == &Value::from(self.clone())
-    }
-
-    #[cfg(feature = "legacy-protocol")]
-    pub(crate) fn select_from_enum_all_variants<T>(value: T) -> Self
-    where
-        T: PartialEq + Into<&'static str> + IntoEnumIterator + Translate,
-    {
-        Self::Select {
-            setting: Select::from_enum(T::iter()),
-            value: Cow::Borrowed(value.into()),
-        }
-    }
-
-    #[cfg(feature = "legacy-protocol")]
-    pub(crate) fn optional_select_from_enum_all_variants<T>(value: Option<T>) -> Self
-    where
-        T: PartialEq + Into<&'static str> + IntoEnumIterator + Translate,
-    {
-        Self::OptionalSelect {
-            setting: Select::from_enum(T::iter()),
-            value: value.map(|v| Cow::Borrowed(v.into())),
-        }
-    }
-
-    #[cfg(feature = "legacy-protocol")]
-    pub(crate) fn select_from_enum<T>(variants: &[T], value: T) -> Self
-    where
-        for<'a> &'a T: PartialEq + Into<&'static str>,
-        T: Into<&'static str> + Translate,
-    {
-        Self::Select {
-            setting: Select::from_enum(variants),
-            value: Cow::Borrowed(value.into()),
-        }
     }
 
     /// Actions are commands that are run when set rather than state that can be read back.

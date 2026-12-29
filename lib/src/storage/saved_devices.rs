@@ -1,8 +1,7 @@
 //! Shared access to the saved devices kept in the legacy SQLite database.
 //!
-//! The store reads, adds, updates and removes `paired_device` records over the existing schema and migrations
-//! without creating `OpenSCQ30Session`, a driver or a transport. Both APIs use the same database file in the
-//! same schema and observe each other's committed changes. Reads never create or migrate a database: a missing
+//! The store and `OpenSCQ30Database` share the `paired_device` schema and migrations in the same database file.
+//! Both observe each other's committed changes. Reads never create or migrate a database: a missing
 //! file reads as empty, and an existing file without the current schema returns `UnmigratedSchema` and is left
 //! untouched. Only the first `add` creates the directory, database and schema, while `initialize` can migrate
 //! an existing older database without creating a missing one or adding a device record.

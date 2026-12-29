@@ -40,6 +40,7 @@
 
 use std::borrow::Cow;
 
+use crate::settings::{CategoryId, Equalizer, Select, Setting, SettingId, Value};
 use openscl4_models::{
     Alarm, AutoStopTimer, DeviceState, EasyChatSetting, ExtendedSoundModeSetting,
     ImmersiveExperience, LEGACY_CUSTOM_PRESET_ID, ManagedSoundModeField, ManagedSoundModeWrite,
@@ -47,7 +48,6 @@ use openscl4_models::{
     SpatialAudioWrite, TransparencyMode, TransportationMode,
 };
 use openscl4_session::{QuickPresetValues, SessionCommand};
-use openscq30_lib::settings::{CategoryId, Equalizer, Select, Setting, SettingId, Value};
 
 use crate::i18n::fl;
 
@@ -89,7 +89,7 @@ pub use helpers::{displayed_option, sleep_audio_code};
 pub use sleep_audio::{CatalogWriteFailure, SleepAudioWriteError, write_sleep_audio};
 
 /// The measured band frequencies of the common eight-band curve and the legacy ten-band family are the shared table
-/// in `openscq30_lib::client::equalizer`; this module adds only the Motion+ nine-band layout it supports.
+/// in `crate::client::equalizer`; this module adds only the Motion+ nine-band layout it supports.
 const NINE_BAND_HZ: [u16; 9] = [80, 150, 300, 500, 700, 1000, 5000, 8000, 12000];
 
 /// The custom-profile marker the common equalizer registration writes.

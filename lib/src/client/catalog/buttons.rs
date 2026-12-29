@@ -1,8 +1,8 @@
 //! The button and call-button helpers of the setting catalog.
 
+use crate::settings::{Setting, SettingId, Value};
 use openscl4_models::{Button, DeviceState, DualButton, FamilyButton, Gesture};
 use openscl4_session::SessionCommand;
-use openscq30_lib::settings::{Setting, SettingId, Value};
 
 use super::{ACTION_NAMES, CALL_ACTION_NAMES, CommandTranslationError, optional_select};
 

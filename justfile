@@ -4,8 +4,6 @@ mod desktop
 mod i18n
 mod i18n-macros
 mod lib
-mod lib-macros
-mod lib-has
 
 build-output-dir := "build-output"
 
@@ -106,7 +104,7 @@ uninstall path:
 alias fmt := format
 
 [parallel]
-format: android::format cli::format desktop::format i18n::format i18n-macros::format lib::format lib-macros::format lib-has::format format-docs
+format: android::format cli::format desktop::format i18n::format i18n-macros::format lib::format format-docs
 
 [private]
 [script("bash")]
@@ -119,7 +117,7 @@ format-docs:
     fi
 
 [parallel]
-format-check: android::format-check cli::format-check desktop::format-check i18n::format-check i18n-macros::format-check lib::format-check lib-macros::format-check lib-has::format-check format-check-docs
+format-check: android::format-check cli::format-check desktop::format-check i18n::format-check i18n-macros::format-check lib::format-check format-check-docs
 
 [private]
 [script("bash")]

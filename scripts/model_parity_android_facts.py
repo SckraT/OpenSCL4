@@ -1,11 +1,8 @@
 """Describe legacy demo setting facts shared by the Android parity generator/tests.
 
-The facts come from ``docs/model-parity-android-legacy-demo.json``: a
-sanitised snapshot of the legacy demo device catalog at ROOT_SHA, checked
-against the live legacy demo drivers by the Rust test
-``lib/tests/android_parity_demo_catalog.rs``.  This module turns the facts into
-the model-specific ``values``/``availability`` text of the manifest and is
-used by the tests to independently recompute every row from that fixture.
+The facts come from the frozen, sanitised legacy demo device catalog in
+``docs/model-parity-android-legacy-demo.json``. This module turns those facts
+into the model-specific ``values`` and ``availability`` text of the manifest.
 """
 
 from __future__ import annotations

@@ -1,11 +1,7 @@
-"""Check the Android inventory against the committed legacy demo catalog fixture.
+"""Check the Android inventory against the frozen legacy demo catalog fixture.
 
-`docs/model-parity-android-legacy-demo.json` is the sanitised output of the
-legacy demo drivers at ROOT_SHA.  The Rust test
-`lib/tests/android_parity_demo_catalog.rs` checks it against the live demo
-devices; these tests recompute the model-specific values/availability text of
-all 40 models from that fixture, so every one of the 1131 setting types,
-ranges, options, actions and control dependencies has a committed source.
+These tests recompute the model-specific values and availability text for all
+40 models from the sanitised fixture's 1131 setting entries.
 """
 
 import importlib.util
