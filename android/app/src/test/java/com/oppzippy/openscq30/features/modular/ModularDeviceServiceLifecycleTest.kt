@@ -3,7 +3,9 @@ package com.oppzippy.openscq30.features.modular
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
 import com.oppzippy.openscq30.lib.bindings.ModularSoundMode
 import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.milliseconds
@@ -11,6 +13,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExecutorCoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -20,6 +23,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -308,11 +312,7 @@ class ModularDeviceServiceLifecycleTest {
             lifecycleDispatcher = native,
         )
         try {
-            val opening = backgroundScope.async { service.openSession() }
-            runCurrent()
-            assertTrue(first.awaitSubscribed(2_000))
-            runCurrent()
-            opening.await()
+            openBeforeDeadline(service, first, native)
             first.emitReady()
             assertTrue(service.sessionView.value.connection is ModularConnection.Ready)
 
@@ -332,11 +332,7 @@ class ModularDeviceServiceLifecycleTest {
             assertTrue("the stuck close must finish after release", first.awaitDestroyed(2_000))
             runCurrent()
             assertFalse(service.isOpen)
-            val reopened = backgroundScope.async { service.openSession() }
-            runCurrent()
-            assertTrue(second.awaitSubscribed(2_000))
-            runCurrent()
-            reopened.await()
+            openBeforeDeadline(service, second, native)
             assertEquals(2, created.get())
             second.emitReady(revision = 5uL)
             val current = service.sessionView.value
@@ -488,11 +484,7 @@ class ModularDeviceServiceLifecycleTest {
             lifecycleDispatcher = native,
         )
         try {
-            val opening = backgroundScope.async { service.openSession() }
-            runCurrent()
-            assertTrue(bridge.awaitSubscribed(2_000))
-            runCurrent()
-            opening.await()
+            openBeforeDeadline(service, bridge, native)
             bridge.emitReady()
             assertTrue(service.sessionView.value.connection is ModularConnection.Ready)
 
@@ -539,6 +531,23 @@ class ModularDeviceServiceLifecycleTest {
         } finally {
             service.closeSession()
         }
+    }
+
+    private suspend fun TestScope.openBeforeDeadline(
+        service: ModularDeviceService,
+        bridge: FakeModularSessionBridge,
+        native: ExecutorCoroutineDispatcher,
+    ) {
+        val opening = backgroundScope.async { service.openSession() }
+        runCurrent()
+        assertTrue(bridge.awaitSubscribed(2_000))
+        // The fake signals from inside subscribe. Queue a barrier on the same single thread so
+        // open has posted its result before runTest can advance to the virtual deadline.
+        val finished = CountDownLatch(1)
+        native.executor.execute { finished.countDown() }
+        assertTrue("the native open must finish", finished.await(2, TimeUnit.SECONDS))
+        runCurrent()
+        opening.await()
     }
 
     private fun awaitQueued(dispatcher: HoldDispatcher, count: Int, timeoutMillis: Long) {
