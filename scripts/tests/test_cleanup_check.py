@@ -53,6 +53,37 @@ class CleanupCheckTest(unittest.TestCase):
                 moved = check.snapshot(self.files | {dst: body})
                 self.assertTrue(check.violations(before, moved))
 
+    def test_a_runtime_module_cannot_hide_behind_an_include_or_an_edited_move_to_tests(self):
+        body = b'pub fn title() -> &\'static str { "A // B" }\n'
+        before = check.snapshot(self.files | {
+            "desktop/src/lib.rs": b"pub mod inventory;\n",
+            "desktop/src/inventory.rs": body,
+        })
+        for path, moved in [
+            ("support/inventory.inc", body),
+            ("support/inventory", body + b"\n"),
+            ("tests/inventory.rs", b"// moved\n" + body),
+            ("tests/inventory.rs", body.replace(b"title()", b"title ( /* note */ )")),
+        ]:
+            with self.subTest(path=path, moved=moved):
+                after = check.snapshot(self.files | {
+                    "desktop/src/lib.rs": f'#[path = "../{path}"] pub mod inventory;\n'.encode(),
+                    f"desktop/{path}": moved,
+                })
+                self.assertEqual(check.violations(before, after), [
+                    f"Product source moved out of coverage: desktop/src/inventory.rs -> desktop/{path}"
+                ])
+
+    def test_unrelated_test_or_existing_copy_does_not_count_as_a_move(self):
+        body = b'pub fn title() -> &\'static str { "A // B" }\n'
+        existing = self.files | {"fixtures/example.inc": body}
+        before = check.snapshot(existing | {"desktop/src/inventory.rs": body})
+        after = check.snapshot(existing | {
+            "desktop/tests/inventory.rs": body.replace(b"A // B", b"A // C"),
+            "desktop/tests/another.rs": body.replace(b"A // B", b"A//B"),
+        })
+        self.assertEqual(check.violations(before, after), [])
+
     def test_genuinely_new_test_stays_allowed(self):
         after = self.files | {"desktop/tests/check.rs": b"#[test]\nfn works() {}"}
         self.assertEqual(check.violations(check.snapshot(self.files), check.snapshot(after)), [])
