@@ -9,6 +9,15 @@
     "synthetic_reply": "A protocol reply generated from the documented layout with synthetic placeholders; it is not a measured capture.",
     "legacy_reference": "An unchanged checked-in legacy reference or device-faker fixture."
   },
+  "desktopSurfaces": {
+    "revision": "c21232befddb64b595785837c6a867d760cdddca",
+    "path": "docs/model-parity-surfaces.json",
+    "sha256": "c6115eeff502f1ab9a775174f3095e4b28b3caabc0369f9842067e350b8574f9",
+    "names": {
+      "release-desktop": "desktop-reference",
+      "desktop-pilot": "desktop-session"
+    }
+  },
   "sources": [
     {
       "revision": "7e90bb787a6f7a4f925f1c10a98f48f4b5006413",

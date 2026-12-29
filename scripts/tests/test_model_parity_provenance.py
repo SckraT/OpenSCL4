@@ -6,6 +6,7 @@ import importlib.util
 import json
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -130,6 +131,41 @@ class ProvenanceCase(unittest.TestCase):
 
 
 class ProvenanceRegistryTest(ProvenanceCase):
+    def test_desktop_origin_rejects_rewritten_fields_without_history(self):
+        record = ledger_data()["desktopSurfaces"]
+        self.assertEqual(contract.validate_desktop_origin(record), [])
+        for field in ("revision", "path", "sha256", "names"):
+            with self.subTest(field=field):
+                self.assertTrue(contract.validate_desktop_origin(record | {field: "rewritten"}))
+
+    def test_desktop_columns_preserve_the_original_rows_when_history_is_present(self):
+        record = ledger_data()["desktopSurfaces"]
+        if not (ROOT / ".git").exists():
+            self.skipTest("an exported tree has no historical blobs")
+        revision = record["revision"]
+        if subprocess.run(["git", "cat-file", "-e", revision], cwd=ROOT, capture_output=True).returncode:
+            self.skipTest("the shallow checkout does not contain the historical revision")
+        original = subprocess.check_output(["git", "show", revision + ":" + record["path"]], cwd=ROOT)
+        self.assertEqual(hashlib.sha256(original).hexdigest(), record["sha256"])
+        baseline = json.loads(original)
+        current = load_json(ROOT / record["path"])
+        mapping = record["names"]
+        self.assertEqual(len(set(mapping.values())), 2)
+
+        def rows(document, column):
+            entries = [(None, item) for item in document["application"]]
+            entries.extend((model["code"], item) for model in document["models"]
+                           for item in model["capabilities"])
+            for code, item in entries:
+                cell = item[column]
+                result = cell if isinstance(cell, str) else cell["status"]
+                exception = cell.get("exception") if isinstance(cell, dict) else None
+                yield code, item["id"], item.get("group"), result, exception
+
+        for previous, live in mapping.items():
+            with self.subTest(column=live):
+                self.assertCountEqual(rows(baseline, previous), rows(current, live))
+
     def test_legacy_demo_fixture_is_frozen(self):
         # Git blob at ce7b9725052a5eb54859ada28749911bbc4c8944, where
         # android_parity_demo_catalog last matched all 40 legacy demo models.

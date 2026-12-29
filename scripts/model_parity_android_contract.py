@@ -1923,6 +1923,17 @@ def _validate_peer_page_evidence(
         errors.append(f"{label}: no matching source entry for {source}")
 
 
+# Pins the archived matrix identity and the two distinct column mappings, including offline exports.
+DESKTOP_ORIGIN_SHA256 = "6cb88a3307a2b3f16ee89ff213726d24479022e50b97630230b30decfb3d5930"
+
+
+def validate_desktop_origin(record) -> list[str]:
+    fingerprint = hashlib.sha256(json.dumps(record, sort_keys=True).encode()).hexdigest()
+    if fingerprint != DESKTOP_ORIGIN_SHA256:
+        return ["desktopSurfaces: the historical matrix or its column mapping changed"]
+    return []
+
+
 def validate_provenance_data(data, root: Path = ROOT) -> list[str]:
     """Validate the committed provenance ledger using only local files."""
     root = Path(root)
@@ -1930,8 +1941,10 @@ def validate_provenance_data(data, root: Path = ROOT) -> list[str]:
     if not isinstance(data, dict):
         return ["provenance ledger must be a JSON object"]
     allowed_top = {
-        "schemaVersion", "legacyRevision", "description", "sourceTypes", "sources", "evidence", "androidSources"
+        "schemaVersion", "legacyRevision", "description", "sourceTypes", "sources", "evidence",
+        "androidSources", "desktopSurfaces",
     }
+    errors.extend(validate_desktop_origin(data.get("desktopSurfaces")))
     unexpected = sorted(set(data) - allowed_top)
     if unexpected:
         errors.append(f"provenance ledger has unexpected field(s) {unexpected}")
