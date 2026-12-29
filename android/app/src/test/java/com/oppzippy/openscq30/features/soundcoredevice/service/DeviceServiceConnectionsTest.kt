@@ -24,8 +24,10 @@ import io.mockk.junit4.MockKRule
 import io.mockk.mockk
 import java.util.UUID
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -88,7 +90,8 @@ class DeviceServiceConnectionsTest {
             isAutoConnectEnabled = { true },
             associatedAddresses = { listOf(ADDRESS) },
             savedDevices = { listOf(realA3954()) },
-            connect = { address -> started += address },
+            observationSequence = { fixture.coordinator.pilotState.value.sequence },
+            connect = { address, _ -> started.add(address) },
         )
         router.reconcileConnectedDevices(listOf(ADDRESS))
         router.handleConnectedProfile(ADDRESS)
@@ -176,6 +179,55 @@ class DeviceServiceConnectionsTest {
         assertTrue(fixture.coordinator.sessionView.value.connection is ModularConnection.Ready)
         assertEquals(0, original.activeRegistrations)
         assertEquals(1, reopened.activeRegistrations)
+    }
+
+    @Test
+    fun aProfileReconciliationStartedBeforeDisconnectCannotReopenTheBoundService() = runTest {
+        val linked = PhoneLinkSignals(BluetoothAccess.Ready, profileAddresses = setOf(canonicalMacAddress(ADDRESS)))
+        val fixture =
+            fixture(listOf(realA3954(), realA3954(OTHER_ADDRESS)), phoneLinkMonitor = FakePhoneLinkMonitor(linked))
+        fixture.connections.select(ADDRESS)
+        runCurrent()
+        fixture.bridges.last().emitReady()
+        runCurrent()
+
+        val catalogRead = CompletableDeferred<List<PairedDevice>>()
+        val router = AutoConnectEventRouter(
+            isAutoConnectEnabled = { true },
+            associatedAddresses = { listOf(ADDRESS) },
+            savedDevices = { catalogRead.await() },
+            observationSequence = { fixture.coordinator.pilotState.value.sequence },
+            connect = { address, observedAt ->
+                fixture.connections.select(address, fromSystemEvent = true, systemObservation = observedAt)
+            },
+        )
+        backgroundScope.launch { router.reconcileConnectedDevices(listOf(ADDRESS)) }
+        runCurrent()
+
+        val ready = fixture.coordinator.pilotState.value
+        val selection = requireNotNull(fixture.connections.modularSelectionForSurfaceDisconnect())
+        assertEquals(
+            DisconnectOutcome.DISCONNECTED,
+            fixture.coordinator.disconnectSession(ready.sessionToken, ready.sequence),
+        )
+        val closed = fixture.coordinator.pilotState.value
+        assertTrue(fixture.connections.stopAfterSurfaceDisconnect(selection, closed.sequence) { true })
+
+        catalogRead.complete(listOf(realA3954()))
+        runCurrent()
+        assertEquals("the old Bluetooth observation opens no session", 1, fixture.bridges.created.size)
+        assertEquals(closed, fixture.coordinator.pilotState.value)
+
+        fixture.connections.select(OTHER_ADDRESS, fromSystemEvent = true, systemObservation = ready.sequence)
+        fixture.connections.select(ADDRESS, fromSystemEvent = true, systemObservation = ready.sequence)
+        runCurrent()
+        assertEquals(canonicalMacAddress(OTHER_ADDRESS), fixture.bridges.last().openRealTargets.single().macAddress)
+        assertEquals(DisconnectOutcome.DISCONNECTED, fixture.coordinator.disconnectSession())
+
+        router.handleConnectedDevice(ADDRESS)
+        runCurrent()
+        assertEquals("a new ACL event can still start a session", 3, fixture.bridges.created.size)
+        assertEquals(canonicalMacAddress(ADDRESS), fixture.bridges.last().openRealTargets.single().macAddress)
     }
 
     @Test
@@ -460,8 +512,8 @@ class DeviceServiceConnectionsTest {
     fun aRefusalQueuedForMainCannotStopANewerSelection() = runTest {
         val replies = mutableListOf<(Boolean) -> Boolean>()
         val coordinator = mockk<AutoConnectCoordinator> {
-            every { requestServiceStart(any(), any(), any()) } answers {
-                replies += thirdArg<(Boolean) -> Boolean>()
+            every { requestServiceStart(any(), any(), null, any()) } answers {
+                replies += lastArg<(Boolean) -> Boolean>()
             }
         }
         val connections = DeviceServiceConnections(coordinator, backgroundScope)

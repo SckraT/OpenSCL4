@@ -52,12 +52,13 @@ internal class BluetoothConnectionReceiver(
             BluetoothDevice::class.java,
         ) ?: return
 
+        val observedAt = coordinator.observationSequence()
         coroutineScope.launch {
             try {
                 if (isProfileConnected) {
-                    coordinator.handleConnectedProfile(device.address)
+                    coordinator.handleConnectedProfile(device.address, observedAt)
                 } else {
-                    coordinator.handleConnectedDevice(device.address)
+                    coordinator.handleConnectedDevice(device.address, observedAt)
                 }
             } catch (ex: CancellationException) {
                 throw ex

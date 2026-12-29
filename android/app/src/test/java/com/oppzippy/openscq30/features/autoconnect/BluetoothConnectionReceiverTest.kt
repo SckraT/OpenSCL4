@@ -28,7 +28,8 @@ class BluetoothConnectionReceiverTest {
         isAutoConnectEnabled = { true },
         associatedAddresses = { listOf(address) },
         savedDevices = { listOf(PairedDevice(address, "model", false)) },
-        connect = { dispatched.add(it) },
+        observationSequence = { 0L },
+        connect = { address, _ -> dispatched.add(address) },
     )
     private val receiver = BluetoothConnectionReceiver(CoroutineScope(UnconfinedTestDispatcher()), coordinator)
 

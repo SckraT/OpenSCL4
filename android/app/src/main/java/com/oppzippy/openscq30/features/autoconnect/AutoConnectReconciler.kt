@@ -26,8 +26,10 @@ internal class AutoConnectReconciler(
         bluetooth = bluetooth,
         onProfileDevices = ::onProfileDevices,
     )
+    private var scanSequence = 0L
 
     fun start() {
+        scanSequence = coordinator.observationSequence()
         profileDevices.open()
         val gattDevices = try {
             profileDevices.gattDevices()
@@ -48,9 +50,10 @@ internal class AutoConnectReconciler(
     }
 
     private fun reconcile(addresses: List<String>) {
+        val observedAt = scanSequence
         scope.launch {
             try {
-                coordinator.reconcileConnectedDevices(addresses)
+                coordinator.reconcileConnectedDevices(addresses, observedAt)
             } catch (ex: CancellationException) {
                 throw ex
             } catch (ex: Exception) {

@@ -10,16 +10,17 @@ internal class AutoConnectEventRouter(
     private val isAutoConnectEnabled: () -> Boolean,
     private val associatedAddresses: () -> List<String>,
     private val savedDevices: suspend () -> List<PairedDevice>,
-    private val connect: (String) -> Unit,
+    val observationSequence: () -> Long,
+    private val connect: (String, Long) -> Boolean,
 ) {
     private val startedAddresses = mutableSetOf<String>()
 
     /** Connects a device on its ACL broadcast, also when it was started before: the broadcast means it reconnected. */
-    suspend fun handleConnectedDevice(macAddress: String) {
+    suspend fun handleConnectedDevice(macAddress: String, observedAt: Long = observationSequence()) {
         if (!isAutoConnectEnabled()) return
         if (!isEligible(macAddress)) return
         if (!isAutoConnectEnabled()) return
-        start(macAddress)
+        start(macAddress, observedAt)
     }
 
     /**
@@ -29,14 +30,15 @@ internal class AutoConnectEventRouter(
      * when a presence event starts the service before the profiles connect. It never starts a device twice: the
      * profiles of a device that its ACL broadcast started connect right after it.
      */
-    suspend fun handleConnectedProfile(macAddress: String) = reconcileConnectedDevices(listOf(macAddress))
+    suspend fun handleConnectedProfile(macAddress: String, observedAt: Long = observationSequence()) =
+        reconcileConnectedDevices(listOf(macAddress), observedAt)
 
     /**
      * Connects devices that were already connected when autoconnect started. Each profile reports separately and a
      * device connecting meanwhile is started by its broadcast, so a device is connected at most once however many
      * reports list it.
      */
-    suspend fun reconcileConnectedDevices(connectedAddresses: List<String>) {
+    suspend fun reconcileConnectedDevices(connectedAddresses: List<String>, observedAt: Long = observationSequence()) {
         if (!isAutoConnectEnabled()) return
         val candidates = AutoConnectCandidates.resolve(
             connectedAddresses = connectedAddresses,
@@ -45,13 +47,12 @@ internal class AutoConnectEventRouter(
         )
         currentCoroutineContext().ensureActive()
         if (!isAutoConnectEnabled()) return
-        candidates.filterNot { canonicalMacAddress(it) in startedAddresses }.forEach(::start)
+        candidates.filterNot { canonicalMacAddress(it) in startedAddresses }.forEach { start(it, observedAt) }
     }
 
-    private fun start(macAddress: String) {
-        connect(macAddress)
+    private fun start(macAddress: String, observedAt: Long) {
         // Marked only once started: a failed start leaves the device to the next report.
-        startedAddresses += canonicalMacAddress(macAddress)
+        if (connect(macAddress, observedAt)) startedAddresses += canonicalMacAddress(macAddress)
     }
 
     private suspend fun isEligible(macAddress: String): Boolean = AutoConnectCandidates.resolve(

@@ -22,6 +22,7 @@ import com.oppzippy.openscq30.lib.bindings.ModularSessionFailure
 import com.oppzippy.openscq30.lib.bindings.ModularSessionView
 import com.oppzippy.openscq30.lib.bindings.ModularSnapshot
 import com.oppzippy.openscq30.lib.bindings.ModularTransportFailure
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -133,12 +134,21 @@ class AutoConnectCoordinator internal constructor(
         pilot.requestSavedOpen(canonicalMacAddress(macAddress), expectedRevision, fromSystemEvent)
 
     /** Lets the service claim ownership only when its saved-device request reaches the session queue. */
-    internal fun requestServiceStart(macAddress: String, fromSystemEvent: Boolean, confirm: (Boolean) -> Boolean) =
-        pilot.requestSavedOpen(canonicalMacAddress(macAddress), fromSystemEvent = fromSystemEvent, confirm = confirm)
+    internal fun requestServiceStart(
+        macAddress: String,
+        fromSystemEvent: Boolean,
+        systemObservation: Long?,
+        confirm: (Boolean) -> Boolean,
+    ) = pilot.requestSavedOpen(
+        canonicalMacAddress(macAddress),
+        fromSystemEvent = fromSystemEvent,
+        confirm = confirm,
+        systemObservation = systemObservation,
+    )
 
-    /** A profile loss must not start another DeviceService for the same real device. */
-    internal fun systemOpenBlockedByAudio(macAddress: String): Boolean =
-        pilot.systemOpenBlockedByAudio(canonicalMacAddress(macAddress))
+    /** A stale Bluetooth observation or an audio loss must not start DeviceService for this address. */
+    internal fun systemOpenBlocked(macAddress: String, observedAt: Long): Boolean =
+        pilot.systemOpenBlocked(canonicalMacAddress(macAddress), observedAt)
 
     /**
      * Ends the pilot session and every pending attempt; the autoconnect toggle does not gate it.
@@ -243,6 +253,9 @@ class AutoConnectCoordinator internal constructor(
         @Volatile
         private var explicitlyDisconnectedAudioAddress: String? = null
 
+        /** The Closed revision of the last explicit disconnect of each saved target. */
+        private val lastDisconnectSequence = ConcurrentHashMap<String, Long>()
+
         /** True while an explicit disconnect is releasing the session; revisions of that session are ignored. */
         private var disconnectInProgress = false
 
@@ -278,8 +291,11 @@ class AutoConnectCoordinator internal constructor(
             expectedRevision: Long? = null,
             fromSystemEvent: Boolean = false,
             confirm: ((Boolean) -> Boolean)? = null,
+            systemObservation: Long? = null,
         ) {
-            events.trySend(Event.SavedDeviceOpen(macAddress, expectedRevision, fromSystemEvent, confirm))
+            events.trySend(
+                Event.SavedDeviceOpen(macAddress, expectedRevision, fromSystemEvent, confirm, systemObservation),
+            )
         }
 
         suspend fun disconnect(
@@ -370,15 +386,20 @@ class AutoConnectCoordinator internal constructor(
 
         private fun canStart(): Boolean = phase == Phase.Idle || phase == Phase.Lost
 
-        private fun canOpenSavedDevice(macAddress: String, fromSystemEvent: Boolean): Boolean {
+        private fun canOpenSavedDevice(
+            macAddress: String,
+            fromSystemEvent: Boolean,
+            systemObservation: Long?,
+        ): Boolean {
             if (fromSystemEvent) {
-                return isAutoConnectEnabled() && canStart() && !systemOpenBlockedByAudio(macAddress)
+                return isAutoConnectEnabled() && canStart() && !systemOpenBlocked(macAddress, systemObservation)
             }
             return !explicitSelectionBlockedByAudio(macAddress)
         }
 
-        fun systemOpenBlockedByAudio(macAddress: String): Boolean =
-            explicitlyDisconnectedAudioAddress == macAddress || isAudioDisconnected(macAddress)
+        fun systemOpenBlocked(macAddress: String, observedAt: Long?): Boolean =
+            explicitlyDisconnectedAudioAddress == macAddress || isAudioDisconnected(macAddress) ||
+                (observedAt != null && observedAt < (lastDisconnectSequence[macAddress] ?: 0L))
 
         private fun explicitSelectionBlockedByAudio(macAddress: String): Boolean =
             explicitlyDisconnectedAudioAddress == macAddress && isAudioDisconnected(macAddress)
@@ -468,8 +489,8 @@ class AutoConnectCoordinator internal constructor(
          * selected demo into a real target.
          */
         private fun onSavedDeviceOpen(event: Event.SavedDeviceOpen) {
-            val (macAddress, _, fromSystemEvent, confirm) = event
-            val allowed = canOpenSavedDevice(macAddress, fromSystemEvent)
+            val (macAddress, _, fromSystemEvent, confirm, systemObservation) = event
+            val allowed = canOpenSavedDevice(macAddress, fromSystemEvent, systemObservation)
             if (confirm?.invoke(allowed) == false || !allowed) return
             val target = CampaignTarget.SavedDevice(macAddress)
             if (target == campaignTarget && isInProgress()) {
@@ -1077,6 +1098,9 @@ class AutoConnectCoordinator internal constructor(
             resolvedTarget = null
             pendingRfcommSelection = null
             currentToken = null
+            (campaignTarget as? CampaignTarget.SavedDevice)?.let {
+                lastDisconnectSequence[it.macAddress] = pilotSequence() + 1
+            }
             publish(ModularConnection.Closed)
             request.acceptedEpoch = attempt
             // The socket release may cross a native call and must not block the serialized event queue.
@@ -1341,6 +1365,7 @@ class AutoConnectCoordinator internal constructor(
                 val expectedRevision: Long?,
                 val fromSystemEvent: Boolean,
                 val confirm: ((Boolean) -> Boolean)?,
+                val systemObservation: Long?,
             ) : Event
             data class Reopen(val expectedRevision: Long?, val fromPhoneLinkReturn: Boolean) : Event
             data object SessionChanged : Event

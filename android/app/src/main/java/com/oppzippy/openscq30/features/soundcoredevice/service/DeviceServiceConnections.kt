@@ -36,6 +36,7 @@ internal class DeviceServiceConnections(
     fun select(
         macAddress: String,
         fromSystemEvent: Boolean = false,
+        systemObservation: Long? = null,
         stopIfRefused: () -> Boolean = { false },
     ): Boolean {
         val address = canonicalMacAddress(macAddress)
@@ -45,8 +46,12 @@ internal class DeviceServiceConnections(
             if (previous != null) {
                 val sameTarget = previous.address == address
                 val joinsManual = !previous.fromSystemEvent && (fromSystemEvent || sameTarget)
-                val joinsSystem = fromSystemEvent && sameTarget
-                if (joinsManual || joinsSystem || (sameTarget && !previous.submitted)) {
+                val joinsSystem = fromSystemEvent && sameTarget &&
+                    (systemObservation ?: 0L) <= (previous.systemObservation ?: 0L)
+                val promotesToManual = !fromSystemEvent && sameTarget && !previous.submitted
+                val staleSystemStart = fromSystemEvent && systemObservation != null &&
+                    modular.systemOpenBlocked(address, systemObservation)
+                if (joinsManual || joinsSystem || promotesToManual || staleSystemStart) {
                     // Android delivered another start ID even though both starts share the attempt.
                     previous.stopIfRefused = stopIfRefused
                     if (!fromSystemEvent) {
@@ -56,7 +61,7 @@ internal class DeviceServiceConnections(
                 }
             }
             latestSelection = nextSelection.incrementAndGet()
-            Selection(latestSelection, address, fromSystemEvent, stopIfRefused).also { pending = it }
+            Selection(latestSelection, address, fromSystemEvent, systemObservation, stopIfRefused).also { pending = it }
         }
         scope.launch {
             val systemStart = synchronized(lock) {
@@ -64,7 +69,7 @@ internal class DeviceServiceConnections(
                 request.submitted = true
                 request.fromSystemEvent
             }
-            modular.requestServiceStart(address, systemStart) { allowed ->
+            modular.requestServiceStart(address, systemStart, request.systemObservation) { allowed ->
                 synchronized(lock) {
                     if (pending !== request) return@requestServiceStart false
                     pending = null
@@ -147,6 +152,7 @@ internal class DeviceServiceConnections(
         val id: Long,
         val address: String,
         var fromSystemEvent: Boolean,
+        val systemObservation: Long?,
         var stopIfRefused: () -> Boolean,
     ) {
         var submitted = false

@@ -82,8 +82,8 @@ class DeviceServiceForegroundNotificationTest {
         val coordinator = mockk<AutoConnectCoordinator>(relaxed = true) {
             every { pilotState } returns state
             every { activeTargetAddress() } returns address
-            every { requestServiceStart(any(), any(), any()) } answers {
-                thirdArg<(Boolean) -> Boolean>()(true)
+            every { requestServiceStart(any(), any(), null, any()) } answers {
+                lastArg<(Boolean) -> Boolean>()(true)
             }
         }
         serviceController = Robolectric.buildService(DeviceService::class.java)
@@ -125,8 +125,8 @@ class DeviceServiceForegroundNotificationTest {
     fun aRefusedDuplicateForegroundStartUsesTheLatestStartIdOnMain() {
         state.value = ModularPilotState(sequence = 1L, view = closedView(1uL).toPilotView())
         val replies = mutableListOf<(Boolean) -> Boolean>()
-        every { deviceService.modularCoordinator.requestServiceStart(any(), any(), any()) } answers {
-            replies += thirdArg<(Boolean) -> Boolean>()
+        every { deviceService.modularCoordinator.requestServiceStart(any(), any(), null, any()) } answers {
+            replies += lastArg<(Boolean) -> Boolean>()
         }
         val intent = Intent(ApplicationProvider.getApplicationContext(), DeviceService::class.java)
             .putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, address)
@@ -168,7 +168,7 @@ class DeviceServiceForegroundNotificationTest {
 
         assertTrue("the same service instance publishes that it is running again", DeviceService.isRunning.value)
         assertEquals(canonicalMacAddress(address), deviceService.modularTargetAddress.value)
-        verify(exactly = 2) { deviceService.modularCoordinator.requestServiceStart(any(), false, any()) }
+        verify(exactly = 2) { deviceService.modularCoordinator.requestServiceStart(any(), false, null, any()) }
     }
 
     @Test
