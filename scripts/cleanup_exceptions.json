@@ -1,9 +1,63 @@
 {
+  "README.md": {
+    "owner": "#555",
+    "reason": "Original project attribution and link to Kyle Scheuing and contributors.",
+    "review": "Recheck the credit and link whenever the text or location changes.",
+    "sha256": "4a4a628e06dc0fa09366adb9c6f08abdf8d5e835d56b910f33c9d73c1df505e0"
+  },
+  "README.md.in": {
+    "owner": "#555",
+    "reason": "Original project attribution and link to Kyle Scheuing and contributors.",
+    "review": "Recheck the credit and link whenever the text or location changes.",
+    "sha256": "4a4a628e06dc0fa09366adb9c6f08abdf8d5e835d56b910f33c9d73c1df505e0"
+  },
+  "README.ru.md": {
+    "owner": "#555",
+    "reason": "Original project attribution and link to Kyle Scheuing and contributors.",
+    "review": "Recheck the credit and link whenever the text or location changes.",
+    "sha256": "016fd9cf9001dbf6c150c2621ccfbc844ae5f0f933330d60620a1e393254017c"
+  },
+  "README.ru.md.in": {
+    "owner": "#555",
+    "reason": "Original project attribution and link to Kyle Scheuing and contributors.",
+    "review": "Recheck the credit and link whenever the text or location changes.",
+    "sha256": "016fd9cf9001dbf6c150c2621ccfbc844ae5f0f933330d60620a1e393254017c"
+  },
+  "android/app/src/main/res/values-ru/strings.xml": {
+    "owner": "#555",
+    "reason": "Original project attribution and link to Kyle Scheuing and contributors.",
+    "review": "Recheck the credit and link whenever the text or location changes.",
+    "sha256": "36f027e5760b54e222e7a47ab35064a7e5fa9bfd873b6c3d015e8ce5c1c9fa3f"
+  },
+  "android/app/src/main/res/values/strings.xml": {
+    "owner": "#555",
+    "reason": "Original project attribution and link to Kyle Scheuing and contributors.",
+    "review": "Recheck the credit and link whenever the text or location changes.",
+    "sha256": "40204b0b6f109b01374abeb18cb8c267b42fc7627e745fa4ead7a50e50102a0a"
+  },
+  "desktop/ui/pages/settings.slint": {
+    "owner": "#555",
+    "reason": "Original project attribution and link to Kyle Scheuing and contributors.",
+    "review": "Recheck the credit and link whenever the text or location changes.",
+    "sha256": "015efe9c4697f1ed79997d7043b8a5402502bdf324bec347c7b1f8326e75a6ca"
+  },
   "docs/evidence/431-android-a6-acceptance.md": {
     "owner": "#591",
     "reason": "The acceptance report still links to the Android source under its current Kotlin package.",
     "review": "Update the link when the app package moves.",
     "sha256": "ac270a50f3785be4e84856a4ba41f5f8e713497dd7f3932528727204bf00fa66"
+  },
+  "docs/evidence/446-tray-panel-acceptance.md": {
+    "owner": "#557",
+    "reason": "Original image paths pinned to their historical Git objects.",
+    "review": "Revalidate the archive links and checksums if the index changes.",
+    "sha256": "fd57180c3529c56b85ce2f729ff7eaba8cab7168eee23a7e10ce187150300e66"
+  },
+  "docs/evidence/screenshots.csv": {
+    "owner": "#557",
+    "reason": "Original image paths pinned to their historical Git objects.",
+    "review": "Revalidate the archive links and checksums if the index changes.",
+    "sha256": "698d73cfad6b82125885ce0f127190f163ec47609dcbee96818beb82ab746447"
   },
   "docs/model-parity-exceptions.md": {
     "owner": "#585",
