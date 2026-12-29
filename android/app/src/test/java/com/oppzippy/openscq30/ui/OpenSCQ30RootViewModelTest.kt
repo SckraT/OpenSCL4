@@ -12,6 +12,8 @@ import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.features.equalizer.storage.LegacyEqualizerProfileDao
 import com.oppzippy.openscq30.features.modular.FakeStoredQuickPresetLibrary
 import com.oppzippy.openscq30.features.modular.ModularDeviceService
+import com.oppzippy.openscq30.features.modular.ModularPilotAction
+import com.oppzippy.openscq30.features.modular.ModularPilotActionRequest
 import com.oppzippy.openscq30.features.modular.ModularPilotCommandFailure
 import com.oppzippy.openscq30.features.modular.ModularPilotConnection
 import com.oppzippy.openscq30.features.modular.ModularPilotFailure
@@ -31,7 +33,9 @@ import com.oppzippy.openscq30.features.modular.ModularPilotWriteOutcome
 import com.oppzippy.openscq30.features.modular.ModularSavedTarget
 import com.oppzippy.openscq30.features.modular.ModularSessionToken
 import com.oppzippy.openscq30.features.modular.SavedDevicesCatalog
+import com.oppzippy.openscq30.features.modular.StoredPresetApplications
 import com.oppzippy.openscq30.features.modular.StoredQuickPresetsState
+import com.oppzippy.openscq30.features.modular.applySurfaceQuickPreset
 import com.oppzippy.openscq30.features.modular.snapshot
 import com.oppzippy.openscq30.features.modular.snapshot as fakeSnapshot
 import com.oppzippy.openscq30.features.modular.summaryRes
@@ -46,9 +50,13 @@ import com.oppzippy.openscq30.features.statusnotification.storage.FeaturedSettin
 import com.oppzippy.openscq30.features.statusnotification.storage.QuickPresetSlot
 import com.oppzippy.openscq30.features.statusnotification.storage.QuickPresetSlotDao
 import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
+import com.oppzippy.openscq30.lib.bindings.clientPresetSummary
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
 import com.oppzippy.openscq30.lib.wrapper.QuickPreset
+import com.oppzippy.openscq30.lib.wrapper.QuickPresetField
+import com.oppzippy.openscq30.lib.wrapper.Setting
 import com.oppzippy.openscq30.lib.wrapper.Value
+import com.oppzippy.openscq30.lib.wrapper.toValue
 import com.oppzippy.openscq30.test.MainDispatcherRule
 import com.oppzippy.openscq30.ui.deviceselection.ActiveDeviceState
 import com.oppzippy.openscq30.ui.deviceselection.AppControl
@@ -71,7 +79,9 @@ import io.mockk.unmockkStatic
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -101,6 +111,7 @@ class OpenSCQ30RootViewModelTest {
     private lateinit var modularService: ModularDeviceService
     private lateinit var modularCoordinator: AutoConnectCoordinator
     private lateinit var modularPilotSurfacePresenter: ModularPilotSurfacePresenter
+    private lateinit var applications: StoredPresetApplications
     private lateinit var modularState: MutableStateFlow<ModularPilotState>
     private lateinit var modularTarget: MutableStateFlow<String?>
     private lateinit var quickPresetSlotDao: QuickPresetSlotDao
@@ -128,6 +139,8 @@ class OpenSCQ30RootViewModelTest {
         every { modularCoordinator.pilotState } returns modularState
         modularPilotSurfacePresenter = mockk(relaxed = true)
         modularService = mockk(relaxed = true)
+        applications = StoredPresetApplications(modularService, modularState)
+        every { modularCoordinator.presetApplications } returns applications
         quickPresetSlotDao = mockk(relaxed = true)
         featuredSettingSlotDao = mockk(relaxed = true)
         storedPresets = FakeStoredQuickPresetLibrary()
@@ -1703,15 +1716,21 @@ class OpenSCQ30RootViewModelTest {
         val mac = "AA:BB:CC:DD:EE:FF"
         viewModel.selectDevice(mac)
         attachService()
-        modularState.value = stateOf(sequence = 1, connection = ModularPilotConnection.Connecting)
+        applications.publish { stateOf(sequence = it, connection = ModularPilotConnection.Connecting) }
         modularTarget.value = mac
-        modularState.value = stateOf(
-            sequence = 2,
-            revision = 1,
-            connection = ModularPilotConnection.Ready(readySnapshot(model)),
-            token = token,
-            generation = generation,
-        )
+        publishReady(token = token, model = model, generation = generation)
+    }
+
+    private fun publishReady(token: Long, model: String = "A3954", generation: Long = 1, revision: Long = 1) {
+        applications.publish {
+            stateOf(
+                sequence = it,
+                revision = revision,
+                connection = ModularPilotConnection.Ready(readySnapshot(model)),
+                token = token,
+                generation = generation,
+            )
+        }
     }
 
     private fun presetsOf(vararg presets: Pair<String, Long>): StoredQuickPresetsState =
@@ -1739,6 +1758,111 @@ class OpenSCQ30RootViewModelTest {
         viewModel.applyModularStoredPreset(requireNotNull(state.storedPresetTarget(shown)))
     }
 
+    private suspend fun applyFromNotification(name: String, revision: Long): ModularPilotStoredPresetResult? {
+        val shown = modularState.value
+        val request = ModularPilotActionRequest(
+            action = ModularPilotAction.QUICK_PRESET,
+            sequence = shown.sequence,
+            processId = "test",
+            sessionGeneration = shown.sessionToken?.generation,
+            viewRevision = shown.view.revision,
+            presetModel = "A3954",
+            presetName = name,
+            presetRevision = revision,
+        )
+        return applySurfaceQuickPreset(request, storedPresets, applications)
+    }
+
+    @Test
+    fun callbacksOfTwoOverlappingApplicationsCannotEstablishDeviceOrder() = runBlocking {
+        storedPresets.presetsResult = presetsOf("A" to 1L, "B" to 2L)
+        val screen = CompletableDeferred<ModularPilotStoredPresetResult>()
+        val notification = CompletableDeferred<ModularPilotStoredPresetResult>()
+        storedPresets.applyHandler = { _, name, _ -> if (name == "A") screen.await() else notification.await() }
+        showModularReady()
+        clickDisplayed("A")
+        val response = async(start = CoroutineStart.UNDISPATCHED) { applyFromNotification("B", 2L) }
+
+        // Two confirmed no-ops can share a device revision. Callback order does not prove execution order.
+        screen.complete(confirmedApply(1L))
+        notification.complete(confirmedApply(2L))
+        assertEquals(confirmedApply(2L), response.await())
+        assertNull(modularState.value.lastAppliedPreset)
+        assertNull(viewModel.modularStoredPresets.value.lastApplied)
+
+        // A later uncontested action establishes a fresh mark.
+        storedPresets.applyHandler = { _, _, revision -> confirmedApply(revision) }
+        clickDisplayed("A")
+        assertEquals("A", viewModel.modularStoredPresets.value.lastApplied)
+    }
+
+    @Test
+    fun receiptCannotMoveTheMarkAndATargetChangeRetiresTheNotificationEvenWithTheSameToken() = runBlocking {
+        storedPresets.presetsResult = presetsOf("A" to 1L, "B" to 2L)
+        storedPresets.result = confirmedApply(1L)
+        showModularReady()
+        clickDisplayed("A")
+        storedPresets.result = ModularPilotStoredPresetResult(
+            ModularPilotWriteOutcome.Accepted(readySnapshot("A3954")),
+            omittedFields = 0,
+            presetRevision = 0L,
+        )
+        val before = modularState.value
+        assertEquals(storedPresets.result, applyFromNotification("B", 2L))
+        assertEquals(before, modularState.value)
+        assertEquals("A", viewModel.modularStoredPresets.value.lastApplied)
+
+        val delayed = CompletableDeferred<ModularPilotStoredPresetResult>()
+        storedPresets.applyHandler = { _, _, _ -> delayed.await() }
+        val response = async(start = CoroutineStart.UNDISPATCHED) { applyFromNotification("B", 2L) }
+        applications.publish { before.copy(sequence = it, targetKey = before.targetKey + 1) }
+        assertNull(modularState.value.lastAppliedPreset)
+        delayed.complete(confirmedApply(2L))
+        assertNull(response.await())
+        assertNull(viewModel.modularStoredPresets.value.lastApplied)
+        assertEquals(listOf(1L, 2L, 2L), storedPresets.appliedPresetRevisions)
+    }
+
+    @Test
+    fun aNotificationApplicationReplacesTheScreenMarkAndSurvivesReentry() = runBlocking {
+        val fields = listOf(QuickPresetField("wearingDetection", true.toValue(), true))
+        storedPresets.presetsResult = StoredQuickPresetsState.Available(
+            listOf(
+                QuickPreset("Дорога", fields, 4L),
+                QuickPreset("Работа", fields, 5L),
+                QuickPreset("Дом", fields, 6L),
+            ),
+        )
+        storedPresets.applyHandler = { _, _, revision -> confirmedApply(revision) }
+        showModularReady()
+        clickDisplayed("Дорога")
+        assertEquals("Дорога", viewModel.modularStoredPresets.value.lastApplied)
+
+        val shown = modularState.value
+        val result = applyFromNotification("Работа", 5L)
+        assertEquals(confirmedApply(5L), result)
+        assertEquals("Работа", viewModel.modularStoredPresets.value.lastApplied)
+        assertEquals(5L, viewModel.modularStoredPresets.value.lastAppliedRevision)
+        assertTrue(modularState.value.sequence > shown.sequence)
+        assertEquals(shown.view, modularState.value.view)
+
+        store.clear()
+        serviceRunning.value = true
+        every { modularCoordinator.activeTargetAddress() } returns DISPLAYED_TARGET
+        viewModel = newViewModel()
+        store = ViewModelStore().apply { put("reopened", viewModel) }
+        attachService()
+        assertEquals("Работа", viewModel.modularStoredPresets.value.lastApplied)
+        assertEquals(5L, viewModel.modularStoredPresets.value.lastAppliedRevision)
+        val state = viewModel.modularStoredPresets.value
+        val settings = mapOf("wearingDetection" to Setting.ToggleSetting(true))
+        assertEquals(
+            listOf("MatchesCurrent", "Applied", "MatchesCurrent"),
+            state.presets.map { clientPresetSummary(it, settings, state.lastApplied).status },
+        )
+        assertEquals(listOf(4L, 5L), storedPresets.appliedPresetRevisions)
+    }
+
     @Test
     fun appliedPresetMarkClearsOnANewGenerationOrSessionOfTheSameModel() {
         storedPresets.result = confirmedApply(4L)
@@ -1748,13 +1872,7 @@ class OpenSCQ30RootViewModelTest {
         assertEquals(4L, viewModel.modularStoredPresets.value.lastAppliedRevision)
 
         // Same model and token, but a new connection generation: the old device's mark must clear.
-        modularState.value = stateOf(
-            sequence = 3,
-            revision = 1,
-            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
-            token = 9,
-            generation = 2,
-        )
+        publishReady(token = 9, generation = 2)
         assertNull(viewModel.modularStoredPresets.value.lastApplied)
         assertNull(viewModel.modularStoredPresets.value.lastAppliedRevision)
 
@@ -1762,13 +1880,7 @@ class OpenSCQ30RootViewModelTest {
         assertEquals("В дороге", viewModel.modularStoredPresets.value.lastApplied)
         assertEquals(4L, viewModel.modularStoredPresets.value.lastAppliedRevision)
         // Same model with a new session token (another device of the same model) clears it too.
-        modularState.value = stateOf(
-            sequence = 4,
-            revision = 1,
-            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
-            token = 10,
-            generation = 1,
-        )
+        publishReady(token = 10)
         assertNull(viewModel.modularStoredPresets.value.lastApplied)
         assertNull(viewModel.modularStoredPresets.value.lastAppliedRevision)
     }
@@ -2190,13 +2302,7 @@ class OpenSCQ30RootViewModelTest {
                 presetsOf("A" to 2L)
             }
         }
-        modularState.value = stateOf(
-            sequence = 3,
-            revision = 1,
-            connection = ModularPilotConnection.Ready(readySnapshot("A3062")),
-            token = 10,
-            generation = 1,
-        )
+        publishReady(token = 10, model = "A3062")
         assertTrue(bStarted)
 
         // The late refusal of the first device must neither reload the old model nor invalidate the
@@ -2232,13 +2338,7 @@ class OpenSCQ30RootViewModelTest {
             reads += 1
             presetsOf("A" to 1L)
         }
-        modularState.value = stateOf(
-            sequence = 3,
-            revision = 1,
-            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
-            token = 10,
-            generation = 1,
-        )
+        publishReady(token = 10)
         val readsAfterSwitch = reads
 
         delayed.complete(
@@ -2278,13 +2378,7 @@ class OpenSCQ30RootViewModelTest {
         firstStarted.await()
 
         // Another device of the same model takes over and applies the record itself.
-        modularState.value = stateOf(
-            sequence = 3,
-            revision = 1,
-            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
-            token = 10,
-            generation = 1,
-        )
+        publishReady(token = 10)
         clickDisplayed("A")
         assertEquals("A", viewModel.modularStoredPresets.value.lastApplied)
         assertEquals(1L, viewModel.modularStoredPresets.value.lastAppliedRevision)
@@ -2419,7 +2513,7 @@ class OpenSCQ30RootViewModelTest {
         // A store update starts a read that is still running when the connection closes.
         storedPresets.emitStoreUpdate()
         readStarted.await()
-        modularState.value = closedPilotState(sequence = 3)
+        applications.publish { closedPilotState(sequence = it) }
 
         readResult.complete(presetsOf("A" to 1L))
 
@@ -2450,13 +2544,7 @@ class OpenSCQ30RootViewModelTest {
         migrationStarted.await()
 
         // Another device takes over and reads its own list.
-        modularState.value = stateOf(
-            sequence = 3,
-            revision = 1,
-            connection = ModularPilotConnection.Ready(readySnapshot("A3062")),
-            token = 10,
-            generation = 1,
-        )
+        publishReady(token = 10, model = "A3062")
         assertEquals(
             listOf("B" to 9L),
             viewModel.modularStoredPresets.value.presets.map { it.name to it.revision },
@@ -2491,13 +2579,7 @@ class OpenSCQ30RootViewModelTest {
         heldStarted.await()
 
         // The same session reconnects: the new connection generation reads its own list.
-        modularState.value = stateOf(
-            sequence = 3,
-            revision = 1,
-            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
-            token = 9,
-            generation = 2,
-        )
+        publishReady(token = 9, generation = 2)
         assertEquals(
             listOf("A" to 2L),
             viewModel.modularStoredPresets.value.presets.map { it.name to it.revision },
@@ -2577,13 +2659,7 @@ class OpenSCQ30RootViewModelTest {
         }
 
         // Another device of the same model replaces the session the card was composed for.
-        modularState.value = stateOf(
-            sequence = 3,
-            revision = 1,
-            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
-            token = 10,
-            generation = 1,
-        )
+        publishReady(token = 10)
 
         onClick()
         assertTrue("a card of a replaced session is not applied", storedPresets.applied.isEmpty())
@@ -2787,12 +2863,7 @@ class OpenSCQ30RootViewModelTest {
             assertEquals(ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.Unconfirmed), outcome)
 
             phoneLinkSignals.value = PhoneLinkSignals(BluetoothAccess.Ready)
-            modularState.value = stateOf(
-                sequence = 4,
-                revision = 2,
-                connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
-                token = 10,
-            )
+            publishReady(token = 10, revision = 2)
             storedPresets.writeHandler = null
             storedPresets.presetsResult = presetsOf(name to 3L)
             viewModel.saveModularStoredPreset(name)
@@ -2811,12 +2882,7 @@ class OpenSCQ30RootViewModelTest {
         storedPresets.applyHandler = { _, _, _ -> delayed.await() }
         clickDisplayed("A")
         loseLinkWithLastConfirmedSnapshot()
-        modularState.value = stateOf(
-            sequence = 4,
-            revision = 3,
-            connection = ModularPilotConnection.Ready(readySnapshot("A3954")),
-            token = 9,
-        )
+        publishReady(token = 9, revision = 3)
         storedPresets.applyHandler = { _, _, _ -> confirmedApply(2L) }
         clickDisplayed("B")
         val recovered = viewModel.modularStoredPresets.value
@@ -2838,19 +2904,21 @@ class OpenSCQ30RootViewModelTest {
     }
 
     private fun loseLinkWithLastConfirmedSnapshot() {
-        modularState.value = stateOf(
-            sequence = 3,
-            revision = 2,
-            connection = ModularPilotConnection.Failed(
-                failure = com.oppzippy.openscq30.features.modular.ModularPilotFailure.Transport(
-                    stage = ModularPilotIoStage.RECEIVE,
-                    failure = ModularPilotTransportFailure.DISCONNECTED,
+        applications.publish {
+            stateOf(
+                sequence = it,
+                revision = 2,
+                connection = ModularPilotConnection.Failed(
+                    failure = com.oppzippy.openscq30.features.modular.ModularPilotFailure.Transport(
+                        stage = ModularPilotIoStage.RECEIVE,
+                        failure = ModularPilotTransportFailure.DISCONNECTED,
+                    ),
+                    lastConfirmed = readySnapshot("A3954"),
                 ),
-                lastConfirmed = readySnapshot("A3954"),
-            ),
-            token = 9,
-            generation = 1,
-        )
+                token = 9,
+                generation = 1,
+            )
+        }
         assertTrue(viewModel.modularScreenState.value?.pilotState?.view?.connection is ModularPilotConnection.Failed)
     }
 }

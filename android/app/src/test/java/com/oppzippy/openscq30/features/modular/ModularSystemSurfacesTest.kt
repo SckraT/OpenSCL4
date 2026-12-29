@@ -449,7 +449,14 @@ class ModularSystemSurfacesTest {
             presetRevision = 7L,
         )
 
-        val result = requireNotNull(applySurfaceQuickPreset(request, library, service) { blocked })
+        val shown = ModularPilotState(
+            sequence = 5L,
+            view = view(2L, ModularPilotConnection.Ready(snapshot().toPilotSnapshot())),
+            sessionToken = ModularSessionToken(3L),
+        )
+        val applications = StoredPresetApplications(service, MutableStateFlow(shown))
+        val result = requireNotNull(applySurfaceQuickPreset(request, library, applications) { blocked })
+        assertNull(applications.current.lastAppliedPreset)
 
         assertEquals(ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.Unconfirmed), result.outcome)
         assertEquals("a downgraded result names no record version", 0L, result.presetRevision)

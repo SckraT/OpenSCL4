@@ -8,6 +8,7 @@ import com.oppzippy.openscq30.features.modular.ModularSessionLifecycleTimeoutExc
 import com.oppzippy.openscq30.features.modular.ModularSessionTarget
 import com.oppzippy.openscq30.features.modular.ModularSessionToken
 import com.oppzippy.openscq30.features.modular.SessionStageObservation
+import com.oppzippy.openscq30.features.modular.StoredPresetApplications
 import com.oppzippy.openscq30.features.modular.toPilotView
 import com.oppzippy.openscq30.features.modular.toStageObservation
 import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
@@ -80,6 +81,9 @@ class AutoConnectCoordinator internal constructor(
         targetResolver = targetResolver,
         phoneLinkSignals = phoneLinkSignals,
     )
+
+    internal val presetApplications: StoredPresetApplications
+        get() = pilot.presetApplications
 
     /** The session state the pilot renders, including the recovery window and its typed failure. */
     val sessionView: StateFlow<ModularSessionView>
@@ -206,9 +210,9 @@ class AutoConnectCoordinator internal constructor(
          * published revision and never restarts, so a surface can order revisions across session
          * replacements.
          */
-        private var publishSequence = 0L
         private var lastStage: SessionStageObservation? = null
         private val _pilotState = MutableStateFlow(ModularPilotState(0, _view.value.toPilotView()))
+        val presetApplications = StoredPresetApplications(service, _pilotState)
         val pilotState: StateFlow<ModularPilotState> = _pilotState.asStateFlow()
 
         /** The session that currently owns the displayed state, if any. */
@@ -1315,15 +1319,16 @@ class AutoConnectCoordinator internal constructor(
         private fun publishView(view: ModularSessionView) {
             logStage(view.connection)
             _view.value = view
-            publishSequence += 1
-            _pilotState.value = ModularPilotState(
-                publishSequence,
-                view.toPilotView(),
-                currentToken,
-                targetKey = targetKey,
-                awaitingAudioProfile = phase == Phase.AudioPaused,
-                savedTarget = (campaignTarget as? CampaignTarget.SavedDevice)?.identity,
-            )
+            presetApplications.publish { sequence ->
+                ModularPilotState(
+                    sequence = sequence,
+                    view = view.toPilotView(),
+                    sessionToken = currentToken,
+                    targetKey = targetKey,
+                    awaitingAudioProfile = phase == Phase.AudioPaused,
+                    savedTarget = (campaignTarget as? CampaignTarget.SavedDevice)?.identity,
+                )
+            }
         }
 
         private fun logStage(connection: ModularConnection) {
