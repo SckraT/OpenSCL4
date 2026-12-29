@@ -669,18 +669,18 @@ fn confirmation_actions_stay_inside_the_card_for_user_supplied_names() {
         window.global::<Actions>().invoke_set_content_scale(2);
         for long in [false, true] {
             state.set_deleting_preset("длинное имя ".repeat(if long { 200 } else { 1 }).into());
-            settle();
-            let card = dialog_card(window);
-            let actions = last_in(&card, "DialogActions");
-            for button in actions
-                .query_descendants()
-                .match_inherits("Button")
-                .find_all()
-            {
-                assert_inside(&card, &button, 3.);
-            }
-            if !long {
-                assert!(card.size().height < 400.);
+            let body = check_frame(window, 2);
+            if long {
+                let prompt = last_in(&body, "DialogDescription");
+                let initial = prompt.absolute_position().y;
+                key(window, Key::Tab);
+                key(window, Key::Tab);
+                key(window, Key::PageDown);
+                assert!(prompt.absolute_position().y < initial);
+                key(window, Key::PageUp);
+                assert_eq!(prompt.absolute_position().y, initial);
+            } else {
+                assert!(dialog_card(window).size().height < 400.);
             }
             key(window, Key::Escape);
             assert_eq!(state.get_deleting_preset(), "");

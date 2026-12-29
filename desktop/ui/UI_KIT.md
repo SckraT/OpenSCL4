@@ -395,7 +395,8 @@ Rules:
   Actions wrap to a second line when their labels need it. Place variable content in a single `DialogBody`
   between the header and actions. Its viewport can shrink to the remaining height, and its list takes its
   natural height at `visible-width`. Use `scroll-description` for confirmations containing user-supplied names.
-  Short confirmations keep their natural height. The model picker keeps search above its scrollable grid.
+  Short confirmations keep their natural height. Tab to an overflowing prompt and use Page Down or Page Up
+  to read it. The model picker keeps search above its scrollable grid.
 - Tab and Shift+Tab stay in the top dialog. Escape follows Close, including when a confirmation covers an
   editor. Keep the whole focus ring in the viewport and preserve input, selection and the current row on resize.
   Pass the viewport's `visible-height` to `DialogItemFocus` and `Toggle` as `viewport-height` for resize.

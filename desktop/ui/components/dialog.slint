@@ -48,6 +48,33 @@ component DialogDescription inherits Text {
     wrap: word-wrap;
 }
 
+// A confirmation has no interactive rows for Tab to reveal. Only an overflowing prompt needs a stop.
+component ConfirmationPrompt inherits FocusScope {
+    in property <string> text;
+    preferred-height: body.preferred-height;
+    min-height: 0px;
+    enabled: body.content-height > body.visible-height;
+    key-pressed(event) => {
+        if event.text != Key.PageDown && event.text != Key.PageUp { return reject; }
+        let step = max(1px, body.visible-height - Theme.space-6);
+        body.content-y = clamp(body.content-y + (event.text == Key.PageDown ? -step : step),
+            body.visible-height - body.content-height, 0px);
+        accept
+    }
+    body := DialogBody {
+        DialogDescription { text: root.text; }
+    }
+    if root.has-focus: Rectangle {
+        x: -3px;
+        y: -3px;
+        width: root.width + 6px;
+        height: root.height + 6px;
+        border-width: 2px;
+        border-radius: Theme.radius-control;
+        border-color: Theme.primary;
+    }
+}
+
 export component DialogFrame inherits Rectangle {
     in property <bool> opened;
     in property <string> title;
@@ -103,8 +130,8 @@ export component DialogFrame inherits Rectangle {
                         }
                     }
                 }
-                if root.scroll-description: DialogBody {
-                    DialogDescription { text: root.description; }
+                if root.scroll-description: ConfirmationPrompt {
+                    text: root.description;
                 }
                 if !root.scroll-description && root.description != "": DialogDescription {
                     text: root.description;
