@@ -2002,10 +2002,10 @@ pub(super) fn install_actions(window: &AppWindow, clipboard: app_transfer::Clipb
             backend.render_tray();
         });
     });
-    actions.on_preset_delete(|name| {
+    actions.on_preset_delete(|selection| {
         with_backend(|backend| {
             if let Some(window) = backend.window_state() {
-                backend.library().delete_preset(&window, name.as_str());
+                backend.library().delete_preset(&window, &selection);
             }
             backend.render_tray();
         });
@@ -2152,12 +2152,12 @@ pub(super) fn install_actions(window: &AppWindow, clipboard: app_transfer::Clipb
             }
         });
     });
-    actions.on_preset_toggle(|name, id, enabled| {
+    actions.on_preset_toggle(|selection, id, enabled| {
         with_backend(|backend| {
             if let Some(window) = backend.window_state() {
                 backend
                     .library()
-                    .toggle_preset_field(&window, name.as_str(), id.as_str(), enabled);
+                    .toggle_preset_field(&window, &selection, id.as_str(), enabled);
             }
             backend.render_tray();
         });

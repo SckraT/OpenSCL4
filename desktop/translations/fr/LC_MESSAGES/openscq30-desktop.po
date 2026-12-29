@@ -949,6 +949,9 @@ msgstr "Enregistrez vos réglages actuels et choisissez ceux à appliquer ensemb
 msgid "Create preset"
 msgstr "Créer un préréglage"
 
+msgid "The preset or connection changed. Select the preset again."
+msgstr "Le préréglage ou la connexion a changé. Sélectionnez à nouveau le préréglage."
+
 msgid "Settings in these presets are unavailable now, so they will not be applied."
 msgstr "Certains reglages de ces prereglages ne sont pas disponibles actuellement et ne seront pas appliques."
 

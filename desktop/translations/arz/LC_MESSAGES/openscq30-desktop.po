@@ -961,6 +961,9 @@ msgstr "احفظ إعداداتك الحالية واختار اللي عايز 
 msgid "Create preset"
 msgstr "اعمل إعداد سريع"
 
+msgid "The preset or connection changed. Select the preset again."
+msgstr "الإعداد المحفوظ أو الاتصال اتغيّر. اختار الإعداد المحفوظ من تاني."
+
 msgid "Settings in these presets are unavailable now, so they will not be applied."
 msgstr "بعض الإعدادات في البرستات دي مش متاحة دلوقتي، فمش هتتطبق."
 

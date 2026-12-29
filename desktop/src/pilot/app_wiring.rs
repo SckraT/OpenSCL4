@@ -6165,7 +6165,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             let presets: Vec<String> = state
                 .get_preset_cards()
                 .iter()
-                .map(|preset| preset.name.to_string())
+                .map(|preset| preset.target.name.to_string())
                 .collect();
             assert_eq!(vec![PRESET.to_string()], presets);
         }
@@ -6440,6 +6440,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                 app.get_preset_cards()
                     .row_data(0)
                     .expect("the unchanged preset card is published again")
+                    .target
                     .name
                     .as_str()
             );
@@ -8816,7 +8817,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let removed = listed
             .admit(TrayPanelAction::ApplyPreset("Второй".into()))
             .expect("the ready view admits the other saved preset");
-        actions.invoke_preset_delete("Второй".into());
+        actions.invoke_preset_delete(displayed_preset(&window, "Второй"));
         wait(
             &window,
             &events,
@@ -8845,6 +8846,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let stale = tray_panel_view()
             .admit(TrayPanelAction::ApplyPreset(PRESET.into()))
             .expect("the first record's ready view admits the preset");
+        let previous_device = displayed_preset(&window, PRESET);
         actions.invoke_connect("1".into());
         wait(
             &window,
@@ -8861,6 +8863,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         assert!(!second_target.still_admits(&stale));
         assert!(!tray_apply_preset_request(&stale));
         assert_eq!(None, second_target.pending_preset);
+        assert_stale_edits_refused(&window, previous_device);
         assert!(
             second_target
                 .presets
@@ -10111,12 +10114,22 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     }
 
     /// The published preset cards as their names and marks.
+    fn displayed_preset(window: &AppWindow, name: &str) -> crate::PresetTarget {
+        window
+            .global::<AppState>()
+            .get_preset_cards()
+            .iter()
+            .map(|card| card.target)
+            .find(|target| target.name.as_str() == name)
+            .expect("the displayed preset")
+    }
+
     fn preset_marks(window: &AppWindow) -> Vec<(String, i32)> {
         window
             .global::<AppState>()
             .get_preset_cards()
             .iter()
-            .map(|card| (card.name.to_string(), card.status))
+            .map(|card| (card.target.name.to_string(), card.status))
             .collect()
     }
 
@@ -10322,6 +10335,302 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         );
     }
 
+    fn assert_stale_edits_refused(window: &AppWindow, stale: crate::PresetTarget) {
+        let state = window.global::<AppState>();
+        let actions = window.global::<Actions>();
+        let current = displayed_preset(window, PRESET);
+        assert_ne!(current, stale);
+        let before = tray_panel_view().presets;
+        let marks = preset_marks(window);
+
+        actions.invoke_preset_edit(PRESET.into());
+        actions.invoke_preset_toggle(stale.clone(), "manualNoiseCanceling".into(), false);
+        assert!(state.get_preset_selection_expired());
+        assert_eq!(state.get_editing_preset().as_str(), PRESET);
+        assert_eq!(current, displayed_preset(window, PRESET));
+        assert_eq!(before, tray_panel_view().presets);
+        assert_eq!(marks, preset_marks(window));
+
+        actions.invoke_preset_edit("".into());
+        assert!(!state.get_preset_selection_expired());
+        actions.invoke_preset_delete(stale);
+        assert!(state.get_preset_selection_expired());
+        assert_eq!(current, displayed_preset(window, PRESET));
+        assert_eq!(before, tray_panel_view().presets);
+        assert_eq!(marks, preset_marks(window));
+    }
+
+    #[test]
+    fn a_stale_edit_preserves_the_applied_mark_on_an_identical_local_replacement() {
+        let (directory, window, events, _opener) = migrated_window();
+        let actions = window.global::<Actions>();
+        let store = openscl4_profiles::ProfileStore::new(super::super::migration::destination(
+            directory.path(),
+        ));
+        let read = || store.load_versioned_library().unwrap().unwrap();
+        actions.invoke_preset_create(PRESET.into(), true);
+        let stale = displayed_preset(&window, PRESET);
+        let before = read();
+        actions.invoke_preset_create(PRESET.into(), true);
+        assert_eq!(before.library, read().library);
+        actions.invoke_apply_preset(PRESET.into());
+        wait(
+            &window,
+            &events,
+            "the current preset marked as applied",
+            |w| preset_card_status(w, PRESET) == Some(2),
+        );
+        let latest = read();
+        assert_stale_edits_refused(&window, stale);
+        assert_eq!(read(), latest);
+        super::stop();
+    }
+
+    fn show_seventh_revision(
+        window: &AppWindow,
+        store: &openscl4_profiles::ProfileStore,
+    ) -> openscl4_profiles::VersionedLibrary {
+        // The migrated preset starts at revision one. Six edits restore the original settings.
+        let actions = window.global::<Actions>();
+        for edit in 0..6 {
+            actions.invoke_preset_toggle(
+                displayed_preset(window, PRESET),
+                "manualNoiseCanceling".into(),
+                edit % 2 == 1,
+            );
+        }
+        let shown = store.load_versioned_library().unwrap().unwrap();
+        let old = shown
+            .library
+            .snapshot
+            .quick_preset("A3954", PRESET)
+            .unwrap();
+        assert_eq!(shown.quick_preset_revision(&old.key), Some(7));
+        shown
+    }
+
+    fn recreate_preset_externally(store: &openscl4_profiles::ProfileStore, name: &str) {
+        let saved = store.load_versioned_library().unwrap().unwrap().library;
+        let mut removed = saved.clone();
+        removed
+            .snapshot
+            .quick_presets
+            .retain(|p| p.key.model != "A3954" || p.key.name != name);
+        store.replace_library(&removed).unwrap();
+        store.replace_library(&saved).unwrap();
+    }
+
+    #[test]
+    fn a_recreated_preset_refuses_the_previous_records_retry_after_refresh() {
+        let (directory, window, events, _opener, ledger) = standard_fault_window();
+        fail_prepared_preset(&window, &events, &ledger);
+        let target = displayed_preset(&window, PRESET);
+        let store = openscl4_profiles::ProfileStore::new(
+            directory.path().join("preset-fault-profiles.json"),
+        );
+        recreate_preset_externally(&store, PRESET);
+        window.global::<Actions>().invoke_preset_delete(target);
+        assert!(window.global::<AppState>().get_preset_selection_expired());
+        let frames_before = ledger.frames().len();
+        press_stale_retry(&window, &ledger, frames_before);
+        assert_preset_mark(&window, Some(TrayPresetState::NotApplied));
+        super::stop();
+    }
+
+    #[test]
+    fn a_recreated_preset_cannot_inherit_the_applied_mark_or_tray_request() {
+        check_recreated_preset_mark(false);
+    }
+
+    #[test]
+    fn a_recreated_preset_cannot_inherit_an_in_flight_confirmation() {
+        check_recreated_preset_mark(true);
+    }
+
+    fn check_recreated_preset_mark(in_flight: bool) {
+        let (directory, window, events, _opener) = migrated_window();
+        let actions = window.global::<Actions>();
+        let store = openscl4_profiles::ProfileStore::new(super::super::migration::destination(
+            directory.path(),
+        ));
+        let read = || store.load_versioned_library().unwrap().unwrap();
+        let shown = show_seventh_revision(&window, &store);
+        let old = shown
+            .library
+            .snapshot
+            .quick_preset("A3954", PRESET)
+            .unwrap();
+        let target = displayed_preset(&window, PRESET);
+        let admitted = tray_panel_view()
+            .admit(TrayPanelAction::ApplyPreset(PRESET.into()))
+            .unwrap();
+        assert!(tray_apply_preset_request(&admitted));
+        if in_flight {
+            assert!(tray_panel_view().pending_preset.is_some());
+        } else {
+            wait(&window, &events, "the applied record", |w| {
+                preset_card_status(w, PRESET) == Some(2)
+            });
+        }
+        recreate_preset_externally(&store, PRESET);
+        let newer = read();
+        assert_eq!(newer.quick_preset_revision(&old.key), Some(8));
+        actions.invoke_preset_delete(target);
+        assert!(window.global::<AppState>().get_preset_selection_expired());
+        assert_eq!(newer, read());
+        wait(&window, &events, "the first record's confirmation", |_| {
+            tray_panel_view().pending_preset.is_none()
+        });
+        assert_preset_mark(&window, Some(TrayPresetState::MatchesCurrent));
+        assert!(!tray_panel_view().still_admits(&admitted));
+        assert!(!tray_apply_preset_request(&admitted));
+        super::stop();
+    }
+
+    #[test]
+    fn a_stale_edit_of_another_record_keeps_the_applied_mark_and_revision() {
+        let (directory, window, events, _opener) = migrated_window();
+        let actions = window.global::<Actions>();
+        let store = openscl4_profiles::ProfileStore::new(super::super::migration::destination(
+            directory.path(),
+        ));
+        actions.invoke_preset_create("Другой".into(), false);
+        actions.invoke_preset_edit("".into());
+        actions.invoke_apply_preset(PRESET.into());
+        wait(&window, &events, "the applied record", |w| {
+            preset_card_status(w, PRESET) == Some(2)
+        });
+        let applied = displayed_preset(&window, PRESET);
+        let other = displayed_preset(&window, "Другой");
+        recreate_preset_externally(&store, "Другой");
+        actions.invoke_preset_delete(other.clone());
+        assert!(window.global::<AppState>().get_preset_selection_expired());
+        assert_ne!(other, displayed_preset(&window, "Другой"));
+        assert_eq!(applied, displayed_preset(&window, PRESET));
+        assert_preset_mark(&window, Some(TrayPresetState::AppliedLast));
+        super::stop();
+    }
+
+    #[test]
+    fn a_stale_delete_cannot_remove_a_replaced_preset() {
+        assert_stale_preset_action(true, false);
+    }
+
+    #[test]
+    fn a_stale_toggle_cannot_edit_a_replaced_preset() {
+        assert_stale_preset_action(false, false);
+    }
+
+    #[test]
+    fn a_stale_delete_cannot_remove_an_identical_recreated_preset() {
+        assert_stale_preset_action(true, true);
+    }
+
+    #[test]
+    fn a_stale_toggle_cannot_edit_an_identical_recreated_preset() {
+        assert_stale_preset_action(false, true);
+    }
+
+    fn assert_stale_preset_action(delete: bool, recreate: bool) {
+        use openscl4_profiles::ProfileStore;
+
+        let (directory, window, _events, _opener) = migrated_window();
+        let state = window.global::<AppState>();
+        state.set_page(Page::Presets);
+        let actions = window.global::<Actions>();
+        let store = ProfileStore::new(super::super::migration::destination(directory.path()));
+        let read = || store.load_versioned_library().unwrap().unwrap();
+        actions.invoke_preset_edit(PRESET.into());
+        let shown = show_seventh_revision(&window, &store);
+        let old = shown
+            .library
+            .snapshot
+            .quick_preset("A3954", PRESET)
+            .unwrap();
+        let selected = displayed_preset(&window, PRESET);
+        let row = state
+            .get_preset_groups()
+            .iter()
+            .flat_map(|group| group.fields.iter().collect::<Vec<_>>())
+            .find(|field| field.id.as_str() == "manualNoiseCanceling")
+            .unwrap();
+        assert_eq!(row.target, selected);
+        if delete {
+            actions.invoke_preset_edit("".into());
+            state.set_deleting_preset(selected.clone());
+        }
+
+        // A second writer changes the store without changing the session snapshot.
+        if recreate {
+            recreate_preset_externally(&store, PRESET);
+        } else {
+            let mut replacement = shown.library.clone();
+            let fields = &mut replacement
+                .snapshot
+                .quick_presets
+                .iter_mut()
+                .find(|p| p.key == old.key)
+                .unwrap()
+                .fields;
+            fields
+                .iter_mut()
+                .find(|field| field.setting_id == "volumeAdjustments")
+                .unwrap()
+                .is_enabled = false;
+            store.replace_library(&replacement).unwrap();
+        }
+        let newer = read();
+        assert_eq!(newer.quick_preset_revision(&old.key), Some(8));
+
+        if delete {
+            actions.invoke_preset_delete(state.get_deleting_preset());
+        } else {
+            actions.invoke_preset_toggle(row.target, row.id, false);
+        }
+        assert_eq!(
+            read(),
+            newer,
+            "the newer preset must survive a stale action"
+        );
+        assert!(state.get_preset_selection_expired());
+        let current = displayed_preset(&window, PRESET);
+        assert_ne!(current, selected);
+
+        let submit = || {
+            if delete {
+                actions.invoke_preset_delete(current.clone());
+            } else {
+                actions.invoke_preset_toggle(current.clone(), "manualNoiseCanceling".into(), false);
+            }
+        };
+        submit();
+        assert!(!state.get_preset_selection_expired());
+        let once = read();
+        let saved = once.library.snapshot.quick_preset("A3954", PRESET);
+        if delete {
+            assert!(saved.is_none());
+        } else {
+            assert_eq!(once.quick_preset_revision(&old.key), Some(9));
+            assert!(
+                !saved
+                    .unwrap()
+                    .fields
+                    .iter()
+                    .find(|f| f.setting_id == "manualNoiseCanceling")
+                    .unwrap()
+                    .is_enabled
+            );
+        }
+        submit();
+        assert!(state.get_preset_selection_expired());
+        assert_eq!(
+            read(),
+            once,
+            "a repeated action cannot edit a later version"
+        );
+        super::stop();
+    }
+
     #[test]
     fn the_preset_editor_saves_its_flags_and_the_applied_mark_clears_when_values_change() {
         let (_directory, window, events, opener) = migrated_window();
@@ -10370,7 +10679,11 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         );
 
         // The user's choice is saved immediately and is part of the preset the session would apply.
-        actions.invoke_preset_toggle(PRESET.into(), "manualNoiseCanceling".into(), false);
+        actions.invoke_preset_toggle(
+            displayed_preset(&window, PRESET),
+            "manualNoiseCanceling".into(),
+            false,
+        );
         assert_eq!(0, window.global::<AppState>().get_preset_skipped());
         let rows: Vec<crate::PresetFieldRow> = window
             .global::<AppState>()
@@ -10590,7 +10903,11 @@ volume_offsets = [999,0,0,0,0,0,0,0]
 
         // The migrated preset's stored field is edited and the preset is applied through the same session.
         actions.invoke_preset_edit(PRESET.into());
-        actions.invoke_preset_toggle(PRESET.into(), "manualNoiseCanceling".into(), false);
+        actions.invoke_preset_toggle(
+            displayed_preset(&window, PRESET),
+            "manualNoiseCanceling".into(),
+            false,
+        );
         actions.invoke_preset_load(PRESET.into());
         actions.invoke_preset_edit("".into());
         actions.invoke_apply_preset(PRESET.into());
@@ -13582,7 +13899,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             "Load republishes the menu's cleared applied mark immediately"
         );
 
-        actions.invoke_preset_delete("Work".into());
+        actions.invoke_preset_delete(displayed_preset(&window, "Work"));
         wait(
             &window,
             &events,
@@ -13674,7 +13991,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             tray_panel_view().pending_preset.is_none()
                 && state() == Some(TrayPresetState::AppliedLast)
         });
-        actions.invoke_preset_delete(name.into());
+        actions.invoke_preset_delete(displayed_preset(&window, name));
         wait(&window, &events, "the applied preset deleted", |_| {
             state().is_none()
         });
@@ -13704,13 +14021,17 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                 .iter()
                 .any(|preset| preset.name == "Другой")
         });
-        actions.invoke_preset_toggle("Другой".into(), "manualNoiseCanceling".into(), false);
+        actions.invoke_preset_toggle(
+            displayed_preset(&window, "Другой"),
+            "manualNoiseCanceling".into(),
+            false,
+        );
         assert_eq!(
             Some(TrayPresetState::AppliedLast),
             state(),
             "editing another preset keeps the applied record's mark"
         );
-        actions.invoke_preset_delete("Другой".into());
+        actions.invoke_preset_delete(displayed_preset(&window, "Другой"));
         wait(&window, &events, "the other preset deleted", |_| {
             tray_panel_view()
                 .presets
@@ -13803,7 +14124,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let stale_delete = tray_panel_view()
             .admit(TrayPanelAction::ApplyPreset(name.into()))
             .expect("the saved record is offered before deletion");
-        actions.invoke_preset_delete(name.into());
+        actions.invoke_preset_delete(displayed_preset(&window, name));
         assert!(
             tray_panel_view()
                 .presets
@@ -14726,7 +15047,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         fail_prepared_preset(&window, &events, &ledger);
         window
             .global::<Actions>()
-            .invoke_preset_delete(PRESET.into());
+            .invoke_preset_delete(displayed_preset(&window, PRESET));
         assert_preset_mark(&window, None);
 
         let frames_before = ledger.frames().len();
@@ -14743,7 +15064,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         fail_prepared_preset(&window, &events, &ledger);
         window
             .global::<Actions>()
-            .invoke_preset_delete(PRESET.into());
+            .invoke_preset_delete(displayed_preset(&window, PRESET));
         assert_preset_mark(&window, None);
         window
             .global::<Actions>()
@@ -14769,7 +15090,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let (_directory, window, events, opener, ledger) = standard_fault_window();
         fail_prepared_preset(&window, &events, &ledger);
         window.global::<Actions>().invoke_preset_toggle(
-            PRESET.into(),
+            displayed_preset(&window, PRESET),
             "manualNoiseCanceling".into(),
             true,
         );
@@ -14825,7 +15146,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             .revision;
         fail_prepared_preset(&window, &events, &ledger);
         window.global::<Actions>().invoke_preset_toggle(
-            "Другой".into(),
+            displayed_preset(&window, "Другой"),
             "volumeAdjustments".into(),
             false,
         );
@@ -14950,6 +15271,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         fail_prepared_preset(&window, &events, &ledger);
         let stale_token = banner_preset_token();
         let generation_before = tray_generation();
+        let previous_link = displayed_preset(&window, PRESET);
         let frames_before_reconnect = ledger.frames().len();
         let links_before = ledger.links_opened();
 
@@ -14980,6 +15302,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             generation_after > generation_before,
             "the reconnect moved the session to a new generation"
         );
+        assert_stale_edits_refused(&window, previous_link);
         assert!(
             ledger.links_opened() > links_before,
             "the session opened a fresh link on the same attempt"
@@ -15046,7 +15369,11 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let actions = window.global::<Actions>();
         actions.invoke_apply_preset(PRESET.into());
         // The record is edited before the queued completion event is applied to the library.
-        actions.invoke_preset_toggle(PRESET.into(), "manualNoiseCanceling".into(), false);
+        actions.invoke_preset_toggle(
+            displayed_preset(&window, PRESET),
+            "manualNoiseCanceling".into(),
+            false,
+        );
         wait(
             &window,
             &events,
@@ -15098,7 +15425,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         assert!(tray_apply_preset(PRESET));
         // The record is edited while the accepted application is still waiting for its typed result.
         window.global::<Actions>().invoke_preset_toggle(
-            PRESET.into(),
+            displayed_preset(&window, PRESET),
             "manualNoiseCanceling".into(),
             true,
         );
@@ -16307,7 +16634,11 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let (directory, window, events, _opener) = migrated_window();
         let actions = window.global::<Actions>();
         actions.invoke_preset_edit(PRESET.into());
-        actions.invoke_preset_toggle(PRESET.into(), "volumeAdjustments".into(), false);
+        actions.invoke_preset_toggle(
+            displayed_preset(&window, PRESET),
+            "volumeAdjustments".into(),
+            false,
+        );
         actions.invoke_preset_edit("".into());
 
         actions.invoke_eq_apply(PROFILE.into());

@@ -949,6 +949,9 @@ msgstr "שמור את ההגדרות הנוכחיות ובחר את אלה שת�
 msgid "Create preset"
 msgstr "צור הגדרה מהירה"
 
+msgid "The preset or connection changed. Select the preset again."
+msgstr "ההגדרה הקבועה או החיבור השתנו. יש לבחור שוב את ההגדרה הקבועה."
+
 msgid "Settings in these presets are unavailable now, so they will not be applied."
 msgstr "חלק מההגדרות בפריסטים האלה אינן זמינות כעת ולכן לא יוחלו."
 

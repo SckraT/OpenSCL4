@@ -104,7 +104,10 @@ mod tests {
     /// The card model the Quick presets page draws two cards from.
     fn two_presets() -> ModelRc<PresetCard> {
         let card = |name: &str| PresetCard {
-            name: name.into(),
+            target: crate::PresetTarget {
+                name: name.into(),
+                ..Default::default()
+            },
             status: 0,
             fields: ModelRc::new(VecModel::<SharedString>::from(Vec::<SharedString>::new())),
             more: 0,

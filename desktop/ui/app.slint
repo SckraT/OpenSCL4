@@ -20,6 +20,7 @@ import { PresetsPage, CreatePresetDialog, PresetEditorDialog, LoadPresetDialog, 
 export { Theme, PaletteChoice, AppState, Actions, Page, Connection, FailureKind, DeviceUnavailable, DeviceCard, ModelOption, PairedOption, Strings }
 export { Messages, MessageParts }
 export { RowKind, SettingRow, PanelKind, SettingsPanel, ModeOption, ToastKind, BlockKind, Battery, QuickToggle, OverviewBlockData, OverviewRow, LayoutBlock, PresetItem, EqBand, EqLine, EqProfile, ImportItem, TransferNote, PresetCard, PresetFieldRow, PresetGroup, SystemPage, EqOutcome, ConnectionActions, PilotText, DiagnosticStep, DiagnosticProbe, ProbeState, DiagnosticFailure } from "types.slint";
+export { PresetTarget } from "types.slint";
 export { LocalizedText } from "components/localized.slint";
 
 export component AppWindow inherits Window {
@@ -139,7 +140,7 @@ export component AppWindow inherits Window {
     if AppState.creating-preset: CreatePresetDialog { }
     if AppState.editing-preset != "": PresetEditorDialog { }
     if AppState.loading-preset: LoadPresetDialog { }
-    if AppState.deleting-preset != "": DeletePresetDialog { }
+    if AppState.deleting-preset.name != "": DeletePresetDialog { }
     if AppState.toast != ToastKind.none: Rectangle {
         y: root.height - 80px;
         x: (root.width - self.width) / 2;
