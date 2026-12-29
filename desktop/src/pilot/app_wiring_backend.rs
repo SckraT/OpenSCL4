@@ -1337,7 +1337,11 @@ impl Backend {
         let Some(window) = self.window() else {
             return;
         };
-        window.global::<AppState>().set_controls_side(side);
+        let state = window.global::<AppState>();
+        if !state.get_has_sides() {
+            return;
+        }
+        state.set_controls_side(side);
         self.publish_panels();
     }
 

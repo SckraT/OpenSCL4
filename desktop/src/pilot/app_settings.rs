@@ -245,7 +245,7 @@ impl SettingsBinding {
     pub(super) fn publish(&self, window: &AppWindow) {
         let state = window.global::<AppState>();
         state.set_device_pages(ModelRc::new(VecModel::from(self.device_pages())));
-        state.set_has_sides(self.has_sides());
+        self.publish_control_sides(&state);
         state.set_case_battery(self.case_battery().into());
         state.set_has_ldac(self.ldac_available());
         state.set_has_spatial(self.has_spatial());
@@ -345,11 +345,18 @@ impl SettingsBinding {
         }
     }
 
-    /// Whether the model reports both earbud sides, so the Controls page offers the side choice.
-    fn has_sides(&self) -> bool {
-        self.catalog_ids(SettingGroup::Controls)
+    /// Keep the row filter and edit target on the remaining earbud when TWS changes.
+    fn publish_control_sides(&self, state: &AppState<'_>) {
+        let mut sides = self
+            .catalog_ids(SettingGroup::Controls)
             .into_iter()
-            .any(|id| control_side(setting_id_str(id)) == Some(ControlSide::Right))
+            .filter_map(|id| control_side(setting_id_str(id)));
+        let first = sides.next();
+        let both = first.is_some_and(|side| sides.any(|other| other != side));
+        if !both && let Some(side) = first {
+            state.set_controls_side(side);
+        }
+        state.set_has_sides(both);
     }
 
     /// The panels of one page; called when the page changes and after every confirmed snapshot.

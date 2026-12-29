@@ -4460,6 +4460,72 @@ mod tests {
     }
 
     #[test]
+    fn a3949_controls_follow_the_only_earbud_and_restore_the_side_selector() {
+        let window = seeded_headless_window();
+        let opener = Arc::new(RecordingOpener::new());
+        let ledger = opener.ledger();
+        let catalog = catalog_with(vec![saved_entry(ModelDriver::A3949, "A3949", 1)]);
+        let events = start_for_test_with_catalog(&window, opener, catalog, test_setup());
+        wait_for_connected(&window, &events);
+        let actions = window.global::<Actions>();
+        let state = window.global::<AppState>();
+        actions.invoke_connect("1".into());
+        wait(&window, &events, "the connected A3949", |_| {
+            state.get_device_code() == "A3949"
+                && state.get_connection() == ConnectionView::Connected
+        });
+        actions.invoke_navigate(Page::Controls);
+        let row = |id| setting_row(&window, Page::Controls, id);
+        // A3949 reports the host at byte 0 and TWS at byte 1. Change an unrelated
+        // toggle to deliver the new configuration through a real state read.
+        let report = |host, connected| {
+            ledger.override_state_byte(0, host);
+            ledger.override_state_byte(1, connected);
+            let target = !row("touchTone").unwrap().checked;
+            actions.invoke_set_toggle("touchTone".into(), target);
+            wait(&window, &events, "the new earbud configuration", |_| {
+                row("touchTone").is_some_and(|tone| tone.checked == target && tone.enabled)
+            });
+        };
+        use ControlSide::{Left, Right};
+        for (host, present, missing, visible, hidden) in [
+            (0, Left, Right, "leftSinglePress", "rightSinglePress"),
+            (1, Right, Left, "rightSinglePress", "leftSinglePress"),
+        ] {
+            assert!(state.get_has_sides());
+            actions.invoke_set_side(missing);
+            assert!(row(hidden).is_some());
+            report(host, 0);
+            assert_eq!(present, state.get_controls_side());
+            assert!(!state.get_has_sides());
+            assert!(row(hidden).is_none());
+            let before = ledger.button_frames().len();
+            actions.invoke_set_side(missing);
+            assert_eq!(present, state.get_controls_side());
+            actions.invoke_set_option(hidden.into(), 1);
+            assert!(row(visible).is_some_and(|gesture| gesture.enabled && gesture.index == 0));
+            actions.invoke_set_option(visible.into(), 1);
+            wait(&window, &events, "the remaining earbud's gesture", |_| {
+                row(visible).is_some_and(|gesture| gesture.enabled && gesture.index == 1)
+            });
+            let writes = ledger.button_frames();
+            assert_eq!(before + 1, writes.len());
+            assert_eq!(host, writes[before].body[0]);
+            report(host, 1);
+            assert!(state.get_has_sides());
+            assert_eq!(present, state.get_controls_side());
+            actions.invoke_set_side(missing);
+            assert!(row(hidden).is_some());
+            assert!(row(visible).is_none());
+        }
+        report(u8::MAX, 0);
+        assert!(!state.get_has_sides());
+        assert!(row("leftSinglePress").is_none());
+        assert!(row("rightSinglePress").is_none());
+        super::stop();
+    }
+
+    #[test]
     fn a3954_only_hides_the_unknown_gesture_and_keeps_the_other_side_separate() {
         let window = seeded_headless_window();
         let opener = Arc::new(RecordingOpener::new());
@@ -7349,8 +7415,8 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     struct RecordingLedger {
         opens: AtomicUsize,
         frames: Mutex<Vec<SentFrame>>,
-        /// Change a single byte in each complete virtual state reply, including the read-back.
-        state_byte: Mutex<Option<(usize, u8)>>,
+        /// Override selected bytes in each complete virtual state reply, including the read-back.
+        state_bytes: Mutex<std::collections::BTreeMap<usize, u8>>,
         links: Mutex<Vec<tokio::sync::watch::Sender<bool>>>,
         drop_after_next_mode_write: AtomicBool,
         /// Drops the next sound-mode write before it reaches the device, so no acknowledgement or read-back of
@@ -7365,10 +7431,10 @@ volume_offsets = [999,0,0,0,0,0,0,0]
 
     impl RecordingLedger {
         fn override_state_byte(&self, offset: usize, value: u8) {
-            *self
-                .state_byte
+            self.state_bytes
                 .lock()
-                .expect("the state override is not poisoned") = Some((offset, value));
+                .expect("the state override is not poisoned")
+                .insert(offset, value);
         }
 
         fn button_frames(&self) -> Vec<SentFrame> {
@@ -7625,21 +7691,24 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                 }
             }
             let data = data?;
-            if let Some((offset, value)) = *self
+            let overrides = self
                 .ledger
-                .state_byte
+                .state_bytes
                 .lock()
-                .expect("the state override is not poisoned")
+                .expect("the state override is not poisoned");
+            if !overrides.is_empty()
                 && let Some(mut state) = recorded_frame(&data)
                 && state.command == STATE_COMMAND
             {
-                state.body[offset] = value;
+                for (&offset, &value) in overrides.iter() {
+                    state.body[offset] = value;
+                }
                 return Ok(encode_frame(
                     openscl4_protocol::Direction::Inbound,
                     STATE_COMMAND,
                     &state.body,
                 )
-                .expect("changing one byte keeps the virtual state frame encodable"));
+                .expect("changing state bytes keeps the virtual frame encodable"));
             }
             Ok(data)
         }
