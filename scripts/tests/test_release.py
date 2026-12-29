@@ -14,6 +14,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import release
 
 
+class DesktopIconsTest(unittest.TestCase):
+    # Pin the approved v1.0.2 artwork so old graphics at the same paths fail the gate.
+    def test_desktop_svg_matches_v1_0_2(self) -> None:
+        svg = (release.ROOT / "desktop/ui/icons/app.svg").read_bytes().replace(b"\r\n", b"\n")
+        self.assertEqual(hashlib.sha256(svg).hexdigest(), "6576aabfdc78828cb561cda8178b0ae906f8efabde2a9eecbc7e6abc023debb2")
+
+    def test_windows_ico_matches_v1_0_2(self) -> None:
+        ico = release.ROOT / "desktop/resources/com.oppzippy.OpenSCQ30.ico"
+        self.assertEqual(release.sha256(ico), "88d0cf8db9af2a4c89c9a206da8407cf978259bc7c83f41b55ae23d7eba91a44")
+
+
 def scratch_folder(test: unittest.TestCase) -> Path:
     """A folder under target/, where the release script keeps its staging, removed after the test."""
     (release.ROOT / "target").mkdir(exist_ok=True)
