@@ -1,5 +1,7 @@
 # F4. Общий `ConfirmDialog` для трёх разрушительных подтверждений
 
+Имена и шаблоны путей к снимкам в этом отчёте относятся к [архиву UIA](evidence/screenshots.md).
+
 **База:** `f99973a6be02a02022fd2c18e9ca03f77497e35e` (`origin/master` после F4-аудита #417).
 **Ветка:** `codex/f4-confirm-dialog`, worktree `D:\OpenSCL4-wt\f4-confirm-dialog`.
 **PR:** draft PR, base `master`, `Refs #312`.

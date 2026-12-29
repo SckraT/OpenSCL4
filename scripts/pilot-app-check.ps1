@@ -194,13 +194,10 @@ param(
 # one screenshot per focused choice. It needs no device session and writes the pilot-named evidence
 # (<set>-app-check-<language>-{checks,uia}.txt with <set>-<screenshot>-<language>.png).
 #
-# Evidence is written to -OutDir. `-EvidenceSet 304` names a committed set the way docs/images/ and docs/evidence/
-# already carry it: the screenshots become 304-<name>-<language>.png and the logs
-# 304-app-check-<language>-{checks,uia}.txt, so every "saved ..." line in the log names a committed file. Without
-# -EvidenceSet the files keep the language-first names the other branches committed: the integration-1.3 evidence
-# (`integration-1.3-<language>-*.txt` with `docs/images/integration-1.3-*.png`, #272), #299's app settings evidence
-# (`299-app-check-<language>-*.txt` with `docs/images/app-settings-*.png`), #304's own set and #321's overview
-# evidence (`321-app-check-<language>-{checks,uia}.txt` with `docs/images/321-overview-*.png`). A release-window run
+# Use the default per-run results directory or set -OutDir. Keep PNGs with the run artifact
+# as described in docs/evidence/screenshots.md. With `-EvidenceSet 304` the log names match
+# 304-app-check-<language>-{checks,uia}.txt and the screenshots match 304-<name>-<language>.png.
+# Without -EvidenceSet the filenames start with the language. A release-window run
 # of the same set writes `<EvidenceSet>-release-app-check-<language>-{checks,uia}.txt` beside the pilot logs and its
 # `release-*` screenshots, so one set can carry both scenarios of one merged tree. Exits 1 on a failed
 # check. Windows, PowerShell 7, a built desktop binary and the Windows UI Automation assemblies are required. The
@@ -320,8 +317,7 @@ if (-not [PilotApp]::SetProcessDpiAwarenessContext([IntPtr](-4))) {
 $repoRoot = Split-Path -Parent $PSScriptRoot
 if (-not $ExePath) { $ExePath = Join-Path $repoRoot 'target/debug/openscl4.exe' }
 $ExePath = (Resolve-Path -LiteralPath $ExePath).Path
-if (-not $OutDir) { $OutDir = Join-Path $repoRoot ".local/pilot-app-check/$Language" }
-New-Item -ItemType Directory -Force $OutDir | Out-Null
+$OutDir = New-WindowsUiaResultsDirectory $repoRoot $OutDir
 $configDirectory = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-pilot-app-" + [guid]::NewGuid().ToString('n'))
 New-Item -ItemType Directory -Force $configDirectory | Out-Null
 # The main scenario ends by closing the window, so this configuration keeps the app out of the notification area

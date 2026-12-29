@@ -1,5 +1,7 @@
 # #312 wave 3 integration: merged-tree acceptance
 
+Historical screenshot paths and filename patterns refer to the [UIA archive](screenshots.md).
+
 The verified revision is `1262187e5` (branch `codex/wave3-integration`), the merged tree of the six wave-3 pull
 requests on base `345b4ddc23b1ca78d6a967109db88c55cc1268cc` (origin/master). The evidence commit adds the files this
 document and the UI Automation runs name; no product or test file differs from that revision. The branch was merged

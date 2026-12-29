@@ -1,5 +1,7 @@
 # #356: card-to-scrollbar gap on the merged wave-4 tree
 
+Historical screenshot paths and filename patterns refer to the [UIA archive](screenshots.md).
+
 #356 reports the page scrollbar sitting too close to the cards on the device section pages (Controls, Comfort,
 Connections) while the sound pages (Sound mode, Equalizer) keep a visible gap, and names the section pages' nested
 `ScrollArea` as the suspected cause. The merged wave-4 tree carries #355, which gives the section pages their content

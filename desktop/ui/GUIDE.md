@@ -186,8 +186,8 @@ reasons and the confirmed/skipped notes) — are translated in every language do
 values 3 and 4 are these sound-mode outcomes; 1 remains the generic command failure and 2 the partial preset. The
 unconfirmed wording deliberately names only the missing confirmation: `tone_of_outcome` also returns it for
 `Disconnected` and session errors that can arrive before a frame is sent, while the refusal wording is used only
-for `RejectedBeforeWrite`, `QueueTimeout` and a synchronous `DispatchError`. The panel's screenshots are
-`docs/images/441-*.png`; the evidence note is `docs/evidence/441-tray-panel.txt`.
+for `RejectedBeforeWrite`, `QueueTimeout` and a synchronous `DispatchError`. The [UIA archive](../../docs/evidence/screenshots.md)
+contains the `441-*.png` series for [the tray panel report](../../docs/evidence/441-tray-panel.txt).
 
 ## 6. Verify
 
@@ -265,9 +265,9 @@ are inserted after the profile import and catalog load succeed, and their addres
    with `RUST_LOG=openscq30_desktop::lifecycle=debug,openscq30_lib::api::connection::session=debug`, and checks one
    installed transport and that exact opened/released/closed order after the natural Quit. A pilot target switch from
    the initial A3954 session to a saved A3062/A3949 record is checked in its log (`opened,closed,opened`) and in the
-   new panel and native menu, which must carry no previous A3954 name or case battery. Evidence is named
-   `docs/evidence/<issue>-tray-<mode>[-<device>][-one-earbud|-fault]-<language>-<theme>-{checks,uia}.txt` and
-   `docs/images/<issue>-tray-...png`; `scripts/tests/test_tray_panel_check.py` covers its pure geometry, menu,
+   new panel and native menu, which must carry no previous A3954 name or case battery. The results directory contains
+   `<issue>-tray-<mode>[-<device>][-one-earbud|-fault]-<language>-<theme>-{checks,uia}.txt` and
+   `<issue>-tray-...png`. `scripts/tests/test_tray_panel_check.py` covers its pure geometry, menu,
    accessibility-tree, log, quit-outcome and scrub helpers. It also checks the fresh main-window state after Open,
    the supported device's LDAC control on Overview and Sound and effects, tray-item settings without restart, the
    optional `Airplane Mode`/`Режим полёта` CheckRow (checked by default; saving `airplaneMode = false` removes only
@@ -281,11 +281,12 @@ are inserted after the profile import and catalog load succeed, and their addres
    the window DPI, work area and taskbar it finds. Other display scales and multi-monitor geometry stay with the
    W2 table tests unless a host provides them.
 
-**Evidence.** A change that alters a screen regenerates the UIA set on the merged tree and commits it:
-`docs/evidence/<issue>-app-check-<language>-{checks,uia}.txt` and `docs/images/<issue>-*.png`, named with the same
-`-EvidenceSet`. The UIA log names the screenshots and substitutes the worktree, configuration, output and
-temporary directories. The Windows gate adds `docs/evidence/<issue>-gate-windows.txt` with the commands and their
-exits. Evidence is regenerated when the window or the scenario changes, so it describes the revision it names.
+**Evidence.** Regenerate the UIA set on the merged tree when the window or scenario changes. Each run gets
+its own `.local/uia/<run>` unless you specify `-OutDir`. Use `-EvidenceSet` for the log and screenshot names.
+Keep the PNGs in the run artifact. The UIA log names the screenshots and masks local paths. Save the scrubbed
+`<issue>-app-check-<language>-{checks,uia}.txt` logs and `<issue>-gate-windows.txt` with commands and exits in
+`docs/evidence/`. Record artifact access, expiry and any permanent examples in the report as described in the
+[UIA archive](../../docs/evidence/screenshots.md#new-runs).
 
 **Real-device acceptance is separate.** UIA over a virtual device, a screenshot and a software renderer cannot prove
 that a real device applies a write, reconnects after a link loss, or reports a state; report those items separately
