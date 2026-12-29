@@ -1,4 +1,5 @@
 // The window around the pages: the sidebar, the page heading and the status bar.
+import { ScrollArea } from "components/scrollarea.slint";
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
 import { AppState, Actions, Page, Connection } from "types.slint";
@@ -9,6 +10,19 @@ component NavItem inherits Rectangle {
     in property <Page> page;
     in property <bool> compact;
     private property <bool> active: AppState.page == page;
+    // Slint reveals a tab on focus. A shortcut can select a section without moving focus, and
+    // a resize can change the range again when the group headings enter or leave the layout.
+    in property <length> scroll-range;
+    in-out property <bool> list-focused;
+    callback reveal(length, length);
+    changed active => {
+        if root.active { root.reveal(root.absolute-position.y, root.height); }
+    }
+    changed scroll-range => {
+        if focus.has-focus || (root.active && !root.list-focused) {
+            root.reveal(root.absolute-position.y, root.height);
+        }
+    }
     height: 34px;
     border-radius: 12px;
     background: active ? Theme.primary-container : touch.has-hover ? Theme.hover : transparent;
@@ -27,6 +41,8 @@ component NavItem inherits Rectangle {
         border-color: Theme.primary;
     }
     focus := FocusScope {
+        focus-gained => { root.list-focused = true; }
+        focus-lost => { root.list-focused = false; }
         key-pressed(event) => {
             if event.text == " " || event.text == "\n" {
                 Actions.navigate(root.page);
@@ -141,6 +157,21 @@ component DeviceSwitch inherits Rectangle {
 
 export component Sidebar inherits Rectangle {
     in property <bool> compact;
+    private property <bool> show-sections: AppState.connection == Connection.connected || AppState.connection == Connection.recovering;
+    private property <bool> list-focused;
+    private property <length> overflow: max(0px, sections.content-height - sections.visible-height);
+    changed overflow => {
+        sections.content-y = max(-root.overflow, min(0px, sections.content-y));
+    }
+
+    function reveal(row-y: length, row-height: length) {
+        let top = row-y - sections.absolute-position.y;
+        if top < 0px {
+            sections.content-y -= top;
+        } else if top + row-height > sections.visible-height {
+            sections.content-y += sections.visible-height - top - row-height;
+        }
+    }
     background: Theme.chrome;
     Rectangle {
         x: parent.width - 1px;
@@ -153,35 +184,56 @@ export component Sidebar inherits Rectangle {
         spacing: 3px;
         DeviceSwitch { compact: root.compact; }
         Rectangle { height: 8px; }
-        if AppState.connection == Connection.connected || AppState.connection == Connection.recovering: NavItem {
-            page: Page.overview;
-            compact: root.compact;
-        }
-        if (AppState.connection == Connection.connected || AppState.connection == Connection.recovering) && AppState.sound-pages.length > 0 && !root.compact: GroupLabel {
-            text: @tr("SOUND");
-            height: 28px;
-            vertical-alignment: bottom;
-        }
-        if AppState.connection == Connection.connected || AppState.connection == Connection.recovering: VerticalLayout {
-            spacing: 3px;
-            for page in AppState.sound-pages: NavItem {
-                page: page;
-                compact: root.compact;
+        // Only the device sections scroll. The switch and the window actions stay in the outer layout.
+        sections := ScrollArea {
+            // The bar fits in the sidebar padding, leaving the full hit area even in compact mode.
+            bar-width: 8px;
+            bar-outset: 8px;
+
+            VerticalLayout {
+                width: sections.visible-width;
+                min-height: self.preferred-height;
+                alignment: start;
+                spacing: 3px;
+                if root.show-sections: NavItem {
+                    page: Page.overview;
+                    compact: root.compact;
+                    scroll-range: root.overflow;
+                    list-focused <=> root.list-focused;
+                    reveal(y, h) => { root.reveal(y, h); }
+                }
+                if root.show-sections && AppState.sound-pages.length > 0 && !root.compact: GroupLabel {
+                    text: @tr("SOUND");
+                    height: 28px;
+                    vertical-alignment: bottom;
+                }
+                if root.show-sections: VerticalLayout {
+                    spacing: 3px;
+                    for page in AppState.sound-pages: NavItem {
+                        page: page;
+                        compact: root.compact;
+                        scroll-range: root.overflow;
+                        list-focused <=> root.list-focused;
+                        reveal(y, h) => { root.reveal(y, h); }
+                    }
+                }
+                if root.show-sections && AppState.device-pages.length > 0 && !root.compact: GroupLabel {
+                    text: @tr("DEVICE");
+                    height: 28px;
+                    vertical-alignment: bottom;
+                }
+                if root.show-sections: VerticalLayout {
+                    spacing: 3px;
+                    for page in AppState.device-pages: NavItem {
+                        page: page;
+                        compact: root.compact;
+                        scroll-range: root.overflow;
+                        list-focused <=> root.list-focused;
+                        reveal(y, h) => { root.reveal(y, h); }
+                    }
+                }
             }
         }
-        if (AppState.connection == Connection.connected || AppState.connection == Connection.recovering) && AppState.device-pages.length > 0 && !root.compact: GroupLabel {
-            text: @tr("DEVICE");
-            height: 28px;
-            vertical-alignment: bottom;
-        }
-        if AppState.connection == Connection.connected || AppState.connection == Connection.recovering: VerticalLayout {
-            spacing: 3px;
-            for page in AppState.device-pages: NavItem {
-                page: page;
-                compact: root.compact;
-            }
-        }
-        Rectangle { vertical-stretch: 1; }
         Divider { background: Theme.line; }
         Rectangle { height: 6px; }
         NavItem {
