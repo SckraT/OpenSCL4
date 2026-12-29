@@ -14,6 +14,7 @@
     <string name="delete">삭제</string>
     <string name="back">뒤로</string>
     <string name="info">앱 정보</string>
+    <string name="project_origin">OpenSCL4는 Kyle Scheuing과 다른 기여자들이 개발한 %1$s 프로젝트를 기반으로 합니다.</string>
     <string name="source_code">
         &lt;p>소스 코드와 버그 신고는 &lt;a href="https://github.com/SckraT/OpenSCL4">https://github.com/SckraT/OpenSCL4&lt;/a>에서 확인할 수 있습니다.&lt;/p>
         &lt;br>

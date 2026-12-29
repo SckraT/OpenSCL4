@@ -15,6 +15,7 @@
     <string name="delete">Видалити</string>
     <string name="back">Назад</string>
     <string name="info">Інформація</string>
+    <string name="project_origin">В основі OpenSCL4 лежить проєкт %1$s, який створили Kyle Scheuing та інші учасники.</string>
     <string name="source_code" tools:ignore="TypographyOther">
         &lt;p&gt;Вихідний код та звіти про помилки доступні за адресою &lt;a href="https://github.com/SckraT/OpenSCL4"&gt;https://github.com/SckraT/OpenSCL4&lt;/a&gt;.&lt;/p&gt;
         &lt;br&gt;
