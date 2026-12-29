@@ -2568,7 +2568,7 @@ fn deleting_raw_1_x_key_records_blocks_the_normalized_merge() {
 #[test]
 fn local_edit_rechecks_the_connection_inside_the_store_update() {
     use super::{
-        profiles::{PresetEdit, ProfileWriteError, edit_quick_preset},
+        profiles::{ProfileWriteError, delete_quick_preset, toggle_quick_preset_field},
         types::ModularStoredPresetTarget,
     };
 
@@ -2583,14 +2583,10 @@ fn local_edit_rechecks_the_connection_inside_the_store_update() {
         preset_revision: stored_revision(&path, MODEL, PRESET),
     };
     let before = fs::read(&paths.destination).unwrap();
-    for edit in [
-        PresetEdit::Delete,
-        PresetEdit::Toggle {
-            setting_id: "ambientSoundMode",
-            enabled: false,
-        },
+    for result in [
+        delete_quick_preset(&path, &target, || false),
+        toggle_quick_preset_field(&path, &target, "ambientSoundMode", false, || false),
     ] {
-        let result = edit_quick_preset(&path, &target, edit, || false);
         assert!(matches!(result, Err(ProfileWriteError::StaleSession)));
         assert_eq!(fs::read(&paths.destination).unwrap(), before);
     }
@@ -4173,7 +4169,7 @@ fn a_bridge_delete_during_migration_is_not_overwritten_by_the_merge() {
         "the merge has not committed before the bridge delete"
     );
     let path = paths.destination.display().to_string();
-    super::profiles::edit_quick_preset(
+    super::profiles::delete_quick_preset(
         &path,
         &super::types::ModularStoredPresetTarget {
             model: MODEL.into(),
@@ -4181,7 +4177,6 @@ fn a_bridge_delete_during_migration_is_not_overwritten_by_the_merge() {
             preset_revision: stored_revision(&path, MODEL, "X"),
             generation: 1,
         },
-        super::profiles::PresetEdit::Delete,
         || true,
     )
     .expect("the bridge delete is stored");

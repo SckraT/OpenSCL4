@@ -10991,7 +10991,7 @@
         "test:android/src/modular/profile_tests.rs::stored_quick_presets_are_saved_edited_applied_and_deleted_with_typed_lifecycle",
         "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularStoredProfileActionsTest.kt::deletedMigratedRecordsStayDeletedWhenTheMergeRunsAgain",
         "source:android/app/src/main/java/com/oppzippy/openscq30/ui/OpenSCQ30RootViewModel.kt::fun deleteModularStoredPreset",
-        "source:android/src/modular/profiles.rs::PresetEdit::Delete =>"
+        "source:android/src/modular/profiles.rs::pub(super) fn delete_quick_preset"
       ]
     },
     {
@@ -11010,7 +11010,7 @@
         "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularProfilesAndPresetsUiTest.kt::presetsPageAppliesEditsLoadCurrentCreatesAndDeletesStoredPresets",
         "test:android/src/modular/profile_tests.rs::stored_quick_presets_are_saved_edited_applied_and_deleted_with_typed_lifecycle",
         "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularStoredProfileActionsTest.kt::storedQuickPresetsRoundTripThroughJsonAndShareOneTypedLifecycle",
-        "source:android/src/modular/profiles.rs::PresetEdit::Toggle {",
+        "source:android/src/modular/profiles.rs::pub(super) fn toggle_quick_preset_field",
         "source:android/src/modular/service.rs::pub fn toggle_stored_quick_preset_field"
       ]
     },
