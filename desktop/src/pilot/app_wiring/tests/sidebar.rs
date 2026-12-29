@@ -103,15 +103,22 @@ impl<'a> Menu<'a> {
 
     fn assert_focus(&self, page: Page) {
         let tab = self.tab(page);
-        // The narrow selection marker is also a rectangle. Only the focus ring spans the row.
-        assert!(
-            tab.query_descendants()
-                .match_type_name("Rectangle")
-                .find_all()
-                .iter()
-                .any(|r| r.size().width > tab.size().width * 0.5),
-            "missing focus ring on {page:?}"
-        );
+        // The small marker on the selected tab cannot substitute for the inset keyboard ring.
+        let pos = tab.absolute_position();
+        let size = tab.size();
+        let ring = tab
+            .query_descendants()
+            .match_type_name("Rectangle")
+            .find_all()
+            .into_iter()
+            .any(|r| {
+                let origin = r.absolute_position();
+                (origin.x - pos.x - 2.).abs() < 0.1
+                    && (origin.y - pos.y - 2.).abs() < 0.1
+                    && (r.size().width - size.width + 4.).abs() < 0.1
+                    && (r.size().height - size.height + 4.).abs() < 0.1
+            });
+        assert!(ring, "missing or clipped focus ring on {page:?}");
     }
 
     fn pointer(&self) {
@@ -137,6 +144,8 @@ impl<'a> Menu<'a> {
         assert_eq!(position, switch.absolute_position());
         assert_eq!(top, overview.absolute_position());
         wheel(window, 500.);
+        switch.mock_single_click(PointerEventButton::Left);
+        assert_eq!(Page::Devices, window.global::<AppState>().get_page());
         for page in PAGES {
             if page == Page::Power {
                 wheel(window, -500.);
@@ -172,7 +181,7 @@ impl<'a> Menu<'a> {
     }
 }
 
-fn exercise_a3954(check: impl FnOnce(&Menu)) {
+fn with_a3954(check: impl FnOnce(&AppWindow)) {
     element_platform();
     let window = reopened_window();
     let opener = Arc::new(VirtualTestOpener::new());
@@ -180,8 +189,7 @@ fn exercise_a3954(check: impl FnOnce(&Menu)) {
     wait_for_connected(&window, &events);
     window.show().unwrap();
     resize(&window, 800., 600.);
-    let menu = Menu::new(&window);
-    check(&menu);
+    check(&window);
     assert_eq!(1, opener.opens());
     super::super::stop();
 }
@@ -210,18 +218,19 @@ fn matrix(menu: &Menu, check: impl Fn(&Menu)) {
 
 #[test]
 fn the_a3954_sidebar_scrolls_independently_and_every_tab_accepts_a_click() {
-    exercise_a3954(|menu| matrix(menu, |m| m.pointer()));
+    with_a3954(|window| matrix(&Menu::new(window), |menu| menu.pointer()));
 }
 
 #[test]
 fn the_a3954_sidebar_keeps_keyboard_focus_visible_in_both_directions() {
-    exercise_a3954(|menu| {
+    with_a3954(|window| {
+        let menu = Menu::new(window);
         // Shift+Tab ends each pass on the first tab, where the next traversal starts.
         key(menu.window, Key::Tab);
-        matrix(menu, |m| m.keyboard());
+        matrix(&menu, |m| m.keyboard());
         // A focused row takes precedence over the selected Overview when the labels appear.
         resize(menu.window, 1030., 600.);
-        for _ in 0..10 {
+        for _ in PAGES.iter().take_while(|&&page| page != Page::About) {
             key(menu.window, Key::Tab);
         }
         menu.assert_focus(Page::About);
@@ -232,38 +241,47 @@ fn the_a3954_sidebar_keeps_keyboard_focus_visible_in_both_directions() {
 
 #[test]
 fn the_sidebar_keeps_the_device_and_footer_reachable_in_a_low_window() {
-    element_platform();
-    let window = reopened_window();
-    let opener = Arc::new(VirtualTestOpener::new());
-    let events = start_for_test(&window, opener.clone());
-    wait_for_connected(&window, &events);
-    window.show().unwrap();
-    let state = window.global::<AppState>();
-
-    for width in [800., 1030., 1031.] {
-        resize(&window, width, 600.);
-        let status = ElementHandle::find_by_element_type_name(&window, "StatusBar")
-            .next()
-            .unwrap();
-        for page in [Page::Devices, Page::Diagnostics, Page::Settings] {
-            let title = window.global::<crate::Strings>().invoke_title(page);
-            let tab = ElementHandle::find_by_accessible_label(&window, &title)
-                .find(|e| e.accessible_role() == Some(AccessibleRole::Tab))
+    with_a3954(|window| {
+        let state = window.global::<AppState>();
+        for width in [800., 1030., 1031.] {
+            resize(window, width, 600.);
+            let status = ElementHandle::find_by_element_type_name(window, "StatusBar")
+                .next()
                 .unwrap();
-            let pos = tab.absolute_position();
-            assert!(
-                pos.y >= 0. && bottom(&tab) <= 600.,
-                "{width}×600 {page:?} spans {}..{}",
-                pos.y,
-                bottom(&tab)
-            );
-            assert!(pos.x + tab.size().width <= status.absolute_position().x);
-            tab.mock_single_click(PointerEventButton::Left);
-            assert_eq!(page, state.get_page());
+            for page in [Page::Devices, Page::Diagnostics, Page::Settings] {
+                let title = window.global::<crate::Strings>().invoke_title(page);
+                let tab = ElementHandle::find_by_accessible_label(window, &title)
+                    .find(|e| e.accessible_role() == Some(AccessibleRole::Tab))
+                    .unwrap();
+                let pos = tab.absolute_position();
+                assert!(
+                    pos.y >= 0. && bottom(&tab) <= 600.,
+                    "{width}×600 {page:?} spans {}..{}",
+                    pos.y,
+                    bottom(&tab)
+                );
+                assert!(pos.x + tab.size().width <= status.absolute_position().x);
+                tab.mock_single_click(PointerEventButton::Left);
+                assert_eq!(page, state.get_page());
+            }
         }
-    }
-    assert_eq!(1, opener.opens());
-    super::super::stop();
+    });
+}
+
+#[test]
+fn clicking_a_different_tab_moves_keyboard_focus_before_a_resize() {
+    with_a3954(|window| {
+        resize(window, 1280., 820.);
+        let menu = Menu::new(window);
+        key(window, Key::Tab);
+        menu.assert_focus(Page::Overview);
+        menu.tab(Page::About)
+            .mock_single_click(PointerEventButton::Left);
+        resize(window, 1031., 600.);
+        menu.assert_focus(Page::About);
+        key(window, Key::Return);
+        assert_eq!(Page::About, window.global::<AppState>().get_page());
+    });
 }
 
 #[test]

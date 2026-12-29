@@ -83,7 +83,10 @@ component NavItem inherits Rectangle {
     }
     touch := TouchArea {
         mouse-cursor: pointer;
-        clicked => { Actions.navigate(root.page); }
+        clicked => {
+            focus.focus();
+            Actions.navigate(root.page);
+        }
     }
 }
 
