@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import io
 import json
+import re
 import subprocess
 import sys
 import zipfile
@@ -11,7 +12,10 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
-from dedup_metrics import AREAS, ROOT, AreaMetrics, count_sources, require_coverage
+from dedup_metrics import (
+    AREAS, RAW_STRING, ROOT, AreaMetrics, count_sources, require_coverage,
+    skip_block_comment, skip_char_or_lifetime, skip_string,
+)
 
 NAMES = ("pilot", "openscq30")
 REGISTER = "scripts/cleanup_exceptions.json"
@@ -24,7 +28,7 @@ class Snapshot:
     matches: dict[str, Counter[str]]
     outside: set[str]
     exceptions: dict
-    sources: dict[str, str]
+    texts: dict[str, str]
 
     def product_paths(self) -> set[str]:
         return {path for metrics in self.areas.values() for path in metrics.files}
@@ -47,7 +51,7 @@ def snapshot(files: dict[str, bytes]) -> Snapshot:
     matches = {}
     groups = {}
     outside = set()
-    fingerprints = {}
+    texts = {}
     for path, raw in files.items():
         name = Path(path)
         lines = Counter()
@@ -69,8 +73,11 @@ def snapshot(files: dict[str, bytes]) -> Snapshot:
             groups[path] = "docs"
         else:
             groups[path] = "active"
+        # Rust can include a source file under any extension. Keep only decoded
+        # text and compare potential moves lazily when product files disappear.
+        if text:
+            texts[path] = text
         if name.suffix in AREAS.values():
-            fingerprints[path] = hashlib.sha256(raw).hexdigest()
             if {"target", "node_modules"}.intersection(name.parts):
                 outside.add(path)
             # The historical library metric includes build.rs. Runtime Rust is guarded in lib/src.
@@ -95,16 +102,48 @@ def snapshot(files: dict[str, bytes]) -> Snapshot:
         for path in items:
             if path.as_posix() not in areas[area].files:
                 groups[path.as_posix()] = "tests"
-    return Snapshot(areas, groups, matches, outside, json.loads(files.get(REGISTER, b"{}")), fingerprints)
+    return Snapshot(areas, groups, matches, outside, json.loads(files.get(REGISTER, b"{}")), texts)
+
+
+TOKEN = re.compile(r"\s+|//[^\n]*|/\*|\w+|.")
+
+
+def source_key(text: str) -> tuple[str, ...]:
+    """Ignore formatting and comments, preserving token boundaries and quoted contents."""
+    tokens = []
+    start = 0
+    while start < len(text):
+        token = TOKEN.match(text, start)
+        end = token.end()
+        if token[0] == "/*":
+            end = skip_block_comment(text, start)
+        elif not token[0].isspace() and not token[0].startswith("//"):
+            if raw := RAW_STRING.match(text, start):
+                closing = '"' + raw[1]
+                close = text.find(closing, raw.end())
+                end = len(text) if close < 0 else close + len(closing)
+            elif token[0] == '"':
+                end = skip_string(text, start)
+            elif token[0] == "'":
+                end = skip_char_or_lifetime(text, start)
+            tokens.append(text[start:end])
+        start = end
+    # Distinct comment-only files must not all match one another.
+    return tuple(tokens) or (text,)
 
 
 def violations(before: Snapshot, after: Snapshot) -> list[str]:
     errors = [f"New source outside measured areas: {path}" for path in sorted(after.outside - before.outside)]
     product = after.product_paths()
-    removed = {before.sources[path]: path for path in sorted(before.product_paths() - product)}
-    for path, digest in after.sources.items():
-        if path not in product and digest in removed and before.sources.get(path) != digest:
-            errors.append(f"Product source moved out of coverage: {removed[digest]} -> {path}")
+    removed = {source_key(before.texts[path]): path for path in sorted(before.product_paths() - product)
+               if path in before.texts}
+    if removed:
+        for path, text in after.texts.items():
+            if path in product or before.texts.get(path) == text:
+                continue
+            key = source_key(text)
+            if key in removed and source_key(before.texts.get(path, "")) != key:
+                errors.append(f"Product source moved out of coverage: {removed[key]} -> {path}")
     for path, entry in after.exceptions.items():
         if (not all(entry.get(key) for key in ("owner", "reason", "review"))
                 or path not in after.matches or entry.get("sha256") != after.digest(path)):
