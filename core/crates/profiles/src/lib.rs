@@ -199,6 +199,17 @@ pub struct VersionedLibrary {
 }
 
 impl VersionedLibrary {
+    /// Resolve a displayed preset against the version being read or mutated.
+    /// Call inside `ProfileStore::update_library` to avoid a check-then-write race.
+    pub fn quick_preset_at_revision(
+        &self,
+        key: &ProfileKey,
+        revision: u64,
+    ) -> Option<&QuickPreset> {
+        (self.quick_preset_revision(key) == Some(revision))
+            .then(|| self.library.snapshot.quick_preset(&key.model, &key.name))?
+    }
+
     /// The version of one stored quick preset, or `None` when the library holds no such record.
     pub fn quick_preset_revision(&self, key: &ProfileKey) -> Option<u64> {
         self.quick_preset_revisions
