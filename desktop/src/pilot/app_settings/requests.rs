@@ -1,12 +1,11 @@
 //! Typed settings requests of the AppWindow device-settings pages and their translation into session commands.
 
-use openscl4_models::{CaseFeatures, CaseLanguage, FamilyButton, PostSleepAudio};
+use openscl4_models::{CaseFeatures, CaseLanguage, PostSleepAudio};
 use openscl4_session::{DeviceState, SessionCommand};
 use openscq30_lib::client::catalog::{self, Command as CatalogCommand, Readout};
 use openscq30_lib::settings::{Setting as LibrarySetting, SettingId, Value as SettingValue};
 
 use super::super::settings;
-use super::pages::family_setting_id;
 
 /// A typed settings request the window's Retry repeats. It is `Copy`, so the banner keeps it by value and no
 /// handle, address or name is stored with it.
@@ -18,14 +17,6 @@ pub(in crate::pilot) enum SettingRequest {
     CaseFeature(CaseFeature, bool),
     /// Set the charging case's prompt language.
     CaseLanguage(CaseLanguage),
-    /// Set one reported button gesture's action. `None` disables the gesture.
-    Button {
-        button: FamilyButton,
-        action: Option<u8>,
-        tws_connected: bool,
-    },
-    /// Set the A3035/A3040 double-press configuration. `None` disables it.
-    DoublePress(Option<u8>),
     /// Reset every button gesture to the device's defaults (acknowledged, not read back).
     ResetButtons,
     /// Enable or disable simultaneous connections to two devices.
@@ -33,7 +24,12 @@ pub(in crate::pilot) enum SettingRequest {
     /// Forget the remembered source the window shows under this session-local ordinal.
     ForgetSource(i32),
     /// Another device setting the shared catalog exposes, as the row kind's edit.
-    Catalog { setting: SettingId, edit: RowEdit },
+    Catalog {
+        setting: SettingId,
+        edit: RowEdit,
+        /// A family gesture targets the TWS half shown at selection, even on Retry.
+        tws_connected: Option<bool>,
+    },
 }
 
 /// One row edit in the terms the shared catalog understands.
@@ -59,8 +55,6 @@ impl SettingRequest {
             Self::CaseFeature(CaseFeature::FindDevice, _) => SettingId::FindDevice,
             Self::CaseFeature(CaseFeature::CaseSpatialAudio, _) => SettingId::SpatialAudio,
             Self::CaseLanguage(_) => SettingId::CaseLanguage,
-            Self::Button { button, .. } => family_setting_id(button),
-            Self::DoublePress(_) => SettingId::DoublePress,
             Self::ResetButtons => SettingId::ResetButtonsToDefault,
             Self::DualConnections(_) => SettingId::DualConnections,
             Self::ForgetSource(_) => SettingId::DualConnectionsDevices,
@@ -80,9 +74,7 @@ impl SettingRequest {
             Self::Ldac(_) => settings::Area::Ldac,
             Self::CaseFeature(..) => settings::Area::CaseFeatures,
             Self::CaseLanguage(_) => settings::Area::CaseLanguage,
-            Self::Button { .. } | Self::DoublePress(_) | Self::ResetButtons => {
-                settings::Area::Buttons
-            }
+            Self::ResetButtons => settings::Area::Buttons,
             Self::DualConnections(_) => settings::Area::Connections,
             Self::ForgetSource(_) => settings::Area::Sources,
             Self::Catalog { .. } => settings::Area::Catalog,
@@ -109,20 +101,6 @@ impl SettingRequest {
             Self::CaseLanguage(language) => {
                 SettingCommand::Session(SessionCommand::SetCaseLanguage(language))
             }
-            Self::Button {
-                button,
-                action,
-                tws_connected,
-            } => SettingCommand::Session(SessionCommand::SetFamilyButtonActionForTws {
-                button,
-                action,
-                tws_connected,
-            }),
-            Self::DoublePress(action) => {
-                SettingCommand::Session(SessionCommand::SetButtonDoublePress(
-                    action.and_then(openscl4_models::ButtonAction::decode),
-                ))
-            }
             Self::ResetButtons => SettingCommand::Session(SessionCommand::ResetButtons),
             Self::DualConnections(enabled) => {
                 SettingCommand::Session(SessionCommand::SetDualConnections(enabled))
@@ -130,8 +108,12 @@ impl SettingRequest {
             // The remembered source is addressed by the binding's own ordinal table, so the command is built in
             // `submit` where that table is available.
             Self::ForgetSource(_) => return None,
-            Self::Catalog { setting, edit } => {
-                return catalog_command(confirmed, readout, setting, edit);
+            Self::Catalog {
+                setting,
+                edit,
+                tws_connected,
+            } => {
+                return catalog_command(confirmed, readout, setting, edit, tws_connected);
             }
         })
     }
@@ -156,11 +138,21 @@ fn catalog_command(
     readout: &Readout,
     setting: SettingId,
     edit: RowEdit,
+    tws_connected: Option<bool>,
 ) -> Option<SettingCommand> {
     let reported = catalog::setting(confirmed, readout, setting)?;
     let value = edit_value(edit, &reported)?;
     let strengths = catalog::RememberedStrengths::default();
     match catalog::command(confirmed, readout, setting, &value, &strengths) {
+        Ok(CatalogCommand::Session(SessionCommand::SetFamilyButtonAction { button, action })) => {
+            Some(SettingCommand::Session(
+                SessionCommand::SetFamilyButtonActionForTws {
+                    button,
+                    action,
+                    tws_connected: tws_connected?,
+                },
+            ))
+        }
         Ok(CatalogCommand::Session(command)) => Some(SettingCommand::Session(command)),
         Ok(CatalogCommand::SleepAudio(action)) => Some(SettingCommand::SleepAudio(action)),
         // The saved-profile operations belong to the library binding, not a device page row.
