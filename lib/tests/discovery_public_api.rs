@@ -17,8 +17,9 @@ mod tests {
     use openscq30_lib::{
         DeviceModel, DiscoveredDevice, Discovery, DiscoveryError, DiscoveryRequest,
         DiscoverySource, ModelResolution, RedactedMac, SERIAL_PORT_UUID, StubDiscoveryGate,
-        StubDiscoverySource, available_models, driver_for_model, is_soundcore_vendor_service,
-        matches_name_query, model_code, model_matches_name, resolve_model, select_service,
+        StubDiscoverySource, available_models, discovery, driver_for_model,
+        is_soundcore_vendor_service, matches_name_query, model_code, model_matches_name,
+        resolve_model, select_service,
     };
     use uuid::{Uuid, uuid};
 
@@ -81,7 +82,7 @@ mod tests {
     #[tokio::test]
     async fn discovery_passes_the_same_redacted_address_to_the_transport() {
         let octets = [0x02, 0xab, 0xcd, 0xef, 0x54, 0x76];
-        let address: openscq30_lib::discovery::RedactedMac = RedactedMac::from_octets(octets);
+        let address: discovery::RedactedMac = RedactedMac::from_octets(octets);
         let name = "Synthetic private soundcore P20i";
         let discovery = Discovery::new(ExternalSource::new([
             Ok(vec![DiscoveredDevice::new(address, name, [VENDOR_A3949])]),
