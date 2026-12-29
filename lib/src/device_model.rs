@@ -1,8 +1,7 @@
 //! Stable public model identifiers and catalog metadata for clients.
 //!
-//! The catalog is independent of the legacy protocol drivers. The compatibility
-//! adapter that builds the old device registry lives in `devices::device_model`
-//! and implements methods on this type.
+//! [`crate::discovery`] maps public model identifiers to drivers via
+//! [`openscl4_models::registry`], which owns the model codes and service IDs.
 
 use macaddr::MacAddr6;
 use openscq30_i18n_macros::Translate;

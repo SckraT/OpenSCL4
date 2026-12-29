@@ -63,8 +63,8 @@ if [ "${#shell[@]}" -gt 0 ]; then
     fi
 fi
 
-# Inputs of scripts/tests: the scripts, workflows, README and the device catalog.
-if [ -n "$(staged_matching '^(scripts/|\.github/workflows/|README\.md(\.in)?$|lib/src/device_model\.rs$|lib/src/devices/device_model\.rs$|lib/i18n/en/)')" ]; then
+# Inputs of scripts/tests include Cargo manifests, workflows and the device catalog.
+if [ -n "$(staged_matching '(^|/)Cargo\.toml$|^(scripts/|\.github/workflows/|README(\.ru)?\.md(\.in)?$|lib/src/device_model\.rs$|lib/i18n/en/)')" ]; then
     # On Windows `python3` may be the Microsoft Store stub, which exits without running anything.
     python=
     for candidate in python3 python; do

@@ -16,17 +16,11 @@ Connect to the device in the Soundcore app, and record the state update packet. 
 
 #### soundcore-device-faker (recommended)
 
-First, acquire a state update packet either by adding the device in OpenSCL4 with the model set to Soundcore Development Device or through Wireshark. Alternatively, have someone who does own the device provide you with the state update packet.
+Use a state update captured with Wireshark or a fixture with documented provenance. Before sharing a fixture, remove device addresses, names and serials, repair the checksum and verify the masked packet still exercises the same decoding branch.
 
 In the `tools/soundcore-device-faker/` directory is a small python application that will pretend to be a soundcore device and respond to packets received from the Soundcore app with predefined data. This way, you can add the device configuration in `tools/soundcore-device-faker/devices/your_device.toml` and work in reverse from the previous methods. Rather than changing something from the app and seeing how it affects the state update packet, you can change the state update packet and find what changed in the app. See the soundcore-device-faker README for usage instructions.
 
-#### OpenSCL4's Soundcore Development Device with Soundcore app (not recommended)
-
-This method should only be used if you can't use Wireshark for whatever reason.
-
-Using OpenSCL4, add your device with the device model "Soundcore Development Device". When you connect, it will display the state update packet.
-
-Connect to the device with OpenSCL4 and record the state update packet. Then, disconnect with OpenSCL4 and connect with the Soundcore app, change a setting, disconnect with the Soundcore app, and reconnect with OpenSCL4. Record the new state update packet. Compare the two, and find what changed. Repeat with all settings.
+The saved `SoundcoreDevelopment` identifier is reserved for compatibility. It has no production driver. For offline work, use the [mock transport](../transports/mock/) and [reference frames](../core/data/README.md).
 
 ## Parsing the packet
 
@@ -60,14 +54,14 @@ This will be 16 bytes matching `/[0-9A-F]{16}/`. It should be relatively easy to
 
 This will be 5 bytes matching `/[0-9]{2}\.[0-9]{2}/`, so it should be easy to identify. For earbuds, it will be repeated with the former occurrence being for the left earbud and the latter for the right earbud.
 
-## openscq30-lib implementation
+## Register and test the model
 
-1. Add the device model to the `DeviceModel` enum in `lib/src/device_model.rs` and its name to `lib/i18n/en/openscq30-lib.ftl`
-2. Match arms for the new device go in `device_registry` and `demo_device_registry` in `lib/src/devices/device_model.rs`
-3. Add a module for the device in `lib/src/devices/soundcore/`
-4. Create a struct for storing the device's state. Use any of the other devices as an example. The important part is `#[derive(Has)]`.
-5. Create a struct for the device's state update packet, and implement `From<YourStateUpdatePacket>` for your state packet. The state update packet should implement Default, InboundPacket, and OutboundPacket. The OutboundPacket implementation is used for demo devices. Again, refer to other devices here for examples.
-6. Use the `soundcore_device!` macro in the module for your device and call the relevant functions on the builder. Categories will be displayed in order of the first builder call that added the category, so make sure to properly order function calls.
+1. Add an independent, masked reference frame and record its source in [core/data](../core/data/README.md). Start with a failing test that exercises the public `SessionHandle` through the mock transport.
+2. Extend the appropriate family codec in [models](../core/crates/models/src/) and register the driver in [registry.rs](../core/crates/models/src/registry.rs). Advertise only supported capabilities. Keep framing in [protocol](../core/crates/protocol/).
+3. Add the public identity to [DeviceModel](../lib/src/device_model.rs) without reassigning saved identifiers. Add its English label in [openscq30-lib.ftl](../lib/i18n/en/openscq30-lib.ftl) using the lowercase model key, for example `soundcore-a3954`. The catalog generator uses this translation. Verify [discovery](../lib/src/discovery/rules.rs) resolves the exact model code and preserves variant distinctions.
+4. Verify each supported write against independent outbound bytes and replies. Test refusal before transmission and lost replies. Keep confirmation and recovery decisions in the [session](../core/crates/session/src/). Use [virtual devices](../transports/mock/) to cover these paths without hardware.
+5. Map the confirmed settings through [shared client rules](../lib/src/client/). Check the CLI and Slint bindings and the [Android service and UniFFI contract](android-interface.md). Keep transport and parsing out of the UI.
+6. Update the parity evidence and [regenerate both model tables](development.md#documentation-and-model-catalog). Run the [client isolation checks](development.md#client-isolation).
 7. Give the model its illustration. Add its code to the matching `DeviceArt` in `lib/src/client/device_art.rs`, or add a `DeviceArt` variant when no existing illustration fits its shape. A new illustration is a pair of drawables, `sound_art_<name>_silver.xml` and `sound_art_<name>_black.xml` with `<name>` from `DeviceArt::drawable_name`, in `android/app/src/main/res/drawable/`; `desktop/ui/art/` keeps the matching SVGs, converted from them by `UPDATE_ART=1 cargo test -p openscq30-desktop --test device_art`.
 
 For product scope, shared client rules and checks, see [development](development.md). Fork device requests belong in [OpenSCL4 Issues](https://github.com/SckraT/OpenSCL4/issues).

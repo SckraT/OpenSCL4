@@ -9,7 +9,7 @@
 
 ## Choose the path before editing
 
-Trace a user action from the caller to its device session and back. Verify the change through that same path. [Migration boundaries](docs/development.md#device-control-during-the-migration)
+Trace a user action from the caller to its device session and back. Verify the change through that same path. [Client entry points](docs/development.md#device-control)
 
 | Work                                                 | Starting point                                                                                                                                                                                                                  |
 | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -18,9 +18,9 @@ Trace a user action from the caller to its device session and back. Verify the c
 | Android                                              | `android/app/` for Kotlin, Compose, Room and the service lifecycle. `android/src/modular/` for the UniFFI adapter. Check the [Android route](docs/architecture/overview.md#android) and [interface](docs/android-interface.md). |
 | Desktop                                              | Reuse the existing Slint window. Both the default launch and `--desktop-pilot` use the modular session in `desktop/src/pilot/`.                                                                                                 |
 | CLI                                                  | `openscl4 device` and the applicable `pilot` scenario use the modular session. Test command output, types and exit codes.                                                                                                       |
-| Explicit legacy compatibility                        | `lib/src/devices/` and `OpenSCQ30Device` describe the older protocol path and supply reference behavior. Keep the requested fix scoped to its consumer.                                                                         |
+| Check an older device format                         | Use [reference data](core/data/README.md) and [historical sources](docs/architecture/overview.md#historical-evidence). Test the current driver through the modular session.                                                     |
 
-Preserve working release paths during migration. Switching defaults and removing legacy code are separate acceptance decisions ([#278](https://github.com/SckraT/OpenSCL4/issues/278), [#279](https://github.com/SckraT/OpenSCL4/issues/279)). Shared client rules, storage and public identities can outlive a driver.
+Keep the public command, saved model names, 1.x data migration and upstream attribution intact. The pilot directory contains production bindings. Check actual callers before removing a path. [Client isolation](docs/development.md#client-isolation)
 
 ## Implementation and evidence
 

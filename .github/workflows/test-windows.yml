@@ -13,6 +13,7 @@ on:
       - desktop/**
       - cli/**
       - packaging/**
+      - scripts/check_cargo_boundaries.py
       - .github/workflows/test-windows.yml
   pull_request:
     paths: *push_paths
@@ -36,12 +37,8 @@ jobs:
         run: rustup show active-toolchain
       - name: Cache cargo dependencies
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-      - name: Check standalone Desktop features
-        run: |
-          $tree = cargo tree --locked -p openscq30-desktop -e features -i openscq30-lib
-          if ($LASTEXITCODE -ne 0 -or $tree -match 'legacy-protocol') {
-            throw 'Cannot verify Desktop isolation from legacy-protocol'
-          }
+      - name: Check the Windows Desktop dependency graph
+        run: python -B scripts/check_cargo_boundaries.py openscq30-desktop
       - name: Run shared and desktop tests
         run: >-
           cargo test --locked -p openscq30-lib -p openscq30-desktop

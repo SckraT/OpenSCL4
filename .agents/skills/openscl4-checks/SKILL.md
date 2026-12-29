@@ -11,9 +11,9 @@ Run the applicable checks from the repository root. The development guide descri
 
 ### Client isolation
 
-For changes to shared client dependencies, legacy boundaries or their evidence, run `bash scripts/check-modular-clients.sh` from the repository root on Linux. The script checks **committed HEAD** in a temporary copy without `lib/src/devices/`. Use the [test-modular-clients job](../../../.github/workflows/test.yml) for Linux coverage from Windows. Check the submitted SHA and the regular platform jobs too.
+For changes to shared client dependencies, run `python -B scripts/legacy_boundary_check.py --check` for source and manifest boundaries and `python -B scripts/check_cargo_boundaries.py` for the four separate Cargo graphs and the negative probe. The probe must detect both a retired package and a graphical CLI dependency after Cargo resolves their aliases. A workspace build can hide differences between clients.
 
-Android, the standalone CLI, library and Desktop must pass separately without `legacy-protocol`. Run the Desktop suite under `dbus-run-session` on Linux. A workspace build merges Cargo features and can hide a regression. The forced legacy dependency must be detected. Follow the [transition steps](../../../docs/development.md#isolate-the-previous-protocol) when retiring the temporary feature.
+Run `bash scripts/check-modular-clients.sh` from the repository root on Linux. It exports **committed HEAD**, rejects retired driver paths, and runs the Desktop suite under `dbus-run-session`. From Windows, verify [test-modular-clients](../../../.github/workflows/test.yml) and the platform jobs on the submitted SHA. See [client isolation](../../../docs/development.md#client-isolation).
 
 ### Session and parity checks
 
@@ -139,7 +139,7 @@ Done when every command exits 0.
 
 ## 5. Docs and generated artifacts
 
-- Changed `README.md.in` or a `DeviceModel` variant: edit the template first, then regenerate with `bash scripts/generate-readme` (needs bash, `jq`, `sd` and Prettier). On Windows update both files and let the Python suite check consistency.
+- Changed `README.md.in` or a `DeviceModel` variant: edit the template first, then regenerate with `bash scripts/generate-readme` (needs bash, `jq`, `sd` and Prettier). On Windows use Git Bash with the same tools. Check the generated diff and run the Python suite.
 - Changed `scripts/release.py` or its tests: the Python suite is the gate.
 - Changed the exported UniFFI API: regenerate Kotlin bindings through the Android Gradle build (`generate-uniffi-bindings-*` tasks) and rebuild the app; native types and Kotlin wrappers must agree.
 - For Markdown changes under `docs/agents/` or `.agents/skills/`, pass the changed files directly to the pinned Prettier and verify their relative links.

@@ -9,8 +9,6 @@ workspace = true
 
 [features]
 default = []
-# Temporary feature for the CI isolation probe until #530.
-legacy-protocol = []
 bundled-dependencies = ["rusqlite/bundled", "rust-embed/debug-embed"]
 
 [lib]

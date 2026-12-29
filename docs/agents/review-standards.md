@@ -25,7 +25,7 @@ A finding must name something the tools cannot decide. Run the gate first; "form
 
 **Shared behavior.** Availability/grouping rules, battery interpretation, sound-mode scales, equalizer validation, quick toggles, preset matching and the mapping from each model to its device art and kind (`lib/src/client/device_art.rs`) live in `lib/src/client/` and are consumed by both clients (`docs/development.md`, ADR-0001). Duplicating them in `android/app/` or `desktop/src/` is a violation; the illustration files, platform transport, permissions and UI lifecycle staying platform-specific is not.
 
-**Device state.** The device is the source of truth. Release clients read through `OpenSCQ30Device`, subscribe with `watch_for_changes`, and write with `set_setting_values` (`docs/development.md`). A cached copy that can drift from the device is a finding. "Preset applied successfully" and "current settings match the preset" are different states. The applied mark clears on disconnect (`GLOSSARY.md`).
+**Device state.** The device is the source of truth. Trace the client through its [session handle](../../core/crates/session/src/runner.rs). `subscribe()` exposes the most recent snapshot. Check the completion of the dispatched command separately. An intermediate snapshot can be skipped. A cached copy that can drift from the device is a finding. Distinguish successful preset activation from a match with current settings. The applied mark clears on disconnect ([glossary](../../GLOSSARY.md)).
 
 **Modular ownership.** Trace the requested entry point. Keep wire formats and admission in the models and session, async effects in the runner, client rules in shared Rust and platform lifecycle in the client. A modular surface reuses its owner's session. A second connection, legacy fallback or simulated device after a real connection fails violates that boundary. [Architecture](../architecture/overview.md)
 
@@ -49,7 +49,7 @@ A finding must name something the tools cannot decide. Run the gate first; "form
 
 **Evidence boundaries.** Verify body length independently of framing. Distinguish reconstruction, capture replay and physical acceptance. Require an actual generated Kotlin call through the bridge for an end-to-end Android claim. A scripted success proves only the caller's handling of that result. Keep negative cases and parity denominators, cite the decision for each exception and test failure injection independently of the happy path. [Testing standards](testing-standards.md)
 
-**Native boundary.** Setting values cross UniFFI as JSON; native types and Kotlin wrappers move together, and exported API changes require regenerated bindings (`docs/development.md`). Demo devices replay `OutboundPacket`, so a setting without an outbound implementation is incomplete.
+**Native boundary.** Update typed UniFFI records and Kotlin mappings together. Verify the JSON payload for `ModularSessionService::write_setting` and regenerate bindings for exported API changes. For virtual writes, exercise `SessionHandle` through the mock transport. Check the transmitted frame against an independent reference and verify the result from the responder's reply. [Testing standards](testing-standards.md)
 
 **Data and text.** `lib/src/storage/` owns persisted data; Room changes keep the checked-in `android/app/schemas` JSON and migration tests for old data. User-visible text comes from i18n resources (`lib/i18n/*/openscq30-lib.ftl`, Android resources), not hardcoded English.
 
