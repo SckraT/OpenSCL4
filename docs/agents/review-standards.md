@@ -49,7 +49,7 @@ A finding must name something the tools cannot decide. Run the gate first; "form
 
 **Evidence boundaries.** Verify body length independently of framing. Distinguish reconstruction, capture replay and physical acceptance. Require an actual generated Kotlin call through the bridge for an end-to-end Android claim. A scripted success proves only the caller's handling of that result. Keep negative cases and parity denominators, cite the decision for each exception and test failure injection independently of the happy path. [Testing standards](testing-standards.md)
 
-**Native boundary.** Setting values cross UniFFI as JSON; native types and Kotlin wrappers move together, and exported API changes require regenerated bindings (`docs/development.md`). Demo devices replay `OutboundPacket`, so a setting without an outbound implementation is incomplete.
+**Native boundary.** Update typed UniFFI records and Kotlin mappings together. Verify the JSON payload for `ModularSessionService::write_setting` and regenerate bindings for exported API changes. For virtual writes, exercise `SessionHandle` through the mock transport. Check the transmitted frame against an independent reference and verify the result from the responder's reply. [Testing standards](testing-standards.md)
 
 **Data and text.** `lib/src/storage/` owns persisted data; Room changes keep the checked-in `android/app/schemas` JSON and migration tests for old data. User-visible text comes from i18n resources (`lib/i18n/*/openscq30-lib.ftl`, Android resources), not hardcoded English.
 

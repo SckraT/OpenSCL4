@@ -950,6 +950,17 @@ class NegativeExamples(Fixture):
         violations = self.check.check(self.root).violations
         self.assert_violation(violations, relative, 1, "OpenSCQ30Session")
 
+    def test_retired_driver_path_cannot_hide_a_session_reexport(self):
+        write(self.root, "lib/src/lib.rs", "mod devices;\npub use devices::DeviceModel as Model;\n")
+        write(
+            self.root,
+            "lib/src/devices.rs",
+            "pub use crate::api::session::OpenSCQ30Session as DeviceModel;\n",
+        )
+        relative = "lib/src/client/session_user.rs"
+        violations = self.violations(relative, "use openscq30_lib::Model;\n")
+        self.assert_violation(violations, relative, 1, "OpenSCQ30Session")
+
     def test_reexport_declared_in_protected_path_is_resolved_for_other_consumers(self):
         write(
             self.root,
@@ -1307,7 +1318,7 @@ class PositiveExamples(Fixture):
         )
         self.assertEqual([], violations)
 
-    def test_legacy_package_manifests_and_legacy_clients_are_not_checked(self):
+    def test_unreferenced_legacy_fixture_sources_are_outside_the_static_scan(self):
         write(self.root, "gui/Cargo.toml", "[dependencies]\nlibcosmic = { workspace = true }\n")
         write(self.root, "desktop/src/controller.rs", "use openscq30_lib::OpenSCQ30Session;\n")
         write(self.root, "lib/src/devices/mod.rs", "use crate::api::session::OpenSCQ30Session;\n")

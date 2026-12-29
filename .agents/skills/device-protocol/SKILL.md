@@ -25,7 +25,7 @@ Trace the caller through the [modular path](../../../docs/architecture/overview.
 
 ## Register a model
 
-Follow the [device guide](../../../docs/device-development.md#register-and-test-the-model). Keep saved model identities stable. Verify that [discovery](../../../lib/src/discovery/rules.rs) resolves the exact code to the registered driver and that the [public catalog](../../../lib/src/device_model.rs) includes the new model. Regenerate both READMEs with `bash scripts/generate-readme`.
+Follow the [device guide](../../../docs/device-development.md#register-and-test-the-model). Keep saved model identities stable and supply the [English catalog label](../../../lib/i18n/en/openscq30-lib.ftl). Verify that [discovery](../../../lib/src/discovery/rules.rs) resolves the exact code to the registered driver and that the [public catalog](../../../lib/src/device_model.rs) includes the new model. Regenerate both READMEs with `bash scripts/generate-readme`.
 
 ## Shared client rules
 
@@ -53,6 +53,6 @@ The CLI's default database is the legacy `openscq30` directory; set `OPENSCQ30_D
 
 - The device is the source of truth. Keep acknowledged actions distinct from readable settings.
 - "The preset was applied successfully" and "current settings match the preset" are different states; the applied mark lasts only for the current connection and clears on disconnect.
-- Update typed UniFFI records and Kotlin mappings together. Regenerate the bindings and check the standard service path.
+- Update typed UniFFI records and Kotlin mappings together. Check the `write_setting` JSON payload. Regenerate the bindings and check the standard service path.
 - One-earbud TWS states gate some settings; enforce availability in the shared client rules, not inside a single client.
 - Use `tdd` at the boundary that exposes the failure. Cover packet parsing with model tests and request ordering with `SessionHandle` tests.

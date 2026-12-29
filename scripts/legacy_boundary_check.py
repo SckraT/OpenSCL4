@@ -14,7 +14,7 @@ Protected consumer paths (Rust sources and their Cargo manifests):
   * lib/src/client/**        shared client rules inside openscq30-lib; the
                              library also contains needed shared modules, so
                              the crate as a whole is never forbidden
-  * desktop/src/pilot/**     Desktop modular pilot (Slint closed pilot)
+  * desktop/src/pilot/**     current Slint desktop client
   * android/src/**           Android/UniFFI adapter
   * cli/**                   CLI, including its tests
 
@@ -29,8 +29,7 @@ relative crate/self/super paths (including inline mod blocks), grouped imports,
 glob imports, renamed imports (aliases, including an alias used by a later use
 tree) and re-exports (named, module or glob pub use, declared inside or outside
 the protected paths, for example in desktop/src/lib.rs or
-desktop/src/pilot/app_catalog.rs; pub use declarations under lib/src/devices.rs
-and lib/src/devices/** are skipped, see the human review notes below):
+desktop/src/pilot/app_catalog.rs):
   * legacy-session          OpenSCQ30Session and its CLI helper openscq30_session
                             (lib/src/api/session.rs)
   * legacy-device           OpenSCQ30Device / OpenSCQ30DeviceRegistry and the
@@ -118,25 +117,19 @@ The allowlist is read-only for this checker.  It is never recomputed from the
 current sources, neither locally nor in CI, so narrowing it after branches are
 merged remains an explicit reviewed change by the integrator.
 
+The archive check in scripts/check-modular-clients.sh separately rejects the
+return of retired crate directories and source paths, even without imports
+from the protected clients.
+
 What remains for human review (not proven by this static check)
 ---------------------------------------------------------------
-  * the still-shipping legacy paths themselves (lib/src/devices/**,
-    lib/src/api/**, lib/src/connection_backend.rs, desktop/src/controller.rs,
-    desktop/src/app/**), which are expected to reference legacy surfaces;
   * desktop/src/pilot's use of crate::app::{tray, tray_panel, tray_panel_host}
-    and related crate::app items for the shared notification-area, Config,
-    Presentation and TrayBinding behavior.  This is an intentional shared
-    surface between the two desktop windows, so it is not blocked
-    automatically; however desktop/src/app modules still import
-    crate::controller::{Command, DeviceSnapshot}, therefore any change to this
-    coupling or to the pilot's backend/tray wiring requires review of both
-    windows (see REVIEW_ONLY_DEPENDENCIES);
-  * test oracles and fixtures that compare against legacy behavior in files
-    outside the protected paths, and test code that inspects legacy source
-    text (for example include_str! of controller.rs);
+    and related configuration and presentation modules for the Slint client's
+    notification area (see REVIEW_ONLY_DEPENDENCIES);
+  * test oracles and fixtures outside the protected paths that capture former
+    behavior;
   * comments, documentation and string literals (deliberately ignored);
-  * runtime/transitive reachability through shared modules such as
-    lib/src/storage, which still use DeviceModel internally during migration;
+  * runtime reachability through shared modules such as lib/src/storage;
   * module depth is derived from the source file path; a #[path = "..."]
     mod ...; attribute that changes the module depth (for example
     desktop/src/pilot/app_wiring.rs loading app_wiring_backend.rs, or the
@@ -165,13 +158,6 @@ What remains for human review (not proven by this static check)
     cli/tests/** remains reachable because cli/Cargo.toml depends on
     openscq30-lib, while core/crates/** and transports/** would need a new
     Cargo dependency before such an alias could be reached;
-  * pub use declarations in lib/src/devices.rs and lib/src/devices/** are
-    not collected into the re-export index (LEGACY_REEXPORT_SKIP_PREFIXES):
-    those paths are the legacy driver modules and are expected to reference
-    each other; their declared module metadata is still recorded and direct
-    crate::devices paths are still classified, while anything re-exported
-    only through those declarations is reviewed manually instead of being
-    resolved through the re-export index;
   * Rust macro expansions are not expanded: tokens passed to a macro
     invocation are scanned as ordinary tokens, but a path synthesized inside a
     macro_rules! or an external procedural macro body is not resolved, so a
@@ -302,10 +288,8 @@ REVIEW_ONLY_DEPENDENCIES = (
         "consumer": "desktop/src/pilot/**",
         "target": "crate::app::{tray, tray_panel, tray_panel_host} and crate::config/presentation",
         "why_review": (
-            "Intentional shared notification-area, Config, Presentation and TrayBinding surface "
-            "between the release window and the closed pilot; desktop/src/app modules still import "
-            "crate::controller::{Command, DeviceSnapshot}, so changes to this coupling or to the "
-            "pilot backend/tray wiring require review of both windows rather than an automatic block."
+            "The Slint client uses the tray modules and the current configuration and presentation "
+            "rules. Review changes to the notification-area lifecycle and settings wiring together."
         ),
     },
 )
@@ -317,7 +301,6 @@ LEGACY_USE_AFTER = {None, ";", "{", "}", "pub", ")", "]"}
 
 EXTERNAL_CRATE_PREFIXES = {"openscq30_lib", "openscq30_gui", "libcosmic"}
 
-LEGACY_REEXPORT_SKIP_PREFIXES = ("lib/src/devices.rs", "lib/src/devices/")
 
 
 class ConfigError(Exception):
@@ -2311,8 +2294,6 @@ def _analyze_sources(root: Path) -> SourceAnalysis:
                 exported_name = leaf.alias or leaf.segments[-1]
                 if exported_name:
                     modules[module_key].names.add(exported_name)
-        if relative.startswith(LEGACY_REEXPORT_SKIP_PREFIXES):
-            continue
         resolved, imports = _resolve_imports(relative, leaves)
         for leaf, canonical in zip(leaves, resolved):
             if not leaf.is_pub:

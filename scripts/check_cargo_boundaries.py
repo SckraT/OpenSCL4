@@ -18,7 +18,7 @@ RETIRED_PACKAGES = {
     "openscq30-lib-has": "legacy-package",
     "openscq30-lib-macros": "legacy-package",
 }
-HEADLESS_FORBIDDEN = re.compile(r"^(slint|i-slint|libcosmic|iced|winit)([-_]|$)")
+HEADLESS_FORBIDDEN = re.compile(r"slint|^(libcosmic|iced|winit)([-_]|$)", re.IGNORECASE)
 
 
 def graph_violations(root, package, target):
@@ -37,7 +37,7 @@ def graph_violations(root, package, target):
         dependencies.add(name)
         if name in RETIRED_PACKAGES:
             violations.add(f"{package}: retired Cargo dependency {name}")
-        if package == "openscq30-cli" and HEADLESS_FORBIDDEN.match(name):
+        if package == "openscq30-cli" and HEADLESS_FORBIDDEN.search(name):
             violations.add(f"{package}: graphical dependency {name} in the headless CLI")
         if RETIRED_FEATURE in features.removesuffix(" (*)").split(","):
             violations.add(f"{package}: {name} enabled retired Cargo feature {RETIRED_FEATURE}")
@@ -46,33 +46,44 @@ def graph_violations(root, package, target):
     return sorted(violations)
 
 
-def probe_retired_dependency(target):
-    # Cargo must resolve an actual dependency edge to the retired package name,
-    # even with a different name at the use site. Only the identity matters here.
+def probe_forbidden_dependencies(target):
+    # Cargo must resolve both edges under their real package names. The local
+    # aliases and the absence of a graphical prefix must not hide either edge.
+    packages = {"lib-has": "openscq30-lib-has", "backend": "vendor-Slint-backend"}
+    consumer = "openscq30-cli"
     with tempfile.TemporaryDirectory(prefix="openscl4-cargo-probe-") as temporary:
         root = Path(temporary)
-        for directory in (root, root / "lib-has"):
-            (directory / "src").mkdir(parents=True)
-            (directory / "src/lib.rs").touch()
-        (root / "lib-has/Cargo.toml").write_text(
-            '[package]\nname = "openscq30-lib-has"\nversion = "0.0.0"\n', encoding="utf-8"
-        )
+        pin = ROOT / "rust-toolchain.toml"
+        (root / pin.name).write_bytes(pin.read_bytes())
+        (root / "src").mkdir()
+        (root / "src/lib.rs").touch()
         manifest = root / "Cargo.toml"
         manifest.write_text(
-            '[workspace]\n[package]\nname = "openscq30-lib"\nversion = "0.0.0"\nedition = "2024"\n',
+            f'[workspace]\n[package]\nname = "{consumer}"\nversion = "0.0.0"\nedition = "2024"\n',
             encoding="utf-8",
         )
         subprocess.run(["cargo", "generate-lockfile", "--offline"], cwd=root, check=True)
-        if graph_violations(root, "openscq30-lib", target):
+        if graph_violations(root, consumer, target):
             raise ValueError("The unmodified Cargo probe must pass")
         with manifest.open("a", encoding="utf-8") as file:
-            file.write('[dependencies]\nrestored = { package = "openscq30-lib-has", path = "lib-has" }\n')
+            file.write("[dependencies]\n")
+            for directory, package in packages.items():
+                (root / directory / "src").mkdir(parents=True)
+                (root / directory / "src/lib.rs").touch()
+                (root / directory / "Cargo.toml").write_text(
+                    f'[package]\nname = "{package}"\nversion = "0.0.0"\n', encoding="utf-8"
+                )
+                file.write(f'{directory} = {{ package = "{package}", path = "{directory}" }}\n')
         subprocess.run(["cargo", "generate-lockfile", "--offline"], cwd=root, check=True)
-        violations = graph_violations(root, "openscq30-lib", target)
-        expected = "openscq30-lib: retired Cargo dependency openscq30-lib-has"
-        if violations != [expected]:
+        violations = graph_violations(root, consumer, target)
+        expected = [
+            "openscq30-cli: graphical dependency vendor-Slint-backend in the headless CLI",
+            "openscq30-cli: retired Cargo dependency openscq30-lib-has",
+        ]
+        if violations != expected:
             raise ValueError(f"Cargo dependency probe expected {expected!r}, got {violations!r}")
-        print(f"Negative Cargo probe detected {expected}")
+        for violation in violations:
+            print(f"Negative Cargo probe detected {violation}")
 
 
 def main():
@@ -91,7 +102,7 @@ def main():
                 return 1
             print(f"Cargo graph passed: {package} ({target})")
         if not args.package:
-            probe_retired_dependency(target)
+            probe_forbidden_dependencies(target)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"Cargo boundary check failed: {error}", file=sys.stderr)
         return 2

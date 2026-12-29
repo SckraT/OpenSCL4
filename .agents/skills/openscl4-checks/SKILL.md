@@ -11,7 +11,7 @@ Run the applicable checks from the repository root. The development guide descri
 
 ### Client isolation
 
-For changes to shared client dependencies, run `python -B scripts/legacy_boundary_check.py --check` for source and manifest boundaries and `python -B scripts/check_cargo_boundaries.py` for the four separate Cargo graphs and the negative probe. The probe must detect the forbidden dependency after Cargo resolves it. A workspace build can hide differences between clients.
+For changes to shared client dependencies, run `python -B scripts/legacy_boundary_check.py --check` for source and manifest boundaries and `python -B scripts/check_cargo_boundaries.py` for the four separate Cargo graphs and the negative probe. The probe must detect both a retired package and a graphical CLI dependency after Cargo resolves their aliases. A workspace build can hide differences between clients.
 
 Run `bash scripts/check-modular-clients.sh` from the repository root on Linux. It exports **committed HEAD**, rejects retired driver paths, and runs the Desktop suite under `dbus-run-session`. From Windows, verify [test-modular-clients](../../../.github/workflows/test.yml) and the platform jobs on the submitted SHA. See [client isolation](../../../docs/development.md#client-isolation).
 
