@@ -1,5 +1,7 @@
 # #334 wave 2 integration: merged-tree acceptance
 
+Historical screenshot paths and filename patterns refer to the [UIA archive](screenshots.md).
+
 The verified revision is `ce2d4af40c5c8daf2337ee2c33d534364549b9f8`, the `master` tree after the five wave-2 pull
 requests: #319 (`54827a3b6`, PR #337) → #333 (`7c353b812`, PR #335) → #322 (`c10bea4f5`, PR #336) → #320
 (`90a889d70`, PR #338) → #323 (`ce2d4af40`, PR #339). The branch `codex/334-wave2-acceptance` adds this evidence only;

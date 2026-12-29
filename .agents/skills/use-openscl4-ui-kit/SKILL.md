@@ -78,9 +78,9 @@ and label evidence with the hash of the binary actually tested.
    `pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet <issue> -ExePath <debug>/openscl4.exe` for the closed
    pilot, or the same command with `-ReleaseWindow` for the release window's default start, and the same
    with `-Language ru`. Read the checked/selected state in the accessibility tree, not only the screenshots.
-5. For a changed screen, regenerate applicable artifacts on the integrated tree before claiming acceptance, including
-   `docs/evidence/<issue>-app-check-<language>-{checks,uia}.txt` and `docs/images/<issue>-*.png`, plus the Windows
-   gate log `docs/evidence/<issue>-gate-windows.txt`.
+5. For a changed screen, regenerate evidence on the integrated tree before claiming acceptance. Keep screenshots
+   with the run in `.local/uia/<run>` or a dedicated `-OutDir`. Save scrubbed UIA and Windows gate logs in `docs/evidence/`
+   and follow the [archive and retention procedure](../../../docs/evidence/screenshots.md#new-runs).
 6. Update `UI_KIT.md` when a contract changes, `GUIDE.md` when the procedure changes and `SOURCE.md` when an
    adapted file changes materially. Run `python -m unittest discover -s scripts/tests -v` (`python3` on Linux) when documentation,
    scripts or the skills changed.

@@ -1,5 +1,7 @@
 # F4. Аудит дублей UI-kit
 
+Имена и шаблоны путей к снимкам в этом отчёте относятся к [архиву UIA](evidence/screenshots.md).
+
 **База:** `20382600c6a56d4b3ce360be906ca1e1816728e2` (`origin/master` после R3a, R5 и R10).
 **Ветка:** `codex/f4-ui-audit`, worktree `D:\OpenSCL4-wt\f4-ui-audit`.
 **Объём:** только этот документ. `desktop/ui/**`, `desktop/src/**`, `scripts/**`, переводы, токены и

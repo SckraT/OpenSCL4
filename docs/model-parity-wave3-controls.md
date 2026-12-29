@@ -1,5 +1,7 @@
 # Паритет wave 3: управляемые группы звуковых режимов
 
+Имена и шаблоны путей к снимкам в этом отчёте относятся к [архиву UIA](evidence/screenshots.md).
+
 **Фаза:** 0.2 плана дедупликации ([#312](https://github.com/SckraT/OpenSCL4/issues/312), план §2);
 задача дедупликации product-строк [#372](https://github.com/SckraT/OpenSCL4/issues/372).
 **База:** `origin/master` `f240a5537fc7fd9a8c41761c7919bb8e0d1dcf0e` (merge wave 2, PR #374).
