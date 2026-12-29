@@ -74,6 +74,28 @@ class CleanupCheckTest(unittest.TestCase):
                     f"Product source moved out of coverage: desktop/src/inventory.rs -> desktop/{path}"
                 ])
 
+    def test_original_path_can_remain_as_a_stub_after_a_move(self):
+        source = "desktop/src/inventory.rs"
+        body = b"pub fn inventory() -> usize { 42 }\n"
+        before = check.snapshot(self.files | {source: body})
+        for stub in (b'include!("../support/inventory.inc");\n', b"", b"pub mod replacement;\n"):
+            with self.subTest(stub=stub):
+                after = check.snapshot(self.files | {
+                    source: stub, "desktop/support/inventory.inc": body,
+                })
+                self.assertEqual(check.violations(before, after), [
+                    f"Product source moved out of coverage: {source} -> desktop/support/inventory.inc"
+                ])
+
+    def test_reformatting_a_live_source_and_adding_a_fixture_is_not_a_move(self):
+        source = "desktop/src/inventory.rs"
+        body = b"pub fn inventory() -> usize { 42 }\n"
+        before = check.snapshot(self.files | {source: body})
+        after = check.snapshot(self.files | {
+            source: b"// still here\n" + body, "fixtures/example.inc": body,
+        })
+        self.assertEqual(check.violations(before, after), [])
+
     def test_unrelated_test_or_existing_copy_does_not_count_as_a_move(self):
         body = b'pub fn title() -> &\'static str { "A // B" }\n'
         existing = self.files | {"fixtures/example.inc": body}

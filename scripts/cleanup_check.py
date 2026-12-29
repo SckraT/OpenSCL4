@@ -74,7 +74,7 @@ def snapshot(files: dict[str, bytes]) -> Snapshot:
         else:
             groups[path] = "active"
         # Rust can include a source file under any extension. Keep only decoded
-        # text and compare potential moves lazily when product files disappear.
+        # text and compare potential moves lazily when product sources change.
         if text:
             texts[path] = text
         if name.suffix in AREAS.values():
@@ -135,8 +135,16 @@ def source_key(text: str) -> tuple[str, ...]:
 def violations(before: Snapshot, after: Snapshot) -> list[str]:
     errors = [f"New source outside measured areas: {path}" for path in sorted(after.outside - before.outside)]
     product = after.product_paths()
-    removed = {source_key(before.texts[path]): path for path in sorted(before.product_paths() - product)
-               if path in before.texts}
+    # A moved file may leave an include! stub at its original path. Compare
+    # the old body of each changed source, excluding formatting-only edits.
+    removed = {}
+    for path in sorted(before.product_paths()):
+        previous = before.texts.get(path)
+        current = after.texts.get(path) if path in product else None
+        if previous and previous != current:
+            key = source_key(previous)
+            if not current or key != source_key(current):
+                removed[key] = path
     if removed:
         for path, text in after.texts.items():
             if path in product or before.texts.get(path) == text:
