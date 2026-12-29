@@ -952,6 +952,9 @@ msgstr "Сохраните текущие настройки и выберите
 msgid "Create preset"
 msgstr "Создать пресет"
 
+msgid "The preset or connection changed. Select the preset again."
+msgstr "Пресет или подключение изменились. Выберите пресет заново."
+
 msgid "Settings in these presets are unavailable now, so they will not be applied."
 msgstr "Некоторые настройки в этих пресетах сейчас недоступны и не будут применены."
 

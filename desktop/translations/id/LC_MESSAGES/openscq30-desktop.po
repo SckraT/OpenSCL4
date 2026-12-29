@@ -946,6 +946,9 @@ msgstr "Simpan pengaturanmu saat ini dan pilih yang ingin diterapkan bersama."
 msgid "Create preset"
 msgstr "Buat preset"
 
+msgid "The preset or connection changed. Select the preset again."
+msgstr "Preset atau koneksi telah berubah. Pilih preset lagi."
+
 msgid "Settings in these presets are unavailable now, so they will not be applied."
 msgstr "Beberapa pengaturan di preset ini tidak tersedia saat ini, jadi tidak akan diterapkan."
 

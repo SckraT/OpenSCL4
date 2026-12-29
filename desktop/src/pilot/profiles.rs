@@ -24,7 +24,7 @@ use openscl4_models::{
 };
 use openscl4_profiles::{
     EqualizerProfile, PresetValue, ProfileKey, ProfileSnapshot, ProfileStore, ProfileStoreError,
-    QuickPreset, QuickPresetField,
+    QuickPreset, QuickPresetField, QuickPresetRevision, VersionedLibrary,
 };
 use openscl4_session::QuickPresetValues;
 use openscq30_lib::{
@@ -126,7 +126,7 @@ impl Store {
         Self {
             library: Library {
                 store,
-                snapshot: ProfileSnapshot::default(),
+                versioned: VersionedLibrary::default(),
                 unreadable: true,
             },
             error: Some(LibraryError::Migration(code)),
@@ -135,10 +135,17 @@ impl Store {
     }
 }
 
+/// Local edits that must target the exact saved version the user saw.
+#[derive(Clone, Copy)]
+pub(super) enum PresetEdit {
+    Delete,
+    Toggle(SettingId, bool),
+}
+
 /// The saved profiles and presets of every model, with the store they came from.
 pub(super) struct Library {
     store: ProfileStore,
-    snapshot: ProfileSnapshot,
+    versioned: VersionedLibrary,
     /// Set when the committed file was unreadable: the window shows nothing from it and refuses writes.
     unreadable: bool,
 }
@@ -146,11 +153,11 @@ pub(super) struct Library {
 impl Library {
     /// Reads the store at `store`. A missing store is an empty library, not an error.
     pub(super) fn open(store: ProfileStore) -> (Self, Option<LibraryError>) {
-        match store.load() {
-            Ok(Some(snapshot)) => (
+        match store.load_versioned_library() {
+            Ok(Some(versioned)) => (
                 Self {
                     store,
-                    snapshot,
+                    versioned,
                     unreadable: false,
                 },
                 None,
@@ -158,7 +165,7 @@ impl Library {
             Ok(None) => (
                 Self {
                     store,
-                    snapshot: ProfileSnapshot::default(),
+                    versioned: VersionedLibrary::default(),
                     unreadable: false,
                 },
                 None,
@@ -166,7 +173,7 @@ impl Library {
             Err(error) => (
                 Self {
                     store,
-                    snapshot: ProfileSnapshot::default(),
+                    versioned: VersionedLibrary::default(),
                     unreadable: true,
                 },
                 Some(LibraryError::Store(error)),
@@ -174,11 +181,39 @@ impl Library {
         }
     }
 
+    fn snapshot(&self) -> &ProfileSnapshot {
+        &self.versioned.library.snapshot
+    }
+
+    pub(super) fn preset_version(
+        &self,
+        model: ModelDriver,
+        name: &str,
+    ) -> Option<QuickPresetRevision> {
+        let key = key(model, name);
+        let revision = self.versioned.quick_preset_revision(&key)?;
+        Some(QuickPresetRevision { key, revision })
+    }
+
+    /// Revisions of the visible model, including presets without a local edit yet.
+    pub(super) fn preset_versions(
+        &self,
+        model: ModelDriver,
+    ) -> std::collections::HashMap<String, u64> {
+        let model = key_model(model);
+        self.versioned
+            .quick_preset_revisions
+            .iter()
+            .filter(|entry| entry.key.model == model)
+            .map(|entry| (entry.key.name.clone(), entry.revision))
+            .collect()
+    }
+
     /// The saved equalizer profiles of `model`, in name order.
     pub(super) fn profiles(&self, model: ModelDriver) -> Vec<&EqualizerProfile> {
         let model = key_model(model);
         let mut profiles = self
-            .snapshot
+            .snapshot()
             .equalizer_profiles
             .iter()
             .filter(|profile| profile.key.model == model)
@@ -191,7 +226,7 @@ impl Library {
     pub(super) fn presets(&self, model: ModelDriver) -> Vec<&QuickPreset> {
         let model = key_model(model);
         let mut presets = self
-            .snapshot
+            .snapshot()
             .quick_presets
             .iter()
             .filter(|preset| preset.key.model == model)
@@ -212,7 +247,7 @@ impl Library {
             key: key(model, name),
             volume_adjustments: gains.to_vec(),
         };
-        let mut snapshot = self.snapshot.clone();
+        let mut snapshot = self.snapshot().clone();
         match snapshot
             .equalizer_profiles
             .iter_mut()
@@ -240,7 +275,7 @@ impl Library {
             key: key(model, name),
             fields,
         };
-        let mut snapshot = self.snapshot.clone();
+        let mut snapshot = self.snapshot().clone();
         match snapshot
             .quick_presets
             .iter_mut()
@@ -258,7 +293,7 @@ impl Library {
         model: ModelDriver,
         name: &str,
     ) -> Option<QuickPresetValues> {
-        let profile = self.snapshot.equalizer_profile(key_model(model), name)?;
+        let profile = self.snapshot().equalizer_profile(key_model(model), name)?;
         Some(QuickPresetValues {
             equalizer: Some(saved_curve(&profile.volume_adjustments)),
             ..QuickPresetValues::default()
@@ -275,13 +310,13 @@ impl Library {
         model: ModelDriver,
         name: &str,
     ) -> Option<(QuickPresetValues, u32)> {
-        let preset = self.snapshot.quick_preset(key_model(model), name)?;
+        let preset = self.snapshot().quick_preset(key_model(model), name)?;
         Some(quick_preset_values(&preset.fields, model))
     }
 
     /// The stored quick preset of `model` with this exact name, for the editor.
     pub(super) fn preset(&self, model: ModelDriver, name: &str) -> Option<&QuickPreset> {
-        self.snapshot.quick_preset(key_model(model), name)
+        self.snapshot().quick_preset(key_model(model), name)
     }
 
     /// The stored equalizer profiles chosen for export, as their names and measured gain values.
@@ -339,7 +374,7 @@ impl Library {
                 .map_err(|_| LibraryError::InvalidProfile)?;
             validated.push((name.to_owned(), gains));
         }
-        let mut snapshot = self.snapshot.clone();
+        let mut snapshot = self.snapshot().clone();
         for (name, gains) in &validated {
             let key = key(model, name);
             let profile = EqualizerProfile {
@@ -370,14 +405,18 @@ impl Library {
         name: &str,
         current: Current,
     ) -> Result<(), LibraryError> {
-        let Some(existing) = self.snapshot.quick_preset(key_model(model), name).cloned() else {
+        let Some(existing) = self
+            .snapshot()
+            .quick_preset(key_model(model), name)
+            .cloned()
+        else {
             return Err(LibraryError::UnknownPreset);
         };
         let updates = fields_of(current);
         if updates.is_empty() {
             return Err(LibraryError::EmptyPreset);
         }
-        let mut snapshot = self.snapshot.clone();
+        let mut snapshot = self.snapshot().clone();
         let Some(preset) = snapshot
             .quick_presets
             .iter_mut()
@@ -404,37 +443,49 @@ impl Library {
         self.commit(snapshot)
     }
 
-    /// Enables or disables one stored field of a preset, keeping every value and every other field.
-    ///
-    /// Old captures can repeat a setting; every occurrence is toggled together, exactly as the release client's
-    /// stored toggle does, so the editor has one row per setting and applying reads one decision per setting.
-    pub(super) fn set_preset_field_enabled(
+    /// Recheck both the live session and the shown record under the store lock.
+    /// Always edit the latest library so another preset or deletion marker survives.
+    pub(super) fn edit_preset(
         &mut self,
-        model: ModelDriver,
-        name: &str,
-        setting_id: SettingId,
-        enabled: bool,
+        selected: &QuickPresetRevision,
+        action: PresetEdit,
+        still_connected: impl FnOnce() -> bool,
     ) -> Result<(), LibraryError> {
-        let id: &'static str = setting_id.into();
-        let mut snapshot = self.snapshot.clone();
-        let Some(preset) = snapshot
-            .quick_presets
-            .iter_mut()
-            .find(|preset| preset.key == key(model, name))
-        else {
-            return Err(LibraryError::UnknownPreset);
-        };
-        let mut found = false;
-        for field in &mut preset.fields {
-            if field.setting_id == id {
-                field.is_enabled = enabled;
-                found = true;
+        if self.unreadable {
+            return Err(LibraryError::Unreadable);
+        }
+        let mut changed = false;
+        self.store.update_library(|latest| {
+            let latest = latest?;
+            latest.quick_preset_at_revision(&selected.key, selected.revision)?;
+            if !still_connected() {
+                return None;
             }
-        }
-        if !found {
-            return Err(LibraryError::UnknownPreset);
-        }
-        self.commit(snapshot)
+            let mut library = latest.library.clone();
+            let presets = &mut library.snapshot.quick_presets;
+            match action {
+                PresetEdit::Delete => presets.retain(|preset| preset.key != selected.key),
+                PresetEdit::Toggle(id, enabled) => {
+                    let id: &'static str = id.into();
+                    let preset = presets.iter_mut().find(|p| p.key == selected.key)?;
+                    // Old captures can repeat a setting. The editor shows one row for all occurrences.
+                    let mut found = false;
+                    for field in &mut preset.fields {
+                        if field.setting_id == id {
+                            field.is_enabled = enabled;
+                            found = true;
+                        }
+                    }
+                    if !found {
+                        return None;
+                    }
+                }
+            }
+            changed = true;
+            Some(library)
+        })?;
+        self.refresh()?;
+        changed.then_some(()).ok_or(LibraryError::UnknownPreset)
     }
 
     /// Whether the confirmed sound mode and curve still match a saved preset's enabled fields. This is the
@@ -444,7 +495,7 @@ impl Library {
     /// actually apply. Its legacy `SettingMap` types stay in the release client; this adapter only presents the
     /// confirmed core state in that shape, so the rule itself is not reimplemented.
     pub(super) fn preset_matches(&self, model: ModelDriver, name: &str, current: Current) -> bool {
-        let Some(preset) = self.snapshot.quick_preset(key_model(model), name) else {
+        let Some(preset) = self.snapshot().quick_preset(key_model(model), name) else {
             return false;
         };
         let Some(applied) = shared_preset(quick_preset_values(&preset.fields, model).0) else {
@@ -460,7 +511,7 @@ impl Library {
         name: &str,
     ) -> Result<bool, LibraryError> {
         let key = key(model, name);
-        let mut snapshot = self.snapshot.clone();
+        let mut snapshot = self.snapshot().clone();
         let before = snapshot.equalizer_profiles.len();
         snapshot.equalizer_profiles.retain(|saved| saved.key != key);
         if snapshot.equalizer_profiles.len() == before {
@@ -470,21 +521,12 @@ impl Library {
         Ok(true)
     }
 
-    /// Deletes one saved quick preset and commits the store. Returns whether it existed.
-    pub(super) fn delete_preset(
-        &mut self,
-        model: ModelDriver,
-        name: &str,
-    ) -> Result<bool, LibraryError> {
-        let key = key(model, name);
-        let mut snapshot = self.snapshot.clone();
-        let before = snapshot.quick_presets.len();
-        snapshot.quick_presets.retain(|saved| saved.key != key);
-        if snapshot.quick_presets.len() == before {
-            return Ok(false);
+    pub(super) fn refresh(&mut self) -> Result<(), LibraryError> {
+        if self.unreadable {
+            return Err(LibraryError::Unreadable);
         }
-        self.commit(snapshot)?;
-        Ok(true)
+        self.versioned = self.store.load_versioned_library()?.unwrap_or_default();
+        Ok(())
     }
 
     /// Commits the new snapshot and keeps it only after the store accepted it.
@@ -493,8 +535,7 @@ impl Library {
             return Err(LibraryError::Unreadable);
         }
         self.store.replace(&snapshot)?;
-        self.snapshot = snapshot;
-        Ok(())
+        self.refresh()
     }
 }
 
@@ -1376,8 +1417,11 @@ mod tests {
             .save_preset(ModelDriver::A3954, "Работа", before)
             .expect("save the preset");
         let field = |library: &mut Library, id: SettingId, enabled: bool| {
+            let selected = library
+                .preset_version(ModelDriver::A3954, "Работа")
+                .unwrap();
             library
-                .set_preset_field_enabled(ModelDriver::A3954, "Работа", id, enabled)
+                .edit_preset(&selected, PresetEdit::Toggle(id, enabled), || true)
                 .expect("the editor toggles a stored field");
         };
         // The user chooses only the mode, not the curve.
@@ -1438,14 +1482,97 @@ mod tests {
     }
 
     #[test]
+    fn preset_edits_recheck_the_connection_and_merge_the_latest_unrelated_changes() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut library = library(&directory);
+        let model = ModelDriver::A3954;
+        let store = store(&directory);
+        library
+            .save_preset(
+                model,
+                "Работа",
+                Current {
+                    equalizer: Some(saved_curve(&gains(60))),
+                    ..Current::default()
+                },
+            )
+            .unwrap();
+        let selected = library.preset_version(model, "Работа").unwrap();
+        let read = || store.load_versioned_library().unwrap().unwrap();
+
+        // Another writer adds a record and a deletion marker after the page was shown.
+        let mut latest = read().library;
+        let mut other = latest.snapshot.quick_presets[0].clone();
+        other.key.name = "Дома".to_owned();
+        latest.snapshot.quick_presets.push(other.clone());
+        latest.deleted_quick_presets.push(key(model, "В дороге"));
+        store.replace_library(&latest).unwrap();
+        let before = read();
+
+        let toggle = PresetEdit::Toggle(SettingId::VolumeAdjustments, false);
+        assert!(matches!(
+            library.edit_preset(&selected, toggle, || false),
+            Err(LibraryError::UnknownPreset)
+        ));
+        assert_eq!(
+            read(),
+            before,
+            "the session changed while waiting for the store"
+        );
+        library.edit_preset(&selected, toggle, || true).unwrap();
+        let updated = read();
+        assert_eq!(
+            updated.library.snapshot.quick_preset("A3954", "Дома"),
+            Some(&other)
+        );
+        assert_eq!(
+            updated.library.deleted_quick_presets,
+            latest.deleted_quick_presets
+        );
+        assert!(
+            !updated
+                .library
+                .snapshot
+                .quick_preset("A3954", "Работа")
+                .unwrap()
+                .fields[0]
+                .is_enabled
+        );
+
+        let selected = library.preset_version(model, "Работа").unwrap();
+        let mut latest = updated.library;
+        let field = &mut latest
+            .snapshot
+            .quick_presets
+            .iter_mut()
+            .find(|p| p.key == other.key)
+            .unwrap()
+            .fields[0];
+        field.is_enabled = false;
+        other.fields[0].is_enabled = false;
+        store.replace_library(&latest).unwrap();
+        library
+            .edit_preset(&selected, PresetEdit::Delete, || true)
+            .unwrap();
+        let deleted = read();
+        assert_eq!(deleted.library.snapshot.quick_presets, vec![other]);
+        assert_eq!(
+            deleted.library.deleted_quick_presets,
+            latest.deleted_quick_presets
+        );
+    }
+
+    #[test]
     fn an_editor_action_on_a_missing_preset_is_a_typed_refusal() {
         let mut library = library(&tempfile::tempdir().expect("temporary directory"));
         assert!(matches!(
-            library.set_preset_field_enabled(
-                ModelDriver::A3954,
-                "Нет",
-                SettingId::VolumeAdjustments,
-                true
+            library.edit_preset(
+                &QuickPresetRevision {
+                    key: key(ModelDriver::A3954, "Нет"),
+                    revision: 0
+                },
+                PresetEdit::Toggle(SettingId::VolumeAdjustments, true),
+                || true,
             ),
             Err(LibraryError::UnknownPreset)
         ));
