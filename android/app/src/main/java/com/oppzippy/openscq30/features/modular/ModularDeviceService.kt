@@ -146,10 +146,6 @@ class ModularDeviceService internal constructor(
     internal val subscriptionCount: Long
         get() = synchronized(lock) { nextRegistrationId }
 
-    /** The current snapshot of the active registration, if the service owns one. */
-    internal val activeSessionView: ModularSessionView?
-        get() = synchronized(lock) { session?.let { _sessionView.value } }
-
     /**
      * Identifies the session that is open now, or null while the service is closed.
      *

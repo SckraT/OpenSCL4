@@ -581,8 +581,8 @@ pub enum ModularCommandFailure {
 }
 
 /// Maps one command failure, keeping a preset's confirmed snapshot and stop reason.
-#[allow(dead_code)]
-pub fn command_failure_with_readout(
+#[cfg(test)]
+pub(super) fn command_failure_with_readout(
     error: CommandError,
     readout: &Readout,
 ) -> ModularCommandFailure {
@@ -871,22 +871,6 @@ impl From<uniffi::UnexpectedUniFFICallbackError> for ModularListenerError {
     }
 }
 
-/// Maps a confirmed device state and its targeted report onto the boundary snapshot.
-///
-/// All setting values and their write admission come from the shared core's
-/// confirmed [`DeviceState`]; this mapping is the Android boundary adapter and
-/// keeps no client-side copy of the core rules.
-#[allow(dead_code)]
-pub fn snapshot_from_state(state: DeviceState) -> ModularSnapshot {
-    snapshot_from_state_with_readout(state, &Readout::default())
-}
-
-/// Maps a confirmed state together with the local profile read-out onto the boundary snapshot.
-#[allow(dead_code)]
-pub fn snapshot_from_state_with_readout(state: DeviceState, readout: &Readout) -> ModularSnapshot {
-    snapshot_from_state_with_readout_and_failure(state, readout, None)
-}
-
 /// Maps a confirmed state, its local profile read-out and the typed read-out failure.
 pub fn snapshot_from_state_with_readout_and_failure(
     state: DeviceState,
@@ -897,6 +881,9 @@ pub fn snapshot_from_state_with_readout_and_failure(
 }
 
 /// Maps a confirmed state, its local profile read-out, typed failure and projected remembered sources.
+///
+/// All setting values and their write admission come from the shared core's
+/// confirmed [`DeviceState`]. This adapter keeps no client-side copy of the rules.
 pub fn snapshot_from_state_with_readout_failure_and_peers(
     state: DeviceState,
     readout: &Readout,
@@ -1102,15 +1089,8 @@ fn rejection_from_model(error: ModelError) -> ModularRejection {
     }
 }
 
-/// Maps one published session revision onto the boundary view.
-///
-/// `revision` is the service's monotonically increasing displayed revision and
-/// `readout` is the local profile and targeted report of the same confirmed
-/// connection. Both are applied together so every catalog row, availability
-/// reason and targeted setting of one snapshot belong to the same displayed
-/// revision.
-#[allow(dead_code)]
-pub fn view_from_session(
+#[cfg(test)]
+pub(super) fn view_from_session(
     view: &SessionView,
     session_token: u64,
     revision: u64,
@@ -1126,35 +1106,13 @@ pub fn view_from_session(
     )
 }
 
-/// Maps a published session revision together with the local profile read-out.
-#[allow(dead_code)]
-pub fn view_from_session_with_readout(
-    view: &SessionView,
-    session_token: u64,
-    readout: &Readout,
-) -> ModularSessionView {
-    view_from_session_with_readout_and_failure(view, session_token, readout, None)
-}
-
-/// Maps a published session revision with the local profile read-out and its typed failure cause.
-#[allow(dead_code)]
-pub fn view_from_session_with_readout_and_failure(
-    view: &SessionView,
-    session_token: u64,
-    readout: &Readout,
-    profile_store_failure: Option<ModularProfileStoreFailure>,
-) -> ModularSessionView {
-    view_from_session_with_readout_failure_and_peers(
-        view,
-        session_token,
-        view.revision,
-        readout,
-        profile_store_failure,
-        None,
-    )
-}
-
 /// Maps a published session revision with its read-out, typed failure and projected remembered sources.
+///
+/// `revision` is the service's monotonically increasing displayed revision and
+/// `readout` is the local profile and targeted report of the same confirmed
+/// connection. Both are applied together so every catalog row, availability
+/// reason and targeted setting of one snapshot belong to the same displayed
+/// revision.
 pub fn view_from_session_with_readout_failure_and_peers(
     view: &SessionView,
     session_token: u64,
