@@ -1454,12 +1454,6 @@ fn overview_summary(
     data
 }
 
-/// The path of `desktop/src/pilot/app_wiring.rs`'s library on disk, for the first-start import; the store itself is
-/// opened by the caller.
-fn _library_path(config_dir: &Path) -> std::path::PathBuf {
-    super::migration::destination(config_dir)
-}
-
 /// The shape of a set of settings panels, so publishing the same rows again is skipped instead of replacing the
 /// elements a user may be focusing.
 fn panels_fingerprint(panels: &[SettingsPanel]) -> String {
