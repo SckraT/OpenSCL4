@@ -404,7 +404,7 @@ $errors = $null
     def test_scenario_drives_real_os_input_and_uia(self):
         source = SCENARIO.read_text(encoding="utf-8")
         self.assertIn("tray-check-helpers.ps1", source)
-        for token in ("SetCursorPos", "mouse_event", "keybd_event", "SetForegroundWindow", "GetWindowLongPtr"):
+        for token in ("SetCursorPos", "mouse_event", "keybd_event", "Set-WindowsUiaForeground", "GetWindowLongPtr"):
             self.assertIn(token, source)
         for token in ("AutomationElement", "FocusedElement", "TogglePattern", "InvokePattern"):
             self.assertIn(token, source)
