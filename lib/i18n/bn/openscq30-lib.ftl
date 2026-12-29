@@ -6,3 +6,7 @@ soundcore-a3029 = সাউন্ডকোর লাইফ টিউন
 none = নেই
 disconnected = সংজক বিচ্ছিন্ন
 power-on-battery-notice = চালু করার সময় ব্যাটারি বিজ্ঞপ্তি
+
+case-language-english = ইংরেজি
+case-language-japanese = জাপানি
+case-language-chinese = চীনা

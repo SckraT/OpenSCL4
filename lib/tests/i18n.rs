@@ -54,7 +54,7 @@ const KNOWN_MISSING: &[(&str, usize)] = &[
     ("ko", 73),
     ("pl", 305),
     ("pt-BR", 49),
-    ("ru", 4),
+    ("ru", 2),
     ("tr", 66),
     ("uk", 108),
 ];
@@ -69,7 +69,7 @@ const KNOWN_DIFFERENT_WORDING: &[&str] = &["breathing", "charging", "fixed", "fl
 /// The number of concepts the two Russian catalogs share, measured on `682dde797`. The dedup plan's floor was
 /// 103 (Ф5, Q9=a); the test pins the measured count so losing a shared concept fails, and a new shared concept
 /// raises the number in the same change. `docs/development.md` records the same count.
-const SHARED_CONCEPTS: usize = 156;
+const SHARED_CONCEPTS: usize = 159;
 
 /// This crate's source directory.
 fn manifest_dir() -> &'static Path {

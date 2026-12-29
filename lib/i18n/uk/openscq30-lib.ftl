@@ -205,3 +205,7 @@ soundcore-a3330 = Soundcore C30i
 soundcore-a3944 = Soundcore Life P2 Mini
 soundcore-d1301 = Soundcore Sleep A30
 power-on-battery-notice = Повідомлення про заряд під час увімкнення
+
+case-language-english = Англійська
+case-language-japanese = Японська
+case-language-chinese = Китайська

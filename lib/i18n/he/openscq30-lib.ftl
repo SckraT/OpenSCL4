@@ -187,3 +187,7 @@ softest = הרך ביותר
 medium = בינוני
 firmest = הקשה ביותר
 power-on-battery-notice = הודעת סוללה בעת ההפעלה
+
+case-language-english = אנגלית
+case-language-japanese = יפנית
+case-language-chinese = סינית
