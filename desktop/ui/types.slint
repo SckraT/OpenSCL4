@@ -518,6 +518,7 @@ export global AppState {
     // banner. The message's key says whether a write that may have reached the device was confirmed (#319).
     in property <UiMessage> error-message;
     in property <ToastKind> toast;
+    in property <int> toast-revision;
     in property <int> toast-count;
     in property <string> toast-name;
 

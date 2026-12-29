@@ -1582,6 +1582,7 @@ mod tests {
         VirtualD1202, VirtualD1202C, VirtualD1301, VirtualSoundcoreDevice,
     };
     use openscq30_i18n::Translate;
+    use openscq30_lib::client::equalizer::{TransferProfile, parse_profiles, profiles_json};
     use openscq30_lib::{client::sound_mode::SCALE_NORMAL, settings::SettingId};
 
     use slint::{ComponentHandle, Model};
@@ -1639,12 +1640,23 @@ mod tests {
         AppWindow,
         std::sync::mpsc::Receiver<Event>,
     ) {
+        migrated_window_on(seeded_headless_window(), transfer, opener)
+    }
+
+    fn migrated_window_on(
+        window: AppWindow,
+        transfer: app_transfer::Setup,
+        opener: Arc<dyn SessionOpener>,
+    ) -> (
+        tempfile::TempDir,
+        AppWindow,
+        std::sync::mpsc::Receiver<Event>,
+    ) {
         use crate::pilot::migration::{DATABASE_FILE, fixture::legacy_database};
 
         let directory = tempfile::tempdir().expect("temporary configuration directory");
         drop(legacy_database(&directory.path().join(DATABASE_FILE)));
         let library = crate::pilot::open_library(directory.path());
-        let window = seeded_headless_window();
         let events = start_for_test_with(
             &window,
             opener,
@@ -10121,10 +10133,109 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     }
 
     #[test]
+    fn import_feedback_reports_the_committed_count_in_both_languages() {
+        use i_slint_backend_testing::mock_elapsed_time;
+
+        element_platform();
+        let files = tempfile::tempdir().unwrap();
+        let seams = TransferSeams::new(files.path());
+        let (_directory, window, _events) = migrated_window_on(
+            element_window(true, |_| {}),
+            seams.setup(),
+            Arc::new(VirtualTestOpener::new()),
+        );
+        let state = window.global::<AppState>();
+        state.set_page(Page::Equalizer);
+        // Slint omits clipped items from the accessibility tree. Keep the transfer panel in view.
+        window
+            .window()
+            .set_size(slint::LogicalSize::new(1680., 3000.));
+        assert!(state.get_has_saved_profiles());
+        let actions = window.global::<Actions>();
+        let preview = |count: usize| {
+            let profiles: Vec<_> = (0..count)
+                .map(|index| TransferProfile {
+                    name: format!("Test {index}"),
+                    volume_adjustments: vec![1.0; 8],
+                })
+                .collect();
+            *seams.clipboard.lock().unwrap() = Some(profiles_json(&profiles));
+            actions.invoke_eq_import_paste();
+            assert!(state.get_importing() && !state.get_import_blocked());
+        };
+        // Cancel closes the dialog. A late confirmation must leave the library intact.
+        preview(1);
+        state.set_importing(false);
+        actions.invoke_eq_import();
+        assert_eq!(vec![PROFILE.to_owned()], saved_profile_names(&window));
+        assert_eq!(crate::ToastKind::None, state.get_toast());
+        for (count, en, ru) in [
+            (1, "Imported 1 profile", "Импортирован 1 профиль"),
+            (2, "Imported 2 profiles", "Импортировано 2 профиля"),
+            (2, "Imported 2 profiles", "Импортировано 2 профиля"),
+            (5, "Imported 5 profiles", "Импортировано 5 профилей"),
+        ] {
+            preview(count);
+            actions.invoke_eq_import();
+            assert_eq!(TransferNote::Imported, state.get_transfer_note());
+            assert_eq!(crate::ToastKind::Imported, state.get_toast());
+            assert_eq!(count + 1, saved_profile_names(&window).len());
+            mock_elapsed_time(Duration::from_secs(1));
+            for (locale, text) in [("en", en), ("ru", ru)] {
+                slint::select_bundled_translation(locale).unwrap();
+                let labels =
+                    i_slint_backend_testing::ElementHandle::find_by_accessible_label(&window, text);
+                assert_eq!(
+                    2,
+                    labels.count(),
+                    "panel and toast must both say {text}, page {:?}, transfer panel {}, count {}",
+                    state.get_page(),
+                    has_label(&window, "Import and export"),
+                    state.get_toast_count()
+                );
+            }
+        }
+        slint::select_bundled_translation("en").unwrap();
+        with_backend(|backend| backend.library.detach(&window));
+        assert_eq!(crate::ToastKind::None, state.get_toast());
+        assert_eq!(TransferNote::None, state.get_transfer_note());
+        super::stop();
+    }
+
+    #[test]
+    fn import_feedback_survives_the_previous_notifications_deadline() {
+        use super::super::app_preferences::toast;
+        use crate::ToastKind;
+        use i_slint_backend_testing::mock_elapsed_time;
+
+        element_platform();
+        let window = element_window(true, |_| {});
+        let state = window.global::<AppState>();
+        for (count, kind) in [
+            (2, ToastKind::Imported),
+            (1, ToastKind::Imported),
+            (0, ToastKind::Copied),
+            (0, ToastKind::PresetApplied),
+        ] {
+            state.set_toast_count(1);
+            toast(&window, ToastKind::Imported);
+            mock_elapsed_time(Duration::from_secs(1));
+            state.set_toast_count(count);
+            toast(&window, kind);
+            mock_elapsed_time(Duration::from_secs(2));
+            assert_eq!(kind, state.get_toast());
+            assert_eq!(count, state.get_toast_count());
+            mock_elapsed_time(Duration::from_millis(999));
+            assert_eq!(kind, state.get_toast());
+            mock_elapsed_time(Duration::from_millis(1));
+            assert_eq!(ToastKind::None, state.get_toast());
+        }
+    }
+
+    #[test]
     fn a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow() {
         use crate::pilot::migration::{DATABASE_FILE, destination, fixture::legacy_database};
         use openscl4_profiles::ProfileStore;
-        use openscq30_lib::client::equalizer::{TransferProfile, parse_profiles, profiles_json};
 
         // The ordinary start opens the existing OpenSCL4 window; no developer variable selects the old pilot window.
         assert_eq!(Interface::Window, interface_from(false));
@@ -10234,6 +10345,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                 && app.get_transfer_note() == TransferNote::Imported
                 && app.get_transfer_count() == 1
         });
+        assert_eq!(1, window.global::<AppState>().get_toast_count());
         assert_eq!(
             vec![PROFILE.to_owned(), "Импорт".to_owned()],
             saved_profile_names(&window)
@@ -10289,6 +10401,8 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         });
 
         // A file that is not a profiles file is a typed note and leaves the library as it was.
+        assert_eq!(2, window.global::<AppState>().get_toast_count());
+        let last_success = window.global::<AppState>().get_toast_revision();
         seams.choose_import(&corrupt_path);
         actions.invoke_eq_import_file();
         wait(&window, &events, "the not-a-profiles-file note", |window| {
@@ -10298,6 +10412,10 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             vec![PROFILE.to_owned(), "Импорт".to_owned()],
             saved_profile_names(&window),
             "a bad file changes no saved profile"
+        );
+        assert_eq!(
+            last_success,
+            window.global::<AppState>().get_toast_revision()
         );
 
         super::stop();
@@ -10522,8 +10640,6 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     #[test]
     fn the_joint_appwindow_smoke_opens_a_saved_record_changes_a_setting_and_applies_an_imported_preset()
      {
-        use openscq30_lib::client::equalizer::{TransferProfile, profiles_json};
-
         // The ordinary start opens the existing window; the developer opt-in never selects the old pilot window.
         assert_eq!(Interface::Window, interface_from(false));
 
@@ -10731,7 +10847,6 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     fn a_file_with_profiles_the_device_cannot_use_is_a_typed_note_and_keeps_the_library() {
         use crate::pilot::migration::{DATABASE_FILE, destination, fixture::legacy_database};
         use openscl4_profiles::ProfileStore;
-        use openscq30_lib::client::equalizer::{TransferProfile, profiles_json};
 
         let directory = tempfile::tempdir().expect("temporary configuration directory");
         drop(legacy_database(&directory.path().join(DATABASE_FILE)));
@@ -10798,9 +10913,29 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                 saved_profile_names(&window),
                 "a blocked file adds no profile"
             );
+            assert_eq!(
+                crate::ToastKind::None,
+                window.global::<AppState>().get_toast()
+            );
         }
 
-        let after = ProfileStore::new(store_path)
+        // A directory in place of the store makes replacement fail on both Windows and Unix.
+        let backup = directory.path().join("before.json");
+        std::fs::rename(&store_path, &backup).unwrap();
+        std::fs::create_dir(&store_path).unwrap();
+        *seams.clipboard.lock().unwrap() = Some(profiles_json(&[TransferProfile {
+            name: "Refused".into(),
+            volume_adjustments: vec![0.0; 8],
+        }]));
+        let actions = window.global::<Actions>();
+        actions.invoke_eq_import_paste();
+        assert!(!window.global::<AppState>().get_import_blocked());
+        actions.invoke_eq_import();
+        let state = window.global::<AppState>();
+        assert_eq!(TransferNote::StoreFailed, state.get_transfer_note());
+        assert_eq!(crate::ToastKind::None, state.get_toast());
+        assert_eq!(vec![PROFILE.to_owned()], saved_profile_names(&window));
+        let after = ProfileStore::new(backup)
             .load()
             .expect("the store still reads")
             .expect("the store still exists");
