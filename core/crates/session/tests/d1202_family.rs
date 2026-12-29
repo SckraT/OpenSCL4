@@ -19,8 +19,8 @@ mod tests {
     use openscl4_protocol::{Direction, FrameDecoder, encode_frame};
     use openscl4_session::{
         CommandError, CommandOutcome, ConnectionState, DeviceState, DispatchError, IoStage, PeerId,
-        SessionCommand, SessionError, SessionHandle, SessionRunner, SoundMode, UnidentifiedReason,
-        UnidentifiedState,
+        ReconnectPolicy, SessionCommand, SessionError, SessionHandle, SessionRunner, SoundMode,
+        UnidentifiedReason, UnidentifiedState,
     };
     use openscl4_transport::{
         ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink,
@@ -173,6 +173,111 @@ mod tests {
                 )),
                 "a read-only or probing session must not write: {:?}",
                 script.commands()
+            );
+            handle.close().await.expect("close the session");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_reconnect_identifies_the_opened_service_on_the_same_device() {
+        for (saved, opened, expected) in [
+            (
+                D1202_SERVICE_ID,
+                Some(D1202C_SERVICE_ID),
+                Some(ModelDriver::D1202C),
+            ),
+            (
+                D1202C_SERVICE_ID,
+                Some(D1202_SERVICE_ID),
+                Some(ModelDriver::D1202),
+            ),
+            (D1202_SERVICE_ID, None, None),
+            (D1202C_SERVICE_ID, Some([0xaa; 16]), None),
+        ] {
+            // Both links answer with the same captured bytes. Only the service can
+            // distinguish the variants. Without an identity the safe state probe is required.
+            let link = || {
+                Script::new(None, vec![frame_body(D1202_STATE).to_vec()], false)
+                    .with_peer_pages(&[&PEER_PAGE_ONE, &PEER_PAGE_TWO])
+            };
+            let first = link();
+            let second = link();
+            let mut attempts = VecDeque::from([Ok((Some(saved), first.clone()))]);
+            if expected.is_none() {
+                attempts.push_back(Err(TransportError::Busy));
+            }
+            attempts.push_back(Ok((opened, second.clone())));
+            let expected_generation = attempts.len() as u64;
+            let provider = ReopeningFamily {
+                saved,
+                attempts: Mutex::new(attempts),
+            };
+            let handle = SessionRunner::start_with_policy(
+                provider,
+                target(Some(saved)),
+                ReconnectPolicy::Internal,
+            );
+            let original = ready(&handle).await;
+            assert_eq!(original.model.service_id(), Some(saved));
+            assert_eq!(state_reads(&first), 1);
+            let old = first
+                .inner
+                .lock()
+                .expect("script lock")
+                .replies
+                .take()
+                .expect("first link");
+            old.send(Err(TransportError::Disconnected))
+                .expect("lose the first link");
+
+            let mut views = handle.subscribe();
+            let current = tokio::time::timeout(
+                Duration::from_secs(10),
+                views.wait_for(|view| {
+                    view.generation >= expected_generation
+                        && matches!(
+                            view.connection,
+                            ConnectionState::Ready(_) | ConnectionState::Unidentified(_)
+                        )
+                }),
+            )
+            .await
+            .expect("fresh probe deadline")
+            .expect("second connection")
+            .clone();
+            assert_eq!(current.generation, expected_generation);
+            assert_eq!(state_reads(&second), 1);
+            assert!(
+                old.send(Ok(Bytes::from_static(D1202_STATE))).is_err(),
+                "the old receiver is closed"
+            );
+            match expected {
+                Some(model) => {
+                    let ConnectionState::Ready(state) = current.connection else {
+                        panic!("the newly opened service confirms {model:?}");
+                    };
+                    assert_eq!(state.model, model);
+                }
+                None => {
+                    assert_eq!(
+                        current.connection,
+                        ConnectionState::Unidentified(UnidentifiedState {
+                            model: None,
+                            reason: UnidentifiedReason::AmbiguousModel,
+                        })
+                    );
+                    assert_eq!(
+                        handle
+                            .dispatch(SessionCommand::SetDualConnections(true))
+                            .err(),
+                        Some(DispatchError::ReadOnly)
+                    );
+                    assert_eq!(second.commands(), [IDENTITY_COMMAND, STATE_COMMAND]);
+                }
+            }
+            assert_eq!(
+                handle.confirmed_view().await.expect("current view"),
+                current
             );
             handle.close().await.expect("close the session");
         }
@@ -2269,6 +2374,32 @@ mod tests {
         }
     }
 
+    type OpenAttempt = Result<(Option<[u8; 16]>, Script), TransportError>;
+
+    /// Like a platform that selects a fresh service on each open of the same target.
+    struct ReopeningFamily {
+        saved: [u8; 16],
+        attempts: Mutex<VecDeque<OpenAttempt>>,
+    }
+
+    #[async_trait]
+    impl TransportProvider for ReopeningFamily {
+        async fn connect(
+            &self,
+            requested: &ConnectTarget,
+        ) -> Result<Box<dyn TransportLink>, TransportError> {
+            assert_eq!(requested.mac.octets(), [0; 6]);
+            assert_eq!(requested.service, Some(self.saved));
+            let (service, script) = self
+                .attempts
+                .lock()
+                .expect("attempts")
+                .pop_front()
+                .expect("expected open")?;
+            script.connect(&target(service)).await
+        }
+    }
+
     /// The fixed response script one session test is allowed to use.
     ///
     /// Outgoing frames are recorded and compared against checked-in legacy
@@ -2280,6 +2411,7 @@ mod tests {
     }
 
     struct ScriptInner {
+        replies: Option<mpsc::UnboundedSender<Result<Bytes, TransportError>>>,
         identity: Option<Vec<u8>>,
         states: VecDeque<Vec<u8>>,
         acknowledge_writes: bool,
@@ -2296,6 +2428,7 @@ mod tests {
         fn new(identity: Option<Vec<u8>>, states: Vec<Vec<u8>>, acknowledge_writes: bool) -> Self {
             Self {
                 inner: Arc::new(Mutex::new(ScriptInner {
+                    replies: None,
                     identity,
                     states: states.into(),
                     acknowledge_writes,
@@ -2347,9 +2480,10 @@ mod tests {
     impl TransportProvider for Script {
         async fn connect(
             &self,
-            _target: &ConnectTarget,
+            target: &ConnectTarget,
         ) -> Result<Box<dyn TransportLink>, TransportError> {
             Ok(Box::new(ScriptLink {
+                service: target.service,
                 script: self.clone(),
                 decoder: FrameDecoder::default(),
             }))
@@ -2357,13 +2491,19 @@ mod tests {
     }
 
     struct ScriptLink {
+        service: Option<[u8; 16]>,
         script: Script,
         decoder: FrameDecoder,
     }
 
     impl TransportLink for ScriptLink {
+        fn service_uuid(&self) -> Option<[u8; 16]> {
+            self.service
+        }
+
         fn split(self: Box<Self>) -> (Box<dyn LinkTx>, Box<dyn LinkRx>) {
             let (replies, receiver) = mpsc::unbounded_channel();
+            self.script.inner.lock().expect("script lock").replies = Some(replies.clone());
             (
                 Box::new(ScriptTx {
                     script: self.script,
@@ -2378,7 +2518,7 @@ mod tests {
     struct ScriptTx {
         script: Script,
         decoder: FrameDecoder,
-        replies: mpsc::UnboundedSender<Bytes>,
+        replies: mpsc::UnboundedSender<Result<Bytes, TransportError>>,
     }
 
     #[async_trait]
@@ -2431,7 +2571,7 @@ mod tests {
                 };
                 if let Some(reply) = reply {
                     self.replies
-                        .send(reply)
+                        .send(Ok(reply))
                         .map_err(|_| TransportError::Closed)?;
                 }
             }
@@ -2441,12 +2581,12 @@ mod tests {
         async fn close(&mut self) {}
     }
 
-    struct ScriptRx(mpsc::UnboundedReceiver<Bytes>);
+    struct ScriptRx(mpsc::UnboundedReceiver<Result<Bytes, TransportError>>);
 
     #[async_trait]
     impl LinkRx for ScriptRx {
         async fn recv(&mut self) -> Result<Bytes, TransportError> {
-            self.0.recv().await.ok_or(TransportError::Closed)
+            self.0.recv().await.unwrap_or(Err(TransportError::Closed))
         }
     }
 }

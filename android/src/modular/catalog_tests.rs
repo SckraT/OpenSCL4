@@ -136,6 +136,10 @@ struct RecordingLink {
 }
 
 impl TransportLink for RecordingLink {
+    fn service_uuid(&self) -> Option<[u8; 16]> {
+        self.inner.service_uuid()
+    }
+
     fn split(self: Box<Self>) -> (Box<dyn LinkTx>, Box<dyn LinkRx>) {
         let (tx, rx) = self.inner.split();
         (

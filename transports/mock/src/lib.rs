@@ -170,6 +170,10 @@ struct LoopbackLink {
 }
 
 impl TransportLink for LoopbackLink {
+    fn service_uuid(&self) -> Option<[u8; 16]> {
+        self.responder.as_ref().and_then(Responder::service_uuid)
+    }
+
     fn split(self: Box<Self>) -> (Box<dyn LinkTx>, Box<dyn LinkRx>) {
         (
             Box::new(LoopbackTx {

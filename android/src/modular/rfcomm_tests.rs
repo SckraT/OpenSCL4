@@ -967,12 +967,13 @@ fn the_service_uuid_metadata_selects_the_d1202_family_code() {
         snapshot.model, "D1202",
         "the selected service UUID selected the public code"
     );
-    assert_eq!(connector.targets(), vec![target]);
+    assert_eq!(connector.targets(), std::slice::from_ref(&target));
     service.close_session().expect("close D1202");
 
+    // The same paired address can select a different service on the next open.
     let connector = VirtualConnector::new(Arc::new(VirtualD1202C));
     let target = ModularRfcommTarget {
-        mac_address: serializable_mac([0x10, 0x20, 0x30, 0x40, 0x50, 0x05]),
+        mac_address: target.mac_address,
         service_uuid: service_uuid(d1202c),
         ambiguous_model: false,
     };
@@ -1301,6 +1302,10 @@ fn parallel_exchange_reads_while_a_write_is_pending() {
             .connect(&connect_target(&target))
             .await
             .expect("the provider opens the link");
+        assert_eq!(
+            link.service_uuid(),
+            Some(target.service_uuid.0.into_bytes())
+        );
         let (mut tx, mut rx) = link.split();
         let sending = tokio::spawn(async move { tx.send(Bytes::from_static(b"request")).await });
         connector.write_started.notified().await;
