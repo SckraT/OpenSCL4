@@ -1,0 +1,14 @@
+{
+  "scripts/cleanup_check.py": {
+    "owner": "#593",
+    "reason": "Search vocabulary for the two retired names.",
+    "review": "Revisit when switching to the final packaged application check.",
+    "sha256": "8744a1b51bb44a2edc1fdf5ab971cf48213c60682214b4bf2b112e31ab0ddf34"
+  },
+  "scripts/dedup_metrics.py": {
+    "owner": "#553",
+    "reason": "Reproduce the original four-area measurement on the pinned source snapshot.",
+    "review": "Remove the old selection when comparison with the pre-migration snapshot is retired.",
+    "sha256": "e9d99903c774ade73dd4613b578773c74b77182fd29ee78031fa40ffb0ba8122"
+  }
+}

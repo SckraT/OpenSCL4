@@ -32,6 +32,20 @@ def write(root: Path, relative: str, text: str) -> Path:
 
 
 class ProductLineTest(unittest.TestCase):
+    def test_expanded_report_covers_all_clients_without_overlap(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for path in ("core/crates/x.rs", "lib/src/lib.rs", "desktop/src/main.rs",
+                         "desktop/ui/app.slint", "android/src/lib.rs",
+                         "android/app/src/main/App.kt", "cli/src/main.rs", "transports/mock/a.rs"):
+                write(root, path, "// product\n\n")
+            report = dedup_metrics.measure(root)
+            self.assertEqual(len(report), 8)
+            self.assertEqual(sum(area.product_lines for area in report.values()), 16)
+            (root / "desktop/src/main.rs").unlink()
+            with self.assertRaisesRegex(ValueError, "desktop/src"):
+                dedup_metrics.measure(root)
+
     def test_blank_and_comment_lines_count_as_physical_product_lines(self):
         with tempfile.TemporaryDirectory() as directory:
             path = write(
