@@ -1167,6 +1167,12 @@ class AndroidGate:
     def _resolve_baseline_reference(self, reference: str) -> str | None:
         """Only legacy rows and their historical call sites may use the source archive."""
         contract = _contract_module()
+        if reference.startswith("source:lib/src/devices/"):
+            path, _, anchor = reference.removeprefix("source:").partition("::")
+            error = contract.resolve_historical_source(
+                self.root, path, anchor or None, self.data.get("sourceRevision")
+            )
+            return f"evidence target {path} does not exist: {error}" if error else None
         citation = contract.historical_android_source_reference(reference)
         if citation is None:
             if reference.startswith("source:"):
@@ -1197,29 +1203,27 @@ class AndroidGate:
         if kind == "matrix":
             return self._resolve_matrix(rest, model_code, capability_id)
         path_text, _, anchor = rest.partition("::")
+        if not path_text or "\\" in path_text or ".." in path_text.split("/") or Path(path_text).is_absolute():
+            return f"evidence needs a repository-relative path: {path_text!r}"
         if kind == "run":
             return self._resolve_run(path_text, anchor)
         if kind == "test":
             return self._resolve_test(path_text, anchor)
         path = self.root / path_text
         if not path.is_file():
-            if path_text.startswith("lib/src/devices/"):
-                error = _contract_module().resolve_historical_source(
-                    self.root,
-                    path_text,
-                    anchor or None,
-                    self.data.get("sourceRevision"),
-                )
-                if error is None:
-                    return None
-                return f"evidence target {path_text} does not exist: {error}"
             return f"evidence target {path_text} does not exist"
         if not anchor:
+            if kind == "source":
+                return f"source evidence {path_text} needs an anchor"
             return None
         try:
             text = path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as error:
             return f"evidence target {path_text} is unreadable: {error}"
+        if kind == "source" and path.suffix in (".rs", ".kt"):
+            # A few storage references identify a SQL query embedded in a literal.
+            sql = anchor.startswith(("INSERT ", "DELETE ", "SELECT "))
+            text = mask_test_source(text, TEST_LANGUAGES[path.suffix], keep_strings=sql)
         if anchor not in text:
             return f"evidence target {path_text} does not contain {anchor!r}"
         return None
@@ -1262,7 +1266,7 @@ class AndroidGate:
         if cache is None:
             cache = {}
             self._test_names_cache = cache
-        cache_key = (language, str(path))
+        cache_key = (language, str(path), text)
         if language == "rust":
             names = cache.get(cache_key)
             if names is None:
@@ -1334,7 +1338,7 @@ class AndroidGate:
             text = path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as error:
             return f"evidence target {path_text} is unreadable: {error}"
-        if anchor not in text:
+        if anchor not in text.splitlines():
             return f"evidence target {path_text} does not contain {anchor!r}"
         return None
 

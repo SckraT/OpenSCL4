@@ -2961,6 +2961,39 @@ class InvalidDocumentTest(unittest.TestCase):
 
 
 class TestEvidenceReferenceTest(unittest.TestCase):
+    def test_historical_source_cannot_validate_a_live_android_row(self):
+        gate = load_gate()
+        reference = "source:lib/src/devices/device_model.rs::pub async fn demo_device_registry"
+        self.assertIsNotNone(gate._resolve_reference(reference))
+        self.assertIsNone(gate._resolve_baseline_reference(reference))
+
+    def test_renamed_test_invalidates_a_previous_lookup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            gate = load_gate()
+            gate.root = Path(directory)
+            path = gate.root / "android/app/src/test/java/FixtureTest.kt"
+            path.parent.mkdir(parents=True)
+            reference = "test:android/app/src/test/java/FixtureTest.kt::correct"
+            path.write_text("@Test fun correct() {}", encoding="utf-8")
+            self.assertIsNone(gate._resolve_reference(reference))
+            path.write_text("@Test fun renamed() {}", encoding="utf-8")
+            self.assertIsNotNone(gate._resolve_reference(reference))
+
+    def test_commented_source_and_partial_log_line_are_not_live_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            gate = load_gate()
+            gate.root = Path(directory)
+            path = gate.root / "old.kt"
+            anchor = "source:old.kt::class LegacyProfileMigration"
+            path.write_text("// class LegacyProfileMigration\n", encoding="utf-8")
+            self.assertIsNotNone(gate._resolve_reference(anchor))
+            path.write_text("class LegacyProfileMigration\n", encoding="utf-8")
+            self.assertIsNone(gate._resolve_reference(anchor))
+            log = gate.root / "docs/evidence/example-checks.txt"
+            log.parent.mkdir(parents=True)
+            log.write_text("FAIL previous result was PASS example\n", encoding="utf-8")
+            self.assertIsNotNone(gate._resolve_reference("run:docs/evidence/example-checks.txt::PASS example"))
+
     """`test:` references must resolve to executable test definitions (#421)."""
 
     def setUp(self):

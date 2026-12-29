@@ -544,7 +544,9 @@ def _resolve_evidence(self: Gate, reference: str, code: str | None, capability_i
             if (path, "symbols") not in cache:
                 cache[path, "symbols"] = mask_test_source(text, "rust")
             text = cache[path, "symbols"]
-        if not anchor.isidentifier() or not re.search(rf"\b{re.escape(anchor)}\b", text):
+        if path.suffix != ".rs" or not anchor.isidentifier() or not re.search(
+            rf"\b(?:fn|struct|const|enum|trait|type|static)\s+{re.escape(anchor)}\b", text
+        ):
             return f"source evidence {path_text} does not contain symbol {anchor!r}"
     elif anchor not in text:
         return f"evidence target {path_text} does not contain {anchor!r}"
@@ -570,7 +572,7 @@ def _resolve_run_evidence(self: Gate, path_text: str, anchor: str) -> str | None
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as error:
         return f"evidence target {path_text} is unreadable: {error}"
-    if anchor not in text:
+    if anchor not in text.splitlines():
         return f"evidence target {path_text} does not contain {anchor!r}"
     return None
 

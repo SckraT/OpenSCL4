@@ -27,7 +27,8 @@ def skip_balanced(text: str, start: int, opening: str, closing: str) -> int:
     return len(text)
 
 
-def mask_test_source(text: str, language: str) -> str:
+@lru_cache(maxsize=48)
+def mask_test_source(text: str, language: str, *, keep_strings: bool = False) -> str:
     """Blanks comments and literals of a test source while keeping offsets.
 
     A `test:` reference has to resolve to a real declaration, never to a word
@@ -79,13 +80,15 @@ def mask_test_source(text: str, language: str) -> str:
                 closing = '"' + raw.group(1)
                 end = text.find(closing, index + raw.end())
                 end = length if end == -1 else end + len(closing)
-                blank(index, end)
+                if not keep_strings:
+                    blank(index, end)
                 index = end
                 continue
         if language == "kotlin" and text.startswith('"""', index):
             end = text.find('"""', index + 3)
             end = length if end == -1 else end + 3
-            blank(index, end)
+            if not keep_strings:
+                blank(index, end)
             index = end
             continue
         if char in ('"', "'"):
@@ -110,7 +113,8 @@ def mask_test_source(text: str, language: str) -> str:
                     if text[end] in "\r\n":
                         break
                     end += 1
-            blank(index, end)
+            if not keep_strings:
+                blank(index, end)
             index = end
             continue
         index += 1

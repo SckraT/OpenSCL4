@@ -1,8 +1,8 @@
 """Count the product lines and files the dedup baseline records.
 
 The dedup plan measures progress with three numbers: product lines, file count and the largest product
-file. This script produces all three for the four areas the baseline covers. It is the source of the
-numbers in `docs/dedup-baseline.md`; rerun it on the recorded revision to reproduce them.
+file. This script measures eight areas by default. It is the source of the
+numbers in `docs/dedup-baseline.md`; use --classic on the original revision to reproduce them.
 
 A product line is a physical line of a product source file, so blank lines and comments inside product
 code count as well. Test code is counted separately and never appears in the product totals:
@@ -13,9 +13,7 @@ code count as well. Test code is counted separately and never appears in the pro
   attribute line. Conditional attributes such as `#[cfg(any(target_os = "linux", test))]` are product
   code on the platform that names them, so only the bare test attribute is treated as test-only.
 
-Rust and Slint sources are counted: `.rs` files in `core/crates`, `lib` and `desktop/src/pilot`, and
-`.slint` files in `desktop/ui`. Transcription and generated files are not a separate class here; the
-four areas contain no generated sources at the recorded revision.
+The current report includes both clients, the CLI and transports. Kotlin is restricted to main.
 """
 
 from __future__ import annotations
@@ -30,12 +28,18 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-AREAS: dict[str, tuple[str, tuple[str, ...]]] = {
-    "core/crates": ("core/crates", (".rs",)),
-    "lib": ("lib", (".rs",)),
-    "desktop/src/pilot": ("desktop/src/pilot", (".rs",)),
-    "desktop/ui": ("desktop/ui", (".slint",)),
+AREAS = {
+    "core/crates": ".rs",
+    "lib": ".rs",
+    "desktop/src": ".rs",
+    "desktop/ui": ".slint",
+    "android/src": ".rs",
+    "android/app/src/main": ".kt",
+    "cli/src": ".rs",
+    "transports": ".rs",
 }
+CLASSIC = {key: AREAS[key] for key in ("core/crates", "lib", "desktop/ui")}
+CLASSIC["desktop/src/pilot"] = ".rs"
 
 THRESHOLD = 1500
 
@@ -228,11 +232,10 @@ def module_candidates(path: Path, name: str) -> list[Path]:
     return candidates
 
 
-def test_module_files(files: list[Path]) -> set[Path]:
+def test_module_files(files: dict[Path, str]) -> set[Path]:
     """Return files declared as `mod name;` under `#[cfg(test)]` from another file."""
     excluded: set[Path] = set()
-    for path in files:
-        text = path.read_text(encoding="utf-8", errors="replace")
+    for path, text in files.items():
         if "#[cfg(test)]" not in text:
             continue
         lines = text.splitlines()
@@ -250,35 +253,34 @@ def test_module_files(files: list[Path]) -> set[Path]:
             if not match:
                 continue
             for candidate in module_candidates(path, match.group(1)):
-                if candidate.is_file():
-                    excluded.add(candidate.resolve())
+                if candidate in files:
+                    excluded.add(candidate)
     return excluded
 
 
 def area_metrics(root: Path, area: str, suffixes: tuple[str, ...]) -> AreaMetrics:
     """Measure one area of the source tree."""
-    files = sorted(
-        path for path in (root / area).rglob("*") if path.is_file() and path.suffix in suffixes
-    )
-    tests: set[Path] = {
-        path.resolve()
-        for path in files
-        if "tests" in path.relative_to(root).parts[:-1]
-    }
+    return count_sources({
+        path.relative_to(root): path.read_text(encoding="utf-8", errors="replace")
+        for path in sorted((root / area).rglob("*")) if path.is_file() and path.suffix in suffixes
+    })
+
+
+def count_sources(files: dict[Path, str]) -> AreaMetrics:
+    tests = {path for path in files if "tests" in path.parts[:-1]}
     tests.update(test_module_files(files))
     physical_lines = 0
     product: dict[str, int] = {}
-    for path in files:
-        text = path.read_text(encoding="utf-8", errors="replace")
+    for path, text in files.items():
         physical_lines += len(text.splitlines())
-        if path.resolve() in tests:
+        if path in tests:
             continue
         lines = sum(product_line_flags(text))
         if lines == 0:
             # A file whose every line is test-gated is a test file too.
-            tests.add(path.resolve())
+            tests.add(path)
             continue
-        product[path.relative_to(root).as_posix()] = lines
+        product[path.as_posix()] = lines
     return AreaMetrics(
         source_files=len(files),
         product_files=len(product),
@@ -289,12 +291,19 @@ def area_metrics(root: Path, area: str, suffixes: tuple[str, ...]) -> AreaMetric
     )
 
 
-def measure(root: Path = ROOT) -> dict[str, AreaMetrics]:
+def require_coverage(report: dict[str, AreaMetrics]) -> dict[str, AreaMetrics]:
+    for name, metrics in report.items():
+        if not metrics.product_files:
+            raise ValueError(f"No product sources found in {name}")
+    return report
+
+
+def measure(root: Path = ROOT, *, classic: bool = False) -> dict[str, AreaMetrics]:
     """Measure every area of the baseline."""
-    return {
-        name: area_metrics(root, path, suffixes)
-        for name, (path, suffixes) in AREAS.items()
-    }
+    return require_coverage({
+        name: area_metrics(root, name, (suffix,))
+        for name, suffix in (CLASSIC if classic else AREAS).items()
+    })
 
 
 def header() -> str:
@@ -345,6 +354,7 @@ def print_report(report: dict[str, AreaMetrics], top: int, over: int, all_files:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT, help="source tree to measure")
+    parser.add_argument("--classic", action="store_true", help="use the original four areas")
     parser.add_argument("--json", action="store_true", help="also print the report as JSON")
     parser.add_argument("--top", type=int, default=3, help="largest files listed per area")
     parser.add_argument(
@@ -352,7 +362,7 @@ def main() -> int:
     )
     parser.add_argument("--all-files", action="store_true", help="print every product file")
     args = parser.parse_args()
-    report = measure(args.root.resolve())
+    report = measure(args.root.resolve(), classic=args.classic)
     print_report(report, args.top, args.over, args.all_files)
     if args.json:
         print(
