@@ -722,37 +722,13 @@ impl SessionMachine {
                     unreachable!("refresh peers is resolved before a write")
                 }
             };
-            self.active = Some(ActiveWrite {
-                id: Some(command.id),
+            self.active = Some(ActiveWrite::start(
+                Some(command.id),
+                device.model,
                 target,
                 preset,
-                confirmed_preset: None,
-                model: device.model,
-                stage: WriteStage::ReadCurrent,
-                may_have_written: false,
-                ack_received: false,
-                expected_auto_power_off: None,
-                expected_easy_chat: None,
-                expected_ambient_noise_canceling: None,
-                expected_managed_sound_mode: None,
-                expected_ambient_transparency: None,
-                expected_spatial_audio: None,
-                requests: Vec::new(),
-                next_request: 0,
-                expected_equalizer: None,
-                expected_button: None,
-                expected_paired_button: None,
-                expected_colorful_lights: None,
-                expected_volume_balance: None,
-                expected_family_button: None,
-                expected_dual_button: None,
-                expected_cycle: None,
-                expected_limit_high_volume: None,
-                expected_extended_sound_mode: None,
-                expected_a3959_submode: None,
-                expected_anc_personalized: None,
-                targeted_observed: None,
-            });
+                None,
+            ));
             return Effect::read(now, device.model.state_command());
         }
 
@@ -784,37 +760,13 @@ impl SessionMachine {
                 && let ConnectionState::Ready(device) = self.view.connection
                 && let Some(pending) = self.pending_eq.take_if(|pending| now >= pending.ready_at)
             {
-                self.active = Some(ActiveWrite {
-                    id: None,
-                    target: WriteTarget::Equalizer(pending.setting),
-                    preset: None,
-                    confirmed_preset: None,
-                    model: device.model,
-                    stage: WriteStage::ReadCurrent,
-                    may_have_written: false,
-                    ack_received: false,
-                    expected_auto_power_off: None,
-                    expected_easy_chat: None,
-                    expected_ambient_noise_canceling: None,
-                    expected_managed_sound_mode: None,
-                    expected_ambient_transparency: None,
-                    expected_spatial_audio: None,
-                    requests: Vec::new(),
-                    next_request: 0,
-                    expected_equalizer: None,
-                    expected_button: None,
-                    expected_paired_button: None,
-                    expected_colorful_lights: None,
-                    expected_volume_balance: None,
-                    expected_family_button: None,
-                    expected_dual_button: None,
-                    expected_cycle: None,
-                    expected_limit_high_volume: None,
-                    expected_extended_sound_mode: None,
-                    expected_a3959_submode: None,
-                    expected_anc_personalized: None,
-                    targeted_observed: None,
-                });
+                self.active = Some(ActiveWrite::start(
+                    None,
+                    device.model,
+                    WriteTarget::Equalizer(pending.setting),
+                    None,
+                    None,
+                ));
                 return Effect::read(now, device.model.state_command());
             }
             return self.next_effect(now);

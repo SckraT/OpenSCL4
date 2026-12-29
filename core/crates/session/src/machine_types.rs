@@ -4,11 +4,8 @@ use std::{sync::Arc, time::Duration};
 
 use openscl4_diagnostics::ProbeId;
 use openscl4_models::{
-    Alarm, AmbientSoundModeCycleState, AutoPowerOff, AutoStopTimer, AutoStopTimerSetting,
-    ButtonExpectation, ColorfulLightsWrite, DeviceState, DualButtonStatus, DualConnectionsPage,
-    DualConnectionsPeer, EasyChat, EqualizerSetting, FamilyButtonExpectation, LimitHighVolume,
-    ManagedSoundModeWrite, ModelDriver, PairedButtonExpectation, PeerId, SpatialAudioState,
-    VolumeBalanceWrite, d1301,
+    Alarm, AutoStopTimer, AutoStopTimerSetting, DeviceState, DualConnectionsPage,
+    DualConnectionsPeer, EqualizerSetting, ModelDriver, PeerId, d1301,
 };
 use openscl4_protocol::{ChecksumKind, DecodeError, Frame};
 
@@ -378,53 +375,41 @@ pub struct ActiveWrite {
     pub may_have_written: bool,
     /// Whether the device acknowledged the write command.
     pub ack_received: bool,
-    /// The value a read-back must report, resolved from the fresh state.
-    pub expected_auto_power_off: Option<AutoPowerOff>,
-    /// The complete Easy Chat value a read-back must report.
-    pub expected_easy_chat: Option<EasyChat>,
-    /// The ambient mode and sub-mode a read-back must report.
-    pub expected_ambient_noise_canceling: Option<crate::command::AmbientNoiseCancelingExpectation>,
-    /// The managed sound-mode field a read-back must report.
-    pub expected_managed_sound_mode: Option<ManagedSoundModeWrite>,
-    /// The ambient block a transparency sub-mode read-back must report.
-    pub expected_ambient_transparency: Option<crate::command::AmbientTransparencyExpectation>,
-    /// The spatial-audio controls a read-back must report.
-    pub expected_spatial_audio: Option<SpatialAudioState>,
+    /// The values resolved by the fresh pre-read for this field.
+    pub expected: ExpectedValues,
     /// The wire steps of this write, in order.
     pub requests: Vec<WriteStep>,
     /// Index of the request awaiting its acknowledgement.
     pub next_request: usize,
-    /// The curve a read-back must report on each equalizer channel.
-    pub expected_equalizer: Option<[Option<EqualizerSetting>; 2]>,
-    /// The action half a read-back must report after a button write.
-    pub expected_button: Option<ButtonExpectation>,
-    /// The action half a read-back must report after a paired-layout button write.
-    pub expected_paired_button: Option<PairedButtonExpectation>,
-    /// The colorful-light field a read-back must report.
-    pub expected_colorful_lights: Option<ColorfulLightsWrite>,
-    /// The volume balance a read-back must report.
-    pub expected_volume_balance: Option<VolumeBalanceWrite>,
-    /// The action half a read-back must report after a family button write.
-    pub expected_family_button: Option<FamilyButtonExpectation>,
-    /// The complete button status a read-back must report after a dual-battery
-    /// button write.
-    pub expected_dual_button: Option<DualButtonStatus>,
-    /// How a read-back must report the ambient sound mode cycle of a dual-battery
-    /// model.
-    pub expected_cycle: Option<AmbientSoundModeCycleState>,
-    /// The high-volume limiter value a read-back must report.
-    pub expected_limit_high_volume: Option<LimitHighVolume>,
-    /// The extended sub-mode and final controls a read-back must report.
-    pub expected_extended_sound_mode: Option<crate::command::ExtendedSoundModeExpectation>,
-    /// The A3959 sub-field and final block a read-back must report.
-    pub expected_a3959_submode: Option<crate::command::A3959SubmodeExpectation>,
-    /// The ear-canal ANC flag a read-back must report.
-    pub expected_anc_personalized: Option<bool>,
     /// The last flag value a targeted request reported.
     pub targeted_observed: Option<bool>,
 }
 
 impl ActiveWrite {
+    /// Start a new field at its pre-read, carrying only the enclosing operation.
+    pub(crate) fn start(
+        id: Option<CommandId>,
+        model: ModelDriver,
+        target: WriteTarget,
+        preset: Option<QuickPresetValues>,
+        confirmed_preset: Option<DeviceState>,
+    ) -> Self {
+        Self {
+            id,
+            model,
+            target,
+            preset,
+            confirmed_preset,
+            stage: WriteStage::ReadCurrent,
+            may_have_written: false,
+            ack_received: false,
+            expected: ExpectedValues::default(),
+            requests: Vec::new(),
+            next_request: 0,
+            targeted_observed: None,
+        }
+    }
+
     /// Whether a link ending after a possible transmission keeps the typed
     /// `Unconfirmed` result instead of the established `Disconnected` result.
     ///
@@ -451,30 +436,6 @@ impl ActiveWrite {
                     self.target,
                     WriteTarget::Equalizer(_) | WriteTarget::A3909CustomPreset(_)
                 ))
-    }
-
-    /// The values the write's read-back must report.
-    pub fn expectations(&self) -> ExpectedValues {
-        ExpectedValues {
-            auto_power_off: self.expected_auto_power_off,
-            easy_chat: self.expected_easy_chat,
-            ambient_noise_canceling: self.expected_ambient_noise_canceling,
-            managed_sound_mode: self.expected_managed_sound_mode,
-            ambient_transparency: self.expected_ambient_transparency,
-            spatial_audio: self.expected_spatial_audio,
-            equalizer: self.expected_equalizer,
-            button: self.expected_button,
-            paired_button: self.expected_paired_button,
-            colorful_lights: self.expected_colorful_lights,
-            volume_balance: self.expected_volume_balance,
-            family_button: self.expected_family_button,
-            dual_button: self.expected_dual_button,
-            cycle: self.expected_cycle,
-            limit_high_volume: self.expected_limit_high_volume,
-            extended_sound_mode: self.expected_extended_sound_mode,
-            a3959_submode: self.expected_a3959_submode,
-            anc_personalized: self.expected_anc_personalized,
-        }
     }
 
     pub fn interrupted_preset(self, error: SessionError) -> Option<CommandError> {

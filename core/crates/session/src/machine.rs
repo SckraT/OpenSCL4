@@ -209,7 +209,8 @@ pub fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
         }
         WriteTarget::AmbientNoiseCancelingMode(requested) => {
             let Some(ambient) = write
-                .expected_ambient_noise_canceling
+                .expected
+                .ambient_noise_canceling
                 .map(|expected| expected.ambient)
             else {
                 return CommandError::Model(ModelError::InvalidNoiseCancelingModeWrite);
@@ -330,7 +331,7 @@ pub fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
             CommandError::Unconfirmed(SessionError::Timeout(IoStage::Receive))
         }
         WriteTarget::ExtendedSoundMode(requested) => {
-            if write.expected_ambient_transparency.is_some() {
+            if write.expected.ambient_transparency.is_some() {
                 let ExtendedSoundModeSetting::Transparency(requested) = requested else {
                     return CommandError::Model(ModelError::InvalidTransparencyModeWrite);
                 };
@@ -359,11 +360,13 @@ pub fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
             gesture,
             requested: action,
             observed: write
-                .expected_button
+                .expected
+                .button
                 .and_then(|expected| expected.observed_action(state))
                 .or_else(|| {
                     write
-                        .expected_paired_button
+                        .expected
+                        .paired_button
                         .and_then(|expected| expected.observed(state))
                         .flatten()
                 })
@@ -385,7 +388,8 @@ pub fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
             gesture,
             requested: action,
             observed: write
-                .expected_paired_button
+                .expected
+                .paired_button
                 .and_then(|expected| expected.observed(state))
                 .flatten(),
         },
@@ -414,7 +418,7 @@ pub fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
                 // with another TWS status would select. A disabled entry reports no
                 // effective action; a layout that ignores the legacy enabled flag is
                 // disabled by its action nibble.
-                observed: write.expected_family_button.and_then(|expected| {
+                observed: write.expected.family_button.and_then(|expected| {
                     let status = state.family_buttons?.status(expected.button)?;
                     if state.model.family_button_ignores_enabled_flag() {
                         (status.action(expected.tws_connected) != crate::DISABLED_ACTION)
@@ -447,7 +451,7 @@ pub fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
         }
         WriteTarget::LimitHighVolume { .. } | WriteTarget::LimitHighVolumeRefreshRate(_) => {
             CommandError::LimitHighVolumeMismatch {
-                requested: write.expected_limit_high_volume,
+                requested: write.expected.limit_high_volume,
                 observed: state.settings.limit_high_volume,
             }
         }
@@ -470,13 +474,15 @@ pub fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
         WriteTarget::ColorfulLights(requested) => CommandError::ColorfulLightsMismatch {
             requested,
             observed: write
-                .expected_colorful_lights
+                .expected
+                .colorful_lights
                 .and_then(|expected| expected.observed(state)),
         },
         WriteTarget::VolumeBalance(requested) => CommandError::VolumeBalanceMismatch {
             requested,
             observed: write
-                .expected_volume_balance
+                .expected
+                .volume_balance
                 .and_then(|expected| expected.observed(state)),
         },
         WriteTarget::AutoPlayPause(requested) => CommandError::FlagMismatch {
@@ -772,38 +778,18 @@ mod tests {
         let id = CommandId(1);
         let mut machine = SessionMachine::new(ReconnectPolicy::External);
         machine.active = Some(ActiveWrite {
-            id: Some(id),
-            target: WriteTarget::SoundMode(requested),
-            preset: None,
-            confirmed_preset: None,
-            model,
             stage: WriteStage::ReadBack {
                 deadline: None,
                 observed: None,
             },
             may_have_written: true,
-            ack_received: false,
-            expected_auto_power_off: None,
-            expected_easy_chat: None,
-            expected_ambient_noise_canceling: None,
-            expected_managed_sound_mode: None,
-            expected_ambient_transparency: None,
-            expected_spatial_audio: None,
-            requests: Vec::new(),
-            next_request: 0,
-            expected_equalizer: None,
-            expected_button: None,
-            expected_paired_button: None,
-            expected_colorful_lights: None,
-            expected_volume_balance: None,
-            expected_family_button: None,
-            expected_dual_button: None,
-            expected_cycle: None,
-            expected_limit_high_volume: None,
-            expected_extended_sound_mode: None,
-            expected_a3959_submode: None,
-            expected_anc_personalized: None,
-            targeted_observed: None,
+            ..ActiveWrite::start(
+                Some(id),
+                model,
+                WriteTarget::SoundMode(requested),
+                None,
+                None,
+            )
         });
         machine.input(Duration::ZERO, Input::RequestSent { receive_cutoff: 0 });
         let retry = machine.input(Duration::ZERO, inbound(model.state_command(), &original));
@@ -1433,35 +1419,14 @@ mod tests {
         for send_started in [false, true] {
             let mut machine = SessionMachine::new(ReconnectPolicy::External);
             machine.active = Some(ActiveWrite {
-                id: Some(attempted),
-                target: WriteTarget::SoundMode(SoundModeSetting::NORMAL),
-                preset: None,
-                confirmed_preset: None,
-                model: ModelDriver::A3954,
                 stage: WriteStage::Ack,
-                may_have_written: false,
-                ack_received: false,
-                expected_auto_power_off: None,
-                expected_easy_chat: None,
-                expected_ambient_noise_canceling: None,
-                expected_managed_sound_mode: None,
-                expected_ambient_transparency: None,
-                expected_spatial_audio: None,
-                requests: Vec::new(),
-                next_request: 0,
-                expected_equalizer: None,
-                expected_button: None,
-                expected_paired_button: None,
-                expected_colorful_lights: None,
-                expected_volume_balance: None,
-                expected_family_button: None,
-                expected_dual_button: None,
-                expected_cycle: None,
-                expected_limit_high_volume: None,
-                expected_extended_sound_mode: None,
-                expected_a3959_submode: None,
-                expected_anc_personalized: None,
-                targeted_observed: None,
+                ..ActiveWrite::start(
+                    Some(attempted),
+                    ModelDriver::A3954,
+                    WriteTarget::SoundMode(SoundModeSetting::NORMAL),
+                    None,
+                    None,
+                )
             });
             let effect = machine.input(
                 Duration::ZERO,
@@ -2132,6 +2097,66 @@ mod tests {
             machine.input(now, Input::TimerElapsed),
             Effect::Receive(None)
         ));
+    }
+
+    #[test]
+    fn the_next_preset_field_starts_with_fresh_confirmation_state() {
+        let mut machine = ready_a3062(ReconnectPolicy::External);
+        let generation = machine.view().generation;
+        let now = Duration::ZERO;
+        let sent = || Input::RequestSent { receive_cutoff: 0 };
+        let id = CommandId(7);
+        let preset_curve = curve(5, -30);
+        machine.input(
+            now,
+            Input::Command(QueuedCommand {
+                id,
+                command: SessionCommand::ApplyQuickPreset(QuickPresetValues {
+                    ambient_sound_mode: Some(SoundMode::Transparency),
+                    equalizer: Some(preset_curve),
+                    ..QuickPresetValues::default()
+                }),
+                submitted_at: now,
+            }),
+        );
+        machine.input(now, sent());
+        machine.input(now, inbound(STATE_COMMAND, &state_body(A3062_NORMAL)));
+        machine.input(now, sent());
+        machine.input(now, inbound(SOUND_MODE_COMMAND, &[]));
+        machine.input(now, sent());
+
+        let first = machine.active.as_mut().expect("waiting for mode read-back");
+        assert!(first.ack_received && first.may_have_written);
+        assert_eq!(first.next_request, 1);
+        assert_eq!(first.requests.len(), 1);
+        // Ambient mode compares the mode directly. Seed unrelated expectations
+        // so this transition also detects carry-over of fields it never reads.
+        first.expected.equalizer = Some([None, None]);
+        first.expected.anc_personalized = Some(true);
+        first.targeted_observed = Some(false);
+
+        let next = machine.input(now, inbound(STATE_COMMAND, &a3062_transparency_state()));
+        assert!(matches!(
+            next,
+            Effect::Request { command, body, deadline }
+                if command == STATE_COMMAND && body.is_empty() && deadline == now + SEND_TIMEOUT
+        ));
+        let second = machine.active.as_ref().expect("pre-reading the equalizer");
+        assert_eq!(second.id, Some(id));
+        assert_eq!(machine.view().generation, generation);
+        assert!(matches!(second.target, WriteTarget::Equalizer(value) if value == preset_curve));
+        assert_eq!(second.preset, Some(QuickPresetValues::default()));
+        let confirmed = second
+            .confirmed_preset
+            .expect("the first field is confirmed");
+        assert_eq!(confirmed.sound_mode, Some(SoundMode::Transparency));
+        assert_eq!(machine.view().connection, ConnectionState::Ready(confirmed));
+        assert!(matches!(second.stage, WriteStage::ReadCurrent));
+        assert!(!second.ack_received && !second.may_have_written);
+        assert!(second.requests.is_empty());
+        assert_eq!(second.next_request, 0);
+        assert_eq!(second.expected, crate::command::ExpectedValues::default());
+        assert_eq!(second.targeted_observed, None);
     }
 
     #[test]
