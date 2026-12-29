@@ -251,6 +251,9 @@ gaming = Игры
 
 case = Кейс
 case-language = Язык кейса
+case-language-english = Английский
+case-language-japanese = Японский
+case-language-chinese = Китайский
 atmospheric = Атмосферное давление
 remote-camera = Дистанционное управление камерой
 find-device = Поиск устройства
