@@ -15,7 +15,7 @@
     <string name="delete">Удалить</string>
     <string name="back">Назад</string>
     <string name="info">О приложении</string>
-    <string name="project_origin">OpenSCL4 вырос из &lt;a href=https://github.com/Oppzippy/OpenSCQ30&gt;OpenSCQ30&lt;/a&gt;, который создали Kyle Scheuing и соавторы.</string>
+    <string name="project_origin">OpenSCL4 вырос из %1$s, который создали Kyle Scheuing и соавторы.</string>
     <string name="source_code" tools:ignore="TypographyOther">&lt;p&gt;Исходный код и отчеты об ошибках доступны по адресу &lt;a href=https://github.com/SckraT/OpenSCL4&gt;https://github.com/SckraT/OpenSCL4&lt;/a&gt;.&lt;/p&gt; &lt;br&gt; &lt;p&gt;Авторские права (C) Кайл Шойинг&lt;/p&gt; &lt;br&gt; &lt;p&gt;Эта программа является свободным программным обеспечением: вы можете распространять ее и/или изменять в соответствии с условиями Стандартной общественной лицензии GNU, опубликованной Фондом свободного программного обеспечения, либо версии 3 Лицензии, либо (по вашему выбору) любой более поздней версии.&lt;/p&gt; &lt;br&gt; &lt;p&gt;Эта программа распространяется в надежде, что она будет полезна, но БЕЗ КАКИХ-ЛИБО ГАРАНТИЙ; даже без подразумеваемой гарантии товарной пригодности или пригодности для определенной цели. Более подробную информацию см. в Стандартной общественной лицензии GNU.&lt;/p&gt;&lt;br&gt;&lt;p&gt;Вы должны были получить копию Стандартной общественной лицензии GNU вместе с этой программой. Если нет, см. &lt;a href=https://www.gnu.org/licenses/&gt;https://www.gnu.org/licenses/&lt;/a&gt;.&lt;/p&gt;</string>
     <string name="khz">%s кГц</string>
     <string name="replace">Заменить</string>

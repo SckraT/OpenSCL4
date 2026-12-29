@@ -30,4 +30,5 @@
     <string name="no_devices_found">Aucun appareil trouvé</string>
     <string name="equalizer">Egaliseur</string>
     <string name="copy_logs_to_clipboard">Copier les logs dans le presse papier</string>
+    <string name="project_origin">OpenSCL4 est basé sur le projet %1$s de Kyle Scheuing et d’autres contributeurs.</string>
 </resources>
