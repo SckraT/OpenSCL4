@@ -311,7 +311,7 @@ pub(super) fn run() -> anyhow::Result<()> {
     let make_tray: TrayFactory = Box::new(|settings| {
         TrayBinding::platform(
             settings,
-            TrayHandlers {
+            || TrayHandlers {
                 open: Box::new(show_from_elsewhere),
                 toggle: Box::new(toggle_tray_from_click),
                 quit: Box::new(quit_from_tray),
@@ -320,6 +320,8 @@ pub(super) fn run() -> anyhow::Result<()> {
                 apply_preset: Some(Box::new(tray_apply_preset_menu)),
                 set_ldac: Some(Box::new(tray_set_ldac_menu)),
             },
+            #[cfg(windows)]
+            |check| with_backend(|backend| backend.poll_windows_tray(check)),
         )
     });
     let tray = make_tray(&config.settings);
@@ -3212,7 +3214,7 @@ mod tests {
                 chooser: Arc::new(|| None),
             },
         );
-        // What the page asks the notification area for, so a changed icon or close rule is observable headlessly.
+        // Record icon recreation while changing the notification-area settings headlessly.
         let made: Arc<std::sync::Mutex<Vec<(bool, bool)>>> =
             Arc::new(std::sync::Mutex::new(Vec::new()));
         let made_by_factory = Arc::clone(&made);
@@ -3292,18 +3294,18 @@ mod tests {
             assert!(!saved.one_earbud_badge);
         }
 
-        // The notification area's icon and close rule are rebuilt from the settings at once.
+        // The notification-area setting rebuilds the icon, and the close rule updates independently.
         actions.invoke_set_tray(false);
         assert!(!state.get_app_tray());
         actions.invoke_set_close_to_tray(false);
         assert!(!state.get_app_close_to_tray());
         assert_eq!(
-            2,
+            1,
             made.lock().expect("the factory's list").len(),
-            "the icon and the close rule rebuilt the notification area"
+            "changing the close rule does not recreate the icon"
         );
         assert_eq!(
-            Some((false, false)),
+            Some((false, true)),
             made.lock().expect("the factory's list").last().copied()
         );
         {
@@ -3920,7 +3922,7 @@ mod tests {
         let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let seams = TestSeams::default();
-        let mut setup = seams.setup(
+        let setup = seams.setup(
             TrayBinding::presence(true, true, true),
             test_config(),
             test_library(),
@@ -3928,9 +3930,6 @@ mod tests {
                 chooser: Arc::new(|| None),
             },
         );
-        // The icon stays hosted while the page changes only whether closing keeps the app there.
-        setup.make_tray =
-            Box::new(|settings| TrayBinding::presence(true, true, settings.close_to_tray));
         let events = start_for_test_with(&window, opener.clone(), setup);
         wait_for_connected(&window, &events);
 
@@ -3947,6 +3946,52 @@ mod tests {
             "without closeToTray closing asks the event loop to end"
         );
         assert_eq!(1, opener.opens(), "the close rule never opened a session");
+        super::stop();
+    }
+
+    #[test]
+    fn disabling_the_tray_restores_its_hidden_window_before_removing_the_icon() {
+        let window = seeded_headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let seams = TestSeams::default();
+        let mut setup = seams.setup(
+            TrayBinding::presence(true, true, true),
+            saved_config("language = \"en\"\ntray = true\ncloseToTray = true\n"),
+            test_library(),
+            app_diagnostics::Setup {
+                chooser: Arc::new(|| None),
+            },
+        );
+        let presentations = Arc::clone(&seams.presentations);
+        setup.make_tray = Box::new(move |settings| {
+            if !settings.tray {
+                assert_eq!(
+                    1,
+                    presentations.load(std::sync::atomic::Ordering::SeqCst),
+                    "the last visible tray icon keeps the event loop alive until the window returns"
+                );
+            }
+            TrayBinding::presence(false, false, settings.close_to_tray)
+        });
+        let events = start_for_test_with(&window, opener.clone(), setup);
+        wait_for_connected(&window, &events);
+        with_backend(Backend::close_requested);
+
+        let actions = window.global::<Actions>();
+        let state = window.global::<AppState>();
+        actions.invoke_set_tray(false);
+        assert!(!state.get_app_tray_available());
+        actions.invoke_set_tray(true);
+        assert!(!state.get_app_tray_available());
+        with_backend(|backend| {
+            backend.on_event(Event::TrayStatus(crate::app::tray::TrayStatus {
+                host: true,
+                registered: true,
+            }));
+        });
+        assert!(state.get_app_tray_available());
+        assert_eq!(1, opener.opens());
+        assert_eq!(0, seams.end_requests());
         super::stop();
     }
 

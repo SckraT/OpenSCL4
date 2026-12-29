@@ -1194,9 +1194,9 @@ impl super::PilotEnvironment for TestEnvironment {
         self.first
     }
 
-    fn tray(&self, settings: &Settings, handlers: TrayHandlers) -> TrayBinding {
+    fn tray(&self, settings: &Settings, make_handlers: fn() -> TrayHandlers) -> TrayBinding {
         *self.tray_settings.borrow_mut() = Some(settings.clone());
-        *self.tray_handlers.borrow_mut() = Some(handlers);
+        *self.tray_handlers.borrow_mut() = Some(make_handlers());
         TrayBinding::presence(settings.tray, settings.tray, settings.close_to_tray)
     }
 

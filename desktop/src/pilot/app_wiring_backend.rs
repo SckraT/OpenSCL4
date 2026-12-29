@@ -683,11 +683,24 @@ impl Backend {
         self.render_tray();
     }
 
+    #[cfg(windows)]
+    pub(super) fn poll_windows_tray(&mut self, check: crate::app::tray::WindowsTrayCheck) {
+        if let Some((status, retry)) = self.preferences.tray_mut().poll_windows(check) {
+            self.on_event(Event::TrayStatus(status));
+            if retry {
+                self.preferences.tray_mut().retry_windows_registration();
+            }
+        }
+    }
+
     /// The Settings page's notification-area icon: shown or taken away at once, without touching the session.
     fn set_app_tray(&mut self, on: bool) {
         let Some(window) = self.window() else {
             return;
         };
+        if !on && self.hidden_to_tray && !self.exiting {
+            self.show_window();
+        }
         self.preferences.set_tray(&window, on);
         self.render_tray();
     }
@@ -1388,7 +1401,7 @@ impl Backend {
     /// The user closed the window. While the notification area hosts the icon the app and its session stay there;
     /// otherwise the app ends and [`stop`] closes the session once the event loop returns.
     pub(super) fn close_requested(&mut self) {
-        if self.preferences.tray().can_hide() {
+        if self.preferences.tray_mut().can_hide() {
             // Only a window the platform actually hid is in the notification area. A failed hide leaves the app on
             // screen, and a tray report has nothing to restore.
             if self.hide_window() {
@@ -1464,6 +1477,13 @@ impl Backend {
     /// A left click on the tray icon on Windows: toggle the single panel at the cursor. Every other platform and a
     /// missing hosted tray keep the previous behaviour of showing the main window. Any panel error falls back to it.
     pub(super) fn toggle_tray_panel(&mut self) {
+        #[cfg(windows)]
+        if !self.preferences.tray().hosted()
+            && let Some(status) = self.preferences.tray_mut().observe_windows()
+            && status.registered
+        {
+            self.on_event(Event::TrayStatus(status));
+        }
         if TrayPlatform::current() != TrayPlatform::Windows || !self.preferences.tray().hosted() {
             self.show_window();
             return;
