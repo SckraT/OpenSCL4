@@ -625,9 +625,9 @@ and connection generation that started the action. Replacing the connection clea
 
 ## Last applied preset across Android surfaces
 
-`AutoConnectCoordinator` publishes the last confirmed stored preset with the session view in
-`ModularPilotState`. The standard screen, the virtual device screen and notification actions use
-the same application path. A changed mark advances the surface sequence even when the device view
+`AutoConnectCoordinator` publishes the last confirmed stored preset together with the session view.
+The standard screen, the virtual device screen and notification actions use the same
+application path. A changed mark advances the surface sequence even when the device view
 stays at the same revision. Returning to the screen reads the shared state and the stored records
 without opening another session or subscribing to UniFFI again.
 
