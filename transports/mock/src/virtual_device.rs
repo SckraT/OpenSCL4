@@ -1485,6 +1485,13 @@ enum ResponderKind {
 }
 
 impl Responder {
+    pub(super) fn service_uuid(&self) -> Option<[u8; 16]> {
+        match &self.inner {
+            ResponderKind::Device(device) => device.model.service_id(),
+            ResponderKind::ReadOnly(_) => None,
+        }
+    }
+
     pub fn new(acknowledge_writes: bool) -> Self {
         Self {
             inner: ResponderKind::Device(DeviceResponder::new(acknowledge_writes)),

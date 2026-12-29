@@ -646,6 +646,8 @@ mod tests {
     #[test]
     fn keeps_the_deadline_from_send_success_across_unrelated_frames() {
         let mut machine = SessionMachine::new(ReconnectPolicy::External);
+        machine.set_opened_service(Some(openscl4_models::D1202_SERVICE_ID));
+        assert_eq!(machine.model_hint, Some(ModelDriver::D1202));
         let request = machine.input(Duration::ZERO, Input::Opened);
         assert!(
             matches!(request, Effect::Request { command: IDENTITY_COMMAND, body, deadline } if body.is_empty() && deadline == SEND_TIMEOUT)
@@ -684,6 +686,8 @@ mod tests {
                 ..
             }
         ));
+        // The previous service is already forgotten before the alternate link opens.
+        assert_eq!(machine.model_hint, None);
         let probe = machine.input(now, Input::Opened);
         assert!(matches!(
             probe,

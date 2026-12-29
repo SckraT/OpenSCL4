@@ -344,13 +344,11 @@ rewritten. See
 cargo run --locked -p openscq30-cli -- pilot --mock-model D1301
 ```
 
-The P31i and R60i NC pilots share the D1202 family codec. Both devices report the
-same state serial: its four-digit model number is `1202` for the whole family.
-The session selects the public code from the recorded Soundcore RFCOMM service
-UUID, which the Windows and BlueZ transports read during discovery; the virtual
-pilot passes the recorded value for `--mock-model`. Without that connection
-metadata, or with a UUID outside the two recorded values, the family is reported
-as ambiguous and the session stays read-only instead of guessing a public code.
+The P31i and R60i NC pilots share the D1202 family codec. Both state serials
+carry the same four-digit model number `1202`. On every connection the session
+combines a fresh probe with the [service UUID reported by the open link](architecture/overview.md#identifying-d1202-and-d1202c).
+Only the two recorded UUIDs distinguish these models. An absent or unknown UUID
+leaves the family ambiguous and the session read-only.
 Both fixtures report two earbud batteries, the charging case, both firmware
 versions, the noise-canceling mode, spatial audio and auto power off. The
 equalizer is available only while the state confirms that both earbuds are

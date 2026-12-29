@@ -59,14 +59,10 @@ impl SessionMachine {
         }
     }
 
-    /// Records the connection metadata that selects an overlapping public code.
-    ///
-    /// The D1202 family reports one state serial for both public codes, so the
-    /// Soundcore RFCOMM service seen during discovery selects the code. A
-    /// missing or unrelated value leaves the family on its ambiguous result and
-    /// the session read-only instead of defaulting to the canonical code.
-    pub fn set_model_hint(&mut self, hint: Option<ModelDriver>) {
-        self.model_hint = hint;
+    /// D1202 and D1202C share a wire format. Only this link's service may
+    /// disambiguate them, and a fresh probe must still confirm the family.
+    pub fn set_opened_service(&mut self, service: Option<[u8; 16]>) {
+        self.model_hint = service.as_ref().and_then(registry::identify_service);
     }
 
     pub fn view(&self) -> SessionView {
@@ -109,7 +105,8 @@ impl SessionMachine {
     pub fn open(&mut self, now: Duration) -> Effect {
         self.view.generation += 1;
         self.view.peer_read_requires_reconnect = false;
-        // Firmware and LDAC evidence belong to one connection.
+        // A failed attempt must not retain evidence from the previous link.
+        self.model_hint = None;
         self.identity_firmware = None;
         self.ldac = None;
         self.transition(ConnectionState::Connecting);

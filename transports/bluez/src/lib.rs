@@ -174,6 +174,7 @@ impl TransportProvider for BluezRfcommTransport {
         let accept = accept_profile(&mut profile, self.device.address());
         let ((), (stream, peer_closed)) = tokio::try_join!(connect, accept)?;
         Ok(Box::new(BluezLink {
+            service_uuid: uuid.into_bytes(),
             stream,
             profile,
             peer_closed,
@@ -210,12 +211,17 @@ async fn accept_profile(
 }
 
 struct BluezLink {
+    service_uuid: [u8; 16],
     stream: Stream,
     profile: ProfileHandle,
     peer_closed: ProfileClosed,
 }
 
 impl TransportLink for BluezLink {
+    fn service_uuid(&self) -> Option<[u8; 16]> {
+        Some(self.service_uuid)
+    }
+
     fn split(self: Box<Self>) -> (Box<dyn LinkTx>, Box<dyn LinkRx>) {
         let (reader, writer) = self.stream.into_split();
         let (close, closing) = watch::channel(false);
@@ -331,6 +337,16 @@ fn classify_io(error: io::Error) -> TransportError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_discovery_selects_the_current_d1202_profile() {
+        let p31i = uuid!("0cf12d31-fac3-4553-bd80-d6832e7d1202");
+        let r60i = uuid!("0cf12d31-fac3-4553-bd80-d6832e71202c");
+        for current in [p31i, r60i, p31i] {
+            assert_eq!(select_service([SERIAL_PORT_UUID, current]), Some(current));
+        }
+        assert_eq!(select_service([]), None);
+    }
 
     #[test]
     fn selects_serial_port_only_as_a_fallback() {

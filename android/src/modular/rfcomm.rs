@@ -471,6 +471,12 @@ impl TransportProvider for AndroidRfcommTransportProvider {
         }
         guard.armed = false;
         Ok(Box::new(AndroidRfcommTransportLink {
+            // A pinned socket resolves the transport only. Contradictory discovery
+            // must still leave a shared D1202 family response ambiguous.
+            service_uuid: self
+                .pinned_service
+                .is_none()
+                .then(|| opened.service_uuid.0.into_bytes()),
             parts: Some(AndroidRfcommLinkParts {
                 shared,
                 connector: Arc::clone(&self.connector),
@@ -480,6 +486,7 @@ impl TransportProvider for AndroidRfcommTransportProvider {
 }
 
 struct AndroidRfcommTransportLink {
+    service_uuid: Option<[u8; 16]>,
     /// Taken by `split`; a link that is dropped before or after a split is
     /// still closed by the halves or by this type's `Drop`.
     parts: Option<AndroidRfcommLinkParts>,
@@ -499,6 +506,10 @@ impl Drop for AndroidRfcommTransportLink {
 }
 
 impl TransportLink for AndroidRfcommTransportLink {
+    fn service_uuid(&self) -> Option<[u8; 16]> {
+        self.service_uuid
+    }
+
     fn split(mut self: Box<Self>) -> (Box<dyn LinkTx>, Box<dyn LinkRx>) {
         let parts = self
             .parts

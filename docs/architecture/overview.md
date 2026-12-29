@@ -33,6 +33,14 @@ Keep the portable crates free of OS dependencies and unsafe code. Admit writes o
 
 Share the existing session across surfaces. Observe the latest snapshot through `watch` and consume the specific command completion for its outcome. Intermediate snapshots can be skipped. Use the connection generation, target and operation identity to reject stale activity. See [testing standards](../agents/testing-standards.md).
 
+### Identifying D1202 and D1202C
+
+The two models share a serial format and a state layout. Discovery supplies a requested `ConnectTarget`. At each open the session clears the previous hint. After a successful open it reads [`TransportLink::service_uuid`](../../core/crates/transport/src/lib.rs) before splitting the link. A fresh identity or state probe must still confirm the family. A missing, unknown or generic serial-port UUID leaves a matching family response in `Unidentified(AmbiguousModel)`. The session rejects writes as `ReadOnly`.
+
+- [Windows](../../transports/windows/src/lib.rs) returns the UUID from the same RFCOMM service used to open the socket. [BlueZ](../../transports/bluez/src/lib.rs) returns the UUID registered for the profile after connecting and accepting the selected device. Both require a usable service to open a link.
+- [Virtual devices](../../transports/mock/src/virtual_device.rs) supply the responder model’s recorded UUID when available. Plain loopback and responders without a discriminator supply `None`.
+- [Android RFCOMM](../../android/src/modular/rfcomm.rs) validates the peer address observed on the socket and the UUID selected by the connector. [Android exposes no independent UUID readback](../android-interface.md). A mismatch rejects the open. Contradictory family metadata may still select a socket, but the link withholds the discriminator. Only `AutoConnectCoordinator` initiates recovery.
+
 ## Android
 
 Follow the [interface contract](../android-interface.md) from the standard Compose screen to the service and its generated bindings. Record whether the session uses Android RFCOMM or a virtual responder.
