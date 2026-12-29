@@ -32,7 +32,7 @@ mod tests {
 
     use super::capture_replay::Replay;
 
-    const PILOT_STATE: &[u8] = include_bytes!("../../../data/a3949-state.bin");
+    const CAPTURED_STATE: &[u8] = include_bytes!("../../../data/a3949-state.bin");
 
     /// `08 EE 00 00 00 02 83 20 00` followed by the 22-byte body of the legacy
     /// `r50i_set_eq_matches_soundcore_app` request and its additive checksum.
@@ -674,7 +674,7 @@ mod tests {
     }
 
     fn pilot_body() -> Vec<u8> {
-        PILOT_STATE[9..PILOT_STATE.len() - 1].to_vec()
+        CAPTURED_STATE[9..CAPTURED_STATE.len() - 1].to_vec()
     }
 
     /// The measured body with the earbuds disconnected, the left earbud as the

@@ -53,7 +53,7 @@ mod tests {
 
     // Measured inbound frames from `core/data`: the state capture and both
     // targeted voice prompt replies.
-    const PILOT_STATE: &[u8] = include_bytes!("../../../data/a3116-state.bin");
+    const CAPTURED_STATE: &[u8] = include_bytes!("../../../data/a3116-state.bin");
     const VOICE_PROMPT_ON_REPLY: &[u8] = include_bytes!("../../../data/a3116-voice-prompt-on.bin");
     const VOICE_PROMPT_OFF_REPLY: &[u8] =
         include_bytes!("../../../data/a3116-voice-prompt-off.bin");
@@ -686,8 +686,8 @@ mod tests {
 
     /// The 36-byte state body of the captured A3116 pilot frame.
     fn state_body() -> Vec<u8> {
-        assert_eq!(PILOT_STATE.len(), 45, "the captured A3116 state frame");
-        PILOT_STATE[9..].to_vec()
+        assert_eq!(CAPTURED_STATE.len(), 45, "the captured A3116 state frame");
+        CAPTURED_STATE[9..].to_vec()
     }
 
     /// Applies one edit to documented offsets of the captured state body.

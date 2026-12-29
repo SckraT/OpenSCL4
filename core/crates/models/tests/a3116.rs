@@ -14,7 +14,7 @@ mod tests {
     /// `lib/src/devices/soundcore/a3116.rs`. The frames carry no checksum; the
     /// serial at body offsets 10–25 is replaced with the synthetic
     /// `3116TEST00000000` value. The 38.39 firmware exposes the voice prompt.
-    const PILOT_FRAME: &[u8] = include_bytes!("../../../data/a3116-state.bin");
+    const CAPTURED_FRAME: &[u8] = include_bytes!("../../../data/a3116-state.bin");
     const OLD_FIRMWARE_FRAME: &[u8] = include_bytes!("../../../data/a3116-old-firmware-state.bin");
     const VOICE_PROMPT_ON_FRAME: &[u8] = include_bytes!("../../../data/a3116-voice-prompt-on.bin");
     const VOICE_PROMPT_OFF_FRAME: &[u8] =
@@ -22,7 +22,7 @@ mod tests {
 
     #[test]
     fn identifies_the_a3116_from_its_state_serial() {
-        let body = state_body(PILOT_FRAME);
+        let body = state_body(CAPTURED_FRAME);
         assert_eq!(body.len(), 36);
         assert_eq!(registry::identify_state(&body), Ok(ModelDriver::A3116));
         assert_eq!(registry::by_code("A3116"), Some(ModelDriver::A3116));
@@ -30,7 +30,7 @@ mod tests {
 
     #[test]
     fn rejects_unregistered_serial_and_unmeasured_lengths() {
-        let mut unknown = state_body(PILOT_FRAME);
+        let mut unknown = state_body(CAPTURED_FRAME);
         unknown[10..26].copy_from_slice(b"9999UNKNOWN00000");
         assert_eq!(
             registry::identify_state(&unknown),
@@ -38,7 +38,7 @@ mod tests {
         );
 
         for length in [35, 37] {
-            let mut body = state_body(PILOT_FRAME);
+            let mut body = state_body(CAPTURED_FRAME);
             body.resize(length, 0);
             // The merged registry rejects a body that matches no measured
             // layout with `UnknownModel`; it no longer forwards the A3062
@@ -54,7 +54,7 @@ mod tests {
     #[test]
     fn decodes_the_legacy_state_and_its_checksum_less_framing() {
         assert_eq!(A3116_EQUALIZER_PRESET, 26);
-        let body = state_body(PILOT_FRAME);
+        let body = state_body(CAPTURED_FRAME);
         let state = ModelDriver::A3116
             .decode_confirmed_state(&body)
             .expect("confirmed state");
@@ -86,7 +86,7 @@ mod tests {
 
     #[test]
     fn rejects_a_trailing_byte_and_a_contradictory_serial() {
-        let mut trailing = state_body(PILOT_FRAME);
+        let mut trailing = state_body(CAPTURED_FRAME);
         trailing.push(0);
         assert!(
             ModelDriver::A3116
@@ -98,7 +98,7 @@ mod tests {
             Err(ModelError::IncompleteState)
         );
 
-        let mut other_serial = state_body(PILOT_FRAME);
+        let mut other_serial = state_body(CAPTURED_FRAME);
         other_serial[10..26].copy_from_slice(b"3028TEST00000000");
         assert!(
             ModelDriver::A3116
@@ -114,7 +114,7 @@ mod tests {
     #[test]
     fn voice_prompt_reads_are_conditional_on_firmware_38_39() {
         let new = ModelDriver::A3116
-            .decode_confirmed_state(&state_body(PILOT_FRAME))
+            .decode_confirmed_state(&state_body(CAPTURED_FRAME))
             .expect("38.39 state");
         assert_eq!(
             ModelDriver::A3116.post_state_reads(&new),
@@ -139,7 +139,7 @@ mod tests {
             (VOICE_PROMPT_OFF_FRAME, false),
         ] {
             let mut state = ModelDriver::A3116
-                .decode_confirmed_state(&state_body(PILOT_FRAME))
+                .decode_confirmed_state(&state_body(CAPTURED_FRAME))
                 .expect("confirmed state");
             let body = inbound_body(frame);
             ModelDriver::A3116
@@ -148,7 +148,7 @@ mod tests {
             assert_eq!(state.voice_prompt, Some(expected));
         }
         let mut state = ModelDriver::A3116
-            .decode_confirmed_state(&state_body(PILOT_FRAME))
+            .decode_confirmed_state(&state_body(CAPTURED_FRAME))
             .expect("confirmed state");
         assert_eq!(
             ModelDriver::A3116.apply_state_read(&mut state, A3116_VOICE_PROMPT_READ_COMMAND, &[]),
@@ -168,7 +168,7 @@ mod tests {
     #[test]
     fn writes_the_legacy_volume_and_rejects_out_of_range_values() {
         let state = ModelDriver::A3116
-            .decode_confirmed_state(&state_body(PILOT_FRAME))
+            .decode_confirmed_state(&state_body(CAPTURED_FRAME))
             .expect("confirmed state");
         assert_eq!(
             state.volume_write(0).expect("minimum volume"),
@@ -190,7 +190,7 @@ mod tests {
     #[test]
     fn writes_auto_power_off_as_a_one_based_duration_without_a_disabled_value() {
         let state = ModelDriver::A3116
-            .decode_confirmed_state(&state_body(PILOT_FRAME))
+            .decode_confirmed_state(&state_body(CAPTURED_FRAME))
             .expect("confirmed state");
         let write = state
             .auto_power_off_write(AutoPowerOffSetting::Enabled(0))
@@ -222,7 +222,7 @@ mod tests {
     #[test]
     fn writes_voice_prompt_and_power_off_only_when_available() {
         let mut state = ModelDriver::A3116
-            .decode_confirmed_state(&state_body(PILOT_FRAME))
+            .decode_confirmed_state(&state_body(CAPTURED_FRAME))
             .expect("confirmed state");
         assert_eq!(
             state.voice_prompt_write(true),
@@ -250,7 +250,7 @@ mod tests {
 
     #[test]
     fn writes_the_two_frame_equalizer_in_the_legacy_order() {
-        let body = state_body(PILOT_FRAME);
+        let body = state_body(CAPTURED_FRAME);
         let state = ModelDriver::A3116
             .decode_confirmed_state(&body)
             .expect("confirmed state");
@@ -302,7 +302,7 @@ mod tests {
 
     #[test]
     fn rejects_curves_the_nine_band_model_cannot_carry() {
-        let body = state_body(PILOT_FRAME);
+        let body = state_body(CAPTURED_FRAME);
         let state = ModelDriver::A3116
             .decode_confirmed_state(&body)
             .expect("confirmed state");
@@ -358,7 +358,7 @@ mod tests {
     #[test]
     fn the_fixture_frames_are_well_formed() {
         for frame in [
-            PILOT_FRAME,
+            CAPTURED_FRAME,
             OLD_FIRMWARE_FRAME,
             VOICE_PROMPT_ON_FRAME,
             VOICE_PROMPT_OFF_FRAME,
@@ -372,7 +372,7 @@ mod tests {
             assert_eq!(parsed.direction, Direction::Inbound);
             assert!(!decoder.has_pending_bytes());
         }
-        let state = state_body(PILOT_FRAME);
+        let state = state_body(CAPTURED_FRAME);
         assert_eq!(state.len(), 36);
         assert_eq!(
             FirmwareVersion::new(38, 39),
