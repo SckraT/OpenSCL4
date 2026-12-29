@@ -185,6 +185,12 @@
     "review": "Revisit when switching to the final packaged application check.",
     "sha256": "8744a1b51bb44a2edc1fdf5ab971cf48213c60682214b4bf2b112e31ab0ddf34"
   },
+  "scripts/cleanup_exceptions.json": {
+    "owner": "#593",
+    "reason": "The registry keys name existing Android source paths for the staged session and package migrations.",
+    "review": "Recompute on each path change and drop this entry with the last affected key in #587 and #591.",
+    "sha256": "4595c1886cb4e656e4cfa7aa2dbe64003f0873502d6405d701220dae48910151"
+  },
   "scripts/dedup_metrics.py": {
     "owner": "#553",
     "reason": "Reproduce the original four-area measurement on the pinned source snapshot.",
