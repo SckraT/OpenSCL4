@@ -15,7 +15,7 @@ mod tests {
     use tokio::sync::mpsc;
 
     const IDENTITY: &[u8] = b"\x09\xff\0\0\x01\x01\x05\x24\x0004.2904.29A3954DEMO0000000\xb8";
-    const STATE: &[u8] = include_bytes!("../../../data/a3954-pilot-state.bin");
+    const STATE: &[u8] = include_bytes!("../../../data/a3954-state.bin");
     const ACK: &[u8] = b"\x09\xff\0\0\x01\x06\x81\x0a\0\x9a";
     /// One empty dual-connections page for the conditional peer read that the
     /// measured state's enabled multipoint starts.

@@ -93,35 +93,35 @@ use crate::{MockDisconnect, WithoutSoundModeAck, open_link};
 const A3954_IDENTITY_REPLY: &[u8] =
     b"\x09\xff\0\0\x01\x01\x05\x24\x0004.2904.29A3954DEMO0000000\xb8";
 /// The measured P31i and R60i NC state bodies of the D1202 family.
-const D1202_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/d1202-pilot-state.bin");
-const D1202C_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/d1202c-pilot-state.bin");
+const D1202_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/d1202-state.bin");
+const D1202C_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/d1202c-state.bin");
 /// The measured A3953 state body with the synthetic model-prefixed serial.
-const A3953_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3953-pilot-state.bin");
+const A3953_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3953-state.bin");
 /// The measured A3957 state body with the synthetic model-prefixed serial.
-const A3957_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3957-pilot-state.bin");
+const A3957_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3957-state.bin");
 /// The shared `01 05` identity layout: both firmware versions and the masked serial.
 const A3953_IDENTITY_REPLY: &[u8] =
     b"\x09\xff\0\0\x01\x01\x05\x24\x0003.2303.233953TEST00000000\xb3";
 const A3957_IDENTITY_REPLY: &[u8] =
     b"\x09\xff\0\0\x01\x01\x05\x24\x0003.9003.903957TEST00000000\xbf";
-const A3004_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3004-pilot-state.bin");
-const A3005_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3005-pilot-state.bin");
-const A3033_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3033-pilot-state.bin");
+const A3004_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3004-state.bin");
+const A3005_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3005-state.bin");
+const A3033_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3033-state.bin");
 const A3035_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3035-state-reference.bin");
 const A3040_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3040-state-reference.bin");
-const A3949_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3949-pilot-state.bin");
+const A3949_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3949-state.bin");
 /// The measured Liberty 4 NC and P40i states used by the virtual devices.
-const A3947_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3947-pilot-state.bin");
-const A3955_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3955-pilot-state.bin");
-const A3936_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3936-pilot-state.bin");
-const A3952_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3952-pilot-state.bin");
-const A3968_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3968-pilot-state.bin");
+const A3947_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3947-state.bin");
+const A3955_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3955-state.bin");
+const A3936_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3936-state.bin");
+const A3952_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3952-state.bin");
+const A3968_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3968-state.bin");
 /// The family's dual-state reference bodies. A3944 keeps a trailing block the
 /// legacy parser ignores; the complete measured response is used as its state.
-const A3944_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3944-pilot-state.bin");
-const A3945_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3945-pilot-state.bin");
-const A3948_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3948-pilot-state.bin");
-const A3959_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3959-pilot-state.bin");
+const A3944_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3944-state.bin");
+const A3945_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3945-state.bin");
+const A3948_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3948-state.bin");
+const A3959_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3959-state.bin");
 const A3959_GAMING_UNAVAILABLE_STATE_REPLY: &[u8] =
     include_bytes!("../../../core/data/a3959-gaming-unavailable-state.bin");
 /// The two fixed A3005 peer-list pages from `core/data`.
@@ -133,7 +133,7 @@ const A3949_GAMING_REPLIES: [&[u8]; 2] = [
     include_bytes!("../../../core/data/a3949-gaming-off.bin"),
     include_bytes!("../../../core/data/a3949-gaming-on.bin"),
 ];
-const A3954_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3954-pilot-state.bin");
+const A3954_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3954-state.bin");
 /// A captured D1301 sleep state: post-sleep audio enabled and set to pause.
 const D1301_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/d1301-post-sleep-pause.bin");
 /// The published D1301 targeted replies for the values outside `01 01`.
@@ -181,7 +181,7 @@ fn third_a3062_peer_record() -> Vec<u8> {
 /// A3116 state responses derived from the legacy driver fixture. The frames
 /// carry no checksum, and the firmware variant decides whether the targeted
 /// voice prompt read is available.
-const A3116_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3116-pilot-state.bin");
+const A3116_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3116-state.bin");
 const A3116_OLD_FIRMWARE_STATE_REPLY: &[u8] =
     include_bytes!("../../../core/data/a3116-old-firmware-state.bin");
 /// Separate-identity fixtures from `core/data/README.md`. A3909 keeps the

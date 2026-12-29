@@ -66,7 +66,7 @@
         "voicePromptOff": "09 FF 00 00 01 01 10 0A 00 00"
     },
     "fixtures": {
-        "a3116-pilot-state.bin": "270d6caba495808d2ffea3cb89e9f4711493c209277a09acbc5182c047c8db7d",
+        "a3116-state.bin": "270d6caba495808d2ffea3cb89e9f4711493c209277a09acbc5182c047c8db7d",
         "a3116-old-firmware-state.bin": "c76dd7152a1bf53d5c7522b43a3b3248918f519e57a0491b4019cc2a0779ee63",
         "a3116-voice-prompt-on.bin": "5cda820c414c0d179977a3117eb42bfa8d1467fd7dc5dc9bf471b03ca51b1256",
         "a3116-voice-prompt-off.bin": "ac8777331aaea8d907783db8e84fd0ae323eab5ebec19c1957c28ec0fadb8876"

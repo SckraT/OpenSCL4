@@ -705,7 +705,7 @@ mod tests {
             ModelDriver::A3954,
             include_bytes!(concat!(
                 env!("CARGO_MANIFEST_DIR"),
-                "/../core/data/a3954-pilot-state.bin"
+                "/../core/data/a3954-state.bin"
             )),
         )
     }
@@ -715,7 +715,7 @@ mod tests {
             ModelDriver::A3949,
             include_bytes!(concat!(
                 env!("CARGO_MANIFEST_DIR"),
-                "/../core/data/a3949-pilot-state.bin"
+                "/../core/data/a3949-state.bin"
             )),
         )
     }
@@ -725,7 +725,7 @@ mod tests {
             ModelDriver::A3062,
             include_bytes!(concat!(
                 env!("CARGO_MANIFEST_DIR"),
-                "/../core/data/a3062-pilot-state.bin"
+                "/../core/data/a3062-state.bin"
             )),
         )
     }

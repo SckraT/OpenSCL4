@@ -372,11 +372,11 @@ mod tests {
         for (driver, fixture) in [
             (
                 ModelDriver::A3953,
-                include_bytes!("../../../data/a3953-pilot-state.bin").as_slice(),
+                include_bytes!("../../../data/a3953-state.bin").as_slice(),
             ),
             (
                 ModelDriver::A3957,
-                include_bytes!("../../../data/a3957-pilot-state.bin").as_slice(),
+                include_bytes!("../../../data/a3957-state.bin").as_slice(),
             ),
         ] {
             let body = &fixture[9..fixture.len() - 1];
@@ -405,31 +405,31 @@ mod tests {
         for (driver, fixture) in [
             (
                 ModelDriver::A3062,
-                include_bytes!("../../../data/a3062-pilot-state.bin").as_slice(),
+                include_bytes!("../../../data/a3062-state.bin").as_slice(),
             ),
             (
                 ModelDriver::A3949,
-                include_bytes!("../../../data/a3949-pilot-state.bin").as_slice(),
+                include_bytes!("../../../data/a3949-state.bin").as_slice(),
             ),
             (
                 ModelDriver::A3947,
-                include_bytes!("../../../data/a3947-pilot-state.bin").as_slice(),
+                include_bytes!("../../../data/a3947-state.bin").as_slice(),
             ),
             (
                 ModelDriver::A3953,
-                include_bytes!("../../../data/a3953-pilot-state.bin").as_slice(),
+                include_bytes!("../../../data/a3953-state.bin").as_slice(),
             ),
             (
                 ModelDriver::A3957,
-                include_bytes!("../../../data/a3957-pilot-state.bin").as_slice(),
+                include_bytes!("../../../data/a3957-state.bin").as_slice(),
             ),
             (
                 ModelDriver::A3954,
-                include_bytes!("../../../data/a3954-pilot-state.bin").as_slice(),
+                include_bytes!("../../../data/a3954-state.bin").as_slice(),
             ),
             (
                 ModelDriver::A3955,
-                include_bytes!("../../../data/a3955-pilot-state.bin").as_slice(),
+                include_bytes!("../../../data/a3955-state.bin").as_slice(),
             ),
         ] {
             let body = &fixture[9..fixture.len() - 1];
@@ -453,12 +453,12 @@ mod tests {
         for (driver, fixture, other) in [
             (
                 ModelDriver::A3953,
-                include_bytes!("../../../data/a3953-pilot-state.bin").as_slice(),
+                include_bytes!("../../../data/a3953-state.bin").as_slice(),
                 b"3957TEST00000000".as_slice(),
             ),
             (
                 ModelDriver::A3957,
-                include_bytes!("../../../data/a3957-pilot-state.bin").as_slice(),
+                include_bytes!("../../../data/a3957-state.bin").as_slice(),
                 b"3953TEST00000000".as_slice(),
             ),
         ] {
@@ -503,7 +503,7 @@ mod tests {
 
     #[test]
     fn confirmed_a3954_state_requires_recognized_serial_evidence() {
-        let fixture = include_bytes!("../../../data/a3954-pilot-state.bin");
+        let fixture = include_bytes!("../../../data/a3954-state.bin");
         let body = &fixture[9..fixture.len() - 1];
         assert!(ModelDriver::A3954.decode_confirmed_state(body).is_some());
 
@@ -678,7 +678,7 @@ mod tests {
     fn reads_the_measured_a3954_capture() {
         let state = ModelDriver::A3954
             .decode_state(fixture_body(include_bytes!(
-                "../../../data/a3954-pilot-state.bin"
+                "../../../data/a3954-state.bin"
             )))
             .expect("captured A3954 state");
         assert_eq!(state.tws_connected, Some(true));
@@ -796,7 +796,7 @@ mod tests {
 
     #[test]
     fn a3954_equalizer_requires_both_earbuds() {
-        let mut body = fixture_body(include_bytes!("../../../data/a3954-pilot-state.bin")).to_vec();
+        let mut body = fixture_body(include_bytes!("../../../data/a3954-state.bin")).to_vec();
         body[1] = 0;
         let state = ModelDriver::A3954
             .decode_state(&body)
@@ -851,7 +851,7 @@ mod tests {
             volume_adjustments: [60, 0, 0, 0, 0, 0, 0, -60, 0, 0],
         };
         let band_bytes = [0xb4, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x3c, 0x78, 0x78];
-        let mut body = fixture_body(include_bytes!("../../../data/a3954-pilot-state.bin")).to_vec();
+        let mut body = fixture_body(include_bytes!("../../../data/a3954-state.bin")).to_vec();
         body[44..46].copy_from_slice(&curve.preset_id.to_le_bytes());
         body[46..56].copy_from_slice(&band_bytes);
         let expected = ModelDriver::A3954.equalizer_expected_channels(curve);
@@ -1233,7 +1233,7 @@ mod tests {
 
     #[test]
     fn a3954_unknown_fields_are_not_reported_as_confirmed() {
-        let captured = fixture_body(include_bytes!("../../../data/a3954-pilot-state.bin"));
+        let captured = fixture_body(include_bytes!("../../../data/a3954-state.bin"));
         let decode = |offset: usize, value: u8| {
             let mut body = captured.to_vec();
             body[offset] = value;
@@ -1573,7 +1573,7 @@ mod tests {
     /// rest of the configuration stays readable and writable.
     #[test]
     fn a3954_unknown_button_action_is_unavailable_per_button() {
-        let captured = fixture_body(include_bytes!("../../../data/a3954-pilot-state.bin"));
+        let captured = fixture_body(include_bytes!("../../../data/a3954-state.bin"));
         for (offset, value, unknown, action) in [
             (
                 A3954_BUTTONS_MAIN.start,
@@ -1660,7 +1660,7 @@ mod tests {
             Err(ModelError::InvalidDualConnectionsWrite)
         );
 
-        let a3949 = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let a3949 = include_bytes!("../../../data/a3949-state.bin");
         let a3949_body = fixture_body(a3949);
         let a3949_state = ModelDriver::A3949
             .decode_state(a3949_body)
@@ -1777,7 +1777,7 @@ mod tests {
 
     #[test]
     fn a3954_unknown_tracking_byte_is_not_reported_as_confirmed() {
-        let captured = fixture_body(include_bytes!("../../../data/a3954-pilot-state.bin"));
+        let captured = fixture_body(include_bytes!("../../../data/a3954-state.bin"));
         for value in [3, 4] {
             let mut body = captured.to_vec();
             body[A3954_SPATIAL_AUDIO.start + 1] = value;

@@ -44,9 +44,9 @@ mod tests {
     const DUAL_CONNECTIONS_FORGET_COMMAND: [u8; 2] = [0x0b, 0x83];
     const WEARING_DETECTION_COMMAND: [u8; 2] = [0x01, 0x81];
 
-    const A3004_STATE: &[u8] = include_bytes!("../../../data/a3004-pilot-state.bin");
-    const A3005_STATE: &[u8] = include_bytes!("../../../data/a3005-pilot-state.bin");
-    const A3033_STATE: &[u8] = include_bytes!("../../../data/a3033-pilot-state.bin");
+    const A3004_STATE: &[u8] = include_bytes!("../../../data/a3004-state.bin");
+    const A3005_STATE: &[u8] = include_bytes!("../../../data/a3005-state.bin");
+    const A3033_STATE: &[u8] = include_bytes!("../../../data/a3033-state.bin");
     /// The two fixed `0B 01` pages derived from the legacy page container.
     const A3005_PEERS_PAGE_1: &[u8] = include_bytes!("../../../data/a3005-peers-page-1.bin");
     const A3005_PEERS_PAGE_2: &[u8] = include_bytes!("../../../data/a3005-peers-page-2.bin");

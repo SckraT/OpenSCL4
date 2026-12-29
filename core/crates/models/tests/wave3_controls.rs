@@ -16,9 +16,9 @@ mod tests {
 
     const A3035_STATE: &[u8] = include_bytes!("../../../data/a3035-state-reference.bin");
     const A3040_STATE: &[u8] = include_bytes!("../../../data/a3040-state-reference.bin");
-    const A3062_STATE: &[u8] = include_bytes!("../../../data/a3062-pilot-state.bin");
-    const D1202_STATE: &[u8] = include_bytes!("../../../data/d1202-pilot-state.bin");
-    const D1202C_STATE: &[u8] = include_bytes!("../../../data/d1202c-pilot-state.bin");
+    const A3062_STATE: &[u8] = include_bytes!("../../../data/a3062-state.bin");
+    const D1202_STATE: &[u8] = include_bytes!("../../../data/d1202-state.bin");
+    const D1202C_STATE: &[u8] = include_bytes!("../../../data/d1202c-state.bin");
 
     /// The 67-byte A3028 state body of GitHub issue 141.
     ///

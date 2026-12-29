@@ -32,7 +32,7 @@ mod tests {
 
     use super::capture_replay::Replay;
 
-    const PILOT_STATE: &[u8] = include_bytes!("../../../data/a3949-pilot-state.bin");
+    const PILOT_STATE: &[u8] = include_bytes!("../../../data/a3949-state.bin");
 
     /// `08 EE 00 00 00 02 83 20 00` followed by the 22-byte body of the legacy
     /// `r50i_set_eq_matches_soundcore_app` request and its additive checksum.

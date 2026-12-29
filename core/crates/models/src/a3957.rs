@@ -540,7 +540,7 @@ mod tests {
     /// The measured `01 01` body from the legacy driver's
     /// `with_liberty5_packet_from_issue_226` test, with the serial replaced by a
     /// synthetic model-prefixed value.
-    const STATE: &[u8] = include_bytes!("../../../data/a3957-pilot-state.bin");
+    const STATE: &[u8] = include_bytes!("../../../data/a3957-state.bin");
 
     fn state_body(fixture: &[u8]) -> &[u8] {
         &fixture[9..fixture.len() - 1]

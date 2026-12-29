@@ -17,11 +17,11 @@ mod tests {
         NoiseCancelingMode, TransparencyMode,
     };
 
-    const A3947_FRAME: &[u8] = include_bytes!("../../../data/a3947-pilot-state.bin");
-    const A3955_FRAME: &[u8] = include_bytes!("../../../data/a3955-pilot-state.bin");
-    const A3957_FRAME: &[u8] = include_bytes!("../../../data/a3957-pilot-state.bin");
-    const A3959_FRAME: &[u8] = include_bytes!("../../../data/a3959-pilot-state.bin");
-    const A3952_FRAME: &[u8] = include_bytes!("../../../data/a3952-pilot-state.bin");
+    const A3947_FRAME: &[u8] = include_bytes!("../../../data/a3947-state.bin");
+    const A3955_FRAME: &[u8] = include_bytes!("../../../data/a3955-state.bin");
+    const A3957_FRAME: &[u8] = include_bytes!("../../../data/a3957-state.bin");
+    const A3959_FRAME: &[u8] = include_bytes!("../../../data/a3959-state.bin");
+    const A3952_FRAME: &[u8] = include_bytes!("../../../data/a3952-state.bin");
 
     fn body(frame: &[u8]) -> Vec<u8> {
         assert_eq!(frame[5..7], [0x01, 0x01]);

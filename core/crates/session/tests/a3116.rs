@@ -53,7 +53,7 @@ mod tests {
 
     // Measured inbound frames from `core/data`: the state capture and both
     // targeted voice prompt replies.
-    const PILOT_STATE: &[u8] = include_bytes!("../../../data/a3116-pilot-state.bin");
+    const PILOT_STATE: &[u8] = include_bytes!("../../../data/a3116-state.bin");
     const VOICE_PROMPT_ON_REPLY: &[u8] = include_bytes!("../../../data/a3116-voice-prompt-on.bin");
     const VOICE_PROMPT_OFF_REPLY: &[u8] =
         include_bytes!("../../../data/a3116-voice-prompt-off.bin");

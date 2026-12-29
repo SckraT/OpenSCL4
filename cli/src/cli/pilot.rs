@@ -2250,7 +2250,7 @@ mod tests {
 
     #[tokio::test]
     async fn a3949_cycle_restores_after_a_failed_read_back_and_stops() {
-        let captured = include_bytes!("../../../core/data/a3949-pilot-state.bin");
+        let captured = include_bytes!("../../../core/data/a3949-state.bin");
         let baseline = &captured[9..captured.len() - 1];
         let mut changed = baseline.to_vec();
         changed[72] = 1;
@@ -2315,7 +2315,7 @@ mod tests {
 
     #[test]
     fn a3949_cycle_refuses_a_curve_it_cannot_restore() {
-        let captured = include_bytes!("../../../core/data/a3949-pilot-state.bin");
+        let captured = include_bytes!("../../../core/data/a3949-state.bin");
         let mut body = captured[9..captured.len() - 1].to_vec();
         body[34] = 0x79;
         let initial = ModelDriver::A3949.decode_state(&body).expect("A3949 state");
@@ -2331,7 +2331,7 @@ mod tests {
 
     #[test]
     fn a3949_one_earbud_cycle_targets_the_present_earbud_gesture() {
-        let captured = include_bytes!("../../../core/data/a3949-pilot-state.bin");
+        let captured = include_bytes!("../../../core/data/a3949-state.bin");
         let mut body = captured[9..captured.len() - 1].to_vec();
         // One earbud: the left level is absent and the pair reports disconnected.
         body[1] = 0;
@@ -2370,7 +2370,7 @@ mod tests {
 
     #[test]
     fn a3949_gesture_side_follows_the_host_when_both_levels_are_reported() {
-        let captured = include_bytes!("../../../core/data/a3949-pilot-state.bin");
+        let captured = include_bytes!("../../../core/data/a3949-state.bin");
         let mut body = captured[9..captured.len() - 1].to_vec();
         body[1] = 0;
         let state = ModelDriver::A3949
@@ -2394,7 +2394,7 @@ mod tests {
 
     #[test]
     fn a3949_unknown_host_skips_the_gesture_step() {
-        let captured = include_bytes!("../../../core/data/a3949-pilot-state.bin");
+        let captured = include_bytes!("../../../core/data/a3949-state.bin");
         let mut body = captured[9..captured.len() - 1].to_vec();
         body[0] = 7;
         body[1] = 0;
@@ -2444,7 +2444,7 @@ mod tests {
 
     #[test]
     fn a3954_cycle_preserves_the_saved_duration_when_auto_power_off_is_inactive() {
-        let captured = include_bytes!("../../../core/data/a3954-pilot-state.bin");
+        let captured = include_bytes!("../../../core/data/a3954-state.bin");
         let mut body = captured[9..captured.len() - 1].to_vec();
         body[143] = 0;
         let baseline = ModelDriver::A3954.decode_state(&body).expect("A3954 state");
@@ -2472,7 +2472,7 @@ mod tests {
 
     #[test]
     fn a3954_cycle_refuses_a_baseline_it_cannot_restore() {
-        let captured = include_bytes!("../../../core/data/a3954-pilot-state.bin");
+        let captured = include_bytes!("../../../core/data/a3954-state.bin");
         let mut body = captured[9..captured.len() - 1].to_vec();
         body[1] = 0;
         let one_earbud = ModelDriver::A3954
@@ -2493,7 +2493,7 @@ mod tests {
 
     #[test]
     fn liberty_5_pilot_restores_the_original_action_in_the_selected_tws_half() {
-        let captured = include_bytes!("../../../core/data/a3957-pilot-state.bin");
+        let captured = include_bytes!("../../../core/data/a3957-state.bin");
         let mut body = captured[9..captured.len() - 1].to_vec();
         assert_eq!(body[112], 0x32);
         for (tws_connected, original) in [(true, 2), (false, 3)] {

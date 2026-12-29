@@ -434,7 +434,7 @@ mod tests {
             preset_id: 0x000e,
             volume_adjustments: PIANO_CURVE,
         };
-        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let state = include_bytes!("../../../data/a3949-state.bin");
         let body = &state[9..state.len() - 1];
         assert_eq!(
             equalizer_write_body(setting, body).expect("measured layout"),
@@ -593,7 +593,7 @@ mod tests {
 
     #[test]
     fn every_legacy_preset_matches_its_full_reference_write_body() {
-        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let state = include_bytes!("../../../data/a3949-state.bin");
         let body = &state[9..state.len() - 1];
         for (preset, expected) in PRESETS.iter().zip(PRESET_WRITE_BODIES.iter()) {
             let setting = EqualizerSetting {
@@ -611,7 +611,7 @@ mod tests {
 
     #[test]
     fn equalizer_write_rejects_an_arbitrary_curve() {
-        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let state = include_bytes!("../../../data/a3949-state.bin");
         let body = &state[9..state.len() - 1];
         for setting in [
             EqualizerSetting {
@@ -637,7 +637,7 @@ mod tests {
 
     #[test]
     fn equalizer_write_rejects_a_missing_band_block() {
-        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let state = include_bytes!("../../../data/a3949-state.bin");
         let mut body = state[9..state.len() - 1].to_vec();
         body[A3949_EQUALIZER_BANDS.start] = u8::MAX;
         let setting = EqualizerSetting {
@@ -652,7 +652,7 @@ mod tests {
 
     #[test]
     fn equalizer_write_rejects_a_disconnected_pair() {
-        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let state = include_bytes!("../../../data/a3949-state.bin");
         let mut body = state[9..state.len() - 1].to_vec();
         let setting = EqualizerSetting {
             preset_id: 0x000e,
@@ -675,7 +675,7 @@ mod tests {
     /// block is not present.
     #[test]
     fn absent_band_block_reports_no_curve() {
-        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let state = include_bytes!("../../../data/a3949-state.bin");
         let mut body = state[9..state.len() - 1].to_vec();
         body[A3949_EQUALIZER_BANDS.start] = u8::MAX;
         let decoded = decode_state(&body).expect("measured layout");
@@ -688,7 +688,7 @@ mod tests {
     /// band value that the legacy structure clamps to the highest gain.
     #[test]
     fn only_the_first_band_byte_marks_absence() {
-        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let state = include_bytes!("../../../data/a3949-state.bin");
         let mut body = state[9..state.len() - 1].to_vec();
         body[A3949_EQUALIZER_BANDS.start + 1] = u8::MAX;
         let decoded = decode_state(&body).expect("measured layout");
@@ -701,7 +701,7 @@ mod tests {
     /// preset-table curves are writable.
     #[test]
     fn equalizer_write_accepts_only_legacy_preset_curves() {
-        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let state = include_bytes!("../../../data/a3949-state.bin");
         let body = &state[9..state.len() - 1];
         let piano = EqualizerSetting {
             preset_id: 0x000e,
@@ -736,7 +736,7 @@ mod tests {
 
     #[test]
     fn every_legacy_preset_is_a_writable_curve() {
-        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let state = include_bytes!("../../../data/a3949-state.bin");
         let body = &state[9..state.len() - 1];
         for preset in PRESETS {
             let setting = EqualizerSetting {
@@ -757,7 +757,7 @@ mod tests {
 
     #[test]
     fn absent_band_block_refuses_the_equalizer_write() {
-        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let state = include_bytes!("../../../data/a3949-state.bin");
         let mut body = state[9..state.len() - 1].to_vec();
         body[A3949_EQUALIZER_BANDS.start] = u8::MAX;
         let setting = EqualizerSetting {
@@ -772,7 +772,7 @@ mod tests {
 
     #[test]
     fn button_writes_use_the_legacy_side_and_button_ids() {
-        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let state = include_bytes!("../../../data/a3949-state.bin");
         let body = &state[9..state.len() - 1];
         let decoded = decode_state(body).expect("measured layout");
         for (button, gesture, [side, button_id]) in BUTTON_CASES {
@@ -807,7 +807,7 @@ mod tests {
     /// the fresh TWS status and keeps the neighbouring half.
     #[test]
     fn button_writes_pack_the_selected_half_and_keep_the_neighbouring_half() {
-        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let state = include_bytes!("../../../data/a3949-state.bin");
         let body = state[9..state.len() - 1].to_vec();
         let connected = decode_state(&body).expect("measured layout");
         // The measured left long press entry is `32`: connected 2, disconnected 3.
@@ -854,7 +854,7 @@ mod tests {
     /// TWS status differs still compares that half instead of the other one.
     #[test]
     fn button_write_expectations_follow_the_write_time_tws_status() {
-        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let state = include_bytes!("../../../data/a3949-state.bin");
         let body = state[9..state.len() - 1].to_vec();
         let connected = decode_state(&body).expect("measured layout");
         let expected = connected
@@ -886,7 +886,7 @@ mod tests {
 
     #[test]
     fn button_actions_are_limited_to_the_legacy_a3949_assignments() {
-        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let state = include_bytes!("../../../data/a3949-state.bin");
         let body = &state[9..state.len() - 1];
         let decoded = decode_state(body).expect("measured layout");
         // `COMMON_ACTIONS_WITHOUT_SOUND_MODES` in the legacy A3949 registration.
@@ -919,7 +919,7 @@ mod tests {
 
     #[test]
     fn touch_tone_uses_the_measured_flag_body() {
-        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let state = include_bytes!("../../../data/a3949-state.bin");
         let body = &state[9..state.len() - 1];
         let decoded = decode_state(body).expect("measured layout");
         assert_eq!(

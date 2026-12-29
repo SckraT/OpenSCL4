@@ -14,7 +14,7 @@ mod tests {
     /// `lib/src/devices/soundcore/a3116.rs`. The frames carry no checksum; the
     /// serial at body offsets 10–25 is replaced with the synthetic
     /// `3116TEST00000000` value. The 38.39 firmware exposes the voice prompt.
-    const PILOT_FRAME: &[u8] = include_bytes!("../../../data/a3116-pilot-state.bin");
+    const PILOT_FRAME: &[u8] = include_bytes!("../../../data/a3116-state.bin");
     const OLD_FIRMWARE_FRAME: &[u8] = include_bytes!("../../../data/a3116-old-firmware-state.bin");
     const VOICE_PROMPT_ON_FRAME: &[u8] = include_bytes!("../../../data/a3116-voice-prompt-on.bin");
     const VOICE_PROMPT_OFF_FRAME: &[u8] =
@@ -239,7 +239,7 @@ mod tests {
         );
 
         let other = ModelDriver::A3062
-            .decode_confirmed_state(&include_bytes!("../../../data/a3062-pilot-state.bin")[9..104])
+            .decode_confirmed_state(&include_bytes!("../../../data/a3062-state.bin")[9..104])
             .expect("A3062 state");
         assert_eq!(other.volume_write(5), Err(ModelError::InvalidVolumeWrite));
         assert_eq!(

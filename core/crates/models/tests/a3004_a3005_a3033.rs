@@ -13,9 +13,9 @@ mod tests {
     };
 
     /// Complete inbound `01 01` frames from `core/data`.
-    const A3004_STATE: &[u8] = include_bytes!("../../../data/a3004-pilot-state.bin");
-    const A3005_STATE: &[u8] = include_bytes!("../../../data/a3005-pilot-state.bin");
-    const A3033_STATE: &[u8] = include_bytes!("../../../data/a3033-pilot-state.bin");
+    const A3004_STATE: &[u8] = include_bytes!("../../../data/a3004-state.bin");
+    const A3005_STATE: &[u8] = include_bytes!("../../../data/a3005-state.bin");
+    const A3033_STATE: &[u8] = include_bytes!("../../../data/a3033-state.bin");
     /// The two fixed `0B 01` pages derived from the legacy page container.
     const A3005_PEERS_PAGE_1: &[u8] = include_bytes!("../../../data/a3005-peers-page-1.bin");
     const A3005_PEERS_PAGE_2: &[u8] = include_bytes!("../../../data/a3005-peers-page-2.bin");

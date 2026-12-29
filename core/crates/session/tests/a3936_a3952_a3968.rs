@@ -57,9 +57,9 @@ mod tests {
     const EQUALIZER_WITHOUT_HEAR_ID_COMMAND: [u8; 2] = [0x03, 0x86];
 
     /// The measured `01 01` bodies with synthetic model-prefixed serials.
-    const A3936_FRAME: &[u8] = include_bytes!("../../../data/a3936-pilot-state.bin");
-    const A3952_FRAME: &[u8] = include_bytes!("../../../data/a3952-pilot-state.bin");
-    const A3968_FRAME: &[u8] = include_bytes!("../../../data/a3968-pilot-state.bin");
+    const A3936_FRAME: &[u8] = include_bytes!("../../../data/a3936-state.bin");
+    const A3952_FRAME: &[u8] = include_bytes!("../../../data/a3952-state.bin");
+    const A3968_FRAME: &[u8] = include_bytes!("../../../data/a3968-state.bin");
 
     /// The masked peer container shared with the A3954 reference pages. Every
     /// address in it is synthetic; names are dropped by the decoder.

@@ -55,7 +55,7 @@ A3947/A3955 и родственных семейств на странице п�
    выписаны из легаси-структур (`a3035/structures.rs`, `a3040/structures.rs`,
    `a3062/structures.rs`) и уже декодировались ядром в приватные контролы записи
    `06 81`; D1202 — из `d1202/structures.rs` и легаси-теста `settings_match_soundcore_app`
-   (состояние `core/data/d1202-pilot-state.bin` даёт ручную силу 5, `Weak`, `Manual`,
+   (состояние `core/data/d1202-state.bin` даёт ручную силу 5, `Weak`, `Manual`,
    `FullyTransparent`, ветер выключен, `Transport`, `realTimeAdaptiveNoiseCanceling=false`).
    Выравнивание по диапазонам повторяет легаси-декодеры: ручная сила 1..5, адаптивная
    1..5 у A3035/A3062 и 0..5 у A3040, именованная адаптивная сила D1202 0..2.

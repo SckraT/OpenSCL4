@@ -403,7 +403,7 @@ mod tests {
                         .expect("identity response")
                 }
                 [0x01, 0x01] => {
-                    let fixture = include_bytes!("../../../data/a3954-pilot-state.bin");
+                    let fixture = include_bytes!("../../../data/a3954-state.bin");
                     let mut decoder = FrameDecoder::default();
                     decoder.push(fixture);
                     let mut body = decoder.next_frame().unwrap().unwrap().body.to_vec();
@@ -464,7 +464,7 @@ mod tests {
                         .expect("identity response")
                 }
                 [0x01, 0x01] => {
-                    let fixture = include_bytes!("../../../data/a3954-pilot-state.bin");
+                    let fixture = include_bytes!("../../../data/a3954-state.bin");
                     let mut decoder = FrameDecoder::default();
                     decoder.push(fixture);
                     let mut body = decoder.next_frame().unwrap().unwrap().body.to_vec();

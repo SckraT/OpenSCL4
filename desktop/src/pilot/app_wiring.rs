@@ -1608,7 +1608,7 @@ mod tests {
             ModelDriver::A3062,
             include_bytes!(concat!(
                 env!("CARGO_MANIFEST_DIR"),
-                "/../core/data/a3062-pilot-state.bin"
+                "/../core/data/a3062-state.bin"
             )),
         )
     }

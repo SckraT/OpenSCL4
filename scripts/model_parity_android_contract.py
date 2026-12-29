@@ -89,27 +89,27 @@ ORACLE_DOC_PATHS = (
     "docs/history/upstream.md",
 )
 ORACLE_CORE_DATA_FILES = (
-    'README.md', 'a3004-a3005-a3033-reference.json', 'a3004-pilot-state.bin', 'a3005-peers-after-forget.bin',
-    'a3005-peers-page-1.bin', 'a3005-peers-page-2.bin', 'a3005-pilot-state.bin', 'a3027-state.bin',
+    'README.md', 'a3004-a3005-a3033-reference.json', 'a3004-state.bin', 'a3005-peers-after-forget.bin',
+    'a3005-peers-page-1.bin', 'a3005-peers-page-2.bin', 'a3005-state.bin', 'a3027-state.bin',
     'a3028-a3029-mode-reference.json', 'a3030-state.bin', 'a3031-identity.bin', 'a3031-state.bin',
-    'a3033-pilot-state.bin', 'a3035-a3040-peers-after-forget.bin', 'a3035-a3040-peers-page-1.bin', 'a3035-a3040-peers-page-2.bin',
+    'a3033-state.bin', 'a3035-a3040-peers-after-forget.bin', 'a3035-a3040-peers-page-1.bin', 'a3035-a3040-peers-page-2.bin',
     'a3035-a3040-peers-reference.json', 'a3035-state-reference.bin', 'a3040-state-reference.bin', 'a3062-dual-connections-after-forget.bin',
     'a3062-dual-connections.bin', 'a3062-eq-before.bin', 'a3062-eq-custom.bin', 'a3062-eq-write.bin',
-    'a3062-mode-noise-canceling.bin', 'a3062-mode-normal.bin', 'a3062-mode-transparency.bin', 'a3062-pilot-state.bin',
-    'a3116-old-firmware-state.bin', 'a3116-pilot-state.bin', 'a3116-state-reference.json', 'a3116-voice-prompt-off.bin',
+    'a3062-mode-noise-canceling.bin', 'a3062-mode-normal.bin', 'a3062-mode-transparency.bin', 'a3062-state.bin',
+    'a3116-old-firmware-state.bin', 'a3116-state.bin', 'a3116-state-reference.json', 'a3116-voice-prompt-off.bin',
     'a3116-voice-prompt-on.bin', 'a3330-a3388-a3876-d1101-peers-after-forget.bin', 'a3330-a3388-a3876-d1101-peers-page-1.bin', 'a3330-a3388-a3876-d1101-peers-page-2.bin',
     'a3330-paired-state.bin', 'a3388-paired-state.bin', 'a3876-paired-state.bin', 'a3909-identity.bin',
     'a3909-state.bin', 'a3926-identity.bin', 'a3926-state.bin', 'a3930-identity.bin',
     'a3930-ldac.bin', 'a3930-state.bin', 'a3931-a3935-state-reference.json', 'a3933-a3939-state-reference.json',
-    'a3936-pilot-state.bin', 'a3944-a3945-a3948-a3959-state-reference.json', 'a3944-pilot-state.bin', 'a3945-pilot-state.bin',
-    'a3947-eq-write.bin', 'a3947-pilot-state.bin', 'a3948-pilot-state.bin', 'a3949-gaming-off.bin',
-    'a3949-gaming-on.bin', 'a3949-pilot-state.bin', 'a3951-identity.bin', 'a3951-ldac.bin',
-    'a3951-state.bin', 'a3952-pilot-state.bin', 'a3953-pilot-state.bin', 'a3954-legacy-state.bin',
+    'a3936-state.bin', 'a3944-a3945-a3948-a3959-state-reference.json', 'a3944-state.bin', 'a3945-state.bin',
+    'a3947-eq-write.bin', 'a3947-state.bin', 'a3948-state.bin', 'a3949-gaming-off.bin',
+    'a3949-gaming-on.bin', 'a3949-state.bin', 'a3951-identity.bin', 'a3951-ldac.bin',
+    'a3951-state.bin', 'a3952-state.bin', 'a3953-state.bin', 'a3954-legacy-state.bin',
     'a3954-peers-after-forget.bin', 'a3954-peers-page-1.bin', 'a3954-peers-page-2.bin', 'a3954-peers-reference.json',
-    'a3954-pilot-state.bin', 'a3955-eq-write.bin', 'a3955-pilot-state.bin', 'a3957-pilot-state.bin',
-    'a3959-gaming-unavailable-state.bin', 'a3959-pilot-state.bin', 'a3968-pilot-state.bin', 'conformance.json',
+    'a3954-state.bin', 'a3955-eq-write.bin', 'a3955-state.bin', 'a3957-state.bin',
+    'a3959-gaming-unavailable-state.bin', 'a3959-state.bin', 'a3968-state.bin', 'conformance.json',
     'd1101-paired-state.bin', 'd1202-peers-after-forget.bin', 'd1202-peers-page-1.bin', 'd1202-peers-page-2.bin',
-    'd1202-pilot-state.bin', 'd1202c-pilot-state.bin', 'd1301-alarms-after-delete.bin', 'd1301-alarms-changed.bin',
+    'd1202-state.bin', 'd1202c-state.bin', 'd1301-alarms-after-delete.bin', 'd1301-alarms-changed.bin',
     'd1301-alarms-empty.bin', 'd1301-alarms-filled.bin', 'd1301-auto-stop-timer-enabled.bin', 'd1301-auto-stop-timer.bin',
     'd1301-post-sleep-keep.bin', 'd1301-post-sleep-pause.bin', 'd1301-post-sleep-play-local.bin', 'd1301-sleep-reference.json',
 )
@@ -121,7 +121,7 @@ ORACLE_FIXTURE_PATHS = tuple(
 STATE_BINARY_ORACLES = {
     "A3909": "core/data/a3909-state.bin",
     "A3951": "core/data/a3951-state.bin",
-    "A3955": "core/data/a3955-pilot-state.bin",
+    "A3955": "core/data/a3955-state.bin",
 }
 _PINNED_BINARY_ORACLES = frozenset(
     f"core/data/{name}" for name in ORACLE_CORE_DATA_FILES if name.endswith(".bin")
@@ -1942,7 +1942,7 @@ def validate_provenance_data(data, root: Path = ROOT) -> list[str]:
         return ["provenance ledger must be a JSON object"]
     allowed_top = {
         "schemaVersion", "legacyRevision", "description", "sourceTypes", "sources", "evidence",
-        "androidSources", "desktopSurfaces",
+        "androidSources", "desktopSurfaces", "stateFiles",
     }
     errors.extend(validate_desktop_origin(data.get("desktopSurfaces")))
     unexpected = sorted(set(data) - allowed_top)
