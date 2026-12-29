@@ -1511,16 +1511,9 @@ impl ModularSessionService {
         setting_id: String,
         is_enabled: bool,
     ) -> Result<ModularWriteResult, ModularServiceError> {
-        self.edit_stored_preset(
-            &store,
-            session_token,
-            revision,
-            &target,
-            profiles::PresetEdit::Toggle {
-                setting_id: &setting_id,
-                enabled: is_enabled,
-            },
-        )
+        self.edit_stored_preset(session_token, revision, &target, |connected| {
+            profiles::toggle_quick_preset_field(&store, &target, &setting_id, is_enabled, connected)
+        })
     }
 
     /// Deletes the displayed record, including the version seen before confirmation.
@@ -1531,24 +1524,19 @@ impl ModularSessionService {
         revision: u64,
         target: ModularStoredPresetTarget,
     ) -> Result<ModularWriteResult, ModularServiceError> {
-        self.edit_stored_preset(
-            &store,
-            session_token,
-            revision,
-            &target,
-            profiles::PresetEdit::Delete,
-        )
+        self.edit_stored_preset(session_token, revision, &target, |connected| {
+            profiles::delete_quick_preset(&store, &target, connected)
+        })
     }
 }
 
 impl ModularSessionService {
     fn edit_stored_preset(
         &self,
-        store: &str,
         session_token: u64,
         revision: u64,
         target: &ModularStoredPresetTarget,
-        edit: profiles::PresetEdit<'_>,
+        edit: impl FnOnce(&dyn Fn() -> bool) -> Result<(), ProfileWriteError>,
     ) -> Result<ModularWriteResult, ModularServiceError> {
         let _write = lock(&self.inner.writes);
         let selected = match self.action_state(session_token, revision)? {
@@ -1564,7 +1552,7 @@ impl ModularSessionService {
             });
         }
         // A reconnect can advance the runner while the file lock is held by a different client.
-        if let Err(error) = profiles::edit_quick_preset(store, target, edit, || {
+        if let Err(error) = edit(&|| {
             let view = selected.handle.subscribe();
             let current = view.borrow();
             current.generation == target.generation
