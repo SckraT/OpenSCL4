@@ -15,13 +15,8 @@
     <string name="info">Information</string>
     <string name="khz">%s kHz</string>
     <string name="replace">Remplacer</string>
-    <string name="connected_to">Connecté à %s</string>
-    <string name="connecting_to">Connection à %s</string>
     <string name="disconnected">Déconnecté</string>
     <string name="disconnect">Déconnection</string>
-    <string name="activate">Activer</string>
-    <string name="awaiting_connection">En attente de connection</string>
-    <string name="edit">Modifier</string>
     <string name="auto_connect">Connection automatique</string>
     <string name="settings">Configurations</string>
     <string name="unpair_device">Desappairer l\'appareil</string>
