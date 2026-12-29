@@ -22,46 +22,8 @@ use crate::{DeviceState, SessionError, SoundMode, SoundModeSetting};
 pub struct ResolvedWrite {
     /// The wire steps to transmit, in order.
     pub requests: Vec<WriteStep>,
-    /// The value a read-back must report for an auto power off write.
-    pub expected_auto_power_off: Option<AutoPowerOff>,
-    /// The complete Easy Chat value a read-back must report.
-    pub expected_easy_chat: Option<EasyChat>,
-    /// The ambient mode and sub-mode a read-back must report for a
-    /// noise-canceling sub-mode write.
-    pub expected_ambient_noise_canceling: Option<AmbientNoiseCancelingExpectation>,
-    /// The managed sound-mode field a read-back must report.
-    pub expected_managed_sound_mode: Option<ManagedSoundModeWrite>,
-    /// The ambient block a read-back must report for a transparency sub-mode
-    /// write.
-    pub expected_ambient_transparency: Option<AmbientTransparencyExpectation>,
-    /// The extended sub-mode a read-back must report.
-    pub expected_extended_sound_mode: Option<ExtendedSoundModeExpectation>,
-    /// The A3959 sub-field and final block a read-back must report.
-    pub expected_a3959_submode: Option<A3959SubmodeExpectation>,
-    /// The ear-canal ANC flag a read-back must report.
-    pub expected_anc_personalized: Option<bool>,
-    /// The spatial-audio controls a read-back must report.
-    pub expected_spatial_audio: Option<SpatialAudioState>,
-    /// The curve a read-back must report on each equalizer channel.
-    pub expected_equalizer: Option<[Option<EqualizerSetting>; 2]>,
-    /// The action half a read-back must report for a button write.
-    pub expected_button: Option<ButtonExpectation>,
-    /// The action half a read-back must report for a paired-layout button write.
-    pub expected_paired_button: Option<PairedButtonExpectation>,
-    /// The colorful-light field a read-back must report.
-    pub expected_colorful_lights: Option<ColorfulLightsWrite>,
-    /// The volume balance a read-back must report.
-    pub expected_volume_balance: Option<VolumeBalanceWrite>,
-    /// The action half a read-back must report for a family button write.
-    pub expected_family_button: Option<FamilyButtonExpectation>,
-    /// The complete button status a read-back must report for a dual-battery
-    /// button write.
-    pub expected_dual_button: Option<DualButtonStatus>,
-    /// How a read-back must report the ambient sound mode cycle of a dual-battery
-    /// model.
-    pub expected_cycle: Option<AmbientSoundModeCycleState>,
-    /// The value a read-back must report for a high-volume limiter write.
-    pub expected_limit_high_volume: Option<LimitHighVolume>,
+    /// The values to check after transmission.
+    pub expected: ExpectedValues,
 }
 
 /// The values a fresh state response must report for a resolved write.
