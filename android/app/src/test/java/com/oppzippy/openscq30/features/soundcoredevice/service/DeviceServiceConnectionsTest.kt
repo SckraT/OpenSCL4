@@ -26,6 +26,7 @@ import java.util.UUID
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -228,6 +229,65 @@ class DeviceServiceConnectionsTest {
         runCurrent()
         assertEquals("a new ACL event can still start a session", 3, fixture.bridges.created.size)
         assertEquals(canonicalMacAddress(ADDRESS), fixture.bridges.last().openRealTargets.single().macAddress)
+    }
+
+    @Test
+    fun anOldSystemStartForTheClosingTargetCannotDisplaceAnotherPendingSystemTarget() = runTest {
+        val fixture = fixture(listOf(realA3954(), realA3954(OTHER_ADDRESS)))
+        fixture.connections.select(ADDRESS)
+        runCurrent()
+        fixture.bridges.last().emitReady()
+        runCurrent()
+
+        val ready = fixture.coordinator.pilotState.value
+        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            fixture.coordinator.disconnectSession(ready.sessionToken, ready.sequence)
+        }
+        // Disconnect is queued but the service still owns A and the coordinator still shows Ready.
+        assertEquals(ready, fixture.coordinator.pilotState.value)
+        fixture.connections.select(OTHER_ADDRESS, fromSystemEvent = true, systemObservation = ready.sequence)
+        fixture.connections.select(ADDRESS, fromSystemEvent = true, systemObservation = ready.sequence)
+        runCurrent()
+
+        assertEquals("the pending system start for B is preserved", 2, fixture.bridges.created.size)
+        assertEquals(canonicalMacAddress(OTHER_ADDRESS), fixture.bridges.last().openRealTargets.single().macAddress)
+    }
+
+    @Test
+    fun aFreshProfileCanStartAfterThePreviousObservationWasRefusedInTheServiceQueue() = runTest {
+        val fixture = fixture(listOf(realA3954()))
+        fixture.connections.select(ADDRESS)
+        runCurrent()
+        fixture.bridges.last().emitReady()
+        runCurrent()
+        val ready = fixture.coordinator.pilotState.value
+        var delivered = 0
+        val router = AutoConnectEventRouter(
+            isAutoConnectEnabled = { true },
+            associatedAddresses = { listOf(ADDRESS) },
+            savedDevices = { listOf(realA3954()) },
+            observationSequence = { fixture.coordinator.pilotState.value.sequence },
+            isObservationBlocked = fixture.coordinator::systemOpenBlocked,
+            connect = { address, observedAt ->
+                delivered++
+                fixture.connections.select(address, fromSystemEvent = true, systemObservation = observedAt)
+            },
+        )
+
+        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            fixture.coordinator.disconnectSession(ready.sessionToken, ready.sequence)
+        }
+        router.handleConnectedProfile(ADDRESS)
+        runCurrent()
+        assertEquals(1, delivered)
+        assertEquals(ModularConnection.Closed, fixture.coordinator.sessionView.value.connection)
+
+        router.handleConnectedProfile(ADDRESS)
+        runCurrent()
+        assertEquals("a fresh profile observation can start control", 2, fixture.bridges.created.size)
+        router.handleConnectedProfile(ADDRESS)
+        runCurrent()
+        assertEquals("the second audio profile does not start another service", 2, delivered)
     }
 
     @Test

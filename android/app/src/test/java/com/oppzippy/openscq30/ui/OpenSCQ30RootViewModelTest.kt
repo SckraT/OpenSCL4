@@ -674,7 +674,13 @@ class OpenSCQ30RootViewModelTest {
         viewModel.retryConnection(mac)
         viewModel.retryConnection(mac.lowercase())
         coVerify(exactly = 1) { savedDevices.list() }
+        assertEquals(
+            "the restored screen shows progress during the saved-device read",
+            mac,
+            viewModel.connectingAddress.value,
+        )
         viewModel.onDeviceUnpaired(mac)
+        assertNull(viewModel.connectingAddress.value)
 
         catalogRead.complete(listOf(PairedDevice(mac, "SoundcoreA3954", false)))
         verify(exactly = 0) { application.startForegroundService(any()) }

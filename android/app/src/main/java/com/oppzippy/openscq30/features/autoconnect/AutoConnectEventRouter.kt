@@ -11,9 +11,10 @@ internal class AutoConnectEventRouter(
     private val associatedAddresses: () -> List<String>,
     private val savedDevices: suspend () -> List<PairedDevice>,
     val observationSequence: () -> Long,
+    private val isObservationBlocked: (String, Long) -> Boolean = { _, _ -> false },
     private val connect: (String, Long) -> Boolean,
 ) {
-    private val startedAddresses = mutableSetOf<String>()
+    private val startedObservations = mutableMapOf<String, Long>()
 
     /** Connects a device on its ACL broadcast, also when it was started before: the broadcast means it reconnected. */
     suspend fun handleConnectedDevice(macAddress: String, observedAt: Long = observationSequence()) {
@@ -24,7 +25,7 @@ internal class AutoConnectEventRouter(
     }
 
     /**
-     * Connects a device whose A2DP or HEADSET profile connected, unless it was started already.
+     * Connects a device whose A2DP or HEADSET profile connected, unless it already has a current start.
      *
      * This continues the start reconcile for a device whose profiles came up after it read them, which is what happens
      * when a presence event starts the service before the profiles connect. It never starts a device twice: the
@@ -47,12 +48,20 @@ internal class AutoConnectEventRouter(
         )
         currentCoroutineContext().ensureActive()
         if (!isAutoConnectEnabled()) return
-        candidates.filterNot { canonicalMacAddress(it) in startedAddresses }.forEach { start(it, observedAt) }
+        candidates
+            .filter { address ->
+                val previous = startedObservations[canonicalMacAddress(address)]
+                // Android can deliver a foreground start after the coordinator has accepted a Disconnect.
+                // When that invalidates the first observation, a fresh profile can request a new start.
+                previous == null || (observedAt > previous && isObservationBlocked(address, previous))
+            }.forEach { start(it, observedAt) }
     }
 
     private fun start(macAddress: String, observedAt: Long) {
-        // Marked only once started: a failed start leaves the device to the next report.
-        if (connect(macAddress, observedAt)) startedAddresses += canonicalMacAddress(macAddress)
+        if (connect(macAddress, observedAt)) {
+            val address = canonicalMacAddress(macAddress)
+            startedObservations[address] = maxOf(observedAt, startedObservations[address] ?: observedAt)
+        }
     }
 
     private suspend fun isEligible(macAddress: String): Boolean = AutoConnectCandidates.resolve(

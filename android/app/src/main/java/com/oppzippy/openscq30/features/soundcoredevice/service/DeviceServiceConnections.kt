@@ -49,9 +49,11 @@ internal class DeviceServiceConnections(
                 val joinsSystem = fromSystemEvent && sameTarget &&
                     (systemObservation ?: 0L) <= (previous.systemObservation ?: 0L)
                 val promotesToManual = !fromSystemEvent && sameTarget && !previous.submitted
+                // A duplicate report for the owner can arrive before its queued Disconnect publishes Closed.
+                val duplicatesOwner = fromSystemEvent && !sameTarget && address == _modularTargetAddress.value
                 val staleSystemStart = fromSystemEvent && systemObservation != null &&
                     modular.systemOpenBlocked(address, systemObservation)
-                if (joinsManual || joinsSystem || promotesToManual || staleSystemStart) {
+                if (joinsManual || joinsSystem || promotesToManual || duplicatesOwner || staleSystemStart) {
                     // Android delivered another start ID even though both starts share the attempt.
                     previous.stopIfRefused = stopIfRefused
                     if (!fromSystemEvent) {

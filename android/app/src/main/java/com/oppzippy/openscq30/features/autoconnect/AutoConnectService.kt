@@ -67,6 +67,7 @@ class AutoConnectService : LifecycleService() {
             associatedAddresses = ::associatedAddresses,
             savedDevices = { deviceCatalog.list() },
             observationSequence = { sessionCoordinator.pilotState.value.sequence },
+            isObservationBlocked = sessionCoordinator::systemOpenBlocked,
             connect = ::startDeviceService,
         )
         receiver = BluetoothConnectionReceiver(
