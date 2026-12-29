@@ -1,4 +1,22 @@
 {
+  "docs/model-parity-exceptions.md": {
+    "owner": "#585",
+    "reason": "Exception rows still point to current Desktop bindings.",
+    "review": "Remove these lines when live paths and test names move.",
+    "sha256": "445c61601ae7f4d03b3e901627ee6c628309e46bb440e62f6c4bae1ff3f1a4b6"
+  },
+  "docs/model-parity-provenance.json": {
+    "owner": "#580",
+    "reason": "Pinned historical Desktop identities and the independent source registry.",
+    "review": "Review on changes to source attestations and remove obsolete current links.",
+    "sha256": "de49e80e0312823589ea2bd31ba68fecb4163fefd9705c067c32034ee7a0e3e9"
+  },
+  "docs/model-parity-surfaces.json": {
+    "owner": "#585",
+    "reason": "Live test references retained during the Desktop column migration.",
+    "review": "Refresh with each consumer move and drop after the last old reference.",
+    "sha256": "6a994618845697a8cfe5e6d15ebdbc87cd3237ad9d237daf596bcdd73ce091bd"
+  },
   "scripts/cleanup_check.py": {
     "owner": "#593",
     "reason": "Search vocabulary for the two retired names.",
