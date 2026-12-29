@@ -6,7 +6,6 @@ on:
     paths-ignore: &push_paths_ignore
       - "*.md"
       - docs/**
-      - fastlane/**
       - tools/**
       - packaging/**
   pull_request:
