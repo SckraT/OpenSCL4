@@ -312,7 +312,7 @@ impl PilotEnvironment for PlatformEnvironment {
             settings,
             make_handlers,
             #[cfg(windows)]
-            || with_pilot(Pilot::poll_windows_tray),
+            |check| with_pilot(|pilot| pilot.poll_windows_tray(check)),
         )
     }
 
@@ -640,8 +640,8 @@ impl Pilot {
     }
 
     #[cfg(windows)]
-    fn poll_windows_tray(&mut self) {
-        if let Some((status, retry)) = self.tray.poll_windows() {
+    fn poll_windows_tray(&mut self, check: crate::app::tray::WindowsTrayCheck) {
+        if let Some((status, retry)) = self.tray.poll_windows(check) {
             self.on_event(Event::TrayStatus(status));
             if retry {
                 self.tray.retry_windows_registration();

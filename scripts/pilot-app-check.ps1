@@ -21,7 +21,8 @@ param(
     # activation and their geometry are checked on it as well. Evidence keeps the pilot naming: `<set>-app-check-
     # <language>-{checks,uia}.txt` with `<set>-<screenshot>-<language>.png`, so a set such as `354-pilot` holds it
     # beside the release-window set of the same ticket.
-    [switch]$PilotSettings
+    [switch]$PilotSettings,
+    [switch]$TrayOnly
 )
 
 # Drives the closed pilot's existing OpenSCL4 window (`AppWindow` from desktop/ui/app.slint) through the modular
@@ -219,6 +220,7 @@ param(
 #   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet wave3 -ExePath D:\OpenSCL4-target\wave3-integration\debug\openscl4.exe
 #   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet wave3 -ReleaseWindow -ExePath D:\OpenSCL4-target\wave3-integration\debug\openscl4.exe
 #   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 354-pilot -PilotSettings -ExePath D:\OpenSCL4-target\354\debug\openscl4.exe
+#   pwsh scripts/pilot-app-check.ps1 -TrayOnly -ExePath <build>/debug/openscl4.exe -OutDir <evidence>
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'windows-uia-guard.ps1')
@@ -230,6 +232,11 @@ try {
 if ($ReleaseSettingsOnly) {
     $ReleaseWindow = $true
     if (-not $EvidenceSet) { $EvidenceSet = 'settings-only' }
+}
+
+if ($TrayOnly) {
+    if ($ReleaseWindow -or $PilotSettings) { throw '-TrayOnly cannot be combined with a Settings or release-window scenario.' }
+    if (-not $EvidenceSet) { $EvidenceSet = 'tray-only' }
 }
 
 Add-Type -AssemblyName System.Drawing, UIAutomationClient, UIAutomationTypes
@@ -327,10 +334,11 @@ language = "$Language"
 tray = $traySetting
 closeToTray = false
 "@ -Encoding utf8
-# The library phase's Equalizer-page files. The seam is given a file name, not an absolute path: the window never
-# shows the path (only the typed notes), and both files sit in the process's working directory, the repository.
-$profileImportName = "profiles-$Language-import.json"
-$profileExportName = "profiles-$Language-export.json"
+# Keep debug seam files under this run's unique temporary configuration.
+$profileImportPath = Join-Path $configDirectory "profiles-$Language-import.json"
+$profileExportPath = Join-Path $configDirectory "profiles-$Language-export.json"
+$diagnosticExportPath = Join-Path $configDirectory "diagnostics-$Language.zip"
+$diagnosticIssuePath = Join-Path $configDirectory "diagnostics-issue-$Language.txt"
 $profileName = '304 road'
 $altProfileName = '304 alt'
 $presetName = '304'
@@ -519,20 +527,27 @@ function Close-NewPresetEditor([string]$case = '') {
 function Save-Screenshot([string]$name, [IntPtr]$windowHandle = [IntPtr]::Zero) {
     if ($windowHandle -eq [IntPtr]::Zero) { $windowHandle = $handle }
     Ensure-Window
+    Assert-AppWindow $windowHandle $windowProcessId
     $rectangle = New-Object PilotApp+Rect
     [PilotApp]::GetWindowRect($windowHandle, [ref]$rectangle) | Out-Null
     $width = $rectangle.Right - $rectangle.Left
     $height = $rectangle.Bottom - $rectangle.Top
     if ($width -le 0 -or $height -le 0) { $log.Add("skipped $Language-$name.png: the window has no size"); return }
     $bitmap = New-Object System.Drawing.Bitmap $width, $height
-    $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-    $deviceContext = $graphics.GetHdc()
-    [PilotApp]::PrintWindow($windowHandle, $deviceContext, 2) | Out-Null
-    $graphics.ReleaseHdc($deviceContext)
-    $graphics.Dispose()
-    $path = Join-Path $OutDir (Screenshot-Name $name)
-    $bitmap.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
-    $bitmap.Dispose()
+    try {
+        $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+        try {
+            $deviceContext = $graphics.GetHdc()
+            try { $printed = [PilotApp]::PrintWindow($windowHandle, $deviceContext, 2) }
+            finally { $graphics.ReleaseHdc($deviceContext) }
+        } finally { $graphics.Dispose() }
+        if (-not $printed -or -not [PilotApp]::IsMainWindow($windowHandle, $windowProcessId)) {
+            $log.Add("skipped $Language-$name.png: PrintWindow failed or the OpenSCL4 capture target changed")
+            return
+        }
+        $path = Join-Path $OutDir (Screenshot-Name $name)
+        $bitmap.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+    } finally { $bitmap.Dispose() }
     # The log must be reproducible on another machine, so it names the file, not this machine's absolute path.
     $log.Add("saved " + (Screenshot-Name $name))
 }
@@ -1797,9 +1812,10 @@ closeToTray = false
 "@ -Encoding utf8
         $env:OPENSCL4_CONFIG_DIR = $confirmConfig
         Start-Sleep -Milliseconds 600
-        $confirmProcess = Start-Process -NoNewWindow -FilePath $ExePath -PassThru
+        $confirmProcess = $null
         $confirmHandle = [IntPtr]::Zero
         try {
+            $confirmProcess = Start-Process -NoNewWindow -FilePath $ExePath -PassThru
             $confirmHandle = Initialize-AppWindow $confirmProcess.Id
             $handle = $confirmHandle
             $windowProcessId = $confirmProcess.Id
@@ -2021,11 +2037,7 @@ closeToTray = false
             Check "the release confirm run closes with success $confirmCase" ($confirmClosed -and $confirmProcess.ExitCode -eq 0)
         }
         finally {
-            if ($null -ne $confirmProcess -and -not $confirmProcess.HasExited) {
-                $confirmProcess.Kill()
-                $confirmProcess.WaitForExit(5000) | Out-Null
-            }
-            Remove-Item -Recurse -Force $confirmConfig -ErrorAction SilentlyContinue
+            Remove-OwnedPilotResources -Processes @($confirmProcess) -Directories @($confirmConfig)
         }
         Start-Sleep -Milliseconds 600
     }
@@ -2039,10 +2051,11 @@ tray = false
 closeToTray = false
 "@ -Encoding utf8
     $env:OPENSCL4_CONFIG_DIR = $pageConfig
-    $script:releasePageProcess = Start-Process -NoNewWindow -FilePath $ExePath -PassThru
+    $releasePageProcess = $null
     try {
-        $handle = Initialize-AppWindow $script:releasePageProcess.Id
-        $windowProcessId = $script:releasePageProcess.Id
+        $releasePageProcess = Start-Process -NoNewWindow -FilePath $ExePath -PassThru
+        $handle = Initialize-AppWindow $releasePageProcess.Id
+        $windowProcessId = $releasePageProcess.Id
         $window = Get-AppAutomationElement $handle $windowProcessId
         $comfortPage = if ($Language -eq 'ru') { 'Комфорт' } else { 'Comfort' }
         $wearingTitle = if ($Language -eq 'ru') { 'Обнаружение наушника в ухе' } else { 'Wearing detection' }
@@ -2078,11 +2091,7 @@ closeToTray = false
         }
     }
     finally {
-        if ($null -ne $script:releasePageProcess -and -not $script:releasePageProcess.HasExited) {
-            $script:releasePageProcess.Kill()
-            $script:releasePageProcess.WaitForExit(5000) | Out-Null
-        }
-        Remove-Item -Recurse -Force $pageConfig -ErrorAction SilentlyContinue
+        Remove-OwnedPilotResources -Processes @($releasePageProcess) -Directories @($pageConfig)
     }
 
     # --- the Segmented focus ring follows the focused option at every content scale and in both themes (#354) ---
@@ -2114,8 +2123,9 @@ closeToTray = false
             # The previous run releases the app's single-instance claim as it leaves; give the next start its moment.
             Start-Sleep -Milliseconds 800
             $ringHandle = [IntPtr]::Zero
-            $ringProcess = Start-Process -NoNewWindow -FilePath $ExePath -PassThru
+            $ringProcess = $null
             try {
+                $ringProcess = Start-Process -NoNewWindow -FilePath $ExePath -PassThru
                 $ringHandle = Initialize-AppWindow $ringProcess.Id
                 $handle = $ringHandle
                 $windowProcessId = $ringProcess.Id
@@ -2140,18 +2150,18 @@ closeToTray = false
                 }
             }
             finally {
-                if ($null -ne $ringProcess -and -not $ringProcess.HasExited) {
-                    if ($ringHandle -ne [IntPtr]::Zero) {
+                try {
+                    if ($null -ne $ringProcess -and -not $ringProcess.HasExited -and $ringHandle -ne [IntPtr]::Zero) {
                         Close-AppWindow $ringHandle $ringProcess.Id
                         for ($attempt = 0; $attempt -lt 40; $attempt++) {
                             if ($ringProcess.HasExited) { break }
                             Start-Sleep -Milliseconds 250
                         }
                     }
-                    if (-not $ringProcess.HasExited) { $ringProcess.Kill(); $ringProcess.WaitForExit(5000) | Out-Null }
+                } finally {
+                    Remove-OwnedPilotResources -Processes @($ringProcess) -Directories @($ringConfig)
+                    $env:OPENSCL4_CONFIG_DIR = $configDirectory
                 }
-                Remove-Item -Recurse -Force $ringConfig -ErrorAction SilentlyContinue
-                $env:OPENSCL4_CONFIG_DIR = $configDirectory
             }
         }
     }
@@ -2174,10 +2184,11 @@ tray = false
 closeToTray = false
 "@ -Encoding utf8
     $env:OPENSCL4_CONFIG_DIR = $soundConfig
-    $script:releaseSoundProcess = Start-Process -NoNewWindow -FilePath $ExePath -PassThru
+    $releaseSoundProcess = $null
     try {
-        $handle = Initialize-AppWindow $script:releaseSoundProcess.Id
-        $windowProcessId = $script:releaseSoundProcess.Id
+        $releaseSoundProcess = Start-Process -NoNewWindow -FilePath $ExePath -PassThru
+        $handle = Initialize-AppWindow $releaseSoundProcess.Id
+        $windowProcessId = $releaseSoundProcess.Id
         $window = Get-AppAutomationElement $handle $windowProcessId
         $soundMode = if ($Language -eq 'ru') { 'Режим звука' } else { 'Sound mode' }
         Open-ReleasePage $soundMode
@@ -2242,11 +2253,7 @@ closeToTray = false
         Save-Screenshot 'release-sound-mode-800x700'
     }
     finally {
-        if ($null -ne $script:releaseSoundProcess -and -not $script:releaseSoundProcess.HasExited) {
-            $script:releaseSoundProcess.Kill()
-            $script:releaseSoundProcess.WaitForExit(5000) | Out-Null
-        }
-        Remove-Item -Recurse -Force $soundConfig -ErrorAction SilentlyContinue
+        Remove-OwnedPilotResources -Processes @($releaseSoundProcess) -Directories @($soundConfig)
     }
 }
 
@@ -2317,10 +2324,122 @@ function Invoke-PilotSettingsRingScenario {
     Check 'Enter on the theme-following Device color option clears the chosen colour in the pilot window' $cleared
 }
 
-$trayConfig = $null
+function Remove-OwnedPilotResources([object[]]$processes, [string[]]$directories) {
+    foreach ($owned in $processes) {
+        if ($null -eq $owned) { continue }
+        try {
+            if (-not $owned.HasExited) {
+                $owned.Kill()
+                if (-not $owned.WaitForExit(5000)) { Write-Warning "Owned process $($owned.Id) did not exit after cleanup." }
+            }
+        } catch { Write-Warning "Could not stop owned process $($owned.Id) during cleanup." }
+    }
+    foreach ($directory in $directories) {
+        if ($directory) { Remove-Item -LiteralPath $directory -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+function Invoke-TrayRestoreScenario {
+    $trayConfig = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-pilot-tray-" + [guid]::NewGuid().ToString('n'))
+    $previousConfig = $env:OPENSCL4_CONFIG_DIR
+    $trayProcess = $null
+    $second = $null
+    try {
+        New-Item -ItemType Directory -Force $trayConfig | Out-Null
+        Set-Content -Path (Join-Path $trayConfig 'openscl4-config.toml') -Value @"
+language = "$Language"
+tray = true
+closeToTray = true
+"@ -Encoding utf8
+        $env:OPENSCL4_CONFIG_DIR = $trayConfig
+        $trayStderr = Join-Path $trayConfig 'tray-stderr.log'
+        $trayProcess = Start-Process -NoNewWindow -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru -RedirectStandardError $trayStderr
+        $trayHandle = [IntPtr]::Zero
+        for ($attempt = 0; $attempt -lt 120; $attempt++) {
+            Start-Sleep -Milliseconds 250
+            if ($trayProcess.HasExited) { throw 'the tray pilot exited before it opened its window' }
+            $trayHandle = Find-AppWindow $trayProcess.Id
+            if ($trayHandle -ne [IntPtr]::Zero) { break }
+        }
+        Check 'the tray phase opened its window' ($trayHandle -ne [IntPtr]::Zero)
+        Start-Sleep -Seconds 8
+        $trayRegistrationHint = 'Check the integrity levels of OpenSCL4 and Explorer. If the build runs at Low integrity, set CARGO_TARGET_DIR to a normal Medium-integrity build directory and rebuild.'
+        $trayRegistrationFailed = Select-String -LiteralPath $trayStderr -SimpleMatch 'Shell_NotifyIconW(NIM_ADD) failed' -Quiet
+        if ($trayRegistrationFailed) {
+            $message = "A Windows notification-area icon registration attempt failed (Shell_NotifyIconW(NIM_ADD)). $trayRegistrationHint"
+            $log.Add($message)
+            Write-Warning $message
+        }
+        Close-AppWindow $trayHandle $trayProcess.Id
+        Start-Sleep -Seconds 3
+        Check 'closing with a hosted tray keeps the app running' (-not $trayProcess.HasExited)
+        Check 'closing with a hosted tray hides the window' (-not [PilotApp]::IsWindowVisible($trayHandle))
+        if (-not $trayRegistrationFailed -and ($trayProcess.HasExited -or [PilotApp]::IsWindowVisible($trayHandle))) {
+            $message = "Closing the main window did not leave OpenSCL4 running in the notification area. $trayRegistrationHint"
+            $log.Add($message)
+            Write-Warning $message
+        }
+        # A second start of the same app asks the running window to show; it ends without a session of its own.
+        $second = Start-Process -NoNewWindow -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
+        $secondExited = $second.WaitForExit(20000)
+        Check 'the second app launch exits normally with code zero' ($secondExited -and $second.ExitCode -eq 0)
+        $restored = $false
+        for ($attempt = 0; $attempt -lt 60; $attempt++) {
+            Start-Sleep -Milliseconds 250
+            if ((Find-AppWindow $trayProcess.Id) -eq $trayHandle) { $restored = $true; break }
+        }
+        Check 'a second start restores the hidden window' $restored
+        Check 'the restore kept the one process and window' ($restored -and (-not $trayProcess.HasExited))
+        $trayLog = Join-Path $trayConfig 'logs/openscl4.log'
+        $traySessionEvents = @()
+        if (Test-Path $trayLog) {
+            $traySessionEvents = @(Get-Content -LiteralPath $trayLog | ForEach-Object {
+                if ($_ -match 'the pilot session opened') { 'opened' }
+                elseif ($_ -match 'the pilot session closed') { 'closed' }
+            })
+        }
+        $log.Add('=== tray phase session events from logs/openscl4.log ===')
+        $log.Add('session events: ' + ($traySessionEvents -join ','))
+        Check 'the restore opened no second session' ((($traySessionEvents -join ',') -eq 'opened'))
+        if ($restored) {
+            $windowProcessId = $trayProcess.Id
+            $window = Get-AppAutomationElement $trayHandle $windowProcessId
+            Save-Screenshot 'tray-restored' $trayHandle
+        }
+    } finally {
+        # The tray Quit path is covered by the dedicated tray scenario. This phase owns both launched processes.
+        Remove-OwnedPilotResources -Processes @($second, $trayProcess) -Directories @($trayConfig)
+        $env:OPENSCL4_CONFIG_DIR = $previousConfig
+    }
+}
+
+# Short modes leave some phases unstarted. Initialize their ownership in this script's scope.
+$process = $savedProcess = $modelsProcess = $libraryProcess = $heroProcess = $gridProcess = $null
+$scaleProcess = $crumbProcess = $devicesProcess = $null
+$heroConfig = $gridConfig = $scaleConfig = $crumbConfig = $devicesConfig = $null
+$savedConfigDirectory = $modelsConfig = $libraryConfig = $null
+$previousEnvironment = @{}
+foreach ($name in @(
+    'OPENSCL4_CONFIG_DIR', 'SLINT_BACKEND', 'OPENSCL4_PILOT_TEST_OPENER', 'OPENSCL4_PILOT_TEST_DISCOVERY',
+    'OPENSCL4_PILOT_TEST_EXPORT_PATH', 'OPENSCL4_PILOT_TEST_OPEN_URI_PATH',
+    'OPENSCL4_PILOT_TEST_PROFILE_IMPORT_PATH', 'OPENSCL4_PILOT_TEST_PROFILE_EXPORT_PATH'
+)) {
+    $previousEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+}
 try {
+    foreach ($name in $previousEnvironment.Keys) {
+        [Environment]::SetEnvironmentVariable($name, $null, 'Process')
+    }
     $env:OPENSCL4_CONFIG_DIR = $configDirectory
     $env:SLINT_BACKEND = 'winit-software'
+    if ($TrayOnly) {
+        $env:OPENSCL4_PILOT_TEST_OPENER = 'virtual'
+        Invoke-TrayRestoreScenario
+        Complete-Run
+        if ($failures.Count -gt 0) { Write-Output ('FAILED: ' + ($failures -join '; ')); exit 1 }
+        Write-Output "PASSED: $($checks.Count) checks; evidence in $OutDir"
+        exit 0
+    }
     if ($ReleaseWindow) {
         $env:OPENSCL4_PILOT_TEST_OPENER = 'virtual'
         $process = Start-Process -NoNewWindow -FilePath $ExePath -PassThru
@@ -2337,18 +2456,15 @@ try {
         # code whose discovery answers the typed not-found failure instead, so the dialog's translated failure state is
         # driven too; every other model still gets the synthetic paired device.
         $env:OPENSCL4_PILOT_TEST_DISCOVERY = 'A3005'
-        # The diagnostics export uses this path instead of a save dialog the scenario could not drive.
-        # The seam is given a file name, not an absolute path: the window's result row (and so the committed
-        # screenshot and UIA log) shows no machine path, and the archive is written to the process working directory,
-        # the repository.
-        $env:OPENSCL4_PILOT_TEST_EXPORT_PATH = "diagnostics-$Language.zip"
+        # The debug seams skip file dialogs while keeping their data in this run's temporary configuration.
+        $env:OPENSCL4_PILOT_TEST_EXPORT_PATH = $diagnosticExportPath
         # The diagnostics page's issue button records its prefilled URL here instead of opening a browser the scenario
         # cannot inspect; the file's contents prove the URL carries no address, serial number or user note.
-        $env:OPENSCL4_PILOT_TEST_OPEN_URI_PATH = "diagnostics-issue-$Language.txt"
+        $env:OPENSCL4_PILOT_TEST_OPEN_URI_PATH = $diagnosticIssuePath
         # The Equalizer page's profile import and export use these files instead of the platform dialogs the scenario
         # cannot drive; the library phase writes the import file before it starts its own process.
-        $env:OPENSCL4_PILOT_TEST_PROFILE_IMPORT_PATH = $profileImportName
-        $env:OPENSCL4_PILOT_TEST_PROFILE_EXPORT_PATH = $profileExportName
+        $env:OPENSCL4_PILOT_TEST_PROFILE_IMPORT_PATH = $profileImportPath
+        $env:OPENSCL4_PILOT_TEST_PROFILE_EXPORT_PATH = $profileExportPath
         $process = Start-Process -NoNewWindow -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
     }
     $handle = Initialize-AppWindow $process.Id
@@ -2712,10 +2828,8 @@ try {
     $openIssue = if ($Language -eq 'ru') { 'Открыть issue на GitHub' } else { 'Open GitHub issue' }
     $archiveSaved = if ($Language -eq 'ru') { 'Архив сохранён' } else { 'The archive is saved.' }
     $overviewName = if ($Language -eq 'ru') { 'Обзор' } else { 'Overview' }
-    $exportPath = Join-Path (Get-Location) $env:OPENSCL4_PILOT_TEST_EXPORT_PATH
-    if (Test-Path $exportPath) { Remove-Item -Force $exportPath }
-    $issuePath = Join-Path (Get-Location) $env:OPENSCL4_PILOT_TEST_OPEN_URI_PATH
-    if (Test-Path $issuePath) { Remove-Item -Force $issuePath }
+    $exportPath = $diagnosticExportPath
+    $issuePath = $diagnosticIssuePath
 
     # The modular Settings page no longer carries the old diagnostics panel: it has one compact way into the page.
     Check 'the sidebar Settings entry can be focused' (Focus-Named "^$settingsPage$")
@@ -2818,7 +2932,7 @@ try {
             Check 'the manifest keeps the redaction flags' (($manifest.redaction.serials -eq $true) -and ($manifest.redaction.addresses -eq $true) -and ($manifest.redaction.unreviewedResponses -eq $true))
             Check 'the archive carries the captured frames' ($manifest.frameCount -gt 0)
         } finally { $archive.Dispose() }
-        Remove-Item -Force $exportPath -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $exportPath -Force -ErrorAction SilentlyContinue
     }
 
     # The prefilled issue is opened only by its button, and its URL is built from the model and probe statuses only.
@@ -2831,7 +2945,7 @@ try {
         $issueUrl = (Get-Content -Raw $issuePath).Trim()
         Check 'the issue URL is prefilled from the model and the probe statuses' (($issueUrl -match 'github\.com/SckraT/OpenSCL4/issues/new') -and ($issueUrl -match 'A3954') -and ($issueUrl -match 'state'))
         Check 'the issue URL carries no control address, device name, serial or user note' ((-not ($issueUrl -match '00:00:00:00:00:01')) -and (-not ($issueUrl -match 'Liberty 4 Pro')) -and (-not ($issueUrl -match 'A3954DEMO0000000')) -and (-not ($issueUrl -match 'uia')))
-        Remove-Item -Force $issuePath -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $issuePath -Force -ErrorAction SilentlyContinue
     }
 
     # Copy logs moved from the Settings panel to the diagnostics page; its button is in the page heading.
@@ -4148,19 +4262,17 @@ closeToTray = false
     # the scaled action still works. The element tree, like the real UI Automation tree, excludes clipped content, so
     # a card the viewport cuts keeps its measured rectangle while its action is measured where the viewport has it.
     $deviceCardNames = @('Liberty 4 Pro', 'Liberty 4 Pro · test', 'Space One Pro · test', 'P20i / P25i / R50i · test')
-    function Start-Devices-Pilot([string]$Configuration) {
-        $env:OPENSCL4_CONFIG_DIR = $Configuration
-        $devicesProcess = Start-Process -NoNewWindow -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
+    function Wait-DevicesPilotWindow([System.Diagnostics.Process]$devicesProcess) {
         $devicesHandle = [IntPtr]::Zero
         for ($attempt = 0; $attempt -lt 120; $attempt++) {
             Start-Sleep -Milliseconds 250
-            if ($devicesProcess.HasExited) { throw "the devices scale pilot in $Configuration exited before its window opened" }
+            if ($devicesProcess.HasExited) { throw 'the devices scale pilot exited before its window opened' }
             $devicesHandle = Find-AppWindow $devicesProcess.Id
             if ($devicesHandle -ne [IntPtr]::Zero) { break }
         }
         if ($devicesHandle -eq [IntPtr]::Zero) { throw 'the devices scale pilot opened no window' }
         Start-Sleep -Seconds 8
-        return [pscustomobject]@{ Process = $devicesProcess; Handle = $devicesHandle }
+        return $devicesHandle
     }
     # The card landmarks: every card is a region named after its device. The names are product names from the seeded
     # records, so they read the same in both languages.
@@ -4253,9 +4365,9 @@ contentScale = "$($run.Scale)"
 tray = false
 closeToTray = false
 "@ -Encoding utf8
-        $devicesPilot = Start-Devices-Pilot $devicesConfig
-        $devicesProcess = $devicesPilot.Process
-        $devicesHandle = $devicesPilot.Handle
+        $env:OPENSCL4_CONFIG_DIR = $devicesConfig
+        $devicesProcess = Start-Process -NoNewWindow -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
+        $devicesHandle = Wait-DevicesPilotWindow $devicesProcess
         $deviceDpi = [PilotApp]::GetDpiForWindow($devicesHandle) / 96.0
         $deviceFactor = [double]$run.Scale / 100.0
         $windowProcessId = $devicesProcess.Id
@@ -4623,9 +4735,8 @@ overviewLayout = "soundMode,equalizer,quickPresets,controls,comfort,spatial,powe
     $importJson = '[' +
         '{"name": "' + $profileName + '", "volumeAdjustments": [' + (($profileGains | ForEach-Object { $_.ToString($invariant) }) -join ', ') + ']}, ' +
         '{"name": "' + $altProfileName + '", "volumeAdjustments": [' + (($altProfileGains | ForEach-Object { $_.ToString($invariant) }) -join ', ') + ']}]'
-    Set-Content -Path (Join-Path (Get-Location) $profileImportName) -Value $importJson -Encoding utf8
-    $exportPath = Join-Path (Get-Location) $profileExportName
-    if (Test-Path $exportPath) { Remove-Item -Force $exportPath }
+    Set-Content -LiteralPath $profileImportPath -Value $importJson -Encoding utf8
+    $exportPath = $profileExportPath
     $env:OPENSCL4_CONFIG_DIR = $libraryConfig
     $libraryProcess = Start-Process -NoNewWindow -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
     $libraryHandle = [IntPtr]::Zero
@@ -4695,7 +4806,7 @@ overviewLayout = "soundMode,equalizer,quickPresets,controls,comfort,spatial,powe
             [ordered]@{ name = $profileName; volumeAdjustments = @(0, 0, 0, 0, 0, 0, 0, 0, 0) },
             [ordered]@{ name = $altProfileName; volumeAdjustments = @(0, 0, 0, 0, 0, 0, 0, 0, 0) }
         ) | ConvertTo-Json -AsArray
-        Set-Content -Path (Join-Path (Get-Location) $profileImportName) -Value $blockedProfiles -Encoding utf8
+        Set-Content -LiteralPath $profileImportPath -Value $blockedProfiles -Encoding utf8
         $null = Scroll-Until-Tree ([regex]::Escape("Button name='$($words.openFile)'"))
         Check 'the import file action opens a second preview' (Invoke-Named "^$([regex]::Escape($words.openFile))$")
         $blockedTree = Wait-Tree ([regex]::Escape($words.importTitle)) 20
@@ -4985,69 +5096,7 @@ overviewLayout = "soundMode,equalizer,quickPresets,controls,comfort,spatial,powe
     Remove-Item -Recurse -Force $libraryConfig -ErrorAction SilentlyContinue
     $env:OPENSCL4_CONFIG_DIR = $configDirectory
 
-    # --- the notification area: closing hides, the second start restores, no second session appears ---
-    $trayConfig = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-pilot-tray-" + [guid]::NewGuid().ToString('n'))
-    New-Item -ItemType Directory -Force $trayConfig | Out-Null
-    Set-Content -Path (Join-Path $trayConfig 'openscl4-config.toml') -Value @"
-language = "$Language"
-tray = true
-closeToTray = true
-"@ -Encoding utf8
-    $env:OPENSCL4_CONFIG_DIR = $trayConfig
-    $trayStderr = Join-Path $trayConfig 'tray-stderr.log'
-    $trayProcess = Start-Process -NoNewWindow -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru -RedirectStandardError $trayStderr
-    $trayHandle = [IntPtr]::Zero
-    for ($attempt = 0; $attempt -lt 120; $attempt++) {
-        Start-Sleep -Milliseconds 250
-        if ($trayProcess.HasExited) { throw 'the tray pilot exited before it opened its window' }
-        $trayHandle = Find-AppWindow $trayProcess.Id
-        if ($trayHandle -ne [IntPtr]::Zero) { break }
-    }
-    Check 'the tray phase opened its window' ($trayHandle -ne [IntPtr]::Zero)
-    Start-Sleep -Seconds 8
-    $trayRegistrationHint = 'Check the integrity levels of OpenSCL4 and Explorer. If the build runs at Low integrity, set CARGO_TARGET_DIR to a normal Medium-integrity build directory and rebuild.'
-    $trayRegistrationFailed = Select-String -LiteralPath $trayStderr -SimpleMatch 'Shell_NotifyIconW(NIM_ADD) failed' -Quiet
-    if ($trayRegistrationFailed) {
-        $message = "A Windows notification-area icon registration attempt failed (Shell_NotifyIconW(NIM_ADD)). $trayRegistrationHint"
-        $log.Add($message)
-        Write-Warning $message
-    }
-    Close-AppWindow $trayHandle $trayProcess.Id
-    Start-Sleep -Seconds 3
-    Check 'closing with a hosted tray keeps the app running' (-not $trayProcess.HasExited)
-    Check 'closing with a hosted tray hides the window' (-not [PilotApp]::IsWindowVisible($trayHandle))
-    if (-not $trayRegistrationFailed -and ($trayProcess.HasExited -or [PilotApp]::IsWindowVisible($trayHandle))) {
-        $message = "Closing the main window did not leave OpenSCL4 running in the notification area. $trayRegistrationHint"
-        $log.Add($message)
-        Write-Warning $message
-    }
-    # A second start of the same app asks the running window to show; it ends without a session of its own.
-    $second = Start-Process -NoNewWindow -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
-    $second.WaitForExit(20000) | Out-Null
-    $restored = $false
-    for ($attempt = 0; $attempt -lt 60; $attempt++) {
-        Start-Sleep -Milliseconds 250
-        if ((Find-AppWindow $trayProcess.Id) -eq $trayHandle) { $restored = $true; break }
-    }
-    Check 'a second start restores the hidden window' $restored
-    Check 'the restore kept the one process and window' ($restored -and (-not $trayProcess.HasExited))
-    $trayLog = Join-Path $trayConfig 'logs/openscl4.log'
-    $traySessionEvents = @()
-    if (Test-Path $trayLog) {
-        $traySessionEvents = @(Get-Content -LiteralPath $trayLog | ForEach-Object {
-            if ($_ -match 'the pilot session opened') { 'opened' }
-            elseif ($_ -match 'the pilot session closed') { 'closed' }
-        })
-    }
-    $log.Add('=== tray phase session events from logs/openscl4.log ===')
-    $log.Add('session events: ' + ($traySessionEvents -join ','))
-    Check 'the restore opened no second session' ((($traySessionEvents -join ',') -eq 'opened'))
-    if ($restored) { Save-Screenshot 'tray-restored' $trayHandle }
-    # The quit item lives in the notification area, which UI Automation does not drive here; the quit path and its
-    # session release are covered headlessly (`pilot::app_wiring::tests` and the pilot window tests). The harness
-    # ends this phase's process itself.
-    $trayProcess.Kill()
-    $trayProcess.WaitForExit(5000) | Out-Null
+    Invoke-TrayRestoreScenario
 
     # The run's own verdict: the keyboard-focus failures are separated from everything the app can control, and a
     # run whose only failures are those checks is a blocked environment rather than a passing build (it still exits
@@ -5055,32 +5104,20 @@ closeToTray = true
     Complete-Run
 }
 finally {
-    if ($process -and -not $process.HasExited) { $process.Kill(); $process.WaitForExit(5000) | Out-Null }
-    # A phase that failed midway can leave its own process behind; only the harness's phases are ended here, never a
-    # process another pilot started.
-    foreach ($name in @('savedProcess', 'modelsProcess', 'libraryProcess', 'trayProcess', 'second', 'heroProcess', 'gridProcess', 'scaleProcess', 'devicesProcess', 'releasePageProcess', 'releaseSoundProcess', 'ringProcess', 'confirmProcess')) {
-        $extra = Get-Variable -Name $name -ValueOnly -ErrorAction SilentlyContinue
-        if ($null -ne $extra -and -not $extra.HasExited) {
-            $extra.Kill()
-            $extra.WaitForExit(5000) | Out-Null
+    try {
+        Remove-OwnedPilotResources -Processes @(
+            $process, $savedProcess, $modelsProcess, $libraryProcess, $heroProcess, $gridProcess,
+            $scaleProcess, $crumbProcess, $devicesProcess
+        ) -Directories @(
+            $heroConfig, $gridConfig, $scaleConfig, $crumbConfig, $devicesConfig, $savedConfigDirectory,
+            $modelsConfig, $libraryConfig, $configDirectory
+        )
+        Set-Content -Path (Join-Path $OutDir (Evidence-Name 'uia')) -Value (Scrub ($log -join "`r`n")) -Encoding utf8
+        Set-Content -Path (Join-Path $OutDir (Evidence-Name 'checks')) -Value (Scrub ($checks -join "`r`n")) -Encoding utf8
+    } finally {
+        foreach ($name in $previousEnvironment.Keys) {
+            [Environment]::SetEnvironmentVariable($name, $previousEnvironment[$name], 'Process')
         }
-    }
-    if ($trayConfig) { Remove-Item -LiteralPath $trayConfig -Recurse -Force -ErrorAction SilentlyContinue }
-    Remove-Item -Recurse -Force $configDirectory -ErrorAction SilentlyContinue
-    Set-Content -Path (Join-Path $OutDir (Evidence-Name 'uia')) -Value (Scrub ($log -join "`r`n")) -Encoding utf8
-    Set-Content -Path (Join-Path $OutDir (Evidence-Name 'checks')) -Value (Scrub ($checks -join "`r`n")) -Encoding utf8
-    $relativeExport = Join-Path (Get-Location) "diagnostics-$Language.zip"
-    if (Test-Path $relativeExport) { Remove-Item -Force $relativeExport -ErrorAction SilentlyContinue }
-    # The issue URL seam file is removed after its phase, so a failed phase does not leave it behind either. The
-    # release-window run sets no pilot seams, so it has no such file to remove.
-    if ($env:OPENSCL4_PILOT_TEST_OPEN_URI_PATH) {
-        $relativeIssue = Join-Path (Get-Location) $env:OPENSCL4_PILOT_TEST_OPEN_URI_PATH
-        if (Test-Path $relativeIssue) { Remove-Item -Force $relativeIssue -ErrorAction SilentlyContinue }
-    }
-    # The Equalizer page's seam files are named without a machine path, the same way as the diagnostics archive.
-    foreach ($relative in @($profileImportName, $profileExportName)) {
-        $path = Join-Path (Get-Location) $relative
-        if (Test-Path $path) { Remove-Item -Force $path -ErrorAction SilentlyContinue }
     }
 }
 if ($failures.Count -gt 0) { Write-Output ('FAILED: ' + ($failures -join '; ')); exit 1 }

@@ -684,8 +684,8 @@ impl Backend {
     }
 
     #[cfg(windows)]
-    pub(super) fn poll_windows_tray(&mut self) {
-        if let Some((status, retry)) = self.preferences.tray_mut().poll_windows() {
+    pub(super) fn poll_windows_tray(&mut self, check: crate::app::tray::WindowsTrayCheck) {
+        if let Some((status, retry)) = self.preferences.tray_mut().poll_windows(check) {
             self.on_event(Event::TrayStatus(status));
             if retry {
                 self.preferences.tray_mut().retry_windows_registration();

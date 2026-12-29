@@ -122,28 +122,52 @@ pub struct TrayBinding {
 }
 
 #[cfg(windows)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum WindowsTrayCheck {
+    AfterAdd,
+    Periodic,
+}
+
+#[cfg(windows)]
 struct WindowsWatch {
     _timer: slint::Timer,
     make_handlers: fn() -> TrayHandlers,
+    poll: fn(WindowsTrayCheck),
     retry: windows::Retry,
     last_report: Option<TrayStatus>,
 }
 
 #[cfg(windows)]
 impl WindowsWatch {
-    fn new(make_handlers: fn() -> TrayHandlers, poll: fn()) -> Self {
+    fn new(make_handlers: fn() -> TrayHandlers, poll: fn(WindowsTrayCheck)) -> Self {
         let timer = slint::Timer::default();
         timer.start(
             slint::TimerMode::Repeated,
             std::time::Duration::from_secs(1),
-            poll,
+            move || poll(WindowsTrayCheck::Periodic),
         );
         Self {
             _timer: timer,
             make_handlers,
+            poll,
             retry: windows::Retry::default(),
             last_report: None,
         }
+    }
+
+    fn confirm_after_add(&self, icon: &Tray) {
+        let icon = icon.as_weak();
+        let poll = self.poll;
+        // Slint runs due timers before its change handlers, which issue NIM_ADD.
+        // Post from the timer so confirmation runs after those handlers, even when the tray
+        // was built inside a timer itself. The weak handle cancels the check for a dropped tray.
+        slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+            if let Err(error) =
+                icon.upgrade_in_event_loop(move |_| poll(WindowsTrayCheck::AfterAdd))
+            {
+                tracing::warn!("could not schedule tray registration confirmation: {error}");
+            }
+        });
     }
 }
 
@@ -152,7 +176,7 @@ impl TrayBinding {
     pub fn platform(
         settings: &Settings,
         make_handlers: fn() -> TrayHandlers,
-        #[cfg(windows)] poll: fn(),
+        #[cfg(windows)] poll: fn(WindowsTrayCheck),
     ) -> Self {
         let icon = if settings.tray {
             Self::make_icon(make_handlers())
@@ -172,6 +196,10 @@ impl TrayBinding {
         // The optional sections start off until the window publishes its view; every render_tray computes them with
         // the shared visibility rule and calls apply_visibility again, including after an icon is recreated.
         binding.apply_visibility(TrayVisibility::default());
+        #[cfg(windows)]
+        if let (Some(icon), Some(watch)) = (&binding.icon, &binding.windows_watch) {
+            watch.confirm_after_add(icon);
+        }
         binding
     }
 
@@ -273,10 +301,13 @@ impl TrayBinding {
 
     /// Gets the current notification-area status and whether Slint should try another NIM_ADD.
     #[cfg(windows)]
-    pub fn poll_windows(&mut self) -> Option<(TrayStatus, bool)> {
+    pub fn poll_windows(&mut self, check: WindowsTrayCheck) -> Option<(TrayStatus, bool)> {
         let watch = self.windows_watch.as_mut()?;
         let observed = windows::observe();
         let status = observed.status();
+        if check == WindowsTrayCheck::AfterAdd && !status.registered {
+            return None;
+        }
         let changed = watch.last_report.replace(status) != Some(status);
         let retry = watch.retry.should_retry(&observed);
         (changed
@@ -297,6 +328,9 @@ impl TrayBinding {
         // Slint only tries NIM_ADD once per component. Drop the old tray before making another.
         drop(self.icon.take());
         self.icon = Self::make_icon((watch.make_handlers)());
+        if let Some(icon) = &self.icon {
+            watch.confirm_after_add(icon);
+        }
         self.presence.icon = self.icon.is_some();
         self.apply_visibility(TrayVisibility::default());
         self.render_session();

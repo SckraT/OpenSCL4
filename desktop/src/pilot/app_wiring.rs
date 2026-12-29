@@ -321,7 +321,7 @@ pub(super) fn run() -> anyhow::Result<()> {
                 set_ldac: Some(Box::new(tray_set_ldac_menu)),
             },
             #[cfg(windows)]
-            || with_backend(Backend::poll_windows_tray),
+            |check| with_backend(|backend| backend.poll_windows_tray(check)),
         )
     });
     let tray = make_tray(&config.settings);

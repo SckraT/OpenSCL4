@@ -378,16 +378,25 @@ function Find-UiaElement([long]$hwnd, [scriptblock]$predicate) {
     return $null
 }
 
-function Get-FocusedInfo {
-    $focused = [System.Windows.Automation.AutomationElement]::FocusedElement
-    if ($null -eq $focused) { return [pscustomobject]@{ Name = ''; Role = ''; ProcessId = 0 } }
+function Get-UiaFocusedElement {
+    return [System.Windows.Automation.AutomationElement]::FocusedElement
+}
+
+function Get-FocusedInfo([long]$hwnd) {
+    if ($null -eq (Get-CaptureTarget $hwnd 'Panel')) { return $null }
     try {
-        return [pscustomobject]@{
-            Name = [string]$focused.Current.Name
-            Role = $focused.Current.ControlType.ProgrammaticName -replace 'ControlType\.', ''
-            ProcessId = [int]$focused.Current.ProcessId
+        $focused = Get-UiaFocusedElement
+        if ($null -eq $focused) { return $null }
+        $current = $focused.Current
+        if ($current.ProcessId -ne $script:appPid) { return $null }
+        $info = [pscustomobject]@{
+            Name = [string]$current.Name
+            Role = $current.ControlType.ProgrammaticName -replace 'ControlType\.', ''
+            ProcessId = [int]$current.ProcessId
         }
-    } catch { return [pscustomobject]@{ Name = ''; Role = ''; ProcessId = 0 } }
+        if ($null -eq (Get-CaptureTarget $hwnd 'Panel')) { return $null }
+        return $info
+    } catch { return $null }
 }
 
 function Test-MainWindow($windowInfo, [uint32]$processId) {
@@ -465,34 +474,44 @@ function Click-NativeTrayMenuEntry([long]$hwnd, $entry) {
     [TrayNative]::Click($hwnd, [int](($entry.Left + $entry.Right) / 2), [int](($entry.Top + $entry.Bottom) / 2), $false, $foreground)
 }
 
-function Save-ScreenCrop([string]$name, $rect) {
-    $width = [int]$rect.Right - [int]$rect.Left
-    $height = [int]$rect.Bottom - [int]$rect.Top
-    if ($width -le 0 -or $height -le 0) { Add-Log "skipped ${name}.png: empty rectangle"; return $null }
-    $bitmap = New-Object System.Drawing.Bitmap $width, $height
-    $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-    try { $graphics.CopyFromScreen([int]$rect.Left, [int]$rect.Top, 0, 0, (New-Object System.Drawing.Size $width, $height)) }
-    finally { $graphics.Dispose() }
-    $fileName = "$stem-$name.png"
-    $bitmap.Save((Join-Path $OutDir $fileName), [System.Drawing.Imaging.ImageFormat]::Png)
-    $bitmap.Dispose()
-    Add-Log "saved $fileName (${width}x${height} physical crop of the app's own window)"
-    return $fileName
+function Get-CaptureTarget([long]$hwnd, [string]$surface) {
+    $info = [TrayNative]::Info($hwnd)
+    if (-not $info.Visible -or $info.ProcessId -ne $script:appPid -or $info.Width -le 0 -or $info.Height -le 0) {
+        return $null
+    }
+    switch ($surface) {
+        'Main' { if (Test-MainWindow $info $script:appPid) { return $info } }
+        'Panel' { if ((Test-PanelWindow $info $script:appPid) -and [TrayNative]::Foreground() -eq $hwnd) { return $info } }
+        'Menu' {
+            # The popup belongs to the foreground tray owner rather than taking foreground itself.
+            if ($info.ClassName -eq '#32768' -and [TrayNative]::MenuWindow($script:appPid) -eq $hwnd -and
+                [TrayNative]::Info([TrayNative]::Foreground()).ProcessId -eq $script:appPid) { return $info }
+        }
+    }
+    return $null
 }
 
-function Save-WindowCapture([string]$name, [long]$hwnd) {
-    $info = [TrayNative]::Info($hwnd)
-    if ($info.Width -le 0 -or $info.Height -le 0) { Add-Log "skipped ${name}.png: empty window"; return $null }
+function Save-WindowCapture([string]$name, [long]$hwnd, [ValidateSet('Main','Panel','Menu')][string]$surface = 'Main') {
+    $info = Get-CaptureTarget $hwnd $surface
+    if ($null -eq $info) { Add-Log "skipped ${name}.png: the OpenSCL4 capture target is unavailable"; return $null }
     $bitmap = New-Object System.Drawing.Bitmap $info.Width, $info.Height
-    $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-    $hdc = $graphics.GetHdc()
-    try { [TrayNative]::PrintWindow([IntPtr]$hwnd, $hdc, 2) | Out-Null }
-    finally { $graphics.ReleaseHdc($hdc); $graphics.Dispose() }
-    $fileName = "$stem-$name.png"
-    $bitmap.Save((Join-Path $OutDir $fileName), [System.Drawing.Imaging.ImageFormat]::Png)
-    $bitmap.Dispose()
-    Add-Log "saved $fileName ($($info.Width)x$($info.Height) PrintWindow capture of the app's own window)"
-    return $fileName
+    try {
+        $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+        try {
+            $hdc = $graphics.GetHdc()
+            try { $printed = [TrayNative]::PrintWindow([IntPtr]$hwnd, $hdc, 2) }
+            finally { $graphics.ReleaseHdc($hdc) }
+        } finally { $graphics.Dispose() }
+        $after = Get-CaptureTarget $hwnd $surface
+        if (-not $printed -or $null -eq $after -or $after.Width -ne $info.Width -or $after.Height -ne $info.Height) {
+            Add-Log "skipped ${name}.png: PrintWindow failed or the OpenSCL4 capture target changed"
+            return $null
+        }
+        $fileName = "$stem-$name.png"
+        $bitmap.Save((Join-Path $OutDir $fileName), [System.Drawing.Imaging.ImageFormat]::Png)
+        Add-Log "saved $fileName ($($info.Width)x$($info.Height) PrintWindow capture of the app's own window)"
+        return $fileName
+    } finally { $bitmap.Dispose() }
 }
 
 function Click-UiaElement([long]$hwnd, $element) {
@@ -906,7 +925,7 @@ function Invoke-TrayFaultAcceptance {
     }
     Check 'the ready panel shows Connected and all three mode actions enabled' ($readyModesEnabled -and ($readyPanelTree -match "(?m)^Button name='" + [regex]::Escape($labels.Noise) + "' enabled=True[^\r\n]*toggle=On"))
     Check 'the ready panel has no Reconnecting status before the drop' (-not ($readyPanelTree -match 'Reconnecting'))
-    $null = Save-ScreenCrop 'fault-ready-panel' ([TrayNative]::Rect($panelHwnd))
+    $null = Save-WindowCapture 'fault-ready-panel' $panelHwnd Panel
 
     Step 'drop the link through the fault directory while the panel is open'
     Set-Content -LiteralPath (Join-Path $faultDirectory 'drop') -Value 'drop' -NoNewline
@@ -932,7 +951,7 @@ function Invoke-TrayFaultAcceptance {
     Check 'the main window reports Not connected and Reconnecting to Liberty 4 Pro after the drop' (
         ($recoveringMainTree -match "(?m)^Text name='Not connected'") -and
         ($recoveringMainTree -match "(?m)^Text name='Reconnecting to Liberty 4 Pro'"))
-    $null = Save-ScreenCrop 'fault-reconnecting-panel' ([TrayNative]::Rect($panelHwnd))
+    $null = Save-WindowCapture 'fault-reconnecting-panel' $panelHwnd Panel
     $null = Save-WindowCapture 'fault-reconnecting-main' $mainHwnd
 
     Step 'a real click on the disabled Normal tile during recovery changes nothing and clears any pending write'
@@ -953,7 +972,7 @@ function Invoke-TrayFaultAcceptance {
         ($afterAttemptTree -match ("(?m)^Button name='" + [regex]::Escape($labels.Noise) + "' enabled=False[^\r\n]*toggle=On")) -and
         ($afterAttemptTree -match ("(?m)^Button name='" + [regex]::Escape($labels.Normal) + "' enabled=False[^\r\n]*toggle=(?!On)")) -and
         -not ($afterAttemptTree -match '(?i)pending|waiting for confirmation|applying|queued'))
-    $null = Save-ScreenCrop 'fault-recovery-held-panel' ([TrayNative]::Rect($panelHwnd))
+    $null = Save-WindowCapture 'fault-recovery-held-panel' $panelHwnd Panel
     Start-Sleep -Milliseconds 700
     Check 'with no recover file the session stays Reconnecting and opens no new session' (
         ((Get-UiaTree $panelHwnd) -match "(?m)^Text name='Reconnecting") -and ((@(Get-PilotLogEventsNow $configDirectory) -join ',') -eq 'opened'))
@@ -992,7 +1011,7 @@ function Invoke-TrayFaultAcceptance {
     Add-Log "slider before drop=$initialSlider after recovery=$recoveredSlider"
     Check 'the recovered main window still shows the pre-fault confirmed mode (slider 11), so the refused Normal command was not replayed' (
         ($null -ne $recoveredSlider) -and ($null -ne $initialSlider) -and ([Math]::Abs($recoveredSlider - $initialSlider) -lt 0.01))
-    $null = Save-ScreenCrop 'fault-recovered-panel' ([TrayNative]::Rect($panelHwnd))
+    $null = Save-WindowCapture 'fault-recovered-panel' $panelHwnd Panel
     $null = Save-WindowCapture 'fault-recovered-main' $mainHwnd
 
     Step 'a new real click after recovery is accepted by the same session'
@@ -1003,7 +1022,7 @@ function Invoke-TrayFaultAcceptance {
     Check 'a new real click on Normal after recovery is confirmed in the same session' ($normalClick2 -and $normalNowOn -and ($recoveredAfterClick -match ("(?m)^Button name='" + [regex]::Escape($labels.Noise) + "' enabled=True[^\r\n]*toggle=(?!On)")))
     $afterActionSlider = Read-MainSliderValue $mainHwnd
     Check 'the main window reflects the post-recovery Normal click (slider 6)' (($null -ne $afterActionSlider) -and ([Math]::Abs($afterActionSlider - 6) -lt 0.01))
-    $null = Save-ScreenCrop 'fault-recovered-normal-panel' ([TrayNative]::Rect($panelHwnd))
+    $null = Save-WindowCapture 'fault-recovered-normal-panel' $panelHwnd Panel
 
     Step 'explicit Quit via panel after recovery'
     $aliveBeforeQuit = -not $process.HasExited
@@ -1371,7 +1390,7 @@ try {
     $shellPopups = @(Get-ShellPopupsOver $panelHwnd)
     Add-Log "shell tooltip popups overlapping the panel before the panel-open capture: $($shellPopups.Count)"
     Check 'no shell tooltip popup overlaps the panel before its first-show screenshot' ($shellPopups.Count -eq 0)
-    $firstShot = Save-ScreenCrop 'panel-open' $panelRect
+    $firstShot = Save-WindowCapture 'panel-open' $panelHwnd Panel
     $contentRects = Get-ContentRects $panelHwnd
     $contentFits = Test-TrayContentFitsWindow -PanelRect $panelRect -ContentRects $contentRects -Tolerance 2
     Add-Log "panel content fit on first show: fits=$contentFits window=$($panelRect.Width)x$($panelRect.Height)"
@@ -1390,7 +1409,7 @@ try {
         $panelWindow = [TrayNative]::Info($panelHwnd)
         $panelRect = [TrayNative]::Rect($panelHwnd)
         $panelTree = Get-UiaTree $panelHwnd
-        $recoveredShot = Save-ScreenCrop 'panel-recovered' $panelRect
+        $recoveredShot = Save-WindowCapture 'panel-recovered' $panelHwnd Panel
         $contentRects = Get-ContentRects $panelHwnd
         $contentFits = Test-TrayContentFitsWindow -PanelRect $panelRect -ContentRects $contentRects -Tolerance 2
         Add-Log "panel after recovery: rect=($($panelRect.Left),$($panelRect.Top),$($panelRect.Right),$($panelRect.Bottom)) size=$($panelRect.Width)x$($panelRect.Height) fits=$contentFits"
@@ -1459,7 +1478,7 @@ try {
     Add-Log 'panel reopened for interactive checks:'
     Add-Log "  rect=($($panelRect.Left),$($panelRect.Top),$($panelRect.Right),$($panelRect.Bottom)) size=$($panelRect.Width)x$($panelRect.Height) foreground=$([TrayNative]::Foreground())"
     Check 'the reopened panel is foreground and fits its content' (([TrayNative]::Foreground() -eq $panelHwnd) -and (Test-TrayContentFitsWindow -PanelRect $panelRect -ContentRects (Get-ContentRects $panelHwnd)))
-    $secondShot = Save-ScreenCrop 'panel-reopened' $panelRect
+    $secondShot = Save-WindowCapture 'panel-reopened' $panelHwnd Panel
 
     # Tab walk over the panel's own enabled controls, with a visible focus (captured on a focused mode/action).
     Step 'keyboard Tab walk over the panel'
@@ -1471,15 +1490,18 @@ try {
     for ($i = 1; $i -le ($expectedFocusables.Count + 2); $i++) {
         Send-PanelKey $panelHwnd 0x09
         Start-Sleep -Milliseconds 160
-        $focused = Get-FocusedInfo
+        $focused = Get-FocusedInfo $panelHwnd
+        if ($null -eq $focused) {
+            Add-Log "tab $i focus: the OpenSCL4 panel lost focus"
+            $focusLeftApp = $true
+            break
+        }
         Add-Log "tab $i focus: $($focused.Role) '$($focused.Name)' pid=$($focused.ProcessId)"
-        if ($focused.ProcessId -ne [int]$script:appPid) { $focusLeftApp = $true; break }
         if ($focused.Role -eq 'Button' -and $expectedFocusables -contains $focused.Name) {
             if (-not $seenFocus.Contains($focused.Name)) { $seenFocus.Add($focused.Name) }
             if (-not $focusShotSaved) {
-                $panelRectNow = [TrayNative]::Rect($panelHwnd)
-                $focusShot = Save-ScreenCrop 'panel-focus' $panelRectNow
-                $focusShotSaved = $true
+                $focusShot = Save-WindowCapture 'panel-focus' $panelHwnd Panel
+                $focusShotSaved = $null -ne $focusShot
             }
         }
     }
@@ -1490,13 +1512,13 @@ try {
     Check 'Tab keeps the panel open and in the foreground' (($null -ne (Get-PanelWindow $script:appPid $true)) -and ([TrayNative]::Foreground() -eq $panelHwnd))
 
     function Focus-PanelButton([long]$hwnd, [string]$name, [int]$maxTabs = 14) {
-        $current = Get-FocusedInfo
-        if ($current.Role -eq 'Button' -and $current.Name -eq $name) { return $true }
+        $current = Get-FocusedInfo $hwnd
+        if ($null -ne $current -and $current.Role -eq 'Button' -and $current.Name -eq $name) { return $true }
         for ($i = 0; $i -lt $maxTabs; $i++) {
-            Send-PanelKey $panelHwnd 0x09
+            Send-PanelKey $hwnd 0x09
             Start-Sleep -Milliseconds 140
-            $current = Get-FocusedInfo
-            if ($current.ProcessId -eq [int]$script:appPid -and $current.Name -eq $name) { return $true }
+            $current = Get-FocusedInfo $hwnd
+            if ($null -ne $current -and $current.Role -eq 'Button' -and $current.Name -eq $name) { return $true }
         }
         return $false
     }
@@ -1515,7 +1537,7 @@ try {
         $stillOpen = ($null -ne (Get-PanelWindow $script:appPid $true)) -and ([TrayNative]::Foreground() -eq $panelHwnd)
         Check 'the panel stays open and foreground after the keyboard mode change' $stillOpen
         Park-PanelCursor $panelHwnd
-        $modeShot = Save-ScreenCrop 'panel-mode-switched' ([TrayNative]::Rect($panelHwnd))
+        $modeShot = Save-WindowCapture 'panel-mode-switched' $panelHwnd Panel
 
         $returnTile = Get-PanelButton $panelHwnd $returnMode
         $returnClicked = if ($null -ne $returnTile) { Click-UiaElement $panelHwnd $returnTile } else { $false }
@@ -1543,7 +1565,7 @@ try {
             $appliedTree = Get-UiaTree $panelHwnd
             Check 'the preset application shows no failure notice in the panel' (-not ($appliedTree -match [regex]::Escape($errorText)))
             Park-PanelCursor $panelHwnd
-            $presetShot2 = Save-ScreenCrop 'panel-preset-applied' ([TrayNative]::Rect($panelHwnd))
+            $presetShot2 = Save-WindowCapture 'panel-preset-applied' $panelHwnd Panel
             $appliedMode = Get-PanelToggleState $panelHwnd $labels.Noise
             Add-Log "panel confirmed mode after preset: Noise Canceling toggle=$appliedMode; preset toggle=$(Get-PanelToggleState $panelHwnd $profile.PresetName)"
             # Leave a confirmed state different from the pre-hide initial one (Normal, slider position 6) so the
@@ -1688,7 +1710,7 @@ try {
         }
         Check 'the native tray menu offers Open OpenSCL4 and Quit' ($menuEval.OpenItem -and $menuEval.QuitItem)
         Check 'the native tray menu has no LDAC item on Windows' (-not $menuEval.HasLdac)
-        $menuShot = Save-ScreenCrop 'menu' ([TrayNative]::Rect($menuHwnd))
+        $menuShot = Save-WindowCapture 'menu' $menuHwnd Menu
         Dismiss-NativeTrayMenu $menuHwnd
         $menuClosed = Wait-Condition { [TrayNative]::MenuWindow($script:appPid) -eq 0 } 4 100
         Check 'Escape closes the native tray menu and keeps the app alive' ($menuClosed -and (-not $process.HasExited))
@@ -1792,7 +1814,7 @@ try {
                     $airplanePanelTree = Get-UiaTree $airplanePanelHwnd
                     Add-Log 'panel tree with the Airplane Mode tray choice off:'
                     foreach ($line in ($airplanePanelTree -split "`n")) { Add-Log "  $line" }
-                    $null = Save-ScreenCrop 'panel-airplane-hidden' ([TrayNative]::Rect($airplanePanelHwnd))
+                    $null = Save-WindowCapture 'panel-airplane-hidden' $airplanePanelHwnd Panel
                     $airplanePanelEval = Test-TrayPanelTree -Tree $airplanePanelTree -RootLabel $labels.Root -DeviceName $profile.DeviceName -ConnectedLabel $labels.Connected `
                         -BatteryLines $profile.Batteries -ModeLabels $airplaneModes -SelectedMode $labels.Normal -AbsentModeLabels @($labels.Airplane) `
                         -PresetNames $airplanePresetNames -OpenLabel $labels.Open -QuitLabel $labels.Quit -SoundModeLabel $labels.SoundMode -QuickPresetsLabel $labels.QuickPresets
@@ -1815,7 +1837,7 @@ try {
                         $menuAirplaneEval.DeviceStatus -and $menuAirplaneEval.BatteryLine -and $menuAirplaneEval.ModesMenu -and $menuAirplaneEval.ModesPresent -and
                         $menuAirplaneEval.AbsentModesAbsent -and $menuAirplaneEval.PresetsMenu -and $menuAirplaneEval.PresetPresent -and
                         $menuAirplaneEval.OpenItem -and $menuAirplaneEval.QuitItem -and -not $menuAirplaneEval.HasLdac)
-                    $null = Save-ScreenCrop 'menu-airplane-hidden' ([TrayNative]::Rect($menuAirplaneHwnd))
+                    $null = Save-WindowCapture 'menu-airplane-hidden' $menuAirplaneHwnd Menu
                     Dismiss-NativeTrayMenu $menuAirplaneHwnd
                     $null = Wait-Condition { [TrayNative]::MenuWindow($script:appPid) -eq 0 } 4 100
                 }
@@ -1847,7 +1869,7 @@ try {
                     $restoredPanelTree = Get-UiaTree $restoredPanelHwnd
                     Add-Log 'panel tree after enabling the Airplane Mode tray choice again:'
                     foreach ($line in ($restoredPanelTree -split "`n")) { Add-Log "  $line" }
-                    $null = Save-ScreenCrop 'panel-airplane-restored' ([TrayNative]::Rect($restoredPanelHwnd))
+                    $null = Save-WindowCapture 'panel-airplane-restored' $restoredPanelHwnd Panel
                     $restoredPanelEval = Test-TrayPanelTree -Tree $restoredPanelTree -RootLabel $labels.Root -DeviceName $profile.DeviceName -ConnectedLabel $labels.Connected `
                         -BatteryLines $profile.Batteries -ModeLabels $profile.Modes -SelectedMode $labels.Normal -AbsentModeLabels $profile.AbsentModes `
                         -PresetNames $airplanePresetNames -OpenLabel $labels.Open -QuitLabel $labels.Quit -SoundModeLabel $labels.SoundMode -QuickPresetsLabel $labels.QuickPresets
@@ -1864,7 +1886,7 @@ try {
                     foreach ($entry in $entriesRestored) { Add-Log ("  " + ('  ' * $entry.Depth) + "enabled=$($entry.Enabled) submenu=$($entry.IsSubmenu) title='$($entry.Title)'") }
                     $menuRestoredEval = Test-TrayNativeMenu -Items $entriesRestored -DeviceName $profile.DeviceName -ConnectedWord $labels.Connected -SoundModeWord $labels.SoundMode -QuickPresetsWord $labels.QuickPresets -NoPresetsWord $labels.NoPresets -OpenLabel $labels.Open -QuitLabel $labels.Quit -ModeLabels $profile.Modes -AbsentModeLabels $profile.AbsentModes -PresetName $profile.PresetName
                     Check 'enabling the Airplane Mode tray choice again restores the native menu modes exactly as this path offers them' ($menuRestoredEval.ModesMenu -and $menuRestoredEval.ModesPresent -and $menuRestoredEval.AbsentModesAbsent -and $menuRestoredEval.DeviceStatus -and $menuRestoredEval.PresetPresent)
-                    $null = Save-ScreenCrop 'menu-airplane-restored' ([TrayNative]::Rect($menuRestoredHwnd))
+                    $null = Save-WindowCapture 'menu-airplane-restored' $menuRestoredHwnd Menu
                     Dismiss-NativeTrayMenu $menuRestoredHwnd
                     $null = Wait-Condition { [TrayNative]::MenuWindow($script:appPid) -eq 0 } 4 100
                 }
@@ -1909,7 +1931,7 @@ try {
                     $disabledTree = Get-UiaTree $disabledPanelHwnd
                     Add-Log 'panel tree with every tray section disabled:'
                     foreach ($line in ($disabledTree -split "`n")) { Add-Log "  $line" }
-                    $disabledPanelShot = Save-ScreenCrop 'panel-sections-disabled' ([TrayNative]::Rect($disabledPanelHwnd))
+                    $disabledPanelShot = Save-WindowCapture 'panel-sections-disabled' $disabledPanelHwnd Panel
                     $batteryTextPattern = [regex]::Escape($profile.Batteries[0])
                     Check 'turning the tray-item choices off removes the battery, sound mode and preset sections from the panel' (
                         ($disabledTree -match ("Group name='" + [regex]::Escape($labels.Root) + "'")) -and
@@ -1941,7 +1963,7 @@ try {
                     $hasOpenLine = @($disabledTitles | Where-Object { $_ -eq $labels.Open }).Count -ge 1
                     $hasQuitLine = @($disabledTitles | Where-Object { $_ -eq $labels.Quit }).Count -ge 1
                     $sectionsGone = @($entriesDisabled | Where-Object { $_.Depth -gt 0 -or $_.IsSubmenu -or $_.Title -match '%' -or $_.Title -match [regex]::Escape($labels.SoundMode) -or $_.Title -match [regex]::Escape($labels.QuickPresets) }).Count -eq 0
-                    $disabledMenuShot = Save-ScreenCrop 'menu-sections-disabled' ([TrayNative]::Rect($menuHwndDisabled))
+                    $disabledMenuShot = Save-WindowCapture 'menu-sections-disabled' $menuHwndDisabled Menu
                     Check 'turning the tray-item choices off removes the battery, sound mode and preset entries from the native menu without restart' ($hasDeviceLine -and $hasOpenLine -and $hasQuitLine -and $sectionsGone)
                     Check 'the native menu with disabled sections still has no LDAC item' (-not (($entriesDisabled | ForEach-Object { $_.Title }) -join "`n" -match '(?i)\bLDAC\b'))
                     Dismiss-NativeTrayMenu $menuHwndDisabled
