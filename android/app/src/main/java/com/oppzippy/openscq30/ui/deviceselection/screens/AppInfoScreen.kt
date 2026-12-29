@@ -67,7 +67,8 @@ fun AppInfoScreen(onBackClick: () -> Unit) {
                     modifier = Modifier.fillMaxHeight().verticalScroll(rememberScrollState()),
                 ) {
                     ProvideTextStyle(MaterialTheme.typography.bodyLarge) {
-                        HtmlText(stringResource(R.string.project_origin))
+                        val upstreamLink = stringResource(R.string.upstream_project_link)
+                        HtmlText(stringResource(R.string.project_origin, upstreamLink))
                         HtmlText(stringResource(R.string.source_code))
                     }
                 }

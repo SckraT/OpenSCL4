@@ -35,4 +35,5 @@
     <string name="migrate_legacy_equalizer_profiles">Migruj przestarzałe profile equalizera</string>
     <string name="migrate">Migruj</string>
     <string name="error_pairing">Błąd parowania</string>
+    <string name="project_origin">OpenSCL4 opiera się na projekcie %1$s, który stworzyli Kyle Scheuing i inni współtwórcy.</string>
 </resources>

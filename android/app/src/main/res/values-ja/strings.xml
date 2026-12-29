@@ -49,4 +49,5 @@
     <string name="error_pairing">ペアリングエラー</string>
     <string name="delete_quick_preset">設定プリセットを削除</string>
     <string name="error_connecting">接続エラー</string>
+    <string name="project_origin">OpenSCL4 は、Kyle Scheuing 氏とその他の貢献者が開発した %1$s をベースにしています。</string>
 </resources>

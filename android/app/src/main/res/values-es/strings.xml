@@ -35,6 +35,7 @@
     <string name="select_device_model">Selecciona el modelo del dispositivo</string>
     <string name="select_x">Seleccionar %s</string>
     <string name="demo_mode">Modo demostración</string>
+    <string name="project_origin">OpenSCL4 se basa en el proyecto %1$s de Kyle Scheuing y otros colaboradores.</string>
     <string name="source_code" tools:ignore="TypographyOther">&lt;p&gt;El código fuente y los informes de errores están disponibles en &lt;a href=https://github.com/SckraT/OpenSCL4&gt;https://github.com/SckraT/OpenSCL4&lt;/a&gt;. &lt;/p&gt; &lt;br&gt; &lt;p&gt;Copyright (C) Kyle Scheuing&lt;/p&gt; &lt;br&gt; &lt;p&gt;Este programa es software libre: puede redistribuirlo y/o modificarlo bajo los términos de la Licencia Pública General de GNU tal y como la publica la Free Software Foundation, ya sea la versión 3 de la Licencia o (a su elección) cualquier versión posterior. &lt;/p&gt; &lt;br&gt; &lt;p&gt;Este programa se distribuye con la esperanza de que sea útil, pero SIN NINGUNA GARANTÍA; ni siquiera la garantía implícita de COMERCIABILIDAD o IDONEIDAD PARA UN FIN DETERMINADO. Consulte la Licencia Pública General de GNU para obtener más detalles. &lt;/p&gt; &lt;br&gt; &lt;p&gt;Debería haber recibido una copia de la Licencia Pública General de GNU junto con este programa. Si no es así, consulte &amp;lt;&lt;a href=https://www.gnu.org/licenses/&gt;https://www.gnu.org/licenses/&lt;/a&gt;&gt;.&lt;/p&gt;</string>
     <string name="quick_presets">Ajustes rápidos</string>
     <string name="no_quick_presets">Sin ajustes rápidos predefinidos</string>
