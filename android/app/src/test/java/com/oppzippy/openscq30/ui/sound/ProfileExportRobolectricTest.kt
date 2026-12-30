@@ -40,7 +40,7 @@ class ProfileExportRobolectricTest {
                 inEffect = false,
                 curve = null,
                 equalizer = null,
-                onSelect = { selected = true },
+                applyEqualizerProfile = { selected = true },
                 onShare = null,
                 onDelete = {},
             )

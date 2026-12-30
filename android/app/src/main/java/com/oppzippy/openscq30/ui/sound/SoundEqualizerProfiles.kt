@@ -185,7 +185,7 @@ internal fun SavedProfileRow(
     curve: List<Short>?,
     equalizer: Equalizer?,
     enabled: Boolean = true,
-    onSelect: () -> Unit,
+    applyEqualizerProfile: () -> Unit,
     onShare: (() -> Unit)?,
     onDelete: () -> Unit,
 ) {
@@ -198,7 +198,7 @@ internal fun SavedProfileRow(
         TextButton(
             modifier = Modifier.weight(1f).heightIn(min = 48.dp),
             enabled = enabled,
-            onClick = onSelect,
+            onClick = applyEqualizerProfile,
         ) {
             if (inEffect) {
                 Icon(painterResource(R.drawable.check_24px), contentDescription = stringResource(R.string.in_effect))
@@ -663,7 +663,7 @@ internal fun ModularProfilesPage(
                             curve = equalizer?.let { saved?.deviceValues(it.fractionDigits) },
                             equalizer = equalizer,
                             enabled = editingEnabled,
-                            onSelect = {
+                            applyEqualizerProfile = {
                                 setSettings(listOf(MODULAR_CUSTOM_PROFILE to option.toValue()))
                             },
                             onShare = saved?.let { profile ->

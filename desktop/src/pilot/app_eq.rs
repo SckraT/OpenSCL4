@@ -3,7 +3,7 @@
 //! The page is published only from the session's confirmed `DeviceState`: the curve, the visible band frequencies,
 //! the chart, the range and the availability come from the confirmed snapshot together with the core's own model
 //! rule and gain constants. A requested gain is never written into the page as a confirmed value. The band write is
-//! the session's live equalizer value ([`SessionHandle::set_eq_live_in_generation`]): the shown curve keeps the
+//! the session's live equalizer value ([`SessionHandle::set_live_equalizer_in_generation`]): the shown curve keeps the
 //! accepted position as pending until a fresh confirmed snapshot reports it. A typed admission refusal before any
 //! frame is shown by the page's localized result: the model does not support equalizer writes, the confirmed state
 //! does not admit one, the shown connection is not ready, or the core refuses the requested curve (the A3949's
@@ -365,16 +365,7 @@ impl EqBinding {
         {
             let weak = window.as_weak();
             let binding = self.clone();
-            actions.on_eq_preview(move |index, gain| {
-                if let Some(window) = weak.upgrade() {
-                    binding.move_band(&window, index, gain);
-                }
-            });
-        }
-        {
-            let weak = window.as_weak();
-            let binding = self.clone();
-            actions.on_eq_commit(move |index, gain| {
+            actions.on_set_live_equalizer(move |index, gain| {
                 if let Some(window) = weak.upgrade() {
                     binding.move_band(&window, index, gain);
                 }
@@ -401,9 +392,9 @@ impl EqBinding {
         {
             let weak = window.as_weak();
             let binding = self.clone();
-            actions.on_eq_preset(move |name| {
+            actions.on_apply_factory_equalizer_preset(move |name| {
                 if let Some(window) = weak.upgrade() {
-                    binding.apply_factory_preset(&window, name.as_str());
+                    binding.apply_factory_equalizer_preset(&window, name.as_str());
                 }
             });
         }
@@ -443,7 +434,7 @@ impl EqBinding {
         let Some(setting) = self.lock().curve_with(band, gain) else {
             return;
         };
-        self.submit(window, setting, None);
+        self.set_live_equalizer(window, setting, None);
     }
 
     /// Reads a typed value as the shared client rule parses it, then submits it.
@@ -463,7 +454,7 @@ impl EqBinding {
         let Some(setting) = self.lock().curve_with(band, gain) else {
             return;
         };
-        self.submit(window, setting, None);
+        self.set_live_equalizer(window, setting, None);
     }
 
     /// Writes a flat user-defined curve through the same live equalizer value.
@@ -472,12 +463,12 @@ impl EqBinding {
             return;
         };
         let flat = vec![0; equalizer.band_hz.len()];
-        self.submit(window, equalizer::custom_curve(&flat), None);
+        self.set_live_equalizer(window, equalizer::custom_curve(&flat), None);
     }
 
     /// Submits the equalizer value the shown banner's Retry belongs to, keeping its command identity.
     pub(super) fn retry(&self, window: &AppWindow, setting: EqualizerSetting, token: CommandToken) {
-        self.submit(window, setting, Some(token));
+        self.set_live_equalizer(window, setting, Some(token));
     }
 
     /// Repeats the factory preset the shown banner's Retry belongs to, through the same typed preset command.
@@ -495,7 +486,7 @@ impl EqBinding {
     /// The chip is user input, not a confirmed value: the page's selection, the curve and the chips move only when a
     /// fresh confirmed snapshot reports the preset id. A refusal before any frame keeps the confirmed selection and
     /// says why in the window's banner; a write the device did not confirm says its current value is unknown.
-    fn apply_factory_preset(&self, window: &AppWindow, name: &str) {
+    fn apply_factory_equalizer_preset(&self, window: &AppWindow, name: &str) {
         let Some(state) = self.lock().confirmed else {
             return;
         };
@@ -585,7 +576,12 @@ impl EqBinding {
     /// check and the publication happen under the session's submission order, so a value moved on a connection the
     /// page no longer shows is refused with a typed `NotReady` before any frame. A retry keeps the identity of the
     /// banner it repeats, so its success can resolve exactly that banner.
-    fn submit(&self, window: &AppWindow, setting: EqualizerSetting, retry: Option<CommandToken>) {
+    fn set_live_equalizer(
+        &self,
+        window: &AppWindow,
+        setting: EqualizerSetting,
+        retry: Option<CommandToken>,
+    ) {
         let generation = self.lock().generation;
         let Some(handle) = self.session.handle() else {
             return;
@@ -594,7 +590,7 @@ impl EqBinding {
             self.banner
                 .submit(generation, RetryAction::Equalizer(setting))
         });
-        match handle.set_eq_live_in_generation(setting, generation) {
+        match handle.set_live_equalizer_in_generation(setting, generation) {
             Ok(()) => {
                 {
                     let mut state = self.lock();
@@ -1150,7 +1146,7 @@ mod tests {
             "the core's own rule refuses the custom curve"
         );
         let error = handle
-            .set_eq_live_in_generation(requested, view.generation)
+            .set_live_equalizer_in_generation(requested, view.generation)
             .expect_err("the session refuses the custom curve before a frame");
         assert_eq!(DispatchError::InvalidEqualizer, error);
         assert_eq!(Some(EqOutcome::Invalid), refusal_outcome(&error));
@@ -1178,7 +1174,7 @@ mod tests {
         let requested = eq.curve_with(0, 60).expect("the first band exists");
         assert_ne!(reported.volume_adjustments, requested.volume_adjustments);
         handle
-            .set_eq_live_in_generation(requested, view.generation)
+            .set_live_equalizer_in_generation(requested, view.generation)
             .expect("the session accepts an acknowledged custom curve");
         eq.pending = Some(Pending {
             generation: view.generation,
@@ -1538,7 +1534,7 @@ mod tests {
 
         // A live value first, then a preset: the preset replaces the value that was never sent.
         handle
-            .set_eq_live_in_generation(custom(60), generation)
+            .set_live_equalizer_in_generation(custom(60), generation)
             .expect("queue the live curve");
         tokio::time::sleep(Duration::from_millis(10)).await;
         let pending = dispatch_factory_preset(&handle, generation, bass_up.setting)
@@ -1558,7 +1554,7 @@ mod tests {
 
         // A live value accepted after the preset is written after it and is the confirmed curve.
         handle
-            .set_eq_live_in_generation(custom(30), generation)
+            .set_live_equalizer_in_generation(custom(30), generation)
             .expect("queue the live curve after the preset");
         tokio::time::sleep(Duration::from_millis(300)).await;
         let confirmed = snapshot(&handle).last_confirmed.expect("a confirmed state");

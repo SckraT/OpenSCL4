@@ -93,8 +93,8 @@ import com.oppzippy.openscq30.lib.wrapper.Value
 import com.oppzippy.openscq30.ui.ModularStoredPresetAction
 import com.oppzippy.openscq30.ui.ModularStoredPresetFeedback
 import com.oppzippy.openscq30.ui.PendingSettingWrite
+import com.oppzippy.openscq30.ui.applyStoredQuickPresetByName
 import com.oppzippy.openscq30.ui.devicesettings.screens.StatusNotificationScreen
-import com.oppzippy.openscq30.ui.displayedStoredPresetAction
 import com.oppzippy.openscq30.ui.settings.SettingsPage
 import com.oppzippy.openscq30.ui.settings.soundModesViewApplies
 import com.oppzippy.openscq30.ui.showPhoneLinkBanner
@@ -252,10 +252,10 @@ fun ModularDeviceSettingsScreen(
     storedPresetFailure: StoredQuickPresetFailure? = null,
     lastAppliedStoredPreset: String? = null,
     storedPresetFeedback: ModularStoredPresetFeedback? = null,
-    onApplyStoredPreset: (QuickPreset) -> Unit = {},
-    onSaveStoredPreset: (String) -> Unit = {},
-    onToggleStoredPresetField: (QuickPreset, String, Boolean) -> Unit = { _, _, _ -> },
-    onDeleteStoredPreset: (QuickPreset) -> Unit = {},
+    onApplyStoredQuickPreset: (QuickPreset) -> Unit = {},
+    onSaveQuickPreset: (String) -> Unit = {},
+    onSetQuickPresetFieldEnabled: (QuickPreset, String, Boolean) -> Unit = { _, _, _ -> },
+    onDeleteQuickPreset: (QuickPreset) -> Unit = {},
     onDismissStoredPresetFeedback: () -> Unit = {},
     legacyEqualizerProfiles: List<LegacyEqualizerProfile> = emptyList(),
     onPeerAction: (ModularPilotState, ModularPilotPeer, ModularPilotPeerAction) -> Unit = { _, _, _ -> },
@@ -287,8 +287,8 @@ fun ModularDeviceSettingsScreen(
     }
     // The action carries the record this composition displayed: the identity is resolved from the list
     // the cards were built from, and the view model never looks a revision up by name again.
-    val applyDisplayedStoredPreset: (String) -> Unit =
-        storedPresets.displayedStoredPresetAction(onApplyStoredPreset)
+    val applyStoredQuickPreset: (String) -> Unit =
+        storedPresets.applyStoredQuickPresetByName(onApplyStoredQuickPreset)
     val rawContent = remember(snapshot) { snapshot.toDeviceSettingsContent() }
     val content = remember(rawContent, phoneLinkBlocked) {
         if (phoneLinkBlocked) rawContent.withoutPhoneLinkDependentValues() else rawContent
@@ -589,7 +589,7 @@ fun ModularDeviceSettingsScreen(
                             systemBattery = systemBattery,
                             quickPresets = storedPresets.map { it.name },
                             activeQuickPreset = lastAppliedStoredPreset,
-                            onActivateQuickPreset = applyDisplayedStoredPreset,
+                            onApplyStoredQuickPreset = applyStoredQuickPreset,
                             onEditLayout = { navController.navigate(MODULAR_OVERVIEW_LAYOUT) },
                             onSound = { navController.navigate(MODULAR_SOUND) },
                             onEqualizer = { navController.navigate(MODULAR_EQUALIZER) },
@@ -670,10 +670,10 @@ fun ModularDeviceSettingsScreen(
                             quickPresets = storedPresets,
                             settings = content.settings,
                             lastAppliedName = lastAppliedStoredPreset,
-                            onActivate = applyDisplayedStoredPreset,
-                            onCreate = onSaveStoredPreset,
+                            onApplyStoredQuickPreset = applyStoredQuickPreset,
+                            onSaveQuickPreset = onSaveQuickPreset,
                             onEdit = { name -> navController.navigate("preset/${Uri.encode(name)}") },
-                            onDelete = onDeleteStoredPreset,
+                            onDeleteQuickPreset = onDeleteQuickPreset,
                             notice = storedPresetFailure?.let { failure ->
                                 { Text(stringResource(failure.summaryRes()), Modifier.padding(20.dp)) }
                             },
@@ -692,8 +692,8 @@ fun ModularDeviceSettingsScreen(
                             SoundPresetEditorPage(
                                 quickPreset = preset,
                                 settings = content.settings.toMap(),
-                                onToggleSetting = onToggleStoredPresetField,
-                                onLoadCurrentSettings = { onSaveStoredPreset(preset.name) },
+                                onSetQuickPresetFieldEnabled = onSetQuickPresetFieldEnabled,
+                                onSaveQuickPreset = { onSaveQuickPreset(preset.name) },
                             )
                         } else {
                             Text(
@@ -896,7 +896,7 @@ private fun ModularStoredPresetFeedbackCard(feedback: ModularStoredPresetFeedbac
         when (feedback.action) {
             ModularStoredPresetAction.APPLY -> R.string.modular_preset_feedback_apply
             ModularStoredPresetAction.SAVE -> R.string.modular_preset_feedback_save
-            ModularStoredPresetAction.TOGGLE -> R.string.modular_preset_feedback_toggle
+            ModularStoredPresetAction.SET_FIELD_ENABLED -> R.string.modular_preset_feedback_toggle
             ModularStoredPresetAction.DELETE -> R.string.modular_preset_feedback_delete
         },
         feedback.name,

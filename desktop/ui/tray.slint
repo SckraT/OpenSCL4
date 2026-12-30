@@ -33,7 +33,7 @@ export component Tray inherits SystemTrayIcon {
     callback quit();
     callback connect();
     callback choose-mode(int);
-    callback apply-preset(string);
+    callback apply-stored-quick-preset(string);
     callback set-ldac(bool);
 
     icon: root.app-icon;
@@ -77,7 +77,7 @@ export component Tray inherits SystemTrayIcon {
             for preset in root.presets: MenuItem {
                 title: (preset.applied ? "✓ " : "") + preset.name;
                 enabled: preset.enabled;
-                activated => { root.apply-preset(preset.name); }
+                activated => { root.apply-stored-quick-preset(preset.name); }
             }
         }
         if root.connected && root.show-ldac && root.has-ldac: MenuItem {

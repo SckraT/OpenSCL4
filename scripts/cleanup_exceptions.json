@@ -57,7 +57,7 @@
     "owner": "#591",
     "reason": "Test coverage. Preset selection and navigation use the current Android namespace.",
     "review": "Remove with the Kotlin and namespace migration in #591.",
-    "sha256": "50957217593a66d2f83066bac325549d3b1ea7d719f920bfec67d3a389b89be4"
+    "sha256": "0032aeda5ecda737bbce054f6d508e689353c12cb682e62e4c7a5711c18c9071"
   },
   "android/app/src/androidTest/java/com/oppzippy/openscq30/ModularSystemSurfacesInstrumentedTest.kt": {
     "owner": "#587",
@@ -111,7 +111,7 @@
     "owner": "#591",
     "reason": "System-surface migration still references the current Kotlin namespace, existing resources, and session types.",
     "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
-    "sha256": "715a0dfead5f36928ca2362d02c311f49c195023203a42323b26bc0df328064f"
+    "sha256": "a812ecb6d11e53b099954626828dd286bd6f01416b7319fd641c543f0cd4eef3"
   },
   "android/app/src/main/java/com/oppzippy/openscq30/features/modular/ModularDeviceService.kt": {
     "owner": "#591",
@@ -123,7 +123,7 @@
     "owner": "#587",
     "reason": "Keep the exact two Intent extra keys used by installed notifications and widgets.",
     "review": "Review these exact references with the Android name migration in #587 and package migration in #591.",
-    "sha256": "98bc44ffda1ca1266ac090f128706591c462998e42642b73c2d6821b24f44c28"
+    "sha256": "59644eae878bf11f4c2e9951dcbcfee9963db9326c38e2a4184a50f13e4fb8e9"
   },
   "android/app/src/main/java/com/oppzippy/openscq30/features/modular/ModularPilotActionReceiver.kt": {
     "owner": "#587",
@@ -153,7 +153,7 @@
     "owner": "#587",
     "reason": "The setting queue and peer refresh callbacks still use the current screen state and outcome types.",
     "review": "Review these exact references with the Android name migration in #587 and package migration in #591.",
-    "sha256": "fc85dcde7b19308be2d707a8e029b687e33b0754f2cbb732f3406bb8dbfb4525"
+    "sha256": "2c402b725d5c2fb68e97cd39bfa814a77cdfc8c481e420d7341296c49c5e290f"
   },
   "android/app/src/main/java/com/oppzippy/openscq30/features/modular/SavedDevicesCatalog.kt": {
     "owner": "#591",
@@ -201,7 +201,7 @@
     "owner": "#587",
     "reason": "The current generated command targets and the authenticated service start use the installed Android namespace.",
     "review": "Remove session references with #587 and reassess package imports for #591.",
-    "sha256": "d2507bd4ee2b8b94a1bc7d916cdd897860719068f27c6a3ade9bd3e3012e7f3c"
+    "sha256": "7562bd1f95c5bd2ef759338a2764c97b047111f8c0f95783e777fb99c6b7f6ee"
   },
   "android/app/src/main/java/com/oppzippy/openscq30/ui/deviceselection/DeviceSelectionScreen.kt": {
     "owner": "#591",
@@ -214,6 +214,12 @@
     "reason": "The Android SQLite migration and tests use the current Kotlin namespace, generated bindings, and existing localized resource identifiers.",
     "review": "Reassess with #587 and #591; keep the exact 1.x filename where required for direct updates.",
     "sha256": "b0773c14a9fd830b1e046caecd8788281aeba024e5b150c7ee03095fe14e07e1"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/ui/devicesettings/ModularDeviceSettingsScreen.kt": {
+    "owner": "#591",
+    "reason": "The renamed stored quick preset callback import uses the current Android namespace.",
+    "review": "Update the Kotlin paths and references during #591.",
+    "sha256": "24ce5c6cf8eb4d067d9d43877ea0414ea75a32f52e190f9326e18538eddaa31b"
   },
   "android/app/src/main/java/com/oppzippy/openscq30/ui/sound/EqualizerProfileTransfer.kt": {
     "owner": "#591",
@@ -279,7 +285,7 @@
     "owner": "#587",
     "reason": "Test coverage of session revisions, old worker names and installed notification channels.",
     "review": "Remove session references with #587 and reassess package imports for #591.",
-    "sha256": "4c429659d02f19d944e04f5d6860b7849fa4e6dacbf7c35e2a60377e74866ae8"
+    "sha256": "50482dd334302bfc099ae5ad07fd440817e524be92f62612e48b4139d102afbd"
   },
   "android/app/src/test/java/com/oppzippy/openscq30/features/modular/FakeModularSessionBridge.kt": {
     "owner": "#591",
@@ -393,7 +399,7 @@
     "owner": "#587",
     "reason": "Test coverage. The stored preset mark and record checks use existing session, publication and outcome types.",
     "review": "Remove session references with #587 and reassess package imports for #591.",
-    "sha256": "520e320cadc5f1cf2c8aaeef63a7c4f0c619e64c3c38d09e5723db456082c7fe"
+    "sha256": "8a02d4c95836b2301ad2fecfba3b82975f2df42cf2f108664dd6058e41212cd8"
   },
   "android/app/src/test/java/com/oppzippy/openscq30/ui/StoredPresetSelectionRobolectricTest.kt": {
     "owner": "#591",
@@ -479,6 +485,12 @@
     "review": "Reconcile path and crate references in #585 and #589 without changing the existing Desktop migration.",
     "sha256": "4acc7fab3208c102439f493f54f42ab7a5c5fcfeb940872f06031c0ecb5110a9"
   },
+  "desktop/src/pilot/audio.rs": {
+    "owner": "#579",
+    "reason": "The comparison window parameter is unchanged on four renamed audio handlers.",
+    "review": "Remove with the comparison window in #579.",
+    "sha256": "0e3fb9372dbda9ff1b3dd12b96ea0a66ff4a0aa3b4feae48fea22c04c9287693"
+  },
   "desktop/src/pilot/devices.rs": {
     "owner": "#585",
     "reason": "The existing Desktop bindings use their current path and crate names; only the SQLite storage type changes.",
@@ -490,6 +502,12 @@
     "reason": "The existing Desktop bindings use their current path and crate names; only the SQLite storage type changes.",
     "review": "Reconcile path and crate references in #585 and #589 without changing the existing Desktop migration.",
     "sha256": "76237d5aa1209387a4ef6e419d981af6410a38e1e53a338308234d2a0d6cda91"
+  },
+  "desktop/src/pilot/mod.rs": {
+    "owner": "#579",
+    "reason": "The comparison window still calls the same four audio handlers under their new names.",
+    "review": "Remove with the comparison window in #579.",
+    "sha256": "645f96916bfa9733b182c7f27e17e166ba7b16d26bdec5a065609ff66b2a75ce"
   },
   "desktop/tests/entrypoint.rs": {
     "owner": "#569",
@@ -551,6 +569,12 @@
     "review": "Keep historical evidence pinned; review active references again in #592.",
     "sha256": "7163043f75b458d1315a2fc333ca5eb3b339a66a164793f37463ed638c252519"
   },
+  "docs/model-parity-android.json": {
+    "owner": "#591",
+    "reason": "The quick preset evidence links point to the current Android namespace and view model.",
+    "review": "Update the Kotlin paths and references during #591.",
+    "sha256": "0a38e4bea158004aca7f23ad1f7fca28782ccc6fef55968df54c3ea1a8a091ee"
+  },
   "docs/model-parity-android.md": {
     "owner": "#571",
     "reason": "The Android SQLite path remains unchanged while its native storage type reference is updated.",
@@ -591,7 +615,7 @@
     "owner": "#593",
     "reason": "The registry keys name existing Android source paths for the staged session and package migrations.",
     "review": "Recompute on each path change and drop this entry with the last affected key in #587 and #591.",
-    "sha256": "596eab91588feab2fd21f827f2f03ca2019888dc4cafcf36e8eea4ee87871e03"
+    "sha256": "2bb3c164c168904931ece9a5ec06c264d867230d49e7c65c46541406ad562329"
   },
   "scripts/dedup_metrics.py": {
     "owner": "#553",

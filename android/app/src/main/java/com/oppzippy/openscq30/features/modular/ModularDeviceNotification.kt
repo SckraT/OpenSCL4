@@ -148,7 +148,7 @@ internal object ModularDeviceNotification {
                     PendingIntent.getBroadcast(
                         context,
                         ACTION_REQUEST_QUICK_PRESET + slot.slotIndex,
-                        ModularPilotActionReceiver.quickPresetIntent(
+                        ModularPilotActionReceiver.applyStoredQuickPresetIntent(
                             context,
                             revision.sequence,
                             openId,

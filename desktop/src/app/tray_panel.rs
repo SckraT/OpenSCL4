@@ -474,7 +474,7 @@ impl TrayPanelView {
                         .iter()
                         .any(|mode| mode.enabled && mode.key == *key)
             }
-            TrayPanelAction::ApplyPreset(key) => {
+            TrayPanelAction::ApplyStoredQuickPreset(key) => {
                 self.is_current()
                     && self
                         .presets
@@ -504,7 +504,7 @@ impl TrayPanelView {
             return None;
         }
         let preset_revision = match &action {
-            TrayPanelAction::ApplyPreset(key) => self
+            TrayPanelAction::ApplyStoredQuickPreset(key) => self
                 .presets
                 .iter()
                 .find(|preset| preset.key == *key && preset.enabled)
@@ -549,7 +549,7 @@ impl TrayPanelView {
             return false;
         }
         match &request.action {
-            TrayPanelAction::ApplyPreset(key) => self.presets.iter().any(|preset| {
+            TrayPanelAction::ApplyStoredQuickPreset(key) => self.presets.iter().any(|preset| {
                 preset.key == *key && preset.enabled && preset.revision == request.preset_revision
             }),
             _ => true,
@@ -585,7 +585,7 @@ pub fn apply_airplane_mode_visibility(view: &mut TrayPanelView, visible: bool) {
 pub struct TrayPanelRequest {
     pub action: TrayPanelAction,
     pub stamp: TrayPanelStamp,
-    /// The saved record's version token when this request was admitted; only meaningful for `ApplyPreset`.
+    /// The saved record's version token when this request was admitted; only meaningful for `ApplyStoredQuickPreset`.
     pub preset_revision: u64,
 }
 
@@ -604,7 +604,7 @@ pub enum TrayPanelAction {
     /// Select the sound mode with this stable key.
     ChooseMode(String),
     /// Apply the saved quick preset with this stable key.
-    ApplyPreset(String),
+    ApplyStoredQuickPreset(String),
 }
 
 /// The release client's model for a modular driver, derived from the shared public code rather than a second table.
@@ -835,11 +835,11 @@ mod tests {
         let view = sample_view();
         assert!(view.is_current());
         assert!(view.accepts(&TrayPanelAction::ChooseMode("Normal".into())));
-        assert!(view.accepts(&TrayPanelAction::ApplyPreset("Work".into())));
+        assert!(view.accepts(&TrayPanelAction::ApplyStoredQuickPreset("Work".into())));
         assert!(view.accepts(&TrayPanelAction::Open));
         assert!(view.accepts(&TrayPanelAction::Quit));
         assert!(!view.accepts(&TrayPanelAction::ChooseMode("AirplaneMode".into())));
-        assert!(!view.accepts(&TrayPanelAction::ApplyPreset("Empty".into())));
+        assert!(!view.accepts(&TrayPanelAction::ApplyStoredQuickPreset("Empty".into())));
         assert!(!view.accepts(&TrayPanelAction::ChooseMode("".into())));
         assert!(!view.accepts(&TrayPanelAction::Connect));
         assert!(!view.accepts(&TrayPanelAction::Retry));
@@ -849,7 +849,7 @@ mod tests {
         recovering.connection = TrayPanelConnection::Recovering;
         assert!(!recovering.is_current());
         assert!(!recovering.accepts(&TrayPanelAction::ChooseMode("Normal".into())));
-        assert!(!recovering.accepts(&TrayPanelAction::ApplyPreset("Work".into())));
+        assert!(!recovering.accepts(&TrayPanelAction::ApplyStoredQuickPreset("Work".into())));
 
         let mut disconnected = view.clone();
         disconnected.connection = TrayPanelConnection::Disconnected;
@@ -867,7 +867,7 @@ mod tests {
         let mut pending = view.clone();
         pending.pending_mode = Some("NoiseCanceling".into());
         assert!(!pending.accepts(&TrayPanelAction::ChooseMode("Normal".into())));
-        assert!(!pending.accepts(&TrayPanelAction::ApplyPreset("Work".into())));
+        assert!(!pending.accepts(&TrayPanelAction::ApplyStoredQuickPreset("Work".into())));
         assert!(!pending.accepts(&TrayPanelAction::Connect));
         assert!(!pending.accepts(&TrayPanelAction::Retry));
         assert!(pending.accepts(&TrayPanelAction::Open));
@@ -894,7 +894,7 @@ mod tests {
                 .is_none()
         );
         assert!(
-            view.admit(TrayPanelAction::ApplyPreset("Empty".into()))
+            view.admit(TrayPanelAction::ApplyStoredQuickPreset("Empty".into()))
                 .is_none()
         );
 
@@ -959,13 +959,13 @@ mod tests {
             ],
             states
         );
-        assert!(view.accepts(&TrayPanelAction::ApplyPreset("Work".into())));
-        assert!(view.accepts(&TrayPanelAction::ApplyPreset("Commute".into())));
+        assert!(view.accepts(&TrayPanelAction::ApplyStoredQuickPreset("Work".into())));
+        assert!(view.accepts(&TrayPanelAction::ApplyStoredQuickPreset("Commute".into())));
 
         let mut pending = view.clone();
         pending.pending_preset = Some("Commute".into());
         assert!(pending.busy());
-        assert!(!pending.accepts(&TrayPanelAction::ApplyPreset("Work".into())));
+        assert!(!pending.accepts(&TrayPanelAction::ApplyStoredQuickPreset("Work".into())));
 
         let mut partial = view.clone();
         partial.notice = TrayPanelNotice::PartialPreset;

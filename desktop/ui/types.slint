@@ -568,18 +568,17 @@ export global Actions {
     callback layout-visible(int, bool);
     callback layout-move(int, int);
     callback layout-use(int);
-    callback apply-preset(string);
-    callback eq-preset(string);
+    callback apply-stored-quick-preset(string);
+    callback apply-factory-equalizer-preset(string);
     callback eq-expand(bool);
     // a band while it is dragged, and once it is let go
-    callback eq-preview(int, int);
-    callback eq-commit(int, int);
+    callback set-live-equalizer(int, int);
     callback eq-type(int, string);
     callback eq-reset();
-    callback eq-apply(string);
+    callback apply-equalizer-profile(string);
     // the name, and whether to replace the profile of that name
-    callback eq-save(string, bool);
-    callback eq-delete(string);
+    callback save-equalizer-profile(string, bool);
+    callback delete-equalizer-profile(string);
     callback eq-export-one(string);
     // a profile chosen for export or not, or all of them with ""
     callback eq-export-choose(string, bool);
@@ -591,12 +590,12 @@ export global Actions {
     // one old profile to move, or all of them with ""
     callback eq-migrate(string);
     // the name, and whether to replace the values of the preset of that name
-    callback preset-create(string, bool);
+    callback save-quick-preset(string, bool);
     // the preset to edit, or "" to close the editor
     callback preset-edit(string);
-    callback preset-toggle(PresetTarget, string, bool);
+    callback set-quick-preset-field-enabled(PresetTarget, string, bool);
     callback preset-load(string);
-    callback preset-delete(PresetTarget);
+    callback delete-quick-preset(PresetTarget);
     // the app's settings: as in the system, light, dark; purple, sage, rose; as the theme, silver, black;
     // tiles, the scale; 100, 110 or 125 percent; as in the system, Russian, English
     callback set-app-theme(int);

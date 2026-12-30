@@ -154,16 +154,16 @@ component EqualizerChart inherits Rectangle {
         pointer-event(event) => {
             if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
                 root.dragged = root.band-at(self.mouse-x);
-                Actions.eq-preview(root.dragged, root.value-at(self.mouse-y));
+                Actions.set-live-equalizer(root.dragged, root.value-at(self.mouse-y));
             }
             if event.kind == PointerEventKind.up && root.dragged >= 0 {
-                Actions.eq-commit(root.dragged, root.value-at(self.mouse-y));
+                Actions.set-live-equalizer(root.dragged, root.value-at(self.mouse-y));
                 root.dragged = -1;
             }
         }
         moved => {
             if self.pressed && root.dragged >= 0 {
-                Actions.eq-preview(root.dragged, root.value-at(self.mouse-y));
+                Actions.set-live-equalizer(root.dragged, root.value-at(self.mouse-y));
             }
         }
     }
@@ -184,8 +184,8 @@ component BandSlider inherits Rectangle {
     accessible-value-minimum: minimum;
     accessible-value-maximum: maximum;
     accessible-value-step: 1;
-    accessible-action-increment => { Actions.eq-commit(index, min(maximum, band.value + 1)); }
-    accessible-action-decrement => { Actions.eq-commit(index, max(minimum, band.value - 1)); }
+    accessible-action-increment => { Actions.set-live-equalizer(index, min(maximum, band.value + 1)); }
+    accessible-action-decrement => { Actions.set-live-equalizer(index, max(minimum, band.value - 1)); }
     forward-focus: keys;
 
     pure function value-at(y: length) -> int {
@@ -228,11 +228,11 @@ component BandSlider inherits Rectangle {
     keys := FocusScope {
         key-pressed(event) => {
             if event.text == Key.UpArrow || event.text == Key.RightArrow {
-                Actions.eq-commit(root.index, min(root.maximum, root.band.value + 1));
+                Actions.set-live-equalizer(root.index, min(root.maximum, root.band.value + 1));
                 return accept;
             }
             if event.text == Key.DownArrow || event.text == Key.LeftArrow {
-                Actions.eq-commit(root.index, max(root.minimum, root.band.value - 1));
+                Actions.set-live-equalizer(root.index, max(root.minimum, root.band.value - 1));
                 return accept;
             }
             reject
@@ -243,15 +243,15 @@ component BandSlider inherits Rectangle {
         pointer-event(event) => {
             if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
                 keys.focus();
-                Actions.eq-preview(root.index, root.value-at(self.mouse-y));
+                Actions.set-live-equalizer(root.index, root.value-at(self.mouse-y));
             }
             if event.kind == PointerEventKind.up && event.button == PointerEventButton.left {
-                Actions.eq-commit(root.index, root.value-at(self.mouse-y));
+                Actions.set-live-equalizer(root.index, root.value-at(self.mouse-y));
             }
         }
         moved => {
             if self.pressed {
-                Actions.eq-preview(root.index, root.value-at(self.mouse-y));
+                Actions.set-live-equalizer(root.index, root.value-at(self.mouse-y));
             }
         }
     }
@@ -395,11 +395,11 @@ component ProfileRow inherits Rectangle {
     background: touch.has-hover && enabled ? Theme.hover : transparent;
     accessible-role: button;
     accessible-label: EqText.profile-label(profile);
-    accessible-action-default => { if enabled { Actions.eq-apply(profile.name); } }
+    accessible-action-default => { if enabled { Actions.apply-equalizer-profile(profile.name); } }
     touch := TouchArea {
         enabled: root.enabled;
         mouse-cursor: pointer;
-        clicked => { Actions.eq-apply(root.profile.name); }
+        clicked => { Actions.apply-equalizer-profile(root.profile.name); }
     }
     HorizontalLayout {
         padding: 6px;
@@ -693,7 +693,7 @@ component MainColumn inherits VerticalLayout {
                 // any frame. The release window keeps its previous chip behaviour (`AppState.pilot-limited` is the
                 // closed pilot's own switch); this PR does not change the release client.
                 enabled: !(AppState.pilot-limited && AppState.one-earbud);
-                clicked => { Actions.eq-preset(preset.value); }
+                clicked => { Actions.apply-factory-equalizer-preset(preset.value); }
             }
         }
         if AppState.eq-preset-count > AppState.eq-presets.length || AppState.eq-expanded: HorizontalLayout {
@@ -799,7 +799,7 @@ export component SaveProfileDialog inherits DialogFrame {
                 label: @tr("Name");
                 placeholder: @tr("My sound");
                 edited => { AppState.eq-save-state = ProfileSaveState.editing; }
-                accepted => { Actions.eq-save(name.text, AppState.eq-save-state == ProfileSaveState.confirm-replace); }
+                accepted => { Actions.save-equalizer-profile(name.text, AppState.eq-save-state == ProfileSaveState.confirm-replace); }
                 init => { self.focus(); }
             }
             if AppState.eq-save-state != ProfileSaveState.editing: Text {
@@ -824,7 +824,7 @@ export component SaveProfileDialog inherits DialogFrame {
                 kind: ButtonKind.primary;
                 has-icon: true;
                 icon: Icons.save;
-                clicked => { Actions.eq-save(name.text, AppState.eq-save-state == ProfileSaveState.confirm-replace); }
+                clicked => { Actions.save-equalizer-profile(name.text, AppState.eq-save-state == ProfileSaveState.confirm-replace); }
             }
         }
     }
@@ -836,7 +836,7 @@ export component DeleteProfileDialog inherits ConfirmDialog {
     action-label: @tr("Delete");
     cancel => { AppState.eq-deleting = ""; }
     confirm => {
-        Actions.eq-delete(AppState.eq-deleting);
+        Actions.delete-equalizer-profile(AppState.eq-deleting);
         AppState.eq-deleting = "";
     }
 }

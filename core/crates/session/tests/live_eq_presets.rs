@@ -28,15 +28,15 @@ mod tests {
 
         // Three rapid positions merge; the write starts only after the interval.
         handle
-            .set_eq_live(curve(0xfefe, 60))
+            .set_live_equalizer(curve(0xfefe, 60))
             .expect("queue first position");
         tokio::time::sleep(Duration::from_millis(20)).await;
         handle
-            .set_eq_live(curve(0xfefe, 30))
+            .set_live_equalizer(curve(0xfefe, 30))
             .expect("queue second position");
         tokio::time::sleep(Duration::from_millis(20)).await;
         handle
-            .set_eq_live(curve(0xfefe, -60))
+            .set_live_equalizer(curve(0xfefe, -60))
             .expect("queue third position");
         let written_at = Instant::now();
 
@@ -58,7 +58,7 @@ mod tests {
         let handle = start(VirtualA3062);
         handle.confirmed_view().await.expect("initial A3062 state");
         handle
-            .set_eq_live(curve(0xfefe, 60))
+            .set_live_equalizer(curve(0xfefe, 60))
             .expect("queue a pending position");
         // Let the session accept the value before dispatching the preset.
         tokio::time::sleep(Duration::from_millis(10)).await;
@@ -91,7 +91,9 @@ mod tests {
         let handle = start(VirtualA3062);
         handle.confirmed_view().await.expect("initial A3062 state");
         let live = curve(0xfefe, -60);
-        handle.set_eq_live(live).expect("queue a pending position");
+        handle
+            .set_live_equalizer(live)
+            .expect("queue a pending position");
         tokio::time::sleep(Duration::from_millis(10)).await;
 
         let preset = handle
@@ -169,7 +171,7 @@ mod tests {
             .expect("queue preset");
         handle
             .clone()
-            .set_eq_live(live_curve)
+            .set_live_equalizer(live_curve)
             .expect("publish the next live position");
 
         let CommandOutcome::Applied(applied) = preset.wait().await.expect("preset confirmed")
@@ -192,7 +194,7 @@ mod tests {
         handle.confirmed_view().await.expect("initial A3062 state");
         let preset_curve = curve(5, -30);
         handle
-            .set_eq_live(curve(0xfefe, 60))
+            .set_live_equalizer(curve(0xfefe, 60))
             .expect("publish the earlier live position");
         let preset = handle
             .clone()
@@ -215,7 +217,9 @@ mod tests {
         let handle = start(VirtualA3062);
         handle.confirmed_view().await.expect("initial A3062 state");
         let live_curve = curve(0xfefe, 60);
-        handle.set_eq_live(live_curve).expect("publish an EQ curve");
+        handle
+            .set_live_equalizer(live_curve)
+            .expect("publish an EQ curve");
         wait_for_curve(&handle, live_curve).await;
 
         let preset = handle
@@ -252,14 +256,14 @@ mod tests {
             );
             assert_eq!(handle.subscribe().borrow().connection, initial.connection);
             assert_eq!(
-                handle.set_eq_live(invalid),
+                handle.set_live_equalizer(invalid),
                 Err(DispatchError::InvalidEqualizer)
             );
         }
 
         let pending = curve(0xfefe, 60);
         handle
-            .set_eq_live(pending)
+            .set_live_equalizer(pending)
             .expect("publish a valid pending curve");
         let invalid = handle
             .dispatch(SessionCommand::ApplyQuickPreset(QuickPresetValues {
@@ -281,7 +285,7 @@ mod tests {
         let handle = start(VirtualD1301);
         handle.confirmed_view().await.expect("initial state");
         assert_eq!(
-            handle.set_eq_live(curve(0xfefe, 60)),
+            handle.set_live_equalizer(curve(0xfefe, 60)),
             Err(DispatchError::UnsupportedEqualizer)
         );
         handle.close().await.expect("release the link");
@@ -295,7 +299,7 @@ mod tests {
         let handle = start(VirtualA3949);
         let initial = handle.confirmed_view().await.expect("initial state");
         assert_eq!(
-            handle.set_eq_live(curve(0xfefe, 60)),
+            handle.set_live_equalizer(curve(0xfefe, 60)),
             Err(DispatchError::InvalidEqualizer)
         );
         assert_eq!(handle.subscribe().borrow().connection, initial.connection);

@@ -145,7 +145,7 @@ internal class ModularPilotActionHandler(
     private val processId: String,
     private val disconnect: suspend (ModularPilotActionRequest) -> Unit,
     private val retry: suspend (ModularPilotActionRequest) -> Unit,
-    private val quickPreset: suspend (ModularPilotActionRequest) -> Unit = {},
+    private val applyStoredQuickPreset: suspend (ModularPilotActionRequest) -> Unit = {},
     private val setSetting: suspend (ModularPilotActionRequest) -> Unit = {},
     /** The revision of the displayed snapshot, when the caller has one to compare. */
     private val currentSnapshotRevision: (() -> Long)? = null,
@@ -207,7 +207,7 @@ internal class ModularPilotActionHandler(
                 when (request.action) {
                     ModularPilotAction.DISCONNECT -> disconnect(request)
                     ModularPilotAction.RETRY -> retry(request)
-                    ModularPilotAction.QUICK_PRESET -> quickPreset(request)
+                    ModularPilotAction.QUICK_PRESET -> applyStoredQuickPreset(request)
                     ModularPilotAction.SET_SETTING -> setSetting(request)
                 }
             }

@@ -41,7 +41,7 @@ internal class ModularSettingsWriter(
         snapshotRevision: Long,
         sessionToken: ModularSessionToken,
     ) -> ModularPilotWriteOutcome,
-    private val writeLiveEqualizer: suspend (
+    private val setLiveEqualizerOnDevice: suspend (
         value: Value,
         snapshotRevision: Long,
         sessionToken: ModularSessionToken,
@@ -429,7 +429,7 @@ internal class ModularSettingsWriter(
      * confirmed snapshot: the confirmed curve arrives with a later session revision. A typed refusal is
      * shown through the same feedback as a catalog write; a result of a replaced session is dropped.
      */
-    fun submitLiveEqualizer(displayed: ModularPilotState, values: List<Short>) {
+    fun setLiveEqualizer(displayed: ModularPilotState, values: List<Short>) {
         if (values.isEmpty() || isControlBlocked()) return
         val token = displayed.sessionToken ?: return
         val snapshotRevision = displayed.view.revision
@@ -443,7 +443,7 @@ internal class ModularSettingsWriter(
                     if (isStale(startEpoch) || isControlBlocked() || synchronized(lock) { batchActive }) {
                         return@withLock null
                     }
-                    writeLiveEqualizer(Value.I16VecValue(values), snapshotRevision, token)
+                    setLiveEqualizerOnDevice(Value.I16VecValue(values), snapshotRevision, token)
                 }
             } catch (_: ModularSessionReplacedException) {
                 ModularPilotLiveEqualizerOutcome.Rejected(ModularPilotRejection.STALE_SESSION)

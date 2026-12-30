@@ -196,7 +196,7 @@ fn enabled_fields(
         })
 }
 
-pub fn toggle_field(
+pub fn set_field_enabled(
     connection: &Connection,
     model: DeviceModel,
     name: String,
@@ -533,7 +533,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn toggle_field_through_database() {
+    async fn set_field_enabled_through_database() {
         let db = SqliteDatabase::new_in_memory().await.unwrap();
         let test_data = test_data();
         for preset in &test_data {
@@ -546,7 +546,7 @@ mod tests {
             .await
             .unwrap();
 
-        db.toggle_quick_preset_field(
+        db.set_quick_preset_field_enabled(
             DeviceModel::SoundcoreA3004,
             "Preset 1".into(),
             SettingId::AmbientSoundMode,
@@ -618,7 +618,7 @@ mod tests {
     }
 
     #[test]
-    fn toggle_all_legacy_duplicate_fields_preserving_order_and_values() {
+    fn set_all_legacy_duplicate_fields_enabled_preserving_order_and_values() {
         let connection = legacy_connection();
         let preset = legacy_duplicate_preset();
         let mut expected_fields = serde_json::to_value(&preset.fields).unwrap();
@@ -637,8 +637,8 @@ mod tests {
                 .unwrap();
         }
 
-        for is_enabled in [false, true] {
-            toggle_field(
+        for is_enabled in [false, false, true, true] {
+            set_field_enabled(
                 &connection,
                 DeviceModel::SoundcoreA3954,
                 preset.name.clone(),
@@ -712,7 +712,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn toggle_field_on_nonexistant_preset() {
+    async fn set_field_enabled_on_nonexistent_preset() {
         let db = SqliteDatabase::new_in_memory().await.unwrap();
         let test_data = test_data();
         for preset in &test_data {
@@ -722,7 +722,7 @@ mod tests {
         }
 
         let err = db
-            .toggle_quick_preset_field(
+            .set_quick_preset_field_enabled(
                 DeviceModel::SoundcoreA3004,
                 "Preset Does Not Exist".into(),
                 SettingId::AmbientSoundMode,
@@ -735,7 +735,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn toggle_field_on_nonexistant_field() {
+    async fn set_field_enabled_on_nonexistent_field() {
         let db = SqliteDatabase::new_in_memory().await.unwrap();
         let test_data = test_data();
         for preset in &test_data {
@@ -745,7 +745,7 @@ mod tests {
         }
 
         let err = db
-            .toggle_quick_preset_field(
+            .set_quick_preset_field_enabled(
                 DeviceModel::SoundcoreA3004,
                 "Preset 1".into(),
                 SettingId::FirmwareVersionLeft,

@@ -111,7 +111,7 @@ class MigratedRoomQuickPresetSlotTest {
             val presetRevision =
                 (storedPresets.identities(slot.deviceModel) as StoredQuickPresetIdentities.Available)
                     .identities.single { it.name == slot.name }.revision
-            val applied = storedPresets.apply(
+            val applied = storedPresets.applyStoredQuickPreset(
                 modularDeviceService,
                 slot.deviceModel,
                 slot.name,

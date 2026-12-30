@@ -49,10 +49,10 @@ class StoredPresetSelectionRobolectricTest {
                 quickPresets = displayed.presets,
                 settings = emptyList(),
                 lastAppliedName = null,
-                onActivate = {},
-                onCreate = {},
+                onApplyStoredQuickPreset = {},
+                onSaveQuickPreset = {},
                 onEdit = {},
-                onDelete = { requests += requireNotNull(displayed.storedPresetTarget(it)) },
+                onDeleteQuickPreset = { requests += requireNotNull(displayed.storedPresetTarget(it)) },
             )
         }
         compose.onNodeWithContentDescription(app.getString(R.string.sound_preset_more, shown.name))
@@ -75,8 +75,8 @@ class StoredPresetSelectionRobolectricTest {
             SoundPresetEditorPage(
                 quickPreset = shown,
                 settings = emptyMap(),
-                onToggleSetting = { preset, field, enabled -> requests += Triple(preset, field, enabled) },
-                onLoadCurrentSettings = {},
+                onSetQuickPresetFieldEnabled = { preset, field, enabled -> requests += Triple(preset, field, enabled) },
+                onSaveQuickPreset = {},
             )
         }
         compose.onNode(isToggleable()).performScrollTo().performClick()

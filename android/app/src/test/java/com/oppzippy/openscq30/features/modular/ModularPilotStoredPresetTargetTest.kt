@@ -55,7 +55,7 @@ class ModularPilotStoredPresetTargetTest {
         val first = rig.viewModel(library)
         rig.awaitReady(first)
         val displayed = awaitState(first) { it.storedPresetTargets.isNotEmpty() }
-        first.applyStoredPreset(displayed.storedPresetTargets.single())
+        first.applyStoredQuickPreset(displayed.storedPresetTargets.single())
         awaitState(first) { it.storedPresetResult != null }
         val published = rig.coordinator.pilotState.value
         assertEquals(record, published.lastAppliedPreset)
@@ -94,7 +94,7 @@ class ModularPilotStoredPresetTargetTest {
         rig.replaceSession(expectedBridges = 2)
         awaitState(viewModel) { it.snapshot?.model == "A3062" && it.storedPresetTargets.isNotEmpty() }
 
-        viewModel.applyStoredPreset(card)
+        viewModel.applyStoredQuickPreset(card)
 
         assertTrue("a card of another model is not applied", storedPresets.applied.isEmpty())
         assertNull(viewModel.uiState.value.storedPresetResult)
@@ -119,7 +119,7 @@ class ModularPilotStoredPresetTargetTest {
             it.sessionToken != card.sessionToken && it.storedPresetTargets.isNotEmpty()
         }
 
-        viewModel.applyStoredPreset(card)
+        viewModel.applyStoredQuickPreset(card)
 
         assertTrue("a card of a replaced session is not applied", storedPresets.applied.isEmpty())
         assertNull(viewModel.uiState.value.storedPresetResult)
@@ -214,7 +214,7 @@ class ModularPilotStoredPresetTargetTest {
         val viewModel = rig.viewModel(storedPresets)
         rig.awaitReady(viewModel)
         val card = awaitState(viewModel) { it.storedPresetTargets.isNotEmpty() }.storedPresetTargets.single()
-        viewModel.applyStoredPreset(card)
+        viewModel.applyStoredQuickPreset(card)
         applyStarted.await()
 
         // The connection is replaced by a new generation of the same session while the attempt is in
@@ -265,7 +265,7 @@ class ModularPilotStoredPresetTargetTest {
         val viewModel = rig.viewModel(storedPresets)
         rig.awaitReady(viewModel)
         val card = awaitState(viewModel) { it.storedPresetTargets.isNotEmpty() }.storedPresetTargets.single()
-        viewModel.applyStoredPreset(card)
+        viewModel.applyStoredQuickPreset(card)
         applyStarted.await()
 
         // Another device of the same model replaces the session while the attempt is in flight.
@@ -319,7 +319,7 @@ class ModularPilotStoredPresetTargetTest {
             StoredQuickPresetIdentities.Available(listOf(StoredQuickPresetIdentity("X", 1L)))
         }
         val library = object : StoredQuickPresetLibrary by presets {
-            override suspend fun apply(
+            override suspend fun applyStoredQuickPreset(
                 service: ModularDeviceService,
                 model: String,
                 name: String,
@@ -342,7 +342,7 @@ class ModularPilotStoredPresetTargetTest {
         val vm = rig.viewModel(library)
         rig.awaitReady(vm)
         val card = awaitState(vm) { it.storedPresetTargets.isNotEmpty() }.storedPresetTargets.single()
-        vm.applyStoredPreset(card)
+        vm.applyStoredQuickPreset(card)
         started.await()
         rig.replaceSession(expectedBridges = 2)
         awaitState(vm) { it.sessionToken != card.sessionToken && it.storedPresetTargets.isNotEmpty() }

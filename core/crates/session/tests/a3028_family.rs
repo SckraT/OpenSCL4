@@ -457,7 +457,9 @@ mod tests {
                 preset_id: 0,
                 volume_adjustments: [0; 10],
             };
-            handle.set_eq_live(requested).expect("accept live curve");
+            handle
+                .set_live_equalizer(requested)
+                .expect("accept live curve");
             let applied = wait_for_equalizer(&handle, requested).await;
             assert_eq!(applied.equalizer, Some(requested));
             handle.close().await.expect("close virtual link");

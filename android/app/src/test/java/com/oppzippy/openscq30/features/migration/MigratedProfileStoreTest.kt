@@ -229,7 +229,7 @@ class MigratedProfileStoreTest {
             val presetRevision =
                 (storedPresets.identities(slot.deviceModel) as StoredQuickPresetIdentities.Available)
                     .identities.single { it.name == slot.name }.revision
-            val applied = storedPresets.apply(
+            val applied = storedPresets.applyStoredQuickPreset(
                 modularDeviceService,
                 slot.deviceModel,
                 slot.name,
@@ -280,7 +280,7 @@ class MigratedProfileStoreTest {
                 (storedPresets.identities(fixture.model) as StoredQuickPresetIdentities.Available)
                     .identities.single { it.name == fixture.preset }.revision
             val failure = runCatching {
-                storedPresets.apply(
+                storedPresets.applyStoredQuickPreset(
                     modularDeviceService,
                     // The slot of another model with the same name must not be
                     // applied to the connected A3954.

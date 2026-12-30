@@ -901,7 +901,7 @@ mod tests {
             Err(DispatchError::EqualizerUnavailable)
         ));
         assert_eq!(
-            handle.set_eq_live(curve()),
+            handle.set_live_equalizer(curve()),
             Err(DispatchError::EqualizerUnavailable)
         );
         handle.close().await.expect("release the link");

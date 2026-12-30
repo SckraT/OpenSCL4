@@ -214,9 +214,12 @@ internal fun ModularEqualizerPage(
                     ) {
                         preset.select.options.forEachIndexed { index, option ->
                             val selected = displayedPreset == option
+                            val applyFactoryEqualizerPreset = {
+                                setSettings(listOf(PRESET_PROFILE to option.toValue()))
+                            }
                             FilterChip(
                                 selected = selected,
-                                onClick = { setSettings(listOf(PRESET_PROFILE to option.toValue())) },
+                                onClick = applyFactoryEqualizerPreset,
                                 enabled = presetEnabled,
                                 label = {
                                     Text(

@@ -98,7 +98,7 @@ pub struct TrayHandlers {
     /// Selects the sound mode at a position of the menu's published mode list.
     pub choose_mode: Option<Box<dyn Fn(i32)>>,
     /// Applies the quick preset with the user's saved name from the menu.
-    pub apply_preset: Option<TrayPresetHandler>,
+    pub apply_stored_quick_preset: Option<TrayPresetHandler>,
     /// Switches LDAC from the Linux menu item.
     pub set_ldac: Option<Box<dyn Fn(bool)>>,
 }
@@ -224,8 +224,8 @@ impl TrayBinding {
         if let Some(choose_mode) = handlers.choose_mode {
             icon.on_choose_mode(choose_mode);
         }
-        if let Some(apply_preset) = handlers.apply_preset {
-            icon.on_apply_preset(move |name| apply_preset(name.as_str()));
+        if let Some(apply_stored_quick_preset) = handlers.apply_stored_quick_preset {
+            icon.on_apply_stored_quick_preset(move |name| apply_stored_quick_preset(name.as_str()));
         }
         if let Some(set_ldac) = handlers.set_ldac {
             icon.on_set_ldac(set_ldac);

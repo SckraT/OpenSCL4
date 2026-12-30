@@ -163,7 +163,7 @@ fun ModularPilotScreen(
                         failure = state.storedPresetsFailure,
                         result = state.storedPresetResult,
                         canApply = state.canApplyStoredPreset,
-                        onApply = viewModel::applyStoredPreset,
+                        onApplyStoredQuickPreset = viewModel::applyStoredQuickPreset,
                     )
                 }
             }
@@ -326,7 +326,7 @@ private fun StoredPresetsCard(
     failure: StoredQuickPresetFailure?,
     result: ModularPilotStoredPresetResult?,
     canApply: Boolean,
-    onApply: (StoredQuickPresetTarget) -> Unit,
+    onApplyStoredQuickPreset: (StoredQuickPresetTarget) -> Unit,
 ) {
     Surface(
         shape = MaterialTheme.shapes.medium,
@@ -359,7 +359,7 @@ private fun StoredPresetsCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                     OutlinedButton(
-                        onClick = { onApply(target) },
+                        onClick = { onApplyStoredQuickPreset(target) },
                         enabled = canApply,
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) {

@@ -317,7 +317,7 @@ pub(super) fn run() -> anyhow::Result<()> {
                 quit: Box::new(quit_from_tray),
                 connect: Some(Box::new(reconnect_from_tray)),
                 choose_mode: Some(Box::new(tray_choose_menu_mode)),
-                apply_preset: Some(Box::new(tray_apply_preset_menu)),
+                apply_stored_quick_preset: Some(Box::new(tray_apply_stored_quick_preset_menu)),
                 set_ldac: Some(Box::new(tray_set_ldac_menu)),
             },
             #[cfg(windows)]
@@ -632,8 +632,8 @@ fn tray_choose_menu_mode(index: i32) {
     with_backend(|backend| backend.tray_menu_choose_mode(index));
 }
 
-fn tray_apply_preset_menu(name: &str) {
-    with_backend(|backend| backend.tray_menu_apply_preset(name));
+fn tray_apply_stored_quick_preset_menu(name: &str) {
+    with_backend(|backend| backend.tray_menu_apply_stored_quick_preset(name));
 }
 
 fn tray_set_ldac_menu(on: bool) {
@@ -2557,7 +2557,9 @@ mod tests {
         }
 
         // A chip sends the typed factory-preset command; the confirmed selection moves when the read-back reports it.
-        window.global::<Actions>().invoke_eq_preset("Piano".into());
+        window
+            .global::<Actions>()
+            .invoke_apply_factory_equalizer_preset("Piano".into());
         wait(&window, &events, "the confirmed Piano preset", |window| {
             window.global::<AppState>().get_eq_preset().as_str() == "Piano"
         });
@@ -6465,7 +6467,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         }
         window
             .global::<Actions>()
-            .invoke_apply_preset(PRESET.into());
+            .invoke_apply_stored_quick_preset(PRESET.into());
         wait(&window, &events, "the migrated preset applied", |window| {
             let state = window.global::<AppState>();
             state
@@ -6506,7 +6508,9 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         }
         // The migrated profile itself still applies and marks itself in effect: the library rows and the matched
         // name are republished by LibraryBinding from the new confirmed curve instead of being owned by EqBinding.
-        window.global::<Actions>().invoke_eq_apply(PROFILE.into());
+        window
+            .global::<Actions>()
+            .invoke_apply_equalizer_profile(PROFILE.into());
         wait(&window, &events, "the migrated profile applied", |window| {
             let state = window.global::<AppState>();
             state.get_eq_name().as_str() == PROFILE
@@ -6545,7 +6549,9 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             };
             (band.value, gain)
         };
-        window.global::<Actions>().invoke_eq_preview(0, gain);
+        window
+            .global::<Actions>()
+            .invoke_set_live_equalizer(0, gain);
         {
             let app = window.global::<AppState>();
             assert_ne!(current, gain);
@@ -6826,17 +6832,19 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         })
     }
 
-    /// The tray panel's apply-preset handler on the running backend.
-    fn tray_apply_preset(key: &str) -> bool {
+    /// The tray panel's apply-stored-quick-preset handler on the running backend.
+    fn tray_apply_stored_quick_preset(key: &str) -> bool {
         let mut applied = false;
-        with_backend(|backend| applied = backend.tray_apply_preset(key));
+        with_backend(|backend| applied = backend.tray_apply_stored_quick_preset(key));
         applied
     }
 
-    /// The tray panel's apply-preset handler for a request admitted from an earlier view.
-    fn tray_apply_preset_request(request: &crate::app::tray::TrayPanelRequest) -> bool {
+    /// The tray panel's apply-stored-quick-preset handler for a request admitted from an earlier view.
+    fn tray_apply_stored_quick_preset_request(
+        request: &crate::app::tray::TrayPanelRequest,
+    ) -> bool {
         let mut applied = false;
-        with_backend(|backend| applied = backend.tray_apply_preset_request(request));
+        with_backend(|backend| applied = backend.tray_apply_stored_quick_preset_request(request));
         applied
     }
 
@@ -6886,7 +6894,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             "the empty test library offers no presets"
         );
         assert!(panel.accepts(&TrayPanelAction::ChooseMode("Normal".into())));
-        assert!(!panel.accepts(&TrayPanelAction::ApplyPreset("Work".into())));
+        assert!(!panel.accepts(&TrayPanelAction::ApplyStoredQuickPreset("Work".into())));
         assert_eq!(1, opener.opens(), "reading the view opened no connection");
         super::stop();
     }
@@ -7176,7 +7184,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
 
         window
             .global::<Actions>()
-            .invoke_apply_preset(PRESET.into());
+            .invoke_apply_stored_quick_preset(PRESET.into());
         wait(&window, &events, "the tray preset applied", |_window| {
             tray_panel_view()
                 .presets
@@ -7232,7 +7240,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             !stale_preset.enabled,
             "a recovering link offers no preset write"
         );
-        assert!(!stale.accepts(&TrayPanelAction::ApplyPreset(PRESET.to_owned())));
+        assert!(!stale.accepts(&TrayPanelAction::ApplyStoredQuickPreset(PRESET.to_owned())));
 
         let ready_again = SessionView {
             revision: 10,
@@ -7335,7 +7343,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         assert!(view.modes.is_empty());
         assert!(view.presets.is_empty());
         assert_eq!(None, view.mode_index);
-        assert!(!view.accepts(&TrayPanelAction::ApplyPreset(PRESET.to_owned())));
+        assert!(!view.accepts(&TrayPanelAction::ApplyStoredQuickPreset(PRESET.to_owned())));
         assert_eq!(1, opener.opens());
         super::stop();
     }
@@ -8564,7 +8572,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let actions = window.global::<Actions>();
 
         // The saved preset and a second user-named preset are the same list the presets page shows.
-        actions.invoke_preset_create("Второй".into(), false);
+        actions.invoke_save_quick_preset("Второй".into(), false);
         wait(&window, &events, "the second saved preset", |window| {
             window.global::<AppState>().get_preset_cards().row_count() == 2
         });
@@ -8586,12 +8594,12 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             "nothing was applied on this connection"
         );
         let admitted = before
-            .admit(TrayPanelAction::ApplyPreset(PRESET.into()))
+            .admit(TrayPanelAction::ApplyStoredQuickPreset(PRESET.into()))
             .expect("the ready view admits the saved preset");
 
         window.hide().expect("the headless main window hides");
         assert!(
-            tray_apply_preset(PRESET),
+            tray_apply_stored_quick_preset(PRESET),
             "the existing apply path accepted the tray request"
         );
         let pending = tray_panel_view();
@@ -8603,12 +8611,12 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             1, pending.preset_skipped,
             "the migrated preset names the enabled field outside the modular write path"
         );
-        assert!(!pending.accepts(&TrayPanelAction::ApplyPreset(PRESET.into())));
+        assert!(!pending.accepts(&TrayPanelAction::ApplyStoredQuickPreset(PRESET.into())));
         // Neither a repeat nor another preset enters the queue while the application is pending.
-        assert!(!tray_apply_preset(PRESET));
-        assert!(!tray_apply_preset("Второй"));
+        assert!(!tray_apply_stored_quick_preset(PRESET));
+        assert!(!tray_apply_stored_quick_preset("Второй"));
         assert!(
-            !tray_apply_preset_request(&admitted),
+            !tray_apply_stored_quick_preset_request(&admitted),
             "the admitted request is refused while the application is busy"
         );
         assert_eq!(1, opener.opens(), "nothing opened a second session");
@@ -8630,7 +8638,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             "the skipped-field count stays after the supported fields were applied"
         );
         assert_eq!(TrayPanelConnection::Ready, applied.connection);
-        assert!(applied.accepts(&TrayPanelAction::ApplyPreset(PRESET.into())));
+        assert!(applied.accepts(&TrayPanelAction::ApplyStoredQuickPreset(PRESET.into())));
         assert!(
             preset_marks(&window).contains(&(PRESET.to_owned(), 2)),
             "the presets page shows the same applied preset"
@@ -8660,7 +8668,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                 band.value - 10
             }
         };
-        actions.invoke_eq_preview(0, gain);
+        actions.invoke_set_live_equalizer(0, gain);
         wait(
             &window,
             &events,
@@ -8684,7 +8692,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             preset_marks(&window).iter().all(|(_, status)| *status != 2),
             "the page and the tray view agree after the main-window change"
         );
-        actions.invoke_preset_create("Третий".into(), false);
+        actions.invoke_save_quick_preset("Третий".into(), false);
         wait(&window, &events, "the third saved preset", |window| {
             window.global::<AppState>().get_preset_cards().row_count() == 3
         });
@@ -8743,7 +8751,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         assert!(preset.enabled);
         assert_ne!(TrayPresetState::AppliedLast, preset.state);
 
-        assert!(tray_apply_preset("Работа"));
+        assert!(tray_apply_stored_quick_preset("Работа"));
         assert_eq!(
             Some("Работа"),
             tray_panel_view().pending_preset.as_deref(),
@@ -8791,7 +8799,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         );
         assert_status_case(&window, "Работа", "partial");
         assert!(
-            after.accepts(&TrayPanelAction::ApplyPreset("Работа".into())),
+            after.accepts(&TrayPanelAction::ApplyStoredQuickPreset("Работа".into())),
             "after reporting the stop the panel admits the saved preset again"
         );
         // The detail stores setting ids, not a frozen translation: switching the language re-localizes it in the
@@ -8970,7 +8978,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
 
         // The ambient field is confirmed; the equalizer write then loses the link inside the session, so the real
         // typed PresetInterrupted arrives through the normal report path.
-        assert!(tray_apply_preset(preset_name));
+        assert!(tray_apply_stored_quick_preset(preset_name));
         assert_eq!(
             Some(preset_name),
             tray_panel_view().pending_preset.as_deref()
@@ -9095,7 +9103,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
 
         // The session refuses the out-of-range curve before any frame. Whether the refusal is synchronous or
         // arrives as the command's typed end, the pending mark clears and the error is named, not marked applied.
-        if tray_apply_preset("Invalid") {
+        if tray_apply_stored_quick_preset("Invalid") {
             wait(&window, &events, "the refused preset", |_| {
                 let panel = tray_panel_view();
                 panel.pending_preset.is_none() && panel.notice == TrayPanelNotice::CommandFailed
@@ -9121,7 +9129,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             "a refused preset is not marked applied"
         );
         assert!(
-            after.accepts(&TrayPanelAction::ApplyPreset("Invalid".into())),
+            after.accepts(&TrayPanelAction::ApplyStoredQuickPreset("Invalid".into())),
             "the pending mark is cleared after the failure"
         );
         super::stop();
@@ -9133,17 +9141,17 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let actions = window.global::<Actions>();
         let first = tray_panel_view();
         let request = first
-            .admit(TrayPanelAction::ApplyPreset(PRESET.into()))
+            .admit(TrayPanelAction::ApplyStoredQuickPreset(PRESET.into()))
             .expect("the ready view admits the migrated preset");
 
         // Adding another preset changes the list without changing the saved record: the same request still names
         // the same unchanged preset on the same target.
-        actions.invoke_preset_create("Второй".into(), false);
+        actions.invoke_save_quick_preset("Второй".into(), false);
         wait(&window, &events, "the second saved preset", |window| {
             window.global::<AppState>().get_preset_cards().row_count() == 2
         });
         assert!(tray_panel_view().still_admits(&request));
-        assert!(tray_apply_preset_request(&request));
+        assert!(tray_apply_stored_quick_preset_request(&request));
         wait(
             &window,
             &events,
@@ -9165,9 +9173,9 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                 .any(|preset| preset.name == "Второй" && preset.enabled)
         );
         let removed = listed
-            .admit(TrayPanelAction::ApplyPreset("Второй".into()))
+            .admit(TrayPanelAction::ApplyStoredQuickPreset("Второй".into()))
             .expect("the ready view admits the other saved preset");
-        actions.invoke_preset_delete(displayed_preset(&window, "Второй"));
+        actions.invoke_delete_quick_preset(displayed_preset(&window, "Второй"));
         wait(
             &window,
             &events,
@@ -9181,8 +9189,8 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         );
         let after_delete = tray_panel_view();
         assert!(!after_delete.still_admits(&removed));
-        assert!(!tray_apply_preset_request(&removed));
-        assert!(!tray_apply_preset("Второй"));
+        assert!(!tray_apply_stored_quick_preset_request(&removed));
+        assert!(!tray_apply_stored_quick_preset("Второй"));
         assert_eq!(None, after_delete.pending_preset);
         assert!(
             after_delete
@@ -9194,7 +9202,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         // A request from the first record is refused after switching to a second record of the same model, even
         // though the new device's view offers the same saved preset name. A fresh key on the new target works.
         let stale = tray_panel_view()
-            .admit(TrayPanelAction::ApplyPreset(PRESET.into()))
+            .admit(TrayPanelAction::ApplyStoredQuickPreset(PRESET.into()))
             .expect("the first record's ready view admits the preset");
         let previous_device = displayed_preset(&window, PRESET);
         actions.invoke_connect("1".into());
@@ -9209,9 +9217,9 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         );
         let second_target = tray_panel_view();
         assert_ne!(first.stamp, second_target.stamp);
-        assert!(second_target.accepts(&TrayPanelAction::ApplyPreset(PRESET.into())));
+        assert!(second_target.accepts(&TrayPanelAction::ApplyStoredQuickPreset(PRESET.into())));
         assert!(!second_target.still_admits(&stale));
-        assert!(!tray_apply_preset_request(&stale));
+        assert!(!tray_apply_stored_quick_preset_request(&stale));
         assert_eq!(None, second_target.pending_preset);
         assert_stale_edits_refused(&window, previous_device);
         assert!(
@@ -9222,7 +9230,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             "the second record starts without the previous target's applied mark"
         );
 
-        assert!(tray_apply_preset(PRESET));
+        assert!(tray_apply_stored_quick_preset(PRESET));
         wait(
             &window,
             &events,
@@ -9312,7 +9320,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         // The second record has the same public model code. Its own view offers the same saved names, but a request
         // admitted for the first record is stale by its stamp.
         let request = view
-            .admit(TrayPanelAction::ApplyPreset(long_name.clone()))
+            .admit(TrayPanelAction::ApplyStoredQuickPreset(long_name.clone()))
             .expect("the ready view admits the long-named preset");
         window.global::<Actions>().invoke_connect("1".into());
         wait(
@@ -9328,9 +9336,9 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         assert_eq!(names.len(), second.presets.len());
         assert_ne!(view.stamp, second.stamp);
         assert!(!second.still_admits(&request));
-        assert!(!tray_apply_preset_request(&request));
+        assert!(!tray_apply_stored_quick_preset_request(&request));
         assert_eq!(None, second.pending_preset);
-        assert!(tray_apply_preset(&long_name));
+        assert!(tray_apply_stored_quick_preset(&long_name));
         assert_eq!(
             Some(long_name.as_str()),
             tray_panel_view().pending_preset.as_deref()
@@ -9347,7 +9355,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     #[test]
     fn the_pilot_tray_clears_the_applied_mark_on_disconnect_and_does_not_replay_the_preset() {
         let (directory, window, events, opener) = migrated_window();
-        assert!(tray_apply_preset(PRESET));
+        assert!(tray_apply_stored_quick_preset(PRESET));
         wait(&window, &events, "the tray preset applied", |_| {
             tray_panel_view()
                 .presets
@@ -9406,7 +9414,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     #[test]
     fn a_new_ready_generation_without_an_intermediate_snapshot_clears_the_applied_mark() {
         let (_directory, window, events, opener) = migrated_window();
-        assert!(tray_apply_preset(PRESET));
+        assert!(tray_apply_stored_quick_preset(PRESET));
         wait(&window, &events, "the tray preset applied", |_| {
             tray_panel_view()
                 .presets
@@ -9452,7 +9460,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     #[test]
     fn a_closed_pilot_session_clears_the_applied_mark_and_keeps_the_saved_entries() {
         let (_directory, window, events, opener) = migrated_window();
-        assert!(tray_apply_preset(PRESET));
+        assert!(tray_apply_stored_quick_preset(PRESET));
         wait(&window, &events, "the tray preset applied", |_| {
             tray_panel_view()
                 .presets
@@ -9542,7 +9550,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         });
         let epoch = current_epoch();
         let generation = tray_generation();
-        assert!(tray_apply_preset(PRESET));
+        assert!(tray_apply_stored_quick_preset(PRESET));
         assert_eq!(
             Some(PRESET),
             tray_panel_view().pending_preset.as_deref(),
@@ -9578,7 +9586,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                 .all(|preset| preset.state != TrayPresetState::AppliedLast),
             "a lost confirmation is not the applied mark"
         );
-        assert!(!lost.accepts(&TrayPanelAction::ApplyPreset(PRESET.into())));
+        assert!(!lost.accepts(&TrayPanelAction::ApplyStoredQuickPreset(PRESET.into())));
         assert_eq!(
             1,
             opener.opens(),
@@ -10816,7 +10824,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                 band.value - 10
             }
         };
-        actions.invoke_eq_preview(0, gain);
+        actions.invoke_set_live_equalizer(0, gain);
         assert_eq!(
             1,
             window.global::<AppState>().get_eq_export_count(),
@@ -10974,7 +10982,11 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let marks = preset_marks(window);
 
         actions.invoke_preset_edit(PRESET.into());
-        actions.invoke_preset_toggle(stale.clone(), "manualNoiseCanceling".into(), false);
+        actions.invoke_set_quick_preset_field_enabled(
+            stale.clone(),
+            "manualNoiseCanceling".into(),
+            false,
+        );
         assert!(state.get_preset_selection_expired());
         assert_eq!(state.get_editing_preset().as_str(), PRESET);
         assert_eq!(current, displayed_preset(window, PRESET));
@@ -10983,7 +10995,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
 
         actions.invoke_preset_edit("".into());
         assert!(!state.get_preset_selection_expired());
-        actions.invoke_preset_delete(stale);
+        actions.invoke_delete_quick_preset(stale);
         assert!(state.get_preset_selection_expired());
         assert_eq!(current, displayed_preset(window, PRESET));
         assert_eq!(before, tray_panel_view().presets);
@@ -10998,12 +11010,12 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             directory.path(),
         ));
         let read = || store.load_versioned_library().unwrap().unwrap();
-        actions.invoke_preset_create(PRESET.into(), true);
+        actions.invoke_save_quick_preset(PRESET.into(), true);
         let stale = displayed_preset(&window, PRESET);
         let before = read();
-        actions.invoke_preset_create(PRESET.into(), true);
+        actions.invoke_save_quick_preset(PRESET.into(), true);
         assert_eq!(before.library, read().library);
-        actions.invoke_apply_preset(PRESET.into());
+        actions.invoke_apply_stored_quick_preset(PRESET.into());
         wait(
             &window,
             &events,
@@ -11023,7 +11035,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         // The migrated preset starts at revision one. Six edits restore the original settings.
         let actions = window.global::<Actions>();
         for edit in 0..6 {
-            actions.invoke_preset_toggle(
+            actions.invoke_set_quick_preset_field_enabled(
                 displayed_preset(window, PRESET),
                 "manualNoiseCanceling".into(),
                 edit % 2 == 1,
@@ -11067,7 +11079,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             directory.path(),
         ));
         let read = || store.load_versioned_library().unwrap().unwrap();
-        actions.invoke_apply_preset(PRESET.into());
+        actions.invoke_apply_stored_quick_preset(PRESET.into());
         wait(&window, &events, "the applied record", |w| {
             preset_card_status(w, PRESET) == Some(2)
         });
@@ -11094,7 +11106,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let before = read();
         assert_eq!(preset_card_status(&window, "Дома"), None);
 
-        actions.invoke_preset_create(" Дома ".into(), false);
+        actions.invoke_save_quick_preset(" Дома ".into(), false);
         assert_eq!(state.get_preset_create_problem(), 2);
         assert_eq!(state.get_preset_existing(), "Дома");
         assert!(state.get_creating_preset());
@@ -11104,7 +11116,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         assert_preset_mark(&window, Some(TrayPresetState::AppliedLast));
         let shown = displayed_preset(&window, "Дома");
 
-        actions.invoke_preset_create(" Дома ".into(), true);
+        actions.invoke_save_quick_preset(" Дома ".into(), true);
         assert!(!state.get_creating_preset());
         assert!(!state.get_preset_selection_expired());
         assert_ne!(displayed_preset(&window, "Дома"), shown);
@@ -11147,15 +11159,15 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         ));
         let shown = displayed_preset(&window, PRESET);
         state.set_creating_preset(true);
-        actions.invoke_preset_create(PRESET.into(), false);
+        actions.invoke_save_quick_preset(PRESET.into(), false);
         assert_eq!(state.get_preset_create_problem(), 2);
         recreate_preset_externally(&store, PRESET);
         if refresh {
-            actions.invoke_eq_save("Saved curve".into(), false);
+            actions.invoke_save_equalizer_profile("Saved curve".into(), false);
             assert_ne!(shown, displayed_preset(&window, PRESET));
         }
         let before = store.load_versioned_library().unwrap();
-        actions.invoke_preset_create(PRESET.into(), true);
+        actions.invoke_save_quick_preset(PRESET.into(), true);
         assert!(state.get_preset_selection_expired());
         assert!(!state.get_creating_preset());
         assert_eq!(state.get_preset_create_problem(), 0);
@@ -11193,7 +11205,9 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             directory.path().join("preset-fault-profiles.json"),
         );
         recreate_preset_externally(&store, PRESET);
-        window.global::<Actions>().invoke_preset_delete(target);
+        window
+            .global::<Actions>()
+            .invoke_delete_quick_preset(target);
         assert!(window.global::<AppState>().get_preset_selection_expired());
         let frames_before = ledger.frames().len();
         press_stale_retry(&window, &ledger, frames_before);
@@ -11226,9 +11240,9 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             .unwrap();
         let target = displayed_preset(&window, PRESET);
         let admitted = tray_panel_view()
-            .admit(TrayPanelAction::ApplyPreset(PRESET.into()))
+            .admit(TrayPanelAction::ApplyStoredQuickPreset(PRESET.into()))
             .unwrap();
-        assert!(tray_apply_preset_request(&admitted));
+        assert!(tray_apply_stored_quick_preset_request(&admitted));
         if in_flight {
             assert!(tray_panel_view().pending_preset.is_some());
         } else {
@@ -11239,7 +11253,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         recreate_preset_externally(&store, PRESET);
         let newer = read();
         assert_eq!(newer.quick_preset_revision(&old.key), Some(8));
-        actions.invoke_preset_delete(target);
+        actions.invoke_delete_quick_preset(target);
         assert!(window.global::<AppState>().get_preset_selection_expired());
         assert_eq!(newer, read());
         wait(&window, &events, "the first record's confirmation", |_| {
@@ -11247,7 +11261,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         });
         assert_preset_mark(&window, Some(TrayPresetState::MatchesCurrent));
         assert!(!tray_panel_view().still_admits(&admitted));
-        assert!(!tray_apply_preset_request(&admitted));
+        assert!(!tray_apply_stored_quick_preset_request(&admitted));
         super::stop();
     }
 
@@ -11262,7 +11276,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         recreate_preset_externally(&store, PRESET);
         window
             .global::<Actions>()
-            .invoke_eq_save("Saved curve".into(), false);
+            .invoke_save_equalizer_profile("Saved curve".into(), false);
         assert_ne!(old, displayed_preset(&window, PRESET));
         press_stale_retry(&window, &ledger, ledger.frames().len());
         super::stop();
@@ -11286,9 +11300,9 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         ));
         let original = displayed_preset(&window, PRESET);
         let admitted = tray_panel_view()
-            .admit(TrayPanelAction::ApplyPreset(PRESET.into()))
+            .admit(TrayPanelAction::ApplyStoredQuickPreset(PRESET.into()))
             .unwrap();
-        actions.invoke_apply_preset(PRESET.into());
+        actions.invoke_apply_stored_quick_preset(PRESET.into());
         if in_flight {
             assert!(tray_panel_view().pending_preset.is_some());
         } else {
@@ -11298,14 +11312,14 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         }
         recreate_preset_externally(&store, PRESET);
         // A profile save refreshes the same library without editing this preset.
-        actions.invoke_eq_save("Saved curve".into(), false);
+        actions.invoke_save_equalizer_profile("Saved curve".into(), false);
         assert_ne!(original, displayed_preset(&window, PRESET));
         wait(&window, &events, "the original confirmation", |_| {
             tray_panel_view().pending_preset.is_none()
         });
         assert_status_case(&window, PRESET, "retired");
         assert!(!tray_panel_view().still_admits(&admitted));
-        assert!(!tray_apply_preset_request(&admitted));
+        assert!(!tray_apply_stored_quick_preset_request(&admitted));
         super::stop();
     }
 
@@ -11316,7 +11330,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let (directory, window, events) = migrated_window_with(silent_transfer(), opener);
         let actions = window.global::<Actions>();
         for name in ["p", "q"] {
-            actions.invoke_preset_create(name.into(), false);
+            actions.invoke_save_quick_preset(name.into(), false);
             actions.invoke_preset_edit("".into());
         }
         let before = ledger.frames();
@@ -11328,13 +11342,13 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             ledger.frames(),
             "opening the list must not read the device"
         );
-        actions.invoke_apply_preset("q".into());
+        actions.invoke_apply_stored_quick_preset("q".into());
         wait(&window, &events, "the window application", |_| {
             tray_panel_view().pending_preset.is_none()
         });
         assert_status_case(&window, "q", "applied");
         assert_status_case(&window, "p", "identicalPeer");
-        assert!(tray_apply_preset("p"));
+        assert!(tray_apply_stored_quick_preset("p"));
         wait(&window, &events, "the tray application", |_| {
             tray_panel_view().pending_preset.is_none()
         });
@@ -11347,10 +11361,10 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             directory.path(),
         ));
         let old = displayed_preset(&window, "q");
-        actions.invoke_apply_preset("q".into());
+        actions.invoke_apply_stored_quick_preset("q".into());
         assert!(tray_panel_view().pending_preset.is_some());
         recreate_preset_externally(&store, "q");
-        actions.invoke_eq_save("Saved curve".into(), false);
+        actions.invoke_save_equalizer_profile("Saved curve".into(), false);
         assert_ne!(old, displayed_preset(&window, "q"));
         wait(&window, &events, "the old Q confirmation", |_| {
             tray_panel_view().pending_preset.is_none()
@@ -11367,16 +11381,16 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let store = openscl4_profiles::ProfileStore::new(super::super::migration::destination(
             directory.path(),
         ));
-        actions.invoke_preset_create("Другой".into(), false);
+        actions.invoke_save_quick_preset("Другой".into(), false);
         actions.invoke_preset_edit("".into());
-        actions.invoke_apply_preset(PRESET.into());
+        actions.invoke_apply_stored_quick_preset(PRESET.into());
         wait(&window, &events, "the applied record", |w| {
             preset_card_status(w, PRESET) == Some(2)
         });
         let applied = displayed_preset(&window, PRESET);
         let other = displayed_preset(&window, "Другой");
         recreate_preset_externally(&store, "Другой");
-        actions.invoke_preset_delete(other.clone());
+        actions.invoke_delete_quick_preset(other.clone());
         assert!(window.global::<AppState>().get_preset_selection_expired());
         assert_ne!(other, displayed_preset(&window, "Другой"));
         assert_eq!(applied, displayed_preset(&window, PRESET));
@@ -11456,9 +11470,9 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         assert_eq!(newer.quick_preset_revision(&old.key), Some(8));
 
         if delete {
-            actions.invoke_preset_delete(state.get_deleting_preset());
+            actions.invoke_delete_quick_preset(state.get_deleting_preset());
         } else {
-            actions.invoke_preset_toggle(row.target, row.id, false);
+            actions.invoke_set_quick_preset_field_enabled(row.target, row.id, false);
         }
         assert_eq!(
             read(),
@@ -11471,9 +11485,13 @@ volume_offsets = [999,0,0,0,0,0,0,0]
 
         let submit = || {
             if delete {
-                actions.invoke_preset_delete(current.clone());
+                actions.invoke_delete_quick_preset(current.clone());
             } else {
-                actions.invoke_preset_toggle(current.clone(), "manualNoiseCanceling".into(), false);
+                actions.invoke_set_quick_preset_field_enabled(
+                    current.clone(),
+                    "manualNoiseCanceling".into(),
+                    false,
+                );
             }
         };
         submit();
@@ -11552,12 +11570,14 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         );
 
         // The user's choice is saved immediately and is part of the preset the session would apply.
-        actions.invoke_preset_toggle(
-            displayed_preset(&window, PRESET),
-            "manualNoiseCanceling".into(),
-            false,
-        );
-        assert_eq!(0, window.global::<AppState>().get_preset_skipped());
+        for _ in 0..2 {
+            actions.invoke_set_quick_preset_field_enabled(
+                displayed_preset(&window, PRESET),
+                "manualNoiseCanceling".into(),
+                false,
+            );
+            assert_eq!(0, window.global::<AppState>().get_preset_skipped());
+        }
         let rows: Vec<crate::PresetFieldRow> = window
             .global::<AppState>()
             .get_preset_groups()
@@ -11579,7 +11599,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         );
 
         // Applying the preset confirms its mode and curve through the one session.
-        actions.invoke_apply_preset(PRESET.into());
+        actions.invoke_apply_stored_quick_preset(PRESET.into());
         wait(&window, &events, "the applied preset", |window| {
             preset_marks(window)
                 .iter()
@@ -11588,7 +11608,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
 
         assert_status_case(&window, PRESET, "disabledMismatch");
         // A preset created from the confirmed values matches them without having been applied: one mark each.
-        actions.invoke_preset_create("Второй".into(), false);
+        actions.invoke_save_quick_preset("Второй".into(), false);
         wait(&window, &events, "the second preset card", |window| {
             window.global::<AppState>().get_preset_cards().row_count() == 2
         });
@@ -11612,7 +11632,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                 band.value - 10
             }
         };
-        actions.invoke_eq_preview(0, gain);
+        actions.invoke_set_live_equalizer(0, gain);
         wait(
             &window,
             &events,
@@ -11669,7 +11689,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
 
         // The preset asks for the normal mode; the device acknowledges the write but reports noise canceling at
         // another position, so the session reports the field it could not confirm.
-        actions.invoke_apply_preset(PRESET.into());
+        actions.invoke_apply_stored_quick_preset(PRESET.into());
         wait(&window, &events, "the partial preset result", |window| {
             window.global::<AppState>().get_preset_partial()
         });
@@ -11777,14 +11797,14 @@ volume_offsets = [999,0,0,0,0,0,0,0]
 
         // The migrated preset's stored field is edited and the preset is applied through the same session.
         actions.invoke_preset_edit(PRESET.into());
-        actions.invoke_preset_toggle(
+        actions.invoke_set_quick_preset_field_enabled(
             displayed_preset(&window, PRESET),
             "manualNoiseCanceling".into(),
             false,
         );
         actions.invoke_preset_load(PRESET.into());
         actions.invoke_preset_edit("".into());
-        actions.invoke_apply_preset(PRESET.into());
+        actions.invoke_apply_stored_quick_preset(PRESET.into());
         wait(&window, &events, "the joint applied preset", |window| {
             preset_marks(window)
                 .iter()
@@ -12038,7 +12058,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let state = window.global::<AppState>();
         let actions = window.global::<Actions>();
         state.set_eq_saving(true);
-        actions.invoke_eq_save("Дом".into(), false);
+        actions.invoke_save_equalizer_profile("Дом".into(), false);
         assert_eq!(state.get_eq_save_existing().as_str(), " Дом ");
 
         let mut external = store.load().unwrap().unwrap();
@@ -12048,7 +12068,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         external.equalizer_profiles.push(exact);
         store.replace(&external).unwrap();
 
-        actions.invoke_eq_save("Дом".into(), true);
+        actions.invoke_save_equalizer_profile("Дом".into(), true);
         assert_eq!(store.load().unwrap().as_ref(), Some(&external));
         assert!(state.get_eq_saving());
         assert_eq!(state.get_eq_save_state(), ProfileSaveState::Failed);
@@ -12056,14 +12076,14 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         assert!(state.get_eq_save_existing().is_empty());
         assert_eq!(saved_profile_names(&window), [" Дом ", "Дом"]);
 
-        actions.invoke_eq_save(
+        actions.invoke_save_equalizer_profile(
             "Дом".into(),
             state.get_eq_save_state() == ProfileSaveState::ConfirmReplace,
         );
         assert_eq!(state.get_eq_save_state(), ProfileSaveState::ConfirmReplace);
         assert_eq!(state.get_eq_save_existing().as_str(), "Дом");
         assert_eq!(store.load().unwrap(), Some(external));
-        actions.invoke_eq_save("Дом".into(), true);
+        actions.invoke_save_equalizer_profile("Дом".into(), true);
         assert!(!state.get_eq_saving());
         assert_eq!(state.get_transfer_note(), TransferNote::None);
         let saved = store.load().unwrap().unwrap();
@@ -12099,11 +12119,11 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         external.equalizer_profiles[0].volume_adjustments = vec![-60; 8];
         store.replace(&external).unwrap();
 
-        actions.invoke_eq_delete(" Дом ".into());
+        actions.invoke_delete_equalizer_profile(" Дом ".into());
         assert_eq!(store.load().unwrap(), Some(external));
         assert_eq!(state.get_transfer_note(), TransferNote::ProfileConflict);
         assert_ne!(before, state.get_eq_profiles().row_data(0).unwrap().curve);
-        actions.invoke_eq_delete(" Дом ".into());
+        actions.invoke_delete_equalizer_profile(" Дом ".into());
         assert_eq!(state.get_transfer_note(), TransferNote::None);
         assert!(saved_profile_names(&window).is_empty());
         super::stop();
@@ -12121,11 +12141,11 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let state = window.global::<AppState>();
         let actions = window.global::<Actions>();
         state.set_eq_saving(true);
-        actions.invoke_eq_save("Дом".into(), false);
+        actions.invoke_save_equalizer_profile("Дом".into(), false);
         assert_eq!(state.get_eq_save_state(), ProfileSaveState::ConfirmReplace);
         assert_eq!(state.get_eq_save_existing().as_str(), " Дом ");
         assert_eq!(store.load().unwrap(), Some(initial));
-        actions.invoke_eq_save("Дом".into(), true);
+        actions.invoke_save_equalizer_profile("Дом".into(), true);
         let profiles = store.load().unwrap().unwrap().equalizer_profiles;
         assert_eq!(profiles.len(), 1);
         assert_eq!(profiles[0].key.name, " Дом ");
@@ -12139,11 +12159,11 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let state = window.global::<AppState>();
         let actions = window.global::<Actions>();
         state.set_eq_saving(true);
-        actions.invoke_eq_save(format!(" {PROFILE} ").into(), false);
+        actions.invoke_save_equalizer_profile(format!(" {PROFILE} ").into(), false);
         assert!(state.get_eq_saving());
         assert_eq!(state.get_eq_save_state(), ProfileSaveState::ConfirmReplace);
         assert_eq!(state.get_eq_save_existing().as_str(), PROFILE);
-        actions.invoke_eq_save(format!(" {PROFILE} ").into(), true);
+        actions.invoke_save_equalizer_profile(format!(" {PROFILE} ").into(), true);
         assert!(!state.get_eq_saving());
         assert_eq!(saved_profile_names(&window), [PROFILE]);
         super::stop();
@@ -12160,7 +12180,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
 
         window
             .global::<Actions>()
-            .invoke_eq_save("   ".into(), false);
+            .invoke_save_equalizer_profile("   ".into(), false);
 
         {
             let app = window.global::<AppState>();
@@ -12215,7 +12235,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
 
         window
             .global::<Actions>()
-            .invoke_apply_preset("Работа".into());
+            .invoke_apply_stored_quick_preset("Работа".into());
         let confirmed = wait_with_confirmed_views(
             &window,
             &events,
@@ -14363,7 +14383,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         );
 
         // 1. A partial preset owns the notice: the P30i confirms the mode field and does not apply the curve.
-        assert!(tray_apply_preset("Работа"));
+        assert!(tray_apply_stored_quick_preset("Работа"));
         assert_eq!(Some("Работа"), tray_panel_view().pending_preset.as_deref());
         wait(&window, &events, "the partly applied preset", |_| {
             let panel = tray_panel_view();
@@ -14416,7 +14436,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
 
         // 3. A failed mode followed by a partial preset: the later preset result owns the slot and the panel does not
         // offer Retry for the mode whose notice it replaced.
-        assert!(tray_apply_preset("Работа"));
+        assert!(tray_apply_stored_quick_preset("Работа"));
         let preset_pending = tray_panel_view();
         assert_eq!(TrayPanelNotice::None, preset_pending.notice);
         assert!(preset_pending.notice_sequence > after_mode_failure);
@@ -14814,7 +14834,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             return;
         }
 
-        actions.invoke_preset_create("Work".into(), false);
+        actions.invoke_save_quick_preset("Work".into(), false);
         wait(&window, &events, "the created preset is listed", |_| {
             tray_panel_view()
                 .presets
@@ -14835,7 +14855,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                 && !*applied)));
 
         let release = ledger.hold_next_reply();
-        with_backend(|backend| backend.tray_menu_apply_preset("Work"));
+        with_backend(|backend| backend.tray_menu_apply_stored_quick_preset("Work"));
         let pending = tray_panel_view();
         assert_eq!(Some("Work".to_owned()), pending.pending_preset);
         assert!(pending.busy());
@@ -14924,7 +14944,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             "Load republishes the menu's cleared applied mark immediately"
         );
 
-        actions.invoke_preset_delete(displayed_preset(&window, "Work"));
+        actions.invoke_delete_quick_preset(displayed_preset(&window, "Work"));
         wait(
             &window,
             &events,
@@ -14974,10 +14994,10 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                     band.value - 10
                 }
             };
-            actions.invoke_eq_preview(0, gain);
+            actions.invoke_set_live_equalizer(0, gain);
         };
 
-        assert!(tray_apply_preset(name));
+        assert!(tray_apply_stored_quick_preset(name));
         wait(&window, &events, "the preset applied", |_| {
             tray_panel_view().pending_preset.is_none()
                 && state() == Some(TrayPresetState::AppliedLast)
@@ -14991,7 +15011,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             "the changed setting no longer matches the applied preset",
             |_| !tray_panel_view().busy() && state() == Some(TrayPresetState::NotApplied),
         );
-        actions.invoke_preset_create(name.into(), true);
+        actions.invoke_save_quick_preset(name.into(), true);
         wait(
             &window,
             &events,
@@ -15011,16 +15031,16 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         );
 
         // Applying the recreated record works, then deleting and recreating it under the same name clears the mark.
-        assert!(tray_apply_preset(name));
+        assert!(tray_apply_stored_quick_preset(name));
         wait(&window, &events, "the replaced preset applied", |_| {
             tray_panel_view().pending_preset.is_none()
                 && state() == Some(TrayPresetState::AppliedLast)
         });
-        actions.invoke_preset_delete(displayed_preset(&window, name));
+        actions.invoke_delete_quick_preset(displayed_preset(&window, name));
         wait(&window, &events, "the applied preset deleted", |_| {
             state().is_none()
         });
-        actions.invoke_preset_create(name.into(), false);
+        actions.invoke_save_quick_preset(name.into(), false);
         wait(
             &window,
             &events,
@@ -15034,19 +15054,19 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         );
 
         // Editing or deleting another preset leaves the applied record's mark alone.
-        assert!(tray_apply_preset(name));
+        assert!(tray_apply_stored_quick_preset(name));
         wait(&window, &events, "the recreated preset applied", |_| {
             tray_panel_view().pending_preset.is_none()
                 && state() == Some(TrayPresetState::AppliedLast)
         });
-        actions.invoke_preset_create("Другой".into(), false);
+        actions.invoke_save_quick_preset("Другой".into(), false);
         wait(&window, &events, "another preset saved", |_| {
             tray_panel_view()
                 .presets
                 .iter()
                 .any(|preset| preset.name == "Другой")
         });
-        actions.invoke_preset_toggle(
+        actions.invoke_set_quick_preset_field_enabled(
             displayed_preset(&window, "Другой"),
             "manualNoiseCanceling".into(),
             false,
@@ -15056,7 +15076,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             state(),
             "editing another preset keeps the applied record's mark"
         );
-        actions.invoke_preset_delete(displayed_preset(&window, "Другой"));
+        actions.invoke_delete_quick_preset(displayed_preset(&window, "Другой"));
         wait(&window, &events, "the other preset deleted", |_| {
             tray_panel_view()
                 .presets
@@ -15093,19 +15113,19 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                     band.value - 10
                 }
             };
-            actions.invoke_eq_preview(0, gain);
+            actions.invoke_set_live_equalizer(0, gain);
         };
 
         let stale = tray_panel_view()
-            .admit(TrayPanelAction::ApplyPreset(name.into()))
+            .admit(TrayPanelAction::ApplyStoredQuickPreset(name.into()))
             .expect("the initial preset is offered");
-        actions.invoke_preset_create(name.into(), true);
+        actions.invoke_save_quick_preset(name.into(), true);
         assert!(
             !tray_panel_view().still_admits(&stale),
             "replacing the record under the same name invalidates the admitted request"
         );
         let frames = opener.ledger().frames().len();
-        assert!(!tray_apply_preset_request(&stale));
+        assert!(!tray_apply_stored_quick_preset_request(&stale));
         assert!(tray_panel_view().pending_preset.is_none());
         assert_eq!(
             frames,
@@ -15129,9 +15149,9 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             },
         );
         let fresh = tray_panel_view()
-            .admit(TrayPanelAction::ApplyPreset(name.into()))
+            .admit(TrayPanelAction::ApplyStoredQuickPreset(name.into()))
             .expect("the replaced record is offered");
-        assert!(tray_apply_preset_request(&fresh));
+        assert!(tray_apply_stored_quick_preset_request(&fresh));
         wait(&window, &events, "the replaced preset applied", |_| {
             let view = tray_panel_view();
             view.pending_preset.is_none()
@@ -15147,9 +15167,9 @@ volume_offsets = [999,0,0,0,0,0,0,0]
 
         // Deleting the record also invalidates a request admitted from its old view.
         let stale_delete = tray_panel_view()
-            .admit(TrayPanelAction::ApplyPreset(name.into()))
+            .admit(TrayPanelAction::ApplyStoredQuickPreset(name.into()))
             .expect("the saved record is offered before deletion");
-        actions.invoke_preset_delete(displayed_preset(&window, name));
+        actions.invoke_delete_quick_preset(displayed_preset(&window, name));
         assert!(
             tray_panel_view()
                 .presets
@@ -15158,7 +15178,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         );
         assert!(!tray_panel_view().still_admits(&stale_delete));
         let frames = opener.ledger().frames().len();
-        assert!(!tray_apply_preset_request(&stale_delete));
+        assert!(!tray_apply_stored_quick_preset_request(&stale_delete));
         assert!(tray_panel_view().pending_preset.is_none());
         assert_eq!(
             frames,
@@ -15167,7 +15187,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         );
 
         // A fresh request after recreating the record under the same name works.
-        actions.invoke_preset_create(name.into(), false);
+        actions.invoke_save_quick_preset(name.into(), false);
         change_current();
         wait(
             &window,
@@ -15183,9 +15203,9 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             },
         );
         let fresh = tray_panel_view()
-            .admit(TrayPanelAction::ApplyPreset(name.into()))
+            .admit(TrayPanelAction::ApplyStoredQuickPreset(name.into()))
             .expect("the recreated record is offered");
-        assert!(tray_apply_preset_request(&fresh));
+        assert!(tray_apply_stored_quick_preset_request(&fresh));
         wait(&window, &events, "the recreated preset applied", |_| {
             let view = tray_panel_view();
             view.pending_preset.is_none()
@@ -15831,7 +15851,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     ) {
         let mode_writes_before = ledger.mode_frames().len();
         assert!(
-            tray_apply_preset(PRESET),
+            tray_apply_stored_quick_preset(PRESET),
             "the tray admitted the prepared preset"
         );
         wait(
@@ -16064,7 +16084,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         fail_prepared_preset(&window, &events, &ledger);
         window
             .global::<Actions>()
-            .invoke_preset_create(PRESET.into(), true);
+            .invoke_save_quick_preset(PRESET.into(), true);
         assert!(
             preset_card_status(&window, PRESET).is_some(),
             "the overwritten record is still listed"
@@ -16097,7 +16117,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         fail_prepared_preset(&window, &events, &ledger);
         window
             .global::<Actions>()
-            .invoke_preset_delete(displayed_preset(&window, PRESET));
+            .invoke_delete_quick_preset(displayed_preset(&window, PRESET));
         assert_preset_mark(&window, None);
 
         let frames_before = ledger.frames().len();
@@ -16114,11 +16134,11 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         fail_prepared_preset(&window, &events, &ledger);
         window
             .global::<Actions>()
-            .invoke_preset_delete(displayed_preset(&window, PRESET));
+            .invoke_delete_quick_preset(displayed_preset(&window, PRESET));
         assert_preset_mark(&window, None);
         window
             .global::<Actions>()
-            .invoke_preset_create(PRESET.into(), false);
+            .invoke_save_quick_preset(PRESET.into(), false);
         let recreated = tray_panel_view()
             .presets
             .into_iter()
@@ -16139,11 +16159,13 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     fn a_preset_retry_after_toggling_a_field_sends_no_frame() {
         let (_directory, window, events, opener, ledger) = standard_fault_window();
         fail_prepared_preset(&window, &events, &ledger);
-        window.global::<Actions>().invoke_preset_toggle(
-            displayed_preset(&window, PRESET),
-            "manualNoiseCanceling".into(),
-            true,
-        );
+        window
+            .global::<Actions>()
+            .invoke_set_quick_preset_field_enabled(
+                displayed_preset(&window, PRESET),
+                "manualNoiseCanceling".into(),
+                true,
+            );
         assert_preset_mark(&window, Some(TrayPresetState::NotApplied));
         let toggled = tray_panel_view()
             .presets
@@ -16186,7 +16208,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let (_directory, window, events, opener, ledger) = standard_fault_window();
         window
             .global::<Actions>()
-            .invoke_preset_create("Другой".into(), false);
+            .invoke_save_quick_preset("Другой".into(), false);
         let before = tray_panel_view();
         let revision_before = before
             .presets
@@ -16195,11 +16217,13 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             .expect("the prepared preset is listed")
             .revision;
         fail_prepared_preset(&window, &events, &ledger);
-        window.global::<Actions>().invoke_preset_toggle(
-            displayed_preset(&window, "Другой"),
-            "volumeAdjustments".into(),
-            false,
-        );
+        window
+            .global::<Actions>()
+            .invoke_set_quick_preset_field_enabled(
+                displayed_preset(&window, "Другой"),
+                "volumeAdjustments".into(),
+                false,
+            );
         let after_change = tray_panel_view();
         assert_eq!(
             revision_before,
@@ -16417,9 +16441,9 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         );
         let ledger = opener.ledger();
         let actions = window.global::<Actions>();
-        actions.invoke_apply_preset(PRESET.into());
+        actions.invoke_apply_stored_quick_preset(PRESET.into());
         // The record is edited before the queued completion event is applied to the library.
-        actions.invoke_preset_toggle(
+        actions.invoke_set_quick_preset_field_enabled(
             displayed_preset(&window, PRESET),
             "manualNoiseCanceling".into(),
             false,
@@ -16472,13 +16496,15 @@ volume_offsets = [999,0,0,0,0,0,0,0]
      {
         let (_directory, window, events, opener, ledger) = standard_fault_window();
         let mode_writes_before = ledger.mode_frames().len();
-        assert!(tray_apply_preset(PRESET));
+        assert!(tray_apply_stored_quick_preset(PRESET));
         // The record is edited while the accepted application is still waiting for its typed result.
-        window.global::<Actions>().invoke_preset_toggle(
-            displayed_preset(&window, PRESET),
-            "manualNoiseCanceling".into(),
-            true,
-        );
+        window
+            .global::<Actions>()
+            .invoke_set_quick_preset_field_enabled(
+                displayed_preset(&window, PRESET),
+                "manualNoiseCanceling".into(),
+                true,
+            );
         wait(
             &window,
             &events,
@@ -16546,7 +16572,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
 
         window
             .global::<Actions>()
-            .invoke_preset_create(PRESET.into(), true);
+            .invoke_save_quick_preset(PRESET.into(), true);
         let changed = tray_panel_view()
             .presets
             .into_iter()
@@ -16859,7 +16885,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let failed_mode_index = failed.mode_index;
 
         // A newer successful quick preset writes only the equalizer; the confirmed mode stays as it was.
-        assert!(tray_apply_preset(PRESET));
+        assert!(tray_apply_stored_quick_preset(PRESET));
         wait(
             &window,
             &events,
@@ -17025,7 +17051,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         fail_tray_mode(&window, &events, &ledger, "Normal");
         assert_eq!(1, ledger.mode_frames().len());
         assert!(tray_panel_view().can_retry);
-        assert!(tray_apply_preset(PRESET));
+        assert!(tray_apply_stored_quick_preset(PRESET));
         wait(
             &window,
             &events,
@@ -17078,7 +17104,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         // The next mode write is the preset's Normal field; swallow it so the preset stops with a
         // typed failure and its own banner replaces the older mode failure's banner.
         ledger.swallow_next_mode_write.store(true, SeqCst);
-        assert!(tray_apply_preset(PRESET));
+        assert!(tray_apply_stored_quick_preset(PRESET));
         wait(
             &window,
             &events,
@@ -17445,7 +17471,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         fail_tray_mode(&window, &events, &ledger, "Normal");
         assert_eq!(1, ledger.mode_frames().len());
         let release = ledger.hold_next_reply();
-        assert!(tray_apply_preset(PRESET));
+        assert!(tray_apply_stored_quick_preset(PRESET));
         let preset_pending = tray_panel_view();
         assert_eq!(
             Some(PRESET),
@@ -17520,7 +17546,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         fail_tray_mode(&window, &events, &ledger, "Normal");
         assert_eq!(1, ledger.mode_frames().len());
         let release = ledger.hold_next_reply();
-        assert!(tray_apply_preset(PRESET));
+        assert!(tray_apply_stored_quick_preset(PRESET));
         window.global::<Actions>().invoke_retry();
         let pending = tray_panel_view();
         assert_eq!(Some("Normal"), pending.pending_mode.as_deref());
@@ -17574,7 +17600,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         fail_tray_mode(&window, &events, &ledger, "Normal");
         assert_eq!(1, ledger.mode_frames().len());
         ledger.swallow_next_mode_write.store(true, SeqCst);
-        assert!(tray_apply_preset(PRESET));
+        assert!(tray_apply_stored_quick_preset(PRESET));
         wait_until(
             "the preset's swallowed mode write reaches the transport",
             || ledger.mode_frames().len() == 2,
@@ -17642,7 +17668,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let actions = window.global::<Actions>();
         let state = window.global::<AppState>();
 
-        actions.invoke_preset_create("Новый".into(), false);
+        actions.invoke_save_quick_preset("Новый".into(), false);
         assert_eq!(
             "Новый",
             state.get_editing_preset().as_str(),
@@ -17667,8 +17693,8 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             "the editor closes on request"
         );
 
-        actions.invoke_preset_create("Новый".into(), false);
-        actions.invoke_preset_create("Новый".into(), true);
+        actions.invoke_save_quick_preset("Новый".into(), false);
+        actions.invoke_save_quick_preset("Новый".into(), true);
         assert_eq!(
             "",
             state.get_editing_preset().as_str(),
@@ -17684,14 +17710,14 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let (directory, window, events, _opener) = migrated_window();
         let actions = window.global::<Actions>();
         actions.invoke_preset_edit(PRESET.into());
-        actions.invoke_preset_toggle(
+        actions.invoke_set_quick_preset_field_enabled(
             displayed_preset(&window, PRESET),
             "volumeAdjustments".into(),
             false,
         );
         actions.invoke_preset_edit("".into());
 
-        actions.invoke_eq_apply(PROFILE.into());
+        actions.invoke_apply_equalizer_profile(PROFILE.into());
         actions.invoke_set_scale(3);
         wait(
             &window,
@@ -17712,11 +17738,11 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let before = snapshot();
         let state = window.global::<AppState>();
         state.set_creating_preset(true);
-        actions.invoke_preset_create(PRESET.into(), false);
+        actions.invoke_save_quick_preset(PRESET.into(), false);
         assert_eq!(2, state.get_preset_create_problem());
         assert_eq!(PRESET, state.get_preset_existing().as_str());
         assert_eq!(before, snapshot(), "the prompt does not replace the record");
-        actions.invoke_preset_create(PRESET.into(), true);
+        actions.invoke_save_quick_preset(PRESET.into(), true);
         assert!(!state.get_creating_preset());
         assert_eq!(0, state.get_preset_create_problem());
         super::stop();
@@ -17787,7 +17813,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let eq_writes = ledger.equalizer_frames();
         window
             .global::<Actions>()
-            .invoke_apply_preset(PRESET.into());
+            .invoke_apply_stored_quick_preset(PRESET.into());
         wait(&window, &events, "the reopened preset applies", |window| {
             preset_card_status(window, PRESET) == Some(2)
                 && window.global::<AppState>().get_scale_position() == 5
@@ -17876,7 +17902,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                     && app.get_device_code() == "A3062"
                     && shows_mode(window, "Normal")
             });
-            actions.invoke_eq_apply(PROFILE.into());
+            actions.invoke_apply_equalizer_profile(PROFILE.into());
             wait(
                 window,
                 &events,
@@ -17895,9 +17921,9 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let window = seeded_headless_window();
         let _session = start(&window);
         let actions = window.global::<Actions>();
-        actions.invoke_preset_create(PRESET.into(), false);
+        actions.invoke_save_quick_preset(PRESET.into(), false);
         assert_eq!(2, window.global::<AppState>().get_preset_create_problem());
-        actions.invoke_preset_create(PRESET.into(), true);
+        actions.invoke_save_quick_preset(PRESET.into(), true);
         super::stop();
         drop(window);
 
@@ -17960,7 +17986,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
 
         let actions = window.global::<Actions>();
         let immediate = "Сразу после смены режима";
-        actions.invoke_preset_create(immediate.into(), false);
+        actions.invoke_save_quick_preset(immediate.into(), false);
         actions.invoke_preset_edit("".into());
         let saved_now = ProfileStore::new(&path)
             .load()
@@ -17985,7 +18011,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         assert_preset_mark(&window, Some(TrayPresetState::NotApplied));
 
         let mode_writes = ledger.mode_frames().len();
-        actions.invoke_apply_preset(PRESET.into());
+        actions.invoke_apply_stored_quick_preset(PRESET.into());
         wait(
             &window,
             &events,
@@ -18190,7 +18216,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         fail_prepared_preset(&window, &events, &ledger);
         window
             .global::<Actions>()
-            .invoke_preset_create(format!(" {PRESET} ").into(), false);
+            .invoke_save_quick_preset(format!(" {PRESET} ").into(), false);
         let problem = window.global::<AppState>().get_preset_create_problem();
         super::stop();
         assert_eq!(
@@ -18204,14 +18230,14 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let (_directory, window, events, _opener, ledger) = standard_fault_window();
         fail_prepared_preset(&window, &events, &ledger);
         let stale = tray_panel_view()
-            .admit(TrayPanelAction::ApplyPreset(PRESET.into()))
+            .admit(TrayPanelAction::ApplyStoredQuickPreset(PRESET.into()))
             .unwrap();
         window
             .global::<Actions>()
-            .invoke_preset_create(format!(" {PRESET} ").into(), true);
+            .invoke_save_quick_preset(format!(" {PRESET} ").into(), true);
         assert!(!tray_panel_view().still_admits(&stale));
         let before = ledger.frames().len();
-        assert!(!tray_apply_preset_request(&stale));
+        assert!(!tray_apply_stored_quick_preset_request(&stale));
         press_stale_retry(&window, &ledger, before);
         super::stop();
     }
@@ -18284,7 +18310,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             dispatch(event);
         }
         let release = ledger.hold_next_reply();
-        assert!(tray_apply_preset(PRESET));
+        assert!(tray_apply_stored_quick_preset(PRESET));
         if retry_while_pending {
             window.global::<Actions>().invoke_retry();
             let pending = tray_panel_view();
@@ -18393,7 +18419,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         fail_tray_mode(&window, &events, &ledger, "Normal");
         assert_eq!(1, ledger.mode_frames().len());
         let release = ledger.hold_next_reply();
-        assert!(tray_apply_preset(PRESET));
+        assert!(tray_apply_stored_quick_preset(PRESET));
         window.global::<Actions>().invoke_retry();
         assert_eq!(Some("Normal"), tray_panel_view().pending_mode.as_deref());
         let host = backend_value(|backend| backend.tray_panel_host_for_test())
@@ -18523,7 +18549,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         fail_tray_mode(&window, &events, &ledger, "Normal");
         assert_eq!(1, ledger.mode_frames().len());
         let release = ledger.hold_next_reply();
-        assert!(tray_apply_preset(PRESET));
+        assert!(tray_apply_stored_quick_preset(PRESET));
         window.global::<Actions>().invoke_retry();
         assert_eq!(Some("Normal"), tray_panel_view().pending_mode.as_deref());
         release.send(()).expect("the held preset reply is released");
@@ -18645,7 +18671,9 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let (_directory, window, _events, _opener, ledger) = recording_tray_window(library);
         backend_value(|backend| backend.install_test_tray_panel());
         let release = ledger.hold_next_reply();
-        window.global::<Actions>().invoke_eq_apply(PROFILE.into());
+        window
+            .global::<Actions>()
+            .invoke_apply_equalizer_profile(PROFILE.into());
         // Wait until the profile command actually reaches the held transport reply, so no
         // frame from that command can land between the before/after comparison below.
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
@@ -18663,7 +18691,8 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             .find(|preset| preset.name == PRESET)
             .expect("the saved quick preset remains listed while the profile is applied");
         assert!(
-            !preset.enabled && !view.accepts(&TrayPanelAction::ApplyPreset(preset.key.clone())),
+            !preset.enabled
+                && !view.accepts(&TrayPanelAction::ApplyStoredQuickPreset(preset.key.clone())),
             "the tray must not offer a quick preset it cannot admit while the profile apply is in flight"
         );
         let host = backend_value(|backend| backend.tray_panel_host_for_test())
@@ -18678,7 +18707,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             "an already rendered tray panel must disable presets immediately when the profile apply starts"
         );
         let frames_before = ledger.frames().len();
-        let admitted = tray_apply_preset(PRESET);
+        let admitted = tray_apply_stored_quick_preset(PRESET);
         assert_eq!(
             frames_before,
             ledger.frames().len(),

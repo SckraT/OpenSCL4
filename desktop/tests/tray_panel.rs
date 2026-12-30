@@ -113,8 +113,10 @@ mod tests {
             }
             {
                 let calls = calls.clone();
-                panel.on_apply_preset(move |key| {
-                    calls.borrow_mut().push(format!("apply-preset:{key}"));
+                panel.on_apply_stored_quick_preset(move |key| {
+                    calls
+                        .borrow_mut()
+                        .push(format!("apply-stored-quick-preset:{key}"));
                 });
             }
             {
@@ -679,7 +681,7 @@ mod tests {
         );
         button(panel, "Work").invoke_accessible_default_action();
         assert_eq!(
-            vec!["apply-preset:work-key".to_string()],
+            vec!["apply-stored-quick-preset:work-key".to_string()],
             harness.take_calls()
         );
 
@@ -932,7 +934,7 @@ mod tests {
 
         button(panel, "Work").invoke_accessible_default_action();
         assert_eq!(
-            vec!["apply-preset:work-key".to_string()],
+            vec!["apply-stored-quick-preset:work-key".to_string()],
             harness.take_calls(),
             "the callback carries the stable preset key, not the name"
         );
@@ -1111,9 +1113,15 @@ mod tests {
             "five presets wrap into a second row: {rects:?}"
         );
         button(panel, names[0]).invoke_accessible_default_action();
-        assert_eq!(vec!["apply-preset:p0".to_string()], harness.take_calls());
+        assert_eq!(
+            vec!["apply-stored-quick-preset:p0".to_string()],
+            harness.take_calls()
+        );
         button(panel, names[2]).invoke_accessible_default_action();
-        assert_eq!(vec!["apply-preset:p2".to_string()], harness.take_calls());
+        assert_eq!(
+            vec!["apply-stored-quick-preset:p2".to_string()],
+            harness.take_calls()
+        );
     }
 
     #[test]
@@ -1239,7 +1247,10 @@ mod tests {
             "Tab scrolls the last preset into the 800 px viewport: {rect:?}"
         );
         press(panel, " ");
-        assert_eq!(vec!["apply-preset:p4".to_string()], harness.take_calls());
+        assert_eq!(
+            vec!["apply-stored-quick-preset:p4".to_string()],
+            harness.take_calls()
+        );
 
         focus_until(panel, "Открыть OpenSCL4");
         i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(400));
@@ -1764,13 +1775,13 @@ mod tests {
         focus_until(panel, "Work");
         press(panel, " ");
         assert_eq!(
-            vec!["apply-preset:work-key".to_string()],
+            vec!["apply-stored-quick-preset:work-key".to_string()],
             harness.take_calls()
         );
         focus_until(panel, "Music");
         press(panel, " ");
         assert_eq!(
-            vec!["apply-preset:music-key".to_string()],
+            vec!["apply-stored-quick-preset:music-key".to_string()],
             harness.take_calls()
         );
         focus_until(panel, "Open OpenSCL4");

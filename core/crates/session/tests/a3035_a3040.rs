@@ -244,7 +244,9 @@ mod tests {
         ready(&handle).await;
 
         let requested = A3035_CUSTOM_CURVE;
-        handle.set_eq_live(requested).expect("accept live curve");
+        handle
+            .set_live_equalizer(requested)
+            .expect("accept live curve");
         let applied = wait_for_equalizer(&handle, requested).await;
         assert_eq!(applied.equalizer, Some(requested));
         handle.close().await.expect("close virtual link");
@@ -261,7 +263,9 @@ mod tests {
         ready(&handle).await;
 
         let requested = A3040_CUSTOM_CURVE;
-        handle.set_eq_live(requested).expect("accept live curve");
+        handle
+            .set_live_equalizer(requested)
+            .expect("accept live curve");
         let applied = wait_for_equalizer(&handle, requested).await;
         assert_eq!(applied.equalizer, Some(requested));
         handle.close().await.expect("close virtual link");

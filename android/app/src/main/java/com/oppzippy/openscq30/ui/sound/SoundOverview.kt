@@ -86,7 +86,7 @@ fun SoundOverview(
     firmware: String? = null,
     quickPresets: List<String> = emptyList(),
     activeQuickPreset: String? = null,
-    onActivateQuickPreset: (String) -> Unit = {},
+    onApplyStoredQuickPreset: (String) -> Unit = {},
     onSound: () -> Unit,
     onEqualizer: () -> Unit,
     onControls: () -> Unit,
@@ -220,7 +220,7 @@ fun SoundOverview(
                                 quickPresets.forEach { name ->
                                     FilterChip(
                                         selected = name == activeQuickPreset,
-                                        onClick = { onActivateQuickPreset(name) },
+                                        onClick = { onApplyStoredQuickPreset(name) },
                                         label = { Text(name) },
                                         enabled = !readOnly,
                                     )

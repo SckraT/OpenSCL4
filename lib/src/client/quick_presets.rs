@@ -131,11 +131,11 @@ pub fn conflicting_equalizer_preset_fields(
         .collect()
 }
 
-/// Applies one stored-field toggle, including the equalizer exclusion rule.
+/// Sets the enabled flag of a stored field, including the equalizer exclusion rule.
 ///
 /// Returns whether the target setting id existed in the stored fields. When it
 /// does not, the preset is left unchanged (no equalizer conflict is disabled).
-pub fn apply_preset_field_toggle<F: PresetFieldEdit>(
+pub fn set_quick_preset_field_enabled<F: PresetFieldEdit>(
     fields: &mut [F],
     setting_id: &str,
     is_enabled: bool,
@@ -286,14 +286,33 @@ mod tests {
     }
 
     #[test]
-    fn toggling_one_equalizer_field_disables_the_other_two_only_when_enabling() {
+    fn setting_the_same_enabled_value_twice_keeps_the_requested_state() {
+        let mut fields = [
+            legacy_field(SettingId::PresetEqualizerProfile, true),
+            legacy_field(SettingId::VolumeAdjustments, false),
+        ];
+        for enabled in [true, true, false, false] {
+            assert!(set_quick_preset_field_enabled(
+                &mut fields,
+                "volumeAdjustments",
+                enabled
+            ));
+            assert_eq!(
+                fields.each_ref().map(|field| field.is_enabled),
+                [false, enabled]
+            );
+        }
+    }
+
+    #[test]
+    fn enabling_one_equalizer_field_disables_the_other_two() {
         let mut fields = vec![
             legacy_field(SettingId::PresetEqualizerProfile, true),
             legacy_field(SettingId::CustomEqualizerProfile, true),
             legacy_field(SettingId::VolumeAdjustments, true),
             legacy_field(SettingId::AmbientSoundMode, true),
         ];
-        assert!(apply_preset_field_toggle(
+        assert!(set_quick_preset_field_enabled(
             &mut fields,
             "volumeAdjustments",
             true
@@ -302,7 +321,7 @@ mod tests {
             fields.iter().map(|f| f.is_enabled).collect::<Vec<_>>(),
             vec![false, false, true, true]
         );
-        assert!(apply_preset_field_toggle(
+        assert!(set_quick_preset_field_enabled(
             &mut fields,
             "presetEqualizerProfile",
             false
@@ -311,7 +330,7 @@ mod tests {
             fields.iter().map(|f| f.is_enabled).collect::<Vec<_>>(),
             vec![false, false, true, true]
         );
-        assert!(!apply_preset_field_toggle(
+        assert!(!set_quick_preset_field_enabled(
             &mut fields,
             "missingSetting",
             true

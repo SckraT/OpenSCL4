@@ -1038,12 +1038,12 @@ impl ModularSessionService {
     /// revision as [`Self::write_setting`]. The shared catalog translation
     /// decides the model's band count, scale, bounds, discreteness and custom
     /// curve rule; the resulting measured setting goes to the session's own
-    /// live equalizer channel ([`SessionHandle::set_eq_live_in_generation`]),
+    /// live equalizer channel ([`SessionHandle::set_live_equalizer_in_generation`]),
     /// which coalesces rapid positions and orders them against the accepted
     /// commands. There is no completion handle: `Queued` never confirms the
     /// curve, and the confirmed result is a later confirmed snapshot that
     /// reports the curve.
-    pub fn set_equalizer_live(
+    pub fn set_live_equalizer(
         &self,
         session_token: u64,
         snapshot_revision: u64,
@@ -1105,7 +1105,7 @@ impl ModularSessionService {
                 reason: ModularRejection::UnsupportedSetting,
             });
         };
-        match handle.set_eq_live_in_generation(setting, generation) {
+        match handle.set_live_equalizer_in_generation(setting, generation) {
             Ok(()) => Ok(ModularLiveEqualizerOutcome::Queued),
             Err(error) => Ok(ModularLiveEqualizerOutcome::Rejected {
                 reason: error.into(),
@@ -1483,7 +1483,7 @@ impl ModularSessionService {
     /// revision; saving over an existing preset keeps its enabled flags and
     /// stored fields the current state did not report. The action is refused
     /// before changing the store when the session token or revision is stale.
-    pub fn save_stored_quick_preset(
+    pub fn save_quick_preset(
         &self,
         store: String,
         session_token: u64,
@@ -1505,8 +1505,8 @@ impl ModularSessionService {
         Ok(selected.local_preset_result())
     }
 
-    /// Toggles one field of the displayed record.
-    pub fn toggle_stored_quick_preset_field(
+    /// Sets the enabled flag of a field in the displayed record.
+    pub fn set_quick_preset_field_enabled(
         &self,
         store: String,
         session_token: u64,
@@ -1516,12 +1516,18 @@ impl ModularSessionService {
         is_enabled: bool,
     ) -> Result<ModularWriteResult, ModularServiceError> {
         self.edit_stored_preset(session_token, snapshot_revision, &target, |connected| {
-            profiles::toggle_quick_preset_field(&store, &target, &setting_id, is_enabled, connected)
+            profiles::set_quick_preset_field_enabled(
+                &store,
+                &target,
+                &setting_id,
+                is_enabled,
+                connected,
+            )
         })
     }
 
     /// Deletes the displayed record, including the version seen before confirmation.
-    pub fn delete_stored_quick_preset(
+    pub fn delete_quick_preset(
         &self,
         store: String,
         session_token: u64,

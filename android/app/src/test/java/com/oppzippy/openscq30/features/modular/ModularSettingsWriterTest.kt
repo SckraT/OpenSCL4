@@ -507,14 +507,14 @@ class ModularSettingsWriterTest {
             scope = scope,
             sessionState = state,
             writeSetting = { _, _, _, _ -> error("a live publication is not a catalog write") },
-            writeLiveEqualizer = { value, snapshotRevision, sessionToken ->
+            setLiveEqualizerOnDevice = { value, snapshotRevision, sessionToken ->
                 args = Triple(value, snapshotRevision, sessionToken)
                 ModularPilotLiveEqualizerOutcome.Queued
             },
         )
         val curve = listOf<Short>(30, -30, 60, 0, -60, 20, 0, -20)
 
-        writer.submitLiveEqualizer(displayed, curve)
+        writer.setLiveEqualizer(displayed, curve)
 
         assertEquals(
             Triple<Value, Long, ModularSessionToken?>(
@@ -537,12 +537,12 @@ class ModularSettingsWriterTest {
             scope = scope,
             sessionState = state,
             writeSetting = { _, _, _, _ -> error("a live publication is not a catalog write") },
-            writeLiveEqualizer = { _, _, _ ->
+            setLiveEqualizerOnDevice = { _, _, _ ->
                 ModularPilotLiveEqualizerOutcome.Rejected(ModularPilotRejection.STALE_REVISION)
             },
         )
 
-        writer.submitLiveEqualizer(displayed, listOf(30, 0, 0, 0, 0, 0, 0, 0))
+        writer.setLiveEqualizer(displayed, listOf(30, 0, 0, 0, 0, 0, 0, 0))
         val feedback = withTimeout(5_000) { writer.feedback.first { it != null } }!!
 
         assertEquals("volumeAdjustments", feedback.settingId)
@@ -870,7 +870,7 @@ class ModularSettingsWriterTest {
             scope = scope,
             sessionState = state,
             writeSetting = { _, _, _, _ -> error("a catalog write is not expected") },
-            writeLiveEqualizer = { _, _, _ ->
+            setLiveEqualizerOnDevice = { _, _, _ ->
                 liveCalls += 1
                 entered.complete(Unit)
                 release.await()
@@ -878,7 +878,7 @@ class ModularSettingsWriterTest {
             isPhoneLinkBlocked = { blocked() },
         )
         assertFalse("the linked phone admits the live publication", blocked())
-        writer.submitLiveEqualizer(displayed, listOf(10, 20))
+        writer.setLiveEqualizer(displayed, listOf(10, 20))
         withTimeout(5_000) { entered.await() }
 
         core.onAclDisconnected(address)
@@ -887,13 +887,13 @@ class ModularSettingsWriterTest {
         withTimeout(5_000) { writer.pendingWrites.first { it.isEmpty() } }
 
         assertNull("a result crossing the phone-link loss must not be shown", writer.feedback.value)
-        writer.submitLiveEqualizer(displayed, listOf(10, 20))
+        writer.setLiveEqualizer(displayed, listOf(10, 20))
         assertEquals("no new live EQ is published while the link is blocked", 1, liveCalls)
 
         // Returning to the old Ready session keeps writes blocked.
         core.onAclConnected(address)
         assertTrue("the former Ready waits for a fresh synchronization", blocked())
-        writer.submitLiveEqualizer(displayed, listOf(10, 20))
+        writer.setLiveEqualizer(displayed, listOf(10, 20))
         assertEquals("the stale Ready accepts no live EQ", 1, liveCalls)
     }
 

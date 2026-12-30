@@ -456,7 +456,7 @@ mod tests {
         ready(&handle).await;
 
         assert_eq!(
-            handle.set_eq_live(SIGNATURE_CURVE),
+            handle.set_live_equalizer(SIGNATURE_CURVE),
             Err(DispatchError::EqualizerUnavailable)
         );
         handle.close().await.expect("close the virtual link");

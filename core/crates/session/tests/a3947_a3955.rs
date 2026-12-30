@@ -499,7 +499,7 @@ mod tests {
         assert!(!baseline.equalizer_write_available());
 
         assert_eq!(
-            handle.set_eq_live(A3955_CURVE),
+            handle.set_live_equalizer(A3955_CURVE),
             Err(DispatchError::EqualizerUnavailable)
         );
         assert_eq!(
@@ -718,7 +718,7 @@ mod tests {
         assert_eq!(baseline.tws_connected, None);
         assert!(!baseline.equalizer_write_available());
         assert_eq!(
-            handle.set_eq_live(A3947_CURVE),
+            handle.set_live_equalizer(A3947_CURVE),
             Err(DispatchError::EqualizerUnavailable)
         );
         assert_eq!(
@@ -800,7 +800,7 @@ mod tests {
         let baseline = ready(&handle).await;
         assert!(baseline.equalizer_write_available());
         handle
-            .set_eq_live(A3947_CURVE)
+            .set_live_equalizer(A3947_CURVE)
             .expect("queue the live curve");
 
         let mut view = handle.subscribe();
@@ -849,7 +849,7 @@ mod tests {
         let handle = SessionRunner::start(replay, target());
         ready(&handle).await;
         handle
-            .set_eq_live(A3947_CURVE)
+            .set_live_equalizer(A3947_CURVE)
             .expect("queue the live curve");
 
         // Let the deferred write run, read the fresh state, and reject it.

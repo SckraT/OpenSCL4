@@ -175,7 +175,7 @@ mod tests {
             let initial = ready(&handle).await;
             assert_eq!(initial.model, model);
             handle
-                .set_eq_live(REFERENCE_CURVE)
+                .set_live_equalizer(REFERENCE_CURVE)
                 .expect("accept live curve");
             let applied = wait_for_equalizer(&handle, REFERENCE_CURVE).await;
             assert_eq!(applied.equalizer, Some(REFERENCE_CURVE));
@@ -284,7 +284,7 @@ mod tests {
         );
 
         assert_eq!(
-            handle.set_eq_live(REFERENCE_CURVE),
+            handle.set_live_equalizer(REFERENCE_CURVE),
             Err(DispatchError::EqualizerUnavailable)
         );
         assert_eq!(
@@ -316,7 +316,7 @@ mod tests {
         assert_eq!(state.equalizer_right, None);
 
         assert_eq!(
-            handle.set_eq_live(REFERENCE_CURVE),
+            handle.set_live_equalizer(REFERENCE_CURVE),
             Err(DispatchError::EqualizerUnavailable),
             "a live curve needs both channels for read-back"
         );

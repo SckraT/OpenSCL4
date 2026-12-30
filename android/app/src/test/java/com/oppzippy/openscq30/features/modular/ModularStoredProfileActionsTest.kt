@@ -170,7 +170,7 @@ class ModularStoredProfileActionsTest {
                 StoredQuickPresetsState.Available(emptyList()),
                 library.presets("A3954"),
             )
-            val saved = library.save(service, "Новый", ready.view.revision.toLong(), token)
+            val saved = library.saveQuickPreset(service, "Новый", ready.view.revision.toLong(), token)
             assertTrue("saving a stored preset is applied: $saved", saved is ModularWriteResult.Applied)
             val loaded = library.presets("A3954")
             val presets = (loaded as StoredQuickPresetsState.Available).presets
@@ -180,21 +180,29 @@ class ModularStoredProfileActionsTest {
             assertTrue(fields.any { it.settingId == "volumeAdjustments" })
             assertTrue(fields.all { !it.isEnabled })
 
-            val enabled = library.toggleField(
-                service,
-                ModularStoredPresetTarget("A3954", "Новый", presets.single().revision.toULong(), ready.view.generation),
-                "volumeAdjustments",
-                true,
-                ready.view.revision.toLong(),
-                token,
-            )
-            assertTrue(enabled is ModularWriteResult.Applied)
-            val afterCurve = library.presets("A3954") as StoredQuickPresetsState.Available
-            assertTrue(
-                afterCurve.presets.single().fields
-                    .single { it.settingId == "volumeAdjustments" }.isEnabled,
-            )
-            library.toggleField(
+            var afterCurve: StoredQuickPresetsState.Available = loaded
+            repeat(2) {
+                val enabled = library.setQuickPresetFieldEnabled(
+                    service,
+                    ModularStoredPresetTarget(
+                        "A3954",
+                        "Новый",
+                        afterCurve.presets.single().revision.toULong(),
+                        ready.view.generation,
+                    ),
+                    "volumeAdjustments",
+                    true,
+                    ready.view.revision.toLong(),
+                    token,
+                )
+                assertTrue(enabled is ModularWriteResult.Applied)
+                afterCurve = library.presets("A3954") as StoredQuickPresetsState.Available
+                assertTrue(
+                    afterCurve.presets.single().fields
+                        .single { it.settingId == "volumeAdjustments" }.isEnabled,
+                )
+            }
+            library.setQuickPresetFieldEnabled(
                 service,
                 ModularStoredPresetTarget(
                     "A3954",
@@ -212,7 +220,7 @@ class ModularStoredProfileActionsTest {
                 .single { it.settingId == "volumeAdjustments" }
             assertFalse(curve.isEnabled)
 
-            library.toggleField(
+            library.setQuickPresetFieldEnabled(
                 service,
                 ModularStoredPresetTarget(
                     "A3954",
@@ -227,7 +235,7 @@ class ModularStoredProfileActionsTest {
             )
             val identity = (library.identities("A3954") as StoredQuickPresetIdentities.Available)
                 .identities.single { it.name == "Новый" }
-            val applied = library.apply(
+            val applied = library.applyStoredQuickPreset(
                 service,
                 "A3954",
                 "Новый",
@@ -242,7 +250,7 @@ class ModularStoredProfileActionsTest {
             )
             assertEquals(identity.revision, applied.presetRevision)
             val afterApply = awaitReady(service, ready.view.revision.toLong())
-            val deleted = library.delete(
+            val deleted = library.deleteQuickPreset(
                 service,
                 ModularStoredPresetTarget("A3954", "Новый", identity.revision.toULong(), afterApply.view.generation),
                 afterApply.view.revision.toLong(),
@@ -280,7 +288,7 @@ class ModularStoredProfileActionsTest {
             val token = requireNotNull(ready.token)
             val legacyRevision = (library.identities(fixture.model) as StoredQuickPresetIdentities.Available)
                 .identities.single { it.name == fixture.preset }.revision
-            val deleted = library.delete(
+            val deleted = library.deleteQuickPreset(
                 service,
                 ModularStoredPresetTarget(
                     fixture.model,
@@ -334,7 +342,7 @@ class ModularStoredProfileActionsTest {
             service.openSession()
             val ready = awaitReady(service)
             val token = requireNotNull(ready.token)
-            val saved = library.save(service, "Поездка", ready.view.revision.toLong(), token)
+            val saved = library.saveQuickPreset(service, "Поездка", ready.view.revision.toLong(), token)
             assertTrue("saving the stored preset is applied: $saved", saved is ModularWriteResult.Applied)
 
             val first = library.identities("A3954") as StoredQuickPresetIdentities.Available
@@ -348,7 +356,7 @@ class ModularStoredProfileActionsTest {
                 presets.presets.single { it.name == "Поездка" }.revision,
             )
 
-            val toggled = library.toggleField(
+            val fieldEdit = library.setQuickPresetFieldEnabled(
                 service,
                 ModularStoredPresetTarget("A3954", "Поездка", identity1.revision.toULong(), ready.view.generation),
                 "ambientSoundMode",
@@ -356,12 +364,12 @@ class ModularStoredProfileActionsTest {
                 ready.view.revision.toLong(),
                 token,
             )
-            assertTrue("editing the stored preset is applied: $toggled", toggled is ModularWriteResult.Applied)
+            assertTrue("editing the stored preset is applied: $fieldEdit", fieldEdit is ModularWriteResult.Applied)
             val identity2 = (library.identities("A3954") as StoredQuickPresetIdentities.Available)
                 .identities.single { it.name == "Поездка" }
             assertNotEquals("editing the record changes its revision", identity1.revision, identity2.revision)
 
-            val applied = library.apply(
+            val applied = library.applyStoredQuickPreset(
                 service,
                 "A3954",
                 "Поездка",
@@ -378,7 +386,7 @@ class ModularStoredProfileActionsTest {
             val afterApply = awaitReady(service, ready.view.revision.toLong())
             val afterApplyToken = requireNotNull(afterApply.token)
 
-            val deleted = library.delete(
+            val deleted = library.deleteQuickPreset(
                 service,
                 ModularStoredPresetTarget("A3954", "Поездка", identity2.revision.toULong(), afterApply.view.generation),
                 afterApply.view.revision.toLong(),
@@ -390,7 +398,12 @@ class ModularStoredProfileActionsTest {
                 (library.identities("A3954") as StoredQuickPresetIdentities.Available).identities.isEmpty(),
             )
 
-            val recreated = library.save(service, "Поездка", afterApply.view.revision.toLong(), afterApplyToken)
+            val recreated = library.saveQuickPreset(
+                service,
+                "Поездка",
+                afterApply.view.revision.toLong(),
+                afterApplyToken,
+            )
             assertTrue("recreating the name is applied: $recreated", recreated is ModularWriteResult.Applied)
             val identity3 = (library.identities("A3954") as StoredQuickPresetIdentities.Available)
                 .identities.single { it.name == "Поездка" }
@@ -406,7 +419,7 @@ class ModularStoredProfileActionsTest {
             )
 
             val publishedBeforeStale = service.publishedSession.value.view.revision
-            val stale = library.apply(
+            val stale = library.applyStoredQuickPreset(
                 service,
                 "A3954",
                 "Поездка",
@@ -426,7 +439,7 @@ class ModularStoredProfileActionsTest {
                 service.publishedSession.value.view.revision,
             )
 
-            val staleRecreated = library.apply(
+            val staleRecreated = library.applyStoredQuickPreset(
                 service,
                 "A3954",
                 "Поездка",
@@ -440,7 +453,7 @@ class ModularStoredProfileActionsTest {
             )
             assertEquals(0L, staleRecreated.presetRevision)
 
-            val appliedRecreated = library.apply(
+            val appliedRecreated = library.applyStoredQuickPreset(
                 service,
                 "A3954",
                 "Поездка",
@@ -469,14 +482,14 @@ class ModularStoredProfileActionsTest {
             service.openSession()
             val ready = awaitReady(service)
             val token = requireNotNull(ready.token)
-            val saved = library.save(service, "Гонка", ready.view.revision.toLong(), token)
+            val saved = library.saveQuickPreset(service, "Гонка", ready.view.revision.toLong(), token)
             assertTrue("saving the shared preset is applied: $saved", saved is ModularWriteResult.Applied)
             val surfaceARevision = (library.identities("A3954") as StoredQuickPresetIdentities.Available)
                 .identities.single { it.name == "Гонка" }.revision
 
             // Surface B edits the record after surface A read it; surface A's queued request still carries
             // the old version and must be refused as a typed stale record instead of writing its values.
-            val editedBySurfaceB = library.toggleField(
+            val editedBySurfaceB = library.setQuickPresetFieldEnabled(
                 service,
                 ModularStoredPresetTarget("A3954", "Гонка", surfaceARevision.toULong(), ready.view.generation),
                 "ambientSoundMode",
@@ -505,12 +518,12 @@ class ModularStoredProfileActionsTest {
             )
             assertEquals(
                 ModularWriteResult.Rejected(ModularRejection.STALE_SESSION),
-                library.delete(service, differentConnection, ready.view.revision.toLong(), token),
+                library.deleteQuickPreset(service, differentConnection, ready.view.revision.toLong(), token),
             )
             val expected = ModularWriteResult.Rejected(ModularRejection.STALE_STORED_PRESET)
             assertEquals(
                 expected,
-                library.toggleField(
+                library.setQuickPresetFieldEnabled(
                     service,
                     previous,
                     "ambientSoundMode",
@@ -519,13 +532,13 @@ class ModularStoredProfileActionsTest {
                     token,
                 ),
             )
-            assertEquals(expected, library.delete(service, previous, ready.view.revision.toLong(), token))
+            assertEquals(expected, library.deleteQuickPreset(service, previous, ready.view.revision.toLong(), token))
             assertEquals(
                 editedRevision,
                 (library.identities("A3954") as StoredQuickPresetIdentities.Available)
                     .identities.single { it.name == "Гонка" }.revision,
             )
-            val staleFromSurfaceA = library.apply(
+            val staleFromSurfaceA = library.applyStoredQuickPreset(
                 service,
                 "A3954",
                 "Гонка",
@@ -545,7 +558,7 @@ class ModularStoredProfileActionsTest {
             )
 
             // Re-reading the consistent version lets the same surface apply exactly that version.
-            val consistent = library.apply(
+            val consistent = library.applyStoredQuickPreset(
                 service,
                 "A3954",
                 "Гонка",
