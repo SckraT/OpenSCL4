@@ -488,20 +488,27 @@ impl Library {
         changed.then_some(()).ok_or(LibraryError::UnknownPreset)
     }
 
-    /// Whether the confirmed sound mode and curve still match a saved preset's enabled fields. This is the
-    /// "matches the current settings" mark, which is not the same state as "the preset was applied".
-    ///
-    /// The comparison is the shared client rule [`preset_summary`], given the fields the modular session would
-    /// actually apply. Its legacy `SettingMap` types stay in the release client; this adapter only presents the
-    /// confirmed core state in that shape, so the rule itself is not reimplemented.
+    /// The comparison stand only needs to know if the effective fields match.
     pub(super) fn preset_matches(&self, model: ModelDriver, name: &str, current: Current) -> bool {
-        let Some(preset) = self.snapshot().quick_preset(key_model(model), name) else {
-            return false;
+        self.preset_status(model, name, current, false) == PresetStatus::MatchesCurrent
+    }
+
+    /// Project only the fields that the session would write. The binding already
+    /// checked which record owns the last successful application on this connection.
+    pub(super) fn preset_status(
+        &self,
+        model: ModelDriver,
+        name: &str,
+        current: Current,
+        owns_mark: bool,
+    ) -> PresetStatus {
+        let Some(preset) = self
+            .preset_apply(model, name)
+            .and_then(|(values, _)| shared_preset(values))
+        else {
+            return PresetStatus::NotApplied;
         };
-        let Some(applied) = shared_preset(quick_preset_values(&preset.fields, model).0) else {
-            return false;
-        };
-        preset_summary(&applied, &shared_settings(current), None).status != PresetStatus::NotApplied
+        preset_summary(&preset, &shared_settings(current), owns_mark).status
     }
 
     /// Deletes one saved equalizer profile and commits the store. Returns whether it existed.
@@ -1124,7 +1131,7 @@ mod tests {
 
         // the rule the release clients use says the same thing about the same state
         assert_eq!(
-            preset_summary(&applied, &shared_settings(current), None).status,
+            preset_summary(&applied, &shared_settings(current), false).status,
             PresetStatus::MatchesCurrent
         );
         assert_eq!(
@@ -1134,7 +1141,7 @@ mod tests {
                     sound_mode: Some(SoundModeSetting::NORMAL),
                     ..current
                 }),
-                None
+                false
             )
             .status,
             PresetStatus::NotApplied
@@ -1146,7 +1153,7 @@ mod tests {
                     equalizer: Some(saved_curve(&gains(0))),
                     ..current
                 }),
-                None
+                false
             )
             .status,
             PresetStatus::NotApplied

@@ -7228,6 +7228,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             stale_preset.state,
             "the applied mark clears with the lost connection while the matching mark stays"
         );
+        assert_status_case(&window, PRESET, "retired");
         assert!(
             !stale_preset.enabled,
             "a recovering link offers no preset write"
@@ -7369,6 +7370,14 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                         "ActionOnly",
                         vec![field("resetButtonsToDefault", PresetValue::Bool(true))],
                     ),
+                    preset("Empty", vec![]),
+                    preset(
+                        "Disabled",
+                        vec![StoredField {
+                            is_enabled: false,
+                            ..field("ambientSoundMode", PresetValue::String("Normal".into()))
+                        }],
+                    ),
                     preset(
                         "Duplicate",
                         vec![
@@ -7408,6 +7417,9 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             !action_only.enabled,
             "a preset with no field the modular path writes offers no tray action"
         );
+        assert_status_case(&window, "Empty", "empty");
+        assert_status_case(&window, "Disabled", "disabledOnly");
+        assert_status_case(&window, "ActionOnly", "actionOnly");
         let duplicate = view
             .presets
             .iter()
@@ -8668,6 +8680,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         assert!(changed.presets.iter().any(|preset| {
             preset.name == PRESET && preset.state == TrayPresetState::NotApplied
         }));
+        assert_status_case(&window, PRESET, "changed");
         assert!(
             preset_marks(&window).iter().all(|(_, status)| *status != 2),
             "the page and the tray view agree after the main-window change"
@@ -8777,6 +8790,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                 .all(|preset| preset.state != TrayPresetState::AppliedLast),
             "a partial application is not the applied mark"
         );
+        assert_status_case(&window, "Работа", "partial");
         assert!(
             after.accepts(&TrayPanelAction::ApplyPreset("Работа".into())),
             "after reporting the stop the panel admits the saved preset again"
@@ -10941,6 +10955,76 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     }
 
     #[test]
+    fn a_profile_save_cannot_transfer_an_applied_mark_to_a_recreated_preset() {
+        profile_save_after_recreation(false);
+    }
+
+    #[test]
+    fn a_profile_save_cannot_transfer_a_late_confirmation_to_a_recreated_preset() {
+        profile_save_after_recreation(true);
+    }
+
+    fn profile_save_after_recreation(in_flight: bool) {
+        let (directory, window, events, _opener) = migrated_window();
+        let actions = window.global::<Actions>();
+        let store = openscl4_profiles::ProfileStore::new(super::super::migration::destination(
+            directory.path(),
+        ));
+        let original = displayed_preset(&window, PRESET);
+        actions.invoke_apply_preset(PRESET.into());
+        if in_flight {
+            assert!(tray_panel_view().pending_preset.is_some());
+        } else {
+            wait(&window, &events, "the applied record", |w| {
+                preset_card_status(w, PRESET) == Some(2)
+            });
+        }
+        recreate_preset_externally(&store, PRESET);
+        // A profile save refreshes the same library without editing this preset.
+        actions.invoke_eq_save("Saved curve".into(), false);
+        assert_ne!(original, displayed_preset(&window, PRESET));
+        wait(&window, &events, "the original confirmation", |_| {
+            tray_panel_view().pending_preset.is_none()
+        });
+        assert_status_case(&window, PRESET, "retired");
+        super::stop();
+    }
+
+    #[test]
+    fn identical_presets_only_mark_the_record_applied_on_this_connection() {
+        let opener = Arc::new(RecordingOpener::new());
+        let ledger = opener.ledger();
+        let (_directory, window, events) = migrated_window_with(silent_transfer(), opener);
+        let actions = window.global::<Actions>();
+        for name in ["p", "q"] {
+            actions.invoke_preset_create(name.into(), false);
+            actions.invoke_preset_edit("".into());
+        }
+        let before = ledger.frames();
+        actions.invoke_navigate(Page::Presets);
+        assert_status_case(&window, "p", "opened");
+        assert_status_case(&window, "q", "opened");
+        assert_eq!(
+            before,
+            ledger.frames(),
+            "opening the list must not read the device"
+        );
+        actions.invoke_apply_preset("q".into());
+        wait(&window, &events, "the window application", |_| {
+            tray_panel_view().pending_preset.is_none()
+        });
+        assert_status_case(&window, "q", "applied");
+        assert_status_case(&window, "p", "identicalPeer");
+        assert!(tray_apply_preset("p"));
+        wait(&window, &events, "the tray application", |_| {
+            tray_panel_view().pending_preset.is_none()
+        });
+        assert_status_case(&window, "p", "applied");
+        assert_status_case(&window, "q", "identicalPeer");
+        super::stop();
+    }
+
+    #[test]
     fn a_stale_edit_of_another_record_keeps_the_applied_mark_and_revision() {
         let (directory, window, events, _opener) = migrated_window();
         let actions = window.global::<Actions>();
@@ -11166,6 +11250,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                 .any(|(name, status)| name == PRESET && *status == 2)
         });
 
+        assert_status_case(&window, PRESET, "disabledMismatch");
         // A preset created from the confirmed values matches them without having been applied: one mark each.
         actions.invoke_preset_create("Второй".into(), false);
         wait(&window, &events, "the second preset card", |window| {
@@ -15301,6 +15386,31 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         assert!(
             preset_marks(window).iter().all(|(_, status)| *status != 2),
             "a failed preset carries no applied mark"
+        );
+    }
+
+    /// Compare real projections to the same independent expectations as the generated Android bridge.
+    fn assert_status_case(window: &AppWindow, name: &str, scenario: &str) {
+        let fixtures: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../lib/tests/fixtures/client_rules.json"
+        ))
+        .unwrap();
+        let case = fixtures["presets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["case"] == scenario)
+            .expect("a shared preset case");
+        let tray = tray_panel_view()
+            .presets
+            .into_iter()
+            .find(|row| row.name == name)
+            .unwrap();
+        assert_eq!(case["tray"], format!("{:?}", tray.state), "{scenario}");
+        assert_eq!(
+            case["card"],
+            preset_card_status(window, name).unwrap(),
+            "{scenario}"
         );
     }
 

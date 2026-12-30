@@ -24,6 +24,7 @@ use openscl4_models::{
     DeviceState, EQUALIZER_BANDS, EQUALIZER_MAX_GAIN, EQUALIZER_MIN_GAIN, EqualizerSetting,
     ModelDriver,
 };
+use openscl4_profiles::QuickPresetRevision;
 use openscl4_session::{
     CommandError, ConnectionState, PresetFieldMismatch, QuickPresetValues, SessionCommand,
     SessionView,
@@ -95,8 +96,8 @@ pub(super) struct LibraryBinding {
     model: Option<ModelDriver>,
     /// The last confirmed state, kept through a lost link.
     confirmed: Option<DeviceState>,
-    /// The preset the session confirmed as applied on this connection.
-    last_applied: Option<String>,
+    /// The stored record the session confirmed on this connection, not just its display name.
+    last_applied: Option<QuickPresetRevision>,
     /// The shape of the saved-profile model last published, so an unchanged library is not rebuilt on every
     /// confirmed snapshot (a rebuilt model would take the focus out of a profile row).
     profiles_fingerprint: String,
@@ -122,7 +123,7 @@ pub(super) struct LibraryBinding {
     pending_values: Option<QuickPresetValues>,
     /// The saved record's revision when the pending preset application was accepted: a completion that
     /// arrives after that record was changed or replaced must not mark the new record as applied.
-    pending_preset_revision: Option<u64>,
+    pending_preset_revision: Option<QuickPresetRevision>,
     /// Per-record revisions, bumped when a preset is saved, edited, reloaded or deleted. A request admitted from
     /// an older view carries the old revision, so a replacement under the same name cannot be applied by it.
     preset_revisions: std::collections::HashMap<(String, String), u64>,
@@ -329,17 +330,17 @@ impl LibraryBinding {
         }
     }
 
-    /// The shared state of a saved preset against the confirmed settings: applied last and still matching, matching
-    /// without being the last applied one, or not matching. The applied mark belongs to the shown connection and is
-    /// reported only while it is ready and the device still has the preset's enabled values.
-    fn preset_state(&self, name: &str, matches: bool) -> TrayPresetState {
-        if self.connection_ready && self.last_applied.as_deref() == Some(name) && matches {
-            TrayPresetState::AppliedLast
-        } else if matches {
-            TrayPresetState::MatchesCurrent
-        } else {
-            TrayPresetState::NotApplied
-        }
+    /// A snapshot refresh can reveal a new record under the same name even when
+    /// a different profile was edited. Only the exact stored revision owns the mark.
+    fn preset_state(&self, model: ModelDriver, name: &str, current: Current) -> TrayPresetState {
+        let owns_mark = self.connection_ready
+            && self.last_applied.as_ref().is_some_and(|applied| {
+                applied.key.name == name
+                    && self.library.preset_version(model, name).as_ref() == Some(applied)
+            });
+        self.library
+            .preset_status(model, name, current, owns_mark)
+            .into()
     }
 
     /// The saved quick presets as the tray panel's view sees them: the same list, order, shared match rule and
@@ -355,8 +356,7 @@ impl LibraryBinding {
             .into_iter()
             .map(|preset| {
                 let name = preset.key.name.clone();
-                let matches = self.library.preset_matches(model, &name, current);
-                let state = self.preset_state(&name, matches);
+                let state = self.preset_state(model, &name, current);
                 let revision = self.preset_revision(model, &name);
                 // The effective-field rule: only fields the modular apply path actually writes count. An action-only
                 // preset, or enabled fields the model cannot write, leave nothing to apply (as the shared
@@ -401,8 +401,13 @@ impl LibraryBinding {
     /// Marks a saved preset as changed: its old revision no longer describes the record, and the last-applied
     /// mark cannot survive a change to the record that carries it. Other saved presets keep both.
     fn preset_changed(&mut self, model: ModelDriver, name: &str) {
-        if self.last_applied.as_deref() == Some(name) {
-            self.last_applied = None;
+        // Even saving identical values invalidates the local selection and its pending attempt.
+        for mark in [&mut self.last_applied, &mut self.pending_preset_revision] {
+            if mark.as_ref().is_some_and(|record| {
+                record.key.model == profiles::key_model(model) && record.key.name == name
+            }) {
+                *mark = None;
+            }
         }
         self.preset_revision_clock = self.preset_revision_clock.wrapping_add(1).max(1);
         self.preset_revisions.insert(
@@ -568,13 +573,7 @@ impl LibraryBinding {
                     .take(3)
                     .map(|field| field_label(&field.setting_id).into())
                     .collect();
-                let matches = self
-                    .library
-                    .preset_matches(model, &preset.key.name, current);
-                // "Applied" is the preset the user applied last **and** the confirmed settings still have its
-                // values. Once any of its settings changes, the device no longer matches it and only the
-                // "matches the current settings" mark can remain (for a preset that does match).
-                let status = self.preset_state(&preset.key.name, matches);
+                let status = self.preset_state(model, &preset.key.name, current);
                 PresetCard {
                     target: self.preset_target(model, &preset.key.name),
                     status: match status {
@@ -754,7 +753,9 @@ impl LibraryBinding {
         // The tray panel shows the same application the page does: a preset application, whoever started it, is
         // pending until its typed end, and its result is the one the tray view names.
         let tracked_preset = (area == Area::Presets).then(|| name.clone());
-        let tracked_revision = (area == Area::Presets).then(|| self.preset_revision(model, &name));
+        let tracked_revision = tracked_preset
+            .as_deref()
+            .and_then(|name| self.library.preset_version(model, name));
         let generation = self.generation;
         let epoch = self.epoch;
         let token = retry.unwrap_or_else(|| {
@@ -878,11 +879,12 @@ impl LibraryBinding {
                     // The record may have been replaced or removed while its application was in flight. The write
                     // confirmed the old content, so it is not the applied mark of a different record now using the
                     // same name.
-                    let unchanged = self.model.is_some_and(|model| {
-                        Some(self.preset_revision(model, &name)) == requested_revision
-                    });
-                    if self.connection_ready && unchanged {
-                        self.last_applied = Some(name.clone());
+                    if self.connection_ready
+                        && let Some(model) = self.model
+                        && let Some(record) = requested_revision
+                        && self.library.preset_version(model, &name).as_ref() == Some(&record)
+                    {
+                        self.last_applied = Some(record);
                         toast_preset_applied(window, &name);
                     }
                     self.publish(window);
