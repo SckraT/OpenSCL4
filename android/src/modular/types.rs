@@ -1268,6 +1268,16 @@ mod tests {
             ModularCommandFailure::from(CommandError::PeerListUnavailable),
             ModularCommandFailure::PeerListUnavailable
         );
+    }
+
+    #[test]
+    fn write_setting_preserves_the_cause_only_for_interrupted_confirmation() {
+        assert_eq!(
+            ModularCommandFailure::from(CommandError::Unconfirmed(SessionError::Closed)),
+            ModularCommandFailure::ConfirmationInterrupted {
+                failure: ModularSessionFailure::Closed,
+            }
+        );
         assert_eq!(
             ModularCommandFailure::from(CommandError::QueueTimeout),
             ModularCommandFailure::Unconfirmed

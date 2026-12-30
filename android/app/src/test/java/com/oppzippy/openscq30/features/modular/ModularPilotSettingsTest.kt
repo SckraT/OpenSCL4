@@ -55,7 +55,7 @@ class ModularPilotSettingsTest {
         val viewModel = viewModel()
         awaitReady(viewModel)
 
-        viewModel.changeMode(ModularPilotModeOption(ModularPilotMode.NORMAL, 6))
+        viewModel.setSoundMode(ModularPilotModeOption(ModularPilotMode.NORMAL, 6))
         val state = awaitState(viewModel) { it.lastWrite != null }
 
         val applied = state.lastWrite as ModularPilotWriteOutcome.Applied
@@ -69,7 +69,7 @@ class ModularPilotSettingsTest {
         awaitReady(viewModel)
         bridge.nextWriteResult = ModularWriteResult.Rejected(ModularRejection.INVALID_VALUE)
 
-        viewModel.changeMode(ModularPilotModeOption(ModularPilotMode.NORMAL, 6))
+        viewModel.setSoundMode(ModularPilotModeOption(ModularPilotMode.NORMAL, 6))
         val state = awaitState(viewModel) { it.lastWrite != null }
 
         assertEquals(

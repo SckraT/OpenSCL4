@@ -106,7 +106,7 @@ pub(super) enum FailureTone {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct CommandToken {
     /// The shown banner action this token belongs to; Retry keeps it.
-    id: u64,
+    banner_id: u64,
     /// One actual submission of the banner action; initial submit and every Retry click get a fresh value.
     submission: u64,
     epoch: u64,
@@ -141,7 +141,7 @@ struct Shown {
 /// The banner state without a window, so the identity rules are testable without a Slint window.
 #[derive(Debug, Default)]
 struct BannerState {
-    next_id: u64,
+    next_banner_id: u64,
     next_submission: u64,
     /// The open attempt epoch the window currently shows; a result of another attempt is stale.
     epoch: u64,
@@ -163,13 +163,13 @@ impl BannerState {
     /// id from [`Self::retry`], so ordering its result against other Retry clicks never reuses an id.
     fn submit(&mut self, generation: u64, action: RetryAction) -> CommandToken {
         let token = CommandToken {
-            id: self.next_id,
+            banner_id: self.next_banner_id,
             submission: self.next_submission,
             epoch: self.epoch,
             generation,
             action,
         };
-        self.next_id += 1;
+        self.next_banner_id += 1;
         self.next_submission += 1;
         token
     }
@@ -240,7 +240,7 @@ impl BannerState {
         if self
             .shown
             .as_ref()
-            .is_some_and(|shown| shown.token.id > token.id)
+            .is_some_and(|shown| shown.token.banner_id > token.banner_id)
         {
             return false;
         }
@@ -278,7 +278,8 @@ impl BannerState {
         );
         if !newer_terminal
             && self.shown.as_ref().is_some_and(|shown| {
-                shown.token.action.area() == token.action.area() && shown.token.id <= token.id
+                shown.token.action.area() == token.action.area()
+                    && shown.token.banner_id <= token.banner_id
             })
         {
             self.shown = None;
@@ -410,7 +411,7 @@ impl BannerState {
         self.latest_terminal[slot] =
             Some(self.latest_terminal[slot].map_or(watermark, |latest| latest.max(watermark)));
         if self.shown.as_ref().is_some_and(|shown| {
-            shown.token.id == token.id
+            shown.token.banner_id == token.banner_id
                 && shown.token.epoch == token.epoch
                 && shown.token.generation == token.generation
                 && shown.token.action == token.action
@@ -642,7 +643,7 @@ mod tests {
 
     /// Whether two tokens name the same shown banner action, independent of their submission ids.
     fn same_banner(left: &CommandToken, right: &CommandToken) -> bool {
-        left.id == right.id
+        left.banner_id == right.banner_id
             && left.epoch == right.epoch
             && left.generation == right.generation
             && left.action == right.action
@@ -838,11 +839,11 @@ mod tests {
         assert_eq!(RetryArea::Equalizer, preset.action.area());
     }
 
-    fn saved_preset_request(name: &str, revision: u64) -> RetryAction {
+    fn saved_preset_request(name: &str, preset_revision: u64) -> RetryAction {
         RetryAction::Preset(super::super::app_library::PresetRequest {
             model: openscl4_models::ModelDriver::A3954,
             name: name.to_owned(),
-            revision,
+            preset_revision,
             generation: 1,
             epoch: 0,
         })

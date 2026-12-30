@@ -167,8 +167,8 @@ class ModularCatalogTest {
         val changed = service.writeSetting(
             settingId = "ldac",
             value = Value.BoolValue(!initiallyEnabled),
-            expectedRevision = ready.revision.toLong(),
-            expectedSession = token,
+            snapshotRevision = ready.revision.toLong(),
+            sessionToken = token,
         ) as ModularWriteResult.Applied
         assertEquals(
             !initiallyEnabled,
@@ -181,8 +181,8 @@ class ModularCatalogTest {
         val restored = service.writeSetting(
             settingId = "ldac",
             value = Value.BoolValue(initiallyEnabled),
-            expectedRevision = fresh.revision.toLong(),
-            expectedSession = token,
+            snapshotRevision = fresh.revision.toLong(),
+            sessionToken = token,
         ) as ModularWriteResult.Applied
         assertEquals(
             initiallyEnabled,
@@ -195,11 +195,30 @@ class ModularCatalogTest {
         val stale = service.writeSetting(
             settingId = "ldac",
             value = Value.BoolValue(!initiallyEnabled),
-            expectedRevision = ready.revision.toLong(),
-            expectedSession = token,
+            snapshotRevision = ready.revision.toLong(),
+            sessionToken = token,
         )
         assertEquals(ModularWriteResult.Rejected(ModularRejection.STALE_REVISION), stale)
         assertEquals(initiallyEnabled, service.sessionView.value.currentLdac())
+    }
+
+    @Test
+    fun refreshPeersAdvancesTheA3954SnapshotAndRejectsThePreviousRevision() = runBlocking {
+        service.openSession()
+        val ready = awaitReady()
+        val token = requireNotNull(service.activeSessionToken)
+        val peers = requireNotNull((ready.connection as ModularConnection.Ready).snapshot.peers)
+        val refreshed = service.refreshPeers(snapshotRevision = ready.revision.toLong(), sessionToken = token)
+        assertTrue(refreshed is ModularWriteResult.Applied)
+        // The published view carries the peer projection separately from command completion.
+        val current = awaitView { it.revision > ready.revision && it.connection is ModularConnection.Ready }
+        assertEquals(peers, (current.connection as ModularConnection.Ready).snapshot.peers)
+        assertEquals(ready.sessionToken, current.sessionToken)
+        assertEquals(ready.generation, current.generation)
+        assertEquals(
+            ModularWriteResult.Rejected(ModularRejection.STALE_REVISION),
+            service.refreshPeers(snapshotRevision = ready.revision.toLong(), sessionToken = token),
+        )
     }
 
     @Test
@@ -227,8 +246,8 @@ class ModularCatalogTest {
         val disconnected = service.writePeer(
             peerId = selected.id.toLong(),
             action = ModularPeerAction.DISCONNECT,
-            expectedRevision = ready.revision.toLong(),
-            expectedSession = token,
+            snapshotRevision = ready.revision.toLong(),
+            sessionToken = token,
         )
         assertTrue(
             "disconnect is confirmed by a fresh source list: $disconnected",
@@ -247,15 +266,15 @@ class ModularCatalogTest {
         val stale = service.writePeer(
             peerId = selected.id.toLong(),
             action = ModularPeerAction.CONNECT,
-            expectedRevision = ready.revision.toLong(),
-            expectedSession = token,
+            snapshotRevision = ready.revision.toLong(),
+            sessionToken = token,
         )
         assertEquals(ModularWriteResult.Rejected(ModularRejection.STALE_REVISION), stale)
         val unknown = service.writePeer(
             peerId = Long.MAX_VALUE,
             action = ModularPeerAction.FORGET,
-            expectedRevision = changed.revision.toLong(),
-            expectedSession = token,
+            snapshotRevision = changed.revision.toLong(),
+            sessionToken = token,
         )
         assertEquals(ModularWriteResult.Rejected(ModularRejection.PEER_NOT_FOUND), unknown)
         val renderedResults = listOf(stale, unknown).joinToString(separator = "\n")
@@ -271,8 +290,8 @@ class ModularCatalogTest {
         val restored = service.writePeer(
             peerId = selected.id.toLong(),
             action = ModularPeerAction.CONNECT,
-            expectedRevision = changed.revision.toLong(),
-            expectedSession = token,
+            snapshotRevision = changed.revision.toLong(),
+            sessionToken = token,
         )
         assertTrue(
             "connect is confirmed by the source list: $restored",
@@ -287,7 +306,7 @@ class ModularCatalogTest {
     }
 
     @Test
-    fun aCatalogWriteCarriesTheConfirmedTokenRevisionAndTypedJsonValueAndRefusesAReplacedSession() = runBlocking {
+    fun writeSettingBindsTypedJsonToTheSessionTokenAndSnapshotRevision() = runBlocking {
         val bridge = FakeModularSessionBridge()
         val fakeService = ModularDeviceService(Dispatchers.IO) { bridge }
         try {
@@ -305,8 +324,8 @@ class ModularCatalogTest {
                 fakeService.writeSetting(
                     settingId = "ldac",
                     value = Value.BoolValue(true),
-                    expectedRevision = current.revision.toLong(),
-                    expectedSession = oldToken,
+                    snapshotRevision = current.revision.toLong(),
+                    sessionToken = oldToken,
                 )
                 null
             } catch (failure: ModularSessionReplacedException) {
@@ -319,13 +338,13 @@ class ModularCatalogTest {
             val result = fakeService.writeSetting(
                 settingId = "ldac",
                 value = Value.BoolValue(true),
-                expectedRevision = current.revision.toLong(),
-                expectedSession = currentToken,
+                snapshotRevision = current.revision.toLong(),
+                sessionToken = currentToken,
             )
             assertEquals(ModularWriteResult.Rejected(ModularRejection.STALE_REVISION), result)
             val call = bridge.settingWrites.single()
             assertEquals(current.sessionToken, call.sessionToken)
-            assertEquals(current.revision, call.revision)
+            assertEquals(current.revision, call.snapshotRevision)
             assertEquals("ldac", call.settingId)
             assertEquals("""{"type":"bool","value":true}""", call.valueJson)
         } finally {
@@ -444,8 +463,8 @@ class ModularCatalogTest {
         val result = service.writeSetting(
             settingId = entry.settingId,
             value = value,
-            expectedRevision = ready.revision.toLong(),
-            expectedSession = requireNotNull(service.activeSessionToken),
+            snapshotRevision = ready.revision.toLong(),
+            sessionToken = requireNotNull(service.activeSessionToken),
         )
         assertTrue("the public wrapper's action value is accepted: $result", result is ModularWriteResult.Accepted)
     }
@@ -535,7 +554,7 @@ class ModularCatalogTest {
             assertEquals(ModularLiveEqualizerOutcome.Rejected(ModularRejection.STALE_REVISION), result)
             val call = bridge.liveEqualizerWrites.single()
             assertEquals(current.sessionToken, call.sessionToken)
-            assertEquals(current.revision, call.revision)
+            assertEquals(current.revision, call.snapshotRevision)
             assertEquals("volumeAdjustments", call.settingId)
             assertEquals("""{"type":"i16Vec","value":[30,0,0,0,0,0,0,0]}""", call.valueJson)
         } finally {
@@ -557,8 +576,8 @@ class ModularCatalogTest {
         val applied = service.writeSetting(
             settingId = "leftSinglePress",
             value = Value.OptionalStringValue(requested),
-            expectedRevision = ready.revision.toLong(),
-            expectedSession = token,
+            snapshotRevision = ready.revision.toLong(),
+            sessionToken = token,
         )
         assertTrue("the button assignment is confirmed by fresh state: $applied", applied is ModularWriteResult.Applied)
         val changed = awaitView { view ->
@@ -573,8 +592,8 @@ class ModularCatalogTest {
         val restored = service.writeSetting(
             settingId = "leftSinglePress",
             value = Value.OptionalStringValue(original),
-            expectedRevision = changed.revision.toLong(),
-            expectedSession = token,
+            snapshotRevision = changed.revision.toLong(),
+            sessionToken = token,
         )
         assertTrue(
             "restoring the original assignment is confirmed by fresh state: $restored",
@@ -592,8 +611,8 @@ class ModularCatalogTest {
         val reset = service.writeSetting(
             settingId = "resetButtonsToDefault",
             value = Value.BoolValue(true),
-            expectedRevision = restoredView.revision.toLong(),
-            expectedSession = token,
+            snapshotRevision = restoredView.revision.toLong(),
+            sessionToken = token,
         )
         assertTrue(
             "the device acknowledgement accepts reset without an applied state: $reset",

@@ -118,7 +118,7 @@ internal object ModularDeviceNotification {
             Intent(context, MainActivity::class.java).apply { addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP) },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val sessionGeneration = revision.sessionToken?.generation
+        val openId = revision.sessionToken?.openId
         val builder = NotificationCompat.Builder(context, DeviceService.NOTIFICATION_CHANNEL_ID)
             .setOnlyAlertOnce(true)
             .setSmallIcon(R.drawable.openscq30_logo_foreground)
@@ -134,8 +134,8 @@ internal object ModularDeviceNotification {
                     ModularPilotActionReceiver.disconnectIntent(
                         context,
                         revision.sequence,
-                        sessionGeneration,
-                        revision.viewRevision,
+                        openId,
+                        revision.snapshotRevision,
                     ),
                     PendingIntent.FLAG_IMMUTABLE,
                 ),
@@ -150,8 +150,8 @@ internal object ModularDeviceNotification {
                     ModularPilotActionReceiver.retryIntent(
                         context,
                         revision.sequence,
-                        sessionGeneration,
-                        revision.viewRevision,
+                        openId,
+                        revision.snapshotRevision,
                     ),
                     PendingIntent.FLAG_IMMUTABLE,
                 ),
@@ -169,8 +169,8 @@ internal object ModularDeviceNotification {
                         ModularPilotActionReceiver.quickPresetIntent(
                             context,
                             revision.sequence,
-                            sessionGeneration,
-                            revision.viewRevision,
+                            openId,
+                            revision.snapshotRevision,
                             model,
                             slot.name,
                             slot.revision,

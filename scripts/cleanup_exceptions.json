@@ -29,6 +29,12 @@
     "review": "Remove with the Kotlin and namespace migration in #591.",
     "sha256": "50957217593a66d2f83066bac325549d3b1ea7d719f920bfec67d3a389b89be4"
   },
+  "android/app/src/androidTest/java/com/oppzippy/openscq30/ModularSystemSurfacesInstrumentedTest.kt": {
+    "owner": "#587",
+    "reason": "Tile checks address the current snapshot through the existing tile singleton.",
+    "review": "Review these exact references with the Android name migration in #587 and package migration in #591.",
+    "sha256": "901a4ab347608f49c18e08a18e975b7c9978b1cfdb064662612b96889cff1cc4"
+  },
   "android/app/src/androidTest/java/com/oppzippy/openscq30/SoundNavigationTest.kt": {
     "owner": "#591",
     "reason": "Test coverage. Preset selection and navigation use the current Android namespace.",
@@ -47,17 +53,35 @@
     "review": "Remove with the Kotlin and namespace migration in #591.",
     "sha256": "e16d231c2eec3a188ab125378f15e3c7049232cb87ce8cd0927d0cb7522d78aa"
   },
+  "android/app/src/main/java/com/oppzippy/openscq30/features/modular/ModularPilotAction.kt": {
+    "owner": "#587",
+    "reason": "Keep the exact two Intent extra keys used by installed notifications and widgets.",
+    "review": "Review these exact references with the Android name migration in #587 and package migration in #591.",
+    "sha256": "98bc44ffda1ca1266ac090f128706591c462998e42642b73c2d6821b24f44c28"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/features/modular/ModularPilotActionReceiver.kt": {
+    "owner": "#587",
+    "reason": "The existing action receiver reads the same extra keys and validates the displayed snapshot and open ID.",
+    "review": "Review these exact references with the Android name migration in #587 and package migration in #591.",
+    "sha256": "6337179fa9c260c79bae77fb95b73a2b1bbff97655e2157543b313d91c2fa78a"
+  },
   "android/app/src/main/java/com/oppzippy/openscq30/features/modular/ModularPilotViewModel.kt": {
     "owner": "#587",
-    "reason": "The stored preset mark and record checks use existing session, publication and outcome types.",
-    "review": "Remove session references with #587 and reassess package imports for #591.",
-    "sha256": "b6a059417e61f3d729e817d645ea4b59968da87f2d5bf6905172f4cf3927b267"
+    "reason": "The view model uses existing typed mode options and result conversions for renamed command calls.",
+    "review": "Review these exact references with the Android name migration in #587 and package migration in #591.",
+    "sha256": "92e2fc0f234ea25ad27b593e7945f272f873e3408e861bbedd070a67aa7a3a1e"
   },
   "android/app/src/main/java/com/oppzippy/openscq30/features/modular/ModularSessionBridge.kt": {
     "owner": "#591",
     "reason": "The displayed record and generation use the current generated UniFFI target import.",
     "review": "Remove with the Kotlin and namespace migration in #591.",
     "sha256": "9a90133dac2bc4eab17cd5045fb5c2e11a3d6f20b1ce1fe4cb3a4d244fd68a0d"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/features/modular/ModularSettingsWriter.kt": {
+    "owner": "#587",
+    "reason": "The setting queue and peer refresh callbacks still use the current screen state and outcome types.",
+    "review": "Review these exact references with the Android name migration in #587 and package migration in #591.",
+    "sha256": "fc85dcde7b19308be2d707a8e029b687e33b0754f2cbb732f3406bb8dbfb4525"
   },
   "android/app/src/main/java/com/oppzippy/openscq30/features/modular/StoredPresetApplications.kt": {
     "owner": "#587",
@@ -73,9 +97,9 @@
   },
   "android/app/src/main/java/com/oppzippy/openscq30/ui/OpenSCQ30RootViewModel.kt": {
     "owner": "#587",
-    "reason": "The displayed record and generation use the current generated UniFFI target import.",
-    "review": "Remove session references with #587 and reassess package imports for #591.",
-    "sha256": "147c20a9fb020be35a4e3266cb3c935e450f21d47f485c0b20918c4803d46a3a"
+    "reason": "The displayed preset identity and command callbacks use the current session state and outcome types.",
+    "review": "Review these exact references with the Android name migration in #587 and package migration in #591.",
+    "sha256": "b80abee295d910c0f6e66b107d4817e5123200ec583562d8b164d0ff83b9f8fd"
   },
   "android/app/src/main/res/values/strings.xml": {
     "owner": "#555",
@@ -85,9 +109,9 @@
   },
   "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ClosedModeSystemSurfacesRobolectricTest.kt": {
     "owner": "#587",
-    "reason": "Test coverage. The stored preset mark and record checks use existing session, publication and outcome types.",
-    "review": "Remove session references with #587 and reassess package imports for #591.",
-    "sha256": "510b45787db9cff59d718748cece639d02f3f9bf101e391233ea76ed6a01468f"
+    "reason": "Existing system surface tests replay the same Intent keys and snapshot before and after a parcel roundtrip.",
+    "review": "Review these exact references with the Android name migration in #587 and package migration in #591.",
+    "sha256": "73e62a528cbac203eab31763a62d7b97953cc902dc96c112b4531f81fb258573"
   },
   "android/app/src/test/java/com/oppzippy/openscq30/features/modular/FakeModularSessionBridge.kt": {
     "owner": "#591",
@@ -101,11 +125,41 @@
     "review": "Remove with the Kotlin and namespace migration in #591.",
     "sha256": "19fa2d5430fea1661875138072e4d0c352372227908ab5254f6f22b87168fec3"
   },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularPilotActionTest.kt": {
+    "owner": "#587",
+    "reason": "Assert the exact existing URI and Intent extra keys before any platform identifier migration.",
+    "review": "Review these exact references with the Android name migration in #587 and package migration in #591.",
+    "sha256": "09856487274ad045f4c4e247c87e8448f0f85a5d5232c684e8d6694b6d08a87a"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularPilotMappingTest.kt": {
+    "owner": "#587",
+    "reason": "The existing message resource is shared by two distinct failure variants that must remain typed.",
+    "review": "Review these exact references with the Android name migration in #587 and package migration in #591.",
+    "sha256": "f9ffbe470013d4795005fb302ac1c38931e46682d79573f6e7d2a73b0ff57200"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularPilotPhoneLinkTest.kt": {
+    "owner": "#587",
+    "reason": "The existing screen projection checks a replaced token even when the new connection restarts at generation one.",
+    "review": "Review these exact references with the Android name migration in #587 and package migration in #591.",
+    "sha256": "8fca03e24122157fc9184a3a913ee12abd70b94e61343bc7f1d2b33f2017b02a"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularPilotSettingsTest.kt": {
+    "owner": "#587",
+    "reason": "The renamed mode command still consumes the current screen mode type.",
+    "review": "Review these exact references with the Android name migration in #587 and package migration in #591.",
+    "sha256": "d7479d057e9c5db13a0ca3541a4da9eaa38d902a08db04d4debcdac4f8b8a41f"
+  },
   "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularPilotStoredPresetTargetTest.kt": {
     "owner": "#587",
     "reason": "Test coverage. The stored preset mark and record checks use existing session, publication and outcome types.",
     "review": "Remove session references with #587 and reassess package imports for #591.",
     "sha256": "d57dd1e69ac26645f0a711cda5a9a37e0e63112578c623b110d5733274e2c04a"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularSettingsWriterTest.kt": {
+    "owner": "#587",
+    "reason": "The writer uses the existing accepted outcome independently of confirmation by fresh state.",
+    "review": "Review these exact references with the Android name migration in #587 and package migration in #591.",
+    "sha256": "8f909ef951d9cff090350027e72c294ffc6ddb2fa0ff850c5f388dc7fdca313a"
   },
   "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularStoredProfileActionsTest.kt": {
     "owner": "#591",
@@ -115,15 +169,21 @@
   },
   "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularSystemSurfacesTest.kt": {
     "owner": "#587",
-    "reason": "Test coverage. The stored preset mark and record checks use existing session, publication and outcome types.",
-    "review": "Remove session references with #587 and reassess package imports for #591.",
-    "sha256": "9c53424a56f439b0997d8c15aef2ef46522d13243f9f169c333ef2d56136d7eb"
+    "reason": "The displayed action and its submission checks use the current session handler and outcome types.",
+    "review": "Review these exact references with the Android name migration in #587 and package migration in #591.",
+    "sha256": "05c80abddf4066210e6659b192b763f8d5d2a14ac375828e50c3abd2a37bdad2"
   },
   "android/app/src/test/java/com/oppzippy/openscq30/features/modular/StoredPresetPublicationTest.kt": {
     "owner": "#587",
     "reason": "Test coverage. The stored preset mark and record checks use existing session, publication and outcome types.",
     "review": "Remove session references with #587 and reassess package imports for #591.",
     "sha256": "b707d78a16132acb0159610b420e383df04a4333d745cb225f51f0367ee24b19"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/quicksettings/LdacTileServicePhoneLinkTest.kt": {
+    "owner": "#587",
+    "reason": "The tile fixture models a connection generation independently of the session token in its screen projection.",
+    "review": "Review these exact references with the Android name migration in #587 and package migration in #591.",
+    "sha256": "7dcef6a92de1882f40871b2043603b0788179912b34d8a660c6da54b016295d1"
   },
   "android/app/src/test/java/com/oppzippy/openscq30/ui/OpenSCQ30RootViewModelTest.kt": {
     "owner": "#587",
@@ -189,7 +249,7 @@
     "owner": "#593",
     "reason": "The registry keys name existing Android source paths for the staged session and package migrations.",
     "review": "Recompute on each path change and drop this entry with the last affected key in #587 and #591.",
-    "sha256": "4595c1886cb4e656e4cfa7aa2dbe64003f0873502d6405d701220dae48910151"
+    "sha256": "3ed4c77de52ec6f523fb671d462ce6b64fc6c1f774c0bccf07276b0e324788f2"
   },
   "scripts/dedup_metrics.py": {
     "owner": "#553",

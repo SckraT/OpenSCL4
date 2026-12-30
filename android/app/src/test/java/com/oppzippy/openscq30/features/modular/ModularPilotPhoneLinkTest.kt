@@ -59,7 +59,7 @@ class ModularPilotPhoneLinkTest {
         pumpUntil { viewModel.uiState.value.canChangeMode }
         val option = requireNotNull(viewModel.uiState.value.snapshot?.modeOptions?.firstOrNull())
 
-        viewModel.changeMode(option)
+        viewModel.setSoundMode(option)
         pumpUntil { entered.isCompleted }
         core.onAclDisconnected(address)
         monitor.signals.value = core.snapshot.value
@@ -74,7 +74,7 @@ class ModularPilotPhoneLinkTest {
             viewModel.uiState.value.lastWrite,
         )
 
-        viewModel.changeMode(option)
+        viewModel.setSoundMode(option)
         pumpUntil { true }
         coVerify(exactly = 1) { service.setSoundMode(any(), any()) }
     }
@@ -102,7 +102,7 @@ class ModularPilotPhoneLinkTest {
             "the published ViewModel state still carries the old phone-link flag",
             viewModel.uiState.value.phoneLinkBlocked,
         )
-        viewModel.changeMode(option)
+        viewModel.setSoundMode(option)
         pumpUntil { viewModel.uiState.value.phoneLinkBlocked }
         assertEquals("the live gate refuses the new write before any frame", 0, writes)
         coVerify(exactly = 0) { service.setSoundMode(any(), any()) }
@@ -130,7 +130,7 @@ class ModularPilotPhoneLinkTest {
         pumpUntil { viewModel.uiState.value.canChangeMode }
         val option = requireNotNull(viewModel.uiState.value.snapshot?.modeOptions?.firstOrNull())
 
-        viewModel.changeMode(option)
+        viewModel.setSoundMode(option)
         pumpUntil { entered.isCompleted }
         assertFalse(viewModel.uiState.value.phoneLinkBlocked)
         release.complete(ModularWriteResult.Applied(snapshot(ModularSoundMode.NORMAL, 6)))
@@ -163,7 +163,7 @@ class ModularPilotPhoneLinkTest {
         val viewModel = viewModel(monitor)
         pumpUntil { viewModel.uiState.value.canChangeMode }
         val option = requireNotNull(viewModel.uiState.value.snapshot?.modeOptions?.firstOrNull())
-        viewModel.changeMode(option)
+        viewModel.setSoundMode(option)
         pumpUntil { entered.isCompleted }
 
         // The socket and coordinator still report Ready. Only the monitor has observed the loss.
@@ -181,7 +181,7 @@ class ModularPilotPhoneLinkTest {
             ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.Unconfirmed),
             viewModel.uiState.value.lastWrite,
         )
-        viewModel.changeMode(option)
+        viewModel.setSoundMode(option)
         pumpUntil { viewModel.uiState.value.phoneLinkBlocked }
         coVerify(exactly = 1) { service.setSoundMode(any(), any()) }
     }
@@ -290,7 +290,7 @@ class ModularPilotPhoneLinkTest {
         assertEquals(5L, viewModel.uiState.value.sequence)
         assertTrue(viewModel.uiState.value.phoneLinkBlocked)
 
-        viewModel.changeMode(option)
+        viewModel.setSoundMode(option)
         pumpUntil { writes == 1 }
         assertEquals("the live gate admits the write to the new Ready session", 1, writes)
     }
@@ -405,7 +405,7 @@ class ModularPilotPhoneLinkTest {
 
     private fun readyState(sequence: Long, token: ModularSessionToken) = ModularPilotState(
         sequence = sequence,
-        view = readyView(revision = 1uL, generation = token.generation.toULong()).toPilotView(),
+        view = readyView(revision = 1uL, generation = 1uL).toPilotView(),
         sessionToken = token,
     )
 

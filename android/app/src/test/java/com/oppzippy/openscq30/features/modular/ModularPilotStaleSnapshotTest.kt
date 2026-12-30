@@ -80,7 +80,7 @@ class ModularPilotStaleSnapshotTest {
         bridgeB.emitReady()
         assertTrue(service.publishedSession.value.token != tokenA)
 
-        viewModel.changeMode(requireNotNull(displayedA.snapshot?.modeOptions?.firstOrNull()))
+        viewModel.setSoundMode(requireNotNull(displayedA.snapshot?.modeOptions?.firstOrNull()))
         pumpUntil { viewModel.uiState.value.operationError != null || viewModel.uiState.value.lastWrite != null }
 
         assertTrue(
@@ -115,7 +115,7 @@ class ModularPilotStaleSnapshotTest {
         pumpUntil { viewModel.uiState.value.canChangeMode }
         val option = requireNotNull(viewModel.uiState.value.snapshot?.modeOptions?.firstOrNull())
 
-        viewModel.changeMode(option)
+        viewModel.setSoundMode(option)
         pumpUntil { viewModel.uiState.value.operationError != null || viewModel.uiState.value.lastWrite != null }
 
         assertEquals(ModularPilotOperationError.NOT_OPEN, viewModel.uiState.value.operationError)

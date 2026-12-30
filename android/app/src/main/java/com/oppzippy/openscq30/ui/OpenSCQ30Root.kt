@@ -240,7 +240,7 @@ internal fun DeviceScreen(
                 onBack = onShowDeviceList,
                 onRetry = { viewModel.retryModularConnection(modularScreen) },
                 onDisconnect = disconnect,
-                setSettingValues = { viewModel.setModularSettingValues(modularScreen, it) },
+                setSettingValues = { viewModel.submitSettingWrites(modularScreen, it) },
                 setLiveEqualizer = { viewModel.setModularLiveEqualizer(modularScreen, it) },
                 storedPresets = modularStoredPresets.presets,
                 storedPresetFailure = modularStoredPresets.failure,
@@ -265,8 +265,8 @@ internal fun DeviceScreen(
                 onPeerAction = { displayed, peer, action ->
                     viewModel.setModularPeerAction(displayed, peer, action)
                 },
-                onRefreshPeers = { displayed -> viewModel.refreshModularPeers(displayed) },
-                onAutomaticRefreshPeers = { displayed -> viewModel.refreshModularPeersAutomatically(displayed) },
+                onRefreshPeers = { displayed -> viewModel.refreshPeers(displayed) },
+                onAutomaticRefreshPeers = { displayed -> viewModel.refreshPeersAutomatically(displayed) },
                 onNotificationPermissionGranted = viewModel::refreshNotification,
                 featuredSettingSlots = modularFeaturedSettingSlots,
                 quickPresetSlots = modularQuickPresetSlots,

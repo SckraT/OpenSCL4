@@ -54,18 +54,18 @@ impl Backend {
         if view.generation < self.generation {
             return false;
         }
-        if view.generation == self.generation && view.revision < self.view_revision {
+        if view.generation == self.generation && view.revision < self.snapshot_revision {
             return false;
         }
-        self.view_revision = view.revision;
+        self.snapshot_revision = view.revision;
         true
     }
 
     /// Advances the snapshot watermark to the revision on which a typed command of the shown
     /// generation completed. Later stale snapshots cannot roll back the state that outcome carried.
-    fn observe_revision(&mut self, generation: u64, revision: u64) {
-        if generation == self.generation && revision > self.view_revision {
-            self.view_revision = revision;
+    fn observe_snapshot_revision(&mut self, generation: u64, snapshot_revision: u64) {
+        if generation == self.generation && snapshot_revision > self.snapshot_revision {
+            self.snapshot_revision = snapshot_revision;
         }
     }
 
@@ -171,13 +171,13 @@ impl Backend {
                 epoch,
                 token,
                 tone,
-                revision,
+                snapshot_revision,
             } => {
                 if epoch == self.epoch
                     && let Some(window) = self.window()
                 {
                     let generation = token.generation();
-                    self.observe_revision(generation, revision);
+                    self.observe_snapshot_revision(generation, snapshot_revision);
                     self.modes.finish_direct_retry(&token);
                     match tone {
                         None => self.banner.succeed(&window, token),
@@ -197,8 +197,8 @@ impl Backend {
                     && let Some(window) = self.window()
                 {
                     let generation = report.generation;
-                    let revision = report.revision;
-                    self.observe_revision(generation, revision);
+                    let snapshot_revision = report.snapshot_revision;
+                    self.observe_snapshot_revision(generation, snapshot_revision);
                     // A typed completion may precede the queued ViewChanged. Read the
                     // already published watch value once, without starting another
                     // watcher. A later settings completion may have advanced the
@@ -218,7 +218,7 @@ impl Backend {
                 if epoch == self.epoch
                     && let Some(window) = self.window()
                 {
-                    self.observe_revision(report.generation, report.revision);
+                    self.observe_snapshot_revision(report.generation, report.snapshot_revision);
                     self.settings.apply_report(&window, report);
                     self.publish_panels();
                 }
@@ -275,10 +275,10 @@ impl Backend {
                 epoch,
                 generation,
                 key,
-                revision,
+                snapshot_revision,
             } => {
                 if epoch == self.epoch && generation == self.generation {
-                    self.observe_revision(generation, revision);
+                    self.observe_snapshot_revision(generation, snapshot_revision);
                     tracing::debug!("the tray mode command for {key} finished");
                     if let Some(window) = self.window()
                         && self.modes.tray_finished(&window, generation).is_some()
@@ -1166,7 +1166,7 @@ impl Backend {
     fn reset_attempt_views(&mut self) {
         self.epoch += 1;
         self.generation = 0;
-        self.view_revision = 0;
+        self.snapshot_revision = 0;
         self.attempt_rejected = false;
         self.tray_connection = TrayPanelConnection::NoDevice;
         // A tray mode selection of the previous target or connection cannot be sent or confirmed any more.
@@ -1237,9 +1237,19 @@ impl Backend {
                     .set_case_feature(&window, CaseFeature::CaseSpatialAudio, on);
             }
             "dualConnections" => self.settings.set_dual_connections(&window, on),
-            _ => self.settings.set_value(&window, id, RowEdit::Toggle(on)),
+            _ => self
+                .settings
+                .write_setting(&window, id, RowEdit::Toggle(on)),
         }
         self.publish_panels();
+    }
+
+    fn set_sound_mode(&mut self, index: i32) {
+        if let Some(window) = self.window() {
+            self.modes.set_sound_mode(&window, index);
+            // A main-window mode choice can displace a deferred tray request or banner.
+            self.render_tray();
+        }
     }
 
     /// A device page's select row.
@@ -1247,9 +1257,11 @@ impl Backend {
         let Some(window) = self.window() else {
             return;
         };
-        // The sound-mode page's tiles and sub-mode rows share this action with the device-setting rows.
-        if self.modes.set_option(&window, id, index) {
-            // A main-window mode choice can displace a deferred tray pending mode/banner.
+        // A select event must never bypass the tile visibility and offer checks.
+        if id == "ambientSoundMode" {
+            return;
+        }
+        if self.modes.try_set_submode(&window, id, index) {
             self.render_tray();
             return;
         }
@@ -1259,7 +1271,8 @@ impl Backend {
         if id == "caseLanguage" {
             self.settings.set_case_language(&window, selected);
         } else {
-            self.settings.set_value(&window, id, RowEdit::Option(index));
+            self.settings
+                .write_setting(&window, id, RowEdit::Option(index));
         }
         self.publish_panels();
     }
@@ -1269,7 +1282,8 @@ impl Backend {
         let Some(window) = self.window() else {
             return;
         };
-        self.settings.set_value(&window, id, RowEdit::Number(value));
+        self.settings
+            .write_setting(&window, id, RowEdit::Number(value));
         self.publish_panels();
     }
 
@@ -1280,7 +1294,7 @@ impl Backend {
         };
         match id {
             "resetButtonsToDefault" => self.settings.reset_buttons(&window),
-            _ => self.settings.set_value(&window, id, RowEdit::Press),
+            _ => self.settings.write_setting(&window, id, RowEdit::Press),
         }
         self.publish_panels();
     }
@@ -1383,12 +1397,13 @@ impl Backend {
                 let dispatch = self.dispatch.clone();
                 let epoch = token.epoch();
                 self.runtime.spawn(async move {
-                    let (result, revision) = pending.wait_with_admission_and_revision().await;
+                    let (result, snapshot_revision) =
+                        pending.wait_with_admission_and_revision().await;
                     dispatch(Event::ModeFinished {
                         epoch,
                         token,
                         tone: tone_of_outcome(&result),
-                        revision,
+                        snapshot_revision,
                     });
                 });
             }
@@ -1978,6 +1993,7 @@ pub(super) fn install_actions(window: &AppWindow, clipboard: app_transfer::Clipb
     actions.on_set_toggle(|id, on| with_backend(|backend| backend.set_toggle(id.as_str(), on)));
     actions
         .on_choose_toggle(|id, on| with_backend(|backend| backend.choose_toggle(id.as_str(), on)));
+    actions.on_set_sound_mode(|index| with_backend(|backend| backend.set_sound_mode(index)));
     actions.on_set_option(|id, index| {
         with_backend(|backend| backend.set_option(id.as_str(), index));
     });
