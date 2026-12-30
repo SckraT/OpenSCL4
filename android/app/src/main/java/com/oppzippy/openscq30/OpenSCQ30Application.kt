@@ -16,13 +16,16 @@ import com.oppzippy.openscq30.widget.recoverWidgetInitializations
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 
+// Restored work can refer to a worker from a skipped release.
+internal fun widgetWorkConfiguration(): WorkConfiguration =
+    WorkConfiguration.Builder().setWorkerFactory(SettingWidgetWorkerFactory()).build()
+
 @HiltAndroidApp
 class OpenSCQ30Application :
     Application(),
     WorkConfiguration.Provider {
-    // The persisted WorkManager class name may belong to a skipped release.
     override val workManagerConfiguration: WorkConfiguration
-        get() = WorkConfiguration.Builder().setWorkerFactory(SettingWidgetWorkerFactory()).build()
+        get() = widgetWorkConfiguration()
 
     @Inject
     lateinit var preferences: Preferences
