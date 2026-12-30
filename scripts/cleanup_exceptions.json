@@ -207,6 +207,6 @@
     "owner": "#563",
     "reason": "An auditable map must cite exact historical paths and test function names while the comparison stand exists.",
     "review": "Review after #579 removes the stand; retain only historical audit links as needed.",
-    "sha256": "b7454b3b82070eca48bce2cedffa3069e0ee1f4c8c7e373e65223439dcb76dc6"
+    "sha256": "573f1510afed4b00a03bc1f43084a00b05dd798cdbb3cfd33d2be8d707daa139"
   }
 }

@@ -611,7 +611,8 @@ fn comparison_one_earbud_a3954_refuses_an_ldac_frame() {
     let window = seeded_headless_window();
     let opener = Arc::new(RecordingOpener::new());
     let ledger = opener.ledger();
-    ledger.override_state_byte(openscl4_models::A3954_TWS_CONNECTED, 0);
+    // The measured A3954 state body uses offset 1 for the TWS flag.
+    ledger.override_state_byte(1, 0);
     let events = start_for_test(&window, opener.clone());
     wait_for_connected(&window, &events);
     assert!(window.global::<AppState>().get_one_earbud());
@@ -991,6 +992,150 @@ fn comparison_settings_busy_and_recovery_keep_confirmed_values() {
         },
     );
     assert_eq!(before + 2, case_frames());
+    assert_eq!(1, opener.opens());
+    super::stop();
+}
+
+#[test]
+fn comparison_preset_supersedes_older_unsent_live_position() {
+    let directory = tempfile::tempdir().expect("configuration directory");
+    let library = preset_library(directory.path(), true);
+    let (_directory, window, events, opener, ledger) = recording_tray_window(library);
+    let actions = window.global::<Actions>();
+    let release = ledger.hold_next_mode_reply();
+    actions.invoke_set_scale(1);
+    wait_until("a preceding command holds the queued live curve", || {
+        !ledger.mode_frames().is_empty()
+    });
+    let writes = ledger.equalizer_frames();
+    let gain = if i32::from(PRESET_GAINS[0]) == -60 {
+        60
+    } else {
+        -60
+    };
+    actions.invoke_eq_preview(0, gain);
+    assert!(window.global::<AppState>().get_eq_pending());
+    actions.invoke_apply_preset(PRESET.into());
+    assert!(
+        !window.global::<AppState>().get_eq_pending(),
+        "the admitted preset supersedes the older unsent position"
+    );
+    assert_eq!(writes, ledger.equalizer_frames());
+    release.send(()).expect("preceding mode reply resumes");
+    wait(&window, &events, "the preset is confirmed", |window| {
+        !window.global::<AppState>().get_eq_pending()
+            && comparison_bands(window)
+                .iter()
+                .copied()
+                .eq(PRESET_GAINS.iter().map(|gain| i32::from(*gain)))
+    });
+    settle(&events);
+    assert_eq!(
+        writes + 1,
+        ledger.equalizer_frames(),
+        "the superseded live curve sent no frame"
+    );
+    assert_eq!(1, opener.opens());
+    super::stop();
+}
+
+#[test]
+fn comparison_after_link_loss_retains_confirmed_curve_and_accepts_fresh_write() {
+    let window = seeded_headless_window();
+    let opener = Arc::new(RecordingOpener::new());
+    let ledger = opener.ledger();
+    let events = start_for_test(&window, opener.clone());
+    wait_for_connected(&window, &events);
+    let actions = window.global::<Actions>();
+    let initial = comparison_bands(&window);
+    let gain = if initial[0] == 60 { -60 } else { 60 };
+    actions.invoke_eq_preview(0, gain);
+    wait(
+        &window,
+        &events,
+        "a non-default live curve confirmed",
+        |window| {
+            comparison_bands(window)[0] == gain && !window.global::<AppState>().get_eq_pending()
+        },
+    );
+    let confirmed = comparison_bands(&window);
+    let generation = tray_generation();
+    let writes = ledger.equalizer_frames();
+    ledger.links.lock().expect("recording links")[0].send_replace(true);
+    wait(&window, &events, "the lost link", |window| {
+        window.global::<AppState>().get_connection() == ConnectionView::Recovering
+    });
+    assert_eq!(confirmed, comparison_bands(&window));
+    actions.invoke_eq_preview(0, -gain);
+    assert!(!window.global::<AppState>().get_eq_pending());
+    assert_eq!(writes, ledger.equalizer_frames());
+    wait(
+        &window,
+        &events,
+        "the fresh connection's snapshot",
+        |window| {
+            tray_generation() != generation
+                && window.global::<AppState>().get_connection() == ConnectionView::Connected
+        },
+    );
+    let fresh = comparison_bands(&window);
+    let gain = if fresh[0] == -60 { 60 } else { -60 };
+    actions.invoke_eq_preview(0, gain);
+    wait(
+        &window,
+        &events,
+        "the new connection confirms a new live value",
+        |window| {
+            comparison_bands(window)[0] == gain && !window.global::<AppState>().get_eq_pending()
+        },
+    );
+    assert_eq!(writes + 1, ledger.equalizer_frames());
+    assert_eq!(1, opener.opens());
+    super::stop();
+}
+
+#[test]
+fn comparison_partial_curve_preset_keeps_reported_bands_before_deferred_write() {
+    let directory = tempfile::tempdir().expect("configuration directory");
+    let library = preset_library(directory.path(), true);
+    let (_directory, window, events, opener, ledger) = recording_tray_window(library);
+    let actions = window.global::<Actions>();
+    let initial = comparison_bands(&window);
+    let gain = if initial[0] == 60 { -60 } else { 60 };
+    assert_ne!(initial[3], i32::from(PRESET_GAINS[3]));
+    let writes = ledger.equalizer_frames();
+    let release = ledger.hold_next_mode_reply();
+    ledger.swallow_next_equalizer_write.store(true, SeqCst);
+    actions.invoke_apply_preset(PRESET.into());
+    wait_until("preset mode is held", || !ledger.mode_frames().is_empty());
+    actions.invoke_eq_preview(0, gain);
+    assert!(window.global::<AppState>().get_eq_pending());
+    assert_eq!(initial, comparison_bands(&window));
+    release.send(()).expect("preset mode reply resumes");
+    let held = wait_event(&events, "the partial preset result", |event| {
+        matches!(event, Event::AudioFinished { .. })
+    });
+    // The device kept its old curve, and the later edit is still pending. No requested untouched band ever
+    // became confirmed just because it was in the failed preset.
+    assert_eq!(initial, comparison_bands(&window));
+    assert!(window.global::<AppState>().get_eq_pending());
+    assert_eq!(writes + 1, ledger.equalizer_frames());
+    dispatch(held);
+    assert!(window.global::<AppState>().get_preset_partial());
+    assert!(preset_marks(&window).iter().all(|(_, mark)| *mark != 2));
+    wait(
+        &window,
+        &events,
+        "deferred band confirmed on the reported curve",
+        |window| {
+            !window.global::<AppState>().get_eq_pending() && comparison_bands(window)[0] == gain
+        },
+    );
+    let mut expected = initial;
+    expected[0] = gain;
+    assert_eq!(expected, comparison_bands(&window));
+    assert_eq!(6, window.global::<AppState>().get_scale_position());
+    assert_eq!(writes + 2, ledger.equalizer_frames());
     assert_eq!(1, opener.opens());
     super::stop();
 }

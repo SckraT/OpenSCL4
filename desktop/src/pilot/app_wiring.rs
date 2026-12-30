@@ -7533,6 +7533,8 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         /// Drops the next sound-mode write before it reaches the device, so no acknowledgement or read-back of
         /// the requested mode can arrive while the link stays up.
         swallow_next_mode_write: AtomicBool,
+        /// Records the attempted EQ write but withholds it from the virtual device.
+        swallow_next_equalizer_write: AtomicBool,
         /// Holds the next inbound chunk after a mode write until the test releases its gate, so a command's
         /// completion can be ordered explicitly against another command and its snapshots.
         arm_next_mode_reply: AtomicBool,
@@ -7766,6 +7768,11 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                     if self.ledger.swallow_next_mode_write.swap(false, SeqCst) {
                         swallow = true;
                     }
+                }
+                if frame.command == EQUALIZER_COMMAND
+                    && self.ledger.swallow_next_equalizer_write.swap(false, SeqCst)
+                {
+                    swallow = true;
                 }
                 self.ledger
                     .frames
