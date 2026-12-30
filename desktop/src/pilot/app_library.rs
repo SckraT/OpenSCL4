@@ -512,6 +512,7 @@ impl LibraryBinding {
         let rows = offered
             .into_iter()
             .map(|(name, gains)| EqProfile {
+                name_padded: name.trim() != name,
                 name: name.into(),
                 curve: curve_text(&gains),
                 bands: gains.len() as i32,
@@ -555,6 +556,7 @@ impl LibraryBinding {
                     matched_profile = profile.key.name.clone();
                 }
                 EqProfile {
+                    name_padded: profile.key.name.trim() != profile.key.name,
                     name: profile.key.name.clone().into(),
                     curve: curve_text(&profile.volume_adjustments),
                     bands: i32::try_from(profile.volume_adjustments.len()).unwrap_or_default(),

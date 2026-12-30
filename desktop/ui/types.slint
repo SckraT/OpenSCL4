@@ -255,9 +255,10 @@ export struct EqLine {
     label: string,
 }
 
-// a saved equalizer profile, or one of OpenSCQ30 1.x still to move
+// A saved equalizer profile or a legacy profile awaiting migration.
 export struct EqProfile {
     name: string,
+    name-padded: bool,
     curve: string,
     bands: int,
     in-effect: bool,

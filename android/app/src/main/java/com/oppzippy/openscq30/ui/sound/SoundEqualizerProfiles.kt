@@ -120,7 +120,7 @@ internal fun ProfileCurve(values: List<Short>, equalizer: Equalizer, modifier: M
     )
 }
 
-/** Profiles from OpenSCQ30 1.x that haven't been moved to this device's saved profiles yet. */
+/** Legacy profiles that have yet to be migrated to this device's library. */
 @Composable
 internal fun LegacyProfilesBanner(
     profiles: List<LegacyEqualizerProfile>,
@@ -173,6 +173,10 @@ internal fun LegacyProfilesBanner(
     }
 }
 
+// Include the next-line separator treated as whitespace by Rust's str::trim.
+private fun profileLabel(name: String): String =
+    if (name.trim { it.isWhitespace() || it == '\u0085' } == name) name else "“$name”"
+
 /** One saved profile: tapping it applies it, and its menu shares or deletes it. */
 @Composable
 internal fun SavedProfileRow(
@@ -199,7 +203,7 @@ internal fun SavedProfileRow(
             if (inEffect) {
                 Icon(painterResource(R.drawable.check_24px), contentDescription = stringResource(R.string.in_effect))
             }
-            Text(label, modifier = Modifier.weight(1f).padding(start = if (inEffect) 8.dp else 0.dp))
+            Text(profileLabel(label), modifier = Modifier.weight(1f).padding(start = if (inEffect) 8.dp else 0.dp))
         }
         if (curve != null && equalizer != null) ProfileCurve(curve, equalizer)
         Box {
@@ -358,7 +362,7 @@ internal fun ProfileTransferSection(
                     )
                     profileNames.forEach { name ->
                         CheckRow(
-                            label = name,
+                            label = profileLabel(name),
                             checked = name in chosen,
                             enabled = enabled,
                             onCheckedChange = { chosen = if (it) chosen + name else chosen - name },

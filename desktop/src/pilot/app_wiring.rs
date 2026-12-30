@@ -10498,6 +10498,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
 
     #[test]
     fn ambiguous_export_leaves_the_file_and_clipboard_untouched_until_selection_changes() {
+        use i_slint_backend_testing::{AccessibleRole, ElementHandle};
         use openscl4_profiles::{EqualizerProfile, ProfileKey, ProfileSnapshot, ProfileStore};
         use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -10569,6 +10570,15 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             slint::select_bundled_translation(locale).unwrap();
             i_slint_backend_testing::mock_elapsed_time(Duration::from_secs(1));
             assert!(has_label(&window, warning), "missing warning {warning}");
+            for label in ["“ Дом ”", "Дом", "Офис"] {
+                for role in [AccessibleRole::Button, AccessibleRole::Checkbox] {
+                    let mut rows = ElementHandle::find_by_accessible_label(&window, label);
+                    assert!(
+                        rows.any(|row| row.accessible_role() == Some(role)),
+                        "{role:?} {label}"
+                    );
+                }
+            }
         }
         assert_eq!(calls.load(Ordering::SeqCst), 0);
         assert_eq!(
@@ -10593,6 +10603,11 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let preview = app_transfer::import_preview(&saved, None, &[]).unwrap();
         assert_eq!(preview.profiles.len(), 1);
         assert_eq!(preview.profiles[0].name, " Дом ");
+        ElementHandle::find_by_accessible_label(&window, "“ Дом ”")
+            .find(|row| row.accessible_checked() == Some(true))
+            .expect("checked export row for the padded key")
+            .invoke_accessible_default_action();
+        assert_eq!(state.get_eq_export_count(), 0);
         super::stop();
     }
 

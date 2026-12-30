@@ -9,6 +9,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -16,6 +17,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.oppzippy.openscq30.R
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,6 +29,25 @@ import org.robolectric.annotation.Config
 class ProfileExportRobolectricTest {
     @get:Rule
     val compose = createComposeRule()
+
+    @Test
+    fun paddedSavedProfileShowsItsBoundariesAndRemainsSelectable() {
+        val name = "Мой профиль\u0085"
+        var selected = false
+        compose.setContent {
+            SavedProfileRow(
+                label = name,
+                inEffect = false,
+                curve = null,
+                equalizer = null,
+                onSelect = { selected = true },
+                onShare = null,
+                onDelete = {},
+            )
+        }
+        compose.onNodeWithText("“$name”").performClick()
+        compose.runOnIdle { assertTrue(selected) }
+    }
 
     @Test
     fun ambiguousNamesBlockSharingSavingAndCopyingUntilSelectionChanges() {
@@ -46,6 +67,7 @@ class ProfileExportRobolectricTest {
 
         text(R.string.sound_profile_transfer_title).performClick()
         text(R.string.sound_profile_select_all).performScrollTo().performClick()
+        compose.onNodeWithText("“ Дом ”").assertIsOn()
         val buttons = listOf(
             R.string.sound_profile_share,
             R.string.sound_profile_save_file,
@@ -64,5 +86,7 @@ class ProfileExportRobolectricTest {
         compose.onNodeWithText("Офис").performScrollTo().performClick()
         text(R.string.sound_profile_copy).performScrollTo().performClick()
         assertEquals(listOf(profiles.getValue(" Дом ")), parseProfiles(requireNotNull(copied())))
+        compose.onNodeWithText("“ Дом ”").performScrollTo().performClick()
+        buttons.forEach { text(it).assertIsNotEnabled() }
     }
 }
