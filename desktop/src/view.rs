@@ -103,9 +103,6 @@ pub const SOUND_GROUPS: [SettingGroup; 3] = [
 ];
 
 /// The SOUND section's pages: the sound groups the backend fills, in the shared order, and Quick presets.
-///
-/// The section's membership and order are one rule for the release window and the modular `--desktop-pilot`
-/// backend, so the same device presents the same navigation through either entry (#358).
 pub fn sound_section(present: &[SettingGroup]) -> Vec<Page> {
     let mut pages: Vec<Page> = SOUND_GROUPS
         .iter()

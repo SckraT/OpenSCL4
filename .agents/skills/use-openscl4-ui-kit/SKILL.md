@@ -56,8 +56,7 @@ read the whole component you are changing.
 - Check the window at its minimum size (800×600), its default size (1280×820), both themes and the 100/110/125 %
   content scales, with long translated text (Russian is maintained here). A raised content scale drops grid columns
   instead of squeezing labels.
-- Do not assume one window width or one language, and do not copy the previous
-  comparison stand `desktop/ui/pilot.slint` into the window.
+- Do not assume one window width or one language.
 
 ## 5. Verify and record
 
@@ -75,9 +74,9 @@ and label evidence with the hash of the binary actually tested.
 3. Run the translation test (`cargo test --locked -p openscq30-desktop --test translations`); it lists every
    missing, empty, unused or mismatched source.
 4. Drive the changed screens through UI Automation in English and Russian.
-   `pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet <issue> -ExePath <debug>/openscl4.exe` for the closed
-   pilot, or the same command with `-ReleaseWindow` for the release window's default start, and the same
-   with `-Language ru`. Read the checked/selected state in the accessibility tree, not only the screenshots.
+   Run `pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet <issue> -ExePath <debug>/openscl4.exe`
+   and repeat with `-Language ru`. Add `-WindowLayout` for the layout editor and saved card order.
+   Read the checked and selected state in the accessibility tree as well as the screenshots.
 5. For a changed screen, regenerate evidence on the integrated tree before claiming acceptance. Keep screenshots
    with the run in `.local/uia/<run>` or a dedicated `-OutDir`. Save scrubbed UIA and Windows gate logs in `docs/evidence/`
    and follow the [archive and retention procedure](../../../docs/evidence/screenshots.md#new-runs).

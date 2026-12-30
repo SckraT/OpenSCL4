@@ -209,7 +209,11 @@ impl Backend {
                     }
                 }
             }
-            Event::AudioFinished { epoch, report } => {
+            Event::AudioFinished {
+                epoch,
+                preset,
+                report,
+            } => {
                 if epoch == self.epoch
                     && let Some(window) = self.window()
                 {
@@ -226,7 +230,8 @@ impl Backend {
                     {
                         self.publish_latest_snapshot();
                     }
-                    self.library.apply_report(&window, report);
+                    self.library
+                        .apply_report(&window, preset.as_deref(), report);
                     self.resume_deferred_mode_retry();
                     self.publish_overview();
                 }
@@ -257,9 +262,6 @@ impl Backend {
                     self.publish_panels();
                 }
             }
-            // The comparison stand's panel export reached its end; this window's diagnostics page has its own run
-            // and save events below, so this result belongs to the stand and changes nothing here.
-            Event::DiagnosticsFinished { .. } => {}
             // The modular diagnostics page: a probe of the running capture, the run's end and the save's end. All
             // three belong to the selection they were submitted for, so one of a replaced selection changes nothing.
             Event::DiagnosticsProbe { report: probe } => {
@@ -284,7 +286,6 @@ impl Backend {
                     self.publish_overview();
                 }
             }
-            Event::EqSettled { .. } => {}
             // A tray-panel sound-mode command reached its typed end. Its view can have changed without a session
             // snapshot (an unconfirmed write leaves the connection Ready); the event's render_tray republishes the
             // panel and menu from `tray_panel_view()`.
@@ -1095,17 +1096,6 @@ impl Backend {
             return;
         };
         self.catalog.pair(&window, self.preferences.color(), handle);
-    }
-
-    /// The dialog's demo-mode switch.
-    ///
-    /// The pilot's catalog opens saved records through its transport and presents the virtual entry as its demo
-    /// device, so a saved demonstration record would be a record this window could never open: the dialog does not
-    /// offer the choice, and a stale tree asking for it writes no record. The release window keeps its own mode.
-    fn set_demo(&mut self, demo: bool) {
-        if demo {
-            tracing::debug!("the pilot's catalog has no demo transport; no record was written");
-        }
     }
 
     /// A catalog write finished: the new card appears and the device opens, as the release window does after
@@ -2015,7 +2005,6 @@ pub(super) fn install_actions(window: &AppWindow, clipboard: app_transfer::Clipb
         with_backend(|backend| backend.filter_models(query.as_str(), kind));
     });
     actions.on_choose_model(|code| with_backend(|backend| backend.choose_model(code.as_str())));
-    actions.on_set_demo(|demo| with_backend(|backend| backend.set_demo(demo)));
     actions.on_refresh_paired(|| with_backend(Backend::refresh_paired));
     actions.on_pair(|handle, _name| with_backend(|backend| backend.pair(handle.as_str())));
     actions.on_forget(|mac| with_backend(|backend| backend.forget(mac.as_str())));

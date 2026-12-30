@@ -37,11 +37,7 @@ export enum Connection { no-device, off, connecting, connected, recovering, lost
 // Why a saved-device card cannot be opened. The reason is shown in the card's status instead of a Connect action.
 export enum DeviceUnavailable { none, unsupported-model, profile-mismatch }
 
-// Which connection actions the window offers. A card that is not live offers Connect, and the window that installs
-// the action (release window and pilot alike) can open that entry; a live card opens the device page instead. The
-// pilot starts its own session but can open another catalog entry, so Connect is a real action there. The pilot
-// installs Cancel as well: a cancelled open is dropped by the one session worker before it can confirm the device
-// (#301), so both windows offer Cancel while the connection is being opened or recovered.
+// A live card opens the device page. Pending connections and recoveries can be cancelled.
 export global ConnectionActions {
     // Whether a device card offers Connect. A live card opens the device page instead; a saved record the modular
     // core cannot open at all offers no action, while a record blocked by a profile mismatch can be retried.
@@ -58,14 +54,9 @@ export global ConnectionActions {
 // the earbud whose controls the controls page shows
 export enum ControlSide { left, right }
 
-// The words the modular pilot backend needs for rows it builds in Rust: a gesture action, the charging case's
-// prompt language, a remembered source and the local diagnostics panel. Reading them through the generated global
-// keeps every label in this window's own catalogue, so the backend has no second translation source.
+// Keep labels for rows created in Rust in the window's translation catalog.
 export global PilotText {
-    // A button gesture's action by its wire id, as the displayed English value the model publishes. The words
-    // live in the localization catalogue's option table: this function only resolves the legacy wire id to that
-    // stable displayed value, so an action name is declared once and the release window's gesture rows and the
-    // closed pilot's gesture list cannot drift.
+    // Map a gesture's wire id to the displayed value in the localized option table.
     public pure function action-name(action: int) -> string {
         if action == 0 { return "Volume up"; }
         if action == 1 { return "Volume down"; }
@@ -107,7 +98,7 @@ export enum EqOutcome { none, unsupported, unavailable, not-ready, invalid, unco
 export enum ToastKind { none, copied, profile-saved, profile-deleted, file-saved, imported, migrated, preset-applied, preset-deleted, preset-replaced, preset-loaded }
 
 // The diagnostics page's steps: the device, the read-only capture, the review of what was collected, and the saved
-// archive. The page only exists in the modular window; the legacy release path keeps its own diagnostics panel.
+// archive.
 export enum DiagnosticStep { device, capture, review, done }
 
 // The typed state of one read-only diagnostic probe, as the session reports it. The words the page shows are the
@@ -141,8 +132,7 @@ export struct DeviceCard {
     art: image,
     current: bool,
     demo: bool,
-    // Whether the card is a saved record the window can remove from the app's catalog. The pilot's virtual entry is
-    // not a saved record, so it offers no Forget action; every saved record (implemented or not) does.
+    // Only saved records can be forgotten. The virtual entry is always available.
     forgettable: bool,
     // why the card cannot be opened, empty while it can; the codes below name the saved model and, for a profile
     // mismatch, the model the session confirmed. Public codes only, never an address or serial number.
@@ -219,9 +209,7 @@ export struct OverviewBlockData {
     text: string,
     on: bool,
     has-mode-cycle: bool,
-    // Whether the backend that published this block fills the page it opens. The closed pilot sets it per block,
-    // so its overview offers a shortcut only to a page it actually fills; the release window fills every page and
-    // keeps every shortcut through its own condition.
+    // Show an overview shortcut only if this device supplies the target page.
     wired: bool,
 }
 
@@ -329,8 +317,6 @@ export global AppState {
     // the confirmed firmware versions of the connected device; empty before the first confirmed snapshot
     in property <string> device-firmware;
     in property <image> device-art;
-    // the pilot wires only the pages/actions this milestone supports; unsupported controls are hidden
-    in property <bool> pilot-limited;
     in property <bool> device-is-speaker;
     in property <bool> one-earbud;
     // why a connection attempt failed, as a catalog message; the empty message when it did not fail (#319)
@@ -348,11 +334,6 @@ export global AppState {
     in property <string> add-model-code;
     in property <image> add-model-art;
     in property <bool> add-model-is-speaker;
-    in-out property <bool> add-demo;
-    // The modular window opens saved devices through its own transport and presents the virtual entry as its demo
-    // device (#298), so the release client's demo-mode add has nothing to open there; the pilot hides that part of
-    // the dialog instead of writing a record it could never connect (#301). The release window leaves it false.
-    in property <bool> add-demo-unavailable;
     in property <bool> add-loading;
     in property <[PairedOption]> paired-options;
     in property <FailureKind> add-failure-kind;
@@ -446,7 +427,7 @@ export global AppState {
     in property <string> preset-existing;
     in property <string> editing-preset;
     in property <[PresetGroup]> preset-groups;
-    // how many enabled settings of the edited or last applied preset this pilot cannot write
+    // how many enabled settings of the edited or last applied preset the device cannot write
     in property <int> preset-skipped;
     // the last preset application stopped before the device confirmed every setting
     in property <bool> preset-partial;
@@ -475,9 +456,6 @@ export global AppState {
     in property <bool> app-tray-items-available;
     // whether this platform offers the LDAC row in the tray-item settings (never on Windows)
     in property <bool> app-tray-ldac-available;
-    // Whether the shared controls (Toggle, CheckRow, Segmented options, Swatch) take keyboard focus. Both AppWindow
-    // entries opt in (#346); the comparison stand is not a page entry and keeps the default, false.
-    in property <bool> app-controls-focusable;
     in property <bool> tray-battery;
     in property <bool> tray-modes;
     in property <bool> tray-airplane-mode;
@@ -490,9 +468,6 @@ export global AppState {
     in property <bool> linux;
     in property <bool> system-settings-available;
 
-    // Whether this is the modular window (`--desktop-pilot`). The diagnostics page and its sidebar entry belong to
-    // that backend; the legacy release path keeps the diagnostics panel of its Settings page and never shows them.
-    in property <bool> modular;
     // The diagnostics page: its step, whether a run or a save is in progress, and the typed end of the last one.
     in property <DiagnosticStep> diagnostic-step;
     in property <bool> diagnostic-busy;
@@ -547,7 +522,6 @@ export global Actions {
     callback open-add-device();
     callback filter-models(string, int);
     callback choose-model(string);
-    callback set-demo(bool);
     callback refresh-paired();
     callback pair(string, string);
     callback retry();

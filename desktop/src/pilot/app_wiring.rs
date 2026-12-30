@@ -1,5 +1,4 @@
-//! The default desktop and its `--desktop-pilot` alias open the existing
-//! `AppWindow` with one modular session.
+//! The Desktop `AppWindow` shares one modular session with the tray.
 //!
 //! The window presents the saved and virtual devices in [`devices::Catalog`]:
 //! virtual Liberty 4 Pro used by the reproducible contract tests, then every saved record of the release client whose
@@ -65,10 +64,6 @@
 //! `virtual-fault` makes the A3954 record controllable through the fault directory described on [`TestOpenerKind`].
 //! A model without a virtual responder is a typed refusal, never another model answering for it. A release build
 //! ignores the variable.
-//!
-//! The default launch and its `--desktop-pilot` alias share this backend. The previous
-//! pilot window (`ui/pilot.slint`, behind `OPENSCL4_PILOT_WINDOW`) stays only as the comparison stand for its own
-//! tests.
 
 use std::{io::ErrorKind, path::Path, sync::Arc, time::Duration};
 
@@ -119,34 +114,6 @@ use crate::{
 
 #[path = "app_wiring_backend.rs"]
 mod backend;
-
-/// Which interface `--desktop-pilot` opens.
-///
-/// The normal entry opens the existing OpenSCL4 window. The previous separate pilot window is reachable only when a
-/// developer asks for it explicitly, so a start without that variable never presents the retired surface; the
-/// comparison stand keeps its own headless tests.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Interface {
-    /// The existing OpenSCL4 window on the modular session.
-    Window,
-    /// The previous pilot window (`ui/pilot.slint`), kept only as a developer comparison.
-    Stand,
-}
-
-/// The interface this start opens, from the environment. Only the exact developer opt-in selects the stand.
-pub(super) fn interface() -> Interface {
-    interface_from(std::env::var_os("OPENSCL4_PILOT_WINDOW").is_some())
-}
-
-/// The interface selection itself, so a test can prove a start without the developer variable opens the existing
-/// window without depending on the process environment.
-pub(super) fn interface_from(stand_requested: bool) -> Interface {
-    if stand_requested {
-        Interface::Stand
-    } else {
-        Interface::Window
-    }
-}
 
 thread_local! {
     static BACKEND: std::cell::RefCell<Option<Backend>> = const { std::cell::RefCell::new(None) };
@@ -247,7 +214,7 @@ fn seed_test_records(
 }
 
 /// Opens the existing release window on the modular session and runs it until the app leaves.
-pub(super) fn run() -> anyhow::Result<()> {
+pub fn run() -> anyhow::Result<()> {
     let config_dir = crate::config_directory()?;
     let test_opener = test_opener_kind();
     let database = config_dir.join(devices::DATABASE_FILE);
@@ -1054,12 +1021,6 @@ fn seed_state(window: &AppWindow, color: EarbudsColor) {
     state.set_one_earbud(false);
     state.set_connection_message(crate::messages::empty());
     state.set_failure_message(crate::messages::empty());
-    // The device pages and actions this backend does not fill or install stay hidden behind this limit. The release
-    // window's own Settings page is this backend's surface (`app_preferences`), so the sidebar entry, the
-    // home-screen editor and that page's controls are not gated by it.
-    state.set_pilot_limited(true);
-    // This is the modular window: its diagnostics page and the page's sidebar entry belong to this backend (#320).
-    state.set_modular(true);
     state.set_diagnostic_step(crate::DiagnosticStep::Device);
     state.set_diagnostic_busy(false);
     state.set_diagnostic_available(false);
@@ -1073,15 +1034,11 @@ fn seed_state(window: &AppWindow, color: EarbudsColor) {
     state.set_diagnostic_note("".into());
     state.set_diagnostic_saved_name("".into());
     state.set_diagnostic_saved_bytes(-1);
-    // The Add dialog is the release window's own; its demo mode is the one part this catalog path cannot offer
-    // (#298, #301), and its fields start as the release window starts them.
-    state.set_add_demo_unavailable(true);
     state.set_adding(false);
     state.set_add_step(0);
     state.set_models(ModelRc::new(VecModel::default()));
     state.set_model_query("".into());
     state.set_model_kind(0);
-    state.set_add_demo(false);
     state.set_add_loading(false);
     state.set_paired_options(ModelRc::new(VecModel::default()));
     state.set_add_failure_kind(FailureKind::None);
@@ -1121,10 +1078,6 @@ fn failure_kind_for_open(error: OpenError) -> FailureKind {
     match error {
         OpenError::Timeout => FailureKind::TimedOut,
         OpenError::Transport(TransportError::DeviceNotFound) => FailureKind::NotFound,
-        OpenError::ProfileMismatch { .. } | OpenError::ProfileUnconfirmed(_) => {
-            FailureKind::Unidentified
-        }
-        OpenError::Session(SessionError::Timeout(_)) => FailureKind::TimedOut,
         _ => FailureKind::Other,
     }
 }
@@ -2093,10 +2046,7 @@ mod tests {
 
     #[test]
     fn the_release_window_shows_confirmed_values_and_the_saved_record_path() {
-        // A window needs a display; the Linux CI runner has none, and the Windows CI job runs this test. A headless
-        // version would need its own test binary: Slint's platform is process-wide, and the headless pilot tests
-        // already install the software platform in this test process. The session wiring itself is covered headless
-        // by `pilot::tests` and the equalizer tests; this is a documented limitation, not a passing stand-in.
+        // Unlike the headless binding tests, this path needs a native display.
         if cfg!(target_os = "linux")
             && std::env::var_os("DISPLAY").is_none()
             && std::env::var_os("WAYLAND_DISPLAY").is_none()
@@ -2185,7 +2135,6 @@ mod tests {
                 "the pilot has no typed airplane write, so it offers no airplane chip"
             );
             assert!(app.get_mode_scale());
-            assert!(app.get_pilot_limited());
             assert_eq!(
                 vec![
                     Page::SoundModes,
@@ -2772,23 +2721,9 @@ mod tests {
         window
     }
 
-    #[test]
-    fn the_developer_opt_in_is_the_only_way_to_the_previous_pilot_window() {
-        assert_eq!(
-            Interface::Window,
-            interface_from(false),
-            "a normal start opens the existing OpenSCL4 window"
-        );
-        assert_eq!(
-            Interface::Stand,
-            interface_from(true),
-            "the previous pilot window is reachable only through the explicit developer opt-in"
-        );
-    }
-
     /// The configuration an update from OpenSCL4 1.x leaves in `openscl4-config.toml`: a dark, larger and
     /// accent-coloured window, a moved and hidden card, the app language, and a notification area the user turned
-    /// off. The release window resolves the same file through `crate::presentation`, so both entries show it.
+    /// off. The window resolves these preferences through `crate::presentation`.
     const SAVED_1X_SETTINGS: &str = "theme = \"dark\"\n\
          accent = \"rose\"\n\
          contentScale = \"125\"\n\
@@ -3794,7 +3729,7 @@ mod tests {
     }
 
     #[test]
-    fn the_shared_controls_take_keyboard_focus_only_when_the_window_opts_in() {
+    fn the_settings_theme_is_reachable_by_keyboard_on_the_current_session() {
         let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test(&window, opener.clone());
@@ -3805,29 +3740,23 @@ mod tests {
             .set_size(slint::LogicalSize::new(1280.0, 820.0));
         let actions = window.global::<Actions>();
         let state = window.global::<AppState>();
-        // Both AppWindow entries opt in: the release window publishes the property with the rest of its app state
-        // (#346) and the closed pilot sets it here.
-        assert!(state.get_app_controls_focusable());
-
-        // A window that does not set the property keeps its previous focus chain: the Theme options are not Tab
-        // stops, so Space cannot reach or change them. The comparison stand, which is not an AppWindow page entry,
-        // is such a window.
-        state.set_app_controls_focusable(false);
         actions.invoke_navigate(Page::Settings);
+        let original = state.get_app_theme();
         for _ in 0..24 {
             if state.get_page() != Page::Settings {
                 actions.invoke_navigate(Page::Settings);
             }
             press_key(&window, "\t");
             press_key(&window, " ");
-            assert_eq!(
-                0,
-                state.get_app_theme(),
-                "without the opt-in the Theme choice is not on the Tab chain"
-            );
+            if state.get_app_theme() != original {
+                break;
+            }
         }
-        // The gate changes the keyboard chain only: the page and its published values are the same.
-        actions.invoke_navigate(Page::Settings);
+        assert_ne!(
+            original,
+            state.get_app_theme(),
+            "Tab and Space change the theme"
+        );
         assert_eq!(Page::Settings, state.get_page());
         assert_eq!(
             crate::model::languages::LANGUAGES.len() + 1,
@@ -4073,26 +4002,23 @@ mod tests {
     }
 
     #[test]
-    fn the_pilot_installs_the_device_actions_it_offers_and_keeps_the_rest_behind_its_limit() {
+    fn the_window_offers_add_and_only_saved_devices_can_be_forgotten() {
         let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test(&window, opener.clone());
         wait_for_connected(&window, &events);
         let state = window.global::<AppState>();
 
-        assert!(state.get_pilot_limited());
         let gates = window.global::<ConnectionActions>();
         assert!(
             gates.invoke_offers_cancel(ConnectionView::Connecting),
-            "the pilot installs Cancel, so the connecting stage offers it"
+            "a pending connection can be cancelled"
         );
         assert!(
             gates.invoke_offers_cancel(ConnectionView::Recovering),
             "a recovering connection can be cancelled through the same session owner"
         );
         assert!(!gates.invoke_offers_cancel(ConnectionView::Connected));
-        // The Settings page's own values are published even with the limit on, so its visibility no longer depends on
-        // it: the page is part of this backend's surface.
         assert!(!state.get_app_version().is_empty());
         assert_eq!(
             crate::model::languages::LANGUAGES.len() + 1,
@@ -4101,7 +4027,7 @@ mod tests {
         assert_eq!(
             crate::config::TrayPlatform::current() == crate::config::TrayPlatform::Windows,
             state.get_app_tray_items_available(),
-            "the page offers the W7 tray composition switches only in the Windows pilot"
+            "the page offers the W7 tray composition switches only on Windows"
         );
         assert!(
             state.get_app_mode_view_applies(),
@@ -4119,8 +4045,6 @@ mod tests {
             "every saved record's card offers Forget"
         );
 
-        // The Add action opens the release window's dialog over the catalog path. Its demo mode is not offered:
-        // a saved demonstration record would be one this window's transport could never open.
         let actions = window.global::<Actions>();
         actions.invoke_open_add_device();
         assert!(
@@ -4131,13 +4055,6 @@ mod tests {
         assert!(
             state.get_models().row_count() > 0,
             "the dialog lists the models the release client lists"
-        );
-        assert!(state.get_add_demo_unavailable());
-        assert!(!state.get_add_demo());
-        actions.invoke_set_demo(true);
-        assert!(
-            !state.get_add_demo(),
-            "a stale demo-mode call writes no demonstration record"
         );
         state.set_adding(false);
 
@@ -5749,10 +5666,6 @@ mod tests {
         actions.invoke_navigate(Page::Diagnostics);
         {
             let state = window.global::<AppState>();
-            assert!(
-                state.get_modular(),
-                "the diagnostics page belongs to the modular window"
-            );
             assert_eq!(Page::Diagnostics, state.get_page());
             assert_eq!(crate::DiagnosticStep::Device, state.get_diagnostic_step());
             assert_eq!(
@@ -6127,16 +6040,14 @@ mod tests {
         super::stop();
     }
 
-    /// Opens the shared window on the Slint test platform with the given modular flag and a seeded state, then shows
-    /// it so the conditional page, row and button items exist in the element tree.
-    fn element_window(modular: bool, setup: impl FnOnce(&AppState)) -> AppWindow {
+    /// Show the window on the test platform so the conditional items exist in the accessibility tree.
+    fn element_window(setup: impl FnOnce(&AppState)) -> AppWindow {
         let window = AppWindow::new().expect("the release window opens in tests");
         // The window's compilation unit registers the bundled translations; only then can the test pin the English
         // source instead of the machine's locale, which decides the words the element tree carries.
         slint::select_bundled_translation("en").expect("English is the source language");
         seed_state(&window, EarbudsColor::Silver);
         let state = window.global::<AppState>();
-        state.set_modular(modular);
         setup(&state);
         window.show().expect("the window shows in tests");
         window
@@ -6159,55 +6070,35 @@ mod tests {
     }
 
     #[test]
-    fn the_diagnostics_surface_is_only_drawn_for_the_modular_window() {
+    fn diagnostics_has_two_entry_points_and_one_page() {
         element_platform();
-        // The legacy release window leaves the modular flag at its default: it has no sidebar entry, no page and no
-        // way to it from Settings, and it keeps the diagnostics panel its Settings page always had.
-        let unseeded = AppWindow::new().expect("the release window opens in tests");
+        let devices = element_window(|state| state.set_page(Page::Devices));
+        assert!(has_label(&devices, "Diagnostics"), "sidebar entry");
+        let settings = element_window(|state| state.set_page(Page::Settings));
+        assert!(has_label(&settings, "Open diagnostics"));
         assert!(
-            !unseeded.global::<AppState>().get_modular(),
-            "the modular flag defaults to the legacy window"
+            !has_label(&settings, "Copy logs"),
+            "no duplicate panel in Settings"
         );
-        let legacy_devices = element_window(false, |state| state.set_page(Page::Devices));
-        assert!(
-            !has_label(&legacy_devices, "Diagnostics"),
-            "the legacy sidebar offers no diagnostics entry"
-        );
-        let legacy_settings = element_window(false, |state| state.set_page(Page::Settings));
-        assert!(
-            !has_label(&legacy_settings, "Open diagnostics"),
-            "the legacy Settings page offers no way to the diagnostics page"
-        );
-        assert!(
-            has_label(&legacy_settings, "Copy logs"),
-            "the legacy Settings page keeps its own diagnostics panel"
-        );
-        let legacy_page = element_window(false, |state| state.set_page(Page::Diagnostics));
-        assert!(
-            !has_label(&legacy_page, "Open My devices"),
-            "the legacy window draws no diagnostics page even when the route is selected"
-        );
+        let page = element_window(|state| state.set_page(Page::Diagnostics));
+        assert!(has_label(&page, "Open My devices"));
+        assert!(has_label(&page, "Copy logs"));
+    }
 
-        // The modular window draws the same three surfaces from the same window state.
-        let modular_devices = element_window(true, |state| state.set_page(Page::Devices));
-        assert!(
-            has_label(&modular_devices, "Diagnostics"),
-            "the modular sidebar offers the diagnostics entry"
-        );
-        let modular_settings = element_window(true, |state| state.set_page(Page::Settings));
-        assert!(
-            has_label(&modular_settings, "Open diagnostics"),
-            "the modular Settings page offers the way to the diagnostics page"
-        );
-        assert!(
-            !has_label(&modular_settings, "Copy logs"),
-            "the modular Settings page has no second diagnostics panel"
-        );
-        let modular_page = element_window(true, |state| state.set_page(Page::Diagnostics));
-        assert!(
-            has_label(&modular_page, "Open My devices"),
-            "the modular window draws the diagnostics page with its empty state"
-        );
+    #[test]
+    fn add_device_only_offers_system_paired_devices_after_model_selection() {
+        element_platform();
+        let dialog = element_window(|state| {
+            state.set_adding(true);
+            state.set_add_step(1);
+        });
+        assert!(has_label(&dialog, "Paired devices"));
+        assert!(has_label(&dialog, "Refresh"));
+        assert!(!has_label(&dialog, "Demo mode"));
+        assert!(!has_label(
+            &dialog,
+            "Explore the interface without real headphones"
+        ));
     }
 
     #[test]
@@ -6294,7 +6185,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         use crate::{DiagnosticFailure, DiagnosticStep};
         // The unidentified device's review has no probe results: its archive sentence says so and the issue button,
         // which has no report to prefill, is not drawn.
-        let capture_only = element_window(true, |state| {
+        let capture_only = element_window(|state| {
             state.set_page(Page::Diagnostics);
             state.set_diagnostic_step(DiagnosticStep::Review);
             state.set_diagnostic_failure(DiagnosticFailure::Unidentified);
@@ -6324,7 +6215,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             "the capture-only review does not promise probe results"
         );
         // The done step of the same archive keeps the issue hidden; the reviewed run shows it.
-        let capture_only_done = element_window(true, |state| {
+        let capture_only_done = element_window(|state| {
             state.set_page(Page::Diagnostics);
             state.set_diagnostic_step(DiagnosticStep::Done);
             state.set_diagnostic_capture_only(true);
@@ -6336,7 +6227,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             !has_label(&capture_only_done, "Open GitHub issue"),
             "the done step of a capture-only archive offers no issue"
         );
-        let reviewed = element_window(true, |state| {
+        let reviewed = element_window(|state| {
             state.set_page(Page::Diagnostics);
             state.set_diagnostic_step(DiagnosticStep::Review);
             state.set_diagnostic_report(true);
@@ -6359,7 +6250,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     fn the_diagnostics_page_explains_an_empty_state_instead_of_offering_a_run() {
         element_platform();
         // No usable session: the page sends the user to the device list and offers no run.
-        let no_session = element_window(true, |state| {
+        let no_session = element_window(|state| {
             state.set_page(Page::Diagnostics);
             state.set_connection(ConnectionView::Connecting);
             state.set_diagnostic_available(false);
@@ -6373,7 +6264,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             "no run is offered without a session"
         );
         // A read-only session whose model is not identified still offers the run, whose typed answer is honest.
-        let read_only = element_window(true, |state| {
+        let read_only = element_window(|state| {
             state.set_page(Page::Diagnostics);
             state.set_connection(ConnectionView::Failed);
             state.set_diagnostic_available(true);
@@ -6389,7 +6280,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         element_platform();
         // Both windows show the same identified model; only the virtual demo responder makes the page say its
         // readings are simulated, so the marker is bound to the responder, not to the page.
-        let demo = element_window(true, |state| {
+        let demo = element_window(|state| {
             state.set_page(Page::Diagnostics);
             state.set_connection(ConnectionView::Connected);
             state.set_device_name("Liberty 4 Pro".into());
@@ -6400,7 +6291,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             has_label(&demo, "Simulated device data"),
             "the virtual demo responder's readings are marked as simulated"
         );
-        let saved = element_window(true, |state| {
+        let saved = element_window(|state| {
             state.set_page(Page::Diagnostics);
             state.set_connection(ConnectionView::Connected);
             state.set_device_name("Liberty 4 Pro · test".into());
@@ -10563,7 +10454,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             observed.fetch_add(1, Ordering::SeqCst);
             chooser()
         });
-        let window = element_window(true, |_| {});
+        let window = element_window(|_| {});
         let events = start_for_test_with(
             &window,
             Arc::new(VirtualTestOpener::new()),
@@ -10648,7 +10539,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         element_platform();
         let files = tempfile::tempdir().unwrap();
         let (_directory, window, _events) = migrated_window_on(
-            element_window(true, |_| {}),
+            element_window(|_| {}),
             TransferSeams::new(files.path()).setup(),
             Arc::new(VirtualTestOpener::new()),
         );
@@ -10693,7 +10584,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let files = tempfile::tempdir().unwrap();
         let seams = TransferSeams::new(files.path());
         let (_directory, window, _events) = migrated_window_on(
-            element_window(true, |_| {}),
+            element_window(|_| {}),
             seams.setup(),
             Arc::new(VirtualTestOpener::new()),
         );
@@ -10757,7 +10648,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         use i_slint_backend_testing::mock_elapsed_time;
 
         element_platform();
-        let window = element_window(true, |_| {});
+        let window = element_window(|_| {});
         let state = window.global::<AppState>();
         for (count, kind) in [
             (2, ToastKind::Imported),
@@ -10786,9 +10677,6 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         use openscl4_profiles::ProfileStore;
 
         use openscq30_lib::client::equalizer::{TransferProfile, parse_profiles, profiles_json};
-
-        // The ordinary start opens the existing OpenSCL4 window; no developer variable selects the old pilot window.
-        assert_eq!(Interface::Window, interface_from(false));
 
         let directory = tempfile::tempdir().expect("temporary configuration directory");
         drop(legacy_database(&directory.path().join(DATABASE_FILE)));
@@ -11754,9 +11642,6 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     fn the_joint_appwindow_smoke_opens_a_saved_record_changes_a_setting_and_applies_an_imported_preset()
      {
         use openscq30_lib::client::equalizer::{TransferProfile, profiles_json};
-
-        // The ordinary start opens the existing window; the developer opt-in never selects the old pilot window.
-        assert_eq!(Interface::Window, interface_from(false));
 
         let transfer_directory = tempfile::tempdir().expect("temporary transfer directory");
         let seams = TransferSeams::new(transfer_directory.path());
@@ -14651,7 +14536,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         assert_eq!(
             windows_pilot,
             state.get_app_tray_items_available(),
-            "the settings page offers the W7 tray switches only in the Windows pilot"
+            "the settings page offers the W7 tray switches only on Windows"
         );
         if !windows_pilot {
             assert!(
@@ -18611,9 +18496,8 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         };
         dispatch(Event::AudioFinished {
             epoch: current_epoch(),
-            report: crate::pilot::audio::Report {
-                area: crate::pilot::audio::Area::Presets,
-                name: Some(PRESET.to_owned()),
+            preset: Some(PRESET.to_owned()),
+            report: crate::pilot::commands::Finished {
                 generation,
                 snapshot_revision,
                 end: crate::pilot::commands::End::Command(partial),

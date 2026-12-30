@@ -10,8 +10,8 @@ OpenSCL4 is an independent fork of [OpenSCQ30](https://github.com/Oppzippy/OpenS
 
 ## SoundcoreNext improvements adapted into the OpenSCL4 window
 
-The closed desktop pilot's `--desktop-pilot` start opens the existing OpenSCL4 window (`desktop/ui/app.slint`) on the
-modular session. The transfer from SoundcoreNext `v2.0.0`
+OpenSCL4 starts its desktop window (`desktop/ui/app.slint`) on the modular session.
+The transfer from SoundcoreNext `v2.0.0`
 (`c1bf3e6881d2806972bf1fbe7f52fd5589997462`, GPL-3.0-or-later, Copyright (C) 2026 Soundcore research contributors) is
 limited to improvements of components that window already uses:
 
@@ -24,9 +24,8 @@ limited to improvements of components that window already uses:
   assistive technology. `Button` and the other shared primitives keep their existing `accessible-role`, label and
   default action; this transfer does not add a state they do not draw.
 
-The donor's separate pilot-window components (`device_card.slint`, `sound_mode.slint`, `equalizer.slint` and its
-`pilot.slint` composition) are not part of this transfer; that earlier work was superseded by the window-level
-integration. The pilot's bindings, session rules and protocol behavior remain this project's own.
+The donor's separate window components (`device_card.slint`, `sound_mode.slint` and `equalizer.slint`)
+were outside this transfer. The bindings, session rules and protocol behavior remain this project's own.
 
 ### Size tokens and shared primitives (#313)
 
@@ -160,15 +159,12 @@ this section.
   replaced by the catalogue, and the new catalog strings need only the maintained Russian translation under the
   #314 rule.
 
-### Messages from both backends (#319)
+### State messages (#319)
 
-The #319 wave finishes the donor's state migration that #317 staged next to the window's existing string fields. The
-donor's `messages.rs`/`messages.slint` shape and its "a field of state carries a message, not a sentence" rule are
-adapted further; the donor's controller is still not copied, and the legacy `desktop/src/app` backend is this
-project's own.
+The #319 wave finished the donor's state migration started in #317. OpenSCL4 adapted the donor's
+`messages.rs`/`messages.slint` design and kept its own Rust bindings.
 
-- both backends publish `UiMessage` fields: the modular pilot (`desktop/src/pilot/app_wiring.rs`,
-  `banner.rs`, `app_library.rs`, `app_catalog.rs`) and the legacy controller path (`desktop/src/app/mod.rs`) set
+- The window bindings (`desktop/src/pilot/app_wiring.rs`, `banner.rs`, `app_library.rs`, `app_catalog.rs`) set
   `connection-message` (recovering and lost links), `failure-message` (failed connection attempts),
   `add-error-message` (the Add dialog) and `error-message` (the failed-change banner). The former string fields
   (`connection-reason`, `failure-text`, `add-error`, `error-label`, `error-unconfirmed`) and the `FailureText` global

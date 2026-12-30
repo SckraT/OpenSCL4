@@ -21,7 +21,7 @@
 //! Every result belongs to the selection it was submitted for: a run or save that finishes after the window moved to
 //! another device is dropped instead of changing the next device's page.
 
-use std::{io::Write, path::PathBuf, sync::Arc};
+use std::{path::PathBuf, sync::Arc};
 
 use openscl4_session::{
     CommandOutcome, DiagnosticExportError, DiagnosticRunError, DiagnosticSession, PROBES, ProbeId,
@@ -564,6 +564,8 @@ fn code(error: &DiagnosticExportError) -> String {
 fn open_url(url: &str) {
     #[cfg(debug_assertions)]
     if let Some(path) = std::env::var_os("OPENSCL4_PILOT_TEST_OPEN_URI_PATH") {
+        use std::io::Write;
+
         let appended = std::fs::OpenOptions::new()
             .create(true)
             .append(true)

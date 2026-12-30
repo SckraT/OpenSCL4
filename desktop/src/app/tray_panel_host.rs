@@ -1,4 +1,4 @@
-//! The tray panel host shared by the release window and the modular `--desktop-pilot` window (#445).
+//! The Windows tray panel host (#445).
 //!
 //! The host owns one `TrayPanelWindow` wrapper and one [`TrayWindow`] controller, renders a [`TrayPanelView`] into
 //! the panel's separate Slint unit, and turns a left click on the tray icon into a toggle at the cursor. W2 owns

@@ -1,13 +1,12 @@
 //! The public `openscl4` command.
 //!
 //! A release build is a console program, so `cmd` and PowerShell wait for it and keep the command's exit code on
-//! `%ERRORLEVEL%` / `$LASTEXITCODE`. Both a plain start and the compatibility flag `--desktop-pilot`
-//! open the modular Slint window and release the console. Every other argument list runs the command
-//! line from `openscq30-cli`, including help and argument errors. The
+//! `%ERRORLEVEL%` / `$LASTEXITCODE`. A plain start opens the Slint window and releases the console.
+//! Any argument goes to `openscq30-cli`, including help and argument errors. The
 //! headless `openscl4-cli` binary runs the same command line without this dispatch, so CI builds and runs it
 //! without a graphics dependency.
 
-use std::{ffi::OsString, process::ExitCode};
+use std::process::ExitCode;
 
 /// The public command name: help, usage errors, the version and shell completions show it.
 const PUBLIC_COMMAND: &str = "openscl4";
@@ -22,51 +21,27 @@ enum Launch {
 }
 
 /// Selects the start from the arguments after the program name.
-///
-/// Keep the pilot flag as a standalone alias. Mixed arguments must reach the CLI so that
-/// an invalid command reports its usual exit code instead of starting the window.
-fn launch_from<I, S>(arguments: I) -> Launch
-where
-    I: IntoIterator<Item = S>,
-    S: AsRef<std::ffi::OsStr>,
-{
-    let mut arguments = arguments.into_iter();
-    let Some(first) = arguments.next() else {
-        return Launch::ModularDesktop;
-    };
-    if first.as_ref() == "--desktop-pilot" && arguments.next().is_none() {
+fn launch_from(arguments: impl IntoIterator) -> Launch {
+    if arguments.into_iter().next().is_none() {
         Launch::ModularDesktop
     } else {
         Launch::CommandLine
     }
 }
 
-/// Runs the public command with the process arguments and returns the exit code the process should end with.
+/// Runs the public command with the process arguments.
 pub fn main_entry() -> ExitCode {
-    let arguments: Vec<OsString> = std::env::args_os().skip(1).collect();
-    match launch_from(&arguments) {
-        Launch::ModularDesktop => window(crate::pilot::run),
+    match launch_from(std::env::args_os().skip(1)) {
+        Launch::ModularDesktop => window(),
         Launch::CommandLine => openscq30_cli::main_entry(PUBLIC_COMMAND, true),
     }
 }
 
-/// Runs a windowed start. A console program is waited for by the shell that started it; the window does not need
-/// that console, so a release build hides and releases it first, and a start from Explorer or a shortcut does not
-/// leave a console behind.
-fn window(launch: impl FnOnce() -> anyhow::Result<()>) -> ExitCode {
+/// Only a window start releases the console and opens the desktop log. The CLI sets up its own tracing.
+fn window() -> ExitCode {
     #[cfg(all(windows, not(debug_assertions)))]
     release_console();
-    desktop(launch)
-}
-
-/// Runs a windowed start with the desktop log. The command line is not run through this: it sets up its own
-/// tracing subscriber for its output instead of the desktop's console and file log.
-fn desktop(launch: impl FnOnce() -> anyhow::Result<()>) -> ExitCode {
-    if let Err(error) = start_logging() {
-        eprintln!("Error: {error:?}");
-        return ExitCode::FAILURE;
-    }
-    match launch() {
+    match start_logging().and_then(|_| crate::run()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("Error: {error:?}");
@@ -111,9 +86,8 @@ mod tests {
     }
 
     #[test]
-    fn the_pilot_flag_is_a_standalone_alias() {
-        assert_eq!(Launch::ModularDesktop, launch(["--desktop-pilot"]));
-        // The flag is not a modifier: it must not hide a command line, its help or its errors.
+    fn retired_window_options_always_reach_the_command_line() {
+        assert_eq!(Launch::CommandLine, launch(["--desktop-pilot"]));
         assert_eq!(Launch::CommandLine, launch(["--pilot"]));
         assert_eq!(
             Launch::CommandLine,
@@ -143,7 +117,7 @@ mod tests {
             ][..],
             // an unknown subcommand is the command line's usage error, not the window
             &["not-a-command"][..],
-            // a command named like the pilot flag is still the command line
+            &[""][..],
             &["--desktop-pilot", "device", "--bad-option"][..],
         ] {
             assert_eq!(

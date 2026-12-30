@@ -232,9 +232,6 @@ msgstr "キャンセル"
 msgid "Connect"
 msgstr "接続"
 
-msgid "Connect again"
-msgstr "再接続"
-
 msgid "Bluetooth settings"
 msgstr "Bluetooth の設定"
 
@@ -336,12 +333,6 @@ msgstr "このコンピューターとペアリング済みのデバイスを選
 msgid "Another model"
 msgstr "別のモデル"
 
-msgid "Demo mode"
-msgstr "デモモード"
-
-msgid "Explore the interface without real headphones"
-msgstr "実機なしでインターフェースを試せます"
-
 msgid "Paired devices"
 msgstr "ペアリング済みのデバイス"
 
@@ -380,9 +371,6 @@ msgstr "このコンピューターとペアリング済み"
 
 msgid "Could not add the device."
 msgstr "デバイスを追加できませんでした。"
-
-msgid "Demo mode uses simulated device data and does not control real headphones."
-msgstr "デモモードはシミュレーションのデータを使い、実際のヘッドホンは操作しません。"
 
 msgid "Back"
 msgstr "戻る"
@@ -1110,9 +1098,6 @@ msgstr "Kyle Scheuing とコントリビューターが開発した {} をベー
 msgid "Diagnostics"
 msgstr "診断"
 
-msgid "Copy the latest log entries to find the cause of a problem."
-msgstr "問題の原因を調べるため、最新のログをコピーします。"
-
 msgid "Copy logs"
 msgstr "ログをコピー"
 
@@ -1143,31 +1128,8 @@ msgstr "デスクトップとクイックアクセス"
 msgid "The notification area icon is unavailable. Closing the window quits the app."
 msgstr "The notification area icon is unavailable. Closing the window quits the app."
 
-msgid "Accepted"
-msgstr "承認済み"
-
 msgid "LDAC"
 msgstr "LDAC"
-
-msgid "Disconnect"
-msgstr "切断"
-
-msgid "Capture frames"
-msgstr "フレームをキャプチャ"
-
-msgid "Atmospheric pressure"
-msgstr "気圧"
-
-msgid "Remote camera"
-msgstr "リモートカメラ"
-
-msgid "Find device"
-msgstr "デバイスを探す"
-
-msgid "Spatial audio on the case"
-msgstr "ケースの空間オーディオ"
-msgid "{}: {}"
-msgstr "{}: {}"
 
 msgid "Volume up"
 msgstr "音量アップ"
@@ -1199,14 +1161,8 @@ msgstr "無効"
 msgid "Action {}"
 msgstr "アクション {}"
 
-msgid "Reset buttons"
-msgstr "Reset buttons"
-
 msgid "Device {}"
 msgstr "デバイス {}"
-
-msgid "Case language"
-msgstr "ケースの言語"
 
 msgid "Japanese"
 msgstr "日本語"

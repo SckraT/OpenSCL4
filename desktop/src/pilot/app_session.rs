@@ -1,4 +1,4 @@
-//! The one modular session behind the release window's `--desktop-pilot` backend.
+//! The one modular session behind the window and tray.
 //!
 //! The lifecycle worker owns opening, switching and closing; it hands the window the handle of the session it just
 //! opened. Every action reads the handle from here instead of keeping one of its own, and a new attempt clears it

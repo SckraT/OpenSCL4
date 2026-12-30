@@ -232,9 +232,6 @@ msgstr "İptal"
 msgid "Connect"
 msgstr "Bağlan"
 
-msgid "Connect again"
-msgstr "Yeniden bağlan"
-
 msgid "Bluetooth settings"
 msgstr "Bluetooth ayarları"
 
@@ -336,12 +333,6 @@ msgstr "Bu bilgisayarla eşlenmiş cihazı seçin. Listede yoksa önce Bluetooth
 msgid "Another model"
 msgstr "Başka model"
 
-msgid "Demo mode"
-msgstr "Demo modu"
-
-msgid "Explore the interface without real headphones"
-msgstr "Arayüzü gerçek kulaklık olmadan keşfedin"
-
 msgid "Paired devices"
 msgstr "Eşlenmiş cihazlar"
 
@@ -380,9 +371,6 @@ msgstr "Bu bilgisayarla eşlenmiş"
 
 msgid "Could not add the device."
 msgstr "Cihaz eklenemedi."
-
-msgid "Demo mode uses simulated device data and does not control real headphones."
-msgstr "Demo modu benzetilmiş veriler kullanır ve gerçek kulaklıkları kontrol etmez."
 
 msgid "Back"
 msgstr "Geri"
@@ -1113,9 +1101,6 @@ msgstr "Kyle Scheuing ve katkıda bulunanların geliştirdiği {} temel alınmı
 msgid "Diagnostics"
 msgstr "Tanılama"
 
-msgid "Copy the latest log entries to find the cause of a problem."
-msgstr "Bir sorunun nedenini bulmak için son günlük kayıtlarını kopyalayın."
-
 msgid "Copy logs"
 msgstr "Günlükleri kopyala"
 
@@ -1146,31 +1131,8 @@ msgstr "Masaüstü ve hızlı erişim"
 msgid "The notification area icon is unavailable. Closing the window quits the app."
 msgstr "The notification area icon is unavailable. Closing the window quits the app."
 
-msgid "Accepted"
-msgstr "Kabul edildi"
-
 msgid "LDAC"
 msgstr "LDAC"
-
-msgid "Disconnect"
-msgstr "Bağlantıyı kes"
-
-msgid "Capture frames"
-msgstr "Çerçeveleri yakala"
-
-msgid "Atmospheric pressure"
-msgstr "Atmosfer basıncı"
-
-msgid "Remote camera"
-msgstr "Uzak kamera"
-
-msgid "Find device"
-msgstr "Cihazı bul"
-
-msgid "Spatial audio on the case"
-msgstr "Kılıfta mekânsal ses"
-msgid "{}: {}"
-msgstr "{}: {}"
 
 msgid "Volume up"
 msgstr "Ses Atırma"
@@ -1202,14 +1164,8 @@ msgstr "Devre Dışı"
 msgid "Action {}"
 msgstr "Eylem {}"
 
-msgid "Reset buttons"
-msgstr "Butonları Varsayılana Sıfırla"
-
 msgid "Device {}"
 msgstr "Cihaz {}"
-
-msgid "Case language"
-msgstr "Kılıf dili"
 
 msgid "Japanese"
 msgstr "Japonca"

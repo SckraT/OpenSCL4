@@ -1472,10 +1472,9 @@ mod segmented_focus_ring {
 
     slint::slint! {
         import { Segmented } from "../ui/components/settings.slint";
-        import { AppState } from "../ui/types.slint";
         import { Theme } from "../ui/theme.slint";
 
-        export { AppState, Theme }
+        export { Theme }
 
         // The real segmented choice, alone in its window: the probe gives it only the words and the state a
         // settings row gives it, and the test reads back which option the keyboard focuses.
@@ -1557,8 +1556,6 @@ mod segmented_focus_ring {
 
     fn show_probe(scale: f32) -> SegmentedRingProbe {
         let probe = SegmentedRingProbe::new().expect("the probe window opens in tests");
-        // The keyboard chain of the shared controls is the app's opt-in, as in the release window and the pilot.
-        probe.global::<AppState>().set_app_controls_focusable(true);
         probe.global::<Theme>().set_content_scale(scale);
         probe.show().expect("the probe window shows");
         i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(50));

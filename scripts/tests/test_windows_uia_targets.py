@@ -377,6 +377,9 @@ foreach ($scriptPath in 'scripts/pilot-app-check.ps1', 'scripts/tray-panel-check
         $node.GetCommandName() -eq 'Start-Process'
     }, $true)
     foreach ($launch in $launches) {
+        if ('ArgumentList' -in $launch.CommandElements.ParameterName) {
+            throw "Launch the standard desktop window without arguments: $($launch.Extent.Text)"
+        }
         if ('NoNewWindow' -notin $launch.CommandElements.ParameterName) {
             throw "$scriptPath can open a console on launch"
         }

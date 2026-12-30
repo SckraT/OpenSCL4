@@ -232,9 +232,6 @@ msgstr "Annulla"
 msgid "Connect"
 msgstr "Connetti"
 
-msgid "Connect again"
-msgstr "Riconnetti"
-
 msgid "Bluetooth settings"
 msgstr "Impostazioni Bluetooth"
 
@@ -336,12 +333,6 @@ msgstr "Scegli il dispositivo associato a questo computer. Se non è nell’elen
 msgid "Another model"
 msgstr "Altro modello"
 
-msgid "Demo mode"
-msgstr "Modalità demo"
-
-msgid "Explore the interface without real headphones"
-msgstr "Esplora l’interfaccia senza cuffie reali"
-
 msgid "Paired devices"
 msgstr "Dispositivi associati"
 
@@ -380,9 +371,6 @@ msgstr "Associato a questo computer"
 
 msgid "Could not add the device."
 msgstr "Impossibile aggiungere il dispositivo."
-
-msgid "Demo mode uses simulated device data and does not control real headphones."
-msgstr "La modalità demo usa dati simulati e non controlla cuffie reali."
 
 msgid "Back"
 msgstr "Indietro"
@@ -1113,9 +1101,6 @@ msgstr "Basato su {} di Kyle Scheuing e altri collaboratori."
 msgid "Diagnostics"
 msgstr "Diagnostica"
 
-msgid "Copy the latest log entries to find the cause of a problem."
-msgstr "Copia le ultime voci del registro per trovare la causa di un problema."
-
 msgid "Copy logs"
 msgstr "Copia registri"
 
@@ -1146,31 +1131,8 @@ msgstr "Desktop e accesso rapido"
 msgid "The notification area icon is unavailable. Closing the window quits the app."
 msgstr "The notification area icon is unavailable. Closing the window quits the app."
 
-msgid "Accepted"
-msgstr "Accettato"
-
 msgid "LDAC"
 msgstr "LDAC"
-
-msgid "Disconnect"
-msgstr "Disconnetti"
-
-msgid "Capture frames"
-msgstr "Cattura frame"
-
-msgid "Atmospheric pressure"
-msgstr "Pressione atmosferica"
-
-msgid "Remote camera"
-msgstr "Fotocamera remota"
-
-msgid "Find device"
-msgstr "Trova dispositivo"
-
-msgid "Spatial audio on the case"
-msgstr "Audio spaziale sulla custodia"
-msgid "{}: {}"
-msgstr "{}: {}"
 
 msgid "Volume up"
 msgstr "Alza il volume"
@@ -1202,14 +1164,8 @@ msgstr "Disabilitato"
 msgid "Action {}"
 msgstr "Azione {}"
 
-msgid "Reset buttons"
-msgstr "Reimposta i comandi predefiniti"
-
 msgid "Device {}"
 msgstr "Dispositivo {}"
-
-msgid "Case language"
-msgstr "Lingua della custodia"
 
 msgid "Japanese"
 msgstr "Giapponese"

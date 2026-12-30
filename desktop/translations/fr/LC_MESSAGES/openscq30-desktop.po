@@ -232,9 +232,6 @@ msgstr "Annuler"
 msgid "Connect"
 msgstr "Connecter"
 
-msgid "Connect again"
-msgstr "Reconnecter"
-
 msgid "Bluetooth settings"
 msgstr "Paramètres Bluetooth"
 
@@ -336,12 +333,6 @@ msgstr "Choisissez l’appareil associé à cet ordinateur. S’il n’apparaît
 msgid "Another model"
 msgstr "Autre modèle"
 
-msgid "Demo mode"
-msgstr "Mode démo"
-
-msgid "Explore the interface without real headphones"
-msgstr "Découvrir l’interface sans vrais écouteurs"
-
 msgid "Paired devices"
 msgstr "Appareils associés"
 
@@ -380,9 +371,6 @@ msgstr "Associé à cet ordinateur"
 
 msgid "Could not add the device."
 msgstr "Impossible d’ajouter l’appareil."
-
-msgid "Demo mode uses simulated device data and does not control real headphones."
-msgstr "Le mode démo utilise des données simulées et ne commande pas de vrais écouteurs."
 
 msgid "Back"
 msgstr "Retour"
@@ -1113,9 +1101,6 @@ msgstr "Basé sur {}, créé par Kyle Scheuing et les contributeurs du projet."
 msgid "Diagnostics"
 msgstr "Diagnostic"
 
-msgid "Copy the latest log entries to find the cause of a problem."
-msgstr "Copier les dernières entrées du journal pour trouver la cause d’un problème."
-
 msgid "Copy logs"
 msgstr "Copier les journaux"
 
@@ -1146,31 +1131,8 @@ msgstr "Bureau et accès rapide"
 msgid "The notification area icon is unavailable. Closing the window quits the app."
 msgstr "The notification area icon is unavailable. Closing the window quits the app."
 
-msgid "Accepted"
-msgstr "Accepté"
-
 msgid "LDAC"
 msgstr "LDAC"
-
-msgid "Disconnect"
-msgstr "Déconnecter"
-
-msgid "Capture frames"
-msgstr "Capturer les trames"
-
-msgid "Atmospheric pressure"
-msgstr "Pression atmosphérique"
-
-msgid "Remote camera"
-msgstr "Caméra distante"
-
-msgid "Find device"
-msgstr "Trouver l’appareil"
-
-msgid "Spatial audio on the case"
-msgstr "Audio spatial sur l’étui"
-msgid "{}: {}"
-msgstr "{}: {}"
 
 msgid "Volume up"
 msgstr "Volume up"
@@ -1202,14 +1164,8 @@ msgstr "Disabled"
 msgid "Action {}"
 msgstr "Action {}"
 
-msgid "Reset buttons"
-msgstr "Reset buttons"
-
 msgid "Device {}"
 msgstr "Appareil {}"
-
-msgid "Case language"
-msgstr "Langue de l’étui"
 
 msgid "Japanese"
 msgstr "Japonais"

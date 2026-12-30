@@ -52,9 +52,9 @@ Follow the [interface contract](../android-interface.md) from the standard Compo
 
 ## Desktop and CLI
 
-Trace both `openscl4` and its standalone `--desktop-pilot` alias through the same [session bindings](../../desktop/src/pilot/) into the existing [Slint UI](../../desktop/ui/). The tray and the window share one session, even while the window is hidden. Keep native menus, placement and lifecycle platform-specific. Check [Windows tray scope](https://github.com/SckraT/OpenSCL4/issues/438) before changing Linux behavior.
+Trace `openscl4` without arguments through the same [session bindings](../../desktop/src/pilot/) into the existing [Slint UI](../../desktop/ui/). The tray and the window share one session, even while the window is hidden. Keep native menus, placement and lifecycle platform-specific. Check [Windows tray scope](https://github.com/SckraT/OpenSCL4/issues/438) before changing Linux behavior.
 
-The [CLI](../../cli/src/) also consumes shared settings. Test public commands and virtual pilots independently. Check the other clients when a shared catalog entry, setting type or acceptance rule changes.
+The [CLI](../../cli/src/) also consumes shared settings. Test public commands and virtual session scenarios independently. Check the other clients when a shared catalog entry, setting type or acceptance rule changes.
 
 ## Historical evidence
 

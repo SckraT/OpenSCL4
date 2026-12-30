@@ -232,9 +232,6 @@ msgstr "Cancelar"
 msgid "Connect"
 msgstr "Conectar"
 
-msgid "Connect again"
-msgstr "Conectar de novo"
-
 msgid "Bluetooth settings"
 msgstr "Configurações de Bluetooth"
 
@@ -336,12 +333,6 @@ msgstr "Escolha o dispositivo pareado com este computador. Se ele não estiver n
 msgid "Another model"
 msgstr "Outro modelo"
 
-msgid "Demo mode"
-msgstr "Modo de demonstração"
-
-msgid "Explore the interface without real headphones"
-msgstr "Explore a interface sem fones de verdade"
-
 msgid "Paired devices"
 msgstr "Dispositivos pareados"
 
@@ -380,9 +371,6 @@ msgstr "Pareado com este computador"
 
 msgid "Could not add the device."
 msgstr "Não foi possível adicionar o dispositivo."
-
-msgid "Demo mode uses simulated device data and does not control real headphones."
-msgstr "O modo de demonstração usa dados simulados e não controla fones de verdade."
 
 msgid "Back"
 msgstr "Voltar"
@@ -1113,9 +1101,6 @@ msgstr "Baseado em {}, de Kyle Scheuing e colaboradores."
 msgid "Diagnostics"
 msgstr "Diagnóstico"
 
-msgid "Copy the latest log entries to find the cause of a problem."
-msgstr "Copie as últimas entradas do registro para encontrar a causa de um problema."
-
 msgid "Copy logs"
 msgstr "Copiar registros"
 
@@ -1146,31 +1131,8 @@ msgstr "Área de trabalho e acesso rápido"
 msgid "The notification area icon is unavailable. Closing the window quits the app."
 msgstr "The notification area icon is unavailable. Closing the window quits the app."
 
-msgid "Accepted"
-msgstr "Aceito"
-
 msgid "LDAC"
 msgstr "LDAC"
-
-msgid "Disconnect"
-msgstr "Desconectar"
-
-msgid "Capture frames"
-msgstr "Capturar quadros"
-
-msgid "Atmospheric pressure"
-msgstr "Pressão atmosférica"
-
-msgid "Remote camera"
-msgstr "Câmera remota"
-
-msgid "Find device"
-msgstr "Encontrar dispositivo"
-
-msgid "Spatial audio on the case"
-msgstr "Áudio espacial no estojo"
-msgid "{}: {}"
-msgstr "{}: {}"
 
 msgid "Volume up"
 msgstr "Aumentar Volume"
@@ -1202,14 +1164,8 @@ msgstr "Desativado"
 msgid "Action {}"
 msgstr "Ação {}"
 
-msgid "Reset buttons"
-msgstr "Redefinir a configuração de botões"
-
 msgid "Device {}"
 msgstr "Dispositivo {}"
-
-msgid "Case language"
-msgstr "Idioma do estojo"
 
 msgid "Japanese"
 msgstr "Japonês"

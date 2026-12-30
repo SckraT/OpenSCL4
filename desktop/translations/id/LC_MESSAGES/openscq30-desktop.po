@@ -232,9 +232,6 @@ msgstr "Batal"
 msgid "Connect"
 msgstr "Hubungkan"
 
-msgid "Connect again"
-msgstr "Hubungkan lagi"
-
 msgid "Bluetooth settings"
 msgstr "Pengaturan Bluetooth"
 
@@ -336,12 +333,6 @@ msgstr "Pilih perangkat yang dipasangkan dengan komputer ini. Jika tidak ada di 
 msgid "Another model"
 msgstr "Model lain"
 
-msgid "Demo mode"
-msgstr "Mode demo"
-
-msgid "Explore the interface without real headphones"
-msgstr "Jelajahi antarmuka tanpa headphone sungguhan"
-
 msgid "Paired devices"
 msgstr "Perangkat yang dipasangkan"
 
@@ -380,9 +371,6 @@ msgstr "Dipasangkan dengan komputer ini"
 
 msgid "Could not add the device."
 msgstr "Tidak dapat menambahkan perangkat."
-
-msgid "Demo mode uses simulated device data and does not control real headphones."
-msgstr "Mode demo memakai data simulasi dan tidak mengendalikan headphone sungguhan."
 
 msgid "Back"
 msgstr "Kembali"
@@ -1110,9 +1098,6 @@ msgstr "Berdasarkan {} karya Kyle Scheuing dan para kontributor."
 msgid "Diagnostics"
 msgstr "Diagnostik"
 
-msgid "Copy the latest log entries to find the cause of a problem."
-msgstr "Salin entri log terbaru untuk menemukan penyebab masalah."
-
 msgid "Copy logs"
 msgstr "Salin log"
 
@@ -1143,31 +1128,8 @@ msgstr "Desktop dan akses cepat"
 msgid "The notification area icon is unavailable. Closing the window quits the app."
 msgstr "The notification area icon is unavailable. Closing the window quits the app."
 
-msgid "Accepted"
-msgstr "Diterima"
-
 msgid "LDAC"
 msgstr "LDAC"
-
-msgid "Disconnect"
-msgstr "Putuskan"
-
-msgid "Capture frames"
-msgstr "Tangkap bingkai"
-
-msgid "Atmospheric pressure"
-msgstr "Tekanan atmosfer"
-
-msgid "Remote camera"
-msgstr "Kamera jarak jauh"
-
-msgid "Find device"
-msgstr "Cari perangkat"
-
-msgid "Spatial audio on the case"
-msgstr "Audio spasial di case"
-msgid "{}: {}"
-msgstr "{}: {}"
 
 msgid "Volume up"
 msgstr "Naikkan Volume"
@@ -1199,14 +1161,8 @@ msgstr "Dinonaktifkan"
 msgid "Action {}"
 msgstr "Tindakan {}"
 
-msgid "Reset buttons"
-msgstr "Reset Tombol ke Default"
-
 msgid "Device {}"
 msgstr "Perangkat {}"
-
-msgid "Case language"
-msgstr "Bahasa casing"
 
 msgid "Japanese"
 msgstr "Jepang"

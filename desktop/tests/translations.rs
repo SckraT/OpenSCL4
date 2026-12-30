@@ -865,10 +865,10 @@ mod tests {
         );
     }
 
-    /// The pilot's action and gesture labels are translated as whole units: an action name must not stay the
+    /// The window's action and gesture labels are translated as whole units: an action name must not stay the
     /// raw wire id, and the gesture/source strings must keep their placeholder arguments in every language.
     #[test]
-    fn the_pilot_action_names_are_localized() {
+    fn action_names_are_localized() {
         let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
         let ru =
             fs::read_to_string(manifest.join("translations/ru/LC_MESSAGES/openscq30-desktop.po"))
@@ -893,10 +893,9 @@ mod tests {
             "Bass up",
             "Gaming mode",
             "Disabled",
-            "Reset buttons",
+            "Reset Buttons to Default",
             "Action {}",
             "Device {}",
-            "{}: {}",
         ] {
             let localized = translation(id);
             assert!(!localized.is_empty(), "the Russian catalog misses {id:?}");
@@ -913,7 +912,7 @@ mod tests {
             "an action name is translated, not shown as its wire id"
         );
         assert_eq!(
-            translation("Reset buttons"),
+            translation("Reset Buttons to Default"),
             "Сбросить настройки кнопок",
             "the accepted-acknowledgement reset has a localized name"
         );

@@ -5,8 +5,6 @@ use openscl4_session::{DeviceState, SessionCommand};
 use openscq30_lib::client::catalog::{self, Command as CatalogCommand, Readout};
 use openscq30_lib::settings::{Setting as LibrarySetting, SettingId, Value as SettingValue};
 
-use super::super::settings;
-
 /// A typed settings request the window's Retry repeats. It is `Copy`, so the banner keeps it by value and no
 /// handle, address or name is stored with it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,19 +64,6 @@ impl SettingRequest {
     /// model carries the identifier; the window quotes the translated name (#319).
     pub(in crate::pilot) fn subject(self) -> &'static str {
         self.setting().into()
-    }
-
-    /// Which part of the settings pages the request belongs to, so a result names its area.
-    pub(super) fn area(self) -> settings::Area {
-        match self {
-            Self::Ldac(_) => settings::Area::Ldac,
-            Self::CaseFeature(..) => settings::Area::CaseFeatures,
-            Self::CaseLanguage(_) => settings::Area::CaseLanguage,
-            Self::ResetButtons => settings::Area::Buttons,
-            Self::DualConnections(_) => settings::Area::Connections,
-            Self::ForgetSource(_) => settings::Area::Sources,
-            Self::Catalog { .. } => settings::Area::Catalog,
-        }
     }
 
     /// The command this request sends, or `None` when the confirmed state cannot express it any more.

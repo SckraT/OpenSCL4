@@ -6,10 +6,22 @@
     "sha256": "bf4aefaec6e5b06345dee54f76d93d53a4ff2e5a9bf17f4b4b4436cfd0a3f1c9"
   },
   ".agents/skills/openscl4-checks/SKILL.md": {
-    "owner": "#589",
-    "reason": "The scenario test targets changed, but the current Cargo package names have not been migrated.",
-    "review": "Update the Cargo package names and exact test commands in #589; review any remaining Desktop references in their own tasks.",
-    "sha256": "40002955fb98ad629d3bd84b2d04d6260a47df79442feeaadaab02a49caa7ad3"
+    "owner": "#585",
+    "reason": "The developer instructions still reference the supported test scripts, debug selectors or Cargo package names.",
+    "review": "Update the automation names in #585 and check Cargo examples after #589.",
+    "sha256": "a8caafd271f342fed2a20e41a088734f86ecaf08de3ae9c07b011ac9719f6d4a"
+  },
+  ".agents/skills/use-openscl4-ui-kit/SKILL.md": {
+    "owner": "#585",
+    "reason": "The Windows scenarios use the current automation script name and debug responder options.",
+    "review": "Rename the script and debug controls together in #585.",
+    "sha256": "f6068732fd48fbb4a7b88c27ccd8ce9035ebcb6407df1a78953e62e1a97778f4"
+  },
+  ".github/workflows/build.yml": {
+    "owner": "#593",
+    "reason": "Negative CLI checks require the retired window option to fail with a usage error.",
+    "review": "Review the negative command cases during the final naming audit.",
+    "sha256": "cafbd162c897f4dac7f823bdaa295864bf6420a19d378e27ce69f2f69bcf9e60"
   },
   ".github/workflows/test-windows.yml": {
     "owner": "#589",
@@ -23,11 +35,17 @@
     "review": "Update the Cargo package names and exact test commands in #589; review any remaining Desktop references in their own tasks.",
     "sha256": "c634a9996df0db46b9c3c6ffeb93e6848b8d568e2d502d43318b04066f56e0b7"
   },
+  "AGENTS.md": {
+    "owner": "#585",
+    "reason": "The production Desktop bindings still use their current module and localization names.",
+    "review": "Update these references with the bindings in #585.",
+    "sha256": "94fb1a01500e1346d836d0f9131ffec982902e66cc886717e7c8292eb32abcb9"
+  },
   "CHANGELOG.md": {
-    "owner": "#570",
-    "reason": "Release notes identify the removed CLI command and database override so users can update scripts.",
-    "review": "Retain the release migration notice and recheck other active commands in #592.",
-    "sha256": "e1d03e73ab342019a63e8e8f1aa140559ad9483a1eb07e61a8cdf01986a94c73"
+    "owner": "#593",
+    "reason": "Upgrade notes name the retired CLI commands and window option so users can update shortcuts.",
+    "review": "Keep compatibility notes only while users need the migration instructions.",
+    "sha256": "3f568d1aa66464ad34525614c2517a9195353fe68a5a28898f5ff678d3404cf0"
   },
   "README.md": {
     "owner": "#555",
@@ -695,6 +713,12 @@
     "review": "Retain the negative isolation tests; review deliberate remaining references in #593.",
     "sha256": "2bed47cff9a6e046af06a535a1bcf05afdf0486b4972b54821abb639ee71f9a6"
   },
+  "desktop/src/entry.rs": {
+    "owner": "#593",
+    "reason": "Negative CLI checks require the retired window option to fail with a usage error.",
+    "review": "Review the negative command cases during the final naming audit.",
+    "sha256": "20800b2e0488c125899fab799a5b31c3f70f9d7265289480a7ed858748e670b5"
+  },
   "desktop/src/pilot/app_transfer.rs": {
     "owner": "#582",
     "reason": "An explicit historical filename in the regression test proves legacy files remain accepted.",
@@ -705,19 +729,19 @@
     "owner": "#585",
     "reason": "The existing Desktop bindings use their current path and crate names; only the SQLite storage type changes.",
     "review": "Reconcile path and crate references in #585 and #589 without changing the existing Desktop migration.",
-    "sha256": "4acc7fab3208c102439f493f54f42ab7a5c5fcfeb940872f06031c0ecb5110a9"
+    "sha256": "b59cd26c57e47418e7263057e3d7bdaa4f38d64f5e244d997120a53420ffb527"
   },
-  "desktop/src/pilot/audio.rs": {
-    "owner": "#579",
-    "reason": "The comparison window parameter is unchanged on four renamed audio handlers.",
-    "review": "Remove with the comparison window in #579.",
-    "sha256": "0e3fb9372dbda9ff1b3dd12b96ea0a66ff4a0aa3b4feae48fea22c04c9287693"
+  "desktop/src/pilot/commands.rs": {
+    "owner": "#585",
+    "reason": "The production Desktop bindings still use their current module and localization names.",
+    "review": "Update these references with the bindings in #585.",
+    "sha256": "91f9b17a4921afb34f7fc6be0ef2dcfac23ba87139b1f4afad9507734f474840"
   },
   "desktop/src/pilot/devices.rs": {
     "owner": "#585",
     "reason": "The existing Desktop bindings use their current path and crate names; only the SQLite storage type changes.",
     "review": "Reconcile path and crate references in #585 and #589 without changing the existing Desktop migration.",
-    "sha256": "80a6ebef6294e99772426db1c5d9d8c2a5d82ba3b7767e62dd62883fe95abc85"
+    "sha256": "ee8423c8da8346b4b7b07803117b9a55ad75901c6bb850b615392033b8608890"
   },
   "desktop/src/pilot/migration.rs": {
     "owner": "#585",
@@ -725,23 +749,29 @@
     "review": "Reconcile path and crate references in #585 and #589 without changing the existing Desktop migration.",
     "sha256": "76237d5aa1209387a4ef6e419d981af6410a38e1e53a338308234d2a0d6cda91"
   },
-  "desktop/src/pilot/mod.rs": {
-    "owner": "#579",
-    "reason": "The comparison window still calls the same four audio handlers under their new names.",
-    "review": "Remove with the comparison window in #579.",
-    "sha256": "645f96916bfa9733b182c7f27e17e166ba7b16d26bdec5a065609ff66b2a75ce"
-  },
   "desktop/tests/entrypoint.rs": {
-    "owner": "#569",
-    "reason": "Public executable regression tests explicitly reject the retired command and use the current shared crate for a temporary SQLite import.",
-    "review": "Retain the negative test to prevent reintroduction of the removed subcommand; update remaining Desktop aliases in #579.",
-    "sha256": "cdec65a0c2add25a70747e5b8cee4b120d628b5e1f800170b49621b140536a34"
+    "owner": "#593",
+    "reason": "Negative CLI checks require the retired window option to fail with a usage error.",
+    "review": "Review the negative command cases during the final naming audit.",
+    "sha256": "151ab3bd6bb8fc02dde42906eadbbd6136fa69e774f20768157af9607b375ffd"
   },
   "desktop/tests/windows_console.rs": {
-    "owner": "#569",
-    "reason": "Negative compatibility test invokes or checks absence of the removed subcommand; existing Desktop aliases have separate scope.",
-    "review": "Retain the negative test to prevent reintroduction of the removed subcommand; update remaining Desktop aliases in #579.",
-    "sha256": "f5f1075fa1f0c2fd91185704e8aae83199fbc5b4af8e8e19e380c650bdae70dd"
+    "owner": "#593",
+    "reason": "Negative CLI checks require the retired window option to fail with a usage error.",
+    "review": "Review the negative command cases during the final naming audit.",
+    "sha256": "7cf964806ef6a32c44ec8879cbc576535b7d45a99a849f63d910ab35d54f644a"
+  },
+  "desktop/ui/GUIDE.md": {
+    "owner": "#585",
+    "reason": "The Windows scenarios use the current automation script name and debug responder options.",
+    "review": "Rename the script and debug controls together in #585.",
+    "sha256": "936b8ada4586c1b400af76f7d8bb0f2c916a54ec7a7ed03f2894094ab521d9e0"
+  },
+  "desktop/ui/UI_KIT.md": {
+    "owner": "#585",
+    "reason": "The production Desktop bindings still use their current module and localization names.",
+    "review": "Update these references with the bindings in #585.",
+    "sha256": "8911b03023636ee68b7d377cf6904ebfe804d6b4ac51463cc9eb2a6234306c7e"
   },
   "desktop/ui/pages/settings.slint": {
     "owner": "#555",
@@ -749,23 +779,23 @@
     "review": "Recheck the credit and link whenever the text or location changes.",
     "sha256": "015efe9c4697f1ed79997d7043b8a5402502bdf324bec347c7b1f8326e75a6ca"
   },
+  "docs/architecture/overview.md": {
+    "owner": "#585",
+    "reason": "The production Desktop bindings still use their current module and localization names.",
+    "review": "Update these references with the bindings in #585.",
+    "sha256": "c389a487be1eb5054521faa328e3ce3a37ee045ad191e973d74d1f2fa2129ec3"
+  },
   "docs/build-release.md": {
     "owner": "#570",
     "reason": "The transition instructions identify the removed database override and distinguish the original-client path from the new CLI path.",
     "review": "Retain the release migration notice and recheck other active commands in #592.",
     "sha256": "1f50bdcabfd37384ec15e4a1985f61ed1562b211d2bbda01a34706665480ba1e"
   },
-  "docs/desktop-window-scenarios.md": {
-    "owner": "#563",
-    "reason": "The temporary comparison matrix names the exact existing Rust tests on both sides for verification against one test log.",
-    "review": "Retire this matrix and its exception when the comparison window is removed.",
-    "sha256": "b0cae7a59af63015199f8caaa7da6514407b6229fca791f7279961c480c0fe08"
-  },
   "docs/development.md": {
-    "owner": "#570",
-    "reason": "Runnable examples use the current Cargo package names. Migration instructions identify the retired database override and distinguish the original-client path from the new CLI path.",
-    "review": "Retain the release migration notice and recheck other active commands in #592.",
-    "sha256": "014a8e81860c73715362a00619607e1e820c607fea48926333c0df6d39cb42ea"
+    "owner": "#585",
+    "reason": "The developer instructions still reference the supported test scripts, debug selectors or Cargo package names.",
+    "review": "Update the automation names in #585 and check Cargo examples after #589.",
+    "sha256": "2697b1a56927a040805fa86dcba32f056b3a0c229a714e5d20ce2bd3877e276d"
   },
   "docs/evidence/431-android-a6-acceptance.md": {
     "owner": "#591",
@@ -784,6 +814,12 @@
     "reason": "Original image paths pinned to their historical Git objects.",
     "review": "Revalidate the archive links and checksums if the index changes.",
     "sha256": "698d73cfad6b82125885ce0f127190f163ec47609dcbee96818beb82ab746447"
+  },
+  "docs/history/upstream.md": {
+    "owner": "#585",
+    "reason": "The production Desktop bindings still use their current module and localization names.",
+    "review": "Update these references with the bindings in #585.",
+    "sha256": "6603fdeb1f991a714bbcf27d491e63d66c45ee685c027716013e40a05b84a04d"
   },
   "docs/model-parity-1.2-acceptance.md": {
     "owner": "#592",
@@ -857,6 +893,12 @@
     "review": "Remove the old selection when comparison with the pre-migration snapshot is retired.",
     "sha256": "e9d99903c774ade73dd4613b578773c74b77182fd29ee78031fa40ffb0ba8122"
   },
+  "scripts/pilot-app-check.ps1": {
+    "owner": "#585",
+    "reason": "The Windows scenarios use the current automation script name and debug responder options.",
+    "review": "Rename the script and debug controls together in #585.",
+    "sha256": "3cc2ccf24fa112623d5a87e1a337b8624b5b6532df2a44d08ba2a5032c8b7d3a"
+  },
   "scripts/tests/test_client_surface_names.py": {
     "owner": "#582",
     "reason": "Negative names checks, existing technical paths and upstream credit verify current client-facing identity.",
@@ -865,8 +907,14 @@
   },
   "scripts/tests/test_public_command.py": {
     "owner": "#593",
-    "reason": "The check must recognize and reject invocations of the former command as well as the new scenario name used with the former executable.",
-    "review": "Retain the negative former-name command check in #593.",
-    "sha256": "4b140c8d0179fe653534cadf0b631d6619008ead3966dc54b4ea7a87d2230021"
+    "reason": "These tests guard against retired public commands and require rejection of the old Desktop option.",
+    "review": "Review the negative command cases during the final naming audit.",
+    "sha256": "2bd3e2e7c4df019574a1c19a9cf38dfbe2f8020ffb2664301634ae285cda384f"
+  },
+  "scripts/tray-panel-check.ps1": {
+    "owner": "#585",
+    "reason": "The Windows scenarios use the current automation script name and debug responder options.",
+    "review": "Rename the script and debug controls together in #585.",
+    "sha256": "656ae189356dcb633f0b91a42a9444e21df04cd07826968103862aa56cba375e"
   }
 }

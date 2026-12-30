@@ -23,8 +23,8 @@ mod tests {
         Foundation::{HANDLE, INVALID_HANDLE_VALUE},
         System::Console::{
             AllocConsole, CONSOLE_SCREEN_BUFFER_INFO, COORD, FillConsoleOutputCharacterW,
-            FreeConsole, GetConsoleScreenBufferInfo, GetConsoleWindow, GetStdHandle,
-            ReadConsoleOutputCharacterW, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE,
+            FreeConsole, GetConsoleProcessList, GetConsoleScreenBufferInfo, GetConsoleWindow,
+            GetStdHandle, ReadConsoleOutputCharacterW, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE,
             SetConsoleCursorPosition, SetStdHandle,
         },
         UI::WindowsAndMessaging::IsWindowVisible,
@@ -144,10 +144,9 @@ mod tests {
 
         /// Starts a window mode, which keeps running until its window is closed, so the caller can inspect the
         /// console while it runs.
-        fn start_window(&self, arguments: &[&str], config: &Path) -> Child {
+        fn start_window(&self, config: &Path) -> Child {
             self.reset();
             Command::new(program())
-                .args(arguments)
                 .env("OPENSCL4_CONFIG_DIR", config)
                 .spawn()
                 .expect("start the window mode from the console")
@@ -182,9 +181,10 @@ mod tests {
         );
 
         // A terminal gets the exit code of every command: 0 for a successful one and 2 for rejected arguments.
-        // `list-models --desktop-pilot` must stay a command-line error, not open the pilot.
         assert_eq!(Some(0), console.status(&["--version"]));
         assert_eq!(Some(2), console.status(&["definitely-not-a-command"]));
+        assert_eq!(Some(2), console.status(&["--desktop-pilot"]));
+        assert_eq!(Some(2), console.status(&["--desktop-pilot", "list-models"]));
         assert_eq!(Some(2), console.status(&["list-models", "--desktop-pilot"]));
 
         assert_eq!(
@@ -211,16 +211,24 @@ mod tests {
         );
         assert!(unsafe { IsWindowVisible(console_window).as_bool() });
         let config = tempfile::tempdir().expect("a temporary config directory");
-        for arguments in [&[][..], &["--desktop-pilot"][..]] {
-            let mut child = console.start_window(arguments, config.path());
-            sleep(Duration::from_secs(2));
-            let visible = unsafe { IsWindowVisible(console_window).as_bool() };
-            // Kill the window process before the assertion, so a failure does not leave it behind.
-            let _ = child.kill();
-            let _ = child.wait();
+        let mut child = console.start_window(config.path());
+        sleep(Duration::from_secs(2));
+        let running = child.try_wait().expect("query window status").is_none();
+        let visible = unsafe { IsWindowVisible(console_window).as_bool() };
+        let mut processes = [0; 16];
+        let count = unsafe { GetConsoleProcessList(&mut processes) } as usize;
+        // Clean up before asserting, so a failed check leaves no window behind.
+        let _ = child.kill();
+        let _ = child.wait();
+        assert!(running, "a plain start exited before the window check");
+        assert!(visible, "the window start hid the console that started it");
+        assert!((1..=processes.len()).contains(&count));
+        let attached = &processes[..count];
+        assert!(attached.contains(&std::process::id()));
+        if !cfg!(debug_assertions) || std::env::var_os("OPENSCL4_TEST_BINARY").is_some() {
             assert!(
-                visible,
-                "the window start hid the console that started it: {arguments:?}"
+                !attached.contains(&child.id()),
+                "the release window kept the console attached"
             );
         }
     }

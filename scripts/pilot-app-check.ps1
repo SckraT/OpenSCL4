@@ -6,26 +6,16 @@ param(
     # <EvidenceSet>-app-check-<language>-{checks,uia}.txt, so a committed set's file names match the names its own log
     # lines report. Omitted, the files keep the language-first names the integration-1.3, #272 and #299 sets committed.
     [string]$EvidenceSet = '',
-    # Runs the release window's keyboard-chain scenario (#346) instead of the pilot scenario: the default start
-    # (`openscl4.exe` with no arguments, the release path) navigates to Settings on a virtual Liberty 4 Pro, and the
-    # scenario checks that Tab reaches and Space acts on the shared Toggle, CheckRow, Segmented and Swatch controls,
-    # that their accessibility state is published, and that a device page's shared Toggle joins the same chain. It
-    # writes the same checks/UIA/screenshot evidence as the pilot scenario, under the release-window names: the
-    # screenshots are already named `release-*`, and `-EvidenceSet` puts `-release` in the log names so both runs of
-    # one set can share an output directory (<EvidenceSet>-release-app-check-<language>-{checks,uia}.txt).
-    [switch]$ReleaseWindow,
-    # Run the no-argument Settings keyboard chain and sidebar only. Skip the multi-window layout matrix.
-    [switch]$ReleaseSettingsOnly,
-    # Drives only the pilot window's Settings page (#354): the other entry path into the same window renders the same
-    # shared Settings page through the modular backend (#358), so the segmented focus rings, their Space/Enter
-    # activation and their geometry are checked on it as well. Evidence keeps the pilot naming: `<set>-app-check-
-    # <language>-{checks,uia}.txt` with `<set>-<screenshot>-<language>.png`, so a set such as `354-pilot` holds it
-    # beside the release-window set of the same ticket.
-    [switch]$PilotSettings,
+    # Exercise keyboard navigation, dialogs and the layout matrix on the virtual A3954.
+    [switch]$WindowLayout,
+    # Limit the layout scenario to Settings and the sidebar.
+    [switch]$SettingsOnly,
+    # Check segmented controls and their focus rings without a saved device.
+    [switch]$FocusOnly,
     [switch]$TrayOnly
 )
 
-# Drives the closed pilot's existing OpenSCL4 window (`AppWindow` from desktop/ui/app.slint) through the modular
+# Drives the OpenSCL4 window (`AppWindow` from desktop/ui/app.slint) through the modular
 # session with one owner: the saved-record catalog (the virtual Liberty 4 Pro and, through the debug-only test opener,
 # a saved record of each model the scenario opens), the device cards and their Connect action, the Add/Forget actions
 # of the app's catalog, the overview, the sound-mode scale and equalizer, the saved equalizer profiles with their
@@ -41,7 +31,7 @@ param(
 # dialog's translated failure message is driven too (#319).
 #
 # Procedure:
-#   1. start `openscl4 --desktop-pilot` with an isolated configuration, the requested language and the test opener;
+#   1. start `openscl4` with an isolated configuration, the requested language and the test opener;
 #   2. check the My devices page: the live virtual Liberty 4 Pro card (Open, confirmed firmware), the saved record
 #      card that offers Connect, the Add device actions, the Forget action of the saved card (the virtual demo entry
 #      is not a saved record and offers none), and no Cancel while nothing is being opened;
@@ -171,52 +161,25 @@ param(
 #      not reachable through UI Automation, so that phase's process is ended by the harness; the quit path and its
 #      session release are covered headlessly by the Rust tests.
 #
-# `-ReleaseWindow` checks the default launch without arguments on the virtual A3954. The modular
-# diagnostics page and Settings entry, SOUND and DEVICE sidebar order and keyboard controls use
-# the same backend as the compatibility flag. As in the
-# pilot run checks, #358), the
-# enabled, checked and toggled state the accessibility tree publishes for the appearance controls, Tab reaching the
-# Segmented choices, Swatch, Toggle and CheckRow controls with Space acting on each and the choice landing in
-# `openscl4-config.toml`, the app language list's Escape and arrow behaviour, and a second start on the Comfort device
-# page whose settings-row Toggle takes focus through the same chain. The Theme, Content scale and Device color
-# Segmented rows are then read on fresh configurations at every content scale and in both themes: the focused option's
-# rectangle stays one option inside its group and Tab moves the ring from option to option, with one screenshot per
-# scale and theme (#354). A third start on the Sound mode page checks the paragraph the section pages share with the
-# pilot (#355). It runs the release path, not the pilot: the pilot's own keyboard checks stay in the pilot run, and the
-# release checks are named separately. On Windows the release window's tray settings list battery, sound modes, the
-# optional Airplane Mode and quick presets without an LDAC row; the device's Sound and effects page keeps its LDAC row
-# and check (#442). The optional Airplane Mode CheckRow sits between Sound mode and Quick presets.
-#
-# `-PilotSettings` runs only the pilot window's Settings page (#354): the closed pilot is the other entry path into the
-# same window and renders the same shared Settings page through the modular backend (#358), so the Theme, Content scale
-# and Device color Segmented rows are read there too — one group per choice, separate option rectangles inside it, the
-# focused option's rectangle inside the group, Tab moving the ring from option to option, Space and Enter choosing, and
-# one screenshot per focused choice. It needs no device session and writes the pilot-named evidence
-# (<set>-app-check-<language>-{checks,uia}.txt with <set>-<screenshot>-<language>.png).
+# `-WindowLayout` exercises the Settings keyboard chain, the sidebar, destructive confirmations and
+# the layout matrix at three content scales in both themes. `-SettingsOnly` limits this run to Settings
+# and the sidebar. `-FocusOnly` tests the segmented controls without saved-device fixtures.
+# `-TrayOnly` exercises hiding the window and restoring it through a second launch.
 #
 # Use the default per-run results directory or set -OutDir. Keep PNGs with the run artifact
 # as described in docs/evidence/screenshots.md. With `-EvidenceSet 304` the log names match
 # 304-app-check-<language>-{checks,uia}.txt and the screenshots match 304-<name>-<language>.png.
-# Without -EvidenceSet the filenames start with the language. A release-window run
-# of the same set writes `<EvidenceSet>-release-app-check-<language>-{checks,uia}.txt` beside the pilot logs and its
-# `release-*` screenshots, so one set can carry both scenarios of one merged tree. Exits 1 on a failed
-# check. Windows, PowerShell 7, a built desktop binary and the Windows UI Automation assemblies are required. The
+# Without -EvidenceSet the filenames start with the language. A layout run writes
+# `<EvidenceSet>-layout-app-check-<language>-{checks,uia}.txt`. Failed checks return 1.
+# Use PowerShell 7 on Windows, a debug build and the Windows UI Automation assemblies. The
 # debug-only `OPENSCL4_PILOT_TEST_EXPORT_PATH` names the diagnostics archive instead of opening the platform save
 # dialog, `OPENSCL4_PILOT_TEST_OPEN_URI_PATH` records the diagnostics issue URL instead of opening a browser, and
 # `OPENSCL4_PILOT_TEST_PROFILE_IMPORT_PATH` / `OPENSCL4_PILOT_TEST_PROFILE_EXPORT_PATH` name the Equalizer page's
 # profiles file instead of the platform open/save dialogs.
 #
-# Example:
-#   pwsh scripts/pilot-app-check.ps1 -Language en -ExePath D:\OpenSCL4-target\272\debug\openscl4.exe
-#   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 304 -ExePath D:\OpenSCL4-target\304\debug\openscl4.exe
-#   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 321 -ExePath D:\OpenSCL4-target\321\debug\openscl4.exe
-#   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 322 -ExePath D:\OpenSCL4-target\322\debug\openscl4.exe
-#   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 320 -ExePath D:\OpenSCL4-target\320\debug\openscl4.exe
-#   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 343 -ExePath D:\OpenSCL4-target\343\debug\openscl4.exe
-#   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 342 -ExePath D:\OpenSCL4-target\342\debug\openscl4.exe
-#   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet wave3 -ExePath D:\OpenSCL4-target\wave3-integration\debug\openscl4.exe
-#   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet wave3 -ReleaseWindow -ExePath D:\OpenSCL4-target\wave3-integration\debug\openscl4.exe
-#   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 354-pilot -PilotSettings -ExePath D:\OpenSCL4-target\354\debug\openscl4.exe
+# Examples:
+#   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 579 -ExePath <build>/debug/openscl4.exe
+#   pwsh scripts/pilot-app-check.ps1 -Language ru -WindowLayout -ExePath <build>/debug/openscl4.exe
 #   pwsh scripts/pilot-app-check.ps1 -TrayOnly -ExePath <build>/debug/openscl4.exe -OutDir <evidence>
 
 $ErrorActionPreference = 'Stop'
@@ -226,13 +189,14 @@ try {
 # Shared postcondition helpers (#312): a deletion wait reports whether it really observed the condition and scans the
 # whole scrollable page instead of treating one viewport (or a timed-out wait) as proof of absence.
 . (Join-Path $PSScriptRoot 'uia-postconditions.ps1')
-if ($ReleaseSettingsOnly) {
-    $ReleaseWindow = $true
+if ($SettingsOnly) {
+    $WindowLayout = $true
     if (-not $EvidenceSet) { $EvidenceSet = 'settings-only' }
 }
 
+if ($WindowLayout -and $FocusOnly) { throw '-FocusOnly cannot be combined with a layout scenario.' }
 if ($TrayOnly) {
-    if ($ReleaseWindow -or $PilotSettings) { throw '-TrayOnly cannot be combined with a Settings or release-window scenario.' }
+    if ($WindowLayout -or $FocusOnly) { throw '-TrayOnly cannot be combined with a layout or focus scenario.' }
     if (-not $EvidenceSet) { $EvidenceSet = 'tray-only' }
 }
 
@@ -324,7 +288,7 @@ New-Item -ItemType Directory -Force $configDirectory | Out-Null
 # (`tray = false`); the tray phase below runs it with the icon on and proves hide-to-tray and restore. The release
 # window starts with the icon on (`tray = true`), because that is what makes its Settings page draw the CheckRows;
 # the release scenario never turns the icon off and ends its own process.
-$traySetting = if ($ReleaseWindow) { 'true' } else { 'false' }
+$traySetting = if ($WindowLayout) { 'true' } else { 'false' }
 Set-Content -Path (Join-Path $configDirectory 'openscl4-config.toml') -Value @"
 language = "$Language"
 tray = $traySetting
@@ -352,7 +316,7 @@ $log = New-Object System.Collections.Generic.List[string]
 function Evidence-Name([string]$kind) {
     # The release-window scenario writes its own logs under the same set name, with the scenario segment the pilot
     # logs do not carry, so a set can hold both runs: <EvidenceSet>-release-app-check-<language>-<kind>.txt.
-    $scenario = if ($ReleaseWindow) { '-release' } else { '' }
+    $scenario = if ($WindowLayout) { '-layout' } else { '' }
     if ($EvidenceSet) { return "$EvidenceSet$scenario-app-check-$Language-$kind.txt" }
     return "$Language$scenario-$kind.txt"
 }
@@ -1497,7 +1461,7 @@ function Open-ReleasePage([string]$Name) {
 # technology, and that Tab reaches the shared Segmented, Swatch, Toggle and CheckRow controls with Space acting on
 # them, then starts the window once more on a device page and checks that its settings-row Toggle joins the chain, and
 # once more on the Sound mode page to check the shared section page's aside (#355).
-function Invoke-ReleaseWindowScenario {
+function Invoke-WindowLayoutScenario {
     $appearance = if ($Language -eq 'ru') { 'Внешний вид' } else { 'Appearance' }
     $settingsName = if ($Language -eq 'ru') { 'Настройки' } else { 'Settings' }
     $followSystem = if ($Language -eq 'ru') { 'Как в системе' } else { 'Follow system' }
@@ -1723,7 +1687,7 @@ function Invoke-ReleaseWindowScenario {
         ($releasePresetsTree -match [regex]::Escape($releasePresetsName)) -and ($releasePresetsTree -match [regex]::Escape($releaseCreatePreset)))
     Save-Screenshot 'release-quick-presets'
 
-    if ($ReleaseSettingsOnly) { return }
+    if ($SettingsOnly) { return }
 
     # --- a device page: the shared Toggle in a settings row of the Comfort page ---
     if ($null -ne $releaseProcess -and -not $releaseProcess.HasExited) {
@@ -2055,7 +2019,7 @@ closeToTray = false
         $windowProcessId = $releasePageProcess.Id
         $window = Get-AppAutomationElement $handle $windowProcessId
         $comfortPage = if ($Language -eq 'ru') { 'Комфорт' } else { 'Comfort' }
-        $wearingTitle = if ($Language -eq 'ru') { 'Обнаружение наушника в ухе' } else { 'Wearing detection' }
+        $wearingTitle = if ($Language -eq 'ru') { 'Обнаружение наушника в ухе' } else { 'Wearing Detection' }
         Open-ReleasePage $comfortPage
         $pageTree = Wait-Tree ([regex]::Escape($wearingTitle)) 30
         $null = Dump-Tree 'Release window: Comfort device page'
@@ -2259,7 +2223,7 @@ closeToTray = false
 # it as well — Theme, Content scale and Device color — including Space/Enter on each choice and one screenshot of each
 # focused option. The app's own appearance settings need no device session, so this run starts the window on a fresh
 # configuration without one.
-function Invoke-PilotSettingsRingScenario {
+function Invoke-FocusRingScenario {
     $appearance = if ($Language -eq 'ru') { 'Внешний вид' } else { 'Appearance' }
     $settingsName = if ($Language -eq 'ru') { 'Настройки' } else { 'Settings' }
     $themeTitle = if ($Language -eq 'ru') { 'Тема' } else { 'Theme' }
@@ -2350,11 +2314,11 @@ closeToTray = true
 "@ -Encoding utf8
         $env:OPENSCL4_CONFIG_DIR = $trayConfig
         $trayStderr = Join-Path $trayConfig 'tray-stderr.log'
-        $trayProcess = Start-Process -NoNewWindow -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru -RedirectStandardError $trayStderr
+        $trayProcess = Start-Process -NoNewWindow -FilePath $ExePath -PassThru -RedirectStandardError $trayStderr
         $trayHandle = [IntPtr]::Zero
         for ($attempt = 0; $attempt -lt 120; $attempt++) {
             Start-Sleep -Milliseconds 250
-            if ($trayProcess.HasExited) { throw 'the tray pilot exited before it opened its window' }
+            if ($trayProcess.HasExited) { throw 'the app exited before it opened its window' }
             $trayHandle = Find-AppWindow $trayProcess.Id
             if ($trayHandle -ne [IntPtr]::Zero) { break }
         }
@@ -2377,7 +2341,7 @@ closeToTray = true
             Write-Warning $message
         }
         # A second start of the same app asks the running window to show; it ends without a session of its own.
-        $second = Start-Process -NoNewWindow -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
+        $second = Start-Process -NoNewWindow -FilePath $ExePath -PassThru
         $secondExited = $second.WaitForExit(20000)
         Check 'the second app launch exits normally with code zero' ($secondExited -and $second.ExitCode -eq 0)
         $restored = $false
@@ -2437,17 +2401,10 @@ try {
         Write-Output "PASSED: $($checks.Count) checks; evidence in $OutDir"
         exit 0
     }
-    if ($ReleaseWindow) {
+    if (-not $FocusOnly) {
         $env:OPENSCL4_PILOT_TEST_OPENER = 'virtual'
-        $process = Start-Process -NoNewWindow -FilePath $ExePath -PassThru
-    } elseif ($PilotSettings) {
-        # The focus-ring pass reads the app's own appearance settings, which need no device session: the window starts
-        # on its fresh configuration's library and navigates to Settings on the keyboard.
-        $process = Start-Process -NoNewWindow -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
-    } else {
-        # The debug-only seam: one saved Liberty 4 Pro record is added to the existing catalog and every entry answers
-        # as the virtual responder of its own model, so the saved-record card path runs without Bluetooth.
-        $env:OPENSCL4_PILOT_TEST_OPENER = 'virtual'
+    }
+    if (-not ($WindowLayout -or $FocusOnly)) {
         # The Add dialog's platform discovery: one synthetic paired device for the chosen model, so the existing dialog
         # writes a real record through the release client's catalog path without Bluetooth. The value names one model
         # code whose discovery answers the typed not-found failure instead, so the dialog's translated failure state is
@@ -2462,29 +2419,18 @@ try {
         # cannot drive; the library phase writes the import file before it starts its own process.
         $env:OPENSCL4_PILOT_TEST_PROFILE_IMPORT_PATH = $profileImportPath
         $env:OPENSCL4_PILOT_TEST_PROFILE_EXPORT_PATH = $profileExportPath
-        $process = Start-Process -NoNewWindow -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
     }
+    $process = Start-Process -NoNewWindow -FilePath $ExePath -PassThru
     $handle = Initialize-AppWindow $process.Id
     $windowProcessId = $process.Id
     $window = Get-AppAutomationElement $handle $windowProcessId
-    if ($ReleaseWindow) {
-        # The release-window scenario ends through the same verdict and evidence code as the pilot run; `exit` lets
-        # the finally block write the checks, the UIA log and the screenshots before the process leaves.
-        Invoke-ReleaseWindowScenario
+    if ($WindowLayout -or $FocusOnly) {
+        if ($WindowLayout) { Invoke-WindowLayoutScenario } else { Invoke-FocusRingScenario }
         Complete-Run
         if ($failures.Count -gt 0) { Write-Output ('FAILED: ' + ($failures -join '; ')); exit 1 }
         Write-Output "PASSED: $($checks.Count) checks; evidence in $OutDir"
         exit 0
     }
-    if ($PilotSettings) {
-        # The pilot window's own focus-ring pass (#354): the same shared Settings page through the modular backend.
-        Invoke-PilotSettingsRingScenario
-        Complete-Run
-        if ($failures.Count -gt 0) { Write-Output ('FAILED: ' + ($failures -join '; ')); exit 1 }
-        Write-Output "PASSED: $($checks.Count) checks; evidence in $OutDir"
-        exit 0
-    }
-    # The pilot phases below re-find the one window they drive, by the process they started.
 
     $openName = if ($Language -eq 'ru') { 'Открыть' } else { 'Open' }
     $addName = if ($Language -eq 'ru') { 'Добавить устройство' } else { 'Add device' }
@@ -2823,7 +2769,7 @@ try {
     $noteWarning = if ($Language -eq 'ru') { 'Не вводите серийный номер' } else { 'Do not enter a serial number' }
     $saveZip = if ($Language -eq 'ru') { 'Сохранить ZIP' } else { 'Save ZIP' }
     $openIssue = if ($Language -eq 'ru') { 'Открыть issue на GitHub' } else { 'Open GitHub issue' }
-    $archiveSaved = if ($Language -eq 'ru') { 'Архив сохранён' } else { 'The archive is saved.' }
+    $archiveSaved = if ($Language -eq 'ru') { 'Архив сохранён.' } else { 'The archive is saved.' }
     $overviewName = if ($Language -eq 'ru') { 'Обзор' } else { 'Overview' }
     $exportPath = $diagnosticExportPath
     $issuePath = $diagnosticIssuePath
@@ -3218,9 +3164,10 @@ try {
     $searchHint = if ($Language -eq 'ru') { 'Название или код модели, например A3954' } else { 'Model name or code, such as A3954' }
     Check 'the Add dialog search field announces its accessible name' ($null -ne (Find-Edit-Named "^$([regex]::Escape($searchHint))$"))
     Check 'the Add dialog lists the exact models' ($null -ne (Find-Element "^$spaceOnePro$"))
-    Check 'the catalog has no demo mode it could not open' (-not ($addDialog -match [regex]::Escape($demoModeName)))
+    Check 'the model picker does not offer a demo record' (-not ($addDialog -match [regex]::Escape($demoModeName)))
     Check 'the model card can be chosen' (Invoke-Named "^$spaceOnePro$")
     $addStep = Wait-Tree ([regex]::Escape($addReady))
+    Check 'the paired-device step does not offer a demo record' (-not ($addStep -match [regex]::Escape($demoModeName)))
     Check 'the dialog asks for the platform paired device' ($addStep -match [regex]::Escape($addReady))
     Check 'the dialog lists the discovered paired device' ($addStep -match [regex]::Escape($pairedTitle))
     Check 'the discovered device row can be invoked' (Invoke-Named "^$spaceOnePro$")
@@ -3438,7 +3385,7 @@ $heroSeededToggles
         Set-Content -Path $heroConfigPath -Value $heroConfigText -Encoding utf8
         $heroSeeded = Get-Content -LiteralPath $heroConfigPath -Raw
         $env:OPENSCL4_CONFIG_DIR = $heroConfig
-        $heroProcess = Start-Process -NoNewWindow -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
+        $heroProcess = Start-Process -NoNewWindow -FilePath $ExePath -PassThru
         $heroHandle = [IntPtr]::Zero
         for ($attempt = 0; $attempt -lt 120; $attempt++) {
             Start-Sleep -Milliseconds 250
@@ -3622,7 +3569,7 @@ $gridSeededToggles
         Set-Content -Path $gridConfigPath -Value $gridConfigText -Encoding utf8
         $gridSeeded = Get-Content -LiteralPath $gridConfigPath -Raw
         $env:OPENSCL4_CONFIG_DIR = $gridConfig
-        $gridProcess = Start-Process -NoNewWindow -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
+        $gridProcess = Start-Process -NoNewWindow -FilePath $ExePath -PassThru
         $gridHandle = [IntPtr]::Zero
         for ($attempt = 0; $attempt -lt 120; $attempt++) {
             Start-Sleep -Milliseconds 250
@@ -3865,7 +3812,7 @@ closeToTray = false
 overviewLayout = "quickPresets,soundMode,equalizer,controls,comfort,spatial,power,connections,case"
 "@ -Encoding utf8
         $env:OPENSCL4_CONFIG_DIR = $scaleConfig
-        $scaleProcess = Start-Process -NoNewWindow -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
+        $scaleProcess = Start-Process -NoNewWindow -FilePath $ExePath -PassThru
         $scaleHandle = [IntPtr]::Zero
         for ($attempt = 0; $attempt -lt 120; $attempt++) {
             Start-Sleep -Milliseconds 250
@@ -4127,7 +4074,7 @@ tray = false
 closeToTray = false
 "@ -Encoding utf8
             $env:OPENSCL4_CONFIG_DIR = $crumbConfig
-            $crumbProcess = Start-Process -NoNewWindow -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
+            $crumbProcess = Start-Process -NoNewWindow -FilePath $ExePath -PassThru
             $crumbHandle = [IntPtr]::Zero
             for ($attempt = 0; $attempt -lt 120; $attempt++) {
                 Start-Sleep -Milliseconds 250
@@ -4363,7 +4310,7 @@ tray = false
 closeToTray = false
 "@ -Encoding utf8
         $env:OPENSCL4_CONFIG_DIR = $devicesConfig
-        $devicesProcess = Start-Process -NoNewWindow -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
+        $devicesProcess = Start-Process -NoNewWindow -FilePath $ExePath -PassThru
         $devicesHandle = Wait-DevicesPilotWindow $devicesProcess
         $deviceDpi = [PilotApp]::GetDpiForWindow($devicesHandle) / 96.0
         $deviceFactor = [double]$run.Scale / 100.0
@@ -4504,7 +4451,7 @@ closeToTray = false
 "@
     Set-Content -Path $savedConfigPath -Value $savedConfigText -Encoding utf8
     $env:OPENSCL4_CONFIG_DIR = $savedConfigDirectory
-    $savedProcess = Start-Process -NoNewWindow -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
+    $savedProcess = Start-Process -NoNewWindow -FilePath $ExePath -PassThru
     $savedHandle = [IntPtr]::Zero
     for ($attempt = 0; $attempt -lt 120; $attempt++) {
         Start-Sleep -Milliseconds 250
@@ -4553,7 +4500,7 @@ tray = false
 closeToTray = false
 "@ -Encoding utf8
     $env:OPENSCL4_CONFIG_DIR = $modelsConfig
-    $modelsProcess = Start-Process -NoNewWindow -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
+    $modelsProcess = Start-Process -NoNewWindow -FilePath $ExePath -PassThru
     $modelsHandle = [IntPtr]::Zero
     for ($attempt = 0; $attempt -lt 120; $attempt++) {
         Start-Sleep -Milliseconds 250
@@ -4735,7 +4682,7 @@ overviewLayout = "soundMode,equalizer,quickPresets,controls,comfort,spatial,powe
     Set-Content -LiteralPath $profileImportPath -Value $importJson -Encoding utf8
     $exportPath = $profileExportPath
     $env:OPENSCL4_CONFIG_DIR = $libraryConfig
-    $libraryProcess = Start-Process -NoNewWindow -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
+    $libraryProcess = Start-Process -NoNewWindow -FilePath $ExePath -PassThru
     $libraryHandle = [IntPtr]::Zero
     for ($attempt = 0; $attempt -lt 120; $attempt++) {
         Start-Sleep -Milliseconds 250

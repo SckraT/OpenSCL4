@@ -1,9 +1,9 @@
-// Adding a device: the exact model first, then which of the system's paired devices it is, or a demo device.
+// Adding a device: the exact model first, then which of the system's paired devices it is.
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { AppState, Actions, ModelOption, PairedOption, FailureKind, SystemPage } from "../types.slint";
 import { Messages } from "../messages.slint";
-import { Icon, Button, ButtonKind, IconButton, Chip, Toggle, Banner, TextField } from "../components/basics.slint";
+import { Icon, Button, ButtonKind, IconButton, Chip, Banner, TextField } from "../components/basics.slint";
 import { ScrollArea } from "../components/scrollarea.slint";
 import { DialogFrame, DialogBody, DialogActions, DialogItemFocus, ConfirmDialog } from "../components/dialog.slint";
 
@@ -79,7 +79,7 @@ component PairedRow inherits Rectangle {
             border-radius: 13px;
             background: Theme.container;
             Icon {
-                source: AppState.add-demo ? Icons.spark : Icons.bluetooth;
+                source: Icons.bluetooth;
                 tint: Theme.primary;
             }
         }
@@ -94,8 +94,7 @@ component PairedRow inherits Rectangle {
                 overflow: elide;
             }
             Text {
-                text: AppState.add-demo ? @tr("Simulated device data")
-                    : AppState.linux ? (root.option.suggested ? @tr("Paired with this computer · looks like the chosen model") : @tr("Paired with this computer"))
+                text: AppState.linux ? (root.option.suggested ? @tr("Paired with this computer · looks like the chosen model") : @tr("Paired with this computer"))
                     : root.option.suggested ? @tr("Paired in Windows · looks like the chosen model") : @tr("Paired in Windows");
                 color: Theme.muted;
                 font-size: Theme.font-caption;
@@ -199,30 +198,6 @@ export component AddDeviceDialog inherits DialogFrame {
                 }
             }
         }
-        // The closed pilot's catalog has no transport for a saved demonstration record, so it does not offer the
-        // release client's demo mode: writing one would be a record the window could never open (#301).
-        if !AppState.add-demo-unavailable: HorizontalLayout {
-            spacing: 12px;
-            VerticalLayout {
-                horizontal-stretch: 1;
-                alignment: center;
-                Text {
-                    text: @tr("Demo mode");
-                    color: Theme.text;
-                    font-weight: 500;
-                }
-                Text {
-                    text: @tr("Explore the interface without real headphones");
-                    color: Theme.muted;
-                    font-size: Theme.font-caption;
-                }
-            }
-            Toggle {
-                checked: AppState.add-demo;
-                label: @tr("Demo mode");
-                toggled(on) => { Actions.set-demo(on); }
-            }
-        }
         HorizontalLayout {
             Text {
                 text: @tr("Paired devices");
@@ -252,8 +227,7 @@ export component AddDeviceDialog inherits DialogFrame {
             text: @tr("Looking for paired devices…");
             color: Theme.muted;
         }
-        // In demo mode the list holds simulated devices, so telling the user to pair real headphones would be wrong.
-        if !AppState.add-loading && !AppState.add-bluetooth-off && AppState.paired-options.length == 0 && !AppState.add-demo: Text {
+        if !AppState.add-loading && !AppState.add-bluetooth-off && AppState.paired-options.length == 0: Text {
             text: AppState.linux ? @tr("Make sure your headphones are turned on and paired with this computer, then refresh.")
                 : @tr("Make sure your headphones are turned on and paired with Windows, then refresh.");
             color: Theme.muted;
@@ -266,12 +240,6 @@ export component AddDeviceDialog inherits DialogFrame {
             text: @tr("Could not add the device.") + " " + Messages.text(AppState.add-error-message);
             color: Theme.error;
             font-size: Theme.font-caption;
-            wrap: word-wrap;
-        }
-        if AppState.add-demo: Text {
-            text: @tr("Demo mode uses simulated device data and does not control real headphones.");
-            color: Theme.muted;
-            font-size: 10px;
             wrap: word-wrap;
         }
     }

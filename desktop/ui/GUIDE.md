@@ -147,9 +147,9 @@ window's `BatteryTile` surface, metric value and 3 px progress bar), each pinned
 `max(68 px × scale, content.preferred-height)`: a plain `HorizontalLayout` at ≤100 % content scale keeps the 68 px
 row compact, while above 100 % a `FlexboxLayout` wraps long translations; the identity row has an
 `80 px × scale` minimum height so it is not squeezed. The optional tray Airplane Mode switch is applied by W7's
-shared `apply_airplane_mode_visibility` view helper to the Windows pilot's panel/menu and the release window's
-tray menu; the modular pilot keeps its previous Linux behaviour, publishing no optional menu sections or
-composition switches and leaving saved values intact. A pending hidden AirplaneMode stays in `pending-mode` and busy until its accepted command settles
+shared `apply_airplane_mode_visibility` view helper to the Windows panel and tray menu.
+Linux publishes no optional menu sections or composition switches and leaves saved values intact.
+A pending hidden AirplaneMode stays in `pending-mode` and busy until its accepted command settles
 by its original stamp/key; legacy retries do not confuse a successful confirmation with a failure. A focused
 control, including the shared Button's outward 3 px ring, is scrolled into view by the
 shared `ScrollArea`/`Flickable` when Tab reaches it. W7 passes the available height; W3 does not choose a work area
@@ -231,11 +231,10 @@ pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet <issue-number> -ExePa
 pwsh scripts/pilot-app-check.ps1 -Language ru -EvidenceSet <issue-number> -ExePath <debug>/openscl4.exe
 ```
 
-The scenario runs the modular `--desktop-pilot` backend; the same `AppWindow` is the release window, so a state only
-the legacy backend publishes needs its own check. It reads the checked/selected state from the accessibility tree, so
-it also catches a missing `accessible-*` binding. Both entries share one sidebar rule (#358): the scenario reads the
-SOUND and DEVICE group order and opens **Sound and effects** and **Quick presets** from the sidebar in the pilot and,
-with `-ReleaseWindow`, in the release window, and the two runs must agree.
+The script starts `AppWindow` without arguments, checks the accessibility tree and follows the SOUND and
+DEVICE sidebar groups to **Sound and effects** and **Quick presets**. Run the same script with `-WindowLayout`
+for layout checks, `-SettingsOnly` for preferences, `-FocusOnly` for keyboard navigation or `-TrayOnly` for
+close and reopen.
 
 Both Windows scenarios create an isolated configuration directory for the debug virtual opener. A manual launch
 with `OPENSCL4_PILOT_TEST_OPENER` also requires `OPENSCL4_CONFIG_DIR` to point to a dedicated existing directory
@@ -245,13 +244,12 @@ are inserted after the profile import and catalog load succeed, and their addres
 5. **Windows tray panel acceptance** (`scripts/tray-panel-check.ps1`): drives the real notification-area icon with
    Win32 mouse input, reads the panel through UI Automation and its native right-click menu through the `#32768`
    popup's Win32 menu (the popup exposes no UIA menu items on Windows), and checks the first-show size, modes,
-   presets, Open, Quit, repeated click, Escape, outside click, second launch and pilot session log. It starts either
-   the release path with `OPENSCQ30_DEMO=A3954` (`-Mode release`) or `--desktop-pilot` with the virtual responder
-   (`-Mode pilot`), and takes `-Language en|ru`, `-Theme light|dark`, `-Device A3954` (`-Mode release` or `pilot`),
-   `-Device A3062|A3949` only with `-Mode pilot` (their saved virtual records), `-ContentScale 100|110|125` (the
-   application content scale), `-EndWith panel|menu` and the debug pilot opener selector
-   `-PilotOpener virtual|virtual-one-earbud|virtual-fault`. `virtual-one-earbud` (`-Mode pilot -Device A3949`) uses
-   the debug `VirtualA3949OneEarbud` responder: the main window shows `1 earbud`, the left battery and a dash for
+   presets, Open, Quit, repeated click, Escape, outside click, second launch and the session log.
+   Use `-Device A3954|A3062|A3949`, `-Language en|ru`, `-Theme light|dark` and `-ContentScale 100|110|125`.
+   Choose Quit from the panel or menu with `-EndWith panel|menu`. The script starts the debug executable
+   without arguments. `-PilotOpener virtual` is the default responder.
+   `-Device A3949 -PilotOpener virtual-one-earbud` uses the debug `VirtualA3949OneEarbud` responder.
+   The main window shows `1 earbud`, the left battery and a dash for
    the missing right earbud with the unavailable-equalizer/LDAC note, while the panel shows `Left: 100 %` and
    `Right: Unknown`; it is never selected by a release build. `-Scenario fault -PilotOpener virtual-fault` runs the
    focused A3954 link-loss/recovery acceptance: `OPENSCL4_PILOT_TEST_FAULT_DIR` names a directory (default: system
@@ -261,26 +259,14 @@ are inserted after the profile import and catalog load succeed, and their addres
    The scenario checks Reconnecting with disabled mode tiles, refuses a real click on the disabled Normal tile,
    checks the held recovery state opens no new session, then writes `recover` and checks the same session returns to
    Connected without replaying the refused command (the pre-fault slider stays 11 before an intentional post-recovery
-   Normal click moves it to 6). `-Mode release` reads the W7 legacy lifecycle debug lines (target
-   `openscq30_desktop::lifecycle`: `release session opened`, `release transport released`, `release session closed`)
-   with `RUST_LOG=openscq30_desktop::lifecycle=debug,openscq30_lib::api::connection::session=debug`, and checks one
-   installed transport and that exact opened/released/closed order after the natural Quit. A pilot target switch from
-   the initial A3954 session to a saved A3062/A3949 record is checked in its log (`opened,closed,opened`) and in the
-   new panel and native menu, which must carry no previous A3954 name or case battery. The results directory contains
-   `<issue>-tray-<mode>[-<device>][-one-earbud|-fault]-<language>-<theme>-{checks,uia}.txt` and
-   `<issue>-tray-...png`. `scripts/tests/test_tray_panel_check.py` covers its pure geometry, menu,
-   accessibility-tree, log, quit-outcome and scrub helpers. It also checks the fresh main-window state after Open,
-   the supported device's LDAC control on Overview and Sound and effects, tray-item settings without restart, the
-   optional `Airplane Mode`/`Режим полёта` CheckRow (checked by default; saving `airplaneMode = false` removes only
-   the `AirplaneMode` tile/menu item of the release A3954, whose four modes become Noise Canceling, Transparency,
-   Normal; the pilot A3954 keeps its three confirmed modes, and re-enabling saves true and restores the release
-   tile), and the new `TrayBatteryTile` readings stay addressable by their full `<caption>: <value>` labels
-   (`Left: 0 %`, `Right: Unknown`, ...). The A3954 runs record `settings-tray-choices`, `panel-airplane-hidden`,
-   `menu-airplane-hidden`, `panel-airplane-restored` and `menu-airplane-restored` beside the usual screenshots, and
-   that no shell tooltip overlaps the panel when a panel screenshot is taken. The reference Windows host has one
-   display at 125 % (120 DPI); that is a property of the host, not a fixed assumption of the scenario, which reads
-   the window DPI, work area and taskbar it finds. Other display scales and multi-monitor geometry stay with the
-   W2 table tests unless a host provides them.
+   Normal click moves it to 6). A switch from A3954 to a saved A3062 or A3949 record must log
+   `opened,closed,opened`. The panel and menu must clear the previous name and case battery. The scenario also
+   checks Open, tray-item settings, mode-entry visibility and battery labels. It reads the host's window DPI,
+   work area and taskbar. Report display scales and multiple-monitor layouts only when exercised on the host.
+
+    The results directory contains `<issue>-tray-<device>-<endWith>[-one-earbud|-fault]-<language>-<theme>-{checks,uia}.txt`
+    and `<issue>-tray-...png`. `scripts/tests/test_tray_panel_check.py` covers the geometry, menu, accessibility
+    tree, session log, quit outcome and evidence scrubbing.
 
 **Evidence.** Regenerate the UIA set on the merged tree when the window or scenario changes. Each run gets
 its own `.local/uia/<run>` unless you specify `-OutDir`. Use `-EvidenceSet` for the log and screenshot names.

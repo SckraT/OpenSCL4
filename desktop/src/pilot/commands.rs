@@ -1,4 +1,4 @@
-//! Shared session-command submission and result typing for the pilot bindings.
+//! Shared session-command submission and typed results for the window.
 //!
 //! The audio and device-settings bindings own different actions and different per-area state, but they end a
 //! command the same way: the session admits it against a connection generation, the accepted command completes
@@ -9,12 +9,10 @@
 use std::sync::Arc;
 
 use openscl4_session::{
-    CommandError, CommandOutcome, DeviceState, DispatchError, SessionCommand, SessionError,
-    SessionHandle,
+    CommandError, CommandOutcome, DeviceState, DispatchError, SessionCommand, SessionHandle,
 };
 
 use super::{Dispatch, Event};
-use crate::pilot::ui::PilotOutcome;
 
 /// The typed end of one submitted action.
 pub(super) enum End {
@@ -28,39 +26,7 @@ pub(super) enum End {
     Dispatch(DispatchError),
 }
 
-/// The last result of one card area, as the window shows it.
-#[derive(Clone, Default)]
-pub(super) struct Outcome {
-    pub(super) kind: PilotOutcome,
-    pub(super) code: String,
-}
-
-impl Outcome {
-    /// A result for an action this binding did not submit.
-    pub(super) fn rejected(code: impl Into<String>) -> Self {
-        Self {
-            kind: PilotOutcome::Rejected,
-            code: code.into(),
-        }
-    }
-
-    /// A submitted action waiting for its typed end.
-    pub(super) fn pending() -> Self {
-        Self {
-            kind: PilotOutcome::Pending,
-            code: String::new(),
-        }
-    }
-}
-
-/// The discrete operation a card area is waiting for, so a late result of an older connection cannot unblock it.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) struct Operation<A: Copy + Eq> {
-    pub(super) generation: u64,
-    pub(super) area: A,
-}
-
-/// The completion of one accepted command, before the binding attaches its own area and name.
+/// The completion of one accepted command.
 pub(super) struct Finished {
     pub(super) generation: u64,
     /// The confirmed snapshot revision the session had when the command completed. A view newer than this one
@@ -99,58 +65,6 @@ pub(super) fn submit(
     }))
 }
 
-/// The stable code of a submission the session refused before the command entered its queue.
-pub(super) fn dispatch_code(error: DispatchError) -> String {
-    format!("DispatchError::{error:?}")
-}
-
-/// The typed outcome the window shows, its stable variant and, when the session confirmed a command, the fresh
-/// confirmed snapshot that command returned.
-pub(super) fn describe(end: &End) -> (PilotOutcome, String, Option<DeviceState>) {
-    match end {
-        End::Outcome(outcome) => match outcome.as_ref() {
-            CommandOutcome::Applied(state) => {
-                (PilotOutcome::Applied, "Applied".to_string(), Some(*state))
-            }
-            CommandOutcome::AlreadyInState(state) => (
-                PilotOutcome::AlreadyInState,
-                "AlreadyInState".to_string(),
-                Some(*state),
-            ),
-            CommandOutcome::Accepted(state) => {
-                (PilotOutcome::Accepted, "Accepted".to_string(), Some(*state))
-            }
-            other => (PilotOutcome::Failed, format!("Outcome({other:?})"), None),
-        },
-        End::Command(CommandError::Disconnected) => (
-            PilotOutcome::Disconnected,
-            "CommandError::Disconnected".to_string(),
-            None,
-        ),
-        End::Command(CommandError::Unconfirmed(SessionError::Timeout(stage))) => (
-            PilotOutcome::TimedOut,
-            format!("CommandError::Unconfirmed(Timeout({stage:?}))"),
-            None,
-        ),
-        End::Command(CommandError::Unconfirmed(error)) => (
-            PilotOutcome::Unconfirmed,
-            format!("CommandError::Unconfirmed({error:?})"),
-            None,
-        ),
-        End::Command(CommandError::ReadTimeout(error)) => (
-            PilotOutcome::TimedOut,
-            format!("CommandError::ReadTimeout({error:?})"),
-            None,
-        ),
-        End::Command(error) => (
-            PilotOutcome::Failed,
-            format!("CommandError::{error:?}"),
-            None,
-        ),
-        End::Dispatch(error) => (PilotOutcome::Rejected, dispatch_code(*error), None),
-    }
-}
-
 /// The confirmed snapshot a typed command completion carries, including the prefix a partial
 /// quick preset or an interrupted preset confirmed before its failing field.
 pub(super) fn confirmed_state(end: &End) -> Option<DeviceState> {
@@ -178,13 +92,11 @@ mod tests {
     /// frame of the refused step was sent, and the first step's confirmed value stays what the state reports.
     #[test]
     fn a_later_step_refused_before_transmission_is_a_typed_rejection() {
-        let (kind, code, confirmed) = describe(&End::Dispatch(DispatchError::NotReady));
-        assert_eq!(PilotOutcome::Rejected, kind);
-        assert_eq!("DispatchError::NotReady", code);
-        assert!(
-            confirmed.is_none(),
-            "a refused step confirms no state of its own"
-        );
+        use crate::pilot::banner::{FailureTone, tone_of_dispatch_error};
+
+        let error = DispatchError::NotReady;
+        assert_eq!(tone_of_dispatch_error(&error), FailureTone::Refused);
+        assert!(confirmed_state(&End::Dispatch(error)).is_none());
     }
 
     /// A command whose model admission refuses the write after it was queued keeps that typed
@@ -196,13 +108,7 @@ mod tests {
         use openscl4_models::ModelError;
 
         let refused = CommandError::RejectedBeforeWrite(ModelError::EqualizerUnavailable);
-        let (kind, code, confirmed) = describe(&End::Command(refused.clone()));
-        assert_eq!(PilotOutcome::Failed, kind);
-        assert!(
-            code.contains("CommandError::RejectedBeforeWrite"),
-            "the typed refusal stays visible in the stable code: {code}"
-        );
-        assert!(confirmed.is_none());
+        assert!(confirmed_state(&End::Command(refused.clone())).is_none());
         assert_eq!(
             Some(FailureTone::Refused),
             tone_of_outcome(&Err(refused)),
