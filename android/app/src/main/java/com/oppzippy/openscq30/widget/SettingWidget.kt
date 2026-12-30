@@ -602,7 +602,15 @@ private fun WidgetSettingRow(
     when (row) {
         is WidgetSetting.Editable -> ShowSetting(context, row.settingId, row.setting, isCompactLayout, setValue)
 
-        is WidgetSetting.Information -> ReadOnlySettingValue(row.settingId, settingValueText(context, row.setting))
+        is WidgetSetting.Information -> {
+            val setting = row.setting
+            if (setting is Setting.InformationSetting) {
+                val (name, value) = setting.localizedText(row.settingId)
+                ReadOnlySettingText(name, value)
+            } else {
+                ReadOnlySettingValue(row.settingId, settingValueText(context, setting))
+            }
+        }
 
         is WidgetSetting.ReadOnly -> Column(GlanceModifier.fillMaxWidth()) {
             ReadOnlySettingValue(row.settingId, settingValueText(context, row.setting))
@@ -889,10 +897,15 @@ private fun SelectableButton(
 
 @Composable
 private fun ReadOnlySettingValue(settingId: String, value: String) {
+    ReadOnlySettingText(translateSettingId(settingId), value)
+}
+
+@Composable
+private fun ReadOnlySettingText(name: String, value: String) {
     Row(GlanceModifier.fillMaxWidth()) {
         Text(
             modifier = GlanceModifier.defaultWeight(),
-            text = translateSettingId(settingId),
+            text = name,
             style = defaultTextStyle(),
         )
         Spacer(GlanceModifier.width(4.dp))

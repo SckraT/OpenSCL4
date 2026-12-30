@@ -58,6 +58,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn wind_detection_uses_the_same_russian_label_on_open_and_refresh() {
+        openscl4_lib::i18n::init(&[LanguageIdentifier::from_str("ru").expect("a valid locale")]);
+        let id = SettingId::WindNoiseDetected;
+        let setting = catalog_setting(&a3954_state(), &Readout::default(), id)
+            .expect("the A3954 reports wind detection");
+        let Setting::Information {
+            value,
+            translated_value,
+        } = &setting
+        else {
+            panic!("wind detection is read-only");
+        };
+        assert_eq!(value, "false");
+        assert_eq!(translated_value, "Нет");
+        assert_eq!(catalog::localize_catalog_value(id, setting), "Нет");
+
+        for (value, label) in [("true", "Да"), ("false", "Нет"), ("unknown", "Unavailable")] {
+            let cached = Setting::Information {
+                value: value.to_owned(),
+                translated_value: "Unavailable".to_owned(),
+            };
+            assert_eq!(catalog::localize_catalog_value(id, cached), label);
+        }
+    }
+
+    #[test]
     fn russian_locale_localizes_gesture_and_ordinary_option_labels() {
         openscl4_lib::i18n::init(&[LanguageIdentifier::from_str("ru").expect("a valid locale")]);
         let readout = Readout::default();
