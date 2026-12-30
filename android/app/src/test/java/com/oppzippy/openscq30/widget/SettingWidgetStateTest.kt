@@ -20,11 +20,14 @@ class SettingWidgetStateTest {
 
     @Test
     fun directAndTransitionUpdatesNeverTreatOldProjectionAsCurrentState() {
-        assertEquals(SettingWidgetState.Disconnected, decodeWidgetState(fixture("legacy-connected"), "current-process"))
-        assertEquals(SettingWidgetState.Disconnected, decodeWidgetState(fixture("legacy-modular"), "current-process"))
+        assertEquals(
+            SettingWidgetState.Disconnected(),
+            decodeWidgetState(fixture("legacy-connected"), "current-process"),
+        )
+        assertEquals(SettingWidgetState.Disconnected(), decodeWidgetState(fixture("legacy-modular"), "current-process"))
         val current = decodeWidgetState(fixture("stable-modular"), "current-process") as SettingWidgetState.Modular
         assertEquals(listOf(WidgetSetting.Editable("ldac", Setting.ToggleSetting(true))), current.rows)
-        assertEquals(SettingWidgetState.Disconnected, decodeWidgetState(fixture("stable-modular"), "next-process"))
+        assertEquals(SettingWidgetState.Disconnected(), decodeWidgetState(fixture("stable-modular"), "next-process"))
         val encoded = Json.encodeToString<SettingWidgetState>(current)
         assertFalse(encoded.contains("com.oppzippy"))
         assertFalse(encoded.contains("SettingWidgetState"))
@@ -37,8 +40,17 @@ class SettingWidgetStateTest {
             fixture("stable-modular").replace("\"sequence\": 7", "\"sequence\": 0"),
             "{damaged",
         )) {
-            assertEquals(SettingWidgetState.Disconnected, decodeWidgetState(invalid, "current-process"))
+            assertEquals(SettingWidgetState.Disconnected(), decodeWidgetState(invalid, "current-process"))
         }
+    }
+
+    @Test
+    fun disconnectedProjectionCanMintAnActionOnlyAfterCurrentPublication() {
+        val current = SettingWidgetState.Disconnected(sequence = 0L, publicationProcess = "current")
+        val encoded = Json.encodeToString<SettingWidgetState>(current)
+        assertEquals(current, decodeWidgetState(encoded, "current"))
+        assertEquals(SettingWidgetState.Disconnected(), decodeWidgetState(encoded, "next"))
+        assertEquals(SettingWidgetState.Disconnected(), decodeWidgetState("""{"type":"disconnected"}""", "current"))
     }
 
     @Test
@@ -55,9 +67,9 @@ class SettingWidgetStateTest {
         publishModularWidgetState(
             edit = { change -> change(preferences) },
             render = { renders++ },
-            replacement = { Json.encodeToString<SettingWidgetState>(SettingWidgetState.Disconnected) },
+            replacement = { Json.encodeToString<SettingWidgetState>(SettingWidgetState.Disconnected()) },
         )
-        assertEquals(SettingWidgetState.Disconnected, decodeWidgetState(preferences[SettingWidget.STATE_KEY]))
+        assertEquals(SettingWidgetState.Disconnected(), decodeWidgetState(preferences[SettingWidget.STATE_KEY]))
         assertEquals(setOf("ldac", "ambientSoundMode"), preferences[model])
         assertEquals(setOf("batteryLevelLeft"), preferences[other])
         assertEquals(true, preferences[SettingWidget.COMPACT_LAYOUT_KEY])
@@ -142,8 +154,8 @@ class SettingWidgetStateTest {
         val ready = SettingWidgetState.Modular(deviceName = "A3954", connection = MODULAR_CONNECTION_READY)
         assertWidgetRenderRetried(
             initial = ready,
-            expected = SettingWidgetState.Disconnected,
-            replacement = { SettingWidgetState.Disconnected },
+            expected = SettingWidgetState.Disconnected(),
+            replacement = { SettingWidgetState.Disconnected() },
         )
     }
 
@@ -228,8 +240,8 @@ class SettingWidgetStateTest {
     @Test
     fun onlyTheDeviceCatalogOwnsTheListOfSavedAddressesAfterAnUpgrade() {
         val old = """{"type":"com.oppzippy.openscq30.widget.SettingWidgetState.Disconnected","pairedDevices":[{}]}"""
-        assertEquals(SettingWidgetState.Disconnected, decodeWidgetState(old))
-        assertEquals(SettingWidgetState.Disconnected, decodeWidgetState("malformed"))
+        assertEquals(SettingWidgetState.Disconnected(), decodeWidgetState(old))
+        assertEquals(SettingWidgetState.Disconnected(), decodeWidgetState("malformed"))
         assertFalse(Json.encodeToString<SettingWidgetState>(decodeWidgetState(old)).contains("pairedDevices"))
     }
 }

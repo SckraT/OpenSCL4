@@ -14,7 +14,7 @@ import kotlinx.serialization.json.JsonIgnoreUnknownKeys
 internal sealed class SettingWidgetState {
     @Serializable
     @SerialName("disconnected")
-    data object Disconnected : SettingWidgetState()
+    data class Disconnected(val sequence: Long? = null, val publicationProcess: String? = null) : SettingWidgetState()
 
     /**
      * The modular pilot's confirmed state.
@@ -88,16 +88,20 @@ internal sealed class WidgetSetting {
  * separate preference keys. Even a readable new-format snapshot must have been published by this process.
  */
 internal fun decodeWidgetState(json: String?, process: String = ModularPilotProcess.id): SettingWidgetState = try {
-    val decoded = json?.let { Json.decodeFromString<SettingWidgetState>(it) }
-    if (decoded is SettingWidgetState.Modular &&
-        decoded.isUsableIn(process)
-    ) {
-        decoded
-    } else {
-        SettingWidgetState.Disconnected
+    when (val decoded = json?.let { Json.decodeFromString<SettingWidgetState>(it) }) {
+        is SettingWidgetState.Modular -> if (decoded.isUsableIn(process)) decoded else SettingWidgetState.Disconnected()
+
+        is SettingWidgetState.Disconnected ->
+            if (decoded.publicationProcess == process && decoded.sequence != null && decoded.sequence >= 0L) {
+                decoded
+            } else {
+                SettingWidgetState.Disconnected()
+            }
+
+        else -> SettingWidgetState.Disconnected()
     }
 } catch (_: IllegalArgumentException) {
-    SettingWidgetState.Disconnected
+    SettingWidgetState.Disconnected()
 }
 
 private fun SettingWidgetState.Modular.isUsableIn(process: String): Boolean {

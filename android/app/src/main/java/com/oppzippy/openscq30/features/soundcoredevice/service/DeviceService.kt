@@ -15,6 +15,7 @@ import com.oppzippy.openscq30.BuildConfig
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.features.modular.ModularDeviceNotification
 import com.oppzippy.openscq30.features.modular.ModularPilotConnection
+import com.oppzippy.openscq30.features.modular.ModularPilotProcess
 import com.oppzippy.openscq30.features.modular.ModularPilotState
 import com.oppzippy.openscq30.features.modular.ModularPilotSurface
 import com.oppzippy.openscq30.features.modular.ModularPilotSurfacePresenter
@@ -48,6 +49,23 @@ class DeviceService : LifecycleService() {
 
         /** Intent extra for setting mac address when launching service */
         const val INTENT_EXTRA_MAC_ADDRESS = "com.oppzippy.openscq30.macAddress"
+
+        // The old MAC-only PendingIntent can survive an app upgrade. Every current
+        // selection names its process and origin, even when it comes from the app itself.
+        internal const val INTENT_EXTRA_START_PROCESS = "deviceStartProcess"
+        internal const val INTENT_EXTRA_START_SOURCE = "deviceStartSource"
+        internal const val INTENT_EXTRA_WIDGET_SEQUENCE = "widgetConnectSequence"
+
+        internal fun stampSelectionStart(
+            intent: Intent,
+            source: DeviceStartSource,
+            process: String = ModularPilotProcess.id,
+            widgetSequence: Long? = null,
+        ) {
+            intent.putExtra(INTENT_EXTRA_START_PROCESS, process)
+            intent.putExtra(INTENT_EXTRA_START_SOURCE, source.name)
+            if (widgetSequence != null) intent.putExtra(INTENT_EXTRA_WIDGET_SEQUENCE, widgetSequence)
+        }
 
         /** Intent extra for a service start that AutoConnectService requested for an OS event. */
         const val INTENT_EXTRA_FROM_SYSTEM_EVENT = "com.oppzippy.openscq30.fromSystemEvent"
@@ -175,12 +193,38 @@ class DeviceService : LifecycleService() {
 
         val macAddress = intent?.getStringExtra(INTENT_EXTRA_MAC_ADDRESS)
         if (macAddress != null) {
+            val state = modularCoordinator.pilotState.value
+            val process = intent.getStringExtra(INTENT_EXTRA_START_PROCESS)
+            val source = DeviceStartSource.entries.firstOrNull {
+                it.name == intent.getStringExtra(INTENT_EXTRA_START_SOURCE)
+            }
+            val widgetSequence = if (intent.hasExtra(INTENT_EXTRA_WIDGET_SEQUENCE)) {
+                intent.getLongExtra(INTENT_EXTRA_WIDGET_SEQUENCE, -1L)
+            } else {
+                null
+            }
+            if (!admitDeviceStart(
+                    process,
+                    source,
+                    widgetSequence,
+                    ModularPilotProcess.id,
+                    state.sequence,
+                    state.toSurface() is ModularPilotSurface.Inactive,
+                )
+            ) {
+                // startForegroundService has already committed Android to a
+                // foreground service start. Fulfil that contract above, but
+                // do not let an old intent select or stop an active/pending device.
+                connections.ignoreStart { stopRefusedStart(startId) }
+                return START_NOT_STICKY
+            }
             // A new start can reach a service that is still bound after it stopped its previous start.
             _isRunning.value = true
             val selected = connections.select(
                 macAddress,
-                fromSystemEvent = intent.getBooleanExtra(INTENT_EXTRA_FROM_SYSTEM_EVENT, false),
+                fromSystemEvent = source == DeviceStartSource.AUTO_CONNECT,
                 systemObservation = intent.getLongExtra(INTENT_EXTRA_SYSTEM_OBSERVATION, -1L).takeIf { it >= 0L },
+                widgetSequence = widgetSequence,
                 stopIfRefused = { stopRefusedStart(startId) },
             )
             if (!selected) stopRefusedStart(startId)

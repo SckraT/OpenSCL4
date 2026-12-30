@@ -162,7 +162,7 @@ class ModularPilotSurfaceTest {
     @Test
     fun theInactiveWidgetStateCarriesNoDeviceIdentifier() {
         val inactive = ModularPilotSurface.Inactive.toWidgetState(revision = ModularPilotSurfaceRevision(1L, null))
-        assertEquals(SettingWidgetState.Disconnected, inactive)
+        assertEquals(SettingWidgetState.Disconnected(1L, ModularPilotProcess.id), inactive)
         val json = Json.encodeToString<SettingWidgetState>(inactive)
         assertFalse(
             "the inactive widget state must not carry a Bluetooth address: $json",
@@ -703,7 +703,7 @@ class ModularPilotSurfaceTest {
         val sink = RecordingSurfaceSink()
         val presenter = testPresenter(readyCoordinator, backgroundScope, sink)
         val rendered = mutableListOf<String>()
-        val publishDisconnected: suspend () -> Unit = { rendered += "Disconnected" }
+        val publishDisconnected: suspend (Long) -> Unit = { sequence -> rendered += "Disconnected at $sequence" }
 
         // DataStore rejected the transaction before the widget had any persisted state.
         assertEquals(
@@ -725,7 +725,7 @@ class ModularPilotSurfaceTest {
                 publishDisconnected = publishDisconnected,
             ),
         )
-        assertEquals(listOf("Disconnected"), rendered)
+        assertEquals(listOf("Disconnected at 2"), rendered)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

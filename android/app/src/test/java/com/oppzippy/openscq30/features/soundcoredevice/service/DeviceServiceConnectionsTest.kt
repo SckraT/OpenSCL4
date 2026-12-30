@@ -70,6 +70,61 @@ class DeviceServiceConnectionsTest {
     }
 
     @Test
+    fun aFreshWidgetProjectionOpensExactlyItsSavedTarget() = runTest {
+        val fixture = fixture(listOf(realA3954()))
+        val disconnectedSequence = fixture.coordinator.pilotState.value.sequence
+        fixture.connections.select(ADDRESS, widgetSequence = disconnectedSequence)
+        runCurrent()
+        assertEquals(1, fixture.bridges.created.size)
+        assertEquals(ADDRESS.lowercase(), fixture.bridges.last().openRealTargets.single().macAddress)
+        assertEquals(ADDRESS.lowercase(), fixture.connections.modularTargetAddress.value)
+    }
+
+    @Test
+    fun aWidgetStartWhoseProjectionWasReplacedInTheCoordinatorQueueOpensNoSocketOfItsOwn() = runTest {
+        val fixture = fixture(listOf(realA3954(), realA3954(OTHER_ADDRESS)))
+        val disconnectedSequence = fixture.coordinator.pilotState.value.sequence
+        // Queue a genuine app selection first; when the widget's request reaches the
+        // same coordinator the inactive sequence it was drawn from is no longer current.
+        fixture.coordinator.requestSavedDeviceOpen(OTHER_ADDRESS)
+        var refused = 0
+        fixture.connections.select(ADDRESS, widgetSequence = disconnectedSequence) {
+            refused++
+            true
+        }
+        runCurrent()
+        assertTrue(fixture.coordinator.pilotState.value.sequence > disconnectedSequence)
+        assertEquals(1, refused)
+        assertEquals(1, fixture.bridges.created.size)
+        assertEquals(OTHER_ADDRESS.lowercase(), fixture.bridges.last().openRealTargets.single().macAddress)
+        assertNull(fixture.connections.modularTargetAddress.value)
+    }
+
+    @Test
+    fun anIgnoredLegacyStartCannotReplaceAPendingCurrentSelectionAndItsRefusalStopsLatestId() = runTest {
+        val replies = mutableListOf<(Boolean) -> Boolean>()
+        val coordinator = mockk<AutoConnectCoordinator> {
+            every { requestServiceStart(any(), any(), null, null, any()) } answers {
+                replies += lastArg<(Boolean) -> Boolean>()
+            }
+        }
+        val connections = DeviceServiceConnections(coordinator, backgroundScope)
+        connections.select(ADDRESS) { error("the previous start ID has been replaced") }
+        runCurrent()
+        var stops = 0
+        connections.ignoreStart {
+            stops++
+            true
+        }
+        assertEquals(1, replies.size)
+        assertEquals(0, stops)
+        assertFalse(replies.single()(false))
+        runCurrent()
+        assertEquals(1, stops)
+        assertNull(connections.modularTargetAddress.value)
+    }
+
+    @Test
     fun theOwnedModularTargetAddressFollowsOwnershipAndIsClearedOnStop() = runTest {
         val fixture = fixture(listOf(realA3954()))
         assertNull(fixture.connections.modularTargetAddress.value)
@@ -599,7 +654,7 @@ class DeviceServiceConnectionsTest {
     fun aRefusalQueuedForMainCannotStopANewerSelection() = runTest {
         val replies = mutableListOf<(Boolean) -> Boolean>()
         val coordinator = mockk<AutoConnectCoordinator> {
-            every { requestServiceStart(any(), any(), null, any()) } answers {
+            every { requestServiceStart(any(), any(), null, null, any()) } answers {
                 replies += lastArg<(Boolean) -> Boolean>()
             }
         }

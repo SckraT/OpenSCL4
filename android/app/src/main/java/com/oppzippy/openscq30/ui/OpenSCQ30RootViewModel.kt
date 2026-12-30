@@ -43,6 +43,7 @@ import com.oppzippy.openscq30.features.phonelink.PhoneLinkControlGate
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkMonitor
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkSignals
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
+import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceStartSource
 import com.oppzippy.openscq30.features.statusnotification.storage.FeaturedSettingSlot
 import com.oppzippy.openscq30.features.statusnotification.storage.FeaturedSettingSlotDao
 import com.oppzippy.openscq30.features.statusnotification.storage.QuickPresetSlot
@@ -500,6 +501,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
         restoredRetry = null
         val intent = intentFactory(application, DeviceService::class.java)
         intent.putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, macAddress)
+        DeviceService.stampSelectionStart(intent, DeviceStartSource.APP)
         try {
             application.startForegroundService(intent)
         } catch (ex: SecurityException) {

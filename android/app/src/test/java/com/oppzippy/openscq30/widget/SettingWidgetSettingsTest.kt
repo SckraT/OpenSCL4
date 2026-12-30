@@ -114,7 +114,7 @@ class SettingWidgetSettingsTest {
         """.trimIndent()
 
         assertEquals(
-            SettingWidgetState.Disconnected,
+            SettingWidgetState.Disconnected(),
             decodeWidgetState(oldState),
         )
     }

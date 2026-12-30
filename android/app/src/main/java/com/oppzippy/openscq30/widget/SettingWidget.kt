@@ -71,6 +71,7 @@ import com.oppzippy.openscq30.features.modular.legacyDeviceModelKey
 import com.oppzippy.openscq30.features.modular.modularModeSummaryRes
 import com.oppzippy.openscq30.features.modular.toClientSettingAvailability
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
+import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceStartSource
 import com.oppzippy.openscq30.lib.bindings.AvailabilityReason
 import com.oppzippy.openscq30.lib.bindings.ClientSettingAvailability
 import com.oppzippy.openscq30.lib.bindings.ClientSettingControl
@@ -160,9 +161,11 @@ class SettingWidget : GlanceAppWidget() {
         }
     }
 
-    internal suspend fun initializeDisconnected(context: Context, glanceId: GlanceId) {
+    internal suspend fun initializeDisconnected(context: Context, glanceId: GlanceId, sequence: Long) {
         updateAppWidgetState(context, glanceId) { preferences ->
-            preferences[STATE_KEY] = Json.encodeToString<SettingWidgetState>(SettingWidgetState.Disconnected)
+            preferences[STATE_KEY] = Json.encodeToString<SettingWidgetState>(
+                SettingWidgetState.Disconnected(sequence, ModularPilotProcess.id),
+            )
         }
         update(context, glanceId)
     }
@@ -211,9 +214,10 @@ class SettingWidget : GlanceAppWidget() {
     }
 
     /** Invalidate old tokens and 1.x cached controls without touching per-model preferences. */
-    internal suspend fun resetStaleModularState(context: Context): Boolean = updateModularWidgetState(context) {
-        Json.encodeToString<SettingWidgetState>(SettingWidgetState.Disconnected)
-    }
+    internal suspend fun resetStaleModularState(context: Context, sequence: Long): Boolean =
+        updateModularWidgetState(context) {
+            Json.encodeToString<SettingWidgetState>(SettingWidgetState.Disconnected(sequence, ModularPilotProcess.id))
+        }
 
     private suspend fun updateModularWidgetState(context: Context, replacement: (String?) -> String?): Boolean {
         val manager = GlanceAppWidgetManager(context)
@@ -251,13 +255,13 @@ private fun Content(
                         state.deviceName
                             ?: context.getString(R.string.modular_pilot_surface_unknown_device)
 
-                    SettingWidgetState.Disconnected -> context.getString(R.string.disconnected)
+                    is SettingWidgetState.Disconnected -> context.getString(R.string.disconnected)
                 }
                 TitleBar(startIcon = ImageProvider(R.drawable.openscq30_logo_foreground), title = title)
             },
         ) {
             when (state) {
-                SettingWidgetState.Disconnected -> Disconnected(context, pairedDevices)
+                is SettingWidgetState.Disconnected -> Disconnected(context, state, pairedDevices)
                 is SettingWidgetState.Modular -> ModularContent(context, state, isCompactLayout)
             }
         }
@@ -265,13 +269,23 @@ private fun Content(
 }
 
 @Composable
-private fun Disconnected(context: Context, pairedDevices: List<PairedDevice>) {
+private fun Disconnected(context: Context, state: SettingWidgetState.Disconnected, pairedDevices: List<PairedDevice>) {
     LazyColumn {
         items(pairedDevices) { pairedDevice ->
             Column {
+                // A legacy or damaged snapshot degrades to a read-only list.
+                // Only an actual current disconnected publication can mint a start action.
+                val sequence = state.sequence
+                val process = state.publicationProcess
+                val action = if (sequence != null && process == ModularPilotProcess.id) {
+                    GlanceModifier.clickable(
+                        actionConnectToPairedDevice(context, pairedDevice.macAddress, process, sequence),
+                    )
+                } else {
+                    GlanceModifier
+                }
                 Row(
-                    modifier = GlanceModifier
-                        .clickable(actionConnectToPairedDevice(context, pairedDevice.macAddress))
+                    modifier = action
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                         .background(GlanceTheme.colors.surfaceVariant)
@@ -473,7 +487,7 @@ internal fun ModularPilotSurface.toWidgetState(
         canRetry = canRetry,
     )
 
-    is ModularPilotSurface.Inactive -> SettingWidgetState.Disconnected
+    is ModularPilotSurface.Inactive -> SettingWidgetState.Disconnected(revision.sequence, ModularPilotProcess.id)
 }
 
 /** The stable code of a typed pilot failure, persisted instead of a localized string. */
@@ -891,9 +905,11 @@ private fun ReadOnlySettingValue(settingId: String, value: String) {
 @Composable
 private fun defaultTextStyle(): TextStyle = TextStyle(color = GlanceTheme.colors.onSurface)
 
-private fun actionConnectToPairedDevice(context: Context, macAddress: String): Action = actionStartService(
-    Intent(context, DeviceService::class.java).apply {
-        putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, macAddress)
-    },
-    isForegroundService = true,
-)
+private fun actionConnectToPairedDevice(context: Context, macAddress: String, process: String, sequence: Long): Action =
+    actionStartService(
+        Intent(context, DeviceService::class.java).apply {
+            putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, macAddress)
+            DeviceService.stampSelectionStart(this, DeviceStartSource.WIDGET, process, sequence)
+        },
+        isForegroundService = true,
+    )

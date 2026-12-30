@@ -51,7 +51,7 @@
     "owner": "#591",
     "reason": "System-surface migration still references the current Kotlin namespace, existing resources, and session types.",
     "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
-    "sha256": "20451ac9285285f6350ff6560212e46485e832f9bc991337765ebdd19b5d16b8"
+    "sha256": "ce8bfb4021013108a04f5235bee9f34d8154e20be933185f7751469e1932b455"
   },
   "android/app/src/main/java/com/oppzippy/openscq30/features/modular/ModularDeviceNotification.kt": {
     "owner": "#591",
@@ -99,7 +99,13 @@
     "owner": "#591",
     "reason": "System-surface migration still references the current Kotlin namespace, existing resources, and session types.",
     "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
-    "sha256": "38c88f970bce808d3cdc427cb1f4c9237846bf073c4a1c95ffcdc3a4eb29bf73"
+    "sha256": "aa42d9e8b1f03178ed8b93d120f8e2403075cebb8e4ada9d0d25ca6a4773bbca"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/features/soundcoredevice/service/DeviceStartAdmission.kt": {
+    "owner": "#591",
+    "reason": "The device start admission and its regression test share the existing Android application package until the staged rename.",
+    "review": "Remove this exception when the package and directory are migrated in #591.",
+    "sha256": "4571d26f2c08722c4ec988f23b2fc0d51c5eecfa54ecb47c3dde62c29795a7f3"
   },
   "android/app/src/main/java/com/oppzippy/openscq30/features/statusnotification/SystemNotificationChannels.kt": {
     "owner": "#572",
@@ -111,7 +117,7 @@
     "owner": "#587",
     "reason": "The displayed record and generation use the current generated UniFFI target import.",
     "review": "Remove session references with #587 and reassess package imports for #591.",
-    "sha256": "147c20a9fb020be35a4e3266cb3c935e450f21d47f485c0b20918c4803d46a3a"
+    "sha256": "c050bcdcfdd0198452143bf314e3520b6dc9fb8a24ee28e119bb0d7e81806077"
   },
   "android/app/src/main/java/com/oppzippy/openscq30/widget/PinnedWidgetInitialization.kt": {
     "owner": "#572",
@@ -123,7 +129,7 @@
     "owner": "#591",
     "reason": "System-surface migration still references the current Kotlin namespace, existing resources, and session types.",
     "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
-    "sha256": "134a740928ad3f20ebc4358693c2d9c244d99b31ac6e7c620795279eae9f4919"
+    "sha256": "bce4ba126c16153d7e922f24ab4a613fe503ecea64906dca39e2ccb8d3ada16d"
   },
   "android/app/src/main/java/com/oppzippy/openscq30/widget/SettingWidgetWorkerFactory.kt": {
     "owner": "#591",
@@ -177,7 +183,7 @@
     "owner": "#591",
     "reason": "System-surface migration still references the current Kotlin namespace, existing resources, and session types.",
     "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
-    "sha256": "2ed9df39d976cf179f5ae4e694ac231d6181cb9acc858aa6ecb0671568ba11ff"
+    "sha256": "f9c5fb356276ea50fabc9768de763cc2b2a25817214b9271136ab3d0ee0f4416"
   },
   "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularStoredProfileActionsTest.kt": {
     "owner": "#591",
@@ -202,6 +208,24 @@
     "reason": "System-surface migration still references the current Kotlin namespace, existing resources, and session types.",
     "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
     "sha256": "820f1afa9b9db57195b50792bb01ec8c8aa30653fff1fb6ad5e79b7816274973"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/soundcoredevice/service/DeviceServiceConnectionsTest.kt": {
+    "owner": "#572",
+    "reason": "The stale widget start regressions exercise the existing coordinator and process identity under their staged technical names.",
+    "review": "Reassess coordinator/session symbol references in #587 and package references in #591.",
+    "sha256": "700042bcd25bc7d9beafd752575b92184034b829f039714b0646340fa10e4312"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/soundcoredevice/service/DeviceServiceForegroundNotificationTest.kt": {
+    "owner": "#572",
+    "reason": "The stale widget start regressions exercise the existing coordinator and process identity under their staged technical names.",
+    "review": "Reassess coordinator/session symbol references in #587 and package references in #591.",
+    "sha256": "7e6229552f5a60c49c6b65baaf782c6fc843809b0c39cb6b8e52478ff4400f30"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/soundcoredevice/service/DeviceStartAdmissionTest.kt": {
+    "owner": "#591",
+    "reason": "The device start admission and its regression test share the existing Android application package until the staged rename.",
+    "review": "Remove this exception when the package and directory are migrated in #591.",
+    "sha256": "0ddd3606a8276355610e978b77b710158fe81e9f56d6a5a29232227827c60d24"
   },
   "android/app/src/test/java/com/oppzippy/openscq30/ui/OpenSCQ30RootViewModelTest.kt": {
     "owner": "#587",
@@ -285,7 +309,7 @@
     "owner": "#593",
     "reason": "The registry keys name existing Android source paths for the staged session and package migrations.",
     "review": "Recompute on each path change and drop this entry with the last affected key in #587 and #591.",
-    "sha256": "fabcf5f84f029def9d4a47614d02d9695e3889b3ac4914421adcd79dff035423"
+    "sha256": "d9e0a6f62cffdb1dd698834be7dd96b3b51093fa43286367dd2da4e952eeeb0c"
   },
   "scripts/dedup_metrics.py": {
     "owner": "#553",

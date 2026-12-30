@@ -149,12 +149,12 @@ class ModularPilotSurfacePresenter internal constructor(
     /** Reports success only after this widget's first update has been requested. */
     internal suspend fun initializeWidget(
         publish: suspend (ModularPilotSurface, ModularPilotSurfaceRevision) -> Boolean,
-        publishDisconnected: suspend () -> Unit,
+        publishDisconnected: suspend (Long) -> Unit,
     ): Boolean = updates.withLock {
         val state = readPilotState()
         val surface = surfaceFor(state, updatePhoneLinkGate(state).blocked)
         if (surface is ModularPilotSurface.Inactive) {
-            publishDisconnected()
+            publishDisconnected(state.sequence)
             return@withLock true
         }
         val revision = ModularPilotSurfaceRevision(state.sequence, state.sessionToken, state.view.revision)

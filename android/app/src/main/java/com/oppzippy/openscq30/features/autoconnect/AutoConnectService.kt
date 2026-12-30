@@ -18,6 +18,7 @@ import com.oppzippy.openscq30.android.redactedMacAddress
 import com.oppzippy.openscq30.features.modular.SavedDevicesCatalog
 import com.oppzippy.openscq30.features.preferences.Preferences
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
+import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceStartSource
 import com.oppzippy.openscq30.features.statusnotification.SystemNotificationChannels
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -168,6 +169,7 @@ class AutoConnectService : LifecycleService() {
         Log.d(TAG, "auto connecting to ${redactedMacAddress(macAddress)}")
         val serviceIntent = Intent(this, DeviceService::class.java)
         serviceIntent.putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, macAddress)
+        DeviceService.stampSelectionStart(serviceIntent, DeviceStartSource.AUTO_CONNECT)
         serviceIntent.putExtra(DeviceService.INTENT_EXTRA_FROM_SYSTEM_EVENT, true)
         serviceIntent.putExtra(DeviceService.INTENT_EXTRA_SYSTEM_OBSERVATION, observedAt)
         startForegroundService(serviceIntent)

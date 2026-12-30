@@ -142,9 +142,11 @@ class AutoConnectCoordinator internal constructor(
         macAddress: String,
         fromSystemEvent: Boolean,
         systemObservation: Long?,
+        expectedRevision: Long?,
         confirm: (Boolean) -> Boolean,
     ) = pilot.requestSavedOpen(
         canonicalMacAddress(macAddress),
+        expectedRevision = expectedRevision,
         fromSystemEvent = fromSystemEvent,
         confirm = confirm,
         systemObservation = systemObservation,
@@ -334,6 +336,9 @@ class AutoConnectCoordinator internal constructor(
 
                 is Event.SavedDeviceOpen -> {
                     if (event.expectedRevision != null && event.expectedRevision != pilotSequence()) {
+                        // A widget's old disconnected projection may be replaced
+                        // after service admission but before this serialized queue.
+                        event.confirm?.invoke(false)
                         return
                     }
                     onSavedDeviceOpen(event)

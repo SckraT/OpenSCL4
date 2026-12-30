@@ -49,7 +49,7 @@ class SettingWidgetInitializer @Inject constructor(
             publish = { surface, revision ->
                 widget.updateState(context, glanceId, surface, revision)
             },
-            publishDisconnected = { widget.initializeDisconnected(context, glanceId) },
+            publishDisconnected = { sequence -> widget.initializeDisconnected(context, glanceId, sequence) },
         )
     }
 }

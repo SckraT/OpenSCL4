@@ -37,6 +37,7 @@ internal class DeviceServiceConnections(
         macAddress: String,
         fromSystemEvent: Boolean = false,
         systemObservation: Long? = null,
+        widgetSequence: Long? = null,
         stopIfRefused: () -> Boolean = { false },
     ): Boolean {
         val address = canonicalMacAddress(macAddress)
@@ -44,11 +45,19 @@ internal class DeviceServiceConnections(
             if (stopped) return false
             val previous = pending
             if (previous != null) {
+                // An old disconnected projection cannot displace an already pending
+                // selection while that selection has not published Connecting yet.
+                if (widgetSequence != null) {
+                    previous.stopIfRefused = stopIfRefused
+                    return true
+                }
                 val sameTarget = previous.address == address
-                val joinsManual = !previous.fromSystemEvent && (fromSystemEvent || sameTarget)
+                val joinsManual =
+                    !previous.fromSystemEvent && previous.widgetSequence == null && (fromSystemEvent || sameTarget)
                 val joinsSystem = fromSystemEvent && sameTarget &&
                     (systemObservation ?: 0L) <= (previous.systemObservation ?: 0L)
-                val promotesToManual = !fromSystemEvent && sameTarget && !previous.submitted
+                val promotesToManual =
+                    !fromSystemEvent && previous.widgetSequence == null && sameTarget && !previous.submitted
                 // A duplicate report for the owner can arrive before its queued Disconnect publishes Closed.
                 val duplicatesOwner = fromSystemEvent && !sameTarget && address == _modularTargetAddress.value &&
                     modular.pilotState.value.view.connection !is ModularPilotConnection.Closed
@@ -64,7 +73,16 @@ internal class DeviceServiceConnections(
                 }
             }
             latestSelection = nextSelection.incrementAndGet()
-            Selection(latestSelection, address, fromSystemEvent, systemObservation, stopIfRefused).also { pending = it }
+            val submission = Selection(
+                latestSelection,
+                address,
+                fromSystemEvent,
+                systemObservation,
+                widgetSequence,
+                stopIfRefused,
+            )
+            pending = submission
+            submission
         }
         scope.launch {
             val systemStart = synchronized(lock) {
@@ -72,7 +90,12 @@ internal class DeviceServiceConnections(
                 request.submitted = true
                 request.fromSystemEvent
             }
-            modular.requestServiceStart(address, systemStart, request.systemObservation) { allowed ->
+            modular.requestServiceStart(
+                address,
+                systemStart,
+                request.systemObservation,
+                request.widgetSequence,
+            ) { allowed ->
                 synchronized(lock) {
                     if (pending !== request) return@requestServiceStart false
                     pending = null
@@ -87,6 +110,20 @@ internal class DeviceServiceConnections(
             }
         }
         return true
+    }
+
+    /** Android has assigned a new start ID even though this stale intent must not select a device. */
+    fun ignoreStart(stopIfUnowned: () -> Boolean): Unit = synchronized(lock) {
+        pending?.let {
+            // If that genuine selection is refused later it must stop the latest Android start ID.
+            it.stopIfRefused = stopIfUnowned
+            return@synchronized
+        }
+        deferredSurfaceStop?.let {
+            // A legitimate close may have been deferred only because this ignored start ID was pending.
+            if (finishSurfaceStop(it)) return@synchronized
+        }
+        if (sessionSelection == null) stopIfUnowned()
     }
 
     private fun finishRefusedStart(request: Selection) {
@@ -156,6 +193,7 @@ internal class DeviceServiceConnections(
         val address: String,
         var fromSystemEvent: Boolean,
         val systemObservation: Long?,
+        val widgetSequence: Long?,
         var stopIfRefused: () -> Boolean,
     ) {
         var submitted = false
