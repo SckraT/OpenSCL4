@@ -43,6 +43,7 @@ import com.oppzippy.openscq30.features.phonelink.PhoneLinkControlGate
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkMonitor
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkSignals
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
+import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceStartSource
 import com.oppzippy.openscq30.features.statusnotification.storage.FeaturedSettingSlot
 import com.oppzippy.openscq30.features.statusnotification.storage.FeaturedSettingSlotDao
 import com.oppzippy.openscq30.features.statusnotification.storage.QuickPresetSlot
@@ -239,11 +240,11 @@ class OpenSCQ30RootViewModel @Inject constructor(
     private val modularWriter = ModularSettingsWriter(
         scope = viewModelScope,
         sessionState = modularCoordinator.pilotState,
-        write = { settingId, value, revision, sessionToken ->
-            modularDeviceService.writeSetting(settingId, value, revision, sessionToken).toPilotWriteOutcome()
+        writeSetting = { settingId, value, snapshotRevision, sessionToken ->
+            modularDeviceService.writeSetting(settingId, value, snapshotRevision, sessionToken).toPilotWriteOutcome()
         },
-        writeLiveEqualizer = { value, revision, sessionToken ->
-            modularDeviceService.setEqualizerLive(value, revision, sessionToken).toPilotLiveEqualizerOutcome()
+        writeLiveEqualizer = { value, snapshotRevision, sessionToken ->
+            modularDeviceService.setEqualizerLive(value, snapshotRevision, sessionToken).toPilotLiveEqualizerOutcome()
         },
         isPhoneLinkBlocked = { modularPhoneLinkBlocked() },
     )
@@ -500,6 +501,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
         restoredRetry = null
         val intent = intentFactory(application, DeviceService::class.java)
         intent.putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, macAddress)
+        DeviceService.stampSelectionStart(intent, DeviceStartSource.APP)
         try {
             application.startForegroundService(intent)
         } catch (ex: SecurityException) {
@@ -512,9 +514,9 @@ class OpenSCQ30RootViewModel @Inject constructor(
         bindDeviceService()
     }
 
-    fun setModularSettingValues(displayed: ModularDeviceScreenState, settingValues: List<Pair<String, Value>>) {
+    fun submitSettingWrites(displayed: ModularDeviceScreenState, settingValues: List<Pair<String, Value>>) {
         if (!canWriteDisplayedSettings(displayed)) return
-        modularWriter.submit(displayed.pilotState, settingValues)
+        modularWriter.submitSettingWrites(displayed.pilotState, settingValues)
     }
 
     /** Publishes one live equalizer curve for the snapshot the bands were displayed from. */
@@ -911,20 +913,20 @@ class OpenSCQ30RootViewModel @Inject constructor(
             displayed,
             peer.id,
             action,
-        ) { peerId, peerAction, revision, sessionToken ->
+        ) { peerId, peerAction, snapshotRevision, sessionToken ->
             modularDeviceService.writePeer(
                 peerId = peerId,
                 action = peerAction.toBinding(),
-                expectedRevision = revision,
-                expectedSession = sessionToken,
+                snapshotRevision = snapshotRevision,
+                sessionToken = sessionToken,
             ).toPilotWriteOutcome()
         }
     }
 
-    fun refreshModularPeers(displayed: ModularPilotState) {
+    fun refreshPeers(displayed: ModularPilotState) {
         if (displayed.view.connection !is ModularPilotConnection.Ready) return
-        modularWriter.submitPeerRefresh(displayed) { revision, sessionToken ->
-            modularDeviceService.refreshPeers(revision, sessionToken).toPilotWriteOutcome()
+        modularWriter.submitPeerRefresh(displayed) { snapshotRevision, sessionToken ->
+            modularDeviceService.refreshPeers(snapshotRevision, sessionToken).toPilotWriteOutcome()
         }
     }
 
@@ -934,10 +936,10 @@ class OpenSCQ30RootViewModel @Inject constructor(
      * The read stays silent and is skipped while this writer is busy; the result tells the loop
      * whether it may keep polling.
      */
-    suspend fun refreshModularPeersAutomatically(displayed: ModularPilotState): Boolean {
+    suspend fun refreshPeersAutomatically(displayed: ModularPilotState): Boolean {
         if (displayed.view.connection !is ModularPilotConnection.Ready) return true
-        return modularWriter.refreshPeersForLoop(displayed) { revision, sessionToken ->
-            modularDeviceService.refreshPeers(revision, sessionToken).toPilotWriteOutcome()
+        return modularWriter.refreshPeersForLoop(displayed) { snapshotRevision, sessionToken ->
+            modularDeviceService.refreshPeers(snapshotRevision, sessionToken).toPilotWriteOutcome()
         }
     }
 

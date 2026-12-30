@@ -49,7 +49,7 @@ internal class StoredPresetApplications(
     suspend fun apply(
         library: StoredQuickPresetLibrary,
         target: StoredQuickPresetTarget,
-        viewRevision: Long,
+        snapshotRevision: Long,
         isPhoneLinkBlocked: suspend () -> Boolean,
     ): ModularPilotStoredPresetResult? {
         val attempt = synchronized(this) {
@@ -68,7 +68,7 @@ internal class StoredPresetApplications(
                 target.name,
                 target.revision,
                 target.sessionToken,
-                viewRevision,
+                snapshotRevision,
             )
             val outcome = result.outcome.unconfirmedOnPhoneLinkBlock(isPhoneLinkBlocked())
             val guarded = if (outcome === result.outcome) {

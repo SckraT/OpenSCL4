@@ -118,6 +118,9 @@ The widget reads configuration from the active catalog. Its existing per-model
 `settingIdsKey`, compact layout and notification slots survive updates. When disconnected
 it reads saved devices from the catalog, without storing addresses in the display cache.
 Incompatible 1.x cache entries open as disconnected. They do not change configuration.
+Widget projection and row discriminators are package-independent; even a new-format cache is not
+confirmed until it belongs to the current process. The system notification channel IDs remain stable
+across component renames. See [the upgrade contract and phone acceptance scenario](android-system-surfaces-update.md).
 A Disconnect action closes only its own session. The service rechecks the selection and
 closed sequence before stopping, so a delayed result cannot stop a newer selection.
 The screen releases its binding when the service reports it has stopped.
@@ -461,7 +464,14 @@ whose enable byte is unknown exposes neither the timer toggle nor its duration, 
 five alarms exposes no `createAlarm` row. The shared catalog functions keep those limits, so the
 CLI/desktop and Android surfaces read the same rules.
 
-`ModularSessionService.writeSetting(sessionToken, revision, settingId, valueJson)` requires the
+The eight snapshot-bound UniFFI methods take `snapshotRevision` from
+`ModularSessionView.revision`. This includes peer actions and refresh, setting writes, live
+equalizer changes and the four stored preset operations. Clients using named arguments must
+replace `revision` with `snapshotRevision`. Regenerate Kotlin bindings and ship the matching
+native library together because UniFFI checksums include parameter names. Argument types,
+order and stored preset versions are unchanged.
+
+`ModularSessionService.writeSetting(sessionToken, snapshotRevision, settingId, valueJson)` requires the
 service session token and snapshot revision the action was decided from. A stale token, a stale
 revision, an unknown or read-only setting, an unavailable setting, a malformed value or one
 outside the reported type, range, options or gain bounds is a typed `ModularWriteResult` refusal
@@ -529,7 +539,7 @@ private identifier falls back in the UI, and the phone's own Bluetooth adapter n
 the service projection and never crosses the bridge. Addresses, raw names and list indices remain
 internal to the bridge, session and model: only the opaque token addresses a source, and the
 snapshot, DTO, `Debug`, errors, logs and diagnostics do not print source names; the app does not
-log a source snapshot or DTO. `ModularSessionService.write_peer(session_token, revision, peer_id,
+log a source snapshot or DTO. `ModularSessionService.write_peer(session_token, snapshot_revision, peer_id,
 action)` (Kotlin `ModularDeviceService.writePeer`) accepts `Forget`, `Connect` or `Disconnect`
 for that token, resolves it to the session's stable `PeerId` and returns the same
 `ModularWriteResult`. The standard
@@ -562,7 +572,7 @@ choice remains the shared two-command catalog write. #430 consumes the same
 `ModularSnapshot.catalog` through the service flow. None of these
 paths adds raw frames or device identifiers to the UI.
 
-`ModularSessionService.setEqualizerLive(sessionToken, revision, valueJson)` publishes the shared
+`ModularSessionService.setEqualizerLive(sessionToken, snapshotRevision, valueJson)` publishes the shared
 catalog `volumeAdjustments` value (the `i16Vec` JSON the snapshot carried) for the displayed token
 and revision. The same shared catalog translation decides the model's band count, whole/tenths scale,
 bounds, discreteness and custom-curve rule; the measured `EqualizerSetting` goes to the session's own

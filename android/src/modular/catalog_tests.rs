@@ -941,6 +941,40 @@ fn an_a3954_ldac_catalog_toggle_is_confirmed_by_fresh_state_and_reversible() {
 }
 
 #[test]
+fn set_sound_mode_repeats_a3954_direct_writes_and_confirms_each_from_state() {
+    let (service, frames) = open_a3954();
+    let ready = wait_for_ready(&service);
+    let setting = super::types::ModularSoundModeSetting {
+        mode: super::types::ModularSoundMode::Normal,
+        position: 6,
+    };
+    assert_eq!(snapshot_of(&ready).mode_position, Some(11));
+    for _ in 0..2 {
+        let start = frames.count();
+        let confirmed = expect_applied(
+            service
+                .set_sound_mode(setting)
+                .expect("a direct mode write"),
+        );
+        assert_eq!(confirmed.mode, Some(setting.mode));
+        assert_eq!(confirmed.mode_position, Some(setting.position));
+        let sent = frames.frames();
+        let writes = &sent[start..];
+        let index = writes
+            .iter()
+            .position(|frame| frame[5..7] == SOUND_MODE_WRITE)
+            .expect("a mode write");
+        assert!(
+            writes[index + 1..]
+                .iter()
+                .any(|frame| frame[5..7] == [0x01, 0x01])
+        );
+    }
+    assert_eq!(frames.bodies(SOUND_MODE_WRITE), vec![vec![2, 6, 0, 1]; 2]);
+    let _ = service.close_session();
+}
+
+#[test]
 fn a3954_mode_write_restores_the_remembered_strength_through_the_shared_catalog() {
     let (service, frames) = open_a3954();
     let ready = wait_for_ready(&service);

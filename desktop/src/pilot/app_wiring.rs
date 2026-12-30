@@ -566,7 +566,7 @@ fn start(
         hidden_to_tray: false,
         tray_connection: TrayPanelConnection::NoDevice,
         generation: 0,
-        view_revision: 0,
+        snapshot_revision: 0,
         tray_panel: None,
         tray_menu_modes: Vec::new(),
         #[cfg(test)]
@@ -977,7 +977,7 @@ struct Backend {
     generation: u64,
     /// The revision of the newest session state this window accepted (from a displayed snapshot or
     /// a typed completion). Older watcher snapshots are stale even when the generation is unchanged.
-    view_revision: u64,
+    snapshot_revision: u64,
     /// The open attempt the window currently shows; events of any other attempt are stale.
     epoch: u64,
     /// The attempt's session identified another model than the selected record, so the record is blocked and the
@@ -1550,6 +1550,7 @@ fn overview_fingerprint(
 #[cfg(test)]
 #[path = "../bindings/tests"]
 mod tests {
+    mod dialogs;
     mod sidebar;
 
     use std::sync::Mutex;
@@ -2499,9 +2500,7 @@ mod tests {
         }
 
         // A tile sends the typed ambient-mode command; the confirmed tile moves only when a fresh snapshot reports it.
-        window
-            .global::<Actions>()
-            .invoke_set_option("ambientSoundMode".into(), 0);
+        window.global::<Actions>().invoke_set_sound_mode(0);
         wait(
             &window,
             &events,
@@ -3276,7 +3275,7 @@ mod tests {
             .iter()
             .position(|option| option.value == "Normal")
             .expect("Normal tile") as i32;
-        actions.invoke_set_option("ambientSoundMode".into(), normal);
+        actions.invoke_set_sound_mode(normal);
         wait(&window, &events, "confirmed Normal tile", |window| {
             let state = window.global::<AppState>();
             state.get_mode_index() == normal && state.get_scale_position() == 6
@@ -7228,6 +7227,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             stale_preset.state,
             "the applied mark clears with the lost connection while the matching mark stays"
         );
+        assert_status_case(&window, PRESET, "retired");
         assert!(
             !stale_preset.enabled,
             "a recovering link offers no preset write"
@@ -7369,6 +7369,14 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                         "ActionOnly",
                         vec![field("resetButtonsToDefault", PresetValue::Bool(true))],
                     ),
+                    preset("Empty", vec![]),
+                    preset(
+                        "Disabled",
+                        vec![StoredField {
+                            is_enabled: false,
+                            ..field("ambientSoundMode", PresetValue::String("Normal".into()))
+                        }],
+                    ),
                     preset(
                         "Duplicate",
                         vec![
@@ -7408,6 +7416,9 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             !action_only.enabled,
             "a preset with no field the modular path writes offers no tray action"
         );
+        assert_status_case(&window, "Empty", "empty");
+        assert_status_case(&window, "Disabled", "disabledOnly");
+        assert_status_case(&window, "ActionOnly", "actionOnly");
         let duplicate = view
             .presets
             .iter()
@@ -8344,7 +8355,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let noise_index = i32::try_from(noise_index).expect("the tile index fits");
         window
             .global::<Actions>()
-            .invoke_set_option("ambientSoundMode".into(), noise_index);
+            .invoke_set_sound_mode(noise_index);
         wait(
             &window,
             &events,
@@ -8366,7 +8377,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     }
 
     #[test]
-    fn a_lost_mode_confirmation_clears_pending_and_recovery_does_not_retry_the_command() {
+    fn set_sound_mode_clears_pending_on_lost_confirmation_and_never_replays_on_recovery() {
         let window = seeded_headless_window();
         let opener = Arc::new(RecordingOpener::new());
         let events = start_for_test(&window, opener.clone());
@@ -8668,6 +8679,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         assert!(changed.presets.iter().any(|preset| {
             preset.name == PRESET && preset.state == TrayPresetState::NotApplied
         }));
+        assert_status_case(&window, PRESET, "changed");
         assert!(
             preset_marks(&window).iter().all(|(_, status)| *status != 2),
             "the page and the tray view agree after the main-window change"
@@ -8777,6 +8789,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                 .all(|preset| preset.state != TrayPresetState::AppliedLast),
             "a partial application is not the applied mark"
         );
+        assert_status_case(&window, "Работа", "partial");
         assert!(
             after.accepts(&TrayPanelAction::ApplyPreset("Работа".into())),
             "after reporting the stop the panel admits the saved preset again"
@@ -9792,7 +9805,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     }
 
     #[test]
-    fn a_settings_write_on_a_stale_generation_is_refused_before_a_frame() {
+    fn write_setting_on_a_stale_generation_is_refused_before_a_frame() {
         let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test(&window, opener);
@@ -10862,7 +10875,10 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         shown
     }
 
-    fn recreate_preset_externally(store: &openscl4_profiles::ProfileStore, name: &str) {
+    fn remove_preset_externally(
+        store: &openscl4_profiles::ProfileStore,
+        name: &str,
+    ) -> openscl4_profiles::ProfileLibrary {
         let saved = store.load_versioned_library().unwrap().unwrap().library;
         let mut removed = saved.clone();
         removed
@@ -10870,7 +10886,138 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             .quick_presets
             .retain(|p| p.key.model != "A3954" || p.key.name != name);
         store.replace_library(&removed).unwrap();
+        saved
+    }
+
+    fn recreate_preset_externally(store: &openscl4_profiles::ProfileStore, name: &str) {
+        let saved = remove_preset_externally(store, name);
         store.replace_library(&saved).unwrap();
+    }
+
+    #[test]
+    fn a_preset_created_elsewhere_requires_confirmation_before_replacement() {
+        let (directory, window, events, _opener) = migrated_window();
+        let actions = window.global::<Actions>();
+        let state = window.global::<AppState>();
+        let store = openscl4_profiles::ProfileStore::new(super::super::migration::destination(
+            directory.path(),
+        ));
+        let read = || store.load_versioned_library().unwrap().unwrap();
+        actions.invoke_apply_preset(PRESET.into());
+        wait(&window, &events, "the applied record", |w| {
+            preset_card_status(w, PRESET) == Some(2)
+        });
+        let applied = displayed_preset(&window, PRESET);
+        state.set_creating_preset(true);
+
+        // The name was free when the dialog opened. A second writer takes it first.
+        let mut latest = read().library;
+        let mut other = latest
+            .snapshot
+            .quick_preset("A3954", PRESET)
+            .unwrap()
+            .clone();
+        other.key.name = "Дома".into();
+        let curve = other
+            .fields
+            .iter_mut()
+            .find(|f| f.setting_id == "volumeAdjustments")
+            .unwrap();
+        curve.is_enabled = false;
+        curve.value = openscl4_profiles::PresetValue::I16Vec(vec![25; 10]);
+        latest.snapshot.quick_presets.push(other);
+        store.replace_library(&latest).unwrap();
+        let before = read();
+        assert_eq!(preset_card_status(&window, "Дома"), None);
+
+        actions.invoke_preset_create(" Дома ".into(), false);
+        assert_eq!(state.get_preset_create_problem(), 2);
+        assert_eq!(state.get_preset_existing(), "Дома");
+        assert!(state.get_creating_preset());
+        assert!(state.get_editing_preset().is_empty());
+        assert_eq!(read(), before);
+        assert_eq!(displayed_preset(&window, PRESET), applied);
+        assert_preset_mark(&window, Some(TrayPresetState::AppliedLast));
+        let shown = displayed_preset(&window, "Дома");
+
+        actions.invoke_preset_create(" Дома ".into(), true);
+        assert!(!state.get_creating_preset());
+        assert!(!state.get_preset_selection_expired());
+        assert_ne!(displayed_preset(&window, "Дома"), shown);
+        let after = read();
+        let replaced = after
+            .library
+            .snapshot
+            .quick_preset("A3954", "Дома")
+            .unwrap();
+        let curve = replaced
+            .fields
+            .iter()
+            .find(|f| f.setting_id == "volumeAdjustments")
+            .unwrap();
+        assert!(!curve.is_enabled);
+        assert_ne!(
+            curve.value,
+            openscl4_profiles::PresetValue::I16Vec(vec![25; 10])
+        );
+        assert_preset_mark(&window, Some(TrayPresetState::AppliedLast));
+        super::stop();
+    }
+
+    #[test]
+    fn a_recreated_preset_cannot_be_overwritten_by_the_old_replace_dialog() {
+        assert_old_replace_dialog_refused(false);
+    }
+
+    #[test]
+    fn a_profile_refresh_cannot_retarget_an_open_preset_replace_dialog() {
+        assert_old_replace_dialog_refused(true);
+    }
+
+    fn assert_old_replace_dialog_refused(refresh: bool) {
+        let (directory, window, _events, _opener) = migrated_window();
+        let actions = window.global::<Actions>();
+        let state = window.global::<AppState>();
+        let store = openscl4_profiles::ProfileStore::new(super::super::migration::destination(
+            directory.path(),
+        ));
+        let shown = displayed_preset(&window, PRESET);
+        state.set_creating_preset(true);
+        actions.invoke_preset_create(PRESET.into(), false);
+        assert_eq!(state.get_preset_create_problem(), 2);
+        recreate_preset_externally(&store, PRESET);
+        if refresh {
+            actions.invoke_eq_save("Saved curve".into(), false);
+            assert_ne!(shown, displayed_preset(&window, PRESET));
+        }
+        let before = store.load_versioned_library().unwrap();
+        actions.invoke_preset_create(PRESET.into(), true);
+        assert!(state.get_preset_selection_expired());
+        assert!(!state.get_creating_preset());
+        assert_eq!(state.get_preset_create_problem(), 0);
+        assert_ne!(shown, displayed_preset(&window, PRESET));
+        assert_eq!(store.load_versioned_library().unwrap(), before);
+        super::stop();
+    }
+
+    #[test]
+    fn loading_a_deleted_preset_closes_the_expired_editor() {
+        let (directory, window, _events, _opener) = migrated_window();
+        let actions = window.global::<Actions>();
+        let state = window.global::<AppState>();
+        let store = openscl4_profiles::ProfileStore::new(super::super::migration::destination(
+            directory.path(),
+        ));
+        actions.invoke_preset_edit(PRESET.into());
+        assert_eq!(state.get_editing_preset(), PRESET);
+        remove_preset_externally(&store, PRESET);
+        let before = store.load_versioned_library().unwrap();
+        actions.invoke_preset_load(PRESET.into());
+        assert!(state.get_preset_selection_expired());
+        assert!(state.get_editing_preset().is_empty());
+        assert_eq!(preset_card_status(&window, PRESET), None);
+        assert_eq!(store.load_versioned_library().unwrap(), before);
+        super::stop();
     }
 
     #[test]
@@ -10937,6 +11084,115 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         assert_preset_mark(&window, Some(TrayPresetState::MatchesCurrent));
         assert!(!tray_panel_view().still_admits(&admitted));
         assert!(!tray_apply_preset_request(&admitted));
+        super::stop();
+    }
+
+    #[test]
+    fn a_profile_save_retires_retry_after_a_preset_is_recreated() {
+        let (directory, window, events, _opener, ledger) = standard_fault_window();
+        fail_prepared_preset(&window, &events, &ledger);
+        let store = openscl4_profiles::ProfileStore::new(
+            directory.path().join("preset-fault-profiles.json"),
+        );
+        let old = displayed_preset(&window, PRESET);
+        recreate_preset_externally(&store, PRESET);
+        window
+            .global::<Actions>()
+            .invoke_eq_save("Saved curve".into(), false);
+        assert_ne!(old, displayed_preset(&window, PRESET));
+        press_stale_retry(&window, &ledger, ledger.frames().len());
+        super::stop();
+    }
+
+    #[test]
+    fn a_profile_save_cannot_transfer_an_applied_mark_to_a_recreated_preset() {
+        profile_save_after_recreation(false);
+    }
+
+    #[test]
+    fn a_profile_save_cannot_transfer_a_late_confirmation_to_a_recreated_preset() {
+        profile_save_after_recreation(true);
+    }
+
+    fn profile_save_after_recreation(in_flight: bool) {
+        let (directory, window, events, _opener) = migrated_window();
+        let actions = window.global::<Actions>();
+        let store = openscl4_profiles::ProfileStore::new(super::super::migration::destination(
+            directory.path(),
+        ));
+        let original = displayed_preset(&window, PRESET);
+        let admitted = tray_panel_view()
+            .admit(TrayPanelAction::ApplyPreset(PRESET.into()))
+            .unwrap();
+        actions.invoke_apply_preset(PRESET.into());
+        if in_flight {
+            assert!(tray_panel_view().pending_preset.is_some());
+        } else {
+            wait(&window, &events, "the applied record", |w| {
+                preset_card_status(w, PRESET) == Some(2)
+            });
+        }
+        recreate_preset_externally(&store, PRESET);
+        // A profile save refreshes the same library without editing this preset.
+        actions.invoke_eq_save("Saved curve".into(), false);
+        assert_ne!(original, displayed_preset(&window, PRESET));
+        wait(&window, &events, "the original confirmation", |_| {
+            tray_panel_view().pending_preset.is_none()
+        });
+        assert_status_case(&window, PRESET, "retired");
+        assert!(!tray_panel_view().still_admits(&admitted));
+        assert!(!tray_apply_preset_request(&admitted));
+        super::stop();
+    }
+
+    #[test]
+    fn identical_presets_only_mark_the_record_applied_on_this_connection() {
+        let opener = Arc::new(RecordingOpener::new());
+        let ledger = opener.ledger();
+        let (directory, window, events) = migrated_window_with(silent_transfer(), opener);
+        let actions = window.global::<Actions>();
+        for name in ["p", "q"] {
+            actions.invoke_preset_create(name.into(), false);
+            actions.invoke_preset_edit("".into());
+        }
+        let before = ledger.frames();
+        actions.invoke_navigate(Page::Presets);
+        assert_status_case(&window, "p", "opened");
+        assert_status_case(&window, "q", "opened");
+        assert_eq!(
+            before,
+            ledger.frames(),
+            "opening the list must not read the device"
+        );
+        actions.invoke_apply_preset("q".into());
+        wait(&window, &events, "the window application", |_| {
+            tray_panel_view().pending_preset.is_none()
+        });
+        assert_status_case(&window, "q", "applied");
+        assert_status_case(&window, "p", "identicalPeer");
+        assert!(tray_apply_preset("p"));
+        wait(&window, &events, "the tray application", |_| {
+            tray_panel_view().pending_preset.is_none()
+        });
+        assert_status_case(&window, "p", "applied");
+        assert_status_case(&window, "q", "identicalPeer");
+
+        // A later success belongs to the old Q. It supersedes P but not a single
+        // record in the refreshed list owns that confirmation.
+        let store = openscl4_profiles::ProfileStore::new(super::super::migration::destination(
+            directory.path(),
+        ));
+        let old = displayed_preset(&window, "q");
+        actions.invoke_apply_preset("q".into());
+        assert!(tray_panel_view().pending_preset.is_some());
+        recreate_preset_externally(&store, "q");
+        actions.invoke_eq_save("Saved curve".into(), false);
+        assert_ne!(old, displayed_preset(&window, "q"));
+        wait(&window, &events, "the old Q confirmation", |_| {
+            tray_panel_view().pending_preset.is_none()
+        });
+        assert_status_case(&window, "p", "retired");
+        assert_status_case(&window, "q", "retired");
         super::stop();
     }
 
@@ -11166,6 +11422,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                 .any(|(name, status)| name == PRESET && *status == 2)
         });
 
+        assert_status_case(&window, PRESET, "disabledMismatch");
         // A preset created from the confirmed values matches them without having been applied: one mark each.
         actions.invoke_preset_create("Второй".into(), false);
         wait(&window, &events, "the second preset card", |window| {
@@ -15304,6 +15561,31 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         );
     }
 
+    /// Compare real projections to the same independent expectations as the generated Android bridge.
+    fn assert_status_case(window: &AppWindow, name: &str, scenario: &str) {
+        let fixtures: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../lib/tests/fixtures/client_rules.json"
+        ))
+        .unwrap();
+        let case = fixtures["presets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["case"] == scenario)
+            .expect("a shared preset case");
+        let tray = tray_panel_view()
+            .presets
+            .into_iter()
+            .find(|row| row.name == name)
+            .unwrap();
+        assert_eq!(case["tray"], format!("{:?}", tray.state), "{scenario}");
+        assert_eq!(
+            case["card"],
+            preset_card_status(window, name).unwrap(),
+            "{scenario}"
+        );
+    }
+
     /// The stored preset's mark as the tray view and the Presets page publish it; both must agree.
     fn assert_preset_mark(window: &AppWindow, expected: Option<TrayPresetState>) {
         let tray = tray_panel_view()
@@ -15953,7 +16235,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         };
         assert_eq!(ModelDriver::A3954, request.model);
         assert_eq!(PRESET, request.name.as_str());
-        assert_eq!(listed.revision, request.revision);
+        assert_eq!(listed.revision, request.preset_revision);
         assert_eq!(tray_generation(), request.generation);
         assert_eq!(current_epoch(), request.epoch);
 
@@ -15973,7 +16255,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             request, admitted,
             "the shown retry keeps its admitted request"
         );
-        assert_ne!(changed.revision, admitted.revision);
+        assert_ne!(changed.revision, admitted.preset_revision);
         super::stop();
     }
 
@@ -16736,7 +17018,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             epoch: current_epoch(),
             token: older,
             tone: Some(banner::FailureTone::Unconfirmed),
-            revision: 0,
+            snapshot_revision: 0,
         });
         assert!(
             window
@@ -17740,7 +18022,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                     else {
                         unreachable!()
                     };
-                    assert!(report.revision > earlier.revision);
+                    assert!(report.snapshot_revision > earlier.snapshot_revision);
                     dispatch(event);
                     break;
                 }
@@ -17959,7 +18241,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             }
             held.push(event);
         }
-        let (normal_state, revision, generation) =
+        let (normal_state, snapshot_revision, generation) =
             confirmed_normal.expect("the Normal snapshot was captured");
         assert_eq!(2, ledger.mode_frames().len());
         let partial = CommandError::PresetMismatch {
@@ -17978,7 +18260,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                 area: crate::pilot::audio::Area::Presets,
                 name: Some(PRESET.to_owned()),
                 generation,
-                revision,
+                snapshot_revision,
                 end: crate::pilot::commands::End::Command(partial),
             },
         });

@@ -3,17 +3,26 @@ package com.oppzippy.openscq30
 import android.app.Application
 import android.content.res.Configuration
 import android.os.LocaleList
+import androidx.work.Configuration as WorkConfiguration
 import com.oppzippy.openscq30.features.autoconnect.startAutoConnectServiceIfEnabled
 import com.oppzippy.openscq30.features.migration.LegacyProfileMigration
 import com.oppzippy.openscq30.features.modular.ModularDeviceNotification
 import com.oppzippy.openscq30.features.modular.ModularPilotSurfacePresenter
 import com.oppzippy.openscq30.features.preferences.Preferences
+import com.oppzippy.openscq30.features.statusnotification.SystemNotificationChannels
 import com.oppzippy.openscq30.lib.bindings.LanguageIdentifier
+import com.oppzippy.openscq30.widget.SettingWidgetWorkerFactory
+import com.oppzippy.openscq30.widget.recoverWidgetInitializations
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 
 @HiltAndroidApp
-class OpenSCQ30Application : Application() {
+class OpenSCQ30Application :
+    Application(),
+    WorkConfiguration.Provider {
+    // The persisted WorkManager class name may belong to a skipped release.
+    override val workManagerConfiguration: WorkConfiguration
+        get() = WorkConfiguration.Builder().setWorkerFactory(SettingWidgetWorkerFactory()).build()
 
     @Inject
     lateinit var preferences: Preferences
@@ -40,6 +49,7 @@ class OpenSCQ30Application : Application() {
         // The pilot's notification, widget and tile follow the shared session state even when no pilot
         // screen was opened yet, for example after an allowed OS event opened the session.
         modularPilotSurfacePresenter.ensureStarted()
+        recoverWidgetInitializations(this)
         startAutoConnectServiceIfEnabled(this, preferences)
     }
 
@@ -64,5 +74,6 @@ class OpenSCQ30Application : Application() {
         Native.initializeI18n(languageIdentifiers)
         appliedLocales = locales
         ModularDeviceNotification.ensureChannel(this, createIfMissing = false)
+        SystemNotificationChannels.ensureAutoConnect(this, createIfMissing = false)
     }
 }

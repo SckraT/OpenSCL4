@@ -24,6 +24,7 @@ use openscl4_models::{
     DeviceState, EQUALIZER_BANDS, EQUALIZER_MAX_GAIN, EQUALIZER_MIN_GAIN, EqualizerSetting,
     ModelDriver,
 };
+use openscl4_profiles::QuickPresetRevision;
 use openscl4_session::{
     CommandError, ConnectionState, PresetFieldMismatch, QuickPresetValues, SessionCommand,
     SessionView,
@@ -60,7 +61,7 @@ use super::{
 pub(super) struct PresetRequest {
     pub(super) model: ModelDriver,
     pub(super) name: String,
-    pub(super) revision: u64,
+    pub(super) preset_revision: u64,
     pub(super) generation: u64,
     pub(super) epoch: u64,
 }
@@ -83,7 +84,7 @@ pub(super) struct LibraryBinding {
     transfer: app_transfer::Setup,
     epoch: u64,
     generation: u64,
-    revision: u64,
+    snapshot_revision: u64,
     profile_ready: bool,
     connection_ready: bool,
     /// The store contents; a failed first-start import leaves it unavailable, never empty-and-writable.
@@ -95,8 +96,8 @@ pub(super) struct LibraryBinding {
     model: Option<ModelDriver>,
     /// The last confirmed state, kept through a lost link.
     confirmed: Option<DeviceState>,
-    /// The preset the session confirmed as applied on this connection.
-    last_applied: Option<String>,
+    /// The stored record the session confirmed on this connection, not just its display name.
+    last_applied: Option<QuickPresetRevision>,
     /// The shape of the saved-profile model last published, so an unchanged library is not rebuilt on every
     /// confirmed snapshot (a rebuilt model would take the focus out of a profile row).
     profiles_fingerprint: String,
@@ -110,6 +111,8 @@ pub(super) struct LibraryBinding {
     export_unchecked: Vec<String>,
     /// The preset the editor is open for.
     editing: Option<String>,
+    /// Keep the version offered for replacement even if another action refreshes the library.
+    replacing: Option<PresetTarget>,
     /// How many enabled fields of the edited or last applied preset are outside the pilot's write.
     skipped: i32,
     /// The last preset application stopped before confirming every field.
@@ -122,7 +125,7 @@ pub(super) struct LibraryBinding {
     pending_values: Option<QuickPresetValues>,
     /// The saved record's revision when the pending preset application was accepted: a completion that
     /// arrives after that record was changed or replaced must not mark the new record as applied.
-    pending_preset_revision: Option<u64>,
+    pending_preset_revision: Option<QuickPresetRevision>,
     /// Per-record revisions, bumped when a preset is saved, edited, reloaded or deleted. A request admitted from
     /// an older view carries the old revision, so a replacement under the same name cannot be applied by it.
     preset_revisions: std::collections::HashMap<(String, String), u64>,
@@ -159,7 +162,7 @@ impl LibraryBinding {
             transfer,
             epoch: 0,
             generation: 0,
-            revision: 0,
+            snapshot_revision: 0,
             profile_ready: false,
             connection_ready: false,
             library,
@@ -174,6 +177,7 @@ impl LibraryBinding {
             note: None,
             export_unchecked: Vec::new(),
             editing: None,
+            replacing: None,
             skipped: 0,
             partial: false,
             preset_confirmed: Vec::new(),
@@ -207,7 +211,7 @@ impl LibraryBinding {
 
     fn forget_session(&mut self) {
         self.generation = 0;
-        self.revision = 0;
+        self.snapshot_revision = 0;
         self.profile_ready = false;
         self.connection_ready = false;
         self.model = None;
@@ -217,6 +221,7 @@ impl LibraryBinding {
         self.note = None;
         self.export_unchecked.clear();
         self.editing = None;
+        self.replacing = None;
         self.skipped = 0;
         self.partial = false;
         self.preset_confirmed.clear();
@@ -254,10 +259,9 @@ impl LibraryBinding {
         state.set_import_items(ModelRc::new(VecModel::default()));
         state.set_importing(false);
         state.set_import_blocked(false);
-        state.set_editing_preset("".into());
+        Self::dismiss_editor(window);
         state.set_deleting_preset(PresetTarget::default());
         state.set_preset_selection_expired(false);
-        state.set_preset_groups(ModelRc::new(VecModel::default()));
         state.set_preset_skipped(0);
         state.set_preset_partial(false);
         state.set_preset_confirmed("".into());
@@ -272,7 +276,7 @@ impl LibraryBinding {
     ) {
         let generation_changed = view.generation != self.generation;
         self.generation = view.generation;
-        self.revision = view.revision;
+        self.snapshot_revision = view.revision;
         self.profile_ready = profile_ready;
         self.connection_ready = matches!(view.connection, ConnectionState::Ready(_));
         if !self.connection_ready || generation_changed {
@@ -329,17 +333,17 @@ impl LibraryBinding {
         }
     }
 
-    /// The shared state of a saved preset against the confirmed settings: applied last and still matching, matching
-    /// without being the last applied one, or not matching. The applied mark belongs to the shown connection and is
-    /// reported only while it is ready and the device still has the preset's enabled values.
-    fn preset_state(&self, name: &str, matches: bool) -> TrayPresetState {
-        if self.connection_ready && self.last_applied.as_deref() == Some(name) && matches {
-            TrayPresetState::AppliedLast
-        } else if matches {
-            TrayPresetState::MatchesCurrent
-        } else {
-            TrayPresetState::NotApplied
-        }
+    /// A snapshot refresh can reveal a new record under the same name even when
+    /// a different profile was edited. Only the exact stored revision owns the mark.
+    fn preset_state(&self, model: ModelDriver, name: &str, current: Current) -> TrayPresetState {
+        let owns_mark = self.connection_ready
+            && self.last_applied.as_ref().is_some_and(|applied| {
+                applied.key.name == name
+                    && self.library.preset_version(model, name).as_ref() == Some(applied)
+            });
+        self.library
+            .preset_status(model, name, current, owns_mark)
+            .into()
     }
 
     /// The saved quick presets as the tray panel's view sees them: the same list, order, shared match rule and
@@ -355,8 +359,7 @@ impl LibraryBinding {
             .into_iter()
             .map(|preset| {
                 let name = preset.key.name.clone();
-                let matches = self.library.preset_matches(model, &name, current);
-                let state = self.preset_state(&name, matches);
+                let state = self.preset_state(model, &name, current);
                 let revision = self.preset_revision(model, &name);
                 // The effective-field rule: only fields the modular apply path actually writes count. An action-only
                 // preset, or enabled fields the model cannot write, leave nothing to apply (as the shared
@@ -392,7 +395,7 @@ impl LibraryBinding {
         PresetRequest {
             model,
             name: name.to_owned(),
-            revision: self.preset_revision(model, name),
+            preset_revision: self.preset_revision(model, name),
             generation: self.generation,
             epoch: self.epoch,
         }
@@ -401,8 +404,13 @@ impl LibraryBinding {
     /// Marks a saved preset as changed: its old revision no longer describes the record, and the last-applied
     /// mark cannot survive a change to the record that carries it. Other saved presets keep both.
     fn preset_changed(&mut self, model: ModelDriver, name: &str) {
-        if self.last_applied.as_deref() == Some(name) {
-            self.last_applied = None;
+        // Even saving identical values invalidates the local selection and its pending attempt.
+        for mark in [&mut self.last_applied, &mut self.pending_preset_revision] {
+            if mark.as_ref().is_some_and(|record| {
+                record.key.model == profiles::key_model(model) && record.key.name == name
+            }) {
+                *mark = None;
+            }
         }
         self.preset_revision_clock = self.preset_revision_clock.wrapping_add(1).max(1);
         self.preset_revisions.insert(
@@ -412,6 +420,29 @@ impl LibraryBinding {
             ),
             self.preset_revision_clock,
         );
+    }
+
+    /// Any write can refresh the entire library, including changes made by another client.
+    /// Invalidate only requests for replaced records and the locally edited selection.
+    fn update_library<T>(
+        &mut self,
+        model: ModelDriver,
+        edited_preset: Option<&str>,
+        update: impl FnOnce(&mut profiles::Library) -> Result<T, profiles::LibraryError>,
+    ) -> Result<T, profiles::LibraryError> {
+        let before = self.library.preset_versions(model);
+        let result = update(&mut self.library);
+        let now = self.library.preset_versions(model);
+        let edited = edited_preset.filter(|_| result.is_ok());
+        for (name, revision) in before {
+            if edited != Some(name.as_str()) && now.get(&name) != Some(&revision) {
+                self.preset_changed(model, &name);
+            }
+        }
+        if let Some(name) = edited {
+            self.preset_changed(model, name);
+        }
+        result
     }
 
     /// Recheck both the selected model and saved names when a button is pressed.
@@ -568,13 +599,7 @@ impl LibraryBinding {
                     .take(3)
                     .map(|field| field_label(&field.setting_id).into())
                     .collect();
-                let matches = self
-                    .library
-                    .preset_matches(model, &preset.key.name, current);
-                // "Applied" is the preset the user applied last **and** the confirmed settings still have its
-                // values. Once any of its settings changes, the device no longer matches it and only the
-                // "matches the current settings" mark can remain (for a preset that does match).
-                let status = self.preset_state(&preset.key.name, matches);
+                let status = self.preset_state(model, &preset.key.name, current);
                 PresetCard {
                     target: self.preset_target(model, &preset.key.name),
                     status: match status {
@@ -630,24 +655,30 @@ impl LibraryBinding {
         self.publish_editor(window);
     }
 
+    // A session change can dismiss the editor while its Load confirmation is still on top.
+    fn dismiss_editor(window: &AppWindow) {
+        let state = window.global::<AppState>();
+        state.set_loading_preset(false);
+        state.set_editing_preset("".into());
+        state.set_preset_groups(ModelRc::new(VecModel::default()));
+    }
+
     /// Publishes the editor's rows for the preset whose editor is open, and closes it when it cannot be shown.
     fn publish_editor(&mut self, window: &AppWindow) {
         let state = window.global::<AppState>();
         let Some((model, name)) = self.model.zip(self.editing.clone()) else {
-            state.set_editing_preset("".into());
-            state.set_preset_groups(ModelRc::new(VecModel::default()));
+            Self::dismiss_editor(window);
             return;
         };
         let Some(preset) = self.library.preset(model, &name) else {
             // The preset was replaced or removed under the open editor: close it instead of showing stale rows.
             self.editing = None;
-            state.set_editing_preset("".into());
-            state.set_preset_groups(ModelRc::new(VecModel::default()));
+            Self::dismiss_editor(window);
             return;
         };
         let words = window.global::<crate::Strings>();
         let (on, off) = (words.get_on(), words.get_off());
-        let groups = app_transfer::editor_groups(
+        let mut groups = app_transfer::editor_groups(
             preset,
             &self.preset_target(model, &name),
             crate::equalizer::core_equalizer(model).as_ref(),
@@ -659,8 +690,23 @@ impl LibraryBinding {
             self.skipped = i32::try_from(omitted).unwrap_or(i32::MAX);
         }
         state.set_preset_skipped(self.skipped);
+        let current = state.get_preset_groups();
+        let same_preset = state.get_editing_preset() == name;
+        if same_preset {
+            for (group, old) in groups.iter_mut().zip(current.iter()) {
+                if group.page == old.page {
+                    group.fields = super::dialog_rows::refresh(
+                        old.fields,
+                        group.fields.iter().collect(),
+                        |old, new| old.id == new.id,
+                    );
+                }
+            }
+        }
         state.set_editing_preset(name.into());
-        state.set_preset_groups(ModelRc::new(VecModel::from(groups)));
+        state.set_preset_groups(super::dialog_rows::refresh(current, groups, |old, new| {
+            same_preset && old.page == new.page
+        }));
     }
 
     /// Publishes the import and export panels' last note.
@@ -726,7 +772,7 @@ impl LibraryBinding {
                 if preset.model != model
                     || preset.epoch != self.epoch
                     || preset.generation != self.generation
-                    || preset.revision != self.preset_revision(model, &preset.name)
+                    || preset.preset_revision != self.preset_revision(model, &preset.name)
                 {
                     if let Some(token) = &retry {
                         self.banner.dismiss_token(window, token);
@@ -754,7 +800,9 @@ impl LibraryBinding {
         // The tray panel shows the same application the page does: a preset application, whoever started it, is
         // pending until its typed end, and its result is the one the tray view names.
         let tracked_preset = (area == Area::Presets).then(|| name.clone());
-        let tracked_revision = (area == Area::Presets).then(|| self.preset_revision(model, &name));
+        let tracked_revision = tracked_preset
+            .as_deref()
+            .and_then(|name| self.library.preset_version(model, name));
         let generation = self.generation;
         let epoch = self.epoch;
         let token = retry.unwrap_or_else(|| {
@@ -778,7 +826,7 @@ impl LibraryBinding {
                     area,
                     name: Some(name),
                     generation: finished.generation,
-                    revision: finished.revision,
+                    snapshot_revision: finished.snapshot_revision,
                     end: finished.end,
                 },
             },
@@ -875,14 +923,15 @@ impl LibraryBinding {
                 if report.area == Area::Presets
                     && let Some(name) = report.name
                 {
-                    // The record may have been replaced or removed while its application was in flight. The write
-                    // confirmed the old content, so it is not the applied mark of a different record now using the
-                    // same name.
-                    let unchanged = self.model.is_some_and(|model| {
-                        Some(self.preset_revision(model, &name)) == requested_revision
-                    });
-                    if self.connection_ready && unchanged {
-                        self.last_applied = Some(name.clone());
+                    // Even a superseded record's successful application displaced the old mark.
+                    // Its replacement cannot inherit that success.
+                    self.last_applied = None;
+                    if self.connection_ready
+                        && let Some(model) = self.model
+                        && let Some(record) = requested_revision
+                        && self.library.preset_version(model, &name).as_ref() == Some(&record)
+                    {
+                        self.last_applied = Some(record);
                         toast_preset_applied(window, &name);
                     }
                     self.publish(window);
@@ -914,33 +963,43 @@ impl LibraryBinding {
             window.global::<AppState>().set_preset_create_problem(1);
             return;
         };
-        let Some(existing) = self.existing_preset(model, name) else {
-            return;
-        };
         let state = window.global::<AppState>();
-        if existing && !replace {
-            state.set_preset_existing(name.into());
-            state.set_preset_create_problem(2);
-            return;
-        }
-
         let current = self.current();
-        let result = if existing {
-            self.library.reload_preset(model, name, current)
-        } else {
-            self.library.save_preset(model, name, current)
-        };
+        let expired = replace
+            && state.get_preset_create_problem() == 2
+            && self.replacing.as_ref() != Some(&self.preset_target(model, name));
+        let result = self.update_library(model, Some(name), |library| {
+            if expired {
+                Err(profiles::LibraryError::UnknownPreset)
+            } else if replace {
+                library.reload_preset(model, name, current)
+            } else {
+                library.insert_preset(model, name, current)
+            }
+        });
         match result {
             Ok(()) => {
-                self.preset_changed(model, name);
                 // Open the new preset's editor so the user can adjust the fields included by default.
-                if !existing {
+                if !replace {
                     self.editing = Some(name.to_owned());
                 }
+                self.replacing = None;
                 state.set_creating_preset(false);
                 state.set_preset_create_problem(0);
                 state.set_preset_selection_expired(false);
                 self.publish(window);
+            }
+            Err(profiles::LibraryError::PresetExists) => {
+                self.replacing = Some(self.preset_target(model, name));
+                state.set_preset_existing(name.into());
+                state.set_preset_create_problem(2);
+                self.publish(window);
+            }
+            Err(profiles::LibraryError::UnknownPreset) => {
+                self.replacing = None;
+                state.set_creating_preset(false);
+                state.set_preset_create_problem(0);
+                self.reject_preset_selection(window);
             }
             Err(error) => self.show_store_error(window, &error),
         }
@@ -981,7 +1040,6 @@ impl LibraryBinding {
             self.reject_preset_selection(window);
             return;
         };
-        let before = self.library.preset_versions(model);
         let selected = self
             .library
             .preset_version(model, name)
@@ -990,7 +1048,7 @@ impl LibraryBinding {
         // The worker can replace a connection before its view reaches the UI thread.
         // Check the live handle again once the store has acquired its mutation lock.
         let generation = self.generation;
-        let session = &self.session;
+        let session = self.session.clone();
         let still_connected = || {
             session.handle().is_some_and(|handle| {
                 let views = handle.subscribe();
@@ -999,23 +1057,12 @@ impl LibraryBinding {
                     && matches!(view.connection, ConnectionState::Ready(device) if device.model == model)
             })
         };
-        let result = match selected {
-            Some(record) => self.library.edit_preset(&record, edit, still_connected),
-            None => self
-                .library
+        let result = self.update_library(model, Some(name), |library| match selected {
+            Some(record) => library.edit_preset(&record, edit, still_connected),
+            None => library
                 .refresh()
                 .and(Err(profiles::LibraryError::UnknownPreset)),
-        };
-
-        // A refresh can discover replacements even on a refused click. Revoke
-        // their local tray, retry and pending-application revisions, preserving
-        // every unchanged record's mark and outstanding requests.
-        let now = self.library.preset_versions(model);
-        for (previous, revision) in before {
-            if now.get(&previous) != Some(&revision) || (result.is_ok() && previous == name) {
-                self.preset_changed(model, &previous);
-            }
-        }
+        });
         match result {
             Ok(()) => {
                 if matches!(edit, profiles::PresetEdit::Delete)
@@ -1061,10 +1108,9 @@ impl LibraryBinding {
             state.set_eq_save_problem(2);
             return;
         }
-        match self
-            .library
-            .save_profile(model, name, &curve.volume_adjustments)
-        {
+        match self.update_library(model, None, |library| {
+            library.save_profile(model, name, &curve.volume_adjustments)
+        }) {
             Ok(()) => {
                 state.set_eq_saving(false);
                 state.set_eq_save_problem(0);
@@ -1079,7 +1125,7 @@ impl LibraryBinding {
         let Some(model) = self.model else {
             return;
         };
-        match self.library.delete_profile(model, name) {
+        match self.update_library(model, None, |library| library.delete_profile(model, name)) {
             Ok(_) => self.publish(window),
             Err(error) => self.show_store_error(window, &error),
         }
@@ -1227,12 +1273,18 @@ impl LibraryBinding {
         let Some(model) = self.model else {
             return;
         };
-        match self.library.reload_preset(model, name, self.current()) {
+        let current = self.current();
+        match self.update_library(model, Some(name), |library| {
+            library.reload_preset(model, name, current)
+        }) {
             Ok(()) => {
-                self.preset_changed(model, name);
+                window
+                    .global::<AppState>()
+                    .set_preset_selection_expired(false);
                 toast(window, ToastKind::PresetLoaded);
                 self.publish(window);
             }
+            Err(profiles::LibraryError::UnknownPreset) => self.reject_preset_selection(window),
             Err(error) => self.show_store_error(window, &error),
         }
     }
@@ -1334,7 +1386,9 @@ impl LibraryBinding {
         model: ModelDriver,
         profiles: &[openscq30_lib::equalizer_profiles::TransferProfile],
     ) {
-        match self.library.import_profiles(model, profiles) {
+        match self.update_library(model, None, |library| {
+            library.import_profiles(model, profiles)
+        }) {
             Ok(count) => {
                 let count = i32::try_from(count).unwrap_or(i32::MAX);
                 self.set_note(window, TransferNote::Imported, count);
@@ -1350,17 +1404,6 @@ impl LibraryBinding {
     fn set_note(&mut self, window: &AppWindow, note: TransferNote, count: i32) {
         self.note = Some((note, count));
         self.publish_transfer(window);
-    }
-
-    /// Whether a preset of `name` is already saved for the confirmed model, or `None` when no model is confirmed.
-    fn existing_preset(&self, model: ModelDriver, name: &str) -> Option<bool> {
-        self.model?;
-        Some(
-            self.library
-                .presets(model)
-                .iter()
-                .any(|preset| preset.key.name == name),
-        )
     }
 
     /// Shows a store failure as a localized transfer note.

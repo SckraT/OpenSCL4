@@ -37,6 +37,7 @@ internal class DeviceServiceConnections(
         macAddress: String,
         fromSystemEvent: Boolean = false,
         systemObservation: Long? = null,
+        widgetSequence: Long? = null,
         stopIfRefused: () -> Boolean = { false },
     ): Boolean {
         val address = canonicalMacAddress(macAddress)
@@ -45,34 +46,44 @@ internal class DeviceServiceConnections(
             val previous = pending
             if (previous != null) {
                 val sameTarget = previous.address == address
-                val joinsManual = !previous.fromSystemEvent && (fromSystemEvent || sameTarget)
-                val joinsSystem = fromSystemEvent && sameTarget &&
+                // An admitted widget tap is a manual choice. Keep its revision when replacing a
+                // pending system start, even for the same address. A second widget delivery must
+                // not displace a manual selection before Connecting is published.
+                val joinsManual = !previous.fromSystemEvent &&
+                    (fromSystemEvent || widgetSequence != null || (previous.widgetSequence == null && sameTarget))
+                val joinsSystem = fromSystemEvent && previous.fromSystemEvent && sameTarget &&
                     (systemObservation ?: 0L) <= (previous.systemObservation ?: 0L)
-                val promotesToManual = !fromSystemEvent && sameTarget && !previous.submitted
                 // A duplicate report for the owner can arrive before its queued Disconnect publishes Closed.
                 val duplicatesOwner = fromSystemEvent && !sameTarget && address == _modularTargetAddress.value &&
                     modular.pilotState.value.view.connection !is ModularPilotConnection.Closed
                 val staleSystemStart = fromSystemEvent && systemObservation != null &&
                     modular.systemOpenBlocked(address, systemObservation)
-                if (joinsManual || joinsSystem || promotesToManual || duplicatesOwner || staleSystemStart) {
+                if (joinsManual || joinsSystem || duplicatesOwner || staleSystemStart) {
                     // Android delivered another start ID even though both starts share the attempt.
                     previous.stopIfRefused = stopIfRefused
-                    if (!fromSystemEvent) {
-                        previous.fromSystemEvent = false
-                    }
                     return true
                 }
             }
             latestSelection = nextSelection.incrementAndGet()
-            Selection(latestSelection, address, fromSystemEvent, systemObservation, stopIfRefused).also { pending = it }
+            val submission = Selection(
+                latestSelection,
+                address,
+                fromSystemEvent,
+                systemObservation,
+                widgetSequence,
+                stopIfRefused,
+            )
+            pending = submission
+            submission
         }
         scope.launch {
-            val systemStart = synchronized(lock) {
-                if (pending !== request) return@launch
-                request.submitted = true
-                request.fromSystemEvent
-            }
-            modular.requestServiceStart(address, systemStart, request.systemObservation) { allowed ->
+            if (synchronized(lock) { pending !== request }) return@launch
+            modular.requestServiceStart(
+                address,
+                request.fromSystemEvent,
+                request.systemObservation,
+                request.widgetSequence,
+            ) { allowed ->
                 synchronized(lock) {
                     if (pending !== request) return@requestServiceStart false
                     pending = null
@@ -87,6 +98,20 @@ internal class DeviceServiceConnections(
             }
         }
         return true
+    }
+
+    /** Android has assigned a new start ID even though this stale intent must not select a device. */
+    fun ignoreStart(stopIfUnowned: () -> Boolean): Unit = synchronized(lock) {
+        pending?.let {
+            // If that genuine selection is refused later it must stop the latest Android start ID.
+            it.stopIfRefused = stopIfUnowned
+            return@synchronized
+        }
+        deferredSurfaceStop?.let {
+            // A legitimate close may have been deferred only because this ignored start ID was pending.
+            if (finishSurfaceStop(it)) return@synchronized
+        }
+        if (sessionSelection == null) stopIfUnowned()
     }
 
     private fun finishRefusedStart(request: Selection) {
@@ -154,12 +179,11 @@ internal class DeviceServiceConnections(
     private class Selection(
         val id: Long,
         val address: String,
-        var fromSystemEvent: Boolean,
+        val fromSystemEvent: Boolean,
         val systemObservation: Long?,
+        val widgetSequence: Long?,
         var stopIfRefused: () -> Boolean,
-    ) {
-        var submitted = false
-    }
+    )
 
     private class SurfaceStop(val selection: Long, val sequence: Long, val stopService: () -> Boolean)
 

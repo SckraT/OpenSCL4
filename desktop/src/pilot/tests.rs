@@ -4337,7 +4337,7 @@ fn a_late_result_does_not_unblock_the_new_connections_operation() {
                 area: Area::Mode,
                 name: None,
                 generation: old_generation,
-                revision: 0,
+                snapshot_revision: 0,
                 end: End::Command(CommandError::Disconnected),
             },
         });
@@ -4466,7 +4466,7 @@ fn a_late_result_does_not_overwrite_a_newer_confirmed_snapshot() {
             )
         });
         let report_revision = match &held {
-            Event::AudioFinished { report, .. } => report.revision,
+            Event::AudioFinished { report, .. } => report.snapshot_revision,
             _ => panic!("the held preset result"),
         };
 

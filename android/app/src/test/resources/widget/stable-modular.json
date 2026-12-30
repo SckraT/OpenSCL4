@@ -1,0 +1,15 @@
+{
+    "type": "modular",
+    "deviceName": "A3954",
+    "sequence": 7,
+    "sessionTokenGeneration": 1,
+    "viewRevision": 4,
+    "publicationProcess": "current-process",
+    "rows": [
+        {
+            "type": "editable",
+            "settingId": "ldac",
+            "setting": { "type": "toggle", "value": true }
+        }
+    ]
+}

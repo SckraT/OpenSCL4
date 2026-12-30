@@ -299,29 +299,23 @@ export component SectionPage inherits VerticalLayout {
     // height and the window's own ScrollArea owns the overflow, so an aside is never cut by a height some column
     // happened to need.
     PageHeading { page: root.page; }
-    if root.wide: HorizontalLayout {
-        spacing: 20px;
-        alignment: stretch;
-        // the settings take most of the width, the side column at most a third; set widths, so that what the
-        // settings say does not move the edge between them
+    // Keep the same controls when the aside moves below the main column: rebuilding either column
+    // on a resize would discard keyboard focus and the control's local input state.
+    // There are only two columns: change the axis without wrapping or recreating them. Each column's
+    // natural cross height comes from its own content, so a short grid-row estimate cannot clip an aside (#355).
+    FlexboxLayout {
+        flex-direction: root.wide ? row : column;
+        flex-wrap: no-wrap;
+        spacing: root.wide ? 20px : 16px;
+        alignment: start;
+        cross-axis-alignment: start;
         MainColumn {
             page: root.page;
-            width: parent.width - parent.spacing - aside.width;
+            width: root.wide ? parent.width - parent.spacing - aside.width : parent.width;
         }
         aside := AsideColumn {
             page: root.page;
-            width: max(280px, min(420px, parent.width * 0.36));
-        }
-    }
-    if !root.wide: VerticalLayout {
-        spacing: 16px;
-        MainColumn {
-            page: root.page;
-            width: parent.width;
-        }
-        AsideColumn {
-            page: root.page;
-            width: parent.width;
+            width: root.wide ? max(280px, min(420px, parent.width * 0.36)) : parent.width;
         }
     }
 }
