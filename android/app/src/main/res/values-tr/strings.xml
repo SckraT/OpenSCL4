@@ -53,11 +53,9 @@
     </string>
     <string name="featured_setting_x">Öne Çıkan Ayar %d</string>
     <string name="connected">Bağlandı</string>
-    <string name="theme">Tema</string>
     <string name="system_theme">Sistem Teması</string>
     <string name="light">Aydınlık</string>
     <string name="dark">Karanlık</string>
-    <string name="dynamic_color">Dinamik Renk</string>
     <string name="custom">Özel</string>
     <string name="in_effect">Geçerli</string>
     <string name="copy_logs_to_clipboard_unfiltered">Hata Kayıtlarını Panoya Kopyala (Filtrelemeden)</string>
