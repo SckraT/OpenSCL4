@@ -2356,7 +2356,7 @@ fn stored_quick_presets_are_saved_edited_applied_and_deleted_with_typed_lifecycl
             "ambientSoundMode".to_owned(),
             true,
         )
-        .expect("toggling a field is a typed result");
+        .expect("setting the enabled flag has a typed result");
     assert!(matches!(enabled, ModularWriteResult::Applied { .. }));
     let _ = service
         .set_quick_preset_field_enabled(
@@ -2519,7 +2519,7 @@ fn stored_quick_presets_are_saved_edited_applied_and_deleted_with_typed_lifecycl
             "ambientSoundMode".to_owned(),
             true,
         )
-        .expect_err("toggling a deleted preset is a typed error");
+        .expect_err("editing a field of a deleted preset is a typed error");
     assert!(matches!(missing, ModularServiceError::StoredPresetNotFound));
     let mismatch = service
         .delete_quick_preset(

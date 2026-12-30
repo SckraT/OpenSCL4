@@ -299,7 +299,7 @@ class ModularDeviceService internal constructor(
         )
     }
 
-    /** Toggles one stored quick-preset field bound to the displayed revision. */
+    /** Sets whether one stored quick-preset field is enabled at the displayed revision. */
     suspend fun setQuickPresetFieldEnabled(
         store: String,
         target: ModularStoredPresetTarget,

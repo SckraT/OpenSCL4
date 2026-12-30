@@ -313,7 +313,7 @@ mod confirm_dialogs {
             window
                 .global::<Actions>()
                 .on_delete_equalizer_profile(move |name| {
-                    target.borrow_mut().push(name.to_string())
+                    target.borrow_mut().push(name.to_string());
                 });
         }
         {
