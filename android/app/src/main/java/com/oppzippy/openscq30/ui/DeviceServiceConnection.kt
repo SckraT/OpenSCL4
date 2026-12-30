@@ -3,7 +3,7 @@ package com.oppzippy.openscq30.ui
 import android.content.ComponentName
 import android.content.ServiceConnection
 import android.os.IBinder
-import com.oppzippy.openscq30.features.modular.ModularPilotState
+import com.oppzippy.openscq30.features.modular.DeviceSessionState
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -15,7 +15,7 @@ import kotlinx.coroutines.launch
 class DeviceServiceConnection(private val onBindingLost: () -> Unit = {}) :
     ServiceConnection,
     AutoCloseable {
-    val modularPilotStateFlow = MutableStateFlow<ModularPilotState?>(null)
+    val sessionStateFlow = MutableStateFlow<DeviceSessionState?>(null)
     val modularTargetAddressFlow = MutableStateFlow<String?>(null)
     private var serviceConnectionScope: CoroutineScope? = null
 
@@ -30,8 +30,8 @@ class DeviceServiceConnection(private val onBindingLost: () -> Unit = {}) :
         serviceConnectionScope = CoroutineScope(Job() + Dispatchers.Main)
 
         serviceConnectionScope?.launch {
-            service.modularPilotState.collect { state ->
-                this@DeviceServiceConnection.modularPilotStateFlow.value = state
+            service.sessionState.collect { state ->
+                this@DeviceServiceConnection.sessionStateFlow.value = state
             }
         }
         serviceConnectionScope?.launch {
@@ -57,7 +57,7 @@ class DeviceServiceConnection(private val onBindingLost: () -> Unit = {}) :
     override fun close() {
         serviceConnectionScope?.cancel()
         serviceConnectionScope = null
-        modularPilotStateFlow.value = null
+        sessionStateFlow.value = null
         modularTargetAddressFlow.value = null
     }
 }

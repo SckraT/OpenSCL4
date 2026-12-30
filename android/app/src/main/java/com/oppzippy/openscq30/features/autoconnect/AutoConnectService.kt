@@ -66,7 +66,7 @@ class AutoConnectService : LifecycleService() {
             isAutoConnectEnabled = { preferences.autoConnect },
             associatedAddresses = ::associatedAddresses,
             savedDevices = { deviceCatalog.list() },
-            observationSequence = { sessionCoordinator.pilotState.value.sequence },
+            observationSequence = { sessionCoordinator.sessionState.value.sequence },
             isObservationBlocked = sessionCoordinator::systemOpenBlocked,
             connect = ::startDeviceService,
         )

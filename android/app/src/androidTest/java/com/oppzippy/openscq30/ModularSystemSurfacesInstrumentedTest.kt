@@ -5,7 +5,12 @@ import android.app.NotificationManager
 import android.content.Context
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.datastore.preferences.core.Preferences
 import androidx.glance.appwidget.AppWidgetId
 import androidx.glance.appwidget.state.getAppWidgetState
@@ -17,21 +22,21 @@ import androidx.test.rule.GrantPermissionRule
 import com.oppzippy.openscq30.actions.addAndConnectToDemoDevice
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.features.autoconnect.DisconnectOutcome
+import com.oppzippy.openscq30.features.modular.DeviceActionReceiver
+import com.oppzippy.openscq30.features.modular.DeviceSessionState
+import com.oppzippy.openscq30.features.modular.DeviceSurface
+import com.oppzippy.openscq30.features.modular.DeviceSurfacePresenter
+import com.oppzippy.openscq30.features.modular.DeviceSurfaceRevision
+import com.oppzippy.openscq30.features.modular.DeviceTile
 import com.oppzippy.openscq30.features.modular.ModularDeviceService
-import com.oppzippy.openscq30.features.modular.ModularPilotActionReceiver
-import com.oppzippy.openscq30.features.modular.ModularPilotConnection
-import com.oppzippy.openscq30.features.modular.ModularPilotFailure
-import com.oppzippy.openscq30.features.modular.ModularPilotIoStage
-import com.oppzippy.openscq30.features.modular.ModularPilotMode
-import com.oppzippy.openscq30.features.modular.ModularPilotReadOnlyReason
-import com.oppzippy.openscq30.features.modular.ModularPilotState
-import com.oppzippy.openscq30.features.modular.ModularPilotSurface
-import com.oppzippy.openscq30.features.modular.ModularPilotSurfacePresenter
-import com.oppzippy.openscq30.features.modular.ModularPilotSurfaceRevision
-import com.oppzippy.openscq30.features.modular.ModularPilotTile
-import com.oppzippy.openscq30.features.modular.ModularPilotTransportFailure
-import com.oppzippy.openscq30.features.modular.ModularPilotView
 import com.oppzippy.openscq30.features.modular.ModularSessionToken
+import com.oppzippy.openscq30.features.modular.SessionConnection
+import com.oppzippy.openscq30.features.modular.SessionFailure
+import com.oppzippy.openscq30.features.modular.SessionIoStage
+import com.oppzippy.openscq30.features.modular.SessionMode
+import com.oppzippy.openscq30.features.modular.SessionReadOnlyReason
+import com.oppzippy.openscq30.features.modular.SessionTransportFailure
+import com.oppzippy.openscq30.features.modular.SessionView
 import com.oppzippy.openscq30.features.modular.snapshot
 import com.oppzippy.openscq30.features.modular.summaryRes
 import com.oppzippy.openscq30.features.modular.toSurface
@@ -95,10 +100,10 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
 
     private data class Connected(
         val viewModel: OpenSCQ30RootViewModel,
-        val state: ModularPilotState,
+        val state: DeviceSessionState,
         val service: ModularDeviceService,
         val coordinator: AutoConnectCoordinator,
-        val presenter: ModularPilotSurfacePresenter,
+        val presenter: DeviceSurfacePresenter,
         val subscriptionsBefore: Long,
     )
 
@@ -121,21 +126,21 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
         assertTrue(DeviceService.isRunning.value)
         assertTrue(connected.service.isOpen)
 
-        val title = getString(R.string.modular_pilot_notification_connected, "A3954")
+        val title = getString(R.string.device_action_notification_connected, "A3954")
         val notification = awaitDeviceNotification("the device notification") {
             notificationTitle(it) == title
         }
         val postTimeBefore = deviceNotificationPostTime(title)
         val text = notificationText(notification)
         val modeLine = getString(
-            R.string.modular_pilot_notification_mode,
+            R.string.device_action_notification_mode,
             getString(requireNotNull(snapshot.mode).summaryRes()),
         )
         assertTrue("the notification carries the confirmed mode: $text", text.contains(modeLine))
         snapshot.ldac?.let { ldac ->
             val ldacLine = getString(
-                R.string.modular_pilot_notification_ldac,
-                getString(if (ldac.enabled) R.string.modular_pilot_ldac_on else R.string.modular_pilot_ldac_off),
+                R.string.device_action_notification_ldac,
+                getString(if (ldac.enabled) R.string.session_ldac_on else R.string.session_ldac_off),
             )
             assertTrue("the notification carries the confirmed LDAC flag: $text", text.contains(ldacLine))
         }
@@ -143,7 +148,7 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
         assertEquals(DeviceService.NOTIFICATION_CHANNEL_ID, notification.channelId)
         assertEquals(
             "the channel is the shared modular device channel",
-            getString(R.string.modular_pilot_notification_channel),
+            getString(R.string.device_action_notification_channel),
             notificationManager.getNotificationChannel(DeviceService.NOTIFICATION_CHANNEL_ID)?.name,
         )
         assertFalse(
@@ -166,11 +171,11 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
             )
         }
         val normal = awaitRootState(connected.viewModel) {
-            it.sequence > before.sequence && it.snapshot()?.mode == ModularPilotMode.NORMAL
+            it.sequence > before.sequence && it.snapshot()?.mode == SessionMode.NORMAL
         }
         val normalLine = getString(
-            R.string.modular_pilot_notification_mode,
-            getString(ModularPilotMode.NORMAL.summaryRes()),
+            R.string.device_action_notification_mode,
+            getString(SessionMode.NORMAL.summaryRes()),
         )
         awaitDeviceNotification("the notification follows the confirmed mode revision") {
             notificationTitle(it) == title && notificationText(it).contains(normalLine)
@@ -209,7 +214,7 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
     @Test
     fun notificationActionsRequireTheCurrentSequenceAndSnapshotRevisionAndDisconnectStopsTheService() {
         val connected = connectReady()
-        val title = getString(R.string.modular_pilot_notification_connected, "A3954")
+        val title = getString(R.string.device_action_notification_connected, "A3954")
         val address = connected.viewModel.modularScreenState.value?.address
             ?: error("the selection has no saved address")
         val initial = connected.state
@@ -227,14 +232,14 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
             )
         }
         val normal = awaitRootState(connected.viewModel) {
-            it.sequence > initial.sequence && it.snapshot()?.mode == ModularPilotMode.NORMAL
+            it.sequence > initial.sequence && it.snapshot()?.mode == SessionMode.NORMAL
         }
         awaitDeviceNotification("the notification is replaced for the new revision") {
             notificationTitle(it) == title &&
                 notificationText(it).contains(
                     getString(
-                        R.string.modular_pilot_notification_mode,
-                        getString(ModularPilotMode.NORMAL.summaryRes()),
+                        R.string.device_action_notification_mode,
+                        getString(SessionMode.NORMAL.summaryRes()),
                     ),
                 )
         }
@@ -255,10 +260,10 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
         // Sending the old PendingIntent must not close the confirmed session.
         clearActionLog()
         staleDisconnect.send()
-        awaitActionLog("ignored a stale pilot action: STALE_REVISION")
+        awaitActionLog("ignored a stale device action: STALE_REVISION")
         assertTrue("a stale sequence action must not close the session", connected.service.isOpen)
         assertTrue(DeviceService.isRunning.value)
-        assertTrue(connected.coordinator.pilotState.value.view.connection is ModularPilotConnection.Ready)
+        assertTrue(connected.coordinator.sessionState.value.view.connection is SessionConnection.Ready)
         assertEquals(
             title,
             notificationTitle(
@@ -270,35 +275,35 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
         )
 
         // The same sequence with an older snapshot revision is refused as well.
-        val current = connected.coordinator.pilotState.value
+        val current = connected.coordinator.sessionState.value
         clearActionLog()
         context.sendBroadcast(
-            ModularPilotActionReceiver.disconnectIntent(
+            DeviceActionReceiver.disconnectIntent(
                 context,
                 current.sequence,
                 current.sessionToken?.openId,
                 current.view.revision - 1,
             ),
         )
-        awaitActionLog("ignored a stale pilot action: STALE_REVISION")
+        awaitActionLog("ignored a stale device action: STALE_REVISION")
         assertTrue("a stale snapshotRevision action must not close the session", connected.service.isOpen)
-        assertTrue(connected.coordinator.pilotState.value.view.connection is ModularPilotConnection.Ready)
+        assertTrue(connected.coordinator.sessionState.value.view.connection is SessionConnection.Ready)
         assertEquals(connected.subscriptionsBefore + 1, connected.service.subscriptionCount)
 
         // A matching sequence and revision with another open ID is refused too.
-        val now = connected.coordinator.pilotState.value
+        val now = connected.coordinator.sessionState.value
         clearActionLog()
         context.sendBroadcast(
-            ModularPilotActionReceiver.disconnectIntent(
+            DeviceActionReceiver.disconnectIntent(
                 context,
                 now.sequence,
                 requireNotNull(now.sessionToken).openId + 1,
                 now.view.revision,
             ),
         )
-        awaitActionLog("ignored a stale pilot action: STALE_SESSION")
+        awaitActionLog("ignored a stale device action: STALE_SESSION")
         assertTrue("another session token must not close the session", connected.service.isOpen)
-        assertTrue(connected.coordinator.pilotState.value.view.connection is ModularPilotConnection.Ready)
+        assertTrue(connected.coordinator.sessionState.value.view.connection is SessionConnection.Ready)
         assertEquals(
             DisconnectOutcome.STALE_SESSION,
             runBlocking {
@@ -315,8 +320,8 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
             notificationTitle(it) == title &&
                 notificationText(it).contains(
                     getString(
-                        R.string.modular_pilot_notification_mode,
-                        getString(ModularPilotMode.NORMAL.summaryRes()),
+                        R.string.device_action_notification_mode,
+                        getString(SessionMode.NORMAL.summaryRes()),
                     ),
                 )
         }
@@ -324,7 +329,7 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
         await("the current Disconnect action closes the session and stops the service", uiTimeoutMillis()) {
             !connected.service.isOpen &&
                 !DeviceService.isRunning.value &&
-                connected.coordinator.pilotState.value.view.connection is ModularPilotConnection.Closed
+                connected.coordinator.sessionState.value.view.connection is SessionConnection.Closed
         }
         await("the device notification is removed after disconnect") { deviceNotifications().isEmpty() }
 
@@ -332,7 +337,7 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
         val subscriptionsAfterClose = connected.service.subscriptionCount
         composeRule.runOnIdle { connected.viewModel.selectDevice(address) }
         val reopened = awaitRootState(connected.viewModel) {
-            it.sequence > normal.sequence && it.view.connection is ModularPilotConnection.Ready
+            it.sequence > normal.sequence && it.view.connection is SessionConnection.Ready
         }
         assertTrue("reopening starts the foreground service again", DeviceService.isRunning.value)
         assertTrue(
@@ -362,7 +367,7 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
             }
             val before = connected.state
             val beforeSurface = before.view.toSurface()
-            val beforeRevision = ModularPilotSurfaceRevision(
+            val beforeRevision = DeviceSurfaceRevision(
                 before.sequence,
                 before.sessionToken,
                 before.view.revision,
@@ -386,7 +391,7 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
                 "the configured mode row is editable on a confirmed snapshot",
                 ambientRow is WidgetSetting.Editable,
             )
-            val beforeReady = beforeSurface as ModularPilotSurface.Ready
+            val beforeReady = beforeSurface as DeviceSurface.Ready
             val modeEntry = beforeReady.catalog.single { it.settingId == "ambientSoundMode" }
             assertEquals(
                 "the row carries the confirmed mode value",
@@ -402,7 +407,7 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
             assertFalse("the widget state must not carry the saved address", storedJson.contains(address))
             assertFalse("the widget state must not carry a serial number", storedJson.contains("DEMO0000000"))
 
-            val source = widgetConfigurationSource(connected.coordinator.pilotState.value)
+            val source = widgetConfigurationSource(connected.coordinator.sessionState.value)
             assertNotNull("the configuration source is available", source)
             assertEquals(slotModel, source?.modelKey)
             val configuredIds = source?.categories.orEmpty().flatMap { it.second }.toSet()
@@ -412,7 +417,7 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
 
             // A widget control sends its write action with sequence, token and snapshotRevision.
             context.sendBroadcast(
-                ModularPilotActionReceiver.settingIntent(
+                DeviceActionReceiver.settingIntent(
                     context,
                     state.sequence,
                     state.openId,
@@ -422,12 +427,12 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
                 ),
             )
             val normal = awaitRootState(connected.viewModel) {
-                it.sequence > before.sequence && it.snapshot()?.mode == ModularPilotMode.NORMAL
+                it.sequence > before.sequence && it.snapshot()?.mode == SessionMode.NORMAL
             }
             assertTrue(normal.view.revision > before.view.revision)
 
             val afterSurface = normal.view.toSurface()
-            val afterRevision = ModularPilotSurfaceRevision(
+            val afterRevision = DeviceSurfaceRevision(
                 normal.sequence,
                 normal.sessionToken,
                 normal.view.revision,
@@ -458,9 +463,9 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
         val connected = connectReady()
         val initial = connected.state
         await("the LDAC tile state follows the shared snapshot") {
-            ModularPilotTile.state.value?.snapshotRevision == initial.view.revision
+            DeviceTile.state.value?.snapshotRevision == initial.view.revision
         }
-        val tile = requireNotNull(ModularPilotTile.state.value)
+        val tile = requireNotNull(DeviceTile.state.value)
         val initialLdac = requireNotNull(initial.snapshot()?.ldac).enabled
         assertEquals(initialLdac, tile.enabled)
         assertTrue(tile.writable)
@@ -481,8 +486,8 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
             it.view.revision > initial.view.revision && it.snapshot()?.ldac?.enabled == !initialLdac
         }
         await("the tile state follows the confirmed LDAC flag") {
-            ModularPilotTile.state.value?.enabled == !initialLdac &&
-                ModularPilotTile.state.value?.snapshotRevision == toggled.view.revision
+            DeviceTile.state.value?.enabled == !initialLdac &&
+                DeviceTile.state.value?.snapshotRevision == toggled.view.revision
         }
 
         val stale = runBlocking {
@@ -494,10 +499,10 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
             )
         }
         assertEquals(ModularWriteResult.Rejected(ModularRejection.STALE_REVISION), stale)
-        assertEquals(!initialLdac, connected.coordinator.pilotState.value.snapshot()?.ldac?.enabled)
+        assertEquals(!initialLdac, connected.coordinator.sessionState.value.snapshot()?.ldac?.enabled)
 
         // Restore the confirmed initial value through the same revision-bound tile write.
-        val freshTile = requireNotNull(ModularPilotTile.state.value)
+        val freshTile = requireNotNull(DeviceTile.state.value)
         val restored = runBlocking {
             connected.service.writeSetting(
                 settingId = "ldac",
@@ -516,14 +521,14 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
     fun reconnectingAndReadOnlyProjectionsKeepTheLastValuesWithoutAWrite() {
         val connected = connectReady()
         val real = connected.state
-        val ready = real.view.connection as ModularPilotConnection.Ready
+        val ready = real.view.connection as SessionConnection.Ready
         val snapshot = ready.snapshot
         val widget = SettingWidget()
         val glanceId = AppWidgetId(430_431)
         val slotModel = "SoundcoreA3954"
-        val failure = ModularPilotFailure.Transport(
-            stage = ModularPilotIoStage.RECEIVE,
-            failure = ModularPilotTransportFailure.DISCONNECTED,
+        val failure = SessionFailure.Transport(
+            stage = SessionIoStage.RECEIVE,
+            failure = SessionTransportFailure.DISCONNECTED,
         )
         runBlocking {
             updateAppWidgetState(context, glanceId) { preferences ->
@@ -532,12 +537,12 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
             }
         }
 
-        val reconnectingView = ModularPilotView(
+        val reconnectingView = SessionView(
             revision = real.view.revision + 100,
             generation = real.view.generation,
-            connection = ModularPilotConnection.Reconnecting(snapshot, failure),
+            connection = SessionConnection.Reconnecting(snapshot, failure),
         )
-        val reconnecting = ModularPilotState(
+        val reconnecting = DeviceSessionState(
             sequence = real.sequence + 100,
             view = reconnectingView,
             sessionToken = real.sessionToken,
@@ -545,25 +550,25 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
         runBlocking { connected.presenter.present(reconnecting) }
 
         await("the reconnecting tile keeps the last confirmed value without a write") {
-            val tile = ModularPilotTile.state.value
+            val tile = DeviceTile.state.value
             tile?.snapshotRevision == reconnectingView.revision &&
                 tile.enabled == snapshot.ldac?.enabled &&
                 !tile.writable
         }
-        val reconnectingTitle = getString(R.string.modular_pilot_notification_reconnecting, "A3954")
+        val reconnectingTitle = getString(R.string.device_action_notification_reconnecting, "A3954")
         val reconnectingNotification = awaitDeviceNotification("the reconnecting notification") {
             notificationTitle(it) == reconnectingTitle
         }
         val reconnectingText = notificationText(reconnectingNotification)
-        assertTrue(reconnectingText.contains(getString(R.string.modular_pilot_status_reconnecting)))
+        assertTrue(reconnectingText.contains(getString(R.string.session_status_reconnecting)))
         assertTrue(reconnectingText.contains(getString(failure.summaryRes())))
         assertEquals(
             "a recovering notification offers no preset buttons",
-            listOf(getString(R.string.modular_pilot_notification_disconnect)),
+            listOf(getString(R.string.device_action_notification_disconnect)),
             reconnectingNotification.actions?.map { it.title.toString() }.orEmpty(),
         )
         val reconnectingSurface = reconnectingView.toSurface()
-        val reconnectingRevision = ModularPilotSurfaceRevision(
+        val reconnectingRevision = DeviceSurfaceRevision(
             reconnecting.sequence,
             reconnecting.sessionToken,
             reconnectingView.revision,
@@ -585,7 +590,7 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
         assertEquals(
             "the read-only row keeps the confirmed value",
             (reconnectingWidget.rows.first() as WidgetSetting.ReadOnly).setting,
-            (reconnectingSurface as ModularPilotSurface.Reconnecting).catalog
+            (reconnectingSurface as DeviceSurface.Reconnecting).catalog
                 .single { it.settingId == "ambientSoundMode" }.setting,
         )
 
@@ -599,20 +604,20 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
             )
         }
         assertEquals(ModularWriteResult.Rejected(ModularRejection.STALE_REVISION), attempted)
-        assertEquals(real.view.revision, connected.coordinator.pilotState.value.view.revision)
+        assertEquals(real.view.revision, connected.coordinator.sessionState.value.view.revision)
 
-        val readOnlyView = ModularPilotView(
+        val readOnlyView = SessionView(
             revision = real.view.revision + 101,
             generation = real.view.generation,
-            connection = ModularPilotConnection.ReadOnly(
-                reason = ModularPilotReadOnlyReason.UNKNOWN_IDENTITY,
+            connection = SessionConnection.ReadOnly(
+                reason = SessionReadOnlyReason.UNKNOWN_IDENTITY,
                 model = "A3954",
                 lastConfirmed = snapshot,
             ),
         )
         runBlocking {
             connected.presenter.present(
-                ModularPilotState(
+                DeviceSessionState(
                     sequence = real.sequence + 101,
                     view = readOnlyView,
                     sessionToken = real.sessionToken,
@@ -620,10 +625,10 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
             )
         }
         await("a read-only snapshot keeps the tile value and closes the write") {
-            val tile = ModularPilotTile.state.value
+            val tile = DeviceTile.state.value
             tile?.snapshotRevision == readOnlyView.revision && !tile.writable
         }
-        val connectedTitle = getString(R.string.modular_pilot_notification_connected, "A3954")
+        val connectedTitle = getString(R.string.device_action_notification_connected, "A3954")
         val readOnlyNotification = awaitDeviceNotification("the read-only notification") {
             notificationTitle(it) == connectedTitle &&
                 it.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty().isNotBlank()
@@ -632,13 +637,13 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
             "a read-only snapshot still shows the confirmed mode value",
             notificationText(readOnlyNotification).contains(
                 getString(
-                    R.string.modular_pilot_notification_mode,
+                    R.string.device_action_notification_mode,
                     getString(requireNotNull(snapshot.mode).summaryRes()),
                 ),
             ),
         )
         val readOnlySurface = readOnlyView.toSurface()
-        val readOnlyRevision = ModularPilotSurfaceRevision(
+        val readOnlyRevision = DeviceSurfaceRevision(
             real.sequence + 101,
             real.sessionToken,
             readOnlyView.revision,
@@ -657,7 +662,7 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
         // Restore the real shared revision through the presenter (same path the service uses).
         connected.presenter.refresh()
         await("the real confirmed surface state is presented again", uiTimeoutMillis()) {
-            val tile = ModularPilotTile.state.value
+            val tile = DeviceTile.state.value
             tile?.snapshotRevision == real.view.revision && tile.writable
         }
         awaitDeviceNotification("the confirmed notification is restored") {
@@ -672,13 +677,47 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
     }
 
     @Test
+    fun settingsOpenTheVirtualDeviceAndRecreationKeepsItsSingleSubscription() {
+        val entry = modularEntryPoint()
+        val service = entry.modularDeviceService()
+        val coordinator = entry.coordinator()
+        val subscriptions = service.subscriptionCount
+        val settings = hasContentDescription(getString(R.string.settings))
+        waitForNode(settings)
+        composeRule.onNode(settings).performClick()
+        val demo = hasText(getString(R.string.demo_entry_title))
+        waitForNode(hasScrollAction())
+        composeRule.onNode(hasScrollAction()).performScrollToNode(demo)
+        composeRule.onNode(demo).performScrollTo().performClick()
+        try {
+            val connection = hasText(getString(R.string.session_connection_label))
+            waitForNode(connection)
+            await("the demo connects to a virtual A3954") {
+                val state = coordinator.sessionState.value
+                state.view.connection is SessionConnection.Ready && state.snapshot()?.model == "A3954"
+            }
+            val ready = coordinator.sessionState.value
+            assertEquals(null, coordinator.activeTargetAddress())
+            assertEquals(subscriptions + 1, service.subscriptionCount)
+            composeRule.activityRule.scenario.recreate()
+            waitForNode(connection)
+            composeRule.waitForIdle()
+            assertEquals(ready.sessionToken, coordinator.sessionState.value.sessionToken)
+            assertEquals(ready.sequence, coordinator.sessionState.value.sequence)
+            assertEquals(subscriptions + 1, service.subscriptionCount)
+        } finally {
+            runBlocking { coordinator.disconnectSession() }
+        }
+    }
+
+    @Test
     fun sessionSurvivesBackgroundAndActivityRecreationWithOneNotification() {
         val connected = connectReady()
         val initial = connected.state
         val initialToken = requireNotNull(initial.sessionToken)
         val service = connected.service
         val subscriptions = service.subscriptionCount
-        val title = getString(R.string.modular_pilot_notification_connected, "A3954")
+        val title = getString(R.string.device_action_notification_connected, "A3954")
         awaitDeviceNotification("the notification before background") {
             notificationTitle(it) == title
         }
@@ -699,7 +738,7 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
         composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         composeRule.waitForIdle()
         val resumed = awaitRootState(connected.viewModel) {
-            it.view.connection is ModularPilotConnection.Ready
+            it.view.connection is SessionConnection.Ready
         }
         assertEquals(initialToken, resumed.sessionToken)
         assertEquals(initial.sequence, resumed.sequence)
@@ -708,7 +747,7 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
         composeRule.activityRule.scenario.recreate()
         val recreated = viewModel()
         val afterRecreation = awaitRootState(recreated) {
-            it.view.connection is ModularPilotConnection.Ready
+            it.view.connection is SessionConnection.Ready
         }
         assertEquals("recreation must not open a new session", initialToken, afterRecreation.sessionToken)
         assertEquals("recreation must not republish a state", initial.sequence, afterRecreation.sequence)
@@ -736,7 +775,7 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
         val subscriptionsBefore = service.subscriptionCount
         addAndConnectToDemoDevice(composeRule, modelName)
         val viewModel = viewModel()
-        val state = awaitRootState(viewModel) { it.view.connection is ModularPilotConnection.Ready }
+        val state = awaitRootState(viewModel) { it.view.connection is SessionConnection.Ready }
         return Connected(
             viewModel = viewModel,
             state = state,
@@ -757,11 +796,11 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
     private fun awaitRootState(
         viewModel: OpenSCQ30RootViewModel,
         timeoutMillis: Long = uiTimeoutMillis(),
-        predicate: (ModularPilotState) -> Boolean,
-    ): ModularPilotState {
+        predicate: (DeviceSessionState) -> Boolean,
+    ): DeviceSessionState {
         val deadline = System.nanoTime() + timeoutMillis * 1_000_000
         while (System.nanoTime() < deadline) {
-            val state = viewModel.modularScreenState.value?.pilotState
+            val state = viewModel.modularScreenState.value?.sessionState
             if (state != null && predicate(state)) return state
             Thread.sleep(20)
         }
@@ -822,12 +861,12 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
 
     private fun awaitActionLog(fragment: String) {
         await("the receiver logged '$fragment'") {
-            shell("logcat -d -s ModularPilotAction:I").contains(fragment)
+            shell("logcat -d -s DeviceAction:I").contains(fragment)
         }
     }
 
     private fun disconnectAction(notification: Notification): android.app.PendingIntent {
-        val label = getString(R.string.modular_pilot_notification_disconnect)
+        val label = getString(R.string.device_action_notification_disconnect)
         return requireNotNull(notification.actions?.firstOrNull { action -> action.title.toString() == label })
             .actionIntent
     }
@@ -857,7 +896,7 @@ internal interface ModularSurfacesEntryPoint {
 
     fun coordinator(): AutoConnectCoordinator
 
-    fun presenter(): ModularPilotSurfacePresenter
+    fun presenter(): DeviceSurfacePresenter
 
     fun featuredSettingSlotDao(): FeaturedSettingSlotDao
 }

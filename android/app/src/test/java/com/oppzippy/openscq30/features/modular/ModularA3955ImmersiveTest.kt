@@ -31,41 +31,39 @@ class ModularA3955ImmersiveTest {
         localizedOptions = listOf("Disabled", "Gaming mode", "Movie mode"),
     )
 
-    private fun entry(availability: ModularPilotAvailability = ModularPilotAvailability.Available) =
-        ModularPilotCatalogEntry(
-            settingId = "immersiveExperience",
-            category = "miscellaneous",
-            kind = ModularPilotSettingKind.ACTION,
-            setting = Setting.ActionSelectSetting(choices),
-            availability = availability,
-        )
+    private fun entry(availability: SessionAvailability = SessionAvailability.Available) = SessionCatalogEntry(
+        settingId = "immersiveExperience",
+        category = "miscellaneous",
+        kind = SessionSettingKind.ACTION,
+        setting = Setting.ActionSelectSetting(choices),
+        availability = availability,
+    )
 
-    private fun snapshot(catalog: List<ModularPilotCatalogEntry>) = ModularPilotSnapshot(
+    private fun snapshot(catalog: List<SessionCatalogEntry>) = SessionSnapshot(
         model = "A3955",
         firmware = "01.61",
-        battery = ModularPilotBattery(device = null, left = 100, right = 100, case = 60),
+        battery = SessionBattery(device = null, left = 100, right = 100, case = 60),
         charging = null,
         mode = null,
         modePosition = null,
-        modeAvailability = ModularPilotAvailability.Available,
+        modeAvailability = SessionAvailability.Available,
         modeOptions = emptyList(),
         equalizer = null,
         ldac = null,
         catalog = catalog,
     )
 
-    private fun readySurface(catalog: List<ModularPilotCatalogEntry>, writable: Boolean = true) =
-        ModularPilotSurface.Ready(
-            deviceLabel = "A3955",
-            firmware = "01.61",
-            mode = null,
-            equalizerGains = null,
-            ldac = null,
-            ldacAvailability = null,
-            writable = writable,
-            revision = 11L,
-            catalog = catalog,
-        )
+    private fun readySurface(catalog: List<SessionCatalogEntry>, writable: Boolean = true) = DeviceSurface.Ready(
+        deviceLabel = "A3955",
+        firmware = "01.61",
+        mode = null,
+        equalizerGains = null,
+        ldac = null,
+        ldacAvailability = null,
+        writable = writable,
+        revision = 11L,
+        catalog = catalog,
+    )
 
     @Test
     fun theActionSelectContractCarriesChoicesButNoSelectedMode() {
@@ -134,19 +132,19 @@ class ModularA3955ImmersiveTest {
         assertTrue(setting is Setting.ActionSelectSetting)
         assertEquals(choices, (setting as Setting.ActionSelectSetting).setting)
 
-        val revision = ModularPilotSurfaceRevision(3L, ModularSessionToken(9L), 11L)
+        val revision = DeviceSurfaceRevision(3L, ModularSessionToken(9L), 11L)
         val widget = ready.toWidgetState(revision, rows)
         val json = Json.encodeToString<SettingWidgetState>(widget)
         assertTrue("the persisted widget keeps the typed action row: $json", json.contains("\"actionSelect\""))
         assertFalse("the persisted widget never stores a chosen mode: $json", json.contains("\"value\""))
 
-        val reconnecting = ModularPilotSurface.Reconnecting(
+        val reconnecting = DeviceSurface.Reconnecting(
             deviceLabel = "A3955",
             firmware = "01.61",
             mode = null,
             equalizerGains = null,
             ldac = null,
-            failure = ModularPilotFailure.Closed,
+            failure = SessionFailure.Closed,
             revision = 11L,
             catalog = catalog,
         )

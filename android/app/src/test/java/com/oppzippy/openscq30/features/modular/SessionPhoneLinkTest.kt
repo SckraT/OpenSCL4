@@ -25,10 +25,10 @@ import org.junit.Rule
 import org.junit.Test
 
 /**
- * The pilot screen keeps the last confirmed snapshot while the phone link is gone, but an explicit
+ * The demo screen keeps the last confirmed snapshot while the phone link is gone, but an explicit
  * ACL disconnect blocks new writes, masks an in-flight success and asks for one fresh session.
  */
-class ModularPilotPhoneLinkTest {
+class SessionPhoneLinkTest {
     private val testDispatcher = StandardTestDispatcher()
 
     @get:Rule
@@ -44,7 +44,7 @@ class ModularPilotPhoneLinkTest {
 
     @Test
     fun aModeWriteCrossingAnAclDisconnectIsUnconfirmedAndBlocksFurtherWrites() = runTest(testDispatcher) {
-        every { coordinator.pilotState } returns state
+        every { coordinator.sessionState } returns state
         every { coordinator.activeTargetAddress() } returns address
         every { service.activeSessionToken } returns token
         val core = linkedCore()
@@ -64,13 +64,13 @@ class ModularPilotPhoneLinkTest {
         core.onAclDisconnected(address)
         monitor.signals.value = core.snapshot.value
         pumpUntil { viewModel.uiState.value.phoneLinkBlocked }
-        assertFalse("the lost phone link makes the pilot read-only", viewModel.uiState.value.isWritable)
+        assertFalse("the lost phone link makes the session read-only", viewModel.uiState.value.isWritable)
 
         release.complete(ModularWriteResult.Applied(snapshot(ModularSoundMode.NORMAL, 6)))
         pumpUntil { !viewModel.uiState.value.busy }
         assertEquals(
             "a write returning after the loss is never presented as applied",
-            ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.Unconfirmed),
+            SessionWriteOutcome.Failed(SessionCommandFailure.Unconfirmed),
             viewModel.uiState.value.lastWrite,
         )
 
@@ -81,7 +81,7 @@ class ModularPilotPhoneLinkTest {
 
     @Test
     fun aWriteRequestedAfterAnUnpublishedAclDisconnectSendsNoNewWrite() = runTest(testDispatcher) {
-        every { coordinator.pilotState } returns state
+        every { coordinator.sessionState } returns state
         every { coordinator.activeTargetAddress() } returns syntheticAddress
         every { service.activeSessionToken } returns token
         val core = syntheticLinkedCore()
@@ -110,7 +110,7 @@ class ModularPilotPhoneLinkTest {
 
     @Test
     fun aHeldWriteReturningAppliedAfterAnUnpublishedAclDisconnectIsUnconfirmed() = runTest(testDispatcher) {
-        every { coordinator.pilotState } returns state
+        every { coordinator.sessionState } returns state
         every { coordinator.activeTargetAddress() } returns syntheticAddress
         every { service.activeSessionToken } returns token
         val core = syntheticLinkedCore()
@@ -137,14 +137,14 @@ class ModularPilotPhoneLinkTest {
         pumpUntil { !viewModel.uiState.value.busy }
         assertEquals(
             "a held write returning Applied after the monitor saw the break is not presented as applied",
-            ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.Unconfirmed),
+            SessionWriteOutcome.Failed(SessionCommandFailure.Unconfirmed),
             viewModel.uiState.value.lastWrite,
         )
     }
 
     @Test
     fun lastAudioProfileLossRefusesWritesWithLiveAclAndInvalidatesAnInflightSuccess() = runTest(testDispatcher) {
-        every { coordinator.pilotState } returns state
+        every { coordinator.sessionState } returns state
         every { coordinator.activeTargetAddress() } returns address
         every { service.activeSessionToken } returns token
         val canonical = canonicalMacAddress(address)
@@ -172,13 +172,13 @@ class ModularPilotPhoneLinkTest {
             audioDisconnectedAddresses = setOf(canonical),
             audioLossEpochs = mapOf(canonical to 1L),
         )
-        assertTrue(state.value.view.connection is ModularPilotConnection.Ready)
+        assertTrue(state.value.view.connection is SessionConnection.Ready)
         assertFalse(viewModel.uiState.value.phoneLinkBlocked)
         finish.complete(ModularWriteResult.Applied(snapshot(ModularSoundMode.NORMAL, 6)))
         pumpUntil { !viewModel.uiState.value.busy }
 
         assertEquals(
-            ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.Unconfirmed),
+            SessionWriteOutcome.Failed(SessionCommandFailure.Unconfirmed),
             viewModel.uiState.value.lastWrite,
         )
         viewModel.setSoundMode(option)
@@ -188,7 +188,7 @@ class ModularPilotPhoneLinkTest {
 
     @Test
     fun repeatedBreakEventsRequestOneReopenAndAFreshReadyClearsTheBlock() = runTest(testDispatcher) {
-        every { coordinator.pilotState } returns state
+        every { coordinator.sessionState } returns state
         every { coordinator.activeTargetAddress() } returns address
         val core = linkedCore()
         val monitor = FakePhoneLinkMonitor(core.snapshot.value)
@@ -229,7 +229,7 @@ class ModularPilotPhoneLinkTest {
 
     @Test
     fun anUnknownScanAfterADisconnectKeepsTheGateBlockedWithoutReopening() = runTest(testDispatcher) {
-        every { coordinator.pilotState } returns state
+        every { coordinator.sessionState } returns state
         every { coordinator.activeTargetAddress() } returns address
         val core = linkedCore()
         val monitor = FakePhoneLinkMonitor(core.snapshot.value)
@@ -264,7 +264,7 @@ class ModularPilotPhoneLinkTest {
 
     @Test
     fun aFreshCoordinatorStateClearsTheLiveGateBeforeItsCollectorPublishesIt() = runTest(testDispatcher) {
-        every { coordinator.pilotState } returns state
+        every { coordinator.sessionState } returns state
         every { coordinator.activeTargetAddress() } returns address
         every { service.activeSessionToken } returns token
         val core = linkedCore()
@@ -297,7 +297,7 @@ class ModularPilotPhoneLinkTest {
 
     @Test
     fun aRepublishedSnapshotAndALocalRevisionBothRetryReopenAndKeepWritesBlocked() = runTest(testDispatcher) {
-        every { coordinator.pilotState } returns state
+        every { coordinator.sessionState } returns state
         every { coordinator.activeTargetAddress() } returns address
         val core = linkedCore()
         val monitor = FakePhoneLinkMonitor(core.snapshot.value)
@@ -338,7 +338,7 @@ class ModularPilotPhoneLinkTest {
 
     @Test
     fun aLinkReturningAfterTheRecoveryWindowStartsOneFreshAttempt() = runTest(testDispatcher) {
-        every { coordinator.pilotState } returns state
+        every { coordinator.sessionState } returns state
         every { coordinator.activeTargetAddress() } returns address
         val core = linkedCore()
         val monitor = FakePhoneLinkMonitor(core.snapshot.value)
@@ -348,8 +348,8 @@ class ModularPilotPhoneLinkTest {
         core.applyScan(BluetoothAccess.Off, emptySet())
         monitor.signals.value = core.snapshot.value
         pumpUntil { viewModel.uiState.value.phoneLinkBlocked }
-        val failure = ModularPilotFailure.Timeout(ModularPilotIoStage.CONNECT)
-        val failed = ModularPilotConnection.Failed(failure, viewModel.uiState.value.snapshot)
+        val failure = SessionFailure.Timeout(SessionIoStage.CONNECT)
+        val failed = SessionConnection.Failed(failure, viewModel.uiState.value.snapshot)
         state.value = state.value.copy(sequence = 6L, view = state.value.view.copy(revision = 2L, connection = failed))
         pumpUntil { viewModel.uiState.value.sequence == 6L }
         verify(exactly = 0) { coordinator.requestSessionReopen(any(), true) }
@@ -369,7 +369,7 @@ class ModularPilotPhoneLinkTest {
 
     @Test
     fun aLinkReturningDuringRecoveryLeavesThatWindowAndItsFailureInPlace() = runTest(testDispatcher) {
-        every { coordinator.pilotState } returns state
+        every { coordinator.sessionState } returns state
         every { coordinator.activeTargetAddress() } returns address
         val core = linkedCore()
         val monitor = FakePhoneLinkMonitor(core.snapshot.value)
@@ -379,8 +379,8 @@ class ModularPilotPhoneLinkTest {
 
         core.applyScan(BluetoothAccess.Off, emptySet())
         monitor.signals.value = core.snapshot.value
-        val failure = ModularPilotFailure.Timeout(ModularPilotIoStage.CONNECT)
-        val recovering = ModularPilotConnection.Reconnecting(confirmed, failure)
+        val failure = SessionFailure.Timeout(SessionIoStage.CONNECT)
+        val recovering = SessionConnection.Reconnecting(confirmed, failure)
         state.value = state.value.copy(
             sequence = 6L,
             view = state.value.view.copy(revision = 2L, connection = recovering),
@@ -393,19 +393,19 @@ class ModularPilotPhoneLinkTest {
         pumpUntil { viewModel.uiState.value.phoneLinkSyncing }
         verify(exactly = 0) { coordinator.requestSessionReopen(any(), true) }
 
-        val failed = ModularPilotConnection.Failed(failure, confirmed)
+        val failed = SessionConnection.Failed(failure, confirmed)
         state.value = state.value.copy(sequence = 7L, view = state.value.view.copy(revision = 3L, connection = failed))
         pumpUntil { viewModel.uiState.value.sequence == 7L && viewModel.uiState.value.canRetry }
         verify(exactly = 0) { coordinator.requestSessionReopen(any(), true) }
         assertFalse(viewModel.uiState.value.isWritable)
     }
 
-    private fun viewModel(monitor: FakePhoneLinkMonitor): ModularPilotViewModel =
-        ModularPilotViewModel(service, coordinator, FakeStoredQuickPresetLibrary(), monitor)
+    private fun viewModel(monitor: FakePhoneLinkMonitor): DemoSessionViewModel =
+        DemoSessionViewModel(service, coordinator, FakeStoredQuickPresetLibrary(), monitor)
 
-    private fun readyState(sequence: Long, token: ModularSessionToken) = ModularPilotState(
+    private fun readyState(sequence: Long, token: ModularSessionToken) = DeviceSessionState(
         sequence = sequence,
-        view = readyView(revision = 1uL, generation = 1uL).toPilotView(),
+        view = readyView(revision = 1uL, generation = 1uL).toSessionView(),
         sessionToken = token,
     )
 

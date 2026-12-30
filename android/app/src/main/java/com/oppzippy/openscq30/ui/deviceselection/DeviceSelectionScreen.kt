@@ -58,7 +58,7 @@ import com.oppzippy.openscq30.ui.deviceselection.screens.AppInfoScreen
 import com.oppzippy.openscq30.ui.deviceselection.screens.DeviceListingScreen
 import com.oppzippy.openscq30.ui.deviceselection.screens.SelectDeviceForPairingScreen
 import com.oppzippy.openscq30.ui.deviceselection.screens.SelectModelForPairingScreen
-import com.oppzippy.openscq30.ui.modular.ModularPilotScreen
+import com.oppzippy.openscq30.ui.modular.DemoSessionScreen
 import com.oppzippy.openscq30.ui.settings.SettingsPage
 import com.oppzippy.openscq30.ui.utils.NavTransitions
 import com.oppzippy.openscq30.ui.utils.PermissionCheck
@@ -108,7 +108,9 @@ fun DeviceSelectionScreen(
         return
     }
 
-    val navController = rememberNavController()
+    // A previous app version saved a different typed destination for the demo. Discard its
+    // incompatible back stack once, then let navigation restore the current graph on recreation.
+    val navController = androidx.compose.runtime.key("device-selection-v2") { rememberNavController() }
     val context = LocalContext.current
     var hasRequestedBluetooth by rememberSaveable { mutableStateOf(false) }
 
@@ -236,7 +238,7 @@ internal fun SavedDatabaseRecoveryDialog(
         confirmButton = {
             if (candidates.isEmpty()) {
                 Button(onClick = onRetry, enabled = !busy) {
-                    Text(stringResource(R.string.modular_pilot_notification_retry))
+                    Text(stringResource(R.string.device_action_notification_retry))
                 }
             } else {
                 Button(onClick = { selected?.let(onRecover) }, enabled = selected != null && !busy) {
@@ -247,7 +249,7 @@ internal fun SavedDatabaseRecoveryDialog(
         dismissButton = {
             if (candidates.isNotEmpty()) {
                 TextButton(onClick = onRetry, enabled = !busy) {
-                    Text(stringResource(R.string.modular_pilot_notification_retry))
+                    Text(stringResource(R.string.device_action_notification_retry))
                 }
             }
         },
@@ -375,15 +377,15 @@ private fun DeviceSelectionContent(
         composable<Screen.Settings> {
             SettingsPage(
                 onBackClick = { navController.popBackStack() },
-                onModularPilot = { navController.navigate(Screen.ModularPilot) },
+                onDemoSession = { navController.navigate(Screen.DemoSession) { launchSingleTop = true } },
                 soundModesViewApplies = soundModesViewApplies,
                 systemBatteryApplies = systemBatteryApplies,
                 systemBatteryTwsApplies = systemBatteryTwsApplies,
             )
         }
 
-        composable<Screen.ModularPilot> {
-            ModularPilotScreen(onBackClick = { navController.popBackStack() })
+        composable<Screen.DemoSession> {
+            DemoSessionScreen(onBackClick = { navController.popBackStack() })
         }
     }
 }
@@ -422,5 +424,5 @@ private sealed class Screen {
     data object Settings : Screen()
 
     @Serializable
-    data object ModularPilot : Screen()
+    data object DemoSession : Screen()
 }

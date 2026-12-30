@@ -75,7 +75,7 @@ class DeviceServiceConnectionsTest {
         // The constructor's sequence zero is only the baseline; let the service
         // collector publish the actual disconnected revision before drawing it.
         runCurrent()
-        val disconnectedSequence = fixture.coordinator.pilotState.value.sequence
+        val disconnectedSequence = fixture.coordinator.sessionState.value.sequence
         assertTrue(disconnectedSequence > 0L)
         assertEquals(ModularConnection.Closed, fixture.coordinator.sessionView.value.connection)
         fixture.connections.select(ADDRESS, widgetSequence = disconnectedSequence)
@@ -89,7 +89,7 @@ class DeviceServiceConnectionsTest {
     fun aWidgetStartWhoseProjectionWasReplacedInTheCoordinatorQueueOpensNoSocketOfItsOwn() = runTest {
         val fixture = fixture(listOf(realA3954(), realA3954(OTHER_ADDRESS)))
         runCurrent()
-        val disconnectedSequence = fixture.coordinator.pilotState.value.sequence
+        val disconnectedSequence = fixture.coordinator.sessionState.value.sequence
         assertTrue(disconnectedSequence > 0L)
         assertEquals(ModularConnection.Closed, fixture.coordinator.sessionView.value.connection)
         // Queue a genuine app selection first; when the widget's request reaches the
@@ -101,7 +101,7 @@ class DeviceServiceConnectionsTest {
             true
         }
         runCurrent()
-        assertTrue(fixture.coordinator.pilotState.value.sequence > disconnectedSequence)
+        assertTrue(fixture.coordinator.sessionState.value.sequence > disconnectedSequence)
         assertEquals(1, refused)
         assertEquals(1, fixture.bridges.created.size)
         assertEquals(OTHER_ADDRESS.lowercase(), fixture.bridges.last().openRealTargets.single().macAddress)
@@ -154,7 +154,7 @@ class DeviceServiceConnectionsTest {
             isAutoConnectEnabled = { true },
             associatedAddresses = { listOf(ADDRESS) },
             savedDevices = { listOf(realA3954()) },
-            observationSequence = { fixture.coordinator.pilotState.value.sequence },
+            observationSequence = { fixture.coordinator.sessionState.value.sequence },
             connect = { address, _ -> started.add(address) },
         )
         router.reconcileConnectedDevices(listOf(ADDRESS))
@@ -217,14 +217,14 @@ class DeviceServiceConnectionsTest {
         val original = fixture.bridges.last()
         original.emitReady()
         runCurrent()
-        val state = fixture.coordinator.pilotState.value
+        val state = fixture.coordinator.sessionState.value
         val selection = requireNotNull(fixture.connections.modularSelectionForSurfaceDisconnect())
         assertEquals(
             DisconnectOutcome.DISCONNECTED,
             fixture.coordinator.disconnectSession(state.sessionToken, state.sequence),
         )
         assertTrue(
-            fixture.connections.stopAfterSurfaceDisconnect(selection, fixture.coordinator.pilotState.value.sequence) {
+            fixture.connections.stopAfterSurfaceDisconnect(selection, fixture.coordinator.sessionState.value.sequence) {
                 true
             },
         )
@@ -260,7 +260,7 @@ class DeviceServiceConnectionsTest {
             isAutoConnectEnabled = { true },
             associatedAddresses = { listOf(ADDRESS) },
             savedDevices = { catalogRead.await() },
-            observationSequence = { fixture.coordinator.pilotState.value.sequence },
+            observationSequence = { fixture.coordinator.sessionState.value.sequence },
             connect = { address, observedAt ->
                 fixture.connections.select(address, fromSystemEvent = true, systemObservation = observedAt)
             },
@@ -268,19 +268,19 @@ class DeviceServiceConnectionsTest {
         backgroundScope.launch { router.reconcileConnectedDevices(listOf(ADDRESS)) }
         runCurrent()
 
-        val ready = fixture.coordinator.pilotState.value
+        val ready = fixture.coordinator.sessionState.value
         val selection = requireNotNull(fixture.connections.modularSelectionForSurfaceDisconnect())
         assertEquals(
             DisconnectOutcome.DISCONNECTED,
             fixture.coordinator.disconnectSession(ready.sessionToken, ready.sequence),
         )
-        val closed = fixture.coordinator.pilotState.value
+        val closed = fixture.coordinator.sessionState.value
         assertTrue(fixture.connections.stopAfterSurfaceDisconnect(selection, closed.sequence) { true })
 
         catalogRead.complete(listOf(realA3954()))
         runCurrent()
         assertEquals("the old Bluetooth observation opens no session", 1, fixture.bridges.created.size)
-        assertEquals(closed, fixture.coordinator.pilotState.value)
+        assertEquals(closed, fixture.coordinator.sessionState.value)
 
         fixture.connections.select(OTHER_ADDRESS, fromSystemEvent = true, systemObservation = ready.sequence)
         fixture.connections.select(ADDRESS, fromSystemEvent = true, systemObservation = ready.sequence)
@@ -302,12 +302,12 @@ class DeviceServiceConnectionsTest {
         fixture.bridges.last().emitReady()
         runCurrent()
 
-        val ready = fixture.coordinator.pilotState.value
+        val ready = fixture.coordinator.sessionState.value
         backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) {
             fixture.coordinator.disconnectSession(ready.sessionToken, ready.sequence)
         }
         // Disconnect is queued but the service still owns A and the coordinator still shows Ready.
-        assertEquals(ready, fixture.coordinator.pilotState.value)
+        assertEquals(ready, fixture.coordinator.sessionState.value)
         fixture.connections.select(OTHER_ADDRESS, fromSystemEvent = true, systemObservation = ready.sequence)
         fixture.connections.select(ADDRESS, fromSystemEvent = true, systemObservation = ready.sequence)
         runCurrent()
@@ -331,7 +331,7 @@ class DeviceServiceConnectionsTest {
         runCurrent()
 
         assertEquals(DisconnectOutcome.DISCONNECTED, fixture.coordinator.disconnectSession())
-        val closed = fixture.coordinator.pilotState.value
+        val closed = fixture.coordinator.sessionState.value
         assertEquals(ModularConnection.Closed, fixture.coordinator.sessionView.value.connection)
         // The surface stop has not arrived yet, so the bound service still reports its old owner.
         assertEquals(canonicalMacAddress(ADDRESS), fixture.connections.modularTargetAddress.value)
@@ -350,13 +350,13 @@ class DeviceServiceConnectionsTest {
         runCurrent()
         fixture.bridges.last().emitReady()
         runCurrent()
-        val ready = fixture.coordinator.pilotState.value
+        val ready = fixture.coordinator.sessionState.value
         var delivered = 0
         val router = AutoConnectEventRouter(
             isAutoConnectEnabled = { true },
             associatedAddresses = { listOf(ADDRESS) },
             savedDevices = { listOf(realA3954()) },
-            observationSequence = { fixture.coordinator.pilotState.value.sequence },
+            observationSequence = { fixture.coordinator.sessionState.value.sequence },
             isObservationBlocked = fixture.coordinator::systemOpenBlocked,
             connect = { address, observedAt ->
                 delivered++
@@ -389,12 +389,12 @@ class DeviceServiceConnectionsTest {
         runCurrent()
         val serviceSelection = requireNotNull(fixture.connections.modularSelectionForSurfaceDisconnect())
         fixture.coordinator.disconnectSession()
-        val closedSequence = fixture.coordinator.pilotState.value.sequence
+        val closedSequence = fixture.coordinator.sessionState.value.sequence
         assertEquals(ModularConnection.Closed, fixture.coordinator.sessionView.value.connection)
 
         // Android has already delivered the new start, but the coordinator has yet to see it.
         fixture.connections.select(OTHER_ADDRESS)
-        assertEquals(closedSequence, fixture.coordinator.pilotState.value.sequence)
+        assertEquals(closedSequence, fixture.coordinator.sessionState.value.sequence)
         var stops = 0
         assertFalse(
             fixture.connections.stopAfterSurfaceDisconnect(serviceSelection, closedSequence) {
@@ -419,7 +419,7 @@ class DeviceServiceConnectionsTest {
         runCurrent()
         val serviceSelection = requireNotNull(fixture.connections.modularSelectionForSurfaceDisconnect())
         fixture.coordinator.disconnectSession()
-        val closedSequence = fixture.coordinator.pilotState.value.sequence
+        val closedSequence = fixture.coordinator.sessionState.value.sequence
 
         // Android already knows about the newer start ID before delivering it to the service.
         var startDelivered = false
@@ -443,7 +443,7 @@ class DeviceServiceConnectionsTest {
 
         assertNull(fixture.connections.modularSelectionForSurfaceDisconnect())
         assertNull(fixture.connections.modularTargetAddress.value)
-        assertEquals(closedSequence, fixture.coordinator.pilotState.value.sequence)
+        assertEquals(closedSequence, fixture.coordinator.sessionState.value.sequence)
         assertEquals(1, fixture.bridges.last().closeCount)
     }
 
@@ -456,7 +456,7 @@ class DeviceServiceConnectionsTest {
         runCurrent()
         val previousSelection = requireNotNull(fixture.connections.modularSelectionForSurfaceDisconnect())
         fixture.coordinator.disconnectSession()
-        val closedSequence = fixture.coordinator.pilotState.value.sequence
+        val closedSequence = fixture.coordinator.sessionState.value.sequence
 
         var attempts = 0
         assertFalse(
@@ -490,7 +490,7 @@ class DeviceServiceConnectionsTest {
         monitor.signals.value = linked.copy(profileAddresses = emptySet(), audioDisconnectedAddresses = setOf(address))
         runCurrent()
         fixture.coordinator.disconnectSession()
-        val closedSequence = fixture.coordinator.pilotState.value.sequence
+        val closedSequence = fixture.coordinator.sessionState.value.sequence
 
         var attempts = 0
         assertFalse(
@@ -505,7 +505,7 @@ class DeviceServiceConnectionsTest {
 
         assertEquals(2, attempts)
         assertEquals(1, fixture.bridges.created.size)
-        assertEquals(closedSequence, fixture.coordinator.pilotState.value.sequence)
+        assertEquals(closedSequence, fixture.coordinator.sessionState.value.sequence)
         assertNull(fixture.connections.modularSelectionForSurfaceDisconnect())
     }
 
@@ -525,7 +525,7 @@ class DeviceServiceConnectionsTest {
         val selectionFromSurface = fixture.connections.modularSelectionForSurfaceDisconnect()
         assertEquals(activeSelection, selectionFromSurface)
         fixture.coordinator.disconnectSession()
-        val closedSequence = fixture.coordinator.pilotState.value.sequence
+        val closedSequence = fixture.coordinator.sessionState.value.sequence
 
         assertEquals(1, fixture.bridges.created.size)
         assertTrue(fixture.connections.stopAfterSurfaceDisconnect(activeSelection, closedSequence) { true })
@@ -540,7 +540,7 @@ class DeviceServiceConnectionsTest {
         runCurrent()
         val activeSelection = requireNotNull(fixture.connections.modularSelectionForSurfaceDisconnect())
         fixture.coordinator.disconnectSession()
-        val closedSequence = fixture.coordinator.pilotState.value.sequence
+        val closedSequence = fixture.coordinator.sessionState.value.sequence
 
         fixture.connections.select(ADDRESS, fromSystemEvent = true) {
             error("the pending surface Disconnect owns the stop")
@@ -722,7 +722,7 @@ class DeviceServiceConnectionsTest {
     fun aWidgetTapForTheSamePendingSystemTargetDoesNotRequireAutoConnect() = runTest {
         val fixture = fixture(listOf(realA3954()), autoConnect = { false })
         runCurrent()
-        val sequence = fixture.coordinator.pilotState.value.sequence
+        val sequence = fixture.coordinator.sessionState.value.sequence
         fixture.connections.select(ADDRESS, fromSystemEvent = true, systemObservation = sequence)
         fixture.connections.select(ADDRESS, widgetSequence = sequence)
         runCurrent()
@@ -735,7 +735,7 @@ class DeviceServiceConnectionsTest {
     fun aWidgetDeliveryCannotDisplaceAPendingAppSelection() = runTest {
         val fixture = fixture(listOf(realA3954(), realA3954(OTHER_ADDRESS)))
         runCurrent()
-        val sequence = fixture.coordinator.pilotState.value.sequence
+        val sequence = fixture.coordinator.sessionState.value.sequence
         fixture.connections.select(ADDRESS)
         fixture.connections.select(OTHER_ADDRESS, widgetSequence = sequence)
         runCurrent()
@@ -758,7 +758,7 @@ class DeviceServiceConnectionsTest {
         val serviceScope = CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler))
         val fixture = fixture(listOf(realA3954(), realA3954(OTHER_ADDRESS)), serviceScope = serviceScope)
         runCurrent()
-        val sequence = fixture.coordinator.pilotState.value.sequence
+        val sequence = fixture.coordinator.sessionState.value.sequence
         assertTrue(sequence > 0L)
         assertEquals(ModularConnection.Closed, fixture.coordinator.sessionView.value.connection)
 

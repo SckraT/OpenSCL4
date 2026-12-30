@@ -6,8 +6,8 @@ import android.os.LocaleList
 import androidx.work.Configuration as WorkConfiguration
 import com.oppzippy.openscq30.features.autoconnect.startAutoConnectServiceIfEnabled
 import com.oppzippy.openscq30.features.migration.LegacyProfileMigration
+import com.oppzippy.openscq30.features.modular.DeviceSurfacePresenter
 import com.oppzippy.openscq30.features.modular.ModularDeviceNotification
-import com.oppzippy.openscq30.features.modular.ModularPilotSurfacePresenter
 import com.oppzippy.openscq30.features.preferences.Preferences
 import com.oppzippy.openscq30.features.statusnotification.SystemNotificationChannels
 import com.oppzippy.openscq30.lib.bindings.LanguageIdentifier
@@ -28,7 +28,7 @@ class OpenSCQ30Application :
     lateinit var preferences: Preferences
 
     @Inject
-    lateinit var modularPilotSurfacePresenter: ModularPilotSurfacePresenter
+    lateinit var deviceSurfacePresenter: DeviceSurfacePresenter
 
     @Inject
     lateinit var legacyProfileMigration: LegacyProfileMigration
@@ -46,9 +46,9 @@ class OpenSCQ30Application :
         // presets; the retained snapshot and the versioned store make a repeated
         // start an idempotent activation of the same data.
         legacyProfileMigration.start()
-        // The pilot's notification, widget and tile follow the shared session state even when no pilot
+        // The notification, widget and tile follow the shared session state even when no device
         // screen was opened yet, for example after an allowed OS event opened the session.
-        modularPilotSurfacePresenter.ensureStarted()
+        deviceSurfacePresenter.ensureStarted()
         recoverWidgetInitializations(this)
         startAutoConnectServiceIfEnabled(this, preferences)
     }
@@ -57,7 +57,7 @@ class OpenSCQ30Application :
         super.onConfigurationChanged(newConfig)
         if (newConfig.locales != appliedLocales) {
             applyLocalization(newConfig.locales)
-            modularPilotSurfacePresenter.refresh()
+            deviceSurfacePresenter.refresh()
         }
     }
 

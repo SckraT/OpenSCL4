@@ -4,16 +4,16 @@ import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import kotlinx.coroutines.CoroutineScope
 
 /** Collects the surface revisions the presenter hands to the system surfaces. */
-internal class RecordingSurfaceSink : ModularPilotSurfaceSink {
-    val surfaces = mutableListOf<ModularPilotSurface>()
-    val revisions = mutableListOf<ModularPilotSurfaceRevision>()
+internal class RecordingSurfaceSink : DeviceSurfaceSink {
+    val surfaces = mutableListOf<DeviceSurface>()
+    val revisions = mutableListOf<DeviceSurfaceRevision>()
 
     /** The order of reset and present calls, so a test can prove the reset runs before any revision. */
     val events = mutableListOf<String>()
     var resetCount = 0
         private set
 
-    override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision): Boolean {
+    override suspend fun present(surface: DeviceSurface, revision: DeviceSurfaceRevision): Boolean {
         events += "present"
         surfaces += surface
         revisions += revision
@@ -35,7 +35,7 @@ internal fun testPresenter(
     scope: CoroutineScope,
     sink: RecordingSurfaceSink = RecordingSurfaceSink(),
     retryDelayMillis: Long = 10L,
-): ModularPilotSurfacePresenter = ModularPilotSurfacePresenter(
+): DeviceSurfacePresenter = DeviceSurfacePresenter(
     coordinator = coordinator,
     sink = sink,
     scope = scope,

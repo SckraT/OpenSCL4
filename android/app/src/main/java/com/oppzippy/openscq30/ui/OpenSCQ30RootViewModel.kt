@@ -10,22 +10,22 @@ import com.oppzippy.openscq30.android.IntentFactory
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.features.equalizer.storage.LegacyEqualizerProfile
 import com.oppzippy.openscq30.features.equalizer.storage.LegacyEqualizerProfileDao
+import com.oppzippy.openscq30.features.modular.DeviceSessionState
+import com.oppzippy.openscq30.features.modular.DeviceSurfacePresenter
 import com.oppzippy.openscq30.features.modular.ModularDeviceService
-import com.oppzippy.openscq30.features.modular.ModularPilotConnection
-import com.oppzippy.openscq30.features.modular.ModularPilotOperationError
-import com.oppzippy.openscq30.features.modular.ModularPilotPeer
-import com.oppzippy.openscq30.features.modular.ModularPilotPeerAction
-import com.oppzippy.openscq30.features.modular.ModularPilotRejection
-import com.oppzippy.openscq30.features.modular.ModularPilotState
-import com.oppzippy.openscq30.features.modular.ModularPilotStoredPresetResult
-import com.oppzippy.openscq30.features.modular.ModularPilotSurfacePresenter
-import com.oppzippy.openscq30.features.modular.ModularPilotWriteOutcome
 import com.oppzippy.openscq30.features.modular.ModularSessionNotOpenException
 import com.oppzippy.openscq30.features.modular.ModularSessionReplacedException
 import com.oppzippy.openscq30.features.modular.ModularSessionToken
 import com.oppzippy.openscq30.features.modular.ModularSettingsWriter
 import com.oppzippy.openscq30.features.modular.SavedDevicesCatalog
 import com.oppzippy.openscq30.features.modular.SavedDevicesCatalogException
+import com.oppzippy.openscq30.features.modular.SessionConnection
+import com.oppzippy.openscq30.features.modular.SessionOperationError
+import com.oppzippy.openscq30.features.modular.SessionPeer
+import com.oppzippy.openscq30.features.modular.SessionPeerAction
+import com.oppzippy.openscq30.features.modular.SessionRejection
+import com.oppzippy.openscq30.features.modular.SessionStoredPresetResult
+import com.oppzippy.openscq30.features.modular.SessionWriteOutcome
 import com.oppzippy.openscq30.features.modular.StoredQuickPresetFailure
 import com.oppzippy.openscq30.features.modular.StoredQuickPresetIdentities
 import com.oppzippy.openscq30.features.modular.StoredQuickPresetIdentity
@@ -35,9 +35,9 @@ import com.oppzippy.openscq30.features.modular.StoredQuickPresetsState
 import com.oppzippy.openscq30.features.modular.confirmedSnapshot
 import com.oppzippy.openscq30.features.modular.legacyDeviceModelKey
 import com.oppzippy.openscq30.features.modular.toBinding
-import com.oppzippy.openscq30.features.modular.toPilotLiveEqualizerOutcome
-import com.oppzippy.openscq30.features.modular.toPilotOperationError
-import com.oppzippy.openscq30.features.modular.toPilotWriteOutcome
+import com.oppzippy.openscq30.features.modular.toSessionLiveEqualizerOutcome
+import com.oppzippy.openscq30.features.modular.toSessionOperationError
+import com.oppzippy.openscq30.features.modular.toSessionWriteOutcome
 import com.oppzippy.openscq30.features.modular.unconfirmedOnPhoneLinkBlock
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkControlGate
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkMonitor
@@ -79,7 +79,7 @@ import kotlinx.coroutines.sync.withLock
  * with the saved target used for navigation only, or the live session the application coordinator owns
  * on a cold start.
  */
-data class ModularDeviceScreenState(val address: String?, val pilotState: ModularPilotState)
+data class ModularDeviceScreenState(val address: String?, val sessionState: DeviceSessionState)
 
 /** Which stored quick-preset action produced [ModularStoredPresetFeedback]. */
 enum class ModularStoredPresetAction { APPLY, SAVE, TOGGLE, DELETE }
@@ -92,13 +92,13 @@ sealed interface ModularStoredPresetFeedback {
     data class Result(
         override val name: String,
         override val action: ModularStoredPresetAction,
-        val result: ModularPilotStoredPresetResult,
+        val result: SessionStoredPresetResult,
     ) : ModularStoredPresetFeedback
 
     data class Failure(
         override val name: String,
         override val action: ModularStoredPresetAction,
-        val failure: ModularPilotOperationError,
+        val failure: SessionOperationError,
     ) : ModularStoredPresetFeedback
 }
 
@@ -212,7 +212,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
     private val phoneLinkMonitor: PhoneLinkMonitor,
     private val modularDeviceService: ModularDeviceService,
     private val modularCoordinator: AutoConnectCoordinator,
-    private val modularPilotSurfacePresenter: ModularPilotSurfacePresenter,
+    private val deviceSurfacePresenter: DeviceSurfacePresenter,
     private val savedDevices: SavedDevicesCatalog,
     private val storedPresets: StoredQuickPresetLibrary,
     val version2BreakingChangesMessage: Version2BreakingChangesMessage,
@@ -239,12 +239,12 @@ class OpenSCQ30RootViewModel @Inject constructor(
 
     private val modularWriter = ModularSettingsWriter(
         scope = viewModelScope,
-        sessionState = modularCoordinator.pilotState,
+        sessionState = modularCoordinator.sessionState,
         writeSetting = { settingId, value, snapshotRevision, sessionToken ->
-            modularDeviceService.writeSetting(settingId, value, snapshotRevision, sessionToken).toPilotWriteOutcome()
+            modularDeviceService.writeSetting(settingId, value, snapshotRevision, sessionToken).toSessionWriteOutcome()
         },
         writeLiveEqualizer = { value, snapshotRevision, sessionToken ->
-            modularDeviceService.setEqualizerLive(value, snapshotRevision, sessionToken).toPilotLiveEqualizerOutcome()
+            modularDeviceService.setEqualizerLive(value, snapshotRevision, sessionToken).toSessionLiveEqualizerOutcome()
         },
         isPhoneLinkBlocked = { modularPhoneLinkBlocked() },
     )
@@ -280,11 +280,11 @@ class OpenSCQ30RootViewModel @Inject constructor(
      * another device's snapshot to the selected card.
      */
     val modularScreenState: StateFlow<ModularDeviceScreenState?> = combine(
-        deviceServiceConnection.modularPilotStateFlow,
+        deviceServiceConnection.sessionStateFlow,
         deviceServiceConnection.modularTargetAddressFlow,
         modularSelectionState,
     ) { state, target, selection ->
-        if (state == null || target == null || state.view.connection is ModularPilotConnection.Closed) {
+        if (state == null || target == null || state.view.connection is SessionConnection.Closed) {
             return@combine null
         }
         val address = selection?.address ?: target
@@ -304,19 +304,19 @@ class OpenSCQ30RootViewModel @Inject constructor(
      * target yet, such as on a cold start of the Activity. Derived from the application-scoped coordinator
      * rather than the service binding; the virtual demo and a closed session are excluded.
      */
-    val modularLiveSessionState: StateFlow<ModularDeviceScreenState?> = modularCoordinator.pilotState
+    val modularLiveSessionState: StateFlow<ModularDeviceScreenState?> = modularCoordinator.sessionState
         .map { state -> liveModularSession(state, modularCoordinator.activeTargetAddress()) }
         .stateIn(
             viewModelScope,
             SharingStarted.Eagerly,
             // The coordinator already owns the session when this view model is created on a cold start, so the
             // first composition of the list must not wait for the first emission.
-            liveModularSession(modularCoordinator.pilotState.value, modularCoordinator.activeTargetAddress()),
+            liveModularSession(modularCoordinator.sessionState.value, modularCoordinator.activeTargetAddress()),
         )
 
-    private fun liveModularSession(state: ModularPilotState, activeTargetAddress: String?): ModularDeviceScreenState? {
+    private fun liveModularSession(state: DeviceSessionState, activeTargetAddress: String?): ModularDeviceScreenState? {
         if (activeTargetAddress.isNullOrBlank() || state.savedTarget?.matches(activeTargetAddress) != true ||
-            state.view.connection is ModularPilotConnection.Closed
+            state.view.connection is SessionConnection.Closed
         ) {
             return null
         }
@@ -357,12 +357,12 @@ class OpenSCQ30RootViewModel @Inject constructor(
         left != null && right != null && left.equals(right, ignoreCase = true)
 
     private fun modularSlotModel(): String? =
-        modularScreenState.value?.pilotState?.view?.connection?.confirmedSnapshot()?.model
+        modularScreenState.value?.sessionState?.view?.connection?.confirmedSnapshot()?.model
             ?.let(::legacyDeviceModelKey)
 
     /** Featured-setting slots of the displayed model, in the same Room rows the notification uses. */
     val modularFeaturedSettingSlots: StateFlow<List<String?>> = modularScreenState
-        .map { it?.pilotState?.view?.connection?.confirmedSnapshot()?.model?.let(::legacyDeviceModelKey) }
+        .map { it?.sessionState?.view?.connection?.confirmedSnapshot()?.model?.let(::legacyDeviceModelKey) }
         .distinctUntilChanged()
         .flatMapLatest { model ->
             if (model == null) flowOf(emptyList()) else featuredSettingSlotDao.allSettingIds(model)
@@ -372,7 +372,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
 
     /** Quick-preset slots of the displayed model, in the same Room rows the notification uses. */
     val modularQuickPresetSlots: StateFlow<List<String?>> = modularScreenState
-        .map { it?.pilotState?.view?.connection?.confirmedSnapshot()?.model?.let(::legacyDeviceModelKey) }
+        .map { it?.sessionState?.view?.connection?.confirmedSnapshot()?.model?.let(::legacyDeviceModelKey) }
         .distinctUntilChanged()
         .flatMapLatest { model ->
             if (model == null) flowOf(emptyList()) else quickPresetSlotDao.allNames(model)
@@ -380,7 +380,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
         .map { slots -> List(2) { slots.getOrNull(it) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), listOf(null, null))
 
-    fun refreshNotification() = modularPilotSurfacePresenter.refresh()
+    fun refreshNotification() = deviceSurfacePresenter.refresh()
 
     fun setModularFeaturedSettingSlot(index: Int, settingId: String?) {
         val model = modularSlotModel() ?: return
@@ -390,7 +390,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
             } else {
                 featuredSettingSlotDao.upsert(FeaturedSettingSlot(model, index, settingId))
             }
-            modularPilotSurfacePresenter.refresh()
+            deviceSurfacePresenter.refresh()
         }
     }
 
@@ -408,7 +408,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
                     quickPresetSlotDao.upsert(QuickPresetSlot(model, index, name))
                 }
             }
-            modularPilotSurfacePresenter.refresh()
+            deviceSurfacePresenter.refresh()
         }
     }
 
@@ -432,15 +432,15 @@ class OpenSCQ30RootViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
-            modularCoordinator.pilotState.collect { state ->
+            modularCoordinator.sessionState.collect { state ->
                 val retry = restoredRetry
                 if (retry != null && state.sequence > retry.sequence) restoredRetry = null
                 val selection = modularSelectionState.value
                 if (selection != null && state.targetKey > selection.startTargetKey &&
                     state.savedTarget?.matches(selection.address) == true &&
                     (
-                        state.view.connection is ModularPilotConnection.Failed ||
-                            state.view.connection is ModularPilotConnection.Closed
+                        state.view.connection is SessionConnection.Failed ||
+                            state.view.connection is SessionConnection.Closed
                         )
                 ) {
                     pendingSelectionAddress = null
@@ -453,7 +453,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
                 val address = screen?.address ?: return@collect
                 val selection = modularSelectionState.value
                 if (!sameModularTarget(address, deviceServiceConnection.modularTargetAddressFlow.value) ||
-                    modularCoordinator.pilotState.value.savedTarget?.matches(address) != true ||
+                    modularCoordinator.sessionState.value.savedTarget?.matches(address) != true ||
                     (selection != null && !sameModularTarget(address, selection.address))
                 ) {
                     return@collect
@@ -473,21 +473,21 @@ class OpenSCQ30RootViewModel @Inject constructor(
             restoredRetry = null
             return
         }
-        val current = modularCoordinator.pilotState.value
+        val current = modularCoordinator.sessionState.value
         val targetAddress = deviceServiceConnection.modularTargetAddressFlow.value
         val sameTarget =
             sameModularTarget(targetAddress, macAddress) && current.savedTarget?.matches(macAddress) == true
 
         // The binding can still report this target while a different service start is in flight.
         // Send a new start to supersede the pending request before adopting the bound target.
-        if (pendingAddress == null && sameTarget && current.view.connection !is ModularPilotConnection.Closed) {
+        if (pendingAddress == null && sameTarget && current.view.connection !is SessionConnection.Closed) {
             restoredRetry = null
             // Keep the bound state until the coordinator publishes the result of a retry. The revision guard may
             // refuse a queued retry after a close, so it must not leave a local Connecting marker behind.
             modularSelectionState.value = ModularSelection(macAddress, current.sequence - 1, current.targetKey - 1)
             lastSelectedMacAddress = macAddress
             bindDeviceService()
-            if (!current.awaitingAudioProfile && current.view.connection is ModularPilotConnection.Failed) {
+            if (!current.awaitingAudioProfile && current.view.connection is SessionConnection.Failed) {
                 modularWriter.resetForNewSelection()
                 modularCoordinator.requestSessionOpen(expectedRevision = current.sequence)
             }
@@ -516,19 +516,19 @@ class OpenSCQ30RootViewModel @Inject constructor(
 
     fun submitSettingWrites(displayed: ModularDeviceScreenState, settingValues: List<Pair<String, Value>>) {
         if (!canWriteDisplayedSettings(displayed)) return
-        modularWriter.submitSettingWrites(displayed.pilotState, settingValues)
+        modularWriter.submitSettingWrites(displayed.sessionState, settingValues)
     }
 
     /** Publishes one live equalizer curve for the snapshot the bands were displayed from. */
     fun setModularLiveEqualizer(displayed: ModularDeviceScreenState, values: List<Short>) {
         if (!canWriteDisplayedSettings(displayed)) return
-        modularWriter.submitLiveEqualizer(displayed.pilotState, values)
+        modularWriter.submitLiveEqualizer(displayed.sessionState, values)
     }
 
     private fun canWriteDisplayedSettings(displayed: ModularDeviceScreenState): Boolean =
         displayed == modularScreenState.value &&
-            displayed.pilotState.sequence == modularCoordinator.pilotState.value.sequence &&
-            displayed.pilotState.view.connection is ModularPilotConnection.Ready &&
+            displayed.sessionState.sequence == modularCoordinator.sessionState.value.sequence &&
+            displayed.sessionState.view.connection is SessionConnection.Ready &&
             !modularPhoneLinkBlocked()
 
     private fun modularPhoneLinkBlocked(): Boolean {
@@ -540,19 +540,19 @@ class OpenSCQ30RootViewModel @Inject constructor(
      * A lost phone link invalidates the currently displayed Ready session too.
      * After the link returns, a newly synchronized session must be Ready to clear the block.
      *
-     * The gate reads the same shared pilot state and uses the same session token as
-     * the service, pilot view model and surface presenter, so every owner derives its block from one
+     * The gate reads the same shared session state and uses the same session token as
+     * the service, demo view model and surface presenter, so every owner derives its block from one
      * fact rather than from an owner-specific marker.
      */
     @Synchronized
     private fun updatePhoneLinkBlocked(signals: PhoneLinkSignals) {
-        val pilot = modularCoordinator.pilotState.value
-        val ready = pilot.view.connection is ModularPilotConnection.Ready
+        val current = modularCoordinator.sessionState.value
+        val ready = current.view.connection is SessionConnection.Ready
         val freshness = phoneLinkGate.update(
             signals = signals,
             address = modularCoordinator.activeTargetAddress(),
             liveSession = ready,
-            sessionToken = pilot.sessionToken,
+            sessionToken = current.sessionToken,
             ready = ready,
         )
         _phoneLinkBlockedState.value = freshness.blocked
@@ -573,10 +573,10 @@ class OpenSCQ30RootViewModel @Inject constructor(
         }
         viewModelScope.launch {
             modularScreenState.collect { screen ->
-                val connection = screen?.pilotState?.view?.connection
+                val connection = screen?.sessionState?.view?.connection
                 val model = connection?.confirmedSnapshot()?.model
-                val token = screen?.pilotState?.sessionToken
-                val generation = screen?.pilotState?.view?.generation
+                val token = screen?.sessionState?.sessionToken
+                val generation = screen?.sessionState?.view?.generation
                 val current = _modularStoredPresets.value
                 val replaced = model != current.model || token != current.sessionToken ||
                     generation != current.generation
@@ -602,7 +602,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
                     // publish the list it read into this state.
                     if (model != null) launch { reloadStoredPresets(model) }
                 } else {
-                    _modularStoredPresets.update { it.withAppliedPreset(screen?.pilotState?.lastAppliedPreset) }
+                    _modularStoredPresets.update { it.withAppliedPreset(screen?.sessionState?.lastAppliedPreset) }
                 }
             }
         }
@@ -632,7 +632,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
         applications.reconcile(model, through) { record ->
             records.any { it.name == record.name && it.revision == record.revision }
         }
-        val mark = modularScreenState.value?.pilotState?.lastAppliedPreset
+        val mark = modularScreenState.value?.sessionState?.lastAppliedPreset
         _modularStoredPresets.update { state ->
             state.copy(
                 presets = records,
@@ -643,8 +643,8 @@ class OpenSCQ30RootViewModel @Inject constructor(
 
     private fun readyModularScreen(): Pair<ModularDeviceScreenState, String>? {
         val screen = modularScreenState.value ?: return null
-        if (screen.pilotState.view.connection !is ModularPilotConnection.Ready) return null
-        val model = screen.pilotState.view.connection.confirmedSnapshot()?.model ?: return null
+        if (screen.sessionState.view.connection !is SessionConnection.Ready) return null
+        val model = screen.sessionState.view.connection.confirmedSnapshot()?.model ?: return null
         return screen to model
     }
 
@@ -659,8 +659,8 @@ class OpenSCQ30RootViewModel @Inject constructor(
     fun applyModularStoredPreset(target: ModularStoredPresetActionTarget) {
         val (screen, model) = readyModularScreen() ?: return
         if (modularPhoneLinkBlocked()) return
-        val token = screen.pilotState.sessionToken ?: return
-        val generation = screen.pilotState.view.generation
+        val token = screen.sessionState.sessionToken ?: return
+        val generation = screen.sessionState.view.generation
         if (target.model != model || target.sessionToken != token || target.generation != generation) return
         if (!_modularStoredPresets.value.admitsStoredPresetTarget(target)) return
         val name = target.name
@@ -670,7 +670,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
                 val result = modularCoordinator.presetApplications.apply(
                     storedPresets,
                     StoredQuickPresetTarget(model, name, target.revision, token, generation),
-                    screen.pilotState.view.revision,
+                    screen.sessionState.view.revision,
                     ::modularPhoneLinkBlocked,
                 ) ?: return@launch
                 ModularStoredPresetFeedback.Result(name, ModularStoredPresetAction.APPLY, result)
@@ -686,8 +686,8 @@ class OpenSCQ30RootViewModel @Inject constructor(
             }
             _modularStoredPresets.update { it.withLatestFeedback(attempt, feedback) }
             val outcome = (feedback as? ModularStoredPresetFeedback.Result)?.result?.outcome
-            if (outcome is ModularPilotWriteOutcome.Rejected &&
-                outcome.reason == ModularPilotRejection.STALE_STORED_PRESET
+            if (outcome is SessionWriteOutcome.Rejected &&
+                outcome.reason == SessionRejection.STALE_STORED_PRESET
             ) {
                 reloadStoredPresets(model)
             }
@@ -719,7 +719,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
         storedPresets.save(
             modularDeviceService,
             name,
-            screen.pilotState.view.revision,
+            screen.sessionState.view.revision,
             token,
         )
     }
@@ -731,7 +731,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
                 target.toBridgeTarget(),
                 settingId,
                 enabled,
-                screen.pilotState.view.revision,
+                screen.sessionState.view.revision,
                 token,
             )
         }
@@ -741,7 +741,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
             storedPresets.delete(
                 modularDeviceService,
                 target.toBridgeTarget(),
-                screen.pilotState.view.revision,
+                screen.sessionState.view.revision,
                 token,
             )
         }
@@ -794,8 +794,8 @@ class OpenSCQ30RootViewModel @Inject constructor(
     ) {
         val (screen, model) = readyModularScreen() ?: return
         if (modularPhoneLinkBlocked()) return
-        val token = screen.pilotState.sessionToken ?: return
-        val generation = screen.pilotState.view.generation
+        val token = screen.sessionState.sessionToken ?: return
+        val generation = screen.sessionState.view.generation
         val attempt = ++presetFeedbackAttempt
         val delete = action == ModularStoredPresetAction.DELETE
         viewModelScope.launch {
@@ -805,14 +805,14 @@ class OpenSCQ30RootViewModel @Inject constructor(
                     val wrongConnection = target != null &&
                         (target.model != model || target.sessionToken != token || target.generation != generation)
                     if (wrongConnection || !isCurrentStoredPresetSession(model, token, generation)) {
-                        return@withLock ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_SESSION)
+                        return@withLock SessionWriteOutcome.Rejected(SessionRejection.STALE_SESSION)
                     }
                     if (target != null && !_modularStoredPresets.value.admitsStoredPresetTarget(target)) {
-                        return@withLock ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_STORED_PRESET)
+                        return@withLock SessionWriteOutcome.Rejected(SessionRejection.STALE_STORED_PRESET)
                     }
                     if (modularPhoneLinkBlocked()) return@launch
-                    val result = write(screen, model, token).toPilotWriteOutcome()
-                    if (delete && result is ModularPilotWriteOutcome.Applied) {
+                    val result = write(screen, model, token).toSessionWriteOutcome()
+                    if (delete && result is SessionWriteOutcome.Applied) {
                         try {
                             cleanupFailed = !clearSlotsIfStillDeleted(model, name)
                         } catch (cancellation: CancellationException) {
@@ -823,8 +823,8 @@ class OpenSCQ30RootViewModel @Inject constructor(
                     }
                     result
                 }
-                if (appliedToStore is ModularPilotWriteOutcome.Rejected &&
-                    appliedToStore.reason == ModularPilotRejection.STALE_STORED_PRESET &&
+                if (appliedToStore is SessionWriteOutcome.Rejected &&
+                    appliedToStore.reason == SessionRejection.STALE_STORED_PRESET &&
                     attempt == presetFeedbackAttempt && isCurrentStoredPresetSession(model, token, generation)
                 ) {
                     reloadStoredPresets(model)
@@ -832,23 +832,23 @@ class OpenSCQ30RootViewModel @Inject constructor(
                 val outcome = appliedToStore.unconfirmedOnPhoneLinkBlock(modularPhoneLinkBlocked())
                 // A confirmed local edit still invalidates the displayed record and notification
                 // even if the phone link went away before the result reached the screen.
-                val confirmedEdit = target != null && appliedToStore is ModularPilotWriteOutcome.Applied
-                val shouldReload = confirmedEdit || outcome is ModularPilotWriteOutcome.Applied
+                val confirmedEdit = target != null && appliedToStore is SessionWriteOutcome.Applied
+                val shouldReload = confirmedEdit || outcome is SessionWriteOutcome.Applied
                 if (shouldReload && isCurrentStoredPresetStore(model, token)) {
-                    modularPilotSurfacePresenter.refresh()
+                    deviceSurfacePresenter.refresh()
                     reloadStoredPresets(model)
                 }
                 if (cleanupFailed) {
                     ModularStoredPresetFeedback.Failure(
                         name,
                         action,
-                        ModularPilotOperationError.LOCAL_STORAGE_UNAVAILABLE,
+                        SessionOperationError.LOCAL_STORAGE_UNAVAILABLE,
                     )
                 } else {
                     ModularStoredPresetFeedback.Result(
                         name,
                         action,
-                        ModularPilotStoredPresetResult(outcome, 0, 0L),
+                        SessionStoredPresetResult(outcome, 0, 0L),
                     )
                 }
             } catch (cancellation: CancellationException) {
@@ -881,14 +881,14 @@ class OpenSCQ30RootViewModel @Inject constructor(
         is ModularServiceException -> ModularStoredPresetFeedback.Failure(
             name,
             action,
-            failure.toPilotOperationError(),
+            failure.toSessionOperationError(),
         )
 
         is ModularSessionReplacedException -> ModularStoredPresetFeedback.Result(
             name,
             action,
-            ModularPilotStoredPresetResult(
-                ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_SESSION),
+            SessionStoredPresetResult(
+                SessionWriteOutcome.Rejected(SessionRejection.STALE_SESSION),
                 0,
                 0L,
             ),
@@ -897,18 +897,18 @@ class OpenSCQ30RootViewModel @Inject constructor(
         is ModularSessionNotOpenException -> ModularStoredPresetFeedback.Failure(
             name,
             action,
-            ModularPilotOperationError.NOT_OPEN,
+            SessionOperationError.NOT_OPEN,
         )
 
         else -> ModularStoredPresetFeedback.Failure(
             name,
             action,
-            ModularPilotOperationError.NOT_READY,
+            SessionOperationError.NOT_READY,
         )
     }
 
-    fun setModularPeerAction(displayed: ModularPilotState, peer: ModularPilotPeer, action: ModularPilotPeerAction) {
-        if (displayed != modularScreenState.value?.pilotState || modularPhoneLinkBlocked()) return
+    fun setModularPeerAction(displayed: DeviceSessionState, peer: SessionPeer, action: SessionPeerAction) {
+        if (displayed != modularScreenState.value?.sessionState || modularPhoneLinkBlocked()) return
         modularWriter.submitPeerAction(
             displayed,
             peer.id,
@@ -919,14 +919,14 @@ class OpenSCQ30RootViewModel @Inject constructor(
                 action = peerAction.toBinding(),
                 snapshotRevision = snapshotRevision,
                 sessionToken = sessionToken,
-            ).toPilotWriteOutcome()
+            ).toSessionWriteOutcome()
         }
     }
 
-    fun refreshPeers(displayed: ModularPilotState) {
-        if (displayed.view.connection !is ModularPilotConnection.Ready) return
+    fun refreshPeers(displayed: DeviceSessionState) {
+        if (displayed.view.connection !is SessionConnection.Ready) return
         modularWriter.submitPeerRefresh(displayed) { snapshotRevision, sessionToken ->
-            modularDeviceService.refreshPeers(snapshotRevision, sessionToken).toPilotWriteOutcome()
+            modularDeviceService.refreshPeers(snapshotRevision, sessionToken).toSessionWriteOutcome()
         }
     }
 
@@ -936,10 +936,10 @@ class OpenSCQ30RootViewModel @Inject constructor(
      * The read stays silent and is skipped while this writer is busy; the result tells the loop
      * whether it may keep polling.
      */
-    suspend fun refreshPeersAutomatically(displayed: ModularPilotState): Boolean {
-        if (displayed.view.connection !is ModularPilotConnection.Ready) return true
+    suspend fun refreshPeersAutomatically(displayed: DeviceSessionState): Boolean {
+        if (displayed.view.connection !is SessionConnection.Ready) return true
         return modularWriter.refreshPeersForLoop(displayed) { snapshotRevision, sessionToken ->
-            modularDeviceService.refreshPeers(snapshotRevision, sessionToken).toPilotWriteOutcome()
+            modularDeviceService.refreshPeers(snapshotRevision, sessionToken).toSessionWriteOutcome()
         }
     }
 
@@ -965,8 +965,8 @@ class OpenSCQ30RootViewModel @Inject constructor(
     }
 
     private fun retryRestoredDevice(address: String) {
-        val state = modularCoordinator.pilotState.value
-        if (restoredRetry != null || state.view.connection !is ModularPilotConnection.Closed ||
+        val state = modularCoordinator.sessionState.value
+        if (restoredRetry != null || state.view.connection !is SessionConnection.Closed ||
             state.savedTarget?.matches(address) == false
         ) {
             return
@@ -977,7 +977,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
             try {
                 val saved = savedDevices.list().firstOrNull { sameModularTarget(it.macAddress, request.address) }
                 if (restoredRetry !== request ||
-                    modularCoordinator.pilotState.value.sequence != request.sequence
+                    modularCoordinator.sessionState.value.sequence != request.sequence
                 ) {
                     return@launch
                 }
@@ -988,7 +988,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
                 }
             } catch (_: SavedDevicesCatalogException) {
                 if (restoredRetry === request &&
-                    modularCoordinator.pilotState.value.sequence == request.sequence
+                    modularCoordinator.sessionState.value.sequence == request.sequence
                 ) {
                     toastHandler.add(R.string.session_reason_connection_failed, Toast.LENGTH_SHORT)
                 }
@@ -999,13 +999,13 @@ class OpenSCQ30RootViewModel @Inject constructor(
     }
 
     internal fun retryModularConnection(displayed: ModularDeviceScreenState) {
-        val state = displayed.pilotState
+        val state = displayed.sessionState
         if (displayed != modularScreenState.value || state.awaitingAudioProfile) return
-        if (modularCoordinator.pilotState.value.sequence != state.sequence) return
+        if (modularCoordinator.sessionState.value.sequence != state.sequence) return
         val view = state.view
         val connection = view.connection
-        if (connection is ModularPilotConnection.Reconnecting || connection is ModularPilotConnection.ReadOnly ||
-            (connection is ModularPilotConnection.Ready && view.peerReadRequiresReconnect)
+        if (connection is SessionConnection.Reconnecting || connection is SessionConnection.ReadOnly ||
+            (connection is SessionConnection.Ready && view.peerReadRequiresReconnect)
         ) {
             // These states still own a session or attempt. Retry starts fresh synchronization.
             modularCoordinator.requestSessionReopen(expectedRevision = state.sequence)

@@ -29,8 +29,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.oppzippy.openscq30.R
-import com.oppzippy.openscq30.features.modular.ModularPilotPeer
-import com.oppzippy.openscq30.features.modular.ModularPilotPeerAction
+import com.oppzippy.openscq30.features.modular.SessionPeer
+import com.oppzippy.openscq30.features.modular.SessionPeerAction
 
 /**
  * Remembered multipoint sources of the confirmed snapshot.
@@ -64,9 +64,9 @@ internal data class ModularSourcePresentation(
 internal class ModularSourceLabelMemory {
     private val fallbackOrdinals = mutableMapOf<Long, Int>()
 
-    fun labels(peers: List<ModularPilotPeer>): Map<Long, ModularSourceLabel> = presentation(peers).labels
+    fun labels(peers: List<SessionPeer>): Map<Long, ModularSourceLabel> = presentation(peers).labels
 
-    fun presentation(peers: List<ModularPilotPeer>): ModularSourcePresentation {
+    fun presentation(peers: List<SessionPeer>): ModularSourcePresentation {
         // The control marker is decided once per confirmed list by the shared Rust rule (ADR-0006).
         // Defend against malformed DTOs with multiple controlling claims or repeated opaque identities.
         val ambiguousControls = peers.count { peer -> peer.controlsThisDevice == true } > 1
@@ -98,8 +98,8 @@ internal class ModularSourceLabelMemory {
  * A changed confirmed list invalidates the selection, so a delayed confirmation can never send an action
  * for a token chosen from a stale list.
  */
-internal data class ModularSourceSelection(val peerId: Long, val peers: List<ModularPilotPeer>) {
-    fun currentPeer(peers: List<ModularPilotPeer>): ModularPilotPeer? =
+internal data class ModularSourceSelection(val peerId: Long, val peers: List<SessionPeer>) {
+    fun currentPeer(peers: List<SessionPeer>): SessionPeer? =
         if (peers == this.peers) peers.singleOrNull { it.id == peerId } else null
 }
 
@@ -132,10 +132,10 @@ private fun usableSourceName(raw: String?): String? {
 
 @Composable
 internal fun ModularPeerSources(
-    peers: List<ModularPilotPeer>?,
+    peers: List<SessionPeer>?,
     labelMemory: ModularSourceLabelMemory,
     enabled: Boolean,
-    onAction: (ModularPilotPeer, ModularPilotPeerAction) -> Unit,
+    onAction: (SessionPeer, SessionPeerAction) -> Unit,
     onRefresh: (() -> Unit)? = null,
 ) {
     if (peers == null) return
@@ -178,7 +178,7 @@ internal fun ModularPeerSources(
                     modifier = Modifier.testTag("modular_source_confirm_disconnect_current_${candidate.id}"),
                     onClick = {
                         disconnectSelection = null
-                        if (enabled) onAction(candidate, ModularPilotPeerAction.DISCONNECT)
+                        if (enabled) onAction(candidate, SessionPeerAction.DISCONNECT)
                     },
                 ) { Text(stringResource(R.string.modular_source_disconnect)) }
             },
@@ -200,7 +200,7 @@ internal fun ModularPeerSources(
                     modifier = Modifier.testTag("modular_source_confirm_forget_${candidate.id}"),
                     onClick = {
                         forgetSelection = null
-                        if (enabled) onAction(candidate, ModularPilotPeerAction.FORGET)
+                        if (enabled) onAction(candidate, SessionPeerAction.FORGET)
                     },
                 ) { Text(stringResource(R.string.modular_source_forget)) }
             },
@@ -322,7 +322,7 @@ internal fun ModularPeerSources(
                                         if (controlsThisDevice[peer.id] != false) {
                                             disconnectSelection = ModularSourceSelection(peer.id, peers)
                                         } else {
-                                            onAction(peer, ModularPilotPeerAction.DISCONNECT)
+                                            onAction(peer, SessionPeerAction.DISCONNECT)
                                         }
                                     }
                                 }
@@ -334,7 +334,7 @@ internal fun ModularPeerSources(
                                     enabled = actionsEnabled,
                                     outlined = true,
                                 ) {
-                                    if (actionsEnabled) onAction(peer, ModularPilotPeerAction.CONNECT)
+                                    if (actionsEnabled) onAction(peer, SessionPeerAction.CONNECT)
                                 }
                             }
                             PeerActionButton(

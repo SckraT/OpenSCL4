@@ -15,7 +15,7 @@ internal object SystemNotificationChannels {
     const val AUTO_CONNECT = "com.oppzippy.openscq30.notification.AutoConnectChannel"
 
     fun ensureDevice(context: Context, createIfMissing: Boolean = true) =
-        ensure(context, DEVICE, context.getString(R.string.modular_pilot_notification_channel), createIfMissing)
+        ensure(context, DEVICE, context.getString(R.string.device_action_notification_channel), createIfMissing)
 
     fun ensureAutoConnect(context: Context, createIfMissing: Boolean = true) =
         ensure(context, AUTO_CONNECT, context.getString(R.string.auto_connect_notification_channel), createIfMissing)

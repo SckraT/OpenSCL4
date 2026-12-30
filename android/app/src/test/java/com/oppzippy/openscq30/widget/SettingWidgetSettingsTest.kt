@@ -1,9 +1,9 @@
 package com.oppzippy.openscq30.widget
 
-import com.oppzippy.openscq30.features.modular.ModularPilotAvailability
-import com.oppzippy.openscq30.features.modular.ModularPilotAvailabilityReason
-import com.oppzippy.openscq30.features.modular.ModularPilotCatalogEntry
-import com.oppzippy.openscq30.features.modular.ModularPilotSettingKind
+import com.oppzippy.openscq30.features.modular.SessionAvailability
+import com.oppzippy.openscq30.features.modular.SessionAvailabilityReason
+import com.oppzippy.openscq30.features.modular.SessionCatalogEntry
+import com.oppzippy.openscq30.features.modular.SessionSettingKind
 import com.oppzippy.openscq30.lib.bindings.AvailabilityReason
 import com.oppzippy.openscq30.lib.wrapper.Select
 import com.oppzippy.openscq30.lib.wrapper.Setting
@@ -17,15 +17,15 @@ import org.junit.Test
 
 class SettingWidgetSettingsTest {
     private fun widgetSettings(selected: List<String>, settings: Map<String, Setting>): List<WidgetSetting> {
-        val reason = ModularPilotAvailabilityReason.REQUIRES_BOTH_EARBUDS
+        val reason = SessionAvailabilityReason.REQUIRES_BOTH_EARBUDS
         val entries = settings.map { (id, value) ->
             val admission = when {
-                "twsStatus" !in settings -> ModularPilotAvailability.Available
-                id == "ldac" -> ModularPilotAvailability.ReadOnly(reason)
-                id == "volumeAdjustments" -> ModularPilotAvailability.Unavailable(reason)
-                else -> ModularPilotAvailability.Available
+                "twsStatus" !in settings -> SessionAvailability.Available
+                id == "ldac" -> SessionAvailability.ReadOnly(reason)
+                id == "volumeAdjustments" -> SessionAvailability.Unavailable(reason)
+                else -> SessionAvailability.Available
             }
-            ModularPilotCatalogEntry(id, "sound", ModularPilotSettingKind.CONTROL, value, admission)
+            SessionCatalogEntry(id, "sound", SessionSettingKind.CONTROL, value, admission)
         }
         return modularWidgetRows(selected, entries, writable = true)
     }

@@ -128,8 +128,8 @@ class ModularA3028A3029AutoPowerOffTest {
                     }
                 }
 
-                val pilotSnapshot = snapshot.toPilotSnapshot()
-                val content = pilotSnapshot.toDeviceSettingsContent()
+                val sessionSnapshot = snapshot.toSessionSnapshot()
+                val content = sessionSnapshot.toDeviceSettingsContent()
                 assertTrue(
                     "$code: the standard screen carries autoPowerOff",
                     content.settings.any {
@@ -198,7 +198,7 @@ class ModularA3028A3029AutoPowerOffTest {
                     snapshot.catalog.firstOrNull { it.settingId == "autoPowerOff" },
                 )
 
-                val content = snapshot.toPilotSnapshot().toDeviceSettingsContent()
+                val content = snapshot.toSessionSnapshot().toDeviceSettingsContent()
                 assertNull(
                     "$code/$variant: no availability entry for an absent row",
                     content.availability["autoPowerOff"],
@@ -287,8 +287,8 @@ class ModularA3028A3029AutoPowerOffTest {
         is WidgetSetting.Blocked -> settingId
     }
 
-    private fun com.oppzippy.openscq30.lib.bindings.ModularSnapshot.toTestSurface(): ModularPilotSurface.Ready =
-        ModularPilotSurface.Ready(
+    private fun com.oppzippy.openscq30.lib.bindings.ModularSnapshot.toTestSurface(): DeviceSurface.Ready =
+        DeviceSurface.Ready(
             deviceLabel = model,
             firmware = firmware,
             mode = null,
@@ -297,7 +297,7 @@ class ModularA3028A3029AutoPowerOffTest {
             ldacAvailability = null,
             writable = true,
             revision = 7L,
-            catalog = catalog.map { it.toPilotCatalogEntry() },
+            catalog = catalog.map { it.toSessionCatalogEntry() },
         )
 
     /**

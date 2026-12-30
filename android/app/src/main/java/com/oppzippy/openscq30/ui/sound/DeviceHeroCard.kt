@@ -188,7 +188,7 @@ internal fun DeviceStatusPill(state: ActiveDeviceState?, isDemo: Boolean = false
         isDemo && state == null -> R.string.demo
         state == ActiveDeviceState.Connected -> R.string.connected
         state == ActiveDeviceState.Connecting -> R.string.sound_device_connecting
-        state == ActiveDeviceState.ReadOnly -> R.string.modular_pilot_status_read_only
+        state == ActiveDeviceState.ReadOnly -> R.string.session_status_read_only
         else -> R.string.sound_device_not_connected
     }
     DeviceBadge(state = state, text = stringResource(text))

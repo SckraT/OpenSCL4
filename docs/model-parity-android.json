@@ -133,7 +133,7 @@
     {
       "id": "ldac-tile.read",
       "kind": "read",
-      "description": "Состояние плитки LDAC из legacy-службы или модульного пилота: enabled + доступность."
+      "description": "Состояние плитки LDAC из legacy-службы или сессии устройства: enabled + доступность."
     },
     {
       "id": "ldac-tile.write",
@@ -8653,7 +8653,7 @@
             "test:android/src/modular/parity_a3955_tests.rs::eof_on_the_real_rfcomm_queue_after_the_action_frame_is_confirmation_interrupted",
             "test:android/src/modular/parity_a3955_tests.rs::eof_after_the_rfcomm_acknowledged_action_stays_accepted_and_fails_only_the_connection",
             "test:android/src/modular/parity_a3955_tests.rs::closing_the_android_session_while_awaiting_the_ack_is_confirmation_interrupted_closed",
-            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularPilotMappingTest.kt::acknowledgementAmbiguityIsADistinctTypedFailureWithItsOwnMessage",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/SessionMappingTest.kt::acknowledgementAmbiguityIsADistinctTypedFailureWithItsOwnMessage",
             "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ClosedModeSystemSurfacesRobolectricTest.kt::theAmbiguousAcknowledgementMessageSaysNotSentAndDirectsReconnect",
             "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3955ImmersiveExperienceEndToEndTest.kt::a3955CatalogAndThreeExplicitActionsCrossTheGeneratedBindings",
             "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3955ImmersiveExperienceEndToEndTest.kt::lostAcknowledgementIsUnconfirmedAndItsLateFrameCannotConfirmOrResendTheNextAction",
@@ -8856,7 +8856,7 @@
             "test:android/src/modular/parity_a3955_tests.rs::eof_on_the_real_rfcomm_queue_after_the_action_frame_is_confirmation_interrupted",
             "test:android/src/modular/parity_a3955_tests.rs::eof_after_the_rfcomm_acknowledged_action_stays_accepted_and_fails_only_the_connection",
             "test:android/src/modular/parity_a3955_tests.rs::closing_the_android_session_while_awaiting_the_ack_is_confirmation_interrupted_closed",
-            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularPilotMappingTest.kt::acknowledgementAmbiguityIsADistinctTypedFailureWithItsOwnMessage",
+            "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/SessionMappingTest.kt::acknowledgementAmbiguityIsADistinctTypedFailureWithItsOwnMessage",
             "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ClosedModeSystemSurfacesRobolectricTest.kt::theAmbiguousAcknowledgementMessageSaysNotSentAndDirectsReconnect",
             "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3955ImmersiveExperienceEndToEndTest.kt::a3955CatalogAndThreeExplicitActionsCrossTheGeneratedBindings",
             "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/A3955ImmersiveExperienceEndToEndTest.kt::lostAcknowledgementIsUnconfirmedAndItsLateFrameCannotConfirmOrResendTheNextAction",
@@ -11141,7 +11141,7 @@
       "evidence": [
         "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularSystemSurfacesTest.kt::theWidgetConfigurationSourceIsTheModularSnapshotNotALegacyConnection",
         "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularSystemSurfacesTest.kt::aConnectingOrClosedStateHasNoWidgetConfigurationSource",
-        "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularPilotSurfaceTest.kt::widgetConfigurationUsesTheCurrentRevisionWithoutAnotherSessionUpdate"
+        "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/DeviceSurfaceTest.kt::widgetConfigurationUsesTheCurrentRevisionWithoutAnotherSessionUpdate"
       ]
     },
     {
@@ -11154,11 +11154,11 @@
       "legacySha": "6ffbed9c3f25a13d8ee49e5377dcf43092dd2192",
       "availability": "LDAC объявлен у 12 моделей: A3035, A3040, A3062, A3936, A3951, A3952, A3953, A3954, A3957, D1101, D1202, D1202C; у остальных 28 — STATE_UNAVAILABLE. При одном наушнике показывается значение и причина ReadOnly (clientSettingAvailability).",
       "values": "DeviceService._ldacState: (ldac as? Setting.ToggleSetting)?.value + clientSettingAvailability(settings, \"ldac\"); LdacTileState(enabled, availability).",
-      "newPath": "Плитка #430 читает общий снимок службы; модульная ветка пилота уже использует ModularPilotTile.state.",
+      "newPath": "Плитка #430 читает общий снимок службы; текущее значение берётся из DeviceTile.state.",
       "status": "verified",
       "evidence": [
         "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularSystemSurfacesTest.kt::theTileKeepsTheLastConfirmedValueButNotTheWriteDuringRecovery",
-        "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularPilotSurfaceTest.kt::aReadOnlyLdacFlagKeepsTheTileValueAndItsReason",
+        "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/DeviceSurfaceTest.kt::aReadOnlyLdacFlagKeepsTheTileValueAndItsReason",
         "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularSystemSurfacesInstrumentedTest.kt::ldacTileStateAndWriteUseTheSessionRevisionAndRefuseStaleSnapshots"
       ]
     },
@@ -11375,7 +11375,7 @@
       "status": "verified",
       "evidence": [
         "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularDeviceServiceTest.kt::closingTheServiceStopsAcceptingWritesAndReopeningStartsFresh",
-        "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularPilotSessionReplacementTest.kt::aDisconnectOfAReplacedSessionDoesNotCloseTheNewOne",
+        "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/SessionReplacementTest.kt::aDisconnectOfAReplacedSessionDoesNotCloseTheNewOne",
         "test:android/app/src/test/java/com/oppzippy/openscq30/features/autoconnect/AutoConnectCoordinatorTargetTest.kt::switchingToTheSecondDeviceOfOneModelReleasesTheFirstSessionFirst",
         "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularSystemSurfacesTest.kt::aStaleDisconnectNeverStopsTheServiceAndAFreshOneStopsTheSession"
       ]
@@ -11397,7 +11397,7 @@
         "test:android/app/src/test/java/com/oppzippy/openscq30/features/autoconnect/AutoConnectCoordinatorTargetTest.kt::anActiveRealSessionRecoversWithAutoConnectOffAndExplicitDisconnectCancelsIt",
         "test:android/app/src/test/java/com/oppzippy/openscq30/features/autoconnect/AutoConnectCoordinatorTargetTest.kt::theRecoveryWindowOfARealTargetEndsWithTheConfirmedSnapshotTheCauseAndRetry",
         "test:android/app/src/test/java/com/oppzippy/openscq30/features/autoconnect/AutoConnectCoordinatorTargetTest.kt::recoveryReResolvesTheCurrentRealServiceUuidInsteadOfReusingTheOldOne",
-        "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularPilotSurfaceTest.kt::reconnectingKeepsTheLastConfirmedValuesAndTheTypedCauseForTheWidget"
+        "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/DeviceSurfaceTest.kt::reconnectingKeepsTheLastConfirmedValuesAndTheTypedCauseForTheWidget"
       ]
     },
     {

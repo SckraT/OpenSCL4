@@ -51,7 +51,7 @@ import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.lifecycle.lifecycleScope
 import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
-import com.oppzippy.openscq30.features.modular.ModularPilotState
+import com.oppzippy.openscq30.features.modular.DeviceSessionState
 import com.oppzippy.openscq30.features.modular.legacyDeviceModelKey
 import com.oppzippy.openscq30.features.modular.snapshot
 import com.oppzippy.openscq30.features.modular.toDeviceSettingsContent
@@ -103,8 +103,8 @@ class SettingWidgetConfigurationActivity : ComponentActivity() {
         }
 
         lifecycleScope.launch {
-            modularCoordinator.pilotState.collectLatest { pilotState ->
-                val source = widgetConfigurationSource(pilotState)
+            modularCoordinator.sessionState.collectLatest { sessionState ->
+                val source = widgetConfigurationSource(sessionState)
                 configurationSource.value = source
                 if (source == null) {
                     enabledSettingIds.value = null
@@ -401,8 +401,8 @@ internal data class WidgetConfigurationSource(
 )
 
 /** Read the same confirmed snapshot as the notification and standard screen. */
-internal fun widgetConfigurationSource(pilotState: ModularPilotState): WidgetConfigurationSource? {
-    val snapshot = pilotState.snapshot() ?: return null
+internal fun widgetConfigurationSource(sessionState: DeviceSessionState): WidgetConfigurationSource? {
+    val snapshot = sessionState.snapshot() ?: return null
     val content = snapshot.toDeviceSettingsContent()
     return WidgetConfigurationSource(
         modelKey = legacyDeviceModelKey(snapshot.model),

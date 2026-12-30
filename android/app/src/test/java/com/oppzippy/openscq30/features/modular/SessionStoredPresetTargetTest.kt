@@ -29,7 +29,7 @@ import org.junit.Test
  * must not act on the session that replaced it. The list itself is cleared with the session, and only
  * the newest read of a session may publish.
  */
-class ModularPilotStoredPresetTargetTest {
+class SessionStoredPresetTargetTest {
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
 
@@ -46,8 +46,8 @@ class ModularPilotStoredPresetTargetTest {
         val record = StoredQuickPresetIdentity("В дороге", 7L)
         val library = FakeStoredQuickPresetLibrary(
             identitiesResult = StoredQuickPresetIdentities.Available(listOf(record)),
-            result = ModularPilotStoredPresetResult(
-                ModularPilotWriteOutcome.Applied(snapshot().toPilotSnapshot()),
+            result = SessionStoredPresetResult(
+                SessionWriteOutcome.Applied(snapshot().toSessionSnapshot()),
                 omittedFields = 0,
                 presetRevision = record.revision,
             ),
@@ -57,7 +57,7 @@ class ModularPilotStoredPresetTargetTest {
         val displayed = awaitState(first) { it.storedPresetTargets.isNotEmpty() }
         first.applyStoredPreset(displayed.storedPresetTargets.single())
         awaitState(first) { it.storedPresetResult != null }
-        val published = rig.coordinator.pilotState.value
+        val published = rig.coordinator.sessionState.value
         assertEquals(record, published.lastAppliedPreset)
         assertTrue(published.sequence > displayed.sequence)
 
@@ -66,14 +66,14 @@ class ModularPilotStoredPresetTargetTest {
         val restored = awaitState(second) { it.storedPresetTargets.isNotEmpty() }
         assertEquals(displayed.sessionToken, restored.sessionToken)
         assertEquals(published.sequence, restored.sequence)
-        assertEquals(record, rig.coordinator.pilotState.value.lastAppliedPreset)
+        assertEquals(record, rig.coordinator.sessionState.value.lastAppliedPreset)
         assertEquals(1, rig.sessions.created.size)
         assertEquals(1, rig.sessions.last().subscribeCount)
 
         library.identitiesResult = StoredQuickPresetIdentities.Available(listOf(record.copy(revision = 8L)))
         library.emitStoreUpdate()
         awaitState(second) { it.storedPresetRevisions[record.name] == 8L }
-        assertNull(rig.coordinator.pilotState.value.lastAppliedPreset)
+        assertNull(rig.coordinator.sessionState.value.lastAppliedPreset)
         assertEquals(listOf(7L), library.appliedPresetRevisions)
     }
 
@@ -195,7 +195,7 @@ class ModularPilotStoredPresetTargetTest {
     fun aLateRefusalOfAReplacedConnectionDoesNotInvalidateTheLoadOfTheCurrentOne() = runBlocking {
         rig = StoredPresetRig(models = listOf("A3954"))
         val applyStarted = CompletableDeferred<Unit>()
-        val applyResult = CompletableDeferred<ModularPilotStoredPresetResult>()
+        val applyResult = CompletableDeferred<SessionStoredPresetResult>()
         val reconnectedRead = CompletableDeferred<StoredQuickPresetIdentities>()
         var reads = 0
         val storedPresets = FakeStoredQuickPresetLibrary()
@@ -231,8 +231,8 @@ class ModularPilotStoredPresetTargetTest {
         // The late refusal of the replaced connection must neither start another read nor invalidate the
         // read the current connection is loading, and it must not show its result on the current screen.
         applyResult.complete(
-            ModularPilotStoredPresetResult(
-                ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_STORED_PRESET),
+            SessionStoredPresetResult(
+                SessionWriteOutcome.Rejected(SessionRejection.STALE_STORED_PRESET),
                 omittedFields = 0,
                 presetRevision = 0L,
             ),
@@ -251,7 +251,7 @@ class ModularPilotStoredPresetTargetTest {
     fun aLateRefusalOfAReplacedSessionOfTheSameModelDoesNotTouchTheNewSession() = runBlocking {
         rig = StoredPresetRig(models = listOf("A3954", "A3954"))
         val applyStarted = CompletableDeferred<Unit>()
-        val applyResult = CompletableDeferred<ModularPilotStoredPresetResult>()
+        val applyResult = CompletableDeferred<SessionStoredPresetResult>()
         var reads = 0
         val storedPresets = FakeStoredQuickPresetLibrary()
         storedPresets.identitiesHandler = {
@@ -274,8 +274,8 @@ class ModularPilotStoredPresetTargetTest {
         val readsAfterSwitch = reads
 
         applyResult.complete(
-            ModularPilotStoredPresetResult(
-                ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_STORED_PRESET),
+            SessionStoredPresetResult(
+                SessionWriteOutcome.Rejected(SessionRejection.STALE_STORED_PRESET),
                 omittedFields = 0,
                 presetRevision = 0L,
             ),
@@ -301,7 +301,7 @@ class ModularPilotStoredPresetTargetTest {
 
         // The connection closes while the read is still running.
         rig.disconnect()
-        awaitState(viewModel) { it.view.connection !is ModularPilotConnection.Ready }
+        awaitState(viewModel) { it.view.connection !is SessionConnection.Ready }
 
         read.complete(StoredQuickPresetIdentities.Available(listOf(StoredQuickPresetIdentity("Ночной", 3L))))
 
@@ -326,7 +326,7 @@ class ModularPilotStoredPresetTargetTest {
                 presetRevision: Long,
                 sessionToken: ModularSessionToken?,
                 snapshotRevision: Long,
-            ): ModularPilotStoredPresetResult {
+            ): SessionStoredPresetResult {
                 started.complete(Unit)
                 delayed.await()
                 return service.applyStoredQuickPreset(
@@ -336,7 +336,7 @@ class ModularPilotStoredPresetTargetTest {
                     presetRevision,
                     snapshotRevision,
                     sessionToken,
-                ).toPilotStoredPresetResult()
+                ).toSessionStoredPresetResult()
             }
         }
         val vm = rig.viewModel(library)
@@ -353,9 +353,9 @@ class ModularPilotStoredPresetTargetTest {
     }
 
     private suspend fun awaitState(
-        viewModel: ModularPilotViewModel,
-        predicate: (ModularPilotUiState) -> Boolean,
-    ): ModularPilotUiState = withTimeout(30.seconds) {
+        viewModel: DemoSessionViewModel,
+        predicate: (DemoSessionUiState) -> Boolean,
+    ): DemoSessionUiState = withTimeout(30.seconds) {
         viewModel.uiState.first(predicate)
     }
 
@@ -380,10 +380,10 @@ private class StoredPresetRig(models: List<String>) {
         scope = scope,
     )
 
-    fun viewModel(storedPresets: StoredQuickPresetLibrary): ModularPilotViewModel =
-        ModularPilotViewModel(service, coordinator, storedPresets, FakePhoneLinkMonitor())
+    fun viewModel(storedPresets: StoredQuickPresetLibrary): DemoSessionViewModel =
+        DemoSessionViewModel(service, coordinator, storedPresets, FakePhoneLinkMonitor())
 
-    suspend fun awaitReady(viewModel: ModularPilotViewModel) {
+    suspend fun awaitReady(viewModel: DemoSessionViewModel) {
         awaitNewSubscription(expectedBridges = 1).emitReady()
         withTimeout(30.seconds) {
             viewModel.uiState.first { it.canChangeMode }

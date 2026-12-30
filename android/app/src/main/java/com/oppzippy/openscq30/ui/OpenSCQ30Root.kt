@@ -37,7 +37,7 @@ import com.oppzippy.openscq30.features.battery.rememberSystemBatteryPercent
 import com.oppzippy.openscq30.features.battery.systemBatteryApplies
 import com.oppzippy.openscq30.features.battery.systemBatteryTwsApplies
 import com.oppzippy.openscq30.features.battery.useSystemBattery
-import com.oppzippy.openscq30.features.modular.ModularPilotConnection
+import com.oppzippy.openscq30.features.modular.SessionConnection
 import com.oppzippy.openscq30.features.modular.snapshot
 import com.oppzippy.openscq30.features.modular.summaryRes
 import com.oppzippy.openscq30.features.modular.toDeviceSettingsContent
@@ -90,7 +90,7 @@ fun OpenSCQ30Root(
                 navigation = navigation.onAppControl(appControl)
             }
             val showDevice = navigation.showDevice
-            val modularSnapshot = modularScreen?.pilotState?.snapshot()
+            val modularSnapshot = modularScreen?.sessionState?.snapshot()
             val modularContent = remember(modularSnapshot) { modularSnapshot?.toDeviceSettingsContent() }
 
             val activeSettings = remember(modularContent) { modularContent?.settings.orEmpty().toMap() }
@@ -229,7 +229,7 @@ internal fun DeviceScreen(
         // only switching to another device resets the screen state.
         key(modularScreen.address) {
             ModularDeviceSettingsScreen(
-                pilotState = modularScreen.pilotState,
+                sessionState = modularScreen.sessionState,
                 macAddress = modularScreen.address ?: requestedMacAddress,
                 phoneLinkBlocked = phoneLinkBlocked,
                 phoneLinkSyncing = phoneLinkSyncing,
@@ -292,11 +292,11 @@ private fun activeDeviceForModular(
     systemBattery: SystemBatteryViewModel,
 ): ActiveDevice? {
     val address = session.address ?: requestedMacAddress
-    val activeDevice = modularListActiveDevice(address, session.pilotState, showOneEarbudBadge) ?: return null
+    val activeDevice = modularListActiveDevice(address, session.sessionState, showOneEarbudBadge) ?: return null
     val hasCurrentValues = activeDevice.state == ActiveDeviceState.Connected ||
-        (activeDevice.state == ActiveDeviceState.ReadOnly && session.pilotState.snapshot() != null)
+        (activeDevice.state == ActiveDeviceState.ReadOnly && session.sessionState.snapshot() != null)
     if (!hasCurrentValues) return activeDevice
-    val settings = remember(session.pilotState) { session.pilotState.modularListSettings() }
+    val settings = remember(session.sessionState) { session.sessionState.modularListSettings() }
     val shape = remember(settings) { batteryShape(settings) }
     val systemPercent = rememberSystemBatteryPercent(
         activeDevice.macAddress,
@@ -313,14 +313,14 @@ private fun activeDeviceForModular(
 
 internal fun ModularDeviceScreenState.toAppControlSnapshot(fallbackMacAddress: String?): AppControlSnapshot {
     val address = this.address ?: fallbackMacAddress
-    return when (val connection = pilotState.view.connection) {
-        is ModularPilotConnection.Connecting,
-        is ModularPilotConnection.Reconnecting,
+    return when (val connection = sessionState.view.connection) {
+        is SessionConnection.Connecting,
+        is SessionConnection.Reconnecting,
         -> AppControlSnapshot(address, AppControl.Connecting)
 
-        is ModularPilotConnection.Closed -> AppControlSnapshot()
+        is SessionConnection.Closed -> AppControlSnapshot()
 
-        is ModularPilotConnection.Failed -> AppControlSnapshot(
+        is SessionConnection.Failed -> AppControlSnapshot(
             address,
             AppControl.Controlling,
             failureSummaryRes = connection.failure.summaryRes(),

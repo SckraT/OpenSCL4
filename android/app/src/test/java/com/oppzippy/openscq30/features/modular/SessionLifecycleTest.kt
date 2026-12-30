@@ -25,7 +25,7 @@ import org.junit.Test
  * Screen-level regressions: clearing the view model (leaving the screen) during a mode cycle must not
  * cancel the accepted cycle, and the next screen shares the single service session.
  */
-class ModularPilotLifecycleTest {
+class SessionLifecycleTest {
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
 
@@ -73,10 +73,10 @@ class ModularPilotLifecycleTest {
             assertEquals("the accepted cycle finished after the screen left", 1, bridge.maxConcurrentCycles)
             assertEquals(1, bridge.openCount)
             assertEquals(1, bridge.subscribeCount)
-            val restoredMode = (cycle.restored as ModularPilotWriteOutcome.Applied).snapshot.mode
-            assertEquals(ModularPilotMode.NOISE_CANCELING, restoredMode)
-            val visible = restored.view.connection as ModularPilotConnection.Ready
-            assertEquals(ModularPilotMode.NOISE_CANCELING, visible.snapshot.mode)
+            val restoredMode = (cycle.restored as SessionWriteOutcome.Applied).snapshot.mode
+            assertEquals(SessionMode.NOISE_CANCELING, restoredMode)
+            val visible = restored.view.connection as SessionConnection.Ready
+            assertEquals(SessionMode.NOISE_CANCELING, visible.snapshot.mode)
             secondStore.clear()
         } finally {
             firstStore.clear()
@@ -95,13 +95,13 @@ class ModularPilotLifecycleTest {
         store: ViewModelStore,
         service: ModularDeviceService,
         coordinator: AutoConnectCoordinator,
-    ): ModularPilotViewModel {
+    ): DemoSessionViewModel {
         val factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                ModularPilotViewModel(service, coordinator, FakeStoredQuickPresetLibrary(), FakePhoneLinkMonitor()) as T
+                DemoSessionViewModel(service, coordinator, FakeStoredQuickPresetLibrary(), FakePhoneLinkMonitor()) as T
         }
-        return ViewModelProvider(store, factory).get(ModularPilotViewModel::class.java)
+        return ViewModelProvider(store, factory).get(DemoSessionViewModel::class.java)
     }
 
     private suspend fun awaitSubscription(bridge: FakeModularSessionBridge) = withTimeout(30.seconds) {
@@ -111,9 +111,9 @@ class ModularPilotLifecycleTest {
     }
 
     private suspend fun awaitState(
-        viewModel: ModularPilotViewModel,
-        predicate: (ModularPilotUiState) -> Boolean,
-    ): ModularPilotUiState = withTimeout(30.seconds) {
+        viewModel: DemoSessionViewModel,
+        predicate: (DemoSessionUiState) -> Boolean,
+    ): DemoSessionUiState = withTimeout(30.seconds) {
         viewModel.uiState.first(predicate)
     }
 }

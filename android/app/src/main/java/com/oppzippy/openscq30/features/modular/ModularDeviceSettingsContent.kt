@@ -9,7 +9,7 @@ import com.oppzippy.openscq30.lib.wrapper.Setting
 /**
  * The confirmed shared catalog arranged for the existing device-settings screens.
  *
- * Every setting, its category and its availability come from one [ModularPilotSnapshot], the catalog of the
+ * Every setting, its category and its availability come from one [SessionSnapshot], the catalog of the
  * displayed revision. The mapper neither adds settings by model nor derives availability from a cached copy:
  * a row absent from the catalog stays absent, and a ReadOnly/Unavailable row keeps the reason the shared
  * catalog published for it. The local equalizer-profile actions are collected in [localProfileEntries]
@@ -25,16 +25,16 @@ internal data class ModularDeviceSettingsContent(
     val availability: Map<String, ClientSettingAvailability>,
     val controls: Map<String, ClientSettingControl>,
     /** The catalog rows of the local profile commands, grouped for the dedicated profiles page. */
-    val localProfileEntries: List<ModularPilotCatalogEntry> = emptyList(),
+    val localProfileEntries: List<SessionCatalogEntry> = emptyList(),
     /** Remembered sources of the displayed revision, when the device reports a complete list. */
-    val peers: List<ModularPilotPeer>?,
+    val peers: List<SessionPeer>?,
 )
 
-internal fun ModularPilotSnapshot.toDeviceSettingsContent(): ModularDeviceSettingsContent {
+internal fun SessionSnapshot.toDeviceSettingsContent(): ModularDeviceSettingsContent {
     val grouped = LinkedHashMap<String, MutableList<Pair<String, Setting>>>()
     val availability = LinkedHashMap<String, ClientSettingAvailability>()
     val settings = mutableListOf<Pair<String, Setting>>()
-    val localProfileEntries = mutableListOf<ModularPilotCatalogEntry>()
+    val localProfileEntries = mutableListOf<SessionCatalogEntry>()
     for (entry in catalog) {
         if (entry.category == LOCAL_PROFILE_CATEGORY) {
             localProfileEntries += entry
@@ -42,7 +42,7 @@ internal fun ModularPilotSnapshot.toDeviceSettingsContent(): ModularDeviceSettin
         }
         grouped.getOrPut(entry.category) { mutableListOf() } += entry.settingId to entry.setting
         settings += entry.settingId to entry.setting
-        // The catalog's availability is the shared ClientSettingAvailability mapped to the pilot vocabulary.
+        // The catalog's availability is the shared ClientSettingAvailability mapped to the session vocabulary.
         // It is mapped back here so the existing shared editors keep rendering the same row reason.
         availability[entry.settingId] = entry.availability.toClientSettingAvailability()
     }
@@ -62,13 +62,13 @@ internal fun ModularPilotSnapshot.toDeviceSettingsContent(): ModularDeviceSettin
 private const val LOCAL_PROFILE_CATEGORY = "equalizerImportExport"
 
 /** The confirmed snapshot of a connection, retained through recovery and a typed loss. */
-internal fun ModularPilotState.snapshot(): ModularPilotSnapshot? = view.connection.confirmedSnapshot()
+internal fun DeviceSessionState.snapshot(): SessionSnapshot? = view.connection.confirmedSnapshot()
 
-internal fun ModularPilotConnection.confirmedSnapshot(): ModularPilotSnapshot? = when (this) {
-    is ModularPilotConnection.Ready -> snapshot
-    is ModularPilotConnection.Reconnecting -> lastConfirmed
-    is ModularPilotConnection.ReadOnly -> lastConfirmed
-    is ModularPilotConnection.Failed -> lastConfirmed
+internal fun SessionConnection.confirmedSnapshot(): SessionSnapshot? = when (this) {
+    is SessionConnection.Ready -> snapshot
+    is SessionConnection.Reconnecting -> lastConfirmed
+    is SessionConnection.ReadOnly -> lastConfirmed
+    is SessionConnection.Failed -> lastConfirmed
     else -> null
 }
 
@@ -76,31 +76,31 @@ internal fun ModularPilotConnection.confirmedSnapshot(): ModularPilotSnapshot? =
 internal fun legacyDeviceModelKey(model: String): String =
     if (model.startsWith("Soundcore")) model else "Soundcore$model"
 
-/** The catalog publishes [ClientSettingAvailability]; this is the exact inverse of the pilot mapping. */
-internal fun ModularPilotAvailability.toClientSettingAvailability(): ClientSettingAvailability = when (this) {
-    ModularPilotAvailability.Available -> ClientSettingAvailability.Available
+/** The catalog publishes [ClientSettingAvailability]; this is the exact inverse of the session mapping. */
+internal fun SessionAvailability.toClientSettingAvailability(): ClientSettingAvailability = when (this) {
+    SessionAvailability.Available -> ClientSettingAvailability.Available
 
-    is ModularPilotAvailability.ReadOnly -> ClientSettingAvailability.ReadOnly(
+    is SessionAvailability.ReadOnly -> ClientSettingAvailability.ReadOnly(
         reason.toAvailabilityReason(),
     )
 
-    is ModularPilotAvailability.Unavailable -> ClientSettingAvailability.Unavailable(
+    is SessionAvailability.Unavailable -> ClientSettingAvailability.Unavailable(
         reason.toAvailabilityReason(),
     )
 }
 
-private fun ModularPilotAvailabilityReason.toAvailabilityReason(): AvailabilityReason = when (this) {
-    ModularPilotAvailabilityReason.MODEL_WITHOUT_WRITE -> AvailabilityReason.MODEL_WITHOUT_WRITE
+private fun SessionAvailabilityReason.toAvailabilityReason(): AvailabilityReason = when (this) {
+    SessionAvailabilityReason.MODEL_WITHOUT_WRITE -> AvailabilityReason.MODEL_WITHOUT_WRITE
 
-    ModularPilotAvailabilityReason.REQUIRES_BOTH_EARBUDS -> AvailabilityReason.REQUIRES_BOTH_EARBUDS
+    SessionAvailabilityReason.REQUIRES_BOTH_EARBUDS -> AvailabilityReason.REQUIRES_BOTH_EARBUDS
 
-    ModularPilotAvailabilityReason.NO_READ_BACK -> AvailabilityReason.NO_READ_BACK
+    SessionAvailabilityReason.NO_READ_BACK -> AvailabilityReason.NO_READ_BACK
 
-    // These three pilot reasons all mean the shared availability rule has no confirmed device state to use.
+    // These three session reasons all mean the shared availability rule has no confirmed device state to use.
     // Catalog rows originate as ClientSettingAvailability, whose only no-state reason is NO_DEVICE_STATE.
-    ModularPilotAvailabilityReason.NO_DEVICE_STATE,
-    ModularPilotAvailabilityReason.NOT_REPORTED,
-    ModularPilotAvailabilityReason.WRITE_NOT_ADMITTED,
+    SessionAvailabilityReason.NO_DEVICE_STATE,
+    SessionAvailabilityReason.NOT_REPORTED,
+    SessionAvailabilityReason.WRITE_NOT_ADMITTED,
     -> AvailabilityReason.NO_DEVICE_STATE
 }
 

@@ -22,7 +22,7 @@ import org.junit.Test
  * atomic activation; these tests pin the Android process contract: one attempt at
  * a time, no attempt on a fresh install, a retry from the retained snapshot, a
  * typed failure that keeps the 1.x data, an explicit retry, and the marker that
- * separates a completed migration from a store a pilot build wrote earlier.
+ * separates a completed migration from a store written by an earlier build.
  */
 class LegacyProfileMigrationTest {
     private val paths = LegacyProfilePaths(
@@ -128,7 +128,7 @@ class LegacyProfileMigrationTest {
 
     @Test
     fun aStoreWithoutAMarkerIsStillMigratedAndMarked() = runBlocking {
-        // A pilot build may have saved its own profiles before the update; the
+        // A earlier build may have saved its own profiles before the update; the
         // existing store alone is not a completed 1.x migration.
         val migration = migration(sourceExists = true, storeExists = true)
 
@@ -303,7 +303,7 @@ class LegacyProfileMigrationTest {
     @Test
     fun aPublishedStoreWithoutLegacyDataIsACompletedState() = runBlocking {
         // The source and its retained snapshot are gone (a partial restore or a
-        // manual cleanup), so there is nothing left to merge: the store a pilot build
+        // manual cleanup), so there is nothing left to merge: the store an earlier build
         // saved is the completed library the user already has.
         val migration = migration(sourceExists = false, storeExists = true, backupExists = false)
 

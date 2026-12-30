@@ -799,14 +799,14 @@ pub struct ModularStoredPresetTarget {
 
 /// Result of applying one quick preset loaded from the migrated profile store.
 ///
-/// The pilot projection writes the stored sound mode and equalizer; every other
+/// The session projection writes the stored sound mode and equalizer; every other
 /// 1.x field stays in the profile store and is reported as omitted rather than
 /// applied silently or removed.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ModularStoredPresetApply {
     /// The session's typed result for the projected preset fields.
     pub result: ModularWriteResult,
-    /// Enabled 1.x fields outside the pilot projection.
+    /// Enabled 1.x fields outside the session projection.
     pub omitted_fields: u32,
     /// The version of the stored record this result belongs to.
     ///

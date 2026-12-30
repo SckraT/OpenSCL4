@@ -48,7 +48,7 @@ const READY_TIMEOUT: Duration = Duration::from_secs(15);
 const MODEL: &str = "SoundcoreA3954";
 const PRESET: &str = "В дороге";
 
-/// A 1.x quick preset whose enabled fields the pilot can project.
+/// A 1.x quick preset whose enabled fields the session can project.
 const PRESET_FIELDS: &str = r#"[
     {"settingId":"ambientSoundMode","value":{"type":"string","value":"Normal"},"isEnabled":true},
     {"settingId":"wearingDetection","value":{"type":"bool","value":true},"isEnabled":true},
@@ -188,7 +188,7 @@ fn legacy_fixture(path: &Path) -> Connection {
     connection
 }
 
-/// The preset fixture with the equalizer field that the pilot projects.
+/// The preset fixture with the equalizer field that the session projects.
 fn preset_fields_with_curve() -> String {
     let fields: serde_json::Value = serde_json::from_str(PRESET_FIELDS).expect("valid fixture");
     let mut fields = fields.as_array().expect("the fixture is a list").clone();
@@ -333,9 +333,9 @@ fn a_partial_store_keeps_its_records_and_merges_the_missing_ones() {
                 },
                 volume_adjustments: vec![9],
             }],
-            quick_presets: vec![quick_preset("A3954", "Мой пилот")],
+            quick_presets: vec![quick_preset("A3954", "Мой пресет")],
         })
-        .expect("the pilot store is published");
+        .expect("the session store is published");
 
     assert_eq!(
         paths.migrate().expect("the merge succeeds"),
@@ -366,14 +366,14 @@ fn a_partial_store_keeps_its_records_and_merges_the_missing_ones() {
         "the missing 1.x quick preset is added"
     );
     assert!(
-        preset_of(&merged, "A3954", "Мой пилот").key.name == "Мой пилот",
-        "the pilot's own preset is preserved"
+        preset_of(&merged, "A3954", "Мой пресет").key.name == "Мой пресет",
+        "the session's own preset is preserved"
     );
     assert_eq!(merged.equalizer_profiles.len(), 2);
     assert_eq!(
         merged.quick_presets.len(),
         3,
-        "the pilot's own preset and the two missing 1.x presets"
+        "the session's own preset and the two missing 1.x presets"
     );
 }
 
@@ -702,7 +702,7 @@ fn a_migrated_quick_preset_applies_to_the_virtual_a3954() {
         .expect("the migrated slot applies");
     assert_eq!(
         applied.omitted_fields, 1,
-        "only the sound mode and equalizer are part of the pilot projection"
+        "only the sound mode and equalizer are part of the session projection"
     );
     let ModularWriteResult::Applied { snapshot } = applied.result else {
         panic!(

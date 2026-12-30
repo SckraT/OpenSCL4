@@ -85,72 +85,72 @@ class ModularCatalogTest {
         assertNull(catalog.firstOrNull { it.settingId == "sideTone" })
         assertNull(catalog.firstOrNull { it.settingId == "autoStopTimer" })
 
-        // The pilot mapping keeps the catalog of the same snapshot and its typed vocabulary.
-        val pilot = snapshot.toPilotSnapshot()
-        assertEquals(catalog.size, pilot.catalog.size)
-        assertEquals(ModularPilotSettingKind.CONTROL, pilot.catalog.single { it.settingId == "ldac" }.kind)
+        // The session mapping keeps the catalog of the same snapshot and its typed vocabulary.
+        val current = snapshot.toSessionSnapshot()
+        assertEquals(catalog.size, current.catalog.size)
+        assertEquals(SessionSettingKind.CONTROL, current.catalog.single { it.settingId == "ldac" }.kind)
         assertEquals(
-            ModularPilotSettingKind.INFORMATION,
-            pilot.catalog.single { it.settingId == "firmwareVersionLeft" }.kind,
+            SessionSettingKind.INFORMATION,
+            current.catalog.single { it.settingId == "firmwareVersionLeft" }.kind,
         )
         assertEquals(
-            ModularPilotSettingKind.ACTION,
-            pilot.catalog.single { it.settingId == "resetButtonsToDefault" }.kind,
+            SessionSettingKind.ACTION,
+            current.catalog.single { it.settingId == "resetButtonsToDefault" }.kind,
         )
-        assertEquals(ModularPilotAvailability.Available, pilot.catalog.single { it.settingId == "ldac" }.availability)
+        assertEquals(SessionAvailability.Available, current.catalog.single { it.settingId == "ldac" }.availability)
     }
 
     @Test
-    fun theSharedAvailabilityReasonsMapToThePilotVocabulary() {
+    fun theSharedAvailabilityReasonsMapToTheSessionVocabulary() {
         assertEquals(
-            ModularPilotAvailability.Unavailable(ModularPilotAvailabilityReason.REQUIRES_BOTH_EARBUDS),
-            ClientSettingAvailability.Unavailable(AvailabilityReason.REQUIRES_BOTH_EARBUDS).toPilotAvailability(),
+            SessionAvailability.Unavailable(SessionAvailabilityReason.REQUIRES_BOTH_EARBUDS),
+            ClientSettingAvailability.Unavailable(AvailabilityReason.REQUIRES_BOTH_EARBUDS).toSessionAvailability(),
         )
         assertEquals(
-            ModularPilotAvailability.ReadOnly(ModularPilotAvailabilityReason.REQUIRES_BOTH_EARBUDS),
-            ClientSettingAvailability.ReadOnly(AvailabilityReason.REQUIRES_BOTH_EARBUDS).toPilotAvailability(),
+            SessionAvailability.ReadOnly(SessionAvailabilityReason.REQUIRES_BOTH_EARBUDS),
+            ClientSettingAvailability.ReadOnly(AvailabilityReason.REQUIRES_BOTH_EARBUDS).toSessionAvailability(),
         )
         assertEquals(
-            ModularPilotAvailability.Unavailable(ModularPilotAvailabilityReason.NO_READ_BACK),
-            ClientSettingAvailability.Unavailable(AvailabilityReason.NO_READ_BACK).toPilotAvailability(),
+            SessionAvailability.Unavailable(SessionAvailabilityReason.NO_READ_BACK),
+            ClientSettingAvailability.Unavailable(AvailabilityReason.NO_READ_BACK).toSessionAvailability(),
         )
         assertEquals(
-            ModularPilotAvailability.Unavailable(ModularPilotAvailabilityReason.NO_DEVICE_STATE),
-            ClientSettingAvailability.Unavailable(AvailabilityReason.NO_DEVICE_STATE).toPilotAvailability(),
+            SessionAvailability.Unavailable(SessionAvailabilityReason.NO_DEVICE_STATE),
+            ClientSettingAvailability.Unavailable(AvailabilityReason.NO_DEVICE_STATE).toSessionAvailability(),
         )
         assertEquals(
-            ModularPilotRejection.STALE_SESSION,
-            ModularRejection.STALE_SESSION.toPilotRejection(),
+            SessionRejection.STALE_SESSION,
+            ModularRejection.STALE_SESSION.toSessionRejection(),
         )
         assertEquals(
-            ModularPilotRejection.STALE_REVISION,
-            ModularRejection.STALE_REVISION.toPilotRejection(),
+            SessionRejection.STALE_REVISION,
+            ModularRejection.STALE_REVISION.toSessionRejection(),
         )
         assertEquals(
-            ModularPilotRejection.STALE_STORED_PRESET,
-            ModularRejection.STALE_STORED_PRESET.toPilotRejection(),
+            SessionRejection.STALE_STORED_PRESET,
+            ModularRejection.STALE_STORED_PRESET.toSessionRejection(),
         )
     }
 
     @Test
-    fun theSleepAudioPartialAndMismatchOutcomesMapToThePilotVocabulary() {
+    fun theSleepAudioPartialAndMismatchOutcomesMapToTheSessionVocabulary() {
         val partial = ModularWriteResult.SleepAudioPartial(
             observed = ModularSleepAudio(enabled = true, action = ModularPostSleepAudio.PAUSE),
             failure = ModularCommandFailure.Disconnected,
-        ).toPilotWriteOutcome()
+        ).toSessionWriteOutcome()
         assertEquals(
-            ModularPilotWriteOutcome.SleepAudioPartial(
-                observed = ModularPilotSleepAudio(enabled = true, action = ModularPilotPostSleepAudio.PAUSE),
-                failure = ModularPilotCommandFailure.Disconnected,
+            SessionWriteOutcome.SleepAudioPartial(
+                observed = SessionSleepAudio(enabled = true, action = SessionPostSleepAudio.PAUSE),
+                failure = SessionCommandFailure.Disconnected,
             ),
             partial,
         )
         val mismatch = ModularWriteResult.SleepAudioMismatch(
             requested = ModularPostSleepAudio.PLAY_LOCAL,
             observed = null,
-        ).toPilotWriteOutcome()
+        ).toSessionWriteOutcome()
         assertEquals(
-            ModularPilotWriteOutcome.SleepAudioMismatch(ModularPilotPostSleepAudio.PLAY_LOCAL, null),
+            SessionWriteOutcome.SleepAudioMismatch(SessionPostSleepAudio.PLAY_LOCAL, null),
             mismatch,
         )
     }
@@ -454,8 +454,8 @@ class ModularCatalogTest {
         service.openSession()
         val ready = awaitReady()
         val snapshot = (ready.connection as ModularConnection.Ready).snapshot
-        val entry = snapshot.toPilotSnapshot().catalog.single { it.settingId == "resetButtonsToDefault" }
-        assertEquals(ModularPilotSettingKind.ACTION, entry.kind)
+        val entry = snapshot.toSessionSnapshot().catalog.single { it.settingId == "resetButtonsToDefault" }
+        assertEquals(SessionSettingKind.ACTION, entry.kind)
         // `Setting.Action.toValue()` is the wrapper's legacy read placeholder `false`;
         // the catalog write path must accept it as the action trigger.
         val value = entry.setting.toValue()
@@ -472,12 +472,12 @@ class ModularCatalogTest {
     @Test
     fun theLiveEqualizerOutcomeMapsQueuedAndRejected() {
         assertEquals(
-            ModularPilotLiveEqualizerOutcome.Queued,
-            ModularLiveEqualizerOutcome.Queued.toPilotLiveEqualizerOutcome(),
+            SessionLiveEqualizerOutcome.Queued,
+            ModularLiveEqualizerOutcome.Queued.toSessionLiveEqualizerOutcome(),
         )
         assertEquals(
-            ModularPilotLiveEqualizerOutcome.Rejected(ModularPilotRejection.INVALID_VALUE),
-            ModularLiveEqualizerOutcome.Rejected(ModularRejection.INVALID_VALUE).toPilotLiveEqualizerOutcome(),
+            SessionLiveEqualizerOutcome.Rejected(SessionRejection.INVALID_VALUE),
+            ModularLiveEqualizerOutcome.Rejected(ModularRejection.INVALID_VALUE).toSessionLiveEqualizerOutcome(),
         )
     }
 

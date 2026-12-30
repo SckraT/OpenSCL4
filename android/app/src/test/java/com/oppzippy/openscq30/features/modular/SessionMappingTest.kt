@@ -31,8 +31,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Mapping tests: every typed bridge value renders through the pilot vocabulary. */
-class ModularPilotMappingTest {
+/** Mapping tests: every typed bridge value renders through the session vocabulary. */
+class SessionMappingTest {
     @Test
     fun readyViewMapsBatteryFirmwareAndMode() {
         val view = ModularSessionView(
@@ -40,18 +40,18 @@ class ModularPilotMappingTest {
             revision = 7uL,
             generation = 2uL,
             connection = ModularConnection.Ready(snapshot()),
-        ).toPilotView()
+        ).toSessionView()
 
         assertEquals(7L, view.revision)
         assertEquals(2L, view.generation)
-        val ready = view.connection as ModularPilotConnection.Ready
+        val ready = view.connection as SessionConnection.Ready
         assertEquals("A3954", ready.snapshot.model)
         assertEquals("04.29", ready.snapshot.firmware)
         assertEquals(96, ready.snapshot.battery.left)
         assertEquals(98, ready.snapshot.battery.right)
         assertEquals(100, ready.snapshot.battery.case)
         assertNull(ready.snapshot.battery.device)
-        assertEquals(ModularPilotMode.NOISE_CANCELING, ready.snapshot.mode)
+        assertEquals(SessionMode.NOISE_CANCELING, ready.snapshot.mode)
         assertEquals(11, ready.snapshot.modePosition)
     }
 
@@ -60,12 +60,12 @@ class ModularPilotMappingTest {
         val failure = ModularSessionFailure.Transport(
             stage = ModularIoStage.RECEIVE,
             failure = ModularTransportFailure.DISCONNECTED,
-        ).toPilotFailure()
+        ).toSessionFailure()
 
         assertEquals(
-            ModularPilotFailure.Transport(
-                stage = ModularPilotIoStage.RECEIVE,
-                failure = ModularPilotTransportFailure.DISCONNECTED,
+            SessionFailure.Transport(
+                stage = SessionIoStage.RECEIVE,
+                failure = SessionTransportFailure.DISCONNECTED,
             ),
             failure,
         )
@@ -84,17 +84,17 @@ class ModularPilotMappingTest {
                 ),
                 lastConfirmed = snapshot(),
             ),
-        ).toPilotView()
+        ).toSessionView()
 
-        val failed = view.connection as ModularPilotConnection.Failed
+        val failed = view.connection as SessionConnection.Failed
         assertEquals(
-            ModularPilotFailure.Transport(
-                stage = ModularPilotIoStage.RECEIVE,
-                failure = ModularPilotTransportFailure.DISCONNECTED,
+            SessionFailure.Transport(
+                stage = SessionIoStage.RECEIVE,
+                failure = SessionTransportFailure.DISCONNECTED,
             ),
             failed.failure,
         )
-        assertEquals(ModularPilotMode.NOISE_CANCELING, failed.lastConfirmed?.mode)
+        assertEquals(SessionMode.NOISE_CANCELING, failed.lastConfirmed?.mode)
     }
 
     @Test
@@ -108,10 +108,10 @@ class ModularPilotMappingTest {
                 model = "A3954",
                 lastConfirmed = null,
             ),
-        ).toPilotView()
+        ).toSessionView()
 
-        val readOnly = view.connection as ModularPilotConnection.ReadOnly
-        assertEquals(ModularPilotReadOnlyReason.INCOMPATIBLE_STATE, readOnly.reason)
+        val readOnly = view.connection as SessionConnection.ReadOnly
+        assertEquals(SessionReadOnlyReason.INCOMPATIBLE_STATE, readOnly.reason)
         assertEquals("A3954", readOnly.model)
         assertNull(readOnly.lastConfirmed)
     }
@@ -123,39 +123,39 @@ class ModularPilotMappingTest {
             restored = ModularWriteResult.Failed(
                 failure = ModularCommandFailure.Disconnected,
             ),
-        ).toPilotCycle()
+        ).toSessionCycle()
 
-        val changed = cycle.changed as ModularPilotWriteOutcome.Applied
-        assertEquals(ModularPilotMode.NORMAL, changed.snapshot.mode)
-        val restored = cycle.restored as ModularPilotWriteOutcome.Failed
-        assertEquals(ModularPilotCommandFailure.Disconnected, restored.failure)
+        val changed = cycle.changed as SessionWriteOutcome.Applied
+        assertEquals(SessionMode.NORMAL, changed.snapshot.mode)
+        val restored = cycle.restored as SessionWriteOutcome.Failed
+        assertEquals(SessionCommandFailure.Disconnected, restored.failure)
     }
 
     @Test
     fun rejectionAndServiceErrorsKeepTheirTypedVariant() {
         assertEquals(
-            ModularPilotWriteOutcome.Rejected(ModularPilotRejection.NOT_READY),
-            ModularWriteResult.Rejected(ModularRejection.NOT_READY).toPilotWriteOutcome(),
+            SessionWriteOutcome.Rejected(SessionRejection.NOT_READY),
+            ModularWriteResult.Rejected(ModularRejection.NOT_READY).toSessionWriteOutcome(),
         )
         assertEquals(
-            ModularPilotOperationError.ALREADY_OPEN,
-            ModularServiceException.AlreadyOpen().toPilotOperationError(),
+            SessionOperationError.ALREADY_OPEN,
+            ModularServiceException.AlreadyOpen().toSessionOperationError(),
         )
         assertEquals(
-            ModularPilotOperationError.SOUND_MODE_UNSUPPORTED,
-            ModularServiceException.SoundModeUnsupported().toPilotOperationError(),
+            SessionOperationError.SOUND_MODE_UNSUPPORTED,
+            ModularServiceException.SoundModeUnsupported().toSessionOperationError(),
         )
         assertEquals(
-            ModularPilotOperationError.PROFILE_STORE_REVISION_EXHAUSTED,
-            ModularServiceException.ProfileStoreRevisionExhausted().toPilotOperationError(),
+            SessionOperationError.PROFILE_STORE_REVISION_EXHAUSTED,
+            ModularServiceException.ProfileStoreRevisionExhausted().toSessionOperationError(),
         )
-        val openState = ModularPilotUiState(
-            view = ModularPilotView(0, 0, ModularPilotConnection.Ready(snapshot().toPilotSnapshot())),
+        val openState = DemoSessionUiState(
+            view = SessionView(0, 0, SessionConnection.Ready(snapshot().toSessionSnapshot())),
         )
         assertTrue(openState.canChangeMode)
         assertFalse(openState.isClosed)
-        assertTrue(ModularPilotUiState().isClosed)
-        assertFalse(ModularPilotUiState().canChangeMode)
+        assertTrue(DemoSessionUiState().isClosed)
+        assertFalse(DemoSessionUiState().canChangeMode)
     }
 
     @Test
@@ -165,14 +165,14 @@ class ModularPilotMappingTest {
             revision = 9uL,
             generation = 1uL,
             connection = ModularConnection.Ready(snapshot(ldac = true)),
-        ).toPilotView()
+        ).toSessionView()
 
-        val ready = view.connection as ModularPilotConnection.Ready
-        assertEquals(ModularPilotAvailability.Available, ready.snapshot.modeAvailability)
+        val ready = view.connection as SessionConnection.Ready
+        assertEquals(SessionAvailability.Available, ready.snapshot.modeAvailability)
         assertEquals(
             listOf(
-                ModularPilotModeOption(ModularPilotMode.NORMAL, 6),
-                ModularPilotModeOption(ModularPilotMode.NOISE_CANCELING, 11),
+                SessionModeOption(SessionMode.NORMAL, 6),
+                SessionModeOption(SessionMode.NOISE_CANCELING, 11),
             ),
             ready.snapshot.modeOptions,
         )
@@ -180,7 +180,7 @@ class ModularPilotMappingTest {
         assertEquals(10, equalizer.gainsTenths.size)
         assertEquals(-120, equalizer.minGainTenths)
         assertEquals(134, equalizer.maxGainTenths)
-        assertEquals(ModularPilotAvailability.Available, equalizer.availability)
+        assertEquals(SessionAvailability.Available, equalizer.availability)
         assertEquals(true, requireNotNull(ready.snapshot.ldac).enabled)
     }
 
@@ -198,11 +198,11 @@ class ModularPilotMappingTest {
             revision = 10uL,
             generation = 1uL,
             connection = ModularConnection.Ready(snapshot(equalizer = equalizer)),
-        ).toPilotView()
+        ).toSessionView()
 
-        val ready = view.connection as ModularPilotConnection.Ready
+        val ready = view.connection as SessionConnection.Ready
         assertEquals(
-            ModularPilotAvailability.ReadOnly(ModularPilotAvailabilityReason.WRITE_NOT_ADMITTED),
+            SessionAvailability.ReadOnly(SessionAvailabilityReason.WRITE_NOT_ADMITTED),
             ready.snapshot.equalizer?.availability,
         )
     }
@@ -221,17 +221,17 @@ class ModularPilotMappingTest {
                     ),
                 ),
             ),
-        ).toPilotView().connection as ModularPilotConnection.Ready
+        ).toSessionView().connection as SessionConnection.Ready
 
         assertEquals(
             listOf(
-                ModularPilotPeer(
+                SessionPeer(
                     id = 7L,
                     connected = true,
                     controlsThisDevice = true,
                     sourceName = "My Phone",
                 ),
-                ModularPilotPeer(
+                SessionPeer(
                     id = 9L,
                     connected = false,
                     controlsThisDevice = false,
@@ -248,9 +248,9 @@ class ModularPilotMappingTest {
             connection = ModularConnection.Ready(
                 snapshot(peers = listOf(ModularPeer(10uL, true, null, "Phone"))),
             ),
-        ).toPilotView().connection as ModularPilotConnection.Ready
+        ).toSessionView().connection as SessionConnection.Ready
         assertEquals(
-            listOf(ModularPilotPeer(id = 10L, connected = true, controlsThisDevice = null, sourceName = "Phone")),
+            listOf(SessionPeer(id = 10L, connected = true, controlsThisDevice = null, sourceName = "Phone")),
             unresolved.snapshot.peers,
         )
 
@@ -259,7 +259,7 @@ class ModularPilotMappingTest {
             revision = 12uL,
             generation = 1uL,
             connection = ModularConnection.Ready(snapshot(peers = null)),
-        ).toPilotView().connection as ModularPilotConnection.Ready
+        ).toSessionView().connection as SessionConnection.Ready
         assertNull("an unavailable source list stays distinct from an empty list", withoutList.snapshot.peers)
 
         val emptyList = ModularSessionView(
@@ -267,8 +267,8 @@ class ModularPilotMappingTest {
             revision = 13uL,
             generation = 1uL,
             connection = ModularConnection.Ready(snapshot(peers = emptyList())),
-        ).toPilotView().connection as ModularPilotConnection.Ready
-        assertEquals(listOf<ModularPilotPeer>(), emptyList.snapshot.peers)
+        ).toSessionView().connection as SessionConnection.Ready
+        assertEquals(listOf<SessionPeer>(), emptyList.snapshot.peers)
     }
 
     @Test
@@ -282,14 +282,14 @@ class ModularPilotMappingTest {
         val blocked = initial.copy(revision = 2uL, peerReadRequiresReconnect = true)
         val recovered = initial.copy(revision = 3uL, generation = 2uL)
 
-        assertFalse(initial.toPilotView().peerReadRequiresReconnect)
-        assertTrue(blocked.toPilotView().peerReadRequiresReconnect)
-        assertFalse(recovered.toPilotView().peerReadRequiresReconnect)
+        assertFalse(initial.toSessionView().peerReadRequiresReconnect)
+        assertTrue(blocked.toSessionView().peerReadRequiresReconnect)
+        assertFalse(recovered.toSessionView().peerReadRequiresReconnect)
     }
 
     @Test
     fun peerToStringRedactsTheDisplayLabel() {
-        val peer = ModularPilotPeer(
+        val peer = SessionPeer(
             id = 1L,
             connected = true,
             controlsThisDevice = null,
@@ -299,37 +299,37 @@ class ModularPilotMappingTest {
         val rendered = peer.toString()
 
         assertFalse("the display label stays out of Kotlin toString", rendered.contains("Pixel"))
-        assertTrue(rendered.contains("ModularPilotPeer"))
+        assertTrue(rendered.contains("SessionPeer"))
     }
 
     @Test
     fun sourceActionsMapToTheBoundaryVocabulary() {
-        assertEquals(ModularPeerAction.FORGET, ModularPilotPeerAction.FORGET.toBinding())
-        assertEquals(ModularPeerAction.CONNECT, ModularPilotPeerAction.CONNECT.toBinding())
-        assertEquals(ModularPeerAction.DISCONNECT, ModularPilotPeerAction.DISCONNECT.toBinding())
+        assertEquals(ModularPeerAction.FORGET, SessionPeerAction.FORGET.toBinding())
+        assertEquals(ModularPeerAction.CONNECT, SessionPeerAction.CONNECT.toBinding())
+        assertEquals(ModularPeerAction.DISCONNECT, SessionPeerAction.DISCONNECT.toBinding())
     }
 
     @Test
     fun peerListFailuresKeepTheirOwnTypes() {
         assertEquals(
-            ModularPilotCommandFailure.PeerListChanged,
-            ModularCommandFailure.PeerListChanged.toPilotCommandFailure(),
+            SessionCommandFailure.PeerListChanged,
+            ModularCommandFailure.PeerListChanged.toSessionCommandFailure(),
         )
         assertEquals(
-            ModularPilotCommandFailure.PeerListMismatch,
-            ModularCommandFailure.PeerListMismatch.toPilotCommandFailure(),
+            SessionCommandFailure.PeerListMismatch,
+            ModularCommandFailure.PeerListMismatch.toSessionCommandFailure(),
         )
         assertEquals(
-            ModularPilotCommandFailure.PeerListUnavailable,
-            ModularCommandFailure.PeerListUnavailable.toPilotCommandFailure(),
+            SessionCommandFailure.PeerListUnavailable,
+            ModularCommandFailure.PeerListUnavailable.toSessionCommandFailure(),
         )
     }
 
     @Test
     fun aRejectedCommandFailureKeepsItsTypedReason() {
-        val failure = ModularCommandFailure.Rejected(ModularRejection.INVALID_VALUE).toPilotCommandFailure()
+        val failure = ModularCommandFailure.Rejected(ModularRejection.INVALID_VALUE).toSessionCommandFailure()
         assertEquals(
-            ModularPilotCommandFailure.Rejected(ModularPilotRejection.INVALID_VALUE),
+            SessionCommandFailure.Rejected(SessionRejection.INVALID_VALUE),
             failure,
         )
     }
@@ -337,40 +337,40 @@ class ModularPilotMappingTest {
     @Test
     fun writeSettingPreservesInterruptedConfirmationEvenWithTheSameUnconfirmedMessage() {
         val interrupted = ModularCommandFailure.ConfirmationInterrupted(ModularSessionFailure.Closed)
-            .toPilotCommandFailure()
-        val unconfirmed = ModularCommandFailure.Unconfirmed.toPilotCommandFailure()
+            .toSessionCommandFailure()
+        val unconfirmed = ModularCommandFailure.Unconfirmed.toSessionCommandFailure()
 
-        assertEquals(ModularPilotCommandFailure.ConfirmationInterrupted(ModularPilotFailure.Closed), interrupted)
-        assertEquals(ModularPilotCommandFailure.Unconfirmed, unconfirmed)
-        assertEquals(R.string.modular_pilot_write_unconfirmed, interrupted.summaryRes())
-        assertEquals(R.string.modular_pilot_write_unconfirmed, unconfirmed.summaryRes())
+        assertEquals(SessionCommandFailure.ConfirmationInterrupted(SessionFailure.Closed), interrupted)
+        assertEquals(SessionCommandFailure.Unconfirmed, unconfirmed)
+        assertEquals(R.string.session_write_unconfirmed, interrupted.summaryRes())
+        assertEquals(R.string.session_write_unconfirmed, unconfirmed.summaryRes())
     }
 
     @Test
     fun acknowledgementAmbiguityIsADistinctTypedFailureWithItsOwnMessage() {
-        val failure = ModularCommandFailure.AcknowledgementAmbiguous.toPilotCommandFailure()
-        assertEquals(ModularPilotCommandFailure.AcknowledgementAmbiguous, failure)
+        val failure = ModularCommandFailure.AcknowledgementAmbiguous.toSessionCommandFailure()
+        assertEquals(SessionCommandFailure.AcknowledgementAmbiguous, failure)
         assertEquals(
-            R.string.modular_pilot_write_acknowledgement_ambiguous,
+            R.string.session_write_acknowledgement_ambiguous,
             failure.summaryRes(),
         )
         assertNotEquals(
             "an ambiguity refusal is not the generic unconfirmed-write message",
-            R.string.modular_pilot_write_unconfirmed,
+            R.string.session_write_unconfirmed,
             failure.summaryRes(),
         )
     }
 
     @Test
     fun anEqualizerReadBackMismatchIsNotAStoppedPreset() {
-        val failure = ModularCommandFailure.EqualizerMismatch.toPilotCommandFailure()
-        assertEquals(ModularPilotCommandFailure.EqualizerMismatch, failure)
+        val failure = ModularCommandFailure.EqualizerMismatch.toSessionCommandFailure()
+        assertEquals(SessionCommandFailure.EqualizerMismatch, failure)
         assertEquals(
             R.string.modular_equalizer_read_back_mismatch,
             failure.summaryRes(),
         )
         assertNotEquals(
-            R.string.modular_pilot_write_unconfirmed,
+            R.string.session_write_unconfirmed,
             failure.summaryRes(),
         )
     }
@@ -378,16 +378,16 @@ class ModularPilotMappingTest {
     @Test
     fun aStoppedPresetAndAProfileStoreFailureKeepTheirTypedCause() {
         val confirmed = snapshot().copy(profileStoreFailure = ModularProfileStoreFailure.UNREADABLE)
-        val view = confirmed.toPilotSnapshot()
-        assertEquals(ModularPilotProfileStoreFailure.UNREADABLE, view.profileStoreFailure)
+        val view = confirmed.toSessionSnapshot()
+        assertEquals(SessionProfileStoreFailure.UNREADABLE, view.profileStoreFailure)
 
         val stopped = ModularCommandFailure.PresetStopped(
             confirmed = snapshot(),
             reason = ModularPresetStopReason.ReadBackMismatch,
-        ).toPilotCommandFailure()
-        val pilot = stopped as ModularPilotCommandFailure.PresetStopped
-        assertEquals(ModularPilotPresetStopReason.ReadBackMismatch, pilot.reason)
-        assertEquals("A3954", pilot.confirmed.model)
+        ).toSessionCommandFailure()
+        val current = stopped as SessionCommandFailure.PresetStopped
+        assertEquals(SessionPresetStopReason.ReadBackMismatch, current.reason)
+        assertEquals("A3954", current.confirmed.model)
 
         val interrupted = ModularCommandFailure.PresetStopped(
             confirmed = snapshot(),
@@ -395,17 +395,17 @@ class ModularPilotMappingTest {
                 mayHaveWritten = true,
                 failure = ModularSessionFailure.Closed,
             ),
-        ).toPilotCommandFailure() as ModularPilotCommandFailure.PresetStopped
+        ).toSessionCommandFailure() as SessionCommandFailure.PresetStopped
         assertEquals(
-            ModularPilotPresetStopReason.ConfirmationInterrupted(
+            SessionPresetStopReason.ConfirmationInterrupted(
                 mayHaveWritten = true,
-                failure = ModularPilotFailure.Closed,
+                failure = SessionFailure.Closed,
             ),
             interrupted.reason,
         )
         assertEquals(
-            ModularPilotProfileStoreFailure.INVALID_DATA,
-            ModularProfileStoreFailure.INVALID_DATA.toPilotProfileStoreFailure(),
+            SessionProfileStoreFailure.INVALID_DATA,
+            ModularProfileStoreFailure.INVALID_DATA.toSessionProfileStoreFailure(),
         )
     }
 

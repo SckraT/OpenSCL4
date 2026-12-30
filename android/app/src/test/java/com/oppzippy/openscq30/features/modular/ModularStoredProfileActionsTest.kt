@@ -237,8 +237,8 @@ class ModularStoredProfileActionsTest {
             )
             assertTrue(
                 "applying the stored preset is the session's typed outcome: ${applied.outcome}",
-                applied.outcome is ModularPilotWriteOutcome.Applied ||
-                    applied.outcome is ModularPilotWriteOutcome.AlreadyInState,
+                applied.outcome is SessionWriteOutcome.Applied ||
+                    applied.outcome is SessionWriteOutcome.AlreadyInState,
             )
             assertEquals(identity.revision, applied.presetRevision)
             val afterApply = awaitReady(service, ready.view.revision.toLong())
@@ -371,8 +371,8 @@ class ModularStoredProfileActionsTest {
             )
             assertTrue(
                 "the current revision applies through the real bridge: ${applied.outcome}",
-                applied.outcome is ModularPilotWriteOutcome.Applied ||
-                    applied.outcome is ModularPilotWriteOutcome.AlreadyInState,
+                applied.outcome is SessionWriteOutcome.Applied ||
+                    applied.outcome is SessionWriteOutcome.AlreadyInState,
             )
             assertEquals(identity2.revision, applied.presetRevision)
             val afterApply = awaitReady(service, ready.view.revision.toLong())
@@ -415,7 +415,7 @@ class ModularStoredProfileActionsTest {
                 afterApply.view.revision.toLong(),
             )
             assertEquals(
-                ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_STORED_PRESET),
+                SessionWriteOutcome.Rejected(SessionRejection.STALE_STORED_PRESET),
                 stale.outcome,
             )
             assertEquals("a refused apply reports no applied version", 0L, stale.presetRevision)
@@ -435,7 +435,7 @@ class ModularStoredProfileActionsTest {
                 afterApply.view.revision.toLong(),
             )
             assertEquals(
-                ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_STORED_PRESET),
+                SessionWriteOutcome.Rejected(SessionRejection.STALE_STORED_PRESET),
                 staleRecreated.outcome,
             )
             assertEquals(0L, staleRecreated.presetRevision)
@@ -450,8 +450,8 @@ class ModularStoredProfileActionsTest {
             )
             assertTrue(
                 "the recreated record applies only with its new revision: ${appliedRecreated.outcome}",
-                appliedRecreated.outcome is ModularPilotWriteOutcome.Applied ||
-                    appliedRecreated.outcome is ModularPilotWriteOutcome.AlreadyInState,
+                appliedRecreated.outcome is SessionWriteOutcome.Applied ||
+                    appliedRecreated.outcome is SessionWriteOutcome.AlreadyInState,
             )
             assertEquals(identity3.revision, appliedRecreated.presetRevision)
         } finally {
@@ -534,7 +534,7 @@ class ModularStoredProfileActionsTest {
                 ready.view.revision.toLong(),
             )
             assertEquals(
-                ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_STORED_PRESET),
+                SessionWriteOutcome.Rejected(SessionRejection.STALE_STORED_PRESET),
                 staleFromSurfaceA.outcome,
             )
             assertEquals(0L, staleFromSurfaceA.presetRevision)
@@ -555,8 +555,8 @@ class ModularStoredProfileActionsTest {
             )
             assertTrue(
                 "the refreshed surface applies the consistent version: ${consistent.outcome}",
-                consistent.outcome is ModularPilotWriteOutcome.Applied ||
-                    consistent.outcome is ModularPilotWriteOutcome.AlreadyInState,
+                consistent.outcome is SessionWriteOutcome.Applied ||
+                    consistent.outcome is SessionWriteOutcome.AlreadyInState,
             )
             assertEquals(editedRevision, consistent.presetRevision)
         } finally {

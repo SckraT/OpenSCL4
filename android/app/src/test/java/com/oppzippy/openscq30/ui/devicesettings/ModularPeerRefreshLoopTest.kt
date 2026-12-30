@@ -1,14 +1,14 @@
 package com.oppzippy.openscq30.ui.devicesettings
 
-import com.oppzippy.openscq30.features.modular.ModularPilotBattery
-import com.oppzippy.openscq30.features.modular.ModularPilotConnection
-import com.oppzippy.openscq30.features.modular.ModularPilotFailure
-import com.oppzippy.openscq30.features.modular.ModularPilotMode
-import com.oppzippy.openscq30.features.modular.ModularPilotPeer
-import com.oppzippy.openscq30.features.modular.ModularPilotSnapshot
-import com.oppzippy.openscq30.features.modular.ModularPilotState
-import com.oppzippy.openscq30.features.modular.ModularPilotView
+import com.oppzippy.openscq30.features.modular.DeviceSessionState
 import com.oppzippy.openscq30.features.modular.ModularSessionToken
+import com.oppzippy.openscq30.features.modular.SessionBattery
+import com.oppzippy.openscq30.features.modular.SessionConnection
+import com.oppzippy.openscq30.features.modular.SessionFailure
+import com.oppzippy.openscq30.features.modular.SessionMode
+import com.oppzippy.openscq30.features.modular.SessionPeer
+import com.oppzippy.openscq30.features.modular.SessionSnapshot
+import com.oppzippy.openscq30.features.modular.SessionView
 import com.oppzippy.openscq30.features.modular.snapshot
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
@@ -38,14 +38,14 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class ModularPeerRefreshLoopTest {
     private val token = ModularSessionToken(7L)
-    private val peer = ModularPilotPeer(id = 11L, connected = true)
+    private val peer = SessionPeer(id = 11L, connected = true)
 
-    private fun pilotSnapshot(peers: List<ModularPilotPeer>?) = ModularPilotSnapshot(
+    private fun sessionSnapshot(peers: List<SessionPeer>?) = SessionSnapshot(
         model = "SoundcoreA3062",
         firmware = null,
-        battery = ModularPilotBattery(device = null, left = null, right = null, case = null),
+        battery = SessionBattery(device = null, left = null, right = null, case = null),
         charging = null,
-        mode = ModularPilotMode.NORMAL,
+        mode = SessionMode.NORMAL,
         modePosition = null,
         peers = peers,
     )
@@ -54,20 +54,20 @@ class ModularPeerRefreshLoopTest {
         revision: Long = 10L,
         sequence: Long = 1L,
         sessionToken: ModularSessionToken? = token,
-        peers: List<ModularPilotPeer>? = listOf(peer),
-    ) = ModularPilotState(
+        peers: List<SessionPeer>? = listOf(peer),
+    ) = DeviceSessionState(
         sequence = sequence,
-        view = ModularPilotView(
+        view = SessionView(
             revision = revision,
             generation = 1L,
-            connection = ModularPilotConnection.Ready(pilotSnapshot(peers)),
+            connection = SessionConnection.Ready(sessionSnapshot(peers)),
         ),
         sessionToken = sessionToken,
     )
 
-    private fun loopFor(state: ModularPilotState) = modularPeerRefreshLoop(
+    private fun loopFor(state: DeviceSessionState) = modularPeerRefreshLoop(
         onSourcesRoute = true,
-        readOnly = state.view.connection !is ModularPilotConnection.Ready,
+        readOnly = state.view.connection !is SessionConnection.Ready,
         peersAvailable = state.snapshot()?.peers != null,
         sessionToken = state.sessionToken,
     )
@@ -128,13 +128,13 @@ class ModularPeerRefreshLoopTest {
             loopFor(readyState())?.intervalMillis,
         )
         val reconnecting = readyState().let { ready ->
-            ModularPilotState(
+            DeviceSessionState(
                 sequence = 2L,
                 view = ready.view.copy(
                     revision = 11L,
-                    connection = ModularPilotConnection.Reconnecting(
-                        pilotSnapshot(listOf(peer)),
-                        ModularPilotFailure.Closed,
+                    connection = SessionConnection.Reconnecting(
+                        sessionSnapshot(listOf(peer)),
+                        SessionFailure.Closed,
                     ),
                 ),
                 sessionToken = token,

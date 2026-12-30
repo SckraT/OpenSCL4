@@ -53,7 +53,7 @@ enum class StoredQuickPresetFailure {
 data class StoredQuickPresetIdentity(val name: String, val revision: Long)
 
 /**
- * The stored record one displayed pilot card was built for.
+ * The stored record one displayed demo card was built for.
  *
  * The identity is fixed when the card is composed: the model of the library the list was read for, the
  * record name and its stored revision, and the session and connection generation the list was loaded
@@ -122,7 +122,7 @@ interface StoredQuickPresetLibrary {
     suspend fun presets(model: String): StoredQuickPresetsState
 
     /**
-     * Applies one migrated preset through the pilot's modular session.
+     * Applies one migrated preset through the session's modular session.
      *
      * [presetRevision] is the revision of the stored record the request was built from; the session
      * refuses the command when the record changed or was recreated since it was read.
@@ -134,7 +134,7 @@ interface StoredQuickPresetLibrary {
         presetRevision: Long,
         sessionToken: ModularSessionToken?,
         snapshotRevision: Long,
-    ): ModularPilotStoredPresetResult
+    ): SessionStoredPresetResult
 
     /** Saves the confirmed catalog fields as a stored preset of [name]. */
     suspend fun save(
@@ -179,7 +179,7 @@ class MigratedStoredQuickPresets internal constructor(
     ) : this(
         storePath = migration.paths.destination,
         dispatcher = Dispatchers.IO,
-        // The pilot may be opened before the first-launch migration finishes and
+        // The demo may be opened before the first-launch migration finishes and
         // the explicit Retry may publish the store after a failure; both events
         // make the screen reload the list.
         storeUpdates = migration.state
@@ -252,7 +252,7 @@ class MigratedStoredQuickPresets internal constructor(
         presetRevision: Long,
         sessionToken: ModularSessionToken?,
         snapshotRevision: Long,
-    ): ModularPilotStoredPresetResult = withContext(dispatcher) {
+    ): SessionStoredPresetResult = withContext(dispatcher) {
         service.applyStoredQuickPreset(
             store = storePath,
             model = model,
@@ -261,7 +261,7 @@ class MigratedStoredQuickPresets internal constructor(
             snapshotRevision = snapshotRevision,
             sessionToken = sessionToken,
         )
-            .toPilotStoredPresetResult()
+            .toSessionStoredPresetResult()
     }
 
     override suspend fun save(
@@ -309,7 +309,7 @@ internal fun ModularProfileStoreException.toStoreFailure(): StoredQuickPresetFai
     is ModularProfileStoreException.InvalidData -> StoredQuickPresetFailure.INVALID_DATA
 }
 
-/** Binds the migrated profile store as the pilot's preset library. */
+/** Binds the migrated profile store as the demo's preset library. */
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class StoredQuickPresetModule {

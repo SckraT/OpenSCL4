@@ -48,8 +48,8 @@ object ModularDeviceServiceModule {
         phoneLinkSignals = phoneLinkMonitor.snapshot,
     )
 
-    /** The Android sink of the one shared pilot surface projection. */
+    /** The Android sink of the one shared device surface projection. */
     @Provides
     @Singleton
-    fun provideModularPilotSurfaceSink(sink: AndroidModularPilotSurfaceSink): ModularPilotSurfaceSink = sink
+    fun provideDeviceSurfaceSink(sink: AndroidDeviceSurfaceSink): DeviceSurfaceSink = sink
 }

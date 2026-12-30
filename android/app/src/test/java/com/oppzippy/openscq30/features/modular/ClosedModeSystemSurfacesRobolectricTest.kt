@@ -45,6 +45,7 @@ import com.oppzippy.openscq30.lib.bindings.translateSettingId
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
 import com.oppzippy.openscq30.lib.wrapper.Select
 import com.oppzippy.openscq30.lib.wrapper.Setting
+import com.oppzippy.openscq30.lib.wrapper.Value
 import com.oppzippy.openscq30.ui.theme.ThemeType
 import com.oppzippy.openscq30.widget.InitializePinnedSettingWidget
 import com.oppzippy.openscq30.widget.SettingWidgetWorkerFactory
@@ -115,7 +116,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
             Context.RECEIVER_NOT_EXPORTED,
         )
         try {
-            ModularPilotActionReceiver().stopClosedModeService(
+            DeviceActionReceiver().stopClosedModeService(
                 application,
                 closedSequence = 11L,
                 serviceSelection = 12L,
@@ -130,7 +131,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
     @Test
     fun theClosedModeNotificationBuildsOnTheDeviceChannelFromTheSharedSurface() {
         val surface = readySurface()
-        val revision = ModularPilotSurfaceRevision(7L, ModularSessionToken(3L), 9L)
+        val revision = DeviceSurfaceRevision(7L, ModularSessionToken(3L), 9L)
 
         ModularDeviceNotification.post(context, surface, revision, ModularDeviceNotification.Content())
 
@@ -139,26 +140,26 @@ class ClosedModeSystemSurfacesRobolectricTest {
         assertNotNull("the shared device notification id is posted", notification)
         assertEquals(DeviceService.NOTIFICATION_CHANNEL_ID, notification?.channelId)
         assertEquals(
-            context.getString(R.string.modular_pilot_notification_connected, "A3954"),
+            context.getString(R.string.device_action_notification_connected, "A3954"),
             notification?.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString(),
         )
         val text = notification?.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
         assertTrue(text.contains("Mode:"))
         assertTrue(text.contains("LDAC:"))
         assertEquals(
-            context.getString(R.string.modular_pilot_notification_channel),
+            context.getString(R.string.device_action_notification_channel),
             manager.getNotificationChannel(DeviceService.NOTIFICATION_CHANNEL_ID)?.name,
         )
         assertEquals("one device notification entry", 1, shadowOf(manager).allNotifications.size)
 
         assertNull(
             "an inactive surface has no device notification",
-            ModularDeviceNotification.build(context, ModularPilotSurface.Inactive, revision),
+            ModularDeviceNotification.build(context, DeviceSurface.Inactive, revision),
         )
 
         ModularDeviceNotification.post(
             context,
-            ModularPilotSurface.Inactive,
+            DeviceSurface.Inactive,
             revision,
             ModularDeviceNotification.Content(),
         )
@@ -172,10 +173,10 @@ class ClosedModeSystemSurfacesRobolectricTest {
     @Config(qualifiers = "ru")
     fun theAppLanguageLocalizesReadyModeValuesLdacAndDisconnect() {
         val modes = mapOf(
-            ModularPilotMode.NORMAL to "Обычный",
-            ModularPilotMode.NOISE_CANCELING to "Шумоподавление",
-            ModularPilotMode.TRANSPARENCY to "Прозрачность",
-            ModularPilotMode.AIRPLANE_MODE to "Режим полёта",
+            SessionMode.NORMAL to "Обычный",
+            SessionMode.NOISE_CANCELING to "Шумоподавление",
+            SessionMode.TRANSPARENCY to "Прозрачность",
+            SessionMode.AIRPLANE_MODE to "Режим полёта",
         )
 
         for ((mode, label) in modes) {
@@ -198,21 +199,21 @@ class ClosedModeSystemSurfacesRobolectricTest {
     @Test
     @Config(qualifiers = "ru")
     fun aRussianConnectionKeepsLocalizedTextAndActionsThroughRecoveryAndLoss() {
-        val lost = ModularPilotSurface.Lost("A3954", ModularPilotFailure.Closed)
+        val lost = DeviceSurface.Lost("A3954", SessionFailure.Closed)
         assertNotification(
-            ModularPilotSurface.Connecting("A3954"),
+            DeviceSurface.Connecting("A3954"),
             "Подключение: A3954",
             "Подключение…",
             "Отключить",
         )
         assertNotification(
-            ModularPilotSurface.Reconnecting(
+            DeviceSurface.Reconnecting(
                 deviceLabel = "A3954",
                 firmware = null,
-                mode = ModularPilotMode.NORMAL,
+                mode = SessionMode.NORMAL,
                 equalizerGains = null,
                 ldac = true,
-                failure = ModularPilotFailure.Closed,
+                failure = SessionFailure.Closed,
             ),
             "Переподключение: A3954",
             "Режим: Обычный\nLDAC: Включено\n\nСессия неожиданно закрылась\nПереподключение…",
@@ -236,8 +237,8 @@ class ClosedModeSystemSurfacesRobolectricTest {
         val manager = context.getSystemService(NotificationManager::class.java)
         ModularDeviceNotification.post(
             context,
-            ModularPilotSurface.Inactive,
-            ModularPilotSurfaceRevision(7L, ModularSessionToken(3L), 9L),
+            DeviceSurface.Inactive,
+            DeviceSurfaceRevision(7L, ModularSessionToken(3L), 9L),
             ModularDeviceNotification.Content(),
         )
         assertNull(shadowOf(manager).getNotification(DeviceService.NOTIFICATION_ID))
@@ -254,7 +255,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
             "Preset 1",
         )
         assertNotification(
-            ModularPilotSurface.Lost("A3954", ModularPilotFailure.Closed),
+            DeviceSurface.Lost("A3954", SessionFailure.Closed),
             "A3954 is disconnected",
             "Session failed",
             "Disconnect",
@@ -276,7 +277,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
 
     @Test
     fun aFeaturedToggleShowsLocalizedOnAndOffValues() {
-        val revision = ModularPilotSurfaceRevision(7L, ModularSessionToken(3L), 9L)
+        val revision = DeviceSurfaceRevision(7L, ModularSessionToken(3L), 9L)
         val content = ModularDeviceNotification.Content(featuredSettingIds = listOf("ldac"))
         val cases = listOf(
             Triple("ru", true, "LDAC: Включено"),
@@ -287,12 +288,12 @@ class ClosedModeSystemSurfacesRobolectricTest {
         )
         for ((language, enabled, expected) in cases) {
             RuntimeEnvironment.setQualifiers(language)
-            val entry = ModularPilotCatalogEntry(
+            val entry = SessionCatalogEntry(
                 settingId = "ldac",
                 category = "soundMode",
-                kind = ModularPilotSettingKind.CONTROL,
+                kind = SessionSettingKind.CONTROL,
                 setting = Setting.ToggleSetting(enabled),
-                availability = ModularPilotAvailability.Available,
+                availability = SessionAvailability.Available,
             )
             val surface = localizedReadySurface().copy(mode = null, ldac = null, catalog = listOf(entry))
             val notification = ModularDeviceNotification.build(context, surface, revision, content)
@@ -474,7 +475,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
     }
 
     private fun assertFeaturedValuesAfterLanguageChange(
-        surfaces: List<ModularPilotSurface.Ready>,
+        surfaces: List<DeviceSurface.Ready>,
         russian: List<String>,
         english: List<String>,
     ) {
@@ -512,29 +513,29 @@ class ClosedModeSystemSurfacesRobolectricTest {
         Native.initializeI18n(listOf(LanguageIdentifier(language, null, null, emptyList())))
     }
 
-    private fun featuredSurface(vararg settings: Pair<String, Setting>): ModularPilotSurface.Ready =
+    private fun featuredSurface(vararg settings: Pair<String, Setting>): DeviceSurface.Ready =
         localizedReadySurface().copy(
             mode = null,
             ldac = null,
             catalog = settings.map { (id, value) ->
                 val kind = when (value) {
-                    is Setting.InformationSetting -> ModularPilotSettingKind.INFORMATION
-                    is Setting.Action, is Setting.ActionSelectSetting -> ModularPilotSettingKind.ACTION
-                    else -> ModularPilotSettingKind.CONTROL
+                    is Setting.InformationSetting -> SessionSettingKind.INFORMATION
+                    is Setting.Action, is Setting.ActionSelectSetting -> SessionSettingKind.ACTION
+                    else -> SessionSettingKind.CONTROL
                 }
-                ModularPilotCatalogEntry(id, "soundMode", kind, value, ModularPilotAvailability.Available)
+                SessionCatalogEntry(id, "soundMode", kind, value, SessionAvailability.Available)
             },
         )
 
-    private fun featuredNotificationValues(surface: ModularPilotSurface.Ready): List<String> =
+    private fun featuredNotificationValues(surface: DeviceSurface.Ready): List<String> =
         featuredNotificationLines(surface, surface.catalog.map { it.settingId }).map { it.substringAfter(": ") }
 
-    private fun featuredNotificationLines(surface: ModularPilotSurface.Ready, settingIds: List<String>): List<String> {
+    private fun featuredNotificationLines(surface: DeviceSurface.Ready, settingIds: List<String>): List<String> {
         val notification = checkNotNull(
             ModularDeviceNotification.build(
                 context,
                 surface,
-                ModularPilotSurfaceRevision(7L, ModularSessionToken(3L), 9L),
+                DeviceSurfaceRevision(7L, ModularSessionToken(3L), 9L),
                 ModularDeviceNotification.Content(featuredSettingIds = settingIds),
             ),
         )
@@ -545,7 +546,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
     @Config(qualifiers = "en")
     fun changingTheAppLanguageRenamesTheExistingChannelAndKeepsItsSettings() {
         val manager = context.getSystemService(NotificationManager::class.java)
-        val revision = ModularPilotSurfaceRevision(7L, ModularSessionToken(3L), 9L)
+        val revision = DeviceSurfaceRevision(7L, ModularSessionToken(3L), 9L)
         val content = ModularDeviceNotification.Content()
         val channelId = DeviceService.NOTIFICATION_CHANNEL_ID
         val existing = NotificationChannel(channelId, "Device connection", NotificationManager.IMPORTANCE_NONE)
@@ -631,9 +632,9 @@ class ClosedModeSystemSurfacesRobolectricTest {
         assertFalse(manager.getNotificationChannel(oldAuto).canShowBadge())
     }
 
-    private fun assertNotification(surface: ModularPilotSurface, title: String, body: String, vararg actions: String) {
+    private fun assertNotification(surface: DeviceSurface, title: String, body: String, vararg actions: String) {
         val manager = context.getSystemService(NotificationManager::class.java)
-        val revision = ModularPilotSurfaceRevision(7L, ModularSessionToken(3L), 9L)
+        val revision = DeviceSurfaceRevision(7L, ModularSessionToken(3L), 9L)
         val content = ModularDeviceNotification.Content(
             quickPresets = listOf(
                 VersionedQuickPresetNotificationSlot(slotIndex = 0, name = "Preset 1", revision = 2L),
@@ -648,18 +649,18 @@ class ClosedModeSystemSurfacesRobolectricTest {
         assertEquals(actions.toList(), notification.actions.map { it.title.toString() })
     }
 
-    private fun localizedReadySurface(): ModularPilotSurface.Ready = readySurface().copy(mode = ModularPilotMode.NORMAL)
+    private fun localizedReadySurface(): DeviceSurface.Ready = readySurface().copy(mode = SessionMode.NORMAL)
 
     @Test
     @Config(qualifiers = "en")
     fun all_forty_confirmed_model_catalogs_build_their_own_device_notification() {
         val surfaces = loadParitySurfaces()
         assertEquals(40, surfaces.size)
-        val revision = ModularPilotSurfaceRevision(11L, ModularSessionToken(4L), 7L)
+        val revision = DeviceSurfaceRevision(11L, ModularSessionToken(4L), 7L)
 
         for ((model, surface) in surfaces) {
             val info = surface.catalog.first {
-                it.kind == ModularPilotSettingKind.INFORMATION && it.setting is Setting.InformationSetting
+                it.kind == SessionSettingKind.INFORMATION && it.setting is Setting.InformationSetting
             }
             val setting = info.setting as Setting.InformationSetting
             val notification = ModularDeviceNotification.build(
@@ -688,7 +689,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
     @Test
     fun a3909NotificationShowsOnlyReportedBatteryRowsThroughTheSharedCatalog() {
         val (present, captured) = a3909Surfaces()
-        val revision = ModularPilotSurfaceRevision(14L, ModularSessionToken(6L), 11L)
+        val revision = DeviceSurfaceRevision(14L, ModularSessionToken(6L), 11L)
         val featuredIds = listOf("batteryLevelLeft", "batteryLevelRight", "batteryLevel")
         val leftLine = context.getString(
             R.string.setting_id_with_value,
@@ -794,7 +795,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
 
     @Test
     fun a3931AndA3935GestureRowsRenderInTheNotificationOnlyWhenTheCatalogPublishesThem() {
-        val revision = ModularPilotSurfaceRevision(13L, ModularSessionToken(5L), 9L)
+        val revision = DeviceSurfaceRevision(13L, ModularSessionToken(5L), 9L)
         val ids = listOf(
             "leftDoublePress",
             "leftLongPress",
@@ -829,32 +830,32 @@ class ClosedModeSystemSurfacesRobolectricTest {
             for ((variant, flags) in states) {
                 val catalog = buildList {
                     add(
-                        ModularPilotCatalogEntry(
+                        SessionCatalogEntry(
                             settingId = "twsStatus",
                             category = "miscellaneous",
-                            kind = ModularPilotSettingKind.INFORMATION,
+                            kind = SessionSettingKind.INFORMATION,
                             setting = Setting.InformationSetting("Connected", "Connected"),
-                            availability = ModularPilotAvailability.Available,
+                            availability = SessionAvailability.Available,
                         ),
                     )
                     for (index in ids.indices) {
                         if (flags[index] == 1) {
                             add(
-                                ModularPilotCatalogEntry(
+                                SessionCatalogEntry(
                                     settingId = ids[index],
                                     category = "buttonConfiguration",
-                                    kind = ModularPilotSettingKind.CONTROL,
+                                    kind = SessionSettingKind.CONTROL,
                                     setting = Setting.OptionalSelectSetting(
                                         Select(options, options),
                                         initialValues[index],
                                     ),
-                                    availability = ModularPilotAvailability.Available,
+                                    availability = SessionAvailability.Available,
                                 ),
                             )
                         }
                     }
                 }
-                val surface = ModularPilotSurface.Ready(
+                val surface = DeviceSurface.Ready(
                     deviceLabel = model,
                     firmware = "00.00",
                     mode = null,
@@ -913,15 +914,15 @@ class ClosedModeSystemSurfacesRobolectricTest {
             localizedOptions = listOf("Disabled", "Gaming mode", "Movie mode"),
         )
         val catalog = listOf(
-            ModularPilotCatalogEntry(
+            SessionCatalogEntry(
                 settingId = "immersiveExperience",
                 category = "miscellaneous",
-                kind = ModularPilotSettingKind.ACTION,
+                kind = SessionSettingKind.ACTION,
                 setting = Setting.ActionSelectSetting(choices),
-                availability = ModularPilotAvailability.Available,
+                availability = SessionAvailability.Available,
             ),
         )
-        val surface = ModularPilotSurface.Ready(
+        val surface = DeviceSurface.Ready(
             deviceLabel = "A3955",
             firmware = "01.61",
             mode = null,
@@ -932,7 +933,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
             revision = 11L,
             catalog = catalog,
         )
-        val revision = ModularPilotSurfaceRevision(3L, ModularSessionToken(9L), 11L)
+        val revision = DeviceSurfaceRevision(3L, ModularSessionToken(9L), 11L)
         val unknown = context.getString(R.string.modular_action_current_unknown)
         val notification = ModularDeviceNotification.build(
             context,
@@ -984,7 +985,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
 
     @Test
     fun theAmbiguousAcknowledgementMessageSaysNotSentAndDirectsReconnect() {
-        val english = context.getString(R.string.modular_pilot_write_acknowledgement_ambiguous)
+        val english = context.getString(R.string.session_write_acknowledgement_ambiguous)
         assertTrue(
             "the refusal must say the command was not sent: $english",
             english.startsWith("Not sent:"),
@@ -1005,7 +1006,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
             android.content.res.Configuration(context.resources.configuration).apply {
                 setLocale(java.util.Locale("ru"))
             },
-        ).getString(R.string.modular_pilot_write_acknowledgement_ambiguous)
+        ).getString(R.string.session_write_acknowledgement_ambiguous)
         assertTrue("the Russian message says it was not sent: $russian", russian.startsWith("Не отправлено:"))
         assertTrue(
             "the Russian message directs reconnect: $russian",
@@ -1171,8 +1172,40 @@ class ClosedModeSystemSurfacesRobolectricTest {
     }
 
     @Test
+    fun deviceActionsArePrivateAndBoundToThePublishedValue() {
+        fun setting(value: String, sequence: Long = 7L) = DeviceActionReceiver.settingIntent(
+            context,
+            sequence,
+            openId = 2L,
+            snapshotRevision = 3L,
+            settingId = "mode",
+            value = Value.StringValue(value),
+        )
+        fun pending(intent: Intent) = PendingIntent.getBroadcast(context, 20, intent, PendingIntent.FLAG_IMMUTABLE)
+        fun parse(intent: Intent) = DeviceActionReceiver.requestFromIntent(parcelRoundTrip(intent))
+
+        val first = setting("Aa")
+        val second = setting("BB")
+
+        @Suppress("DEPRECATION")
+        val receiver = context.packageManager.getReceiverInfo(requireNotNull(first.component), 0)
+        assertFalse("only the app can deliver device actions", receiver.exported)
+        assertEquals(pending(first), pending(setting("Aa")))
+        assertFalse(pending(first) == pending(second))
+        assertFalse(pending(first) == pending(setting("Aa", sequence = 8L)))
+        assertEquals(Value.StringValue("Aa"), parse(shadowOf(pending(first)).savedIntent)?.value)
+        assertEquals(Value.StringValue("BB"), parse(shadowOf(pending(second)).savedIntent)?.value)
+
+        // Even current extras cannot resurrect an action from an earlier URI contract.
+        assertNull(parse(Intent(first).setData(Uri.parse("openscl4://device-action/v0/"))))
+        assertNull(parse(Intent(first).setData(null)))
+        assertNull(parse(Intent(first).setData(second.data)))
+        assertNull(parse(Intent(first).putExtra(DeviceActionRequest.EXTRA_SEQUENCE, 8L)))
+    }
+
+    @Test
     fun quickPresetIntentIdentityAndParcelExtrasKeepTheirStoredRevision() {
-        val oldIntent = ModularPilotActionReceiver.quickPresetIntent(
+        val oldIntent = DeviceActionReceiver.quickPresetIntent(
             context,
             sequence = 7L,
             openId = 3L,
@@ -1181,7 +1214,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
             presetName = "Поездка",
             presetRevision = 4L,
         )
-        val sameIntent = ModularPilotActionReceiver.quickPresetIntent(
+        val sameIntent = DeviceActionReceiver.quickPresetIntent(
             context,
             sequence = 7L,
             openId = 3L,
@@ -1190,7 +1223,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
             presetName = "Поездка",
             presetRevision = 4L,
         )
-        val newerIntent = ModularPilotActionReceiver.quickPresetIntent(
+        val newerIntent = DeviceActionReceiver.quickPresetIntent(
             context,
             sequence = 7L,
             openId = 3L,
@@ -1216,12 +1249,12 @@ class ClosedModeSystemSurfacesRobolectricTest {
             "the old pending intent keeps the stored revision it was built for",
             4L,
             shadowOf(oldPending).savedIntent
-                .getLongExtra(ModularPilotActionRequest.EXTRA_PRESET_REVISION, 0L),
+                .getLongExtra(DeviceActionRequest.EXTRA_PRESET_REVISION, 0L),
         )
         assertEquals(
             5L,
             shadowOf(newPending).savedIntent
-                .getLongExtra(ModularPilotActionRequest.EXTRA_PRESET_REVISION, 0L),
+                .getLongExtra(DeviceActionRequest.EXTRA_PRESET_REVISION, 0L),
         )
 
         val content = ModularDeviceNotification.Content(
@@ -1234,7 +1267,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
             ModularDeviceNotification.build(
                 context,
                 readySurface(),
-                ModularPilotSurfaceRevision(7L, ModularSessionToken(3L), 9L),
+                DeviceSurfaceRevision(7L, ModularSessionToken(3L), 9L),
                 content,
             ),
         )
@@ -1246,42 +1279,42 @@ class ClosedModeSystemSurfacesRobolectricTest {
         assertEquals(
             1L,
             shadowOf(first.actionIntent).savedIntent
-                .getLongExtra(ModularPilotActionRequest.EXTRA_PRESET_REVISION, 0L),
+                .getLongExtra(DeviceActionRequest.EXTRA_PRESET_REVISION, 0L),
         )
         assertEquals(
             2L,
             shadowOf(second.actionIntent).savedIntent
-                .getLongExtra(ModularPilotActionRequest.EXTRA_PRESET_REVISION, 0L),
+                .getLongExtra(DeviceActionRequest.EXTRA_PRESET_REVISION, 0L),
         )
 
         val parceled = parcelRoundTrip(oldIntent)
-        val parsed = ModularPilotActionReceiver.requestFromIntent(parceled)
+        val parsed = DeviceActionReceiver.requestFromIntent(parceled)
         assertNotNull("a versioned quick preset intent survives a Parcel round-trip", parsed)
         assertEquals(4L, parsed?.presetRevision)
         assertEquals("Поездка", parsed?.presetName)
 
         val sentinel = parcelRoundTrip(
             Intent(oldIntent).putExtra(
-                ModularPilotActionRequest.EXTRA_PRESET_REVISION,
-                ModularPilotActionRequest.MISSING_LONG_EXTRA,
+                DeviceActionRequest.EXTRA_PRESET_REVISION,
+                DeviceActionRequest.MISSING_LONG_EXTRA,
             ),
         )
         assertNull(
             "the sentinel revision is not a stored record version",
-            ModularPilotActionReceiver.requestFromIntent(sentinel),
+            DeviceActionReceiver.requestFromIntent(sentinel),
         )
         val missingIntent = Intent(oldIntent).apply {
-            removeExtra(ModularPilotActionRequest.EXTRA_PRESET_REVISION)
+            removeExtra(DeviceActionRequest.EXTRA_PRESET_REVISION)
         }
         val missing = parcelRoundTrip(missingIntent)
         assertNull(
             "an old notification without the version extra is refused",
-            ModularPilotActionReceiver.requestFromIntent(missing),
+            DeviceActionReceiver.requestFromIntent(missing),
         )
 
         // A record of a store written before record versions existed carries version 0, which is a
         // real version and not the absent sentinel.
-        val zeroVersionIntent = ModularPilotActionReceiver.quickPresetIntent(
+        val zeroVersionIntent = DeviceActionReceiver.quickPresetIntent(
             context,
             sequence = 7L,
             openId = 3L,
@@ -1290,13 +1323,13 @@ class ClosedModeSystemSurfacesRobolectricTest {
             presetName = "Поездка",
             presetRevision = 0L,
         )
-        val zeroVersion = ModularPilotActionReceiver.requestFromIntent(parcelRoundTrip(zeroVersionIntent))
+        val zeroVersion = DeviceActionReceiver.requestFromIntent(parcelRoundTrip(zeroVersionIntent))
         assertNotNull("a record of version 0 still forms a complete request", zeroVersion)
         assertEquals(0L, zeroVersion?.presetRevision)
 
-        val disconnect = ModularPilotActionReceiver.disconnectIntent(context, sequence = 7L)
+        val disconnect = DeviceActionReceiver.disconnectIntent(context, sequence = 7L)
         val parceledDisconnect = parcelRoundTrip(disconnect)
-        val parsedDisconnect = ModularPilotActionReceiver.requestFromIntent(parceledDisconnect)
+        val parsedDisconnect = DeviceActionReceiver.requestFromIntent(parceledDisconnect)
         assertNotNull(parsedDisconnect)
         assertNull("the absent open ID sentinel survives the parcel", parsedDisconnect?.openId)
         assertNull("the absent snapshot revision sentinel survives the parcel", parsedDisconnect?.snapshotRevision)
@@ -1306,8 +1339,8 @@ class ClosedModeSystemSurfacesRobolectricTest {
     /**
      * R11: an old notification button after the record was edited.
      *
-     * The broadcast entry point is substituted: `ModularPilotActionHandler` and
-     * `applySurfaceQuickPreset` stand in for `ModularPilotActionReceiver.onReceive`, which needs a
+     * The broadcast entry point is substituted: `DeviceActionHandler` and
+     * `applySurfaceQuickPreset` stand in for `DeviceActionReceiver.onReceive`, which needs a
      * Hilt-injected component this host-JVM check deliberately runs without. Everything below the
      * entry point is production code, and the intent is the one the real notification builder made.
      */
@@ -1320,7 +1353,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
             bridge.emitReady()
             val published = service.publishedSession.value
             val token = requireNotNull(published.token)
-            val revision = ModularPilotSurfaceRevision(
+            val revision = DeviceSurfaceRevision(
                 sequence = 7L,
                 sessionToken = token,
                 snapshotRevision = published.view.revision.toLong(),
@@ -1333,7 +1366,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
             )
             val action = notification.actions.orEmpty().first { it.title.toString() == "Поездка" }
             val oldRequest = requireNotNull(
-                ModularPilotActionReceiver.requestFromIntent(shadowOf(action.actionIntent).savedIntent),
+                DeviceActionReceiver.requestFromIntent(shadowOf(action.actionIntent).savedIntent),
             )
             assertEquals(1L, oldRequest.presetRevision)
 
@@ -1348,15 +1381,15 @@ class ClosedModeSystemSurfacesRobolectricTest {
                         presetRevision = presetRevision,
                         snapshotRevision = published.view.revision.toLong(),
                         sessionToken = token,
-                    ).toPilotStoredPresetResult()
+                    ).toSessionStoredPresetResult()
                 }
             }
             val applications = StoredPresetApplications(
                 service,
-                MutableStateFlow(ModularPilotState(revision.sequence, published.view.toPilotView(), token)),
+                MutableStateFlow(DeviceSessionState(revision.sequence, published.view.toSessionView(), token)),
             )
-            var applied: ModularPilotStoredPresetResult? = null
-            val handler = ModularPilotActionHandler(
+            var applied: SessionStoredPresetResult? = null
+            val handler = DeviceActionHandler(
                 currentSequence = { revision.sequence },
                 processId = oldRequest.processId,
                 disconnect = {},
@@ -1369,10 +1402,10 @@ class ClosedModeSystemSurfacesRobolectricTest {
                 timeoutMillis = 1_000L,
             )
 
-            assertEquals(ModularPilotActionHandler.Result.Accepted, handler.handle(oldRequest))
+            assertEquals(DeviceActionHandler.Result.Accepted, handler.handle(oldRequest))
             val result = requireNotNull(applied)
             assertEquals(
-                ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_STORED_PRESET),
+                SessionWriteOutcome.Rejected(SessionRejection.STALE_STORED_PRESET),
                 result.outcome,
             )
             assertEquals(0L, result.presetRevision)
@@ -1387,20 +1420,20 @@ class ClosedModeSystemSurfacesRobolectricTest {
             )
 
             // An old-format intent without any version extra is refused before even reaching the bridge.
-            val oldFormat = Intent(context, ModularPilotActionReceiver::class.java).apply {
+            val oldFormat = Intent(context, DeviceActionReceiver::class.java).apply {
                 data = Uri.parse(
-                    "openscl4://modular-pilot/action/QUICK_PRESET/7/${oldRequest.processId}/" +
+                    "openscl4://device-action/v1/QUICK_PRESET/7/${oldRequest.processId}/" +
                         "${token.openId}/${revision.snapshotRevision}/preset/A3954/Поездка",
                 )
-                putExtra(ModularPilotActionRequest.EXTRA_ACTION, ModularPilotActionRequest.ACTION_QUICK_PRESET_NAME)
-                putExtra(ModularPilotActionRequest.EXTRA_SEQUENCE, 7L)
-                putExtra(ModularPilotActionRequest.EXTRA_PROCESS_ID, oldRequest.processId)
-                putExtra(ModularPilotActionRequest.EXTRA_OPEN_ID, token.openId)
-                putExtra(ModularPilotActionRequest.EXTRA_SNAPSHOT_REVISION, revision.snapshotRevision)
-                putExtra(ModularPilotActionRequest.EXTRA_PRESET_MODEL, "A3954")
-                putExtra(ModularPilotActionRequest.EXTRA_PRESET_NAME, "Поездка")
+                putExtra(DeviceActionRequest.EXTRA_ACTION, DeviceActionRequest.ACTION_QUICK_PRESET_NAME)
+                putExtra(DeviceActionRequest.EXTRA_SEQUENCE, 7L)
+                putExtra(DeviceActionRequest.EXTRA_PROCESS_ID, oldRequest.processId)
+                putExtra(DeviceActionRequest.EXTRA_OPEN_ID, token.openId)
+                putExtra(DeviceActionRequest.EXTRA_SNAPSHOT_REVISION, revision.snapshotRevision)
+                putExtra(DeviceActionRequest.EXTRA_PRESET_MODEL, "A3954")
+                putExtra(DeviceActionRequest.EXTRA_PRESET_NAME, "Поездка")
             }
-            val oldFormatRequest = ModularPilotActionReceiver.requestFromIntent(oldFormat)
+            val oldFormatRequest = DeviceActionReceiver.requestFromIntent(oldFormat)
             assertNull("an old-format notification is not a complete request", oldFormatRequest)
             assertTrue(
                 "the refused old-format notification never reaches the bridge",
@@ -1418,9 +1451,9 @@ class ClosedModeSystemSurfacesRobolectricTest {
             )
             val fresh = updated.actions.orEmpty().single { it.title.toString() == "Поездка" }
             val freshRequest = requireNotNull(
-                ModularPilotActionReceiver.requestFromIntent(shadowOf(fresh.actionIntent).savedIntent),
+                DeviceActionReceiver.requestFromIntent(shadowOf(fresh.actionIntent).savedIntent),
             )
-            assertEquals(ModularPilotActionHandler.Result.Accepted, handler.handle(freshRequest))
+            assertEquals(DeviceActionHandler.Result.Accepted, handler.handle(freshRequest))
             assertEquals(StoredQuickPresetIdentity("Поездка", 2L), applications.current.lastAppliedPreset)
             assertEquals(revision.sequence + 1, applications.current.sequence)
             assertEquals(listOf("A3954" to "Поездка"), bridge.storedPresetApplies)
@@ -1445,7 +1478,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
             bridge.emitReady()
             val published = service.publishedSession.value
             val token = requireNotNull(published.token)
-            val revision = ModularPilotSurfaceRevision(
+            val revision = DeviceSurfaceRevision(
                 sequence = 7L,
                 sessionToken = token,
                 snapshotRevision = published.view.revision.toLong(),
@@ -1458,7 +1491,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
             )
             val action = notification.actions.orEmpty().first { it.title.toString() == "Поездка" }
             val capturedIntent = shadowOf(action.actionIntent).savedIntent
-            val request = requireNotNull(ModularPilotActionReceiver.requestFromIntent(capturedIntent))
+            val request = requireNotNull(DeviceActionReceiver.requestFromIntent(capturedIntent))
             assertEquals(1L, request.presetRevision)
 
             val library = FakeStoredQuickPresetLibrary().apply {
@@ -1470,15 +1503,15 @@ class ClosedModeSystemSurfacesRobolectricTest {
                         presetRevision = presetRevision,
                         snapshotRevision = published.view.revision.toLong(),
                         sessionToken = token,
-                    ).toPilotStoredPresetResult()
+                    ).toSessionStoredPresetResult()
                 }
             }
             val applications = StoredPresetApplications(
                 service,
-                MutableStateFlow(ModularPilotState(revision.sequence, published.view.toPilotView(), token)),
+                MutableStateFlow(DeviceSessionState(revision.sequence, published.view.toSessionView(), token)),
             )
-            var applied: ModularPilotStoredPresetResult? = null
-            val handler = ModularPilotActionHandler(
+            var applied: SessionStoredPresetResult? = null
+            val handler = DeviceActionHandler(
                 currentSequence = { revision.sequence },
                 processId = request.processId,
                 disconnect = {},
@@ -1493,13 +1526,13 @@ class ClosedModeSystemSurfacesRobolectricTest {
 
             // Execution is delayed after goAsync(): the record changes, then is deleted and recreated.
             bridge.storedPresetRevisions["A3954" to "Поездка"] = 2uL
-            assertEquals(ModularPilotActionHandler.Result.Accepted, handler.handle(request))
+            assertEquals(DeviceActionHandler.Result.Accepted, handler.handle(request))
             assertTrue(
                 "an edited record refuses the delayed old button without a frame",
                 bridge.storedPresetApplies.isEmpty(),
             )
             assertEquals(
-                ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_STORED_PRESET),
+                SessionWriteOutcome.Rejected(SessionRejection.STALE_STORED_PRESET),
                 requireNotNull(applied).outcome,
             )
             assertEquals(0L, requireNotNull(applied).presetRevision)
@@ -1508,9 +1541,9 @@ class ClosedModeSystemSurfacesRobolectricTest {
             // carries version 1 and stays refused.
             bridge.storedPresetRevisions["A3954" to "Поездка"] = 3uL
             applied = null
-            assertEquals(ModularPilotActionHandler.Result.Accepted, handler.handle(request))
+            assertEquals(DeviceActionHandler.Result.Accepted, handler.handle(request))
             assertEquals(
-                ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_STORED_PRESET),
+                SessionWriteOutcome.Rejected(SessionRejection.STALE_STORED_PRESET),
                 requireNotNull(applied).outcome,
             )
             assertEquals(0L, requireNotNull(applied).presetRevision)
@@ -1535,13 +1568,13 @@ class ClosedModeSystemSurfacesRobolectricTest {
         }
     }
 
-    private fun readySurface(): ModularPilotSurface.Ready = ModularPilotSurface.Ready(
+    private fun readySurface(): DeviceSurface.Ready = DeviceSurface.Ready(
         deviceLabel = "A3954",
         firmware = "04.29",
-        mode = ModularPilotMode.NOISE_CANCELING,
+        mode = SessionMode.NOISE_CANCELING,
         equalizerGains = List(10) { 0 },
         ldac = true,
-        ldacAvailability = ModularPilotAvailability.Available,
+        ldacAvailability = SessionAvailability.Available,
         writable = true,
         revision = 9L,
     )
@@ -1551,7 +1584,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
      * variant. The two reported percentages ("20%" and "80%") are literal legacy
      * `dual_battery(5)` expectations for raw steps 1 and 4, not derived from a mock.
      */
-    private fun a3909Surfaces(): Pair<ModularPilotSurface.Ready, ModularPilotSurface.Ready> {
+    private fun a3909Surfaces(): Pair<DeviceSurface.Ready, DeviceSurface.Ready> {
         val captured = loadParitySurfaces().getValue("A3909")
         val entries = captured.catalog.toMutableList()
         val rightIndex = entries.indexOfFirst { it.settingId == "batteryLevelRight" }
@@ -1561,12 +1594,12 @@ class ClosedModeSystemSurfacesRobolectricTest {
         )
         entries.add(
             rightIndex,
-            ModularPilotCatalogEntry(
+            SessionCatalogEntry(
                 settingId = "batteryLevelLeft",
                 category = "deviceInformation",
-                kind = ModularPilotSettingKind.INFORMATION,
+                kind = SessionSettingKind.INFORMATION,
                 setting = Setting.InformationSetting("1/5", "20%"),
-                availability = ModularPilotAvailability.Available,
+                availability = SessionAvailability.Available,
             ),
         )
         return captured.copy(catalog = entries) to captured

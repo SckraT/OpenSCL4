@@ -7,18 +7,18 @@ import android.service.quicksettings.Tile
 import androidx.test.core.app.ApplicationProvider
 import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
+import com.oppzippy.openscq30.features.modular.DeviceActionHandler
+import com.oppzippy.openscq30.features.modular.DeviceSessionState
+import com.oppzippy.openscq30.features.modular.DeviceSurface
+import com.oppzippy.openscq30.features.modular.DeviceSurfacePresenter
+import com.oppzippy.openscq30.features.modular.DeviceSurfaceRevision
+import com.oppzippy.openscq30.features.modular.DeviceSurfaceSink
+import com.oppzippy.openscq30.features.modular.DeviceTile
 import com.oppzippy.openscq30.features.modular.ModularDeviceService
-import com.oppzippy.openscq30.features.modular.ModularPilotActionHandler
-import com.oppzippy.openscq30.features.modular.ModularPilotState
-import com.oppzippy.openscq30.features.modular.ModularPilotSurface
-import com.oppzippy.openscq30.features.modular.ModularPilotSurfacePresenter
-import com.oppzippy.openscq30.features.modular.ModularPilotSurfaceRevision
-import com.oppzippy.openscq30.features.modular.ModularPilotSurfaceSink
-import com.oppzippy.openscq30.features.modular.ModularPilotTile
 import com.oppzippy.openscq30.features.modular.ModularSessionToken
 import com.oppzippy.openscq30.features.modular.readyView
 import com.oppzippy.openscq30.features.modular.snapshot
-import com.oppzippy.openscq30.features.modular.toPilotView
+import com.oppzippy.openscq30.features.modular.toSessionView
 import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
 import com.oppzippy.openscq30.features.phonelink.FakePhoneLinkMonitor
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkMonitorCore
@@ -70,7 +70,7 @@ class LdacTileServicePhoneLinkTest {
     private lateinit var modularService: ModularDeviceService
     private lateinit var core: PhoneLinkMonitorCore
     private lateinit var monitor: FakePhoneLinkMonitor
-    private lateinit var presenter: ModularPilotSurfacePresenter
+    private lateinit var presenter: DeviceSurfacePresenter
     private lateinit var service: LdacTileService
     private var suspendPresent: (suspend () -> Unit)? = null
 
@@ -82,28 +82,25 @@ class LdacTileServicePhoneLinkTest {
         }
         monitor = FakePhoneLinkMonitor(core.snapshot.value)
         val state = MutableStateFlow(
-            ModularPilotState(
+            DeviceSessionState(
                 sequence = 5L,
-                view = readyView(revision = 1uL, generation = 1uL).toPilotView(),
+                view = readyView(revision = 1uL, generation = 1uL).toSessionView(),
                 sessionToken = token,
             ),
         )
-        every { coordinator.pilotState } returns state
+        every { coordinator.sessionState } returns state
         every { coordinator.activeTargetAddress() } returns address
         modularService = mockk(relaxed = true)
-        val sink = object : ModularPilotSurfaceSink {
-            override suspend fun present(
-                surface: ModularPilotSurface,
-                revision: ModularPilotSurfaceRevision,
-            ): Boolean {
+        val sink = object : DeviceSurfaceSink {
+            override suspend fun present(surface: DeviceSurface, revision: DeviceSurfaceRevision): Boolean {
                 suspendPresent?.invoke()
-                ModularPilotTile.update(surface, revision.sessionToken)
+                DeviceTile.update(surface, revision.sessionToken)
                 return true
             }
 
             override suspend fun resetStaleSurfaces() = Unit
         }
-        presenter = ModularPilotSurfacePresenter(
+        presenter = DeviceSurfacePresenter(
             coordinator = coordinator,
             sink = sink,
             scope = scope,
@@ -112,19 +109,19 @@ class LdacTileServicePhoneLinkTest {
             phoneLinkMonitor = monitor,
         )
         runBlocking { presenter.present(state.value) }
-        assertEquals(true, ModularPilotTile.state.value?.writable)
+        assertEquals(true, DeviceTile.state.value?.writable)
 
         service = Robolectric.buildService(LdacTileService::class.java).get()
         attachContext(service, ApplicationProvider.getApplicationContext())
         service.modularService = modularService
         service.presenter = presenter
         // Exercise the same rendering path as the real tile host, not just the global latest state.
-        service.update(ModularPilotTile.state.value, mockk<Tile>(relaxed = true))
+        service.update(DeviceTile.state.value, mockk<Tile>(relaxed = true))
     }
 
     @After
     fun tearDown() {
-        ModularPilotTile.update(ModularPilotSurface.Inactive, null)
+        DeviceTile.update(DeviceSurface.Inactive, null)
         scope.cancel()
     }
 
@@ -139,7 +136,7 @@ class LdacTileServicePhoneLinkTest {
         coVerify(exactly = 0) { modularService.writeSetting(any(), any(), any(), any()) }
 
         val tile = mockk<Tile>(relaxed = true)
-        restored.update(ModularPilotTile.state.value, tile)
+        restored.update(DeviceTile.state.value, tile)
         coEvery { modularService.writeSetting(any(), any(), any(), any()) } returns
             ModularWriteResult.Applied(snapshot(ModularSoundMode.NORMAL, 6))
         restored.onClick()
@@ -158,7 +155,7 @@ class LdacTileServicePhoneLinkTest {
         assertEquals(
             "the tile still shows the previously published surface",
             true,
-            ModularPilotTile.state.value?.writable,
+            DeviceTile.state.value?.writable,
         )
 
         service.onClick()
@@ -193,7 +190,7 @@ class LdacTileServicePhoneLinkTest {
 
         assertEquals(
             ApplicationProvider.getApplicationContext<Application>().getString(
-                R.string.modular_pilot_tile_rejected,
+                R.string.device_action_tile_rejected,
             ),
             awaitToast(),
         )
@@ -213,7 +210,7 @@ class LdacTileServicePhoneLinkTest {
         assertEquals(
             "the tile still shows the previously published writable surface",
             true,
-            ModularPilotTile.state.value?.writable,
+            DeviceTile.state.value?.writable,
         )
 
         service.onClick()
@@ -237,9 +234,9 @@ class LdacTileServicePhoneLinkTest {
             entered.complete(Unit)
             release.await()
         }
-        val nextState = ModularPilotState(
+        val nextState = DeviceSessionState(
             sequence = 6L,
-            view = readyView(revision = 2uL, generation = 1uL).toPilotView(),
+            view = readyView(revision = 2uL, generation = 1uL).toSessionView(),
             sessionToken = token,
         )
         scope.launch { presenter.present(nextState) }
@@ -247,19 +244,19 @@ class LdacTileServicePhoneLinkTest {
         assertEquals(
             "the tile still shows the previously published writable surface",
             true,
-            ModularPilotTile.state.value?.writable,
+            DeviceTile.state.value?.writable,
         )
 
         service.onClick()
         shadowOf(Looper.getMainLooper()).idleFor(
-            ModularPilotActionHandler.ACTION_BUDGET_MILLIS + 1L,
+            DeviceActionHandler.ACTION_BUDGET_MILLIS + 1L,
             TimeUnit.MILLISECONDS,
         )
 
         assertEquals(
             "a gate read that exceeds the action budget is refused without claiming the link is lost",
             ApplicationProvider.getApplicationContext<Application>().getString(
-                R.string.modular_pilot_operation_error,
+                R.string.session_operation_error,
             ),
             awaitToast(),
         )

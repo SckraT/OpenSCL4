@@ -53,14 +53,14 @@ class StoredPresetPublicationTest {
         val service = ModularDeviceService(Dispatchers.IO) { bridge }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val coordinator = AutoConnectCoordinator({ false }, service, scope)
-        val states = coordinator.pilotState
+        val states = coordinator.sessionState
         try {
             coordinator.requestSessionOpen()
             val ready = withTimeout(30.seconds) {
-                states.first { it.view.connection is ModularPilotConnection.Ready && it.sessionToken != null }
+                states.first { it.view.connection is SessionConnection.Ready && it.sessionToken != null }
             }
-            val request = ModularPilotActionRequest(
-                action = ModularPilotAction.QUICK_PRESET,
+            val request = DeviceActionRequest(
+                action = DeviceAction.QUICK_PRESET,
                 sequence = ready.sequence,
                 processId = "test",
                 openId = requireNotNull(ready.sessionToken).openId,
@@ -70,10 +70,10 @@ class StoredPresetPublicationTest {
                 presetRevision = record.revision,
             )
             bridge.hold = true
-            val initialLdac = requireNotNull((ready.view.connection as ModularPilotConnection.Ready).snapshot.ldac)
-            suspend fun deliverLatest(): ModularPilotState = withTimeout(30.seconds) {
+            val initialLdac = requireNotNull((ready.view.connection as SessionConnection.Ready).snapshot.ldac)
+            suspend fun deliverLatest(): DeviceSessionState = withTimeout(30.seconds) {
                 val presetView = bridge.held.filterNotNull().first {
-                    val snapshot = (it.toPilotView().connection as? ModularPilotConnection.Ready)?.snapshot
+                    val snapshot = (it.toSessionView().connection as? SessionConnection.Ready)?.snapshot
                     snapshot?.equalizer?.gainsTenths == fixture.expectedModularGains()
                 }
                 // A separate real write guarantees a later view even if Rust coalesced the preset fields.
@@ -84,7 +84,7 @@ class StoredPresetPublicationTest {
                     val changed = service.setLdac(!initialLdac.enabled, ready.sessionToken)
                     assertTrue(changed is ModularWriteResult.Applied)
                     bridge.held.filterNotNull().first {
-                        val snapshot = (it.toPilotView().connection as? ModularPilotConnection.Ready)?.snapshot
+                        val snapshot = (it.toSessionView().connection as? SessionConnection.Ready)?.snapshot
                         it.revision > presetView.revision && snapshot?.ldac?.enabled == !initialLdac.enabled
                     }
                 }
@@ -100,7 +100,7 @@ class StoredPresetPublicationTest {
                 }
                 false
             }
-            assertTrue(result?.outcome is ModularPilotWriteOutcome.Applied)
+            assertTrue(result?.outcome is SessionWriteOutcome.Applied)
             assertEquals(record, states.value.lastAppliedPreset)
             if (resultFirst) {
                 assertEquals(ready.view, states.value.view)
@@ -110,7 +110,7 @@ class StoredPresetPublicationTest {
             assertEquals(record, final.lastAppliedPreset)
             assertEquals(ready.sessionToken, final.sessionToken)
             assertEquals(ready.sequence + 2, final.sequence)
-            val snapshot = (final.view.connection as ModularPilotConnection.Ready).snapshot
+            val snapshot = (final.view.connection as SessionConnection.Ready).snapshot
             assertEquals(fixture.expectedModularGains(), snapshot.equalizer?.gainsTenths)
             if (!resultFirst) assertEquals(!initialLdac.enabled, snapshot.ldac?.enabled)
             assertEquals(1, bridge.opens)

@@ -29,37 +29,37 @@ import kotlinx.coroutines.sync.withLock
  * The sequence orders revisions across session replacements; the token is the session that published the
  * revision. An action is built from both, so it is bound to the snapshot the user saw.
  */
-data class ModularPilotSurfaceRevision(
+data class DeviceSurfaceRevision(
     val sequence: Long,
     val sessionToken: ModularSessionToken?,
     /** The session revision of the snapshot; a system-surface write is bound to it as well as the token. */
     val snapshotRevision: Long = 0L,
 )
 
-/** Receives the surface projection of the one shared pilot state flow with its published revision. */
-interface ModularPilotSurfaceSink {
+/** Receives the surface projection of the shared session state flow with its published revision. */
+interface DeviceSurfaceSink {
     /** Returns false if the revision could not be published to all surfaces. */
-    suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision): Boolean
+    suspend fun present(surface: DeviceSurface, revision: DeviceSurfaceRevision): Boolean
 
     /** Clears stale surfaces of a previous process while retaining widget configuration. */
     suspend fun resetStaleSurfaces()
 }
 
 /**
- * The single consumer of [AutoConnectCoordinator.pilotState] for the pilot's system surfaces.
+ * The single consumer of [AutoConnectCoordinator.sessionState] for the session's system surfaces.
  *
  * Compose, the notification, the widget and the LDAC tile all read the same shared flow; this presenter
  * maps each revision once and hands it to the sink. It is started by the application process, not by the
- * pilot screen, so a session opened by an allowed OS event before the screen is reflected in the system
+ * demo screen, so a session opened by an allowed OS event before the screen is reflected in the system
  * surfaces too. It resets stale projections at process start.
  *
  * Delivery and retries share one lock. A failing revision stays pending until delivered or replaced
  * by a newer revision. A failing collection restarts after a short delay.
  */
 @Singleton
-class ModularPilotSurfacePresenter internal constructor(
+class DeviceSurfacePresenter internal constructor(
     private val coordinator: AutoConnectCoordinator,
-    private val sink: ModularPilotSurfaceSink,
+    private val sink: DeviceSurfaceSink,
     private val scope: CoroutineScope,
     private val logger: (String, Throwable) -> Unit = { message, failure ->
         Log.w(TAG, message, failure)
@@ -70,7 +70,7 @@ class ModularPilotSurfacePresenter internal constructor(
     @Inject
     constructor(
         coordinator: AutoConnectCoordinator,
-        sink: ModularPilotSurfaceSink,
+        sink: DeviceSurfaceSink,
         phoneLinkMonitor: PhoneLinkMonitor,
     ) : this(
         coordinator,
@@ -95,9 +95,9 @@ class ModularPilotSurfacePresenter internal constructor(
     private var retryJob: Job? = null
     private var resetPending = false
 
-    private val readPilotState = { coordinator.pilotState.value }
+    private val readSessionState = { coordinator.sessionState.value }
 
-    private data class PendingRevision(val sequence: Long, val readState: () -> ModularPilotState)
+    private data class PendingRevision(val sequence: Long, val readState: () -> DeviceSessionState)
 
     /** Starts observing the shared flow once for the whole process; later callers are no-ops. */
     fun ensureStarted() {
@@ -113,15 +113,15 @@ class ModularPilotSurfacePresenter internal constructor(
                 try {
                     val monitor = phoneLinkMonitor
                     if (monitor == null) {
-                        coordinator.pilotState.collect { present(readPilotState) }
+                        coordinator.sessionState.collect { present(readSessionState) }
                     } else {
-                        combine(coordinator.pilotState, monitor.snapshot) { _, _ -> Unit }
-                            .collect { present(readPilotState) }
+                        combine(coordinator.sessionState, monitor.snapshot) { _, _ -> Unit }
+                            .collect { present(readSessionState) }
                     }
                 } catch (cancellation: CancellationException) {
                     throw cancellation
                 } catch (failure: Exception) {
-                    logger("the pilot surface collector failed, restarting it", failure)
+                    logger("the device surface collector failed, restarting it", failure)
                     delay(RESTART_DELAY_MILLIS)
                 }
             }
@@ -129,9 +129,9 @@ class ModularPilotSurfacePresenter internal constructor(
     }
 
     /** Presents one shared revision to the system surfaces. */
-    internal suspend fun present(state: ModularPilotState) = present { state }
+    internal suspend fun present(state: DeviceSessionState) = present { state }
 
-    private suspend fun present(readState: () -> ModularPilotState) = updates.withLock {
+    private suspend fun present(readState: () -> DeviceSessionState) = updates.withLock {
         // A widget can have been initialized from a newer revision while this publication waited.
         val state = readState()
         // The coordinator's initial baseline is not a session event; stale surface state was reset above.
@@ -148,39 +148,39 @@ class ModularPilotSurfacePresenter internal constructor(
 
     /** Reports success only after this widget's first update has been requested. */
     internal suspend fun initializeWidget(
-        publish: suspend (ModularPilotSurface, ModularPilotSurfaceRevision) -> Boolean,
+        publish: suspend (DeviceSurface, DeviceSurfaceRevision) -> Boolean,
         publishDisconnected: suspend (Long) -> Unit,
     ): Boolean = updates.withLock {
-        val state = readPilotState()
+        val state = readSessionState()
         val surface = surfaceFor(state, updatePhoneLinkGate(state).blocked)
-        if (surface is ModularPilotSurface.Inactive) {
+        if (surface is DeviceSurface.Inactive) {
             publishDisconnected(state.sequence)
             return@withLock true
         }
-        val revision = ModularPilotSurfaceRevision(state.sequence, state.sessionToken, state.view.revision)
+        val revision = DeviceSurfaceRevision(state.sequence, state.sessionToken, state.view.revision)
         deliverLocked(surface, revision, publish)
     }
 
     /** Delivers one surface revision; the caller holds [updates]. */
     private suspend fun deliverLocked(
-        surface: ModularPilotSurface,
-        revision: ModularPilotSurfaceRevision,
-        publish: suspend (ModularPilotSurface, ModularPilotSurfaceRevision) -> Boolean = sink::present,
+        surface: DeviceSurface,
+        revision: DeviceSurfaceRevision,
+        publish: suspend (DeviceSurface, DeviceSurfaceRevision) -> Boolean = sink::present,
     ): Boolean = try {
         publish(surface, revision)
     } catch (cancellation: CancellationException) {
         throw cancellation
     } catch (failure: Exception) {
-        logger("the pilot surface sink failed on $surface", failure)
+        logger("the device surface sink failed on $surface", failure)
         false
     }
 
-    private suspend fun publishLocked(state: ModularPilotState, force: Boolean = false): Boolean {
+    private suspend fun publishLocked(state: DeviceSessionState, force: Boolean = false): Boolean {
         val linkBlocked = updatePhoneLinkGate(state).blocked
         if (!force && pending == null && state.sequence == lastSequence && linkBlocked == lastLinkBlocked) {
             return true
         }
-        val revision = ModularPilotSurfaceRevision(state.sequence, state.sessionToken, state.view.revision)
+        val revision = DeviceSurfaceRevision(state.sequence, state.sessionToken, state.view.revision)
         val surface = surfaceFor(state, linkBlocked)
         if (!deliverLocked(surface, revision)) {
             return false
@@ -199,7 +199,7 @@ class ModularPilotSurfacePresenter internal constructor(
      * pending intent of a lost phone link cannot reach the session either.
      */
     suspend fun isControlBlocked(): Boolean = updates.withLock {
-        updatePhoneLinkGate(readPilotState()).blocked
+        updatePhoneLinkGate(readSessionState()).blocked
     }
 
     /**
@@ -210,20 +210,20 @@ class ModularPilotSurfacePresenter internal constructor(
      * without opening a second gate or a second read.
      */
     internal suspend fun controlGateReading(): PhoneLinkGateReading = updates.withLock {
-        updatePhoneLinkGateReading(readPilotState())
+        updatePhoneLinkGateReading(readSessionState())
     }
 
-    private fun updatePhoneLinkGate(state: ModularPilotState): PhoneLinkFreshness =
+    private fun updatePhoneLinkGate(state: DeviceSessionState): PhoneLinkFreshness =
         updatePhoneLinkGateReading(state).freshness
 
-    private fun updatePhoneLinkGateReading(state: ModularPilotState): PhoneLinkGateReading {
+    private fun updatePhoneLinkGateReading(state: DeviceSessionState): PhoneLinkGateReading {
         val monitor = phoneLinkMonitor
             ?: return PhoneLinkGateReading(
                 freshness = PhoneLinkFreshness(blocked = false, needsFreshSync = false),
                 access = BluetoothAccess.Unknown,
             )
         val signals = monitor.snapshot.value
-        val ready = state.view.connection is ModularPilotConnection.Ready
+        val ready = state.view.connection is SessionConnection.Ready
         return PhoneLinkGateReading(
             freshness = phoneLinkGate.update(
                 signals = signals,
@@ -241,9 +241,9 @@ class ModularPilotSurfacePresenter internal constructor(
      * Bluetooth link is gone, but it is no longer writable: widgets, tiles and
      * notification preset buttons must not offer actions on a dead link.
      */
-    private fun surfaceFor(state: ModularPilotState, linkBlocked: Boolean): ModularPilotSurface {
+    private fun surfaceFor(state: DeviceSessionState, linkBlocked: Boolean): DeviceSurface {
         val surface = state.toSurface()
-        if (surface is ModularPilotSurface.Ready && linkBlocked) {
+        if (surface is DeviceSurface.Ready && linkBlocked) {
             return surface.copy(writable = false)
         }
         return surface
@@ -259,14 +259,14 @@ class ModularPilotSurfacePresenter internal constructor(
     fun refresh() {
         scope.launch {
             updates.withLock {
-                val state = readPilotState()
-                if (state.sequence == 0L || state.toSurface() is ModularPilotSurface.Inactive) {
+                val state = readSessionState()
+                if (state.sequence == 0L || state.toSurface() is DeviceSurface.Inactive) {
                     return@withLock
                 }
                 if (publishLocked(state, force = true)) {
                     pending = null
                 } else {
-                    pending = PendingRevision(state.sequence, readPilotState)
+                    pending = PendingRevision(state.sequence, readSessionState)
                     ensureRetryLoopLocked()
                 }
             }
@@ -280,7 +280,7 @@ class ModularPilotSurfacePresenter internal constructor(
     } catch (cancellation: CancellationException) {
         throw cancellation
     } catch (failure: Exception) {
-        logger("the pilot surface reset failed", failure)
+        logger("the device surface reset failed", failure)
         false
     }
 
@@ -301,7 +301,7 @@ class ModularPilotSurfacePresenter internal constructor(
                         pending = null
                     }
                     if (resetPending) {
-                        val state = readPilotState()
+                        val state = readSessionState()
                         // Do not reset a newly opened session after its widget was initialized. Read
                         // the current state under the same lock used by normal publication.
                         if (state.sequence != 0L) {
@@ -323,7 +323,7 @@ class ModularPilotSurfacePresenter internal constructor(
     }
 
     private companion object {
-        const val TAG = "ModularPilotSurface"
+        const val TAG = "DeviceSurface"
 
         /** The delay before a failed collection is restarted. */
         const val RESTART_DELAY_MILLIS = 500L
