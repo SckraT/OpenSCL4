@@ -79,11 +79,13 @@ internal fun recoverWidgetInitializations(context: Context) {
             val manager = AppWidgetManager.getInstance(appContext)
             val provider = ComponentName(appContext, SettingWidgetReceiver::class.java)
             val glance = GlanceAppWidgetManager(appContext)
+            val widget = SettingWidget()
             for (id in manager.getAppWidgetIds(provider)) {
                 try {
                     if (manager.getAppWidgetInfo(id)?.provider != provider) continue
                     val glanceId = glance.getGlanceIdBy(id)
-                    if (getAppWidgetState<Preferences>(appContext, glanceId)[pinnedInitializationComplete] != true) {
+                    val preferences = widget.getAppWidgetState<Preferences>(appContext, glanceId)
+                    if (preferences[pinnedInitializationComplete] != true) {
                         enqueueWidgetInitialization(appContext, id)
                     }
                 } catch (cancellation: CancellationException) {

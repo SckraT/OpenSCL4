@@ -33,7 +33,10 @@ class SettingWidgetInitializer @Inject constructor(
         val glanceId = manager.getGlanceIdBy(appWidgetId)
         initializePinnedWidgetOnce(
             isBound = isBound,
-            isComplete = { getAppWidgetState<Preferences>(context, glanceId)[pinnedInitializationComplete] == true },
+            isComplete = {
+                val preferences = SettingWidget().getAppWidgetState<Preferences>(context, glanceId)
+                preferences[pinnedInitializationComplete] == true
+            },
             publish = { initialize(appWidgetId) },
             markComplete = { updateAppWidgetState(context, glanceId) { it[pinnedInitializationComplete] = true } },
         )
