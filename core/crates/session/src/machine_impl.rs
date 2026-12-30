@@ -304,7 +304,9 @@ impl SessionMachine {
                 }
             }
             Input::Frame { frame, first_read } => self.on_frame(now, frame, first_read),
-            Input::FrameRejected(error) => self.on_frame_rejected(now, error),
+            Input::FrameRejected { error, first_read } => {
+                self.on_frame_rejected(now, error, first_read)
+            }
             Input::Close => {
                 self.recovery = None;
                 self.transition(ConnectionState::Closed);
@@ -1109,11 +1111,11 @@ impl SessionMachine {
     /// framing failure is [`openscl4_diagnostics::ProbeStatus::Unexpected`]. A
     /// rejection outside a sent probe's window is not attributable and changes
     /// nothing.
-    fn on_frame_rejected(&mut self, now: Duration, error: DecodeError) -> Effect {
+    fn on_frame_rejected(&mut self, now: Duration, error: DecodeError, first_read: u64) -> Effect {
         let Some(probe) = self.active_probe.as_ref() else {
             return self.next_effect(now);
         };
-        if !probe.sent || self.reply_deadline.is_none() {
+        if !probe.sent || self.reply_deadline.is_none() || first_read <= self.receive_cutoff {
             return self.next_effect(now);
         }
         let probe = self
