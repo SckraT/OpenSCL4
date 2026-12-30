@@ -1,14 +1,17 @@
 package com.oppzippy.openscq30.features.migration
 
 import android.content.Context
+import com.oppzippy.openscq30.lib.bindings.AndroidDatabaseMigrationException
+import com.oppzippy.openscq30.lib.bindings.LegacyMigrationMarkerState
 import com.oppzippy.openscq30.lib.bindings.ModularLegacyMergeOutcome
 import com.oppzippy.openscq30.lib.bindings.ModularLegacyMigrationException
 import com.oppzippy.openscq30.lib.bindings.ModularProfileStoreException
 import com.oppzippy.openscq30.lib.bindings.mergeLegacyProfileStore
+import com.oppzippy.openscq30.lib.bindings.readLegacyProfileMarker
 import com.oppzippy.openscq30.lib.bindings.storedProfileStoreSummary
+import com.oppzippy.openscq30.lib.hilt.AndroidDatabasePath
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
-import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import javax.inject.Inject
@@ -32,7 +35,8 @@ import kotlinx.serialization.json.Json
  * Paths of the 1.x data the Android client migrates.
  *
  * The 1.x client kept its profiles, quick presets and saved devices in
- * `openscq30_lib.sqlite` in the application data directory. The migration keeps a
+ * `openscq30_lib.sqlite` in the application data directory. The database resolver
+ * publishes the active copy first. The profile migration keeps its separate
  * retained snapshot beside it and publishes the versioned profile store the
  * modular pilot reads. The marker is written only after the store is published,
  * so an existing store alone is not mistaken for a completed migration when a
@@ -40,7 +44,7 @@ import kotlinx.serialization.json.Json
  */
 data class LegacyProfilePaths(val source: String, val backup: String, val destination: String, val marker: String) {
     companion object {
-        private const val SOURCE = "openscq30_lib.sqlite"
+        private const val SOURCE = "openscl4.sqlite"
         private const val BACKUP = "legacy-profiles.sqlite"
         private const val DESTINATION = "profiles.json"
         private const val MARKER = "profiles-migration.json"
@@ -67,6 +71,9 @@ enum class LegacyProfileMigrationResult {
 /** Why the 1.x data could not be migrated; typed so the pilot screen can explain it. */
 enum class LegacyProfileMigrationFailure {
     PATHS_OVERLAP,
+    DATABASE_AMBIGUOUS,
+    DATABASE_INVALID,
+    DATABASE_IO,
     IO,
     LEGACY_DATABASE,
     INVALID_LEGACY_RECORD,
@@ -109,34 +116,6 @@ sealed interface LegacyProfileMigrationState {
     data class Failed(val failure: LegacyProfileMigrationFailure) : LegacyProfileMigrationState
 }
 
-/** What the completed-migration marker says. */
-internal sealed interface LegacyMigrationMarkerState {
-    /** No completed migration was marked yet. */
-    data object Absent : LegacyMigrationMarkerState
-
-    /**
-     * The store was published by a completed migration.
-     *
-     * [imported] records whether the merge actually added 1.x records or only left
-     * a store that already held every pair.
-     */
-    data class Complete(val imported: Boolean) : LegacyMigrationMarkerState
-
-    /**
-     * A marker of the first marker format whose migration only activated an
-     * existing store and never merged the 1.x records: it is not a completed
-     * import, so the shared merge still has to run (and the marker is rewritten
-     * in the current format).
-     */
-    data object Incomplete : LegacyMigrationMarkerState
-
-    /** The marker carries a version this client does not know. */
-    data class Unsupported(val version: Int) : LegacyMigrationMarkerState
-
-    /** The marker file is damaged. */
-    data object Invalid : LegacyMigrationMarkerState
-}
-
 /** The state of the store a completed migration claims it published. */
 internal sealed interface LegacyStoreState {
     /** The store exists and is readable. */
@@ -151,9 +130,6 @@ internal sealed interface LegacyStoreState {
 
 /** The version of the migration marker this client writes. */
 internal const val LEGACY_MIGRATION_MARKER_VERSION = 2
-
-/** The first marker format: its completed state did not record a merge. */
-internal const val LEGACY_MIGRATION_MARKER_VERSION_WITHOUT_MERGE = 1
 
 @Serializable
 private data class MigrationMarker(
@@ -195,18 +171,27 @@ class LegacyProfileMigration private constructor(
     private val storeState: (LegacyProfilePaths) -> LegacyStoreState,
     private val readMarker: (LegacyProfilePaths) -> LegacyMigrationMarkerState,
     private val writeMarker: (LegacyProfilePaths, Boolean) -> Unit,
+    private val prepareDatabase: () -> Unit = {},
 ) {
     @Inject
-    constructor(@ApplicationContext context: Context) : this(
+    constructor(@ApplicationContext context: Context, database: AndroidDatabasePath) : this(
         paths = LegacyProfilePaths.forAppDataDir(File(context.applicationInfo.dataDir)),
         dispatcher = Dispatchers.IO,
-        migrate = ::mergeThroughBridge,
-        sourceExists = { File(it.source).exists() },
+        migrate = {
+            val selected = database.resolve()
+            if (selected.legacyProfiles || File(it.backup).exists()) {
+                mergeThroughBridge(it.copy(source = selected.path))
+            } else {
+                Result.failure(legacyProfileMigrationFailure(LegacyProfileMigrationFailure.LEGACY_DATABASE))
+            }
+        },
+        sourceExists = { database.resolve().legacyProfiles },
         storeExists = { File(it.destination).exists() },
         backupExists = { File(it.backup).exists() },
         storeState = ::readStoreState,
         readMarker = ::readMarkerFile,
         writeMarker = ::writeMarkerFile,
+        prepareDatabase = { database.resolve() },
     )
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
@@ -266,6 +251,7 @@ class LegacyProfileMigration private constructor(
     private suspend fun runMigration(): LegacyProfileMigrationState = withContext(dispatcher) {
         _state.value = LegacyProfileMigrationState.Running
         val state = try {
+            prepareDatabase()
             when (val marker = readMarker(paths)) {
                 is LegacyMigrationMarkerState.Complete -> markerCompleted(marker)
 
@@ -422,6 +408,7 @@ class LegacyProfileMigration private constructor(
                 LegacyMigrationMarkerState.Absent
             },
             writeMarker: (LegacyProfilePaths, Boolean) -> Unit = { _, _ -> },
+            prepareDatabase: () -> Unit = {},
         ): LegacyProfileMigration = LegacyProfileMigration(
             paths = paths,
             dispatcher = dispatcher,
@@ -432,6 +419,7 @@ class LegacyProfileMigration private constructor(
             storeState = storeState,
             readMarker = readMarker,
             writeMarker = writeMarker,
+            prepareDatabase = prepareDatabase,
         )
     }
 }
@@ -444,8 +432,13 @@ internal fun legacyProfileMigrationFailure(failure: LegacyProfileMigrationFailur
     LegacyProfileMigrationException(failure)
 
 /** The typed cause of a migration attempt, keeping a cause outside the vocabulary unexpected. */
-internal fun Throwable.asMigrationFailure(): LegacyProfileMigrationFailure =
-    (this as? LegacyProfileMigrationException)?.failure ?: LegacyProfileMigrationFailure.UNEXPECTED
+internal fun Throwable.asMigrationFailure(): LegacyProfileMigrationFailure = when (this) {
+    is LegacyProfileMigrationException -> failure
+    is AndroidDatabaseMigrationException.Ambiguous -> LegacyProfileMigrationFailure.DATABASE_AMBIGUOUS
+    is AndroidDatabaseMigrationException.InvalidDatabase -> LegacyProfileMigrationFailure.DATABASE_INVALID
+    is AndroidDatabaseMigrationException.Io -> LegacyProfileMigrationFailure.DATABASE_IO
+    else -> LegacyProfileMigrationFailure.UNEXPECTED
+}
 
 /** Runs the exported merge and maps its typed result onto the client vocabulary. */
 internal fun mergeThroughBridge(paths: LegacyProfilePaths): Result<LegacyProfileMigrationResult> = try {
@@ -471,35 +464,9 @@ internal fun mergeThroughBridge(paths: LegacyProfilePaths): Result<LegacyProfile
     Result.failure(legacyProfileMigrationFailure(LegacyProfileMigrationFailure.UNEXPECTED))
 }
 
-/** Reads the completed-migration marker written after the shared merge. */
-internal fun readMarkerFile(paths: LegacyProfilePaths): LegacyMigrationMarkerState {
-    val file = File(paths.marker)
-    if (!file.exists()) return LegacyMigrationMarkerState.Absent
-    return try {
-        val marker = Json.decodeFromString<MigrationMarker>(file.readText())
-        when {
-            marker.schemaVersion > LEGACY_MIGRATION_MARKER_VERSION ->
-                LegacyMigrationMarkerState.Unsupported(marker.schemaVersion)
-
-            // The first format only recorded whether the shared activation created
-            // the store; `imported = false` meant the 1.x records were never
-            // merged. That is not a completed import.
-            marker.schemaVersion == LEGACY_MIGRATION_MARKER_VERSION_WITHOUT_MERGE &&
-                !marker.imported -> LegacyMigrationMarkerState.Incomplete
-
-            marker.schemaVersion == LEGACY_MIGRATION_MARKER_VERSION_WITHOUT_MERGE ||
-                marker.schemaVersion == LEGACY_MIGRATION_MARKER_VERSION ->
-                LegacyMigrationMarkerState.Complete(imported = marker.imported)
-
-            else -> LegacyMigrationMarkerState.Unsupported(marker.schemaVersion)
-        }
-    } catch (_: IOException) {
-        LegacyMigrationMarkerState.Invalid
-    } catch (_: IllegalArgumentException) {
-        // kotlinx.serialization raises IllegalArgumentException for malformed JSON.
-        LegacyMigrationMarkerState.Invalid
-    }
-}
+/** Interpret both marker versions through the same reader as the SQLite resolver. */
+internal fun readMarkerFile(paths: LegacyProfilePaths): LegacyMigrationMarkerState =
+    readLegacyProfileMarker(paths.marker)
 
 /** Publishes the completed-migration marker with one atomic rename. */
 internal fun writeMarkerFile(paths: LegacyProfilePaths, imported: Boolean) {

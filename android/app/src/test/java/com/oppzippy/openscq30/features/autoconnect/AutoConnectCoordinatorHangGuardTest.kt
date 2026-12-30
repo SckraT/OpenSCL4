@@ -758,8 +758,8 @@ class AutoConnectCoordinatorHangGuardTest {
             action = ModularPilotAction.DISCONNECT,
             sequence = shown.sequence,
             processId = "process",
-            sessionGeneration = tokenA.generation,
-            viewRevision = shown.view.revision,
+            openId = tokenA.openId,
+            snapshotRevision = shown.view.revision,
         )
         var stops = 0
         val disconnect = backgroundScope.async { disconnectSurfaceSession(coordinator, request) { stops += 1 } }

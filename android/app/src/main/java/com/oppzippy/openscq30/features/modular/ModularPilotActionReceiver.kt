@@ -56,16 +56,16 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
         fun disconnectIntent(
             context: Context,
             sequence: Long,
-            sessionGeneration: Long? = null,
-            viewRevision: Long? = null,
+            openId: Long? = null,
+            snapshotRevision: Long? = null,
         ): Intent = intent(
             context,
             ModularPilotActionRequest(
                 action = ModularPilotAction.DISCONNECT,
                 sequence = sequence,
                 processId = ModularPilotProcess.id,
-                sessionGeneration = sessionGeneration,
-                viewRevision = viewRevision,
+                openId = openId,
+                snapshotRevision = snapshotRevision,
             ),
         )
 
@@ -73,16 +73,16 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
         fun retryIntent(
             context: Context,
             sequence: Long,
-            sessionGeneration: Long? = null,
-            viewRevision: Long? = null,
+            openId: Long? = null,
+            snapshotRevision: Long? = null,
         ): Intent = intent(
             context,
             ModularPilotActionRequest(
                 action = ModularPilotAction.RETRY,
                 sequence = sequence,
                 processId = ModularPilotProcess.id,
-                sessionGeneration = sessionGeneration,
-                viewRevision = viewRevision,
+                openId = openId,
+                snapshotRevision = snapshotRevision,
             ),
         )
 
@@ -90,8 +90,8 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
         fun quickPresetIntent(
             context: Context,
             sequence: Long,
-            sessionGeneration: Long?,
-            viewRevision: Long,
+            openId: Long?,
+            snapshotRevision: Long,
             model: String,
             presetName: String,
             presetRevision: Long,
@@ -101,8 +101,8 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
                 action = ModularPilotAction.QUICK_PRESET,
                 sequence = sequence,
                 processId = ModularPilotProcess.id,
-                sessionGeneration = sessionGeneration,
-                viewRevision = viewRevision,
+                openId = openId,
+                snapshotRevision = snapshotRevision,
                 presetModel = model,
                 presetName = presetName,
                 presetRevision = presetRevision,
@@ -113,8 +113,8 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
         fun settingIntent(
             context: Context,
             sequence: Long,
-            sessionGeneration: Long?,
-            viewRevision: Long,
+            openId: Long?,
+            snapshotRevision: Long,
             settingId: String,
             value: Value,
         ): Intent = intent(
@@ -123,8 +123,8 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
                 action = ModularPilotAction.SET_SETTING,
                 sequence = sequence,
                 processId = ModularPilotProcess.id,
-                sessionGeneration = sessionGeneration,
-                viewRevision = viewRevision,
+                openId = openId,
+                snapshotRevision = snapshotRevision,
                 settingId = settingId,
                 value = value,
             ),
@@ -139,12 +139,12 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
                 putExtra(ModularPilotActionRequest.EXTRA_SEQUENCE, request.sequence)
                 putExtra(ModularPilotActionRequest.EXTRA_PROCESS_ID, request.processId)
                 putExtra(
-                    ModularPilotActionRequest.EXTRA_SESSION_GENERATION,
-                    request.sessionGeneration ?: ModularPilotActionRequest.NO_SESSION_GENERATION,
+                    ModularPilotActionRequest.EXTRA_OPEN_ID,
+                    request.openId ?: ModularPilotActionRequest.MISSING_LONG_EXTRA,
                 )
                 putExtra(
-                    ModularPilotActionRequest.EXTRA_VIEW_REVISION,
-                    request.viewRevision ?: ModularPilotActionRequest.NO_SESSION_GENERATION,
+                    ModularPilotActionRequest.EXTRA_SNAPSHOT_REVISION,
+                    request.snapshotRevision ?: ModularPilotActionRequest.MISSING_LONG_EXTRA,
                 )
                 request.settingId?.let { putExtra(ModularPilotActionRequest.EXTRA_SETTING_ID, it) }
                 request.value?.let { putExtra(ModularPilotActionRequest.EXTRA_SETTING_VALUE, it) }
@@ -152,7 +152,7 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
                 request.presetName?.let { putExtra(ModularPilotActionRequest.EXTRA_PRESET_NAME, it) }
                 putExtra(
                     ModularPilotActionRequest.EXTRA_PRESET_REVISION,
-                    request.presetRevision ?: ModularPilotActionRequest.NO_SESSION_GENERATION,
+                    request.presetRevision ?: ModularPilotActionRequest.MISSING_LONG_EXTRA,
                 )
             }
 
@@ -161,25 +161,25 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
          * sentinel is not a complete request and never reaches the session.
          */
         internal fun requestFromIntent(intent: Intent): ModularPilotActionRequest? {
-            val generation = intent.getLongExtra(
-                ModularPilotActionRequest.EXTRA_SESSION_GENERATION,
-                ModularPilotActionRequest.NO_SESSION_GENERATION,
+            val openId = intent.getLongExtra(
+                ModularPilotActionRequest.EXTRA_OPEN_ID,
+                ModularPilotActionRequest.MISSING_LONG_EXTRA,
             )
-            val viewRevision = intent.getLongExtra(
-                ModularPilotActionRequest.EXTRA_VIEW_REVISION,
-                ModularPilotActionRequest.NO_SESSION_GENERATION,
-            ).takeUnless { it == ModularPilotActionRequest.NO_SESSION_GENERATION }
+            val snapshotRevision = intent.getLongExtra(
+                ModularPilotActionRequest.EXTRA_SNAPSHOT_REVISION,
+                ModularPilotActionRequest.MISSING_LONG_EXTRA,
+            ).takeUnless { it == ModularPilotActionRequest.MISSING_LONG_EXTRA }
             val presetRevision = intent.getLongExtra(
                 ModularPilotActionRequest.EXTRA_PRESET_REVISION,
-                ModularPilotActionRequest.NO_SESSION_GENERATION,
-            ).takeUnless { it == ModularPilotActionRequest.NO_SESSION_GENERATION }
+                ModularPilotActionRequest.MISSING_LONG_EXTRA,
+            ).takeUnless { it == ModularPilotActionRequest.MISSING_LONG_EXTRA }
             return ModularPilotActionRequest.fromExtras(
                 action = intent.getStringExtra(ModularPilotActionRequest.EXTRA_ACTION),
                 sequence = intent.getLongExtra(ModularPilotActionRequest.EXTRA_SEQUENCE, Long.MIN_VALUE)
                     .takeUnless { it == Long.MIN_VALUE },
                 processId = intent.getStringExtra(ModularPilotActionRequest.EXTRA_PROCESS_ID),
-                sessionGeneration = generation,
-                viewRevision = viewRevision,
+                openId = openId,
+                snapshotRevision = snapshotRevision,
                 settingId = intent.getStringExtra(ModularPilotActionRequest.EXTRA_SETTING_ID),
                 value = IntentCompat.getParcelableExtra(
                     intent,
@@ -207,8 +207,8 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
         val storedQuickPresets = entryPoint.storedQuickPresets()
         val handler = ModularPilotActionHandler(
             currentSequence = { coordinator.pilotState.value.sequence },
-            currentViewRevision = { coordinator.pilotState.value.view.revision },
-            currentSessionGeneration = { coordinator.pilotState.value.sessionToken?.generation },
+            currentSnapshotRevision = { coordinator.pilotState.value.view.revision },
+            currentOpenId = { coordinator.pilotState.value.sessionToken?.openId },
             processId = ModularPilotProcess.id,
             writesBlocked = { presenter.isControlBlocked() },
             disconnect = { action ->
@@ -283,7 +283,7 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
 
 /**
  * Applies one surface Disconnect request and stops the closed-mode service only when the coordinator
- * confirms that this request, with its revision and session generation, actually released the session.
+ * confirms that this request, with its sequence and session token, actually released the session.
  *
  * A request of a replaced revision or another session is refused with a typed outcome: the service and
  * the session that replaced it stay untouched.
@@ -294,7 +294,7 @@ internal suspend fun disconnectSurfaceSession(
     stopClosedModeService: suspend (closedSequence: Long) -> Unit,
 ): DisconnectOutcome {
     val outcome = coordinator.disconnectSession(
-        expectedSession = request.sessionGeneration?.let(::ModularSessionToken),
+        expectedSession = request.openId?.let(::ModularSessionToken),
         expectedRevision = request.sequence,
     )
     if (outcome != DisconnectOutcome.DISCONNECTED) return outcome
@@ -318,16 +318,16 @@ internal suspend fun applySurfaceQuickPreset(
 ): ModularPilotStoredPresetResult? {
     val model = request.presetModel ?: return null
     val name = request.presetName ?: return null
-    val token = request.sessionGeneration?.let(::ModularSessionToken) ?: return null
-    val revision = request.viewRevision ?: return null
+    val token = request.openId?.let(::ModularSessionToken) ?: return null
+    val snapshotRevision = request.snapshotRevision ?: return null
     val presetRevision = request.presetRevision ?: return null
     val shown = applications.current
-    if (shown.sequence != request.sequence || shown.view.revision != revision) return null
+    if (shown.sequence != request.sequence || shown.view.revision != snapshotRevision) return null
     return try {
         applications.apply(
             storedQuickPresets,
             StoredQuickPresetTarget(model, name, presetRevision, token, shown.view.generation),
-            revision,
+            snapshotRevision,
             isPhoneLinkBlocked,
         )
     } catch (cancellation: CancellationException) {
@@ -352,10 +352,10 @@ internal suspend fun applySurfaceSetting(
 ): ModularPilotWriteOutcome? {
     val settingId = request.settingId ?: return null
     val value = request.value ?: return null
-    val revision = request.viewRevision ?: return null
-    val token = request.sessionGeneration?.let(::ModularSessionToken) ?: return null
+    val snapshotRevision = request.snapshotRevision ?: return null
+    val token = request.openId?.let(::ModularSessionToken) ?: return null
     val outcome = try {
-        service.writeSetting(settingId, value, revision, token).toPilotWriteOutcome()
+        service.writeSetting(settingId, value, snapshotRevision, token).toPilotWriteOutcome()
     } catch (cancellation: CancellationException) {
         throw cancellation
     } catch (_: Exception) {

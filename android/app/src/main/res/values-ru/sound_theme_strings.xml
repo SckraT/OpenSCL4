@@ -74,4 +74,6 @@
     <string name="sound_one_earbud_badge_setting_description">Показывать, когда подключён только один наушник</string>
     <string name="sound_ldac_tile">LDAC</string>
     <string name="sound_ldac_tile_unavailable">Нет устройства с LDAC</string>
+    <string name="system_controls_restore">Восстановить виджет или плитку LDAC</string>
+    <string name="system_controls_restore_description">Повторно добавьте элементы управления, если Android удалил их при обновлении</string>
 </resources>

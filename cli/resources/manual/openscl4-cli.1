@@ -22,10 +22,8 @@ $ openscl4-cli device --mac-address AA:AA:AA:AA:AA:AA setting --set autoPowerOff
 
 The public
 .B openscl4
-command opens the desktop window when it is started without arguments; this manual page describes the command line
-subcommands that the headless
-.B openscl4-cli
-build runs. The closed desktop pilot opens with --desktop-pilot.
+command opens the desktop window when started without arguments.
+Both executables accept the subcommands described here.
 
 .SH OPTIONS
 .TP
@@ -42,6 +40,14 @@ Add Bluetooth devices to openscl4-cli. The device needs to be paired using your 
 List all supported device models and their names
 
 .TP
+.B import-database
+Explicitly copy a selected legacy SQLite database into a new CLI database file.
+
+.TP
+.B scenario
+Read a virtual or connected device through the shared session and output the confirmed JSON state.
+
+.TP
 .B completions
 Generate shell completions
 
@@ -56,6 +62,41 @@ Show the help message
 
 .SH
 .B Options and their relative commands
+.SS
+.B import-database SOURCE
+The default database is <config>/openscl4/cli/database.sqlite, separate from the Desktop database.
+Set OPENSCL4_DATABASE_PATH to select a different destination.
+The former OPENSCQ30_DATABASE_PATH variable is ignored.
+No database from another installation is selected automatically.
+For example:
+.RS
+.nf
+$ openscl4-cli import-database /path/to/old/database.sqlite
+.fi
+.RE
+The source file is opened read-only and its complete SQLite snapshot includes committed WAL records.
+Import refuses an existing destination, invalid data or unsupported schema without replacing any database.
+Repeating a successful import also refuses, preserving later changes to the destination.
+
+.SS
+.B scenario
+Read-only by default. For example:
+.RS
+.nf
+$ openscl4-cli scenario --mock-model A3954
+$ openscl4-cli scenario --mock-model A3954 --cycle-mode
+.fi
+.RE
+Use --bluetooth DEVICE_NAME for a connected physical device instead of the virtual options.
+Use --mock-scenario to select a virtual fault or Multipoint scenario.
+The multipoint scenario requires --mock-model A3953 or --mock-model A3957.
+Other named scenarios select their own model. Conflicting arguments return exit code 2 before opening a device.
+--cycle-mode, --cycle-settings, --cycle-peers and --reset-buttons are mutually exclusive; --cycle-peers requires --peer-index.
+Resetting buttons is irreversible and only happens when --reset-buttons is supplied.
+If the device may have received the reset but confirmation is missing, the JSON report shows Unconfirmed under resetButtons.result and the command exits with code 1. Check the device before deciding whether to reset it again.
+A cycle reports both change and restoration, and returns a nonzero exit code when either fails.
+See "openscl4-cli scenario --help" for the complete argument list.
+
 .SS
 .B device
 This option allows you to view or edit Soundcore device options. The device needs to be added to openscl4-cli with the "paired-devices" option first.

@@ -10,7 +10,18 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -20,8 +31,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -35,7 +49,9 @@ import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberPermissionState
 import com.oppzippy.openscq30.R
+import com.oppzippy.openscq30.features.modular.SavedDevicesFailure
 import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
+import com.oppzippy.openscq30.lib.bindings.AndroidDatabaseRecoveryCandidate
 import com.oppzippy.openscq30.lib.wrapper.ConnectionDescriptor
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
 import com.oppzippy.openscq30.ui.deviceselection.screens.AppInfoScreen
@@ -69,6 +85,28 @@ fun DeviceSelectionScreen(
     val bluetoothPermissionState = rememberPermissionState(bluetoothPermission)
     val pairedDevices = viewModel.pairedDevices.collectAsState().value
     val hasSavedDevices = !pairedDevices.isNullOrEmpty()
+    val catalogFailure by viewModel.catalogFailure.collectAsState()
+    if (catalogFailure != null) {
+        val message = when (catalogFailure) {
+            SavedDevicesFailure.DATABASE_AMBIGUOUS -> R.string.saved_database_ambiguous
+
+            SavedDevicesFailure.DATABASE_INVALID,
+            SavedDevicesFailure.UNMIGRATED_SCHEMA,
+            -> R.string.saved_database_invalid
+
+            else -> R.string.saved_database_io
+        }
+        val candidates by viewModel.databaseCandidates.collectAsState()
+        val busy by viewModel.databaseRecoveryBusy.collectAsState()
+        SavedDatabaseRecoveryDialog(
+            message = stringResource(message),
+            candidates = candidates,
+            busy = busy,
+            onRecover = viewModel::recoverDatabase,
+            onRetry = viewModel::refreshPairedDevices,
+        )
+        return
+    }
 
     val navController = rememberNavController()
     val context = LocalContext.current
@@ -148,6 +186,72 @@ fun DeviceSelectionScreen(
             )
         }
     }
+}
+
+/** The explicit user choice never displays device addresses or an app-private absolute path. */
+@Composable
+internal fun SavedDatabaseRecoveryDialog(
+    message: String,
+    candidates: List<AndroidDatabaseRecoveryCandidate>,
+    busy: Boolean,
+    onRecover: (AndroidDatabaseRecoveryCandidate) -> Unit,
+    onRetry: () -> Unit,
+) {
+    var selected by remember(candidates) { mutableStateOf<AndroidDatabaseRecoveryCandidate?>(null) }
+    AlertDialog(
+        onDismissRequest = {},
+        title = { Text(stringResource(R.string.saved_database_failure_title)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(message)
+                if (candidates.isNotEmpty()) {
+                    Text(stringResource(R.string.saved_database_recovery_explanation))
+                    for (candidate in candidates) {
+                        Row(
+                            Modifier.fillMaxWidth().selectable(
+                                selected = selected == candidate,
+                                enabled = !busy,
+                                role = Role.RadioButton,
+                                onClick = { selected = candidate },
+                            ),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = selected == candidate, onClick = null, enabled = !busy)
+                            Column {
+                                Text(candidate.name)
+                                Text(
+                                    stringResource(
+                                        R.string.saved_database_recovery_counts,
+                                        candidate.devices.toLong(),
+                                        candidate.profiles.toLong(),
+                                        candidate.presets.toLong(),
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (candidates.isEmpty()) {
+                Button(onClick = onRetry, enabled = !busy) {
+                    Text(stringResource(R.string.modular_pilot_notification_retry))
+                }
+            } else {
+                Button(onClick = { selected?.let(onRecover) }, enabled = selected != null && !busy) {
+                    Text(stringResource(R.string.saved_database_recovery_use))
+                }
+            }
+        },
+        dismissButton = {
+            if (candidates.isNotEmpty()) {
+                TextButton(onClick = onRetry, enabled = !busy) {
+                    Text(stringResource(R.string.modular_pilot_notification_retry))
+                }
+            }
+        },
+    )
 }
 
 @Composable

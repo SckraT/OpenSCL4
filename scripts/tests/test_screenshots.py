@@ -1,11 +1,13 @@
 """Verify the frozen UIA evidence inventory, including in shallow checkouts."""
 
 import hashlib
+import os
 import re
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from scripts import check_screenshots
 
@@ -38,14 +40,21 @@ class ArchiveTest(unittest.TestCase):
         self.assertIn("docs/images/304-controls-en.png", rows)
 
     def test_missing_image_and_changed_bytes_are_reported_by_path(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ):
+            # Hooks export repository paths that override cwd even for git init.
+            local_vars = subprocess.check_output(["git", "rev-parse", "--local-env-vars"], text=True)
+            for name in local_vars.splitlines():
+                os.environ.pop(name, None)
             root = Path(tmp)
             path = "docs/images/example.png"
             image = root / path
             image.parent.mkdir(parents=True)
             image.write_bytes(b"image")
             subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+            worktree = subprocess.check_output(["git", "rev-parse", "--show-toplevel"], cwd=root, text=True)
+            self.assertEqual(root.resolve(), Path(worktree.strip()).resolve())
             subprocess.run(["git", "add", path], cwd=root, check=True)
+            self.assertTrue((root / ".git" / "index").is_file())
             tree = subprocess.check_output(["git", "write-tree"], cwd=root, text=True).strip()
             expected = {path: hashlib.sha256(image.read_bytes()).hexdigest()}
             image.unlink()

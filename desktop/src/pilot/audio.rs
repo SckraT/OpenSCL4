@@ -85,7 +85,7 @@ pub(super) struct Report {
     pub(super) generation: u64,
     /// The confirmed snapshot revision the session had when the command completed. A view newer than this one
     /// carries a fresher confirmed state than the snapshot the command's outcome carries.
-    pub(super) revision: u64,
+    pub(super) snapshot_revision: u64,
     pub(super) end: End,
 }
 
@@ -158,7 +158,7 @@ pub(super) struct AudioBinding {
     last_applied: Option<String>,
     /// The revision of the confirmed snapshot the card shows. A command's outcome is only allowed to replace it
     /// when no newer snapshot has arrived since the command was submitted.
-    revision: u64,
+    snapshot_revision: u64,
     /// How the language writes the band values.
     numbers: Numbers,
     busy: bool,
@@ -203,7 +203,7 @@ impl AudioBinding {
             library,
             library_code,
             last_applied: None,
-            revision: 0,
+            snapshot_revision: 0,
             numbers,
             busy: false,
             waiting: None,
@@ -262,7 +262,7 @@ impl AudioBinding {
         self.deferred = None;
         self.operation = None;
         self.last_applied = None;
-        self.revision = 0;
+        self.snapshot_revision = 0;
         self.busy = false;
         for task in [self.waiting.take(), self.settle.take()]
             .into_iter()
@@ -317,7 +317,7 @@ impl AudioBinding {
     ) {
         let generation_changed = self.generation != view.generation;
         self.generation = view.generation;
-        self.revision = view.revision;
+        self.snapshot_revision = view.revision;
         self.profile_ready = profile_ready;
         self.connection_ready = matches!(view.connection, ConnectionState::Ready(_));
         self.confirmed = view.last_confirmed;
@@ -664,7 +664,7 @@ impl AudioBinding {
             // just confirmed. A view newer than the snapshot the command completed on is fresher than that
             // outcome, so the outcome is not allowed to replace it; the waiting bands use the fresh view.
             if let Some(state) = confirmed
-                && report.revision >= self.revision
+                && report.snapshot_revision >= self.snapshot_revision
             {
                 self.confirmed = Some(state);
             }
@@ -717,7 +717,7 @@ impl AudioBinding {
                     area,
                     name,
                     generation: finished.generation,
-                    revision: finished.revision,
+                    snapshot_revision: finished.snapshot_revision,
                     end: finished.end,
                 },
             },

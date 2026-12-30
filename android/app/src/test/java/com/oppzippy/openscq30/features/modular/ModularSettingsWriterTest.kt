@@ -56,7 +56,7 @@ class ModularSettingsWriterTest {
     }
 
     @Test
-    fun aWriteUsesTheDisplayedTokenAndRevisionAndWaitsForItsTypedResult() = runBlocking {
+    fun writeSettingUsesTheDisplayedSessionTokenAndSnapshotRevisionAndWaitsForItsTypedResult() = runBlocking {
         val state = MutableStateFlow(readyState())
         val displayed = state.value
         val entered = CompletableDeferred<Unit>()
@@ -65,15 +65,15 @@ class ModularSettingsWriterTest {
         val writer = ModularSettingsWriter(
             scope = scope,
             sessionState = state,
-            write = { settingId, value, revision, session ->
-                args = WriteArgs(settingId, value, revision, session)
+            writeSetting = { settingId, value, snapshotRevision, sessionToken ->
+                args = WriteArgs(settingId, value, snapshotRevision, sessionToken)
                 entered.complete(Unit)
                 release.await()
             },
         )
         val requested = Value.StringValue("Normal")
 
-        writer.submit(displayed, listOf("ambientSoundMode" to requested))
+        writer.submitSettingWrites(displayed, listOf("ambientSoundMode" to requested))
         withTimeout(5_000) { entered.await() }
 
         assertEquals(
@@ -104,12 +104,12 @@ class ModularSettingsWriterTest {
         val writer = ModularSettingsWriter(
             scope = scope,
             sessionState = state,
-            write = { _, _, _, _ ->
+            writeSetting = { _, _, _, _ ->
                 ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_REVISION)
             },
         )
 
-        writer.submit(displayed, listOf("ambientSoundMode" to Value.StringValue("Normal")))
+        writer.submitSettingWrites(displayed, listOf("ambientSoundMode" to Value.StringValue("Normal")))
         val feedback = withTimeout(5_000) { writer.feedback.first { it != null } }!!
 
         assertEquals(
@@ -127,12 +127,12 @@ class ModularSettingsWriterTest {
         val writer = ModularSettingsWriter(
             scope = scope,
             sessionState = state,
-            write = { _, _, _, _ ->
+            writeSetting = { _, _, _, _ ->
                 ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.Unconfirmed)
             },
         )
 
-        writer.submit(displayed, listOf("ambientSoundMode" to Value.StringValue("Normal")))
+        writer.submitSettingWrites(displayed, listOf("ambientSoundMode" to Value.StringValue("Normal")))
         val feedback = withTimeout(5_000) { writer.feedback.first { it != null } }!!
 
         assertEquals(
@@ -152,13 +152,13 @@ class ModularSettingsWriterTest {
         val writer = ModularSettingsWriter(
             scope = scope,
             sessionState = state,
-            write = { _, _, _, _ ->
+            writeSetting = { _, _, _, _ ->
                 entered.complete(Unit)
                 release.await()
             },
         )
 
-        writer.submit(displayed, listOf("ambientSoundMode" to Value.StringValue("Normal")))
+        writer.submitSettingWrites(displayed, listOf("ambientSoundMode" to Value.StringValue("Normal")))
         withTimeout(5_000) { entered.await() }
         assertTrue(writer.pendingWrites.value.containsKey("ambientSoundMode"))
 
@@ -191,18 +191,18 @@ class ModularSettingsWriterTest {
         val writer = ModularSettingsWriter(
             scope = scope,
             sessionState = state,
-            write = { _, _, _, _ ->
+            writeSetting = { _, _, _, _ ->
                 calls.incrementAndGet()
                 ModularPilotWriteOutcome.Applied(known)
             },
         )
         val settings = listOf("ambientSoundMode" to Value.StringValue("Normal"))
 
-        writer.submit(displayed, settings)
+        writer.submitSettingWrites(displayed, settings)
         assertEquals(ModularPilotWriteOutcome.Applied(known), writer.feedback.value?.outcome)
 
         state.value = audioPaused(displayed, known)
-        writer.submit(displayed, settings)
+        writer.submitSettingWrites(displayed, settings)
 
         assertEquals(1, calls.get())
         assertNull(writer.feedback.value)
@@ -229,13 +229,13 @@ class ModularSettingsWriterTest {
         val writer = ModularSettingsWriter(
             scope = scope,
             sessionState = state,
-            write = { _, _, _, _ ->
+            writeSetting = { _, _, _, _ ->
                 calls.incrementAndGet()
                 ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.Unconfirmed)
             },
         )
 
-        writer.submit(displayed, listOf("resetButtonsToDefault" to Value.BoolValue(true)))
+        writer.submitSettingWrites(displayed, listOf("resetButtonsToDefault" to Value.BoolValue(true)))
         val feedback = withTimeout(5_000) { writer.feedback.first { it != null } }!!
 
         assertEquals("resetButtonsToDefault", feedback.settingId)
@@ -264,13 +264,13 @@ class ModularSettingsWriterTest {
         val writer = ModularSettingsWriter(
             scope = scope,
             sessionState = state,
-            write = { _, _, _, _ ->
+            writeSetting = { _, _, _, _ ->
                 calls.incrementAndGet()
                 error("no write may be sent before a confirmed state")
             },
         )
 
-        writer.submit(displayed, listOf("ambientSoundMode" to Value.StringValue("Normal")))
+        writer.submitSettingWrites(displayed, listOf("ambientSoundMode" to Value.StringValue("Normal")))
         val feedback = withTimeout(5_000) { writer.feedback.first { it != null } }!!
 
         assertEquals(0, calls.get())
@@ -290,12 +290,12 @@ class ModularSettingsWriterTest {
         val writer = ModularSettingsWriter(
             scope = scope,
             sessionState = state,
-            write = { _, _, _, _ ->
+            writeSetting = { _, _, _, _ ->
                 entered.complete(Unit)
                 release.await()
             },
         )
-        writer.submit(displayed, listOf("ambientSoundMode" to Value.StringValue("Normal")))
+        writer.submitSettingWrites(displayed, listOf("ambientSoundMode" to Value.StringValue("Normal")))
         withTimeout(5_000) { entered.await() }
         assertTrue(writer.pendingWrites.value.isNotEmpty())
 
@@ -321,8 +321,8 @@ class ModularSettingsWriterTest {
         val writer = ModularSettingsWriter(
             scope = scope,
             sessionState = state,
-            write = { settingId, value, revision, session ->
-                calls += WriteArgs(settingId, value, revision, session)
+            writeSetting = { settingId, value, snapshotRevision, sessionToken ->
+                calls += WriteArgs(settingId, value, snapshotRevision, sessionToken)
                 if (settingId == "ambientSoundMode") {
                     // The command outcome carries confirmed setting values; the session revision also carries
                     // the remembered-source projection.
@@ -334,7 +334,7 @@ class ModularSettingsWriterTest {
             },
         )
 
-        writer.submit(
+        writer.submitSettingWrites(
             displayed,
             listOf(
                 "ambientSoundMode" to Value.StringValue("NoiseCanceling"),
@@ -346,13 +346,13 @@ class ModularSettingsWriterTest {
         }!!
 
         assertEquals(2, calls.size)
-        assertEquals(displayed.view.revision, calls[0].revision)
+        assertEquals(displayed.view.revision, calls[0].snapshotRevision)
         assertTrue(
             "the second setting must not reuse the previous revision",
-            calls[1].revision > calls[0].revision,
+            calls[1].snapshotRevision > calls[0].snapshotRevision,
         )
         assertEquals("manualNoiseCanceling", calls[1].settingId)
-        assertEquals(7L, calls[1].session!!.generation)
+        assertEquals(7L, calls[1].sessionToken!!.openId)
         assertEquals(ModularPilotWriteOutcome.Applied(afterFirst), feedback.outcome)
         assertTrue(writer.pendingWrites.value.isEmpty())
     }
@@ -366,8 +366,8 @@ class ModularSettingsWriterTest {
         val writer = ModularSettingsWriter(
             scope = scope,
             sessionState = state,
-            write = { settingId, value, revision, session ->
-                calls += WriteArgs(settingId, value, revision, session)
+            writeSetting = { settingId, value, snapshotRevision, sessionToken ->
+                calls += WriteArgs(settingId, value, snapshotRevision, sessionToken)
                 if (settingId == "ambientSoundMode") {
                     // The first result arrives before the fresh confirmed state is published.
                     ModularPilotWriteOutcome.Applied(afterFirst)
@@ -377,7 +377,7 @@ class ModularSettingsWriterTest {
             },
         )
 
-        writer.submit(
+        writer.submitSettingWrites(
             displayed,
             listOf(
                 "ambientSoundMode" to Value.StringValue("NoiseCanceling"),
@@ -392,7 +392,7 @@ class ModularSettingsWriterTest {
         )
 
         // A concurrent submission must not start while the batch is still between its two steps.
-        writer.submit(displayed, listOf("ldac" to Value.BoolValue(false)))
+        writer.submitSettingWrites(displayed, listOf("ldac" to Value.BoolValue(false)))
         repeat(3) { kotlinx.coroutines.yield() }
         assertEquals(1, calls.size)
         assertEquals(
@@ -406,7 +406,7 @@ class ModularSettingsWriterTest {
         }!!
         assertEquals(2, calls.size)
         assertEquals("manualNoiseCanceling", calls[1].settingId)
-        assertTrue(calls[1].revision > calls[0].revision)
+        assertTrue(calls[1].snapshotRevision > calls[0].snapshotRevision)
         assertEquals(ModularPilotWriteOutcome.Applied(afterFirst), feedback.outcome)
         withTimeout(5_000) { writer.pendingWrites.first { it.isEmpty() } }
         Unit
@@ -421,12 +421,12 @@ class ModularSettingsWriterTest {
         val writer = ModularSettingsWriter(
             scope = scope,
             sessionState = state,
-            write = { _, _, _, _ ->
+            writeSetting = { _, _, _, _ ->
                 entered.complete(Unit)
                 release.await()
             },
         )
-        writer.submit(displayed, listOf("ambientSoundMode" to Value.StringValue("Normal")))
+        writer.submitSettingWrites(displayed, listOf("ambientSoundMode" to Value.StringValue("Normal")))
         withTimeout(5_000) { entered.await() }
 
         writer.resetForNewSelection()
@@ -446,10 +446,10 @@ class ModularSettingsWriterTest {
         val writer = ModularSettingsWriter(
             scope = scope,
             sessionState = state,
-            write = { _, _, _, _ -> ModularPilotWriteOutcome.Accepted(accepted) },
+            writeSetting = { _, _, _, _ -> ModularPilotWriteOutcome.Accepted(accepted) },
         )
 
-        writer.submit(
+        writer.submitSettingWrites(
             displayed,
             listOf("immersiveExperience" to Value.StringValue("GamingMode")),
         )
@@ -485,7 +485,7 @@ class ModularSettingsWriterTest {
         // A fresh explicit action after reconnection can set a new mark for the new session.
         val reconnected = readyState(token = 8L)
         state.value = reconnected
-        writer.submit(
+        writer.submitSettingWrites(
             reconnected,
             listOf("immersiveExperience" to Value.StringValue("MovieMode")),
         )
@@ -506,9 +506,9 @@ class ModularSettingsWriterTest {
         val writer = ModularSettingsWriter(
             scope = scope,
             sessionState = state,
-            write = { _, _, _, _ -> error("a live publication is not a catalog write") },
-            writeLiveEqualizer = { value, revision, session ->
-                args = Triple(value, revision, session)
+            writeSetting = { _, _, _, _ -> error("a live publication is not a catalog write") },
+            writeLiveEqualizer = { value, snapshotRevision, sessionToken ->
+                args = Triple(value, snapshotRevision, sessionToken)
                 ModularPilotLiveEqualizerOutcome.Queued
             },
         )
@@ -536,7 +536,7 @@ class ModularSettingsWriterTest {
         val writer = ModularSettingsWriter(
             scope = scope,
             sessionState = state,
-            write = { _, _, _, _ -> error("a live publication is not a catalog write") },
+            writeSetting = { _, _, _, _ -> error("a live publication is not a catalog write") },
             writeLiveEqualizer = { _, _, _ ->
                 ModularPilotLiveEqualizerOutcome.Rejected(ModularPilotRejection.STALE_REVISION)
             },
@@ -564,16 +564,16 @@ class ModularSettingsWriterTest {
         val writer = ModularSettingsWriter(
             scope = scope,
             sessionState = state,
-            write = { _, _, _, _ -> error("a source action must not call the setting writer") },
+            writeSetting = { _, _, _, _ -> error("a source action must not call the setting writer") },
         )
 
         writer.submitPeerAction(displayed, 17L, ModularPilotPeerAction.DISCONNECT) {
                 peerId,
                 action,
-                revision,
-                session,
+                snapshotRevision,
+                sessionToken,
             ->
-            args = PeerWriteArgs(peerId, action, revision, session)
+            args = PeerWriteArgs(peerId, action, snapshotRevision, sessionToken)
             entered.complete(Unit)
             release.await()
         }
@@ -608,7 +608,7 @@ class ModularSettingsWriterTest {
         val writer = ModularSettingsWriter(
             scope = scope,
             sessionState = state,
-            write = { _, _, _, _ -> error("a source action must not call the setting writer") },
+            writeSetting = { _, _, _, _ -> error("a source action must not call the setting writer") },
         )
 
         writer.submitPeerAction(displayed, 18L, ModularPilotPeerAction.FORGET) { _, _, _, _ ->
@@ -634,7 +634,7 @@ class ModularSettingsWriterTest {
         val writer = ModularSettingsWriter(
             scope = scope,
             sessionState = state,
-            write = { _, _, _, _ -> error("a source action must not call the setting writer") },
+            writeSetting = { _, _, _, _ -> error("a source action must not call the setting writer") },
         )
 
         writer.submitPeerAction(displayed, 41L, ModularPilotPeerAction.CONNECT) { _, _, _, _ ->
@@ -672,7 +672,7 @@ class ModularSettingsWriterTest {
         val writer = ModularSettingsWriter(
             scope = scope,
             sessionState = state,
-            write = { _, _, _, _ -> error("a source action must not call the setting writer") },
+            writeSetting = { _, _, _, _ -> error("a source action must not call the setting writer") },
         )
 
         writer.submitPeerAction(displayed, 43L, ModularPilotPeerAction.FORGET) { _, _, _, _ -> timedOut }
@@ -686,13 +686,13 @@ class ModularSettingsWriterTest {
     }
 
     @Test
-    fun aFailedPeerRefreshShowsItsTypedFailureAndAStaleRaceIsIgnored() = runBlocking {
+    fun refreshPeersShowsTheFailureAndIgnoresAStaleResult() = runBlocking {
         val state = MutableStateFlow(readyState())
         val displayed = state.value
         val writer = ModularSettingsWriter(
             scope = scope,
             sessionState = state,
-            write = { _, _, _, _ -> error("a source refresh must not call the setting writer") },
+            writeSetting = { _, _, _, _ -> error("a source refresh must not call the setting writer") },
         )
 
         writer.submitPeerRefresh(displayed) { _, _ ->
@@ -704,8 +704,8 @@ class ModularSettingsWriterTest {
 
         val failed = ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.PeerListUnavailable)
         var call: Pair<Long, ModularSessionToken?>? = null
-        writer.submitPeerRefresh(displayed) { revision, session ->
-            call = revision to session
+        writer.submitPeerRefresh(displayed) { snapshotRevision, sessionToken ->
+            call = snapshotRevision to sessionToken
             failed
         }
         val feedback = withTimeout(5_000) { writer.feedback.first { it != null } }!!
@@ -726,13 +726,13 @@ class ModularSettingsWriterTest {
         val writer = ModularSettingsWriter(
             scope = scope,
             sessionState = state,
-            write = { settingId, value, revision, session ->
-                call = WriteArgs(settingId, value, revision, session)
+            writeSetting = { settingId, value, snapshotRevision, sessionToken ->
+                call = WriteArgs(settingId, value, snapshotRevision, sessionToken)
                 ModularPilotWriteOutcome.Applied(confirmed)
             },
         )
 
-        writer.submit(displayed, listOf("createAlarm" to Value.BoolValue(true)))
+        writer.submitSettingWrites(displayed, listOf("createAlarm" to Value.BoolValue(true)))
         val feedback = withTimeout(5_000) { writer.feedback.first { it != null } }!!
 
         assertEquals(
@@ -757,14 +757,14 @@ class ModularSettingsWriterTest {
         val writer = ModularSettingsWriter(
             scope = scope,
             sessionState = state,
-            write = { _, _, _, _ ->
+            writeSetting = { _, _, _, _ ->
                 calls++
                 error("a blocked phone link must not reach the session")
             },
             isPhoneLinkBlocked = { true },
         )
 
-        writer.submit(state.value, listOf("ambientSoundMode" to Value.StringValue("Normal")))
+        writer.submitSettingWrites(state.value, listOf("ambientSoundMode" to Value.StringValue("Normal")))
 
         assertEquals(0, calls)
         assertTrue(writer.pendingWrites.value.isEmpty())
@@ -781,14 +781,14 @@ class ModularSettingsWriterTest {
         val writer = ModularSettingsWriter(
             scope = scope,
             sessionState = state,
-            write = { _, _, _, _ ->
+            writeSetting = { _, _, _, _ ->
                 entered.complete(Unit)
                 release.await()
             },
             isPhoneLinkBlocked = { blocked },
         )
 
-        writer.submit(displayed, listOf("ambientSoundMode" to Value.StringValue("Normal")))
+        writer.submitSettingWrites(displayed, listOf("ambientSoundMode" to Value.StringValue("Normal")))
         withTimeout(5_000) { entered.await() }
         blocked = true
         val changed = snapshot(ModularSoundMode.NORMAL, 6).toPilotSnapshot()
@@ -821,7 +821,7 @@ class ModularSettingsWriterTest {
         val writer = ModularSettingsWriter(
             scope = scope,
             sessionState = state,
-            write = { _, _, _, _ ->
+            writeSetting = { _, _, _, _ ->
                 calls += 1
                 entered.complete(Unit)
                 release.await()
@@ -829,7 +829,7 @@ class ModularSettingsWriterTest {
             isPhoneLinkBlocked = { blocked() },
         )
         assertFalse("the linked phone admits the write", blocked())
-        writer.submit(displayed, listOf("ambientSoundMode" to Value.StringValue("Normal")))
+        writer.submitSettingWrites(displayed, listOf("ambientSoundMode" to Value.StringValue("Normal")))
         withTimeout(5_000) { entered.await() }
 
         // The physical link drops while the command is already with the session.
@@ -846,7 +846,7 @@ class ModularSettingsWriterTest {
         assertTrue(writer.pendingWrites.value.isEmpty())
 
         // A new write is not sent while the link stays blocked.
-        writer.submit(displayed, listOf("ambientSoundMode" to Value.StringValue("Normal")))
+        writer.submitSettingWrites(displayed, listOf("ambientSoundMode" to Value.StringValue("Normal")))
         assertEquals("no new command after the confirmed disconnect", 1, calls)
     }
 
@@ -869,7 +869,7 @@ class ModularSettingsWriterTest {
         val writer = ModularSettingsWriter(
             scope = scope,
             sessionState = state,
-            write = { _, _, _, _ -> error("a catalog write is not expected") },
+            writeSetting = { _, _, _, _ -> error("a catalog write is not expected") },
             writeLiveEqualizer = { _, _, _ ->
                 liveCalls += 1
                 entered.complete(Unit)
@@ -911,11 +911,11 @@ class ModularSettingsWriterTest {
         val writer = ModularSettingsWriter(
             scope = scope,
             sessionState = state,
-            write = { _, _, _, _ -> error("a source refresh must not call the setting writer") },
+            writeSetting = { _, _, _, _ -> error("a source refresh must not call the setting writer") },
         )
 
-        val keepPolling = writer.refreshPeersForLoop(displayed) { revision, session ->
-            call = revision to session
+        val keepPolling = writer.refreshPeersForLoop(displayed) { snapshotRevision, sessionToken ->
+            call = snapshotRevision to sessionToken
             ModularPilotWriteOutcome.Applied(confirmed)
         }
 
@@ -933,7 +933,7 @@ class ModularSettingsWriterTest {
         val writer = ModularSettingsWriter(
             scope = scope,
             sessionState = state,
-            write = { _, _, _, _ -> error("a source refresh must not call the setting writer") },
+            writeSetting = { _, _, _, _ -> error("a source refresh must not call the setting writer") },
         )
 
         val keepPolling = writer.refreshPeersForLoop(displayed) { _, _ -> failed }
@@ -951,7 +951,7 @@ class ModularSettingsWriterTest {
         val writer = ModularSettingsWriter(
             scope = scope,
             sessionState = state,
-            write = { _, _, _, _ -> error("source operations must not call the setting writer") },
+            writeSetting = { _, _, _, _ -> error("source operations must not call the setting writer") },
         )
         val applied = ModularPilotWriteOutcome.Applied(requireNotNull(blocked.snapshot()))
         val calls = mutableListOf<String>()
@@ -991,7 +991,7 @@ class ModularSettingsWriterTest {
         val writer = ModularSettingsWriter(
             scope = scope,
             sessionState = state,
-            write = { _, _, _, _ -> error("a source refresh must not call the setting writer") },
+            writeSetting = { _, _, _, _ -> error("a source refresh must not call the setting writer") },
         )
 
         assertTrue(
@@ -1018,13 +1018,13 @@ class ModularSettingsWriterTest {
         val writer = ModularSettingsWriter(
             scope = scope,
             sessionState = state,
-            write = { _, _, _, _ ->
+            writeSetting = { _, _, _, _ ->
                 entered.complete(Unit)
                 release.await()
             },
         )
 
-        writer.submit(displayed, listOf("ambientSoundMode" to Value.StringValue("Normal")))
+        writer.submitSettingWrites(displayed, listOf("ambientSoundMode" to Value.StringValue("Normal")))
         withTimeout(5_000) { entered.await() }
 
         val keepPolling = writer.refreshPeersForLoop(displayed) { _, _ ->
@@ -1052,7 +1052,7 @@ class ModularSettingsWriterTest {
         val writer = ModularSettingsWriter(
             scope = scope,
             sessionState = state,
-            write = { _, _, _, _ -> error("a source refresh must not call the setting writer") },
+            writeSetting = { _, _, _, _ -> error("a source refresh must not call the setting writer") },
         )
 
         writer.submitPeerRefresh(displayed) { _, _ ->
@@ -1080,7 +1080,7 @@ class ModularSettingsWriterTest {
         val writer = ModularSettingsWriter(
             scope = scope,
             sessionState = state,
-            write = { _, _, _, _ -> error("a source refresh must not call the setting writer") },
+            writeSetting = { _, _, _, _ -> error("a source refresh must not call the setting writer") },
         )
 
         val keepPolling = writer.refreshPeersForLoop(displayed) { _, _ ->
@@ -1094,14 +1094,14 @@ class ModularSettingsWriterTest {
     private data class WriteArgs(
         val settingId: String,
         val value: Value,
-        val revision: Long,
-        val session: ModularSessionToken?,
+        val snapshotRevision: Long,
+        val sessionToken: ModularSessionToken?,
     )
 
     private data class PeerWriteArgs(
         val peerId: Long,
         val action: ModularPilotPeerAction,
-        val revision: Long,
-        val session: ModularSessionToken?,
+        val snapshotRevision: Long,
+        val sessionToken: ModularSessionToken?,
     )
 }

@@ -18,7 +18,7 @@ mod tests {
         command.env("APPDATA", directory);
         command.env("LOCALAPPDATA", directory);
         command.env("OPENSCL4_CONFIG_DIR", directory.join("openscl4"));
-        command.env("OPENSCQ30_DATABASE_PATH", directory.join("database.sqlite"));
+        command.env("OPENSCL4_DATABASE_PATH", directory.join("database.sqlite"));
         command
     }
 
@@ -54,8 +54,9 @@ mod tests {
             "paired-devices",
             "device",
             "list-models",
-            "pilot",
+            "scenario",
             "completions",
+            "import-database",
         ] {
             assert!(
                 help.contains(subcommand),
@@ -183,7 +184,7 @@ mod tests {
 
         assert!(output.status.success(), "{}", stderr(&output));
         assert!(
-            stdout(&output).contains("_openscl4"),
+            stdout(&output).contains("_openscl4") && stdout(&output).contains("scenario"),
             "bash completions must register the public command: {}",
             stdout(&output)
         );
@@ -314,5 +315,99 @@ mod tests {
             }
             std::thread::sleep(Duration::from_millis(50));
         }
+    }
+
+    #[test]
+    fn public_command_imports_an_explicit_cli_database_without_touching_desktop() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let source = directory.path().join("source.sqlite");
+        let desktop = directory.path().join("openscl4/database.sqlite");
+        std::fs::create_dir_all(desktop.parent().expect("desktop folder"))
+            .expect("create desktop folder");
+        std::fs::write(&desktop, b"desktop data").expect("desktop control file");
+        let add = command(directory.path())
+            .env("OPENSCL4_DATABASE_PATH", &source)
+            .args([
+                "paired-devices",
+                "add",
+                "--mac-address",
+                "02:00:00:00:00:01",
+                "--model",
+                "SoundcoreA3954",
+                "--demo",
+            ])
+            .output()
+            .expect("populate source via public command");
+        assert_eq!(add.status.code(), Some(0), "{}", stderr(&add));
+        let previous = std::fs::read(&source).expect("source bytes");
+        let destination = directory.path().join("openscl4/cli/database.sqlite");
+        let output = command(directory.path())
+            .env("OPENSCL4_DATABASE_PATH", &destination)
+            .arg("import-database")
+            .arg(&source)
+            .output()
+            .expect("import by public command");
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        let list = command(directory.path())
+            .env("OPENSCL4_DATABASE_PATH", &destination)
+            .args(["paired-devices", "list", "--json"])
+            .output()
+            .expect("imported records");
+        assert_eq!(list.status.code(), Some(0), "{}", stderr(&list));
+        let records: serde_json::Value =
+            serde_json::from_slice(&list.stdout).expect("saved-device JSON");
+        assert_eq!(records[0]["model"], "SoundcoreA3954");
+        assert_eq!(std::fs::read(&source).expect("source unchanged"), previous);
+        assert_eq!(
+            std::fs::read(&desktop).expect("desktop unchanged"),
+            b"desktop data"
+        );
+    }
+
+    #[test]
+    fn scenario_reports_the_same_confirmed_state_through_the_public_binary() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let read = run(directory.path(), &["scenario", "--mock-model", "A3954"]);
+        assert_eq!(read.status.code(), Some(0), "{}", stderr(&read));
+        let initial: serde_json::Value =
+            serde_json::from_slice(&read.stdout).expect("scenario JSON");
+        assert_eq!(initial["model"], "A3954");
+        assert_eq!(initial["soundMode"], "NoiseCanceling");
+        let cycle = run(
+            directory.path(),
+            &["scenario", "--mock-model", "A3954", "--cycle-mode"],
+        );
+        assert_eq!(cycle.status.code(), Some(0), "{}", stderr(&cycle));
+        let cycle: serde_json::Value = serde_json::from_slice(&cycle.stdout).expect("cycle JSON");
+        assert_eq!(cycle["soundMode"], initial["soundMode"]);
+        assert_eq!(cycle["modeCycle"]["changed"]["soundMode"], "Normal");
+        assert_eq!(
+            cycle["modeCycle"]["restored"]["soundMode"],
+            initial["soundMode"]
+        );
+        let denied = run(
+            directory.path(),
+            &[
+                "scenario",
+                "--mock-scenario",
+                "unknown-identity",
+                "--cycle-mode",
+            ],
+        );
+        assert_eq!(denied.status.code(), Some(1), "{}", stderr(&denied));
+        assert!(stderr(&denied).contains("read-only"));
+        for mock in ["unknown-identity", "multipoint"] {
+            let conflict = run(
+                directory.path(),
+                &["scenario", "--mock-model", "A3954", "--mock-scenario", mock],
+            );
+            assert_eq!(conflict.status.code(), Some(2), "{}", stderr(&conflict));
+            assert!(conflict.stdout.is_empty());
+            assert!(stderr(&conflict).contains("--mock-model"));
+        }
+        let rejected = run(directory.path(), &["pilot", "--mock-model", "A3954"]);
+        assert_eq!(rejected.status.code(), Some(2), "{}", stderr(&rejected));
+        assert!(rejected.stdout.is_empty());
+        assert!(stderr(&rejected).contains("unrecognized subcommand"));
     }
 }

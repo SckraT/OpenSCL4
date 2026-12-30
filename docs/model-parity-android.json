@@ -371,7 +371,7 @@
     {
       "id": "legacy-storage",
       "kind": "storage",
-      "ref": "source:lib/src/storage/mod.rs::pub struct OpenSCQ30Database",
+      "ref": "source:lib/src/storage/mod.rs::pub struct SqliteDatabase",
       "description": "Rust-хранилище legacy: paired_device, quick_preset, equalizer_profile."
     }
   ],
@@ -11443,7 +11443,7 @@
       "callSite": "open-scq30-session",
       "legacy": [
         "source:android/app/src/main/java/com/oppzippy/openscq30/lib/hilt/OpenSCQ30SessionModule.kt::openscq30_lib.sqlite",
-        "source:lib/src/storage/mod.rs::pub struct OpenSCQ30Database",
+        "source:lib/src/storage/mod.rs::pub struct SqliteDatabase",
         "source:lib/src/storage/paired_device.rs::SELECT mac_address, model, is_demo FROM paired_device"
       ],
       "legacySha": "6ffbed9c3f25a13d8ee49e5377dcf43092dd2192",

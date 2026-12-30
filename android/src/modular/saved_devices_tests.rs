@@ -67,6 +67,46 @@ fn get_error(devices: &ModularSavedDevices, octets: [u8; 6]) -> ModularSavedDevi
 }
 
 #[test]
+fn explicit_database_recovery_through_android_exports_keeps_originals() {
+    use super::saved_devices::{
+        AndroidDatabaseMigrationError, list_android_database_candidates, recover_android_database,
+        resolve_android_database,
+    };
+    let directory = tempdir().unwrap();
+    let path = directory.path();
+    let legacy = path.join("openscq30_lib.sqlite");
+    let active = path.join("openscl4.sqlite");
+    let prior = record(REAL_MAC, DeviceModel::SoundcoreA3954, false);
+    let other = record(OTHER_MAC, DeviceModel::SoundcoreA3028, true);
+    store(&legacy).add(wrapped(&prior)).unwrap();
+    store(&active).add(wrapped(&other)).unwrap();
+    let before = [fs::read(&legacy).unwrap(), fs::read(&active).unwrap()];
+    let directory = path.to_str().unwrap().to_owned();
+    assert!(matches!(
+        resolve_android_database(directory.clone()),
+        Err(AndroidDatabaseMigrationError::Ambiguous)
+    ));
+    let candidates = list_android_database_candidates(directory.clone()).unwrap();
+    assert_eq!(candidates.len(), 2);
+    let choice = candidates
+        .into_iter()
+        .find(|candidate| candidate.name == "openscq30_lib.sqlite")
+        .unwrap();
+    assert_eq!(choice.devices, 1);
+    let selected = recover_android_database(directory.clone(), choice).unwrap();
+    assert!(selected.legacy_profiles);
+    assert_eq!(listed(&store(Path::new(&selected.path))), vec![prior]);
+    assert_eq!(
+        resolve_android_database(directory).unwrap().path,
+        selected.path
+    );
+    assert_eq!(
+        [fs::read(&legacy).unwrap(), fs::read(&active).unwrap()],
+        before
+    );
+}
+
+#[test]
 fn a_missing_database_reads_empty_and_is_created_only_by_the_first_write() {
     let directory = tempdir().unwrap();
     let nested = directory.path().join("nested");

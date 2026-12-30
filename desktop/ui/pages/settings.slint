@@ -370,21 +370,22 @@ export component SettingsPage inherits VerticalLayout {
     spacing: 0px;
     PageHeading { page: Page.settings; }
     // set widths, so that the wrapped texts know how tall they are
-    if root.wide: HorizontalLayout {
-        spacing: 20px;
+    // Moving the aside must not replace the main column's focused control.
+    GridLayout {
+        spacing: root.wide ? 20px : 16px;
         VerticalLayout {
+            row: 0;
+            col: 0;
             alignment: start;
             spacing: 16px;
-            width: parent.width - parent.spacing - aside.width;
+            width: root.wide ? parent.width - parent.spacing - aside.width : parent.width;
             AppearancePanel { }
             TrayPanel { }
         }
-        aside := AsideColumn { width: max(280px, min(380px, parent.width * 0.34)); }
-    }
-    if !root.wide: VerticalLayout {
-        spacing: 16px;
-        AppearancePanel { width: parent.width; }
-        TrayPanel { width: parent.width; }
-        AsideColumn { width: parent.width; }
+        aside := AsideColumn {
+            row: root.wide ? 0 : 1;
+            col: root.wide ? 1 : 0;
+            width: root.wide ? max(280px, min(380px, parent.width * 0.34)) : parent.width;
+        }
     }
 }

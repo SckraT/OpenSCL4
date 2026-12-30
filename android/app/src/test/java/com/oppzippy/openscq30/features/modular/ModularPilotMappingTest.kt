@@ -335,6 +335,18 @@ class ModularPilotMappingTest {
     }
 
     @Test
+    fun writeSettingPreservesInterruptedConfirmationEvenWithTheSameUnconfirmedMessage() {
+        val interrupted = ModularCommandFailure.ConfirmationInterrupted(ModularSessionFailure.Closed)
+            .toPilotCommandFailure()
+        val unconfirmed = ModularCommandFailure.Unconfirmed.toPilotCommandFailure()
+
+        assertEquals(ModularPilotCommandFailure.ConfirmationInterrupted(ModularPilotFailure.Closed), interrupted)
+        assertEquals(ModularPilotCommandFailure.Unconfirmed, unconfirmed)
+        assertEquals(R.string.modular_pilot_write_unconfirmed, interrupted.summaryRes())
+        assertEquals(R.string.modular_pilot_write_unconfirmed, unconfirmed.summaryRes())
+    }
+
+    @Test
     fun acknowledgementAmbiguityIsADistinctTypedFailureWithItsOwnMessage() {
         val failure = ModularCommandFailure.AcknowledgementAmbiguous.toPilotCommandFailure()
         assertEquals(ModularPilotCommandFailure.AcknowledgementAmbiguous, failure)

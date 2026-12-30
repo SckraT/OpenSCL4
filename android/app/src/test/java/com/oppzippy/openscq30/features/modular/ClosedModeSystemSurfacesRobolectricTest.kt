@@ -6,6 +6,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -14,6 +15,9 @@ import android.net.Uri
 import android.os.Looper
 import android.os.Parcel
 import androidx.test.core.app.ApplicationProvider
+import androidx.work.ListenableWorker
+import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import com.oppzippy.openscq30.Native
 import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
@@ -31,6 +35,7 @@ import com.oppzippy.openscq30.features.soundcoredevice.RfcommServiceDiscovery
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceServiceConnections
 import com.oppzippy.openscq30.features.soundcoredevice.service.VersionedQuickPresetNotificationSlot
+import com.oppzippy.openscq30.features.statusnotification.SystemNotificationChannels
 import com.oppzippy.openscq30.features.whatsnew.WhatsNewStore
 import com.oppzippy.openscq30.lib.bindings.LanguageIdentifier
 import com.oppzippy.openscq30.lib.bindings.ModularIoStage
@@ -41,6 +46,8 @@ import com.oppzippy.openscq30.lib.wrapper.PairedDevice
 import com.oppzippy.openscq30.lib.wrapper.Select
 import com.oppzippy.openscq30.lib.wrapper.Setting
 import com.oppzippy.openscq30.ui.theme.ThemeType
+import com.oppzippy.openscq30.widget.InitializePinnedSettingWidget
+import com.oppzippy.openscq30.widget.SettingWidgetWorkerFactory
 import com.oppzippy.openscq30.widget.WidgetSetting
 import com.oppzippy.openscq30.widget.modularWidgetRows
 import com.oppzippy.openscq30.widget.toWidgetState
@@ -566,6 +573,64 @@ class ClosedModeSystemSurfacesRobolectricTest {
         assertEquals(listOf(channelId), manager.notificationChannels.map { it.id })
     }
 
+    @Test
+    fun disabledDeviceChannelAndAllowedAutoConnectChannelSurviveComponentRename() {
+        assertPreservedChannels(NotificationManager.IMPORTANCE_NONE, NotificationManager.IMPORTANCE_LOW)
+    }
+
+    @Test
+    fun allowedDeviceChannelAndDisabledAutoConnectChannelSurviveComponentRename() {
+        assertPreservedChannels(NotificationManager.IMPORTANCE_LOW, NotificationManager.IMPORTANCE_NONE)
+    }
+
+    @Test
+    fun restoredPendingWorkerUsesTheCompatibilityFactoryAndSkipsADeletedWidget() = runBlocking {
+        val parameters = mockk<WorkerParameters>(relaxed = true)
+        every { parameters.inputData } returns workDataOf(AppWidgetManager.EXTRA_APPWIDGET_ID to 972)
+        val factory = SettingWidgetWorkerFactory()
+        assertNull(factory.createWorker(context, "unknown.Worker", parameters))
+        val worker = factory.createWorker(
+            context,
+            "com.oppzippy.openscq30.widget.InitializePinnedSettingWidget",
+            parameters,
+        ) as InitializePinnedSettingWidget
+        assertEquals(ListenableWorker.Result.success(), worker.doWork())
+    }
+
+    @Test
+    fun updatingLocalizedNamesDoesNotCreateUnusedChannels() {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        SystemNotificationChannels.ensureDevice(context, createIfMissing = false)
+        SystemNotificationChannels.ensureAutoConnect(context, createIfMissing = false)
+        assertTrue(manager.notificationChannels.isEmpty())
+    }
+
+    private fun assertPreservedChannels(deviceImportance: Int, autoImportance: Int) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        // The channel IDs are opaque platform contracts, not derived from either the old or the new class name.
+        val oldDevice = "com.oppzippy.openscq30.notification.DeviceServiceChannel"
+        val oldAuto = "com.oppzippy.openscq30.notification.AutoConnectChannel"
+        manager.createNotificationChannel(
+            NotificationChannel(oldDevice, "Device", deviceImportance).apply {
+                setShowBadge(false)
+            },
+        )
+        manager.createNotificationChannel(
+            NotificationChannel(oldAuto, "Auto", autoImportance).apply {
+                setShowBadge(false)
+            },
+        )
+        SystemNotificationChannels.ensureDevice(context)
+        SystemNotificationChannels.ensureAutoConnect(context)
+        assertEquals(oldDevice, DeviceService.NOTIFICATION_CHANNEL_ID)
+        assertEquals(oldAuto, AutoConnectService.NOTIFICATION_CHANNEL_ID)
+        assertEquals(setOf(oldDevice, oldAuto), manager.notificationChannels.map { it.id }.toSet())
+        assertEquals(deviceImportance, manager.getNotificationChannel(oldDevice).importance)
+        assertEquals(autoImportance, manager.getNotificationChannel(oldAuto).importance)
+        assertFalse(manager.getNotificationChannel(oldDevice).canShowBadge())
+        assertFalse(manager.getNotificationChannel(oldAuto).canShowBadge())
+    }
+
     private fun assertNotification(surface: ModularPilotSurface, title: String, body: String, vararg actions: String) {
         val manager = context.getSystemService(NotificationManager::class.java)
         val revision = ModularPilotSurfaceRevision(7L, ModularSessionToken(3L), 9L)
@@ -1047,13 +1112,13 @@ class ClosedModeSystemSurfacesRobolectricTest {
             val reloaded = Preferences(context)
             assertTrue(reloaded.autoConnect)
             val coordinator = mockk<AutoConnectCoordinator>(relaxed = true)
-            every { coordinator.requestServiceStart(address, false, null, any()) } answers
+            every { coordinator.requestServiceStart(address, false, null, null, any()) } answers
                 { lastArg<(Boolean) -> Boolean>()(true) }
             val connections = DeviceServiceConnections(coordinator, this)
             connections.select(requireNotNull(reloaded.lastDeviceMacAddress))
             advanceUntilIdle()
             assertEquals(address, connections.modularTargetAddress.value)
-            verify(exactly = 1) { coordinator.requestServiceStart(address, false, null, any()) }
+            verify(exactly = 1) { coordinator.requestServiceStart(address, false, null, null, any()) }
         }
     }
 
@@ -1110,8 +1175,8 @@ class ClosedModeSystemSurfacesRobolectricTest {
         val oldIntent = ModularPilotActionReceiver.quickPresetIntent(
             context,
             sequence = 7L,
-            sessionGeneration = 3L,
-            viewRevision = 9L,
+            openId = 3L,
+            snapshotRevision = 9L,
             model = "A3954",
             presetName = "Поездка",
             presetRevision = 4L,
@@ -1119,8 +1184,8 @@ class ClosedModeSystemSurfacesRobolectricTest {
         val sameIntent = ModularPilotActionReceiver.quickPresetIntent(
             context,
             sequence = 7L,
-            sessionGeneration = 3L,
-            viewRevision = 9L,
+            openId = 3L,
+            snapshotRevision = 9L,
             model = "A3954",
             presetName = "Поездка",
             presetRevision = 4L,
@@ -1128,8 +1193,8 @@ class ClosedModeSystemSurfacesRobolectricTest {
         val newerIntent = ModularPilotActionReceiver.quickPresetIntent(
             context,
             sequence = 7L,
-            sessionGeneration = 3L,
-            viewRevision = 9L,
+            openId = 3L,
+            snapshotRevision = 9L,
             model = "A3954",
             presetName = "Поездка",
             presetRevision = 5L,
@@ -1198,7 +1263,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
         val sentinel = parcelRoundTrip(
             Intent(oldIntent).putExtra(
                 ModularPilotActionRequest.EXTRA_PRESET_REVISION,
-                ModularPilotActionRequest.NO_SESSION_GENERATION,
+                ModularPilotActionRequest.MISSING_LONG_EXTRA,
             ),
         )
         assertNull(
@@ -1219,8 +1284,8 @@ class ClosedModeSystemSurfacesRobolectricTest {
         val zeroVersionIntent = ModularPilotActionReceiver.quickPresetIntent(
             context,
             sequence = 7L,
-            sessionGeneration = 3L,
-            viewRevision = 9L,
+            openId = 3L,
+            snapshotRevision = 9L,
             model = "A3954",
             presetName = "Поездка",
             presetRevision = 0L,
@@ -1233,8 +1298,8 @@ class ClosedModeSystemSurfacesRobolectricTest {
         val parceledDisconnect = parcelRoundTrip(disconnect)
         val parsedDisconnect = ModularPilotActionReceiver.requestFromIntent(parceledDisconnect)
         assertNotNull(parsedDisconnect)
-        assertNull("the absent session generation sentinel survives the parcel", parsedDisconnect?.sessionGeneration)
-        assertNull("the absent view revision sentinel survives the parcel", parsedDisconnect?.viewRevision)
+        assertNull("the absent open ID sentinel survives the parcel", parsedDisconnect?.openId)
+        assertNull("the absent snapshot revision sentinel survives the parcel", parsedDisconnect?.snapshotRevision)
         assertEquals(7L, parsedDisconnect?.sequence)
     }
 
@@ -1258,7 +1323,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
             val revision = ModularPilotSurfaceRevision(
                 sequence = 7L,
                 sessionToken = token,
-                viewRevision = published.view.revision.toLong(),
+                snapshotRevision = published.view.revision.toLong(),
             )
             val content = ModularDeviceNotification.Content(
                 quickPresets = listOf(VersionedQuickPresetNotificationSlot(0, "Поездка", 1L)),
@@ -1281,8 +1346,8 @@ class ClosedModeSystemSurfacesRobolectricTest {
                         model = model,
                         name = name,
                         presetRevision = presetRevision,
-                        expectedRevision = published.view.revision.toLong(),
-                        expectedSession = token,
+                        snapshotRevision = published.view.revision.toLong(),
+                        sessionToken = token,
                     ).toPilotStoredPresetResult()
                 }
             }
@@ -1299,8 +1364,8 @@ class ClosedModeSystemSurfacesRobolectricTest {
                 quickPreset = { request ->
                     applied = applySurfaceQuickPreset(request, library, applications)
                 },
-                currentViewRevision = { revision.viewRevision },
-                currentSessionGeneration = { token.generation },
+                currentSnapshotRevision = { revision.snapshotRevision },
+                currentOpenId = { token.openId },
                 timeoutMillis = 1_000L,
             )
 
@@ -1325,13 +1390,13 @@ class ClosedModeSystemSurfacesRobolectricTest {
             val oldFormat = Intent(context, ModularPilotActionReceiver::class.java).apply {
                 data = Uri.parse(
                     "openscl4://modular-pilot/action/QUICK_PRESET/7/${oldRequest.processId}/" +
-                        "${token.generation}/${revision.viewRevision}/preset/A3954/Поездка",
+                        "${token.openId}/${revision.snapshotRevision}/preset/A3954/Поездка",
                 )
                 putExtra(ModularPilotActionRequest.EXTRA_ACTION, ModularPilotActionRequest.ACTION_QUICK_PRESET_NAME)
                 putExtra(ModularPilotActionRequest.EXTRA_SEQUENCE, 7L)
                 putExtra(ModularPilotActionRequest.EXTRA_PROCESS_ID, oldRequest.processId)
-                putExtra(ModularPilotActionRequest.EXTRA_SESSION_GENERATION, token.generation)
-                putExtra(ModularPilotActionRequest.EXTRA_VIEW_REVISION, revision.viewRevision)
+                putExtra(ModularPilotActionRequest.EXTRA_OPEN_ID, token.openId)
+                putExtra(ModularPilotActionRequest.EXTRA_SNAPSHOT_REVISION, revision.snapshotRevision)
                 putExtra(ModularPilotActionRequest.EXTRA_PRESET_MODEL, "A3954")
                 putExtra(ModularPilotActionRequest.EXTRA_PRESET_NAME, "Поездка")
             }
@@ -1383,7 +1448,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
             val revision = ModularPilotSurfaceRevision(
                 sequence = 7L,
                 sessionToken = token,
-                viewRevision = published.view.revision.toLong(),
+                snapshotRevision = published.view.revision.toLong(),
             )
             val content = ModularDeviceNotification.Content(
                 quickPresets = listOf(VersionedQuickPresetNotificationSlot(0, "Поездка", 1L)),
@@ -1403,8 +1468,8 @@ class ClosedModeSystemSurfacesRobolectricTest {
                         model = model,
                         name = name,
                         presetRevision = presetRevision,
-                        expectedRevision = published.view.revision.toLong(),
-                        expectedSession = token,
+                        snapshotRevision = published.view.revision.toLong(),
+                        sessionToken = token,
                     ).toPilotStoredPresetResult()
                 }
             }
@@ -1421,8 +1486,8 @@ class ClosedModeSystemSurfacesRobolectricTest {
                 quickPreset = { queued ->
                     applied = applySurfaceQuickPreset(queued, library, applications)
                 },
-                currentViewRevision = { revision.viewRevision },
-                currentSessionGeneration = { token.generation },
+                currentSnapshotRevision = { revision.snapshotRevision },
+                currentOpenId = { token.openId },
                 timeoutMillis = 1_000L,
             )
 

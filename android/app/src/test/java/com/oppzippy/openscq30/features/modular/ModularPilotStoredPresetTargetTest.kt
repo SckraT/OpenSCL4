@@ -324,8 +324,8 @@ class ModularPilotStoredPresetTargetTest {
                 model: String,
                 name: String,
                 presetRevision: Long,
-                expectedSession: ModularSessionToken?,
-                expectedRevision: Long,
+                sessionToken: ModularSessionToken?,
+                snapshotRevision: Long,
             ): ModularPilotStoredPresetResult {
                 started.complete(Unit)
                 delayed.await()
@@ -334,8 +334,8 @@ class ModularPilotStoredPresetTargetTest {
                     model,
                     name,
                     presetRevision,
-                    expectedRevision,
-                    expectedSession,
+                    snapshotRevision,
+                    sessionToken,
                 ).toPilotStoredPresetResult()
             }
         }

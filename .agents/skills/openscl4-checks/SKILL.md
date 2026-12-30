@@ -1,6 +1,6 @@
 ---
 name: openscl4-checks
-description: "Run OpenSCL4 checks for clients, core, transports, protocol fixtures, Android parity, UniFFI, CLI pilots, Windows tray and vendored skills. Use for changes in these areas, before committing, or when CI fails."
+description: "Run OpenSCL4 checks for clients, core, transports, protocol fixtures, Android parity, UniFFI, CLI scenarios, Windows tray and vendored skills. Use for changes in these areas, before committing, or when CI fails."
 ---
 
 # OpenSCL4 checks
@@ -67,7 +67,7 @@ Add `-p openscq30-android` to both cargo commands when `android/src/`, `lib/src/
 
 Done when every command exits 0.
 
-### Core, transports and CLI pilots
+### Core, transports and CLI scenarios
 
 Start with tests for the changed package on its supported host. For model, session or virtual transport changes, test them together.
 
@@ -75,7 +75,7 @@ Start with tests for the changed package on its supported host. For model, sessi
 cargo test --locked -p openscl4-models -p openscl4-session -p openscl4-transport-mock
 ```
 
-For framing or conformance fixture changes, run `cargo test --locked -p openscl4-protocol --test conformance`. For pilot changes, use the pilot command in the full core gate below. For changes to the user-facing device settings commands, run `cargo test --locked -p openscq30-cli --test device`. The public `openscl4` command opens the Slint window without arguments and runs that command line for subcommands; the headless `openscl4-cli` build names itself and keeps the command line free of Slint. `cargo test --locked -p openscq30-desktop --test entrypoint` covers the dispatch, the help and exit codes, the catalog JSON and a virtual device session through the public binary, and `cargo test --locked -p openscq30-cli --test command_name` covers the headless name.
+For framing or conformance fixture changes, run `cargo test --locked -p openscl4-protocol --test conformance`. For CLI scenario changes, use the scenario command in the full core gate below. For changes to the user-facing device settings commands, run `cargo test --locked -p openscq30-cli --test device`. The public `openscl4` command opens the Slint window without arguments and runs that command line for subcommands; the headless `openscl4-cli` build names itself and keeps the command line free of Slint. `cargo test --locked -p openscq30-desktop --test entrypoint` covers the dispatch, the help and exit codes, the catalog JSON and a virtual device session through the public binary, and `cargo test --locked -p openscq30-cli --test command_name` covers the headless name.
 
 For changes to session writes, cover the affected cases at the public `SessionHandle` boundary with virtual time. [Review standards](../../../docs/agents/review-standards.md#project-rules-cite-the-source)
 
@@ -93,15 +93,15 @@ For changes to model discovery or session write admission, use the same package 
 - In `SessionMachine` with virtual time, deliver a state frame received before the request and assert that it cannot complete synchronization. During a write, assert that an unrelated frame preserves confirmed state and the existing deadline. Deliver the matching reply and assert completion for the original command ID. Include events from a prior connection generation when changing generation handling.
 - For diagnostic capture changes, check each unrecognized inbound record in `frames.jsonl` for `metadata_only` and the absence of `frame_hex`. Check the archive and the exposed state or events for raw MAC addresses and serial numbers, including their hexadecimal representations.
 
-## 2. Full core and pilot gate
+## 2. Full core and scenario gate
 
-For changes to the core, transports, their fixtures or CLI pilots, run `cargo test --locked` with the `openscl4-*` package flags from each platform's Rust test step. Include `openscl4-transport-windows` on Windows and `openscl4-transport-bluez` on Linux. On Linux also run the core and CLI Clippy commands from the lint workflow with `--all-targets` or the explicit CLI targets shown there and `-D warnings`. [Windows tests](../../../.github/workflows/test-windows.yml) · [Linux tests](../../../.github/workflows/test.yml) · [Lint](../../../.github/workflows/lint.yml)
+For changes to the core, transports, their fixtures or CLI scenarios, run `cargo test --locked` with the `openscl4-*` package flags from each platform's Rust test step. Include `openscl4-transport-windows` on Windows and `openscl4-transport-bluez` on Linux. On Linux also run the core and CLI Clippy commands from the lint workflow with `--all-targets` or the explicit CLI targets shown there and `-D warnings`. [Windows tests](../../../.github/workflows/test-windows.yml) · [Linux tests](../../../.github/workflows/test.yml) · [Lint](../../../.github/workflows/lint.yml)
 
-Run the virtual CLI pilots on both hosts.
+Run the virtual CLI scenarios on both hosts.
 
 ```sh
 cargo test --locked -p openscq30-cli --test device
-cargo test --locked -p openscq30-cli --test pilot_a3954 --test pilot_a3062 --test pilot_a3949 --test pilot_a3028 --test pilot_a3947_a3955 --test pilot_a3953 --test pilot_a3957 --test pilot_a3027 --test pilot_a3116 --test pilot_separate_identity --test pilot_a3035 --test pilot_a3004_a3005_a3033 --test pilot_dual_battery --test pilot_a3944_family --test pilot_dual_with_peers --test pilot_a3931 --test pilot_a3933 --test pilot_d1301 --test pilot_d1202
+cargo test --locked -p openscq30-cli --test scenario_a3954 --test scenario_a3062 --test scenario_a3949 --test scenario_a3028 --test scenario_a3947_a3955 --test scenario_a3953 --test scenario_a3957 --test scenario_a3027 --test scenario_a3116 --test scenario_separate_identity --test scenario_a3035 --test scenario_a3004_a3005_a3033 --test scenario_dual_battery --test scenario_a3944_family --test scenario_dual_with_peers --test scenario_a3931 --test scenario_a3933 --test scenario_d1301 --test scenario_d1202
 ```
 
 Use CI for any host unavailable locally. Done when the tests on both hosts and the applicable lint checks pass on the submitted commit.

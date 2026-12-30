@@ -21,6 +21,8 @@ mod models;
 mod overview;
 #[cfg(test)]
 mod overview_layout;
+#[cfg(test)]
+mod page_width_layout;
 pub mod pilot;
 mod presentation;
 #[cfg(test)]

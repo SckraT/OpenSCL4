@@ -67,6 +67,8 @@ pub(super) enum LibraryError {
     EmptyName,
     /// The confirmed state has neither a sound mode nor a curve to save.
     EmptyPreset,
+    /// Creating a preset found a saved record that needs explicit replacement.
+    PresetExists,
     /// A profile in an imported file is not usable with the confirmed model.
     InvalidProfile,
     /// The preset an editor action names is not stored.
@@ -84,6 +86,7 @@ impl LibraryError {
             Self::Migration(code) => (*code).to_string(),
             Self::EmptyName => "ProfileStore(EmptyName)".to_string(),
             Self::EmptyPreset => "ProfileStore(EmptyPreset)".to_string(),
+            Self::PresetExists => "ProfileStore(PresetExists)".to_string(),
             Self::InvalidProfile => "ProfileStore(InvalidProfile)".to_string(),
             Self::UnknownPreset => "ProfileStore(UnknownPreset)".to_string(),
             Self::NoEqualizer => "ProfileStore(NoEqualizer)".to_string(),
@@ -240,14 +243,7 @@ impl Library {
         model: ModelDriver,
         name: &'a str,
     ) -> Option<&'a str> {
-        profile_write_name(
-            name,
-            self.snapshot()
-                .equalizer_profiles
-                .iter()
-                .filter(|profile| profile.key.model == key_model(model))
-                .map(|profile| profile.key.name.as_str()),
-        )
+        resolve_profile_name(self.snapshot(), model, name)
     }
 
     /// Saves a profile or replaces the saved values of an existing name and commits the store.
@@ -260,51 +256,124 @@ impl Library {
         if name.trim().is_empty() {
             return Err(LibraryError::EmptyName);
         }
-        let name = self
-            .profile_write_name(model, name)
-            .ok_or(LibraryError::InvalidProfile)?;
-        let profile = EqualizerProfile {
-            key: key(model, name),
-            volume_adjustments: gains.to_vec(),
-        };
-        let mut snapshot = self.snapshot().clone();
-        match snapshot
-            .equalizer_profiles
-            .iter_mut()
-            .find(|saved| saved.key == profile.key)
-        {
-            Some(saved) => *saved = profile,
-            None => snapshot.equalizer_profiles.push(profile),
-        }
-        self.commit(snapshot)
+        self.upsert_profiles(model, [(name, gains.to_vec())])
     }
 
-    /// Saves the current sound mode and curve as a quick preset, or replaces an existing name's values.
+    fn upsert_profiles<'a>(
+        &mut self,
+        model: ModelDriver,
+        updates: impl IntoIterator<Item = (&'a str, Vec<i16>)>,
+    ) -> Result<(), LibraryError> {
+        let written = self.update_snapshot(None, |shown, current| {
+            for (requested, volume_adjustments) in updates {
+                // A concurrent save can turn a new key into a replacement, or change which
+                // legacy spelling the preview refers to. Reject the entire batch in that case.
+                let Some(name) = resolve_profile_name(shown, model, requested) else {
+                    return false;
+                };
+                if resolve_profile_name(current, model, requested) != Some(name)
+                    || current.equalizer_profile(key_model(model), name)
+                        != shown.equalizer_profile(key_model(model), name)
+                {
+                    return false;
+                }
+                let key = key(model, name);
+                let saved = &mut current.equalizer_profiles;
+                match saved.iter_mut().find(|entry| entry.key == key) {
+                    Some(entry) => entry.volume_adjustments = volume_adjustments,
+                    None => saved.push(EqualizerProfile {
+                        key,
+                        volume_adjustments,
+                    }),
+                }
+            }
+            true
+        })?;
+        written.then_some(()).ok_or(LibraryError::InvalidProfile)
+    }
+
+    /// Edit the latest snapshot under the store lock. Replaying a window snapshot
+    /// would restore deleted records and undo other writers' changes. A reload
+    /// also needs the exact preset version shown in the editor.
+    fn update_snapshot(
+        &mut self,
+        selected: Option<&QuickPresetRevision>,
+        update: impl FnOnce(&ProfileSnapshot, &mut ProfileSnapshot) -> bool,
+    ) -> Result<bool, LibraryError> {
+        if self.unreadable {
+            return Err(LibraryError::Unreadable);
+        }
+        let mut changed = false;
+        self.store.update_library(|latest| {
+            if let Some(selected) = selected {
+                latest?.quick_preset_at_revision(&selected.key, selected.revision)?;
+            }
+            let mut library = latest
+                .map(|value| value.library.clone())
+                .unwrap_or_default();
+            changed = update(self.snapshot(), &mut library.snapshot);
+            changed.then_some(library)
+        })?;
+        self.refresh()?;
+        Ok(changed)
+    }
+
+    fn capture_preset(
+        model: ModelDriver,
+        name: &str,
+        current: Current,
+    ) -> Result<QuickPreset, LibraryError> {
+        let name = checked_name(name)?;
+        let fields = fields_of(current);
+        if fields.is_empty() {
+            return Err(LibraryError::EmptyPreset);
+        }
+        Ok(QuickPreset {
+            key: key(model, name),
+            fields,
+        })
+    }
+
+    /// Only the record present under the store lock can decide whether Create
+    /// must offer Replace. A conflict refreshes the window's saved revision.
+    pub(super) fn insert_preset(
+        &mut self,
+        model: ModelDriver,
+        name: &str,
+        current: Current,
+    ) -> Result<(), LibraryError> {
+        let preset = Self::capture_preset(model, name, current)?;
+        self.update_snapshot(None, |_, snapshot| {
+            if snapshot
+                .quick_preset(&preset.key.model, &preset.key.name)
+                .is_some()
+            {
+                return false;
+            }
+            snapshot.quick_presets.push(preset);
+            true
+        })?
+        .then_some(())
+        .ok_or(LibraryError::PresetExists)
+    }
+
+    /// The comparison window saves or replaces the full preset in one step.
     pub(super) fn save_preset(
         &mut self,
         model: ModelDriver,
         name: &str,
         current: Current,
     ) -> Result<(), LibraryError> {
-        let name = checked_name(name)?;
-        let fields = fields_of(current);
-        if fields.is_empty() {
-            return Err(LibraryError::EmptyPreset);
-        }
-        let preset = QuickPreset {
-            key: key(model, name),
-            fields,
-        };
-        let mut snapshot = self.snapshot().clone();
-        match snapshot
-            .quick_presets
-            .iter_mut()
-            .find(|saved| saved.key == preset.key)
-        {
-            Some(saved) => *saved = preset,
-            None => snapshot.quick_presets.push(preset),
-        }
-        self.commit(snapshot)
+        let preset = Self::capture_preset(model, name, current)?;
+        self.update_snapshot(None, |_, snapshot| {
+            let saved = &mut snapshot.quick_presets;
+            match saved.iter_mut().find(|entry| entry.key == preset.key) {
+                Some(entry) => *entry = preset,
+                None => saved.push(preset),
+            }
+            true
+        })?;
+        Ok(())
     }
 
     /// The session request of a saved equalizer profile, if the profile exists for `model`.
@@ -389,25 +458,7 @@ impl Library {
         let constraints = ProfileConstraints::from(&equalizer);
         let validated =
             validated_import(profiles, &constraints).ok_or(LibraryError::InvalidProfile)?;
-        let mut snapshot = self.snapshot().clone();
-        for (name, volume_adjustments) in validated {
-            let name = self
-                .profile_write_name(model, name)
-                .ok_or(LibraryError::InvalidProfile)?;
-            let key = key(model, name);
-            match snapshot
-                .equalizer_profiles
-                .iter_mut()
-                .find(|saved| saved.key == key)
-            {
-                Some(saved) => saved.volume_adjustments = volume_adjustments,
-                None => snapshot.equalizer_profiles.push(EqualizerProfile {
-                    key,
-                    volume_adjustments,
-                }),
-            }
-        }
-        self.commit(snapshot)?;
+        self.upsert_profiles(model, validated)?;
         Ok(profiles.len())
     }
 
@@ -422,42 +473,41 @@ impl Library {
         name: &str,
         current: Current,
     ) -> Result<(), LibraryError> {
-        let Some(existing) = self
-            .snapshot()
-            .quick_preset(key_model(model), name)
-            .cloned()
-        else {
-            return Err(LibraryError::UnknownPreset);
-        };
+        let selected = self
+            .preset_version(model, name)
+            .ok_or(LibraryError::UnknownPreset)?;
         let updates = fields_of(current);
         if updates.is_empty() {
             return Err(LibraryError::EmptyPreset);
         }
-        let mut snapshot = self.snapshot().clone();
-        let Some(preset) = snapshot
-            .quick_presets
-            .iter_mut()
-            .find(|preset| preset.key == existing.key)
-        else {
-            return Err(LibraryError::UnknownPreset);
-        };
-        for update in updates {
-            let mut found = false;
-            for field in &mut preset.fields {
-                if field.setting_id == update.setting_id {
-                    // Every occurrence of a legacy duplicate takes the new value; the flags stay as stored.
-                    field.value = update.value.clone();
-                    found = true;
+        self.update_snapshot(Some(&selected), |_, snapshot| {
+            let Some(preset) = snapshot
+                .quick_presets
+                .iter_mut()
+                .find(|preset| preset.key == selected.key)
+            else {
+                return false;
+            };
+            for update in updates {
+                let mut found = false;
+                for field in &mut preset.fields {
+                    if field.setting_id == update.setting_id {
+                        // Every occurrence of a legacy duplicate takes the new value; the flags stay as stored.
+                        field.value = update.value.clone();
+                        found = true;
+                    }
+                }
+                if !found {
+                    preset.fields.push(QuickPresetField {
+                        is_enabled: false,
+                        ..update
+                    });
                 }
             }
-            if !found {
-                preset.fields.push(QuickPresetField {
-                    is_enabled: false,
-                    ..update
-                });
-            }
-        }
-        self.commit(snapshot)
+            true
+        })?
+        .then_some(())
+        .ok_or(LibraryError::UnknownPreset)
     }
 
     /// Recheck both the live session and the shown record under the store lock.
@@ -505,20 +555,27 @@ impl Library {
         changed.then_some(()).ok_or(LibraryError::UnknownPreset)
     }
 
-    /// Whether the confirmed sound mode and curve still match a saved preset's enabled fields. This is the
-    /// "matches the current settings" mark, which is not the same state as "the preset was applied".
-    ///
-    /// The comparison is the shared client rule [`preset_summary`], given the fields the modular session would
-    /// actually apply. Its legacy `SettingMap` types stay in the release client; this adapter only presents the
-    /// confirmed core state in that shape, so the rule itself is not reimplemented.
+    /// The comparison stand only needs to know if the effective fields match.
     pub(super) fn preset_matches(&self, model: ModelDriver, name: &str, current: Current) -> bool {
-        let Some(preset) = self.snapshot().quick_preset(key_model(model), name) else {
-            return false;
+        self.preset_status(model, name, current, false) == PresetStatus::MatchesCurrent
+    }
+
+    /// Project only the fields that the session would write. The binding already
+    /// checked which record owns the last successful application on this connection.
+    pub(super) fn preset_status(
+        &self,
+        model: ModelDriver,
+        name: &str,
+        current: Current,
+        owns_mark: bool,
+    ) -> PresetStatus {
+        let Some(preset) = self
+            .preset_apply(model, name)
+            .and_then(|(values, _)| shared_preset(values))
+        else {
+            return PresetStatus::NotApplied;
         };
-        let Some(applied) = shared_preset(quick_preset_values(&preset.fields, model).0) else {
-            return false;
-        };
-        preset_summary(&applied, &shared_settings(current), None).status != PresetStatus::NotApplied
+        preset_summary(&preset, &shared_settings(current), owns_mark).status
     }
 
     /// Deletes one saved equalizer profile and commits the store. Returns whether it existed.
@@ -527,15 +584,20 @@ impl Library {
         model: ModelDriver,
         name: &str,
     ) -> Result<bool, LibraryError> {
-        let key = key(model, name);
-        let mut snapshot = self.snapshot().clone();
-        let before = snapshot.equalizer_profiles.len();
-        snapshot.equalizer_profiles.retain(|saved| saved.key != key);
-        if snapshot.equalizer_profiles.len() == before {
+        if self
+            .snapshot()
+            .equalizer_profile(key_model(model), name)
+            .is_none()
+        {
             return Ok(false);
         }
-        self.commit(snapshot)?;
-        Ok(true)
+        let key = key(model, name);
+        self.update_snapshot(None, |_, snapshot| {
+            let profiles = &mut snapshot.equalizer_profiles;
+            let before = profiles.len();
+            profiles.retain(|saved| saved.key != key);
+            profiles.len() != before
+        })
     }
 
     pub(super) fn refresh(&mut self) -> Result<(), LibraryError> {
@@ -545,15 +607,21 @@ impl Library {
         self.versioned = self.store.load_versioned_library()?.unwrap_or_default();
         Ok(())
     }
+}
 
-    /// Commits the new snapshot and keeps it only after the store accepted it.
-    fn commit(&mut self, snapshot: ProfileSnapshot) -> Result<(), LibraryError> {
-        if self.unreadable {
-            return Err(LibraryError::Unreadable);
-        }
-        self.store.replace(&snapshot)?;
-        self.refresh()
-    }
+fn resolve_profile_name<'a>(
+    snapshot: &'a ProfileSnapshot,
+    model: ModelDriver,
+    name: &'a str,
+) -> Option<&'a str> {
+    profile_write_name(
+        name,
+        snapshot
+            .equalizer_profiles
+            .iter()
+            .filter(|profile| profile.key.model == key_model(model))
+            .map(|profile| profile.key.name.as_str()),
+    )
 }
 
 /// A save needs a name the profile and preset lists can tell apart.
@@ -1141,7 +1209,7 @@ mod tests {
 
         // the rule the release clients use says the same thing about the same state
         assert_eq!(
-            preset_summary(&applied, &shared_settings(current), None).status,
+            preset_summary(&applied, &shared_settings(current), false).status,
             PresetStatus::MatchesCurrent
         );
         assert_eq!(
@@ -1151,7 +1219,7 @@ mod tests {
                     sound_mode: Some(SoundModeSetting::NORMAL),
                     ..current
                 }),
-                None
+                false
             )
             .status,
             PresetStatus::NotApplied
@@ -1163,7 +1231,7 @@ mod tests {
                     equalizer: Some(saved_curve(&gains(0))),
                     ..current
                 }),
-                None
+                false
             )
             .status,
             PresetStatus::NotApplied
@@ -1290,6 +1358,37 @@ mod tests {
     const VISIBLE_GAINS: [f64; 8] = [-12.0, 0.0, 13.4, 0.0, 0.0, 0.0, 0.0, 0.0];
 
     #[test]
+    fn a_concurrent_writer_cannot_change_the_previewed_profile_target() {
+        let model = ModelDriver::A3954;
+        for external_name in ["Дом", " Дом "] {
+            let directory = tempfile::tempdir().unwrap();
+            let mut import_window = library(&directory);
+            let mut save_window = library(&directory);
+            let external = ProfileSnapshot {
+                equalizer_profiles: vec![EqualizerProfile {
+                    key: key(model, external_name),
+                    volume_adjustments: vec![20; 8],
+                }],
+                quick_presets: Vec::new(),
+            };
+            store(&directory).replace(&external).unwrap();
+
+            let profiles = [
+                imported("Дорога", &VISIBLE_GAINS),
+                imported("Дом", &VISIBLE_GAINS),
+            ];
+            import_window
+                .import_profiles(model, &profiles)
+                .expect_err("a previewed new key now targets another writer's profile");
+            assert_eq!(store(&directory).load().unwrap(), Some(external.clone()));
+            save_window
+                .save_profile(model, "Дом", &gains(60))
+                .expect_err("an unseen replacement needs confirmation");
+            assert_eq!(store(&directory).load().unwrap(), Some(external));
+        }
+    }
+
+    #[test]
     fn padded_profile_import_reports_the_replacement_it_commits() {
         use super::super::app_transfer::{export_text, import_preview};
 
@@ -1386,6 +1485,140 @@ mod tests {
         assert_eq!(store(&directory).load().unwrap(), Some(snapshot));
         assert!(active.delete_profile(model, " Дом ").unwrap());
         assert!(active.profile_values(model, "Дом").is_some());
+    }
+
+    #[test]
+    fn saving_a_profile_preserves_external_preset_edits() {
+        assert_external_presets_survive(|library, model| {
+            library.save_profile(model, "Дома", &gains(60)).unwrap();
+            assert_eq!(library.profiles(model)[0].volume_adjustments, gains(60));
+        });
+    }
+
+    #[test]
+    fn deleting_a_profile_preserves_external_preset_edits() {
+        assert_external_presets_survive(|library, model| {
+            assert!(library.delete_profile(model, "Дома").unwrap());
+            assert!(library.profiles(model).is_empty());
+        });
+    }
+
+    #[test]
+    fn importing_profiles_preserves_external_preset_edits() {
+        assert_external_presets_survive(|library, model| {
+            let profiles = [
+                imported("Дома", &VISIBLE_GAINS),
+                imported("В дороге", &VISIBLE_GAINS),
+            ];
+            assert_eq!(library.import_profiles(model, &profiles).unwrap(), 2);
+            assert_eq!(library.profiles(model).len(), 2);
+        });
+    }
+
+    #[test]
+    fn saving_a_preset_preserves_external_preset_edits() {
+        assert_external_presets_survive(|library, model| {
+            library.save_preset(model, "Новый", curve(60)).unwrap();
+            assert!(library.preset(model, "Новый").is_some());
+        });
+    }
+
+    #[test]
+    fn reloading_a_preset_preserves_external_preset_edits() {
+        assert_external_presets_survive(|library, model| {
+            library.reload_preset(model, "Мой", curve(60)).unwrap();
+            assert_eq!(
+                library.preset_apply(model, "Мой").unwrap().0.equalizer,
+                curve(60).equalizer
+            );
+        });
+    }
+
+    #[test]
+    fn external_preset_edits_prevent_reloading_a_deleted_preset() {
+        assert_stale_reload_refused("Удалён");
+    }
+
+    #[test]
+    fn external_preset_edits_prevent_reloading_an_older_version() {
+        assert_stale_reload_refused("Изменён");
+    }
+
+    fn assert_stale_reload_refused(name: &str) {
+        let (directory, mut window) = externally_edited_library();
+        let store = store(&directory);
+        let before = store.load_versioned_library().unwrap();
+        assert!(matches!(
+            window.reload_preset(ModelDriver::A3954, name, curve(60)),
+            Err(LibraryError::UnknownPreset)
+        ));
+        assert_eq!(store.load_versioned_library().unwrap(), before);
+    }
+
+    fn curve(first: i16) -> Current {
+        Current {
+            equalizer: Some(saved_curve(&gains(first))),
+            ..Current::default()
+        }
+    }
+
+    fn externally_edited_library() -> (tempfile::TempDir, Library) {
+        let directory = tempfile::tempdir().unwrap();
+        let mut window = library(&directory);
+        let model = ModelDriver::A3954;
+        window.save_profile(model, "Дома", &gains(0)).unwrap();
+        for name in ["Удалён", "Изменён", "Мой"] {
+            window.save_preset(model, name, curve(10)).unwrap();
+        }
+
+        // A second writer deletes one preset and changes another while the window is open.
+        let store = store(&directory);
+        let mut latest = store.load_library().unwrap().unwrap();
+        let deleted = key(model, "Удалён");
+        latest.snapshot.quick_presets.retain(|p| p.key != deleted);
+        latest.deleted_quick_presets.push(deleted);
+        let changed = latest
+            .snapshot
+            .quick_presets
+            .iter_mut()
+            .find(|p| p.key.name == "Изменён")
+            .unwrap();
+        changed.fields[0].value = PresetValue::I16Vec(gains(30).to_vec());
+        latest.deleted_equalizer_profiles.push(key(model, "Другой"));
+        store.replace_library(&latest).unwrap();
+        (directory, window)
+    }
+
+    fn assert_external_presets_survive(write: impl FnOnce(&mut Library, ModelDriver)) {
+        let (directory, mut window) = externally_edited_library();
+        let model = ModelDriver::A3954;
+        let store = store(&directory);
+        let read = || store.load_versioned_library().unwrap().unwrap();
+        let before = read();
+
+        write(&mut window, model);
+        let after = read();
+        for name in ["Удалён", "Изменён"] {
+            let key = key(model, name);
+            let expected = before.library.snapshot.quick_preset(&key.model, name);
+            assert_eq!(
+                after.library.snapshot.quick_preset(&key.model, name),
+                expected
+            );
+            assert_eq!(window.preset(model, name), expected);
+            assert_eq!(
+                after.quick_preset_revision(&key),
+                before.quick_preset_revision(&key)
+            );
+        }
+        assert_eq!(
+            after.library.deleted_quick_presets,
+            before.library.deleted_quick_presets
+        );
+        assert_eq!(
+            after.library.deleted_equalizer_profiles,
+            before.library.deleted_equalizer_profiles
+        );
     }
 
     #[test]

@@ -1,3 +1,5 @@
+pub mod peers;
+
 use std::{collections::VecDeque, time::Duration};
 
 use openscl4_models::{
@@ -9,9 +11,9 @@ use openscl4_transport::TransportError;
 
 pub use crate::machine_types::{
     ActiveAux, ActiveProbe, ActiveWrite, AuxExpected, AuxRead, AuxRequest, AuxStage,
-    ConnectionState, Effect, Input, PeerAction, PeerActionKind, PeerActionStart, PeerSync,
-    PeerSyncCompletion, PendingEq, QueuedCommand, ReconnectPolicy, Recovery, SessionView,
-    SyncExtras, UnidentifiedReason, UnidentifiedState, WriteStage,
+    ConnectionState, Effect, Input, PeerAction, PeerActionKind, PeerSync, PeerSyncCompletion,
+    PendingEq, QueuedCommand, ReconnectPolicy, Recovery, SessionView, SyncExtras,
+    UnidentifiedReason, UnidentifiedState, WriteStage,
 };
 use crate::{CommandError, CommandId, IoStage, PresetFieldMismatch, SessionError, WriteTarget};
 
@@ -22,7 +24,7 @@ use crate::{CommandOutcome, QuickPresetValues, SessionCommand};
 #[cfg(test)]
 use openscl4_models::{
     AutoStopTimerSetting, DUAL_CONNECTIONS_CONNECT_COMMAND, DUAL_CONNECTIONS_FORGET_COMMAND,
-    DUAL_CONNECTIONS_PEERS_COMMAND, EqualizerSetting, IDENTITY_COMMAND, LDAC_STATE_COMMAND, PeerId,
+    DUAL_CONNECTIONS_PEERS_COMMAND, EqualizerSetting, IDENTITY_COMMAND, LDAC_STATE_COMMAND,
     STATE_COMMAND,
 };
 #[cfg(test)]
@@ -1006,16 +1008,19 @@ mod tests {
     /// A machine that answered the measured A3062 identity and state with
     /// multipoint enabled and is now waiting for the peer list pages.
     fn machine_awaiting_a3062_peers() -> SessionMachine {
-        let now = Duration::ZERO;
-        let sent = || Input::RequestSent { receive_cutoff: 0 };
         let mut machine = SessionMachine::new(ReconnectPolicy::External);
+        start_a3062_peer_read(&mut machine, Duration::ZERO);
+        machine
+    }
+
+    fn start_a3062_peer_read(machine: &mut SessionMachine, now: Duration) {
+        let sent = || Input::RequestSent { receive_cutoff: 0 };
         machine.input(now, Input::Opened);
         machine.input(now, sent());
         machine.input(now, inbound(IDENTITY_COMMAND, &[]));
         machine.input(now, sent());
         machine.input(now, inbound(STATE_COMMAND, &state_body(A3062_STATE)));
         machine.input(now, sent());
-        machine
     }
 
     /// The published connection flags of the captured A3062 peers.
@@ -1047,6 +1052,7 @@ mod tests {
             !matches!(machine.view().connection, ConnectionState::Ready(_)),
             "the connection is not confirmed before the complete list"
         );
+        assert_eq!(machine.view().peers, None);
 
         machine.input(
             Duration::ZERO,
@@ -1085,14 +1091,21 @@ mod tests {
             panic!("the first page must wait for the remaining page");
         };
 
-        let duplicate = machine.input(
-            Duration::from_millis(500),
-            inbound(DUAL_CONNECTIONS_PEERS_COMMAND, &first),
-        );
-        assert!(
-            matches!(duplicate, Effect::Receive(Some(at)) if at == first_deadline),
-            "a duplicate page must not push the shared peer-list deadline"
-        );
+        assert_eq!(first_deadline, 2 * MULTI_RESPONSE_PACKET_TIMEOUT);
+        for ignored in [
+            first.as_ref(), // repeated page
+            &[2, 0],        // zero index
+            &[2, 3],        // out of range
+            &[2, 2, 0x28],  // truncated record
+            &[3, 2],        // conflicting total
+        ] {
+            let waiting = machine.input(
+                Duration::from_millis(500),
+                inbound(DUAL_CONNECTIONS_PEERS_COMMAND, ignored),
+            );
+            assert!(matches!(waiting, Effect::Receive(Some(at)) if at == first_deadline));
+            assert_eq!(machine.view().peers, None);
+        }
         // The startup read is part of the synchronization: an unreadable list
         // leaves the connection confirmed without peers instead of blocking it.
         let stopped = machine.input(first_deadline, Input::TimerElapsed);
@@ -1106,17 +1119,20 @@ mod tests {
 
     #[test]
     fn an_incomplete_peer_list_times_out_at_the_shared_deadline() {
-        let (_first, second) = a3062_peer_pages();
         let mut machine = machine_awaiting_a3062_peers();
-        let waiting = machine.input(
-            Duration::ZERO,
-            inbound(DUAL_CONNECTIONS_PEERS_COMMAND, &second),
-        );
-        let Effect::Receive(Some(deadline)) = waiting else {
-            panic!("an incomplete list must wait for its remaining page");
-        };
-
-        let stopped = machine.input(deadline, Input::TimerElapsed);
+        // Even fresh pages arriving just before each packet deadline cannot
+        // extend the total read window. The fourth page never arrives.
+        for (elapsed, index, deadline) in [(1, 2, 4), (3, 1, 5), (4, 3, 5)] {
+            let waiting = machine.input(
+                Duration::from_secs(elapsed),
+                inbound(DUAL_CONNECTIONS_PEERS_COMMAND, &[4, index]),
+            );
+            assert!(
+                matches!(waiting, Effect::Receive(Some(at)) if at == Duration::from_secs(deadline))
+            );
+            assert_eq!(machine.view().peers, None);
+        }
+        let stopped = machine.input(MULTI_RESPONSE_TIMEOUT, Input::TimerElapsed);
         assert!(!matches!(stopped, Effect::Stop));
         assert!(matches!(
             machine.view().connection,
@@ -1459,17 +1475,7 @@ mod tests {
         let id = CommandId(1);
         for sent in [false, true] {
             let mut machine = SessionMachine::new(ReconnectPolicy::External);
-            machine.peer_action = Some(PeerAction {
-                id,
-                kind: PeerActionKind::Forget {
-                    peer: synthetic_peer_id(),
-                    position: 0,
-                    expected: Vec::new(),
-                },
-                peer: synthetic_peer_id(),
-                sent,
-                deadline: Duration::from_secs(4),
-            });
+            machine.peer_action = Some(synthetic_forget(id, sent));
             let effect = machine.input(Duration::ZERO, Input::Close);
             assert!(matches!(effect, Effect::Stop));
             let expected = if sent {
@@ -1490,17 +1496,7 @@ mod tests {
         };
         for sent in [false, true] {
             let mut machine = SessionMachine::new(ReconnectPolicy::External);
-            machine.peer_action = Some(PeerAction {
-                id,
-                kind: PeerActionKind::Forget {
-                    peer: synthetic_peer_id(),
-                    position: 0,
-                    expected: Vec::new(),
-                },
-                peer: synthetic_peer_id(),
-                sent,
-                deadline: Duration::from_secs(4),
-            });
+            machine.peer_action = Some(synthetic_forget(id, sent));
             let effect = machine.input(Duration::ZERO, Input::Failed(failure));
             assert!(matches!(effect, Effect::Stop));
             assert_eq!(machine.view().connection, ConnectionState::Failed(failure));
@@ -1526,17 +1522,7 @@ mod tests {
         let id = CommandId(1);
         for sent in [false, true] {
             let mut machine = SessionMachine::new(ReconnectPolicy::External);
-            machine.peer_action = Some(PeerAction {
-                id,
-                kind: PeerActionKind::Forget {
-                    peer: synthetic_peer_id(),
-                    position: 0,
-                    expected: Vec::new(),
-                },
-                peer: synthetic_peer_id(),
-                sent,
-                deadline: Duration::from_secs(4),
-            });
+            machine.peer_action = Some(synthetic_forget(id, sent));
             assert!(matches!(
                 machine.input(Duration::ZERO, Input::Failed(failure)),
                 Effect::Stop
@@ -1575,17 +1561,7 @@ mod tests {
         let mut machine = ready_a3062(ReconnectPolicy::Internal);
         let peer_id = CommandId(1);
         let aux_id = CommandId(2);
-        machine.peer_action = Some(PeerAction {
-            id: peer_id,
-            kind: PeerActionKind::Forget {
-                peer: synthetic_peer_id(),
-                position: 0,
-                expected: Vec::new(),
-            },
-            peer: synthetic_peer_id(),
-            sent: true,
-            deadline: Duration::from_secs(4),
-        });
+        machine.peer_action = Some(synthetic_forget(peer_id, true));
         machine.active_aux = Some(ActiveAux {
             id: aux_id,
             request: AuxRequest::SetTimer(AutoStopTimerSetting {
@@ -1660,22 +1636,70 @@ mod tests {
     }
 
     fn ready_a3062(reconnect_policy: ReconnectPolicy) -> SessionMachine {
-        let now = Duration::ZERO;
-        let sent = || Input::RequestSent { receive_cutoff: 0 };
         let mut machine = SessionMachine::new(reconnect_policy);
-        machine.input(now, Input::Opened);
-        machine.input(now, sent());
-        machine.input(now, inbound(IDENTITY_COMMAND, &[]));
-        machine.input(now, sent());
-        machine.input(now, inbound(STATE_COMMAND, &state_body(A3062_STATE)));
-        // The measured state enables multipoint, so the peer list is read
-        // before the connection is confirmed.
-        machine.input(now, sent());
+        let now = Duration::ZERO;
+        start_a3062_peer_read(&mut machine, now);
         machine.input(
             now,
             inbound(DUAL_CONNECTIONS_PEERS_COMMAND, &a3062_peers_body()),
         );
         machine
+    }
+
+    #[test]
+    fn a_late_peer_list_from_an_old_link_cannot_complete_a_new_refresh() {
+        let mut machine = ready_a3062(ReconnectPolicy::Internal);
+        let old = machine.view().generation;
+        let now = Duration::ZERO;
+        let refresh = |id, now| {
+            Input::Command(QueuedCommand {
+                id: CommandId(id),
+                command: SessionCommand::RefreshPeers,
+                submitted_at: now,
+            })
+        };
+        let sent = || Input::RequestSent { receive_cutoff: 0 };
+        machine.input(now, refresh(1, now));
+        machine.input(now, sent());
+        let lost = SessionError::Transport {
+            stage: IoStage::Receive,
+            error: TransportError::Disconnected,
+        };
+        assert!(matches!(
+            machine.input(now, Input::Failed(lost)),
+            Effect::Release { .. }
+        ));
+        machine.input(now, Input::Released);
+        let now = RETRY_INTERVAL;
+        assert!(matches!(
+            machine.input(now, Input::RetryElapsed),
+            Effect::Open { .. }
+        ));
+        start_a3062_peer_read(&mut machine, now);
+        machine.input(
+            now,
+            inbound(DUAL_CONNECTIONS_PEERS_COMMAND, &a3062_peers_body()),
+        );
+
+        let read = machine.input(now, refresh(2, now));
+        assert!(
+            matches!(read, Effect::Request { command, .. } if command == DUAL_CONNECTIONS_PEERS_COMMAND)
+        );
+        machine.input(now, sent());
+        let before = machine.view();
+        assert!(before.generation > old);
+        let empty = || inbound(DUAL_CONNECTIONS_PEERS_COMMAND, &[1, 1]);
+        assert!(machine.input_from(old, now, empty()).is_none());
+        assert_eq!(machine.view(), before);
+        let result = machine.input_from(before.generation, now, empty());
+        assert!(matches!(
+            result,
+            Some(Effect::Complete(
+                CommandId(2),
+                Ok(CommandOutcome::Applied(_))
+            ))
+        ));
+        assert_eq!(published_flags(&machine.view()), Some(vec![]));
     }
 
     #[test]
@@ -1811,15 +1835,20 @@ mod tests {
         ));
     }
 
-    /// An opaque identity outside every fixture list, for actions the test
-    /// drives by hand.
-    fn synthetic_peer_id() -> PeerId {
-        openscl4_models::decode_dual_connections_page(&[
+    fn synthetic_forget(id: CommandId, sent: bool) -> PeerAction {
+        let page = openscl4_models::decode_dual_connections_page(&[
             1, 1, 0x28, 1, 0x02, 0x00, 0x00, 0x00, 0x00, 0x09,
         ])
-        .expect("a synthetic page")
-        .peers()[0]
-            .id
+        .expect("a synthetic page");
+        let list = DualConnectionsPeers::from_pages(vec![page]);
+        let peer = list.peer_id(0).expect("one synthetic peer");
+        let (removal, _) = peers::PeerRemoval::prepare(&list, peer).expect("remembered peer");
+        PeerAction {
+            id,
+            kind: PeerActionKind::Forget(removal),
+            sent,
+            deadline: PEER_ACTION_CONFIRM_TIMEOUT,
+        }
     }
 
     fn a3062_state_with_ldac(enabled: bool) -> Vec<u8> {

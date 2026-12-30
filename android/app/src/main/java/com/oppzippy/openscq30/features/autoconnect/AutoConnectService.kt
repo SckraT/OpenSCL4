@@ -2,8 +2,6 @@ package com.oppzippy.openscq30.features.autoconnect
 
 import android.Manifest
 import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.companion.CompanionDeviceManager
 import android.content.Intent
@@ -20,6 +18,8 @@ import com.oppzippy.openscq30.android.redactedMacAddress
 import com.oppzippy.openscq30.features.modular.SavedDevicesCatalog
 import com.oppzippy.openscq30.features.preferences.Preferences
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
+import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceStartSource
+import com.oppzippy.openscq30.features.statusnotification.SystemNotificationChannels
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.launch
@@ -40,7 +40,7 @@ class AutoConnectService : LifecycleService() {
         // Must differ from DeviceService.NOTIFICATION_ID: notification ids are shared by the whole app, so a
         // collision would let one service overwrite or remove the other's foreground notification.
         internal const val NOTIFICATION_ID = 2
-        const val NOTIFICATION_CHANNEL_ID = "com.oppzippy.openscq30.notification.AutoConnectChannel"
+        const val NOTIFICATION_CHANNEL_ID = SystemNotificationChannels.AUTO_CONNECT
 
         // True from onCreate to onDestroy, so startAutoConnectServiceIfEnabled can leave a running service alone.
         internal var isRunning = false
@@ -136,17 +136,7 @@ class AutoConnectService : LifecycleService() {
             ),
         ).build()
 
-    private fun createNotificationChannel() {
-        val channel = NotificationChannel(
-            NOTIFICATION_CHANNEL_ID,
-            getString(R.string.auto_connect_notification_channel),
-            NotificationManager.IMPORTANCE_LOW,
-        )
-        channel.enableVibration(false)
-        channel.enableLights(false)
-        channel.setSound(null, null)
-        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
-    }
+    private fun createNotificationChannel() = SystemNotificationChannels.ensureAutoConnect(this)
 
     private fun associatedAddresses(): List<String> =
         getSystemService(CompanionDeviceManager::class.java)?.associations.orEmpty()
@@ -179,6 +169,7 @@ class AutoConnectService : LifecycleService() {
         Log.d(TAG, "auto connecting to ${redactedMacAddress(macAddress)}")
         val serviceIntent = Intent(this, DeviceService::class.java)
         serviceIntent.putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, macAddress)
+        DeviceService.stampSelectionStart(serviceIntent, DeviceStartSource.AUTO_CONNECT)
         serviceIntent.putExtra(DeviceService.INTENT_EXTRA_FROM_SYSTEM_EVENT, true)
         serviceIntent.putExtra(DeviceService.INTENT_EXTRA_SYSTEM_OBSERVATION, observedAt)
         startForegroundService(serviceIntent)

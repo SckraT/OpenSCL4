@@ -12,7 +12,10 @@ import com.oppzippy.openscq30.lib.bindings.ModularConnection
 import com.oppzippy.openscq30.lib.bindings.ModularLegacyMergeOutcome
 import com.oppzippy.openscq30.lib.bindings.ModularSavedDevices
 import com.oppzippy.openscq30.lib.bindings.ModularServiceException
+import com.oppzippy.openscq30.lib.bindings.listAndroidDatabaseCandidates
 import com.oppzippy.openscq30.lib.bindings.mergeLegacyProfileStore
+import com.oppzippy.openscq30.lib.bindings.recoverAndroidDatabase
+import com.oppzippy.openscq30.lib.bindings.resolveAndroidDatabase
 import com.oppzippy.openscq30.lib.bindings.storedQuickPresetNames
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
 import io.mockk.every
@@ -59,6 +62,79 @@ class MigratedProfileStoreTest {
         unmockkStatic(Log::class)
     }
 
+    @Test
+    fun completedImportSurvivesFirstCatalogPublicationWithADamagedBackup() = runBlocking {
+        for (catalogFirst in listOf(false, true)) {
+            val root = temporaryFolder.newFolder("completed-import-$catalogFirst")
+            val paths = legacyPaths(root)
+            val fixture = LegacyProfileFixture.create(paths.source)
+            mergeLegacyProfileStore(paths.source, paths.backup, paths.destination)
+            writeMarkerFile(paths, imported = true)
+            File(paths.backup).writeText("truncated backup")
+            val before = directorySnapshot(root)
+            val migration = LegacyProfileMigration.forTest(
+                paths = paths,
+                dispatcher = Dispatchers.IO,
+                migrate = ::mergeThroughBridge,
+                sourceExists = { File(it.source).exists() },
+                storeExists = { File(it.destination).exists() },
+                backupExists = { File(it.backup).exists() },
+                storeState = ::readStoreState,
+                readMarker = ::readMarkerFile,
+                prepareDatabase = { resolveAndroidDatabase(root.path) },
+            )
+            fun checkCatalog() {
+                ModularSavedDevices(resolveAndroidDatabase(root.path).path).use {
+                    assertEquals(listOf(fixture.device), it.list())
+                }
+            }
+
+            if (catalogFirst) checkCatalog()
+            assertEquals(
+                LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.IMPORTED),
+                migration.ensureMigrated(),
+            )
+            checkCatalog()
+            val after = directorySnapshot(root)
+            before.forEach { (name, bytes) -> assertArrayEquals(bytes, after[name]) }
+        }
+    }
+
+    @Test
+    fun explicitRecoverySuppliesTheSameDatabaseToCatalogAndProfileMigration() {
+        val root = temporaryFolder.newFolder("ambiguous-update")
+        val paths = legacyPaths(root)
+        val fixture = LegacyProfileFixture.create(paths.source)
+        val previousActive = File(root, "openscl4.sqlite")
+        ModularSavedDevices(previousActive.path).use {
+            it.add(PairedDevice("00:00:00:00:00:01", "SoundcoreA3028", true))
+        }
+        val originalFiles = directorySnapshot(root)
+        val candidates = listAndroidDatabaseCandidates(root.path)
+        val choice = candidates.single { it.name == File(paths.source).name }
+        assertEquals(1uL, choice.devices)
+        assertEquals(1uL, choice.profiles)
+        assertEquals(1uL, choice.presets)
+        val selected = recoverAndroidDatabase(root.path, choice)
+        assertTrue(selected.legacyProfiles)
+        assertEquals("openscl4-recovered.sqlite", File(selected.path).name)
+        val profileSource = resolveAndroidDatabase(root.path).path
+        assertEquals(selected.path, profileSource)
+        assertEquals(
+            ModularLegacyMergeOutcome(imported = 2u),
+            mergeLegacyProfileStore(profileSource, paths.backup, paths.destination),
+        )
+        ModularSavedDevices(resolveAndroidDatabase(root.path).path).use {
+            assertEquals(listOf(fixture.device), it.list())
+        }
+        assertEquals(
+            ModularLegacyMergeOutcome(imported = 0u),
+            mergeLegacyProfileStore(profileSource, paths.backup, paths.destination),
+        )
+        val finalFiles = directorySnapshot(root)
+        originalFiles.forEach { (name, bytes) -> assertArrayEquals(bytes, finalFiles[name]) }
+    }
+
     @Test(timeout = 60_000)
     fun aMigratedSlotKeepsItsProfileAndPresetAndAppliesToTheVirtualA3954() = runBlocking {
         val root = temporaryFolder.newFolder("update")
@@ -73,11 +149,14 @@ class MigratedProfileStoreTest {
         File(root, "shared_prefs/preferences.xml")
             .writeText("<map><int name=\"tile\" value=\"7\" /></map>")
         val directoryBefore = directorySnapshot(root)
+        val selected = resolveAndroidDatabase(root.path)
+        assertTrue(selected.legacyProfiles)
+        val active = paths.copy(source = selected.path)
 
         assertEquals(
             "the first start merges the 1.x profile and quick preset",
             ModularLegacyMergeOutcome(imported = 2u),
-            mergeLegacyProfileStore(paths.source, paths.backup, paths.destination),
+            mergeLegacyProfileStore(active.source, active.backup, active.destination),
         )
         val directoryAfter = directorySnapshot(root)
         directoryBefore.forEach { (path, bytes) ->
@@ -88,20 +167,19 @@ class MigratedProfileStoreTest {
             )
         }
         assertEquals(
-            "the migration only publishes the retained snapshot and the store",
-            setOf("legacy-profiles.sqlite", "profiles.json"),
+            "the migration publishes the active database, retained profile snapshot and store",
+            setOf("openscl4.sqlite", "legacy-profiles.sqlite", "profiles.json"),
             directoryAfter.keys - directoryBefore.keys,
         )
         assertTrue("the retained 1.x snapshot is kept", File(paths.backup).exists())
         assertEquals(
             "a repeated start adds nothing to the same store",
             ModularLegacyMergeOutcome(imported = 0u),
-            mergeLegacyProfileStore(paths.source, paths.backup, paths.destination),
+            mergeLegacyProfileStore(active.source, active.backup, active.destination),
         )
 
-        // The saved device stays in the 1.x database and the database stays
-        // writable for the manual profile import path.
-        ModularSavedDevices(paths.source).use { savedDevices ->
+        // Saved-device edits affect only the marked active database.
+        ModularSavedDevices(active.source).use { savedDevices ->
             assertEquals(listOf(fixture.device), savedDevices.list())
             savedDevices.add(PairedDevice("00:00:00:00:00:01", "SoundcoreA3028", true))
             assertEquals(2, savedDevices.list().size)
@@ -109,8 +187,13 @@ class MigratedProfileStoreTest {
         assertEquals(
             "a later successful start does not import the edited source again",
             ModularLegacyMergeOutcome(imported = 0u),
-            mergeLegacyProfileStore(paths.source, paths.backup, paths.destination),
+            mergeLegacyProfileStore(active.source, active.backup, active.destination),
         )
+
+        ModularSavedDevices(paths.source).use { retained ->
+            assertEquals(listOf(fixture.device), retained.list())
+        }
+        assertEquals(active.source, resolveAndroidDatabase(root.path).path)
 
         // A Room slot stores the model and the preset name it had in 1.x.
         val slot = QuickPresetSlot(deviceModel = fixture.model, slotIndex = 0, name = fixture.preset)

@@ -74,4 +74,6 @@
     <string name="sound_one_earbud_badge_setting_description">Show when only one earbud is connected</string>
     <string name="sound_ldac_tile">LDAC</string>
     <string name="sound_ldac_tile_unavailable">No device with LDAC</string>
+    <string name="system_controls_restore">Restore widget or LDAC tile</string>
+    <string name="system_controls_restore_description">Re-add system controls if Android removed them during an update</string>
 </resources>

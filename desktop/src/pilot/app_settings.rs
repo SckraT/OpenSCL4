@@ -98,7 +98,7 @@ pub(super) struct SettingsBinding {
     epoch: u64,
     /// The connection generation of the shown snapshot; a result of another generation is stale.
     generation: u64,
-    revision: u64,
+    snapshot_revision: u64,
     /// Whether the session confirmed the selected profile for this connection.
     profile_ready: bool,
     connection_ready: bool,
@@ -144,7 +144,7 @@ impl SettingsBinding {
             banner,
             epoch: 0,
             generation: 0,
-            revision: 0,
+            snapshot_revision: 0,
             profile_ready: false,
             connection_ready: false,
             blocked: Some(Blocked::NoSession),
@@ -181,7 +181,7 @@ impl SettingsBinding {
 
     fn forget_session(&mut self) {
         self.generation = 0;
-        self.revision = 0;
+        self.snapshot_revision = 0;
         self.profile_ready = false;
         self.connection_ready = false;
         self.blocked = Some(Blocked::NoSession);
@@ -211,7 +211,7 @@ impl SettingsBinding {
         profile_ready: bool,
     ) {
         self.generation = view.generation;
-        self.revision = view.revision;
+        self.snapshot_revision = view.revision;
         self.profile_ready = profile_ready;
         self.connection_ready = matches!(view.connection, ConnectionState::Ready(_));
         self.blocked = self.blocked_reason(view);
@@ -1037,7 +1037,7 @@ impl SettingsBinding {
                 | CommandOutcome::Accepted(state) => {
                     // Accepted acknowledges only the action. Display the confirmed snapshot,
                     // never the requested value, even when the report precedes ViewChanged.
-                    if report.revision >= self.revision {
+                    if report.snapshot_revision >= self.snapshot_revision {
                         self.confirmed = Some(*state);
                         self.publish_control_sides(&window.global::<AppState>());
                     }
@@ -1074,7 +1074,7 @@ impl SettingsBinding {
     /// The row's option index, range value or press is translated by the same catalog entry that published the
     /// row, so the window sends the device the option code and command the command line would. An id this window
     /// does not show, or a value the confirmed state cannot express, is refused in `submit` before any frame.
-    pub(super) fn set_value(&mut self, window: &AppWindow, id: &str, edit: RowEdit) {
+    pub(super) fn write_setting(&mut self, window: &AppWindow, id: &str, edit: RowEdit) {
         let Ok(setting) = id.parse::<SettingId>() else {
             return;
         };
@@ -1186,7 +1186,7 @@ impl SettingsBinding {
             report: settings::Report {
                 area: request.area(),
                 generation: finished.generation,
-                revision: finished.revision,
+                snapshot_revision: finished.snapshot_revision,
                 end: finished.end,
             },
         };
@@ -1267,7 +1267,7 @@ fn submit_sleep_audio(
     let handle = handle.clone();
     let dispatch = Arc::clone(dispatch);
     Ok(runtime.spawn(async move {
-        let (result, mut revision) = first.wait_with_admission_and_revision().await;
+        let (result, mut snapshot_revision) = first.wait_with_admission_and_revision().await;
         let end = match result {
             Err(error) => End::Command(error),
             Ok(outcome) => {
@@ -1284,7 +1284,7 @@ fn submit_sleep_audio(
                         Ok(pending) => {
                             let (result, action_revision) =
                                 pending.wait_with_admission_and_revision().await;
-                            revision = action_revision;
+                            snapshot_revision = action_revision;
                             match result {
                                 Ok(outcome) => End::Outcome(Box::new(outcome)),
                                 Err(error) => End::Command(error),
@@ -1297,7 +1297,7 @@ fn submit_sleep_audio(
         };
         dispatch(finished(commands::Finished {
             generation,
-            revision,
+            snapshot_revision,
             end,
         }));
     }))

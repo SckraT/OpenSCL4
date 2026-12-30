@@ -130,8 +130,8 @@ class ModularPilotActionTest {
                 action = ModularPilotActionRequest.ACTION_QUICK_PRESET_NAME,
                 sequence = 1L,
                 processId = "p",
-                sessionGeneration = 3L,
-                viewRevision = 2L,
+                openId = 3L,
+                snapshotRevision = 2L,
                 presetModel = "A3954",
                 presetName = "travel",
             ),
@@ -141,19 +141,19 @@ class ModularPilotActionTest {
                 action = ModularPilotActionRequest.ACTION_QUICK_PRESET_NAME,
                 sequence = 1L,
                 processId = "p",
-                sessionGeneration = 3L,
-                viewRevision = 2L,
+                openId = 3L,
+                snapshotRevision = 2L,
                 presetModel = "A3954",
                 presetName = "travel",
-                presetRevision = ModularPilotActionRequest.NO_SESSION_GENERATION,
+                presetRevision = ModularPilotActionRequest.MISSING_LONG_EXTRA,
             ),
         )
         val request = ModularPilotActionRequest.fromExtras(
             action = ModularPilotActionRequest.ACTION_QUICK_PRESET_NAME,
             sequence = 1L,
             processId = "p",
-            sessionGeneration = 3L,
-            viewRevision = 2L,
+            openId = 3L,
+            snapshotRevision = 2L,
             presetModel = "A3954",
             presetName = "travel",
             presetRevision = 7L,
@@ -168,8 +168,8 @@ class ModularPilotActionTest {
             action = ModularPilotAction.QUICK_PRESET,
             sequence = 5L,
             processId = "process",
-            sessionGeneration = 3L,
-            viewRevision = 8L,
+            openId = 3L,
+            snapshotRevision = 8L,
             presetModel = "A3954",
             presetName = "travel",
             presetRevision = 1L,
@@ -201,12 +201,12 @@ class ModularPilotActionTest {
         val request = request(
             ModularPilotAction.DISCONNECT,
             sequence = 9L,
-            sessionGeneration = 42L,
+            openId = 42L,
         )
 
         assertEquals(ModularPilotActionHandler.Result.Accepted, handler.handle(request))
         assertEquals(request, received)
-        assertEquals(42L, received?.sessionGeneration)
+        assertEquals(42L, received?.openId)
     }
 
     @Test
@@ -250,7 +250,7 @@ class ModularPilotActionTest {
     fun everyRevisionAndSessionGetsADistinctIntentIdentity() {
         val base = request(ModularPilotAction.DISCONNECT, sequence = 5L)
         val otherRevision = base.copy(sequence = 6L)
-        val otherSession = base.copy(sessionGeneration = 42L)
+        val otherSession = base.copy(openId = 42L)
         val otherAction = base.copy(action = ModularPilotAction.RETRY)
         val otherProcess = base.copy(processId = "previous")
         val identities = listOf(base, otherRevision, otherSession, otherAction, otherProcess).map {
@@ -261,21 +261,29 @@ class ModularPilotActionTest {
     }
 
     @Test
-    fun theIntentContractKeepsTheSessionGeneration() {
+    fun theIntentContractKeepsTheOpenIdAndSnapshotRevisionUnderTheirOriginalKeys() {
         val request = ModularPilotActionRequest.fromExtras(
             action = ModularPilotActionRequest.ACTION_DISCONNECT_NAME,
             sequence = 7L,
             processId = "p",
-            sessionGeneration = 11L,
+            openId = 11L,
+            snapshotRevision = 23L,
         )
-        assertEquals(11L, request?.sessionGeneration)
+        assertEquals(11L, request?.openId)
+        assertEquals(23L, request?.snapshotRevision)
+        assertEquals("openscl4://modular-pilot/action/DISCONNECT/7/p/11/23", request?.identityKey())
+        assertEquals("com.oppzippy.openscq30.modular.extra.SESSION_GENERATION", ModularPilotActionRequest.EXTRA_OPEN_ID)
+        assertEquals(
+            "com.oppzippy.openscq30.modular.extra.VIEW_REVISION",
+            ModularPilotActionRequest.EXTRA_SNAPSHOT_REVISION,
+        )
         assertNull(
             ModularPilotActionRequest.fromExtras(
                 action = ModularPilotActionRequest.ACTION_DISCONNECT_NAME,
                 sequence = 7L,
                 processId = "p",
-                sessionGeneration = ModularPilotActionRequest.NO_SESSION_GENERATION,
-            )?.sessionGeneration,
+                openId = ModularPilotActionRequest.MISSING_LONG_EXTRA,
+            )?.openId,
         )
     }
     private fun handler(
@@ -295,11 +303,11 @@ class ModularPilotActionTest {
         action: ModularPilotAction,
         sequence: Long,
         processId: String = "process",
-        sessionGeneration: Long? = null,
+        openId: Long? = null,
     ) = ModularPilotActionRequest(
         action = action,
         sequence = sequence,
         processId = processId,
-        sessionGeneration = sessionGeneration,
+        openId = openId,
     )
 }

@@ -36,7 +36,7 @@ jobs:
           -p openscl4-models -p openscl4-session -p openscl4-transport-bluez
           -p openscl4-profiles -p openscl4-diagnostics
           -- -D warnings
-      - name: Lint the CLI pilots
+      - name: Lint the CLI and its tests
         run: cargo clippy --locked -p openscq30-cli --all-targets -- -D warnings
 
   documentation:
@@ -83,7 +83,7 @@ jobs:
           chmod a+x ktlint && sudo mv ktlint /usr/local/bin/
       - name: Install prettier
         run: npm install --global --ignore-scripts prettier@3.9.10
-      - name: Check pilot crate formatting
+      - name: Check formatting of shared crates and transports
         run: >-
           cargo fmt --check -p openscl4-transport -p openscl4-protocol -p openscl4-transport-mock
           -p openscl4-models -p openscl4-session -p openscl4-transport-bluez -p openscl4-transport-windows

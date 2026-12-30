@@ -1,5 +1,6 @@
 package com.oppzippy.openscq30.features.modular
 
+import com.oppzippy.openscq30.lib.bindings.AndroidDatabaseMigrationException
 import com.oppzippy.openscq30.lib.bindings.ModularSavedDevices
 import com.oppzippy.openscq30.lib.bindings.ModularSavedDevicesException
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
@@ -18,6 +19,9 @@ enum class SavedDevicesFailure {
     STORAGE,
     TASK_FAILED,
     RUNTIME_UNAVAILABLE,
+    DATABASE_AMBIGUOUS,
+    DATABASE_INVALID,
+    DATABASE_IO,
 }
 
 /** A typed saved-device catalog failure; it never carries an address or a record. */
@@ -48,7 +52,10 @@ internal interface SavedDevicesBridge {
 }
 
 /** Production bridge over the generated UniFFI saved-device store. */
-internal class UniFfiSavedDevicesBridge(private val store: ModularSavedDevices) : SavedDevicesBridge {
+internal class UniFfiSavedDevicesBridge(open: () -> ModularSavedDevices) : SavedDevicesBridge {
+    constructor(store: ModularSavedDevices) : this({ store })
+
+    private val store by lazy(open)
     override fun initialize() = wrap { store.initialize() }
 
     override fun list(): List<PairedDevice> = wrap { store.list() }
@@ -59,9 +66,17 @@ internal class UniFfiSavedDevicesBridge(private val store: ModularSavedDevices) 
 
     private inline fun <T> wrap(block: () -> T): T = try {
         block()
+    } catch (error: AndroidDatabaseMigrationException) {
+        throw SavedDevicesCatalogException(error.toSavedDevicesFailure())
     } catch (error: ModularSavedDevicesException) {
         throw error.toCatalogException()
     }
+}
+
+internal fun AndroidDatabaseMigrationException.toSavedDevicesFailure(): SavedDevicesFailure = when (this) {
+    is AndroidDatabaseMigrationException.Ambiguous -> SavedDevicesFailure.DATABASE_AMBIGUOUS
+    is AndroidDatabaseMigrationException.InvalidDatabase -> SavedDevicesFailure.DATABASE_INVALID
+    is AndroidDatabaseMigrationException.Io -> SavedDevicesFailure.DATABASE_IO
 }
 
 internal fun ModularSavedDevicesException.toCatalogException(): SavedDevicesCatalogException = when (this) {

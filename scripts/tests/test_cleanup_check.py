@@ -42,6 +42,7 @@ class CleanupCheckTest(unittest.TestCase):
     def test_move_into_unmeasured_test_or_build_code_is_reported(self):
         for src, dst in [
             ("desktop/src/win.rs", "desktop/tests/win.rs"),
+            ("cli/src/scenario.rs", "cli/tests/scenario.rs"),
             ("desktop/src/win.rs", "android/buildSrc/src/win.rs"),
             ("android/app/src/main/Win.kt", "android/app/src/test/foo/Win.kt"),
             ("lib/src/worker.rs", "lib/tests/worker.rs"),
@@ -107,8 +108,10 @@ class CleanupCheckTest(unittest.TestCase):
         self.assertEqual(check.violations(before, after), [])
 
     def test_genuinely_new_test_stays_allowed(self):
-        after = self.files | {"desktop/tests/check.rs": b"#[test]\nfn works() {}"}
-        self.assertEqual(check.violations(check.snapshot(self.files), check.snapshot(after)), [])
+        for path in ("desktop/tests/check.rs", "cli/tests/scenario_check.rs", "cli/tests/scenario_check/disconnect.rs"):
+            with self.subTest(path=path):
+                after = self.files | {path: b"#[test]\nfn works() {}"}
+                self.assertEqual(check.violations(check.snapshot(self.files), check.snapshot(after)), [])
 
     def test_exception_accepts_only_reviewed_lines_in_the_named_file(self):
         name = "docs/history.md"

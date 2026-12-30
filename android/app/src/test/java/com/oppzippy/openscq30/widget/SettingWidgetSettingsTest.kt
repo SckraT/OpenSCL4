@@ -8,7 +8,10 @@ import com.oppzippy.openscq30.lib.bindings.AvailabilityReason
 import com.oppzippy.openscq30.lib.wrapper.Select
 import com.oppzippy.openscq30.lib.wrapper.Setting
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -111,7 +114,7 @@ class SettingWidgetSettingsTest {
         """.trimIndent()
 
         assertEquals(
-            SettingWidgetState.Disconnected,
+            SettingWidgetState.Disconnected(),
             decodeWidgetState(oldState),
         )
     }
@@ -129,6 +132,27 @@ class SettingWidgetSettingsTest {
     @Test
     fun settingsTheDeviceDoesNotReportAreSkipped() {
         assertTrue(widgetSettings(listOf("somethingNew"), spatialAudio(musicMode = true, mode = "Music")).isEmpty())
+    }
+
+    @Test
+    fun everyWidgetRowUsesAnExplicitPackageIndependentDiscriminator() {
+        val toggle = Setting.ToggleSetting(true)
+        val reason = AvailabilityReason.REQUIRES_BOTH_EARBUDS
+        val rows = listOf(
+            WidgetSetting.Editable("editable", toggle),
+            WidgetSetting.Information("information", toggle),
+            WidgetSetting.ReadOnly("readonly", toggle, reason),
+            WidgetSetting.Blocked("blocked", reason),
+        )
+        assertEquals(
+            listOf("editable", "information", "read-only", "blocked"),
+            rows.map {
+                val json = Json.encodeToString<WidgetSetting>(it)
+                assertFalse(json.contains("com.oppzippy"))
+                assertEquals(it, Json.decodeFromString<WidgetSetting>(json))
+                Json.parseToJsonElement(json).jsonObject.getValue("type").jsonPrimitive.content
+            },
+        )
     }
 
     @Test
