@@ -71,6 +71,8 @@ pub(super) enum LibraryError {
     PresetExists,
     /// A profile in an imported file is not usable with the confirmed model.
     InvalidProfile,
+    /// The target is ambiguous or has changed since this window displayed it.
+    ProfileConflict,
     /// The preset an editor action names is not stored.
     UnknownPreset,
     /// The confirmed model has no visible equalizer curve, so profiles cannot be imported or exported.
@@ -87,6 +89,7 @@ impl LibraryError {
             Self::EmptyName => "ProfileStore(EmptyName)".to_string(),
             Self::EmptyPreset => "ProfileStore(EmptyPreset)".to_string(),
             Self::PresetExists => "ProfileStore(PresetExists)".to_string(),
+            Self::ProfileConflict => "ProfileStore(ProfileConflict)".to_string(),
             Self::InvalidProfile => "ProfileStore(InvalidProfile)".to_string(),
             Self::UnknownPreset => "ProfileStore(UnknownPreset)".to_string(),
             Self::NoEqualizer => "ProfileStore(NoEqualizer)".to_string(),
@@ -289,7 +292,7 @@ impl Library {
             }
             true
         })?;
-        written.then_some(()).ok_or(LibraryError::InvalidProfile)
+        written.then_some(()).ok_or(LibraryError::ProfileConflict)
     }
 
     /// Edit the latest snapshot under the store lock. Replaying a window snapshot
@@ -591,13 +594,17 @@ impl Library {
         {
             return Ok(false);
         }
-        let key = key(model, name);
-        self.update_snapshot(None, |_, snapshot| {
-            let profiles = &mut snapshot.equalizer_profiles;
-            let before = profiles.len();
-            profiles.retain(|saved| saved.key != key);
-            profiles.len() != before
-        })
+        let removed = self.update_snapshot(None, |shown, current| {
+            let model = key_model(model);
+            if current.equalizer_profile(model, name) != shown.equalizer_profile(model, name) {
+                return false;
+            }
+            current
+                .equalizer_profiles
+                .retain(|entry| entry.key.model != model || entry.key.name != name);
+            true
+        })?;
+        removed.then_some(true).ok_or(LibraryError::ProfileConflict)
     }
 
     pub(super) fn refresh(&mut self) -> Result<(), LibraryError> {

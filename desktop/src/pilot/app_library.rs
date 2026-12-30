@@ -1106,24 +1106,28 @@ impl LibraryBinding {
             return;
         };
         let state = window.global::<AppState>();
-        if !replace
-            && let Some(key) = self.library.profile_write_name(model, name)
+        if let Some(key) = self.library.profile_write_name(model, name)
             && self
                 .library
                 .profiles(model)
                 .iter()
                 .any(|profile| profile.key.name == key)
+            && !(replace
+                && state.get_eq_save_problem() == 2
+                && state.get_eq_save_existing().as_str() == key)
         {
             state.set_eq_save_existing(key.into());
             state.set_eq_save_problem(2);
             return;
         }
+        // A failed write can reload a different key or curve. A retry must ask again.
+        state.set_eq_save_problem(0);
+        state.set_eq_save_existing("".into());
         match self.update_library(model, None, |library| {
             library.save_profile(model, name, &curve.volume_adjustments)
         }) {
             Ok(()) => {
                 state.set_eq_saving(false);
-                state.set_eq_save_problem(0);
                 self.publish(window);
             }
             Err(error) => self.show_store_error(window, &error),
@@ -1427,7 +1431,9 @@ impl LibraryBinding {
     /// log; the page's transfer note carries the localized message and the store is left as it was.
     fn show_store_error(&mut self, window: &AppWindow, error: &profiles::LibraryError) {
         tracing::warn!("the profile library could not be written: {}", error.code());
-        self.set_note(window, TransferNote::StoreFailed, 0);
+        // A refused write may still have refreshed the store from another writer.
+        self.note = Some((TransferNote::StoreFailed, 0));
+        self.publish(window);
     }
 }
 

@@ -11994,13 +11994,10 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         super::stop();
     }
 
-    #[test]
-    fn a_unique_legacy_key_is_shown_before_the_save_dialog_replaces_it() {
+    fn padded_profile_store(path: &std::path::Path) -> openscl4_profiles::ProfileStore {
         use openscl4_profiles::{EqualizerProfile, ProfileKey, ProfileSnapshot, ProfileStore};
 
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("profiles.json");
-        let store = ProfileStore::new(&path);
+        let store = ProfileStore::new(path);
         let initial = ProfileSnapshot {
             equalizer_profiles: vec![EqualizerProfile {
                 key: ProfileKey {
@@ -12012,9 +12009,94 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             quick_presets: Vec::new(),
         };
         store.replace(&initial).unwrap();
+        store
+    }
+
+    #[test]
+    fn concurrent_profile_replacement_requires_a_new_confirmation_for_the_current_key() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("profiles.json");
+        let store = padded_profile_store(&path);
         let (_temp, window, _events, _opener, _ledger) = recording_tray_window(
-            super::super::profiles::Store::open(ProfileStore::new(&path)),
+            super::super::profiles::Store::open(openscl4_profiles::ProfileStore::new(&path)),
         );
+        let state = window.global::<AppState>();
+        let actions = window.global::<Actions>();
+        state.set_eq_saving(true);
+        actions.invoke_eq_save("Дом".into(), false);
+        assert_eq!(state.get_eq_save_existing().as_str(), " Дом ");
+
+        let mut external = store.load().unwrap().unwrap();
+        let mut exact = external.equalizer_profiles[0].clone();
+        exact.key.name = "Дом".into();
+        exact.volume_adjustments = vec![40; 8];
+        external.equalizer_profiles.push(exact);
+        store.replace(&external).unwrap();
+
+        actions.invoke_eq_save("Дом".into(), true);
+        assert_eq!(store.load().unwrap().as_ref(), Some(&external));
+        assert!(state.get_eq_saving());
+        assert_eq!(state.get_eq_save_problem(), 0);
+        assert!(state.get_eq_save_existing().is_empty());
+        assert_eq!(saved_profile_names(&window), [" Дом ", "Дом"]);
+
+        actions.invoke_eq_save("Дом".into(), state.get_eq_save_problem() == 2);
+        assert_eq!(state.get_eq_save_problem(), 2);
+        assert_eq!(state.get_eq_save_existing().as_str(), "Дом");
+        assert_eq!(store.load().unwrap(), Some(external));
+        actions.invoke_eq_save("Дом".into(), true);
+        assert!(!state.get_eq_saving());
+        let saved = store.load().unwrap().unwrap();
+        assert_eq!(
+            saved
+                .equalizer_profile("A3954", " Дом ")
+                .unwrap()
+                .volume_adjustments,
+            [80; 8]
+        );
+        assert_ne!(
+            saved
+                .equalizer_profile("A3954", "Дом")
+                .unwrap()
+                .volume_adjustments,
+            [40; 8]
+        );
+        super::stop();
+    }
+
+    #[test]
+    fn concurrent_profile_edit_refuses_deletion_and_refreshes_the_visible_curve() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("profiles.json");
+        let store = padded_profile_store(&path);
+        let (_temp, window, _events, _opener, _ledger) = recording_tray_window(
+            super::super::profiles::Store::open(openscl4_profiles::ProfileStore::new(&path)),
+        );
+        let state = window.global::<AppState>();
+        let actions = window.global::<Actions>();
+        let before = state.get_eq_profiles().row_data(0).unwrap().curve;
+        let mut external = store.load().unwrap().unwrap();
+        external.equalizer_profiles[0].volume_adjustments = vec![-60; 8];
+        store.replace(&external).unwrap();
+
+        actions.invoke_eq_delete(" Дом ".into());
+        assert_eq!(store.load().unwrap(), Some(external));
+        assert_eq!(state.get_transfer_note(), TransferNote::StoreFailed);
+        assert_ne!(before, state.get_eq_profiles().row_data(0).unwrap().curve);
+        actions.invoke_eq_delete(" Дом ".into());
+        assert!(saved_profile_names(&window).is_empty());
+        super::stop();
+    }
+
+    #[test]
+    fn a_unique_legacy_key_is_shown_before_the_save_dialog_replaces_it() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("profiles.json");
+        let store = padded_profile_store(&path);
+        let (_temp, window, _events, _opener, _ledger) = recording_tray_window(
+            super::super::profiles::Store::open(openscl4_profiles::ProfileStore::new(&path)),
+        );
+        let initial = store.load().unwrap().unwrap();
         let state = window.global::<AppState>();
         let actions = window.global::<Actions>();
         state.set_eq_saving(true);
