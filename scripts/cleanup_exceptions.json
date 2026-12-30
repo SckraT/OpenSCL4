@@ -261,7 +261,7 @@
     "owner": "#593",
     "reason": "The registry keys name existing Android source paths for the staged session and package migrations.",
     "review": "Recompute on each path change and drop this entry with the last affected key in #587 and #591.",
-    "sha256": "fc6962044caee3ad4bfaeb6215388892dbf4bbc700e6f49c6aa233dfa4c263d5"
+    "sha256": "3336eb7c72dfce15f1fa5d70946abd699b6dce9a69ffa2fcd0942a24b477ad55"
   },
   "scripts/dedup_metrics.py": {
     "owner": "#553",
