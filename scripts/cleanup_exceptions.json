@@ -291,7 +291,7 @@
     "owner": "#591",
     "reason": "The Android SQLite migration and tests use the current Kotlin namespace, generated bindings, and existing localized resource identifiers.",
     "review": "Reassess with #587 and #591; keep the exact 1.x filename where required for direct updates.",
-    "sha256": "b0773c14a9fd830b1e046caecd8788281aeba024e5b150c7ee03095fe14e07e1"
+    "sha256": "557155365d49b1798fdd8fabd90ae9de5b46193a74e22a2d0b4733d9c0a0a99c"
   },
   "android/app/src/main/java/com/oppzippy/openscq30/ui/devicesettings/ModularDeviceSettingsScreen.kt": {
     "owner": "#591",
