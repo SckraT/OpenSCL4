@@ -1238,6 +1238,9 @@ msgstr "প্রিসেটটি সম্পূর্ণভাবে প্�
 msgid "This file contains profiles this device cannot use"
 msgstr "এই ফাইলে এমন প্রোফাইল রয়েছে যা এই ডিভাইস ব্যবহার করতে পারে না"
 
+msgid "Changes were not saved. Check the profile names and settings, then try again."
+msgstr "পরিবর্তনগুলো সংরক্ষণ করা হয়নি। প্রোফাইলের নাম ও সেটিংস পরীক্ষা করে আবার চেষ্টা করুন।"
+
 msgid "The profile library could not be updated. The saved entries are unchanged."
 msgstr "প্রোফাইল লাইব্রেরি আপডেট করা যায়নি। সংরক্ষিত এন্ট্রিগুলো অপরিবর্তিত আছে।"
 

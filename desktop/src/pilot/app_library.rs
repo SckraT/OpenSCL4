@@ -33,7 +33,8 @@ use openscq30_lib::settings::SettingId;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::{
-    AppState, AppWindow, EqProfile, PresetCard, PresetItem, PresetTarget, ToastKind, TransferNote,
+    AppState, AppWindow, EqProfile, PresetCard, PresetItem, PresetTarget, ProfileSaveState,
+    ToastKind, TransferNote,
     app::tray::{
         TrayNoticeClock, TrayPanelNotice, TrayPanelPreset, TrayPresetField, TrayPresetProgress,
         TrayPresetState, TrayPresetStopReason,
@@ -1115,24 +1116,32 @@ impl LibraryBinding {
                 .iter()
                 .any(|profile| profile.key.name == key)
             && !(replace
-                && state.get_eq_save_problem() == 2
+                && state.get_eq_save_state() == ProfileSaveState::ConfirmReplace
                 && state.get_eq_save_existing().as_str() == key)
         {
             state.set_eq_save_existing(key.into());
-            state.set_eq_save_problem(2);
+            state.set_eq_save_state(ProfileSaveState::ConfirmReplace);
             return;
         }
         // A failed write can reload a different key or curve. A retry must ask again.
-        state.set_eq_save_problem(0);
+        state.set_eq_save_state(ProfileSaveState::Editing);
         state.set_eq_save_existing("".into());
         match self.update_library(model, None, |library| {
             library.save_profile(model, name, &curve.volume_adjustments)
         }) {
             Ok(()) => {
                 state.set_eq_saving(false);
+                self.clear_profile_failure();
                 self.publish(window);
             }
-            Err(error) => self.show_store_error(window, &error),
+            Err(error) => {
+                state.set_eq_save_state(if matches!(error, profiles::LibraryError::EmptyName) {
+                    ProfileSaveState::EmptyName
+                } else {
+                    ProfileSaveState::Failed
+                });
+                self.show_store_error(window, &error);
+            }
         }
     }
 
@@ -1142,7 +1151,10 @@ impl LibraryBinding {
             return;
         };
         match self.update_library(model, None, |library| library.delete_profile(model, name)) {
-            Ok(_) => self.publish(window),
+            Ok(_) => {
+                self.clear_profile_failure();
+                self.publish(window);
+            }
             Err(error) => self.show_store_error(window, &error),
         }
     }
@@ -1426,6 +1438,15 @@ impl LibraryBinding {
         self.publish_transfer(window);
     }
 
+    fn clear_profile_failure(&mut self) {
+        if matches!(
+            self.note,
+            Some((TransferNote::ProfileConflict | TransferNote::StoreFailed, _))
+        ) {
+            self.note = None;
+        }
+    }
+
     /// Shows a store failure as a localized transfer note.
     ///
     /// A store refusal is not a device write: the error banner's wording ("the device kept its previous value")
@@ -1434,7 +1455,11 @@ impl LibraryBinding {
     fn show_store_error(&mut self, window: &AppWindow, error: &profiles::LibraryError) {
         tracing::warn!("the profile library could not be written: {}", error.code());
         // A refused write may still have refreshed the store from another writer.
-        self.note = Some((TransferNote::StoreFailed, 0));
+        let note = match error {
+            profiles::LibraryError::ProfileConflict => TransferNote::ProfileConflict,
+            _ => TransferNote::StoreFailed,
+        };
+        self.note = Some((note, 0));
         self.publish(window);
     }
 }

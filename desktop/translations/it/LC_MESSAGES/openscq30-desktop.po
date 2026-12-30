@@ -1238,6 +1238,9 @@ msgstr "Il preset non è stato applicato completamente: il dispositivo non ha co
 msgid "This file contains profiles this device cannot use"
 msgstr "Questo file contiene profili che questo dispositivo non può usare"
 
+msgid "Changes were not saved. Check the profile names and settings, then try again."
+msgstr "Le modifiche non sono state salvate. Controlla i nomi e le impostazioni dei profili e riprova."
+
 msgid "The profile library could not be updated. The saved entries are unchanged."
 msgstr "Non è stato possibile aggiornare la libreria dei profili. Le voci salvate sono invariate."
 

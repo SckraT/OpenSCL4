@@ -1591,7 +1591,6 @@ mod tests {
     use crate::ControlSide;
     use crate::LocalizedText;
     use crate::PilotText;
-    use crate::TransferNote;
     use crate::app::tray::{
         TrayBatterySlot, TrayPanelAction, TrayPanelBattery, TrayPanelNotice, TrayPanelNoticeOwner,
         TrayPanelRequest, TrayPanelView, TrayPresetState, TrayPresetStopReason,
@@ -1600,6 +1599,7 @@ mod tests {
     use crate::pilot::migration::fixture::{PRESET, PRESET_GAINS, PROFILE};
     use crate::pilot::test_fixtures::{a3949_state, a3954_state, state_from_fixture};
     use crate::test_window::hold_window;
+    use crate::{ProfileSaveState, TransferNote};
 
     /// The measured virtual Soundcore A3062 state from `core/data`, decoded by its own driver.
     fn a3062_state() -> DeviceState {
@@ -12051,16 +12051,21 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         actions.invoke_eq_save("Дом".into(), true);
         assert_eq!(store.load().unwrap().as_ref(), Some(&external));
         assert!(state.get_eq_saving());
-        assert_eq!(state.get_eq_save_problem(), 0);
+        assert_eq!(state.get_eq_save_state(), ProfileSaveState::Failed);
+        assert_eq!(state.get_transfer_note(), TransferNote::ProfileConflict);
         assert!(state.get_eq_save_existing().is_empty());
         assert_eq!(saved_profile_names(&window), [" Дом ", "Дом"]);
 
-        actions.invoke_eq_save("Дом".into(), state.get_eq_save_problem() == 2);
-        assert_eq!(state.get_eq_save_problem(), 2);
+        actions.invoke_eq_save(
+            "Дом".into(),
+            state.get_eq_save_state() == ProfileSaveState::ConfirmReplace,
+        );
+        assert_eq!(state.get_eq_save_state(), ProfileSaveState::ConfirmReplace);
         assert_eq!(state.get_eq_save_existing().as_str(), "Дом");
         assert_eq!(store.load().unwrap(), Some(external));
         actions.invoke_eq_save("Дом".into(), true);
         assert!(!state.get_eq_saving());
+        assert_eq!(state.get_transfer_note(), TransferNote::None);
         let saved = store.load().unwrap().unwrap();
         assert_eq!(
             saved
@@ -12096,9 +12101,10 @@ volume_offsets = [999,0,0,0,0,0,0,0]
 
         actions.invoke_eq_delete(" Дом ".into());
         assert_eq!(store.load().unwrap(), Some(external));
-        assert_eq!(state.get_transfer_note(), TransferNote::StoreFailed);
+        assert_eq!(state.get_transfer_note(), TransferNote::ProfileConflict);
         assert_ne!(before, state.get_eq_profiles().row_data(0).unwrap().curve);
         actions.invoke_eq_delete(" Дом ".into());
+        assert_eq!(state.get_transfer_note(), TransferNote::None);
         assert!(saved_profile_names(&window).is_empty());
         super::stop();
     }
@@ -12116,7 +12122,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let actions = window.global::<Actions>();
         state.set_eq_saving(true);
         actions.invoke_eq_save("Дом".into(), false);
-        assert_eq!(state.get_eq_save_problem(), 2);
+        assert_eq!(state.get_eq_save_state(), ProfileSaveState::ConfirmReplace);
         assert_eq!(state.get_eq_save_existing().as_str(), " Дом ");
         assert_eq!(store.load().unwrap(), Some(initial));
         actions.invoke_eq_save("Дом".into(), true);
@@ -12135,7 +12141,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         state.set_eq_saving(true);
         actions.invoke_eq_save(format!(" {PROFILE} ").into(), false);
         assert!(state.get_eq_saving());
-        assert_eq!(state.get_eq_save_problem(), 2);
+        assert_eq!(state.get_eq_save_state(), ProfileSaveState::ConfirmReplace);
         assert_eq!(state.get_eq_save_existing().as_str(), PROFILE);
         actions.invoke_eq_save(format!(" {PROFILE} ").into(), true);
         assert!(!state.get_eq_saving());
@@ -12163,6 +12169,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                 app.get_transfer_note(),
                 "the refused save is a typed transfer note"
             );
+            assert_eq!(app.get_eq_save_state(), ProfileSaveState::EmptyName);
             assert_eq!(
                 "",
                 app.get_error_message().key.as_str(),

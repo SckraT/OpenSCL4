@@ -1238,6 +1238,9 @@ msgstr "הפריסט לא הוחל במלואו: המכשיר לא אישר את
 msgid "This file contains profiles this device cannot use"
 msgstr "קובץ זה מכיל פרופילים שהמכשיר הזה לא יכול להשתמש בהם"
 
+msgid "Changes were not saved. Check the profile names and settings, then try again."
+msgstr "השינויים לא נשמרו. יש לבדוק את שמות הפרופילים ואת ההגדרות ולנסות שוב."
+
 msgid "The profile library could not be updated. The saved entries are unchanged."
 msgstr "לא ניתן היה לעדכן את ספריית הפרופילים. הרשומות השמורות לא השתנו."
 

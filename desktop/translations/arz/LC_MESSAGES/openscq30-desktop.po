@@ -1250,6 +1250,9 @@ msgstr "البرست ما اتطبقش بالكامل: الجهاز ما أكد�
 msgid "This file contains profiles this device cannot use"
 msgstr "هذا الملف يحتوي على ملفات تعريف لا يستطيع هذا الجهاز استخدامها"
 
+msgid "Changes were not saved. Check the profile names and settings, then try again."
+msgstr "التغييرات ما اتحفظتش. راجع أسامي البروفايلات وإعداداتها وجرّب تاني."
+
 msgid "The profile library could not be updated. The saved entries are unchanged."
 msgstr "تعذّر تحديث مكتبة ملفات التعريف. الإدخالات المحفوظة لم تتغيّر."
 

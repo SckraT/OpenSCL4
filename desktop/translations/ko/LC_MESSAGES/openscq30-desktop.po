@@ -1235,6 +1235,9 @@ msgstr "프리셋이 완전히 적용되지 않았습니다. 기기가 모든 �
 msgid "This file contains profiles this device cannot use"
 msgstr "이 파일에는 이 기기가 사용할 수 없는 프로필이 포함되어 있습니다"
 
+msgid "Changes were not saved. Check the profile names and settings, then try again."
+msgstr "변경 사항이 저장되지 않았습니다. 프로필 이름과 설정을 확인한 후 다시 시도하세요."
+
 msgid "The profile library could not be updated. The saved entries are unchanged."
 msgstr "프로필 라이브러리를 업데이트할 수 없습니다. 저장된 항목은 변경되지 않았습니다."
 

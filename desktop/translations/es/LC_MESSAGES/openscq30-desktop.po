@@ -1238,6 +1238,9 @@ msgstr "El preajuste no se aplicó por completo: el dispositivo no confirmó tod
 msgid "This file contains profiles this device cannot use"
 msgstr "Este archivo contiene perfiles que este dispositivo no puede usar"
 
+msgid "Changes were not saved. Check the profile names and settings, then try again."
+msgstr "No se guardaron los cambios. Revisa los nombres y ajustes de los perfiles e inténtalo de nuevo."
+
 msgid "The profile library could not be updated. The saved entries are unchanged."
 msgstr "No se pudo actualizar la biblioteca de perfiles. Las entradas guardadas no han cambiado."
 

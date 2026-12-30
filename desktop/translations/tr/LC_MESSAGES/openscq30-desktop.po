@@ -1238,6 +1238,9 @@ msgstr "Ön ayar tam olarak uygulanmadı: cihaz tüm ayarları doğrulamadı."
 msgid "This file contains profiles this device cannot use"
 msgstr "Bu dosya, bu cihazın kullanamayacağı profiller içeriyor"
 
+msgid "Changes were not saved. Check the profile names and settings, then try again."
+msgstr "Değişiklikler kaydedilmedi. Profil adlarını ve ayarlarını kontrol edip tekrar deneyin."
+
 msgid "The profile library could not be updated. The saved entries are unchanged."
 msgstr "Profil kitaplığı güncellenemedi. Kayıtlı girişler değişmedi."
 

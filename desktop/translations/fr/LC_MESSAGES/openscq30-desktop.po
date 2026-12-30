@@ -1238,6 +1238,9 @@ msgstr "Le préréglage n'a pas été appliqué entièrement : l'appareil n'a pa
 msgid "This file contains profiles this device cannot use"
 msgstr "Ce fichier contient des profils que cet appareil ne peut pas utiliser"
 
+msgid "Changes were not saved. Check the profile names and settings, then try again."
+msgstr "Les modifications n’ont pas été enregistrées. Vérifiez les noms et les paramètres des profils, puis réessayez."
+
 msgid "The profile library could not be updated. The saved entries are unchanged."
 msgstr "La bibliothèque de profils n'a pas pu être mise à jour. Les entrées enregistrées sont inchangées."
 

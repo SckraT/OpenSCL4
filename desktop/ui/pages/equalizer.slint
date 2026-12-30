@@ -3,7 +3,7 @@
 // columns, one per band.
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
-import { AppState, Actions, Page, EqBand, EqProfile, EqOutcome, ImportItem, TransferNote } from "../types.slint";
+import { AppState, Actions, Page, EqBand, EqProfile, EqOutcome, ProfileSaveState, ImportItem, TransferNote } from "../types.slint";
 import { Icon, IconButton, Button, ButtonKind, Chip, TextLink, Panel, PanelHeading, Note, Banner, Tag, ProfileCurve, MenuItem, CheckRow, TextField } from "../components/basics.slint";
 import { PageHeading } from "../shell.slint";
 import { DialogFrame, DialogBody, DialogActions, ConfirmDialog, DialogItemFocus } from "../components/dialog.slint";
@@ -26,6 +26,7 @@ export global EqText {
         if note == TransferNote.too-large { return @tr("The file is too large"); }
         if note == TransferNote.read-failed { return @tr("Could not read the file"); }
         if note == TransferNote.imported { return @tr("Imported {n} profile" | "Imported {n} profiles" % count); }
+        if note == TransferNote.profile-conflict { return @tr("Changes were not saved. Check the profile names and settings, then try again."); }
         if note == TransferNote.store-failed { return @tr("The profile library could not be updated. The saved entries are unchanged."); }
         return "";
     }
@@ -378,7 +379,7 @@ component BandsPanel inherits Panel {
             has-icon: true;
             icon: Icons.save;
             clicked => {
-                AppState.eq-save-problem = 0;
+                AppState.eq-save-state = ProfileSaveState.editing;
                 AppState.eq-saving = true;
             }
         }
@@ -797,17 +798,17 @@ export component SaveProfileDialog inherits DialogFrame {
             name := TextField {
                 label: @tr("Name");
                 placeholder: @tr("My sound");
-                edited => { AppState.eq-save-problem = 0; }
-                accepted => { Actions.eq-save(name.text, AppState.eq-save-problem == 2); }
+                edited => { AppState.eq-save-state = ProfileSaveState.editing; }
+                accepted => { Actions.eq-save(name.text, AppState.eq-save-state == ProfileSaveState.confirm-replace); }
                 init => { self.focus(); }
             }
-            if AppState.eq-save-problem == 1: Text {
-                text: @tr("Enter a profile name.");
-                color: Theme.error;
-                font-size: Theme.font-small;
-            }
-            if AppState.eq-save-problem == 2: Text {
-                text: @tr("A profile named “{}” already exists. Replace its saved values?", AppState.eq-save-existing);
+            if AppState.eq-save-state != ProfileSaveState.editing: Text {
+                text: AppState.eq-save-state == ProfileSaveState.empty-name ? @tr("Enter a profile name.")
+                    : AppState.eq-save-state == ProfileSaveState.confirm-replace
+                        ? @tr("A profile named “{}” already exists. Replace its saved values?", AppState.eq-save-existing)
+                        : EqText.note(AppState.transfer-note, 0);
+                accessible-role: text;
+                accessible-label: self.text;
                 color: Theme.error;
                 font-size: Theme.font-small;
                 wrap: word-wrap;
@@ -819,11 +820,11 @@ export component SaveProfileDialog inherits DialogFrame {
                 clicked => { AppState.eq-saving = false; }
             }
             Button {
-                text: AppState.eq-save-problem == 2 ? @tr("Replace profile") : @tr("Save");
+                text: AppState.eq-save-state == ProfileSaveState.confirm-replace ? @tr("Replace profile") : @tr("Save");
                 kind: ButtonKind.primary;
                 has-icon: true;
                 icon: Icons.save;
-                clicked => { Actions.eq-save(name.text, AppState.eq-save-problem == 2); }
+                clicked => { Actions.eq-save(name.text, AppState.eq-save-state == ProfileSaveState.confirm-replace); }
             }
         }
     }

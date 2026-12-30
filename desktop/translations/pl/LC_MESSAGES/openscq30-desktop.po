@@ -1241,6 +1241,9 @@ msgstr "Preset nie został zastosowany w pełni: urządzenie nie potwierdziło w
 msgid "This file contains profiles this device cannot use"
 msgstr "Ten plik zawiera profile, których to urządzenie nie może użyć"
 
+msgid "Changes were not saved. Check the profile names and settings, then try again."
+msgstr "Nie zapisano zmian. Sprawdź nazwy i ustawienia profili, a następnie spróbuj ponownie."
+
 msgid "The profile library could not be updated. The saved entries are unchanged."
 msgstr "Nie udało się zaktualizować biblioteki profili. Zapisane wpisy pozostały bez zmian."
 

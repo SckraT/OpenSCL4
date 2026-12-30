@@ -1241,6 +1241,9 @@ msgstr "Пресет застосовано не повністю: пристр�
 msgid "This file contains profiles this device cannot use"
 msgstr "Цей файл містить профілі, які цей пристрій не може використовувати"
 
+msgid "Changes were not saved. Check the profile names and settings, then try again."
+msgstr "Зміни не збережено. Перевірте назви й налаштування профілів і повторіть спробу."
+
 msgid "The profile library could not be updated. The saved entries are unchanged."
 msgstr "Не вдалося оновити бібліотеку профілів. Збережені записи не змінено."
 

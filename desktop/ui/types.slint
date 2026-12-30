@@ -98,6 +98,8 @@ export global PilotText {
 
 export enum FailureKind { none, not-found, timed-out, other, unidentified }
 
+export enum ProfileSaveState { editing, empty-name, confirm-replace, failed }
+
 // the typed result of an equalizer submission: a value refused before a frame, or a value the device did not confirm
 export enum EqOutcome { none, unsupported, unavailable, not-ready, invalid, unconfirmed }
 
@@ -128,7 +130,7 @@ export struct DiagnosticProbe {
 export enum SystemPage { bluetooth, sound }
 
 // what the import and export panel last did
-export enum TransferNote { none, file-saved, file-save-failed, not-profiles, incompatible-profiles, clipboard-empty, too-large, read-failed, imported, store-failed }
+export enum TransferNote { none, file-saved, file-save-failed, not-profiles, incompatible-profiles, clipboard-empty, too-large, read-failed, imported, profile-conflict, store-failed }
 
 export struct DeviceCard {
     mac: string,
@@ -427,9 +429,8 @@ export global AppState {
     in-out property <bool> eq-legacy-open;
     in property <TransferNote> transfer-note;
     in property <int> transfer-count;
-    // saving a profile: 1 the name is empty, 2 a profile of the name exists and saving again replaces it
     in-out property <bool> eq-saving;
-    in-out property <int> eq-save-problem;
+    in-out property <ProfileSaveState> eq-save-state;
     in property <string> eq-save-existing;
     in-out property <string> eq-deleting;
     in-out property <bool> importing;

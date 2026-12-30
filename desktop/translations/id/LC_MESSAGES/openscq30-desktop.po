@@ -1235,6 +1235,9 @@ msgstr "Preset tidak diterapkan sepenuhnya: perangkat tidak mengonfirmasi semua 
 msgid "This file contains profiles this device cannot use"
 msgstr "File ini berisi profil yang tidak dapat digunakan oleh perangkat ini"
 
+msgid "Changes were not saved. Check the profile names and settings, then try again."
+msgstr "Perubahan tidak disimpan. Periksa nama dan setelan profil, lalu coba lagi."
+
 msgid "The profile library could not be updated. The saved entries are unchanged."
 msgstr "Pustaka profil tidak dapat diperbarui. Entri yang tersimpan tidak berubah."
 

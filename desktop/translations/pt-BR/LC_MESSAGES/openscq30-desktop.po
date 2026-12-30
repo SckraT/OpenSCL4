@@ -1238,6 +1238,9 @@ msgstr "A predefinição não foi aplicada por completo: o dispositivo não conf
 msgid "This file contains profiles this device cannot use"
 msgstr "Este arquivo contém perfis que este dispositivo não pode usar"
 
+msgid "Changes were not saved. Check the profile names and settings, then try again."
+msgstr "As alterações não foram salvas. Confira os nomes e as configurações dos perfis e tente novamente."
+
 msgid "The profile library could not be updated. The saved entries are unchanged."
 msgstr "Não foi possível atualizar a biblioteca de perfis. As entradas salvas não foram alteradas."
 
