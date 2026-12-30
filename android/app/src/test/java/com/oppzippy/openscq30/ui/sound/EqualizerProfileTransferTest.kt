@@ -22,9 +22,71 @@ class EqualizerProfileTransferTest {
     }
 
     @Test
+    fun exportRejectsUnreadableSelectionsAndPreservesAValidLegacySpelling() {
+        val padded = profile(" Дом ", *flat)
+        val plain = profile("Дом", *flat)
+        val other = profile("Офис", *flat)
+        assertNull(exportDocument(emptyList()))
+        assertNull(exportDocument(listOf(plain, padded)))
+        assertNull(exportDocument(listOf(plain, plain)))
+        assertNull(exportDocument(listOf(other, profile("\u0085", *flat))))
+        assertEquals(profilesJson(listOf(padded)), exportDocument(listOf(padded)))
+        assertEquals(profilesJson(listOf(padded, other)), exportDocument(listOf(padded, other)))
+    }
+
+    @Test
     fun writtenProfilesReadBackTheSame() {
         val profiles = listOf(profile("a", *flat), profile("b", -12.0, 13.4, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0))
         assertEquals(profiles, parseProfiles(profilesJson(profiles)))
+    }
+
+    @Test
+    fun crossesTheDesktopProfileExchangeContract() {
+        val reference = requireNotNull(javaClass.getResource("/profile_exchange.json")).readText().trim()
+        val profiles = listOf(
+            profile("В дороге", -12.0, 0.0, 13.4, 0.0, 0.0, 0.0, 0.0, 0.0),
+            profile("Тихий", *flat),
+        )
+        assertEquals(profiles, parseProfiles(reference))
+        assertEquals(reference, profilesJson(profiles))
+        assertEquals(
+            listOf(ImportStatus.Replaces, ImportStatus.New),
+            previewImport(profiles, listOf("В дороге"), equalizer).map { it.status },
+        )
+    }
+
+    @Test
+    fun aUniqueLegacyKeyIsShownBeforeReplacementAndAmbiguousAliasesAreRefused() {
+        val saved = listOf(" Дом ")
+        for (alias in listOf("Дом", "  Дом  ")) {
+            val item = previewImport(listOf(profile(alias, *flat)), saved, equalizer).single()
+            assertEquals(ImportStatus.Replaces, item.status)
+            assertEquals(saved.single(), item.profile.name)
+            assertEquals(saved.single(), profileWriteName(alias, saved))
+        }
+        val multiple = saved + "Дом"
+        assertEquals("", profileWriteName("  Дом  ", multiple))
+        assertEquals(emptyList<ImportPreviewItem>(), previewImport(listOf(profile("  Дом  ", *flat)), multiple, null))
+        assertEquals("Дом", profileWriteName("Дом", multiple))
+    }
+
+    @Test
+    fun importAndSaveUseTheSameNameAndKeepExistingKeysDistinct() {
+        val padded = profile(" Дом ", *flat)
+        val plain = profile("Дом", *flat)
+        val names = listOf("Дом")
+        val item = previewImport(listOf(padded), names, equalizer).single()
+        assertEquals(ImportStatus.Replaces, item.status)
+        assertEquals(plain, item.profile)
+        assertEquals("Дом", profileWriteName(" Дом ", names))
+        assertEquals("Дом", profileWriteName("\u0085Дом\u0085", names))
+        val legacyKeys = listOf(" Дом ", "Дом")
+        assertEquals(" Дом ", profileWriteName(" Дом ", legacyKeys))
+        assertEquals(padded, previewImport(listOf(padded), legacyKeys, equalizer).single().profile)
+        assertEquals(listOf(padded, plain), parseProfiles(profilesJson(listOf(padded, plain))))
+        for (ambiguous in listOf(padded, plain, profile(" ", *flat))) {
+            assertEquals(emptyList<ImportPreviewItem>(), previewImport(listOf(plain, ambiguous), names, equalizer))
+        }
     }
 
     @Test
@@ -84,7 +146,8 @@ class EqualizerProfileTransferTest {
     fun oldProfilesWithASavedProfileOfTheSameNameWereMovedAlready() {
         val old = LegacyEqualizerProfile("Old", 10, -20, 30, 40, 50, 60, 70, 80)
         val moved = LegacyEqualizerProfile("Moved", 0, 0, 0, 0, 0, 0, 0, 0)
-        assertEquals(listOf(old), unmigratedLegacyProfiles(listOf(old, moved), listOf("Moved")))
+        val padded = LegacyEqualizerProfile(" Moved ", 0, 0, 0, 0, 0, 0, 0, 0)
+        assertEquals(listOf(old), unmigratedLegacyProfiles(listOf(old, moved, padded), listOf("Moved")))
         assertEquals(profile("Old", 1.0, -2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0), old.toTransferProfile())
     }
 }

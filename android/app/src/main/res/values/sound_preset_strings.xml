@@ -10,6 +10,7 @@
     <string name="sound_preset_apply">Apply</string>
     <string name="sound_preset_applied">Applied</string>
     <string name="sound_preset_edit">Edit</string>
+    <string name="sound_preset_last_applied">Last applied preset</string>
     <string name="sound_preset_matches">Matches current settings</string>
     <string name="sound_preset_more">More actions for %1$s</string>
     <string name="sound_preset_field_summary">%1$s · %2$s</string>

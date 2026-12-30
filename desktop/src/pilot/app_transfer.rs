@@ -4,7 +4,7 @@
 //! draws the editor of which fields a preset applies; this module supplies what those panels show without a window, so
 //! its rules are testable on their own:
 //!
-//! - the file format is the client's own `openscq30-equalizer-profiles.json` from OpenSCQ4 1.x: a JSON array of
+//! - the file format stays the client's compatible 1.x profile exchange: a JSON array of
 //!   `{"name": string, "volumeAdjustments": [dB, …]}`. The gains are decibels as floating point in the file and tenths
 //!   of a decibel in the [`openscl4_profiles`] store, so a profile written by the release client imports into the
 //!   versioned store, exports back to the same text and re-imports to the same record;
@@ -30,7 +30,7 @@ use openscq30_lib::{
     client::{
         equalizer::{
             ImportStatus, TransferProfile, device_values, parse_profiles, preview_import,
-            profiles_json,
+            profile_write_name, profiles_json,
         },
         saved_presets::{stored_mode, stored_mode_name},
         sound_mode::ambient_mode_label,
@@ -41,7 +41,7 @@ use openscq30_lib::{
 use crate::{ImportItem, PresetFieldRow, PresetGroup, TransferNote};
 
 /// The file name the release client uses for its profile export; the desktop save dialog suggests it.
-pub(super) const EXPORT_FILE_NAME: &str = "openscq30-equalizer-profiles.json";
+pub(super) const EXPORT_FILE_NAME: &str = "openscl4-equalizer-profiles.json";
 
 /// The largest profile file the window reads, as the release window's import limit.
 pub(super) const MAX_IMPORT_BYTES: u64 = 1024 * 1024;
@@ -185,34 +185,36 @@ pub(super) fn import_preview(
     saved_names: &[String],
 ) -> Option<ImportPreview> {
     let profiles = parse_profiles(text)?;
-    if profiles.is_empty() {
-        return None;
-    }
     let names: Vec<&str> = saved_names.iter().map(String::as_str).collect();
     let statuses = preview_import(&profiles, &names, equalizer);
+    if statuses.is_empty() {
+        return None;
+    }
     let blocked = statuses.iter().any(|status| !status.is_valid());
     let items = profiles
         .iter()
         .zip(statuses)
-        .map(|(profile, status)| ImportItem {
-            name: profile.name.clone().into(),
-            curve: match equalizer {
-                Some(equalizer) if status.is_valid() => crate::equalizer::mini_curve(
-                    &device_values(profile, equalizer.fraction_digits),
-                    equalizer,
-                )
-                .into(),
-                _ => Default::default(),
-            },
-            status: match status {
-                ImportStatus::New => 0,
-                ImportStatus::Replaces => 1,
-                ImportStatus::WrongBandCount => 2,
-                ImportStatus::OutOfRange => 3,
-            },
-            bands: i32::try_from(profile.volume_adjustments.len()).unwrap_or_default(),
+        .map(|(profile, status)| {
+            Some(ImportItem {
+                name: profile_write_name(&profile.name, names.iter().copied())?.into(),
+                curve: match equalizer {
+                    Some(equalizer) if status.is_valid() => crate::equalizer::mini_curve(
+                        &device_values(profile, equalizer.fraction_digits),
+                        equalizer,
+                    )
+                    .into(),
+                    _ => Default::default(),
+                },
+                status: match status {
+                    ImportStatus::New => 0,
+                    ImportStatus::Replaces => 1,
+                    ImportStatus::WrongBandCount => 2,
+                    ImportStatus::OutOfRange => 3,
+                },
+                bands: i32::try_from(profile.volume_adjustments.len()).unwrap_or_default(),
+            })
         })
-        .collect();
+        .collect::<Option<Vec<_>>>()?;
     Some(ImportPreview {
         profiles,
         items,
@@ -239,6 +241,12 @@ pub(super) fn exported_profiles(
             ),
         })
         .collect()
+}
+
+/// Check names as a recipient with an empty library would, without
+/// changing the stored spelling or imposing this device's curve limits.
+pub(super) fn can_export(profiles: &[TransferProfile]) -> bool {
+    !preview_import(profiles, &[], None).is_empty()
 }
 
 /// The full JSON text the window copies to the clipboard.
@@ -441,6 +449,12 @@ mod tests {
             profile("Тихий", &FLAT),
         ];
         let json = export_text(&profiles);
+        let reference = include_str!("../../../lib/tests/fixtures/profile_exchange.json").trim();
+        assert_eq!(
+            reference, json,
+            "the same document the Android bridge exports"
+        );
+        assert_eq!(Some(profiles.clone()), parse_profiles(reference));
         assert_eq!(Some(profiles.clone()), parse_profiles(&json));
         assert!(
             json.contains("volumeAdjustments"),
@@ -534,11 +548,19 @@ mod tests {
     #[test]
     fn a_profiles_file_reads_with_its_size_limit_and_typed_notes() {
         let directory = tempfile::tempdir().expect("temporary directory");
-        let path = directory.path().join("profiles.json");
-        std::fs::write(&path, export_text(&[profile("Мой", &FLAT)]))
-            .expect("the test writes the file");
-        let text = read_profiles_file(&path).expect("a profiles file is read");
-        assert!(parse_profiles(&text).is_some());
+        for filename in [
+            EXPORT_FILE_NAME,
+            "openscq30-equalizer-profiles.json",
+            "profiles.backup",
+        ] {
+            let path = directory.path().join(filename);
+            std::fs::write(&path, export_text(&[profile("Мой", &FLAT)]))
+                .expect("the test writes the file");
+            let text = read_profiles_file(&path).expect("a profiles file is read");
+            let preview = import_preview(&text, Some(&a3954_equalizer()), &[])
+                .expect("a valid document is accepted regardless of its name");
+            assert!(!preview.blocked);
+        }
         assert_eq!(
             TransferNote::ReadFailed,
             read_profiles_file(&directory.path().join("missing.json"))

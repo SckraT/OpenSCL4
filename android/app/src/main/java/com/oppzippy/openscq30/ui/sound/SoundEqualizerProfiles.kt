@@ -68,7 +68,6 @@ import com.oppzippy.openscq30.lib.wrapper.Setting
 import com.oppzippy.openscq30.lib.wrapper.Value
 import com.oppzippy.openscq30.lib.wrapper.toValue
 import com.oppzippy.openscq30.ui.devicesettings.composables.ReadOnlyEqualizer
-import java.io.ByteArrayOutputStream
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlinx.coroutines.Dispatchers
@@ -77,8 +76,7 @@ import kotlinx.coroutines.withContext
 
 private const val EXPORT_SELECTION = "exportCustomEqualizerProfiles"
 private const val EXPORT_OUTPUT = "exportCustomEqualizerProfilesOutput"
-private const val EXPORT_FILE_NAME = "openscq30-equalizer-profiles.json"
-private const val MAX_IMPORT_BYTES = 1024 * 1024
+private const val EXPORT_FILE_NAME = "openscl4-equalizer-profiles.json"
 
 /**
  * The saved profiles with their values. The library only gives the values of the profiles selected for export, so
@@ -122,7 +120,7 @@ internal fun ProfileCurve(values: List<Short>, equalizer: Equalizer, modifier: M
     )
 }
 
-/** Profiles from OpenSCQ30 1.x that haven't been moved to this device's saved profiles yet. */
+/** Legacy profiles that have yet to be migrated to this device's library. */
 @Composable
 internal fun LegacyProfilesBanner(
     profiles: List<LegacyEqualizerProfile>,
@@ -175,6 +173,10 @@ internal fun LegacyProfilesBanner(
     }
 }
 
+// Include the next-line separator treated as whitespace by Rust's str::trim.
+private fun profileLabel(name: String): String =
+    if (name.trim { it.isWhitespace() || it == '\u0085' } == name) name else "“$name”"
+
 /** One saved profile: tapping it applies it, and its menu shares or deletes it. */
 @Composable
 internal fun SavedProfileRow(
@@ -201,7 +203,7 @@ internal fun SavedProfileRow(
             if (inEffect) {
                 Icon(painterResource(R.drawable.check_24px), contentDescription = stringResource(R.string.in_effect))
             }
-            Text(label, modifier = Modifier.weight(1f).padding(start = if (inEffect) 8.dp else 0.dp))
+            Text(profileLabel(label), modifier = Modifier.weight(1f).padding(start = if (inEffect) 8.dp else 0.dp))
         }
         if (curve != null && equalizer != null) ProfileCurve(curve, equalizer)
         Box {
@@ -235,10 +237,10 @@ internal fun SavedProfileRow(
     }
 }
 
-internal fun shareProfiles(context: Context, profiles: List<TransferProfile>) {
+private fun shareProfiles(context: Context, document: String) {
     val send = Intent(Intent.ACTION_SEND)
         .setType("text/plain")
-        .putExtra(Intent.EXTRA_TEXT, profilesJson(profiles))
+        .putExtra(Intent.EXTRA_TEXT, document)
         .putExtra(Intent.EXTRA_TITLE, EXPORT_FILE_NAME)
     context.startActivity(Intent.createChooser(send, context.getString(R.string.sound_profile_share)))
 }
@@ -263,11 +265,15 @@ internal fun ProfileTransferSection(
     var importMessage by remember { mutableStateOf<TransferMessage?>(null) }
     var previewText by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingFile by rememberSaveable { mutableStateOf<String?>(null) }
-    val selected = profileNames.filter { it in chosen }.mapNotNull { savedProfiles[it] }
+    val selectedNames = profileNames.filter { it in chosen }
+    val selected = selectedNames.mapNotNull { savedProfiles[it] }
+    val document = remember(selected) { exportDocument(selected) }
+    val canExport = enabled && document != null && selected.size == selectedNames.size
 
     fun preview(text: String?) {
         val profiles = text?.let(::parseProfiles)
-        if (profiles.isNullOrEmpty()) {
+        if (profiles.isNullOrEmpty() || previewImport(profiles, profileNames, equalizer).isEmpty()) {
+            previewText = null
             importMessage = TransferMessage(context.getString(R.string.sound_profile_not_profiles), isError = true)
         } else {
             importMessage = null
@@ -291,13 +297,15 @@ internal fun ProfileTransferSection(
         if (uri != null) {
             scope.launch {
                 when (val read = withContext(Dispatchers.IO) { readText(context, uri) }) {
-                    is ReadResult.Text -> preview(read.text)
+                    is ProfileDocumentRead.Text -> preview(read.text)
 
-                    ReadResult.TooLarge ->
+                    ProfileDocumentRead.InvalidEncoding -> preview(null)
+
+                    ProfileDocumentRead.TooLarge ->
                         importMessage =
                             TransferMessage(context.getString(R.string.sound_profile_file_too_large), isError = true)
 
-                    ReadResult.Failed ->
+                    ProfileDocumentRead.Failed ->
                         importMessage =
                             TransferMessage(context.getString(R.string.sound_profile_file_read_failed), isError = true)
                 }
@@ -354,7 +362,7 @@ internal fun ProfileTransferSection(
                     )
                     profileNames.forEach { name ->
                         CheckRow(
-                            label = name,
+                            label = profileLabel(name),
                             checked = name in chosen,
                             enabled = enabled,
                             onCheckedChange = { chosen = if (it) chosen + name else chosen - name },
@@ -364,24 +372,25 @@ internal fun ProfileTransferSection(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Button(enabled = enabled && selected.isNotEmpty(), onClick = {
-                            shareProfiles(context, selected)
+                        Button(enabled = canExport, onClick = {
+                            document?.let { shareProfiles(context, it) }
                         }) {
                             ActionLabel(R.drawable.share_24px, R.string.sound_profile_share)
                         }
                         OutlinedButton(
-                            enabled = enabled && selected.isNotEmpty(),
+                            enabled = canExport,
                             onClick = {
-                                pendingFile = profilesJson(selected)
+                                pendingFile = document ?: return@OutlinedButton
                                 saveLauncher.launch(EXPORT_FILE_NAME)
                             },
                         ) { ActionLabel(R.drawable.file_download_24px, R.string.sound_profile_save_file) }
                         OutlinedButton(
-                            enabled = enabled && selected.isNotEmpty(),
+                            enabled = canExport,
                             onClick = {
+                                val text = document ?: return@OutlinedButton
                                 val label = context.getString(R.string.sound_profile_transfer_title)
                                 context.getSystemService<ClipboardManager>()
-                                    ?.setPrimaryClip(ClipData.newPlainText(label, profilesJson(selected)))
+                                    ?.setPrimaryClip(ClipData.newPlainText(label, text))
                                 // Android 13 and later show what was copied themselves
                                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
                                     val copied = context.getString(R.string.sound_profile_copied)
@@ -390,7 +399,11 @@ internal fun ProfileTransferSection(
                             },
                         ) { ActionLabel(R.drawable.content_copy_24px, R.string.sound_profile_copy) }
                     }
-                    exportMessage?.let { MessageText(it) }
+                    if (selected.isNotEmpty() && document == null) {
+                        MessageText(TransferMessage(stringResource(R.string.sound_profile_export_conflict), true))
+                    } else {
+                        exportMessage?.let { MessageText(it) }
+                    }
                 }
 
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
@@ -411,7 +424,8 @@ internal fun ProfileTransferSection(
                     }) { ActionLabel(R.drawable.content_paste_24px, R.string.sound_profile_paste) }
                     OutlinedButton(
                         enabled = enabled,
-                        onClick = { openLauncher.launch(arrayOf("application/json", "text/*")) },
+                        // The contents, not a provider's filename or MIME guess, determine whether this is a profile file.
+                        onClick = { openLauncher.launch(arrayOf("*/*")) },
                     ) {
                         ActionLabel(R.drawable.folder_open_24px, R.string.sound_profile_open_file)
                     }
@@ -423,7 +437,9 @@ internal fun ProfileTransferSection(
 
     previewText?.let { text ->
         ImportPreviewDialog(
-            items = previewImport(parseProfiles(text).orEmpty(), profileNames, equalizer),
+            items = remember(text, profileNames, equalizer) {
+                previewImport(parseProfiles(text).orEmpty(), profileNames, equalizer)
+            },
             equalizer = equalizer,
             onDismiss = { previewText = null },
             onImport = { count ->
@@ -555,32 +571,12 @@ private fun MessageText(message: TransferMessage) {
     )
 }
 
-private sealed interface ReadResult {
-    data class Text(val text: String) : ReadResult
-    data object TooLarge : ReadResult
-    data object Failed : ReadResult
-}
-
-private fun readText(context: Context, uri: Uri): ReadResult = try {
-    context.contentResolver.openInputStream(uri)?.use { stream ->
-        val out = ByteArrayOutputStream()
-        val buffer = ByteArray(8192)
-        var tooLarge = false
-        while (true) {
-            val read = stream.read(buffer)
-            if (read < 0) break
-            if (out.size() + read > MAX_IMPORT_BYTES) {
-                tooLarge = true
-                break
-            }
-            out.write(buffer, 0, read)
-        }
-        if (tooLarge) ReadResult.TooLarge else ReadResult.Text(out.toString(Charsets.UTF_8.name()))
-    } ?: ReadResult.Failed
+private fun readText(context: Context, uri: Uri): ProfileDocumentRead = try {
+    context.contentResolver.openInputStream(uri)?.use(::readProfileDocument) ?: ProfileDocumentRead.Failed
 } catch (_: java.io.IOException) {
-    ReadResult.Failed
+    ProfileDocumentRead.Failed
 } catch (_: SecurityException) {
-    ReadResult.Failed
+    ProfileDocumentRead.Failed
 }
 
 private fun writeText(context: Context, uri: Uri, text: String): Boolean = try {
@@ -671,7 +667,7 @@ internal fun ModularProfilesPage(
                                 setSettings(listOf(MODULAR_CUSTOM_PROFILE to option.toValue()))
                             },
                             onShare = saved?.let { profile ->
-                                { shareProfiles(context, listOf(profile)) }
+                                { exportDocument(listOf(profile))?.let { shareProfiles(context, it) } }
                             },
                             onDelete = {
                                 setSettings(

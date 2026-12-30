@@ -4,13 +4,13 @@
     <string name="sound_profile_eq_description">Choose a profile or adjust each frequency.</string>
     <string name="sound_profile_band_count">%1$d-band equalizer</string>
     <string name="sound_profile_db">dB</string>
-    <string name="sound_profile_read_only">This device only supports the built-in equalizer profiles.</string>
+    <string name="sound_profile_read_only">This device only supports factory equalizer presets.</string>
     <string name="sound_profile_connection_read_only">The equalizer cannot be changed while the device is reconnecting.</string>
     <string name="sound_profile_enter_values">Enter values</string>
     <string name="sound_profile_reset">Reset</string>
     <string name="sound_profile_save">Save profile</string>
     <string name="sound_profile_eq_unavailable">Equalizer values are unavailable for this device.</string>
-    <string name="sound_profile_saved_profiles">My profiles</string>
+    <string name="sound_profile_saved_profiles">Equalizer profiles</string>
     <string name="sound_profile_band_accessibility">%1$s, %2$s dB</string>
     <string name="sound_profile_chart_description">Equalizer curve. Drag to adjust a frequency, or use the sliders below.</string>
     <string name="sound_profile_precise_title">Precise adjustments</string>
@@ -23,7 +23,7 @@
     <string name="sound_profile_replace">Replace profile</string>
     <string name="sound_profile_save_short">Save</string>
     <string name="sound_profile_transfer_title">Import and export</string>
-    <string name="sound_profile_transfer_description">Share profiles, keep them in a file or move them to another phone.</string>
+    <string name="sound_profile_transfer_description">Share profiles, keep them in a file or move them to another phone or computer.</string>
     <string name="sound_profile_export_title">Export</string>
     <string name="sound_profile_select_all">Select all</string>
     <string name="sound_profile_share">Share</string>
@@ -54,13 +54,14 @@
         <item quantity="other">Imported %d profiles</item>
     </plurals>
     <plurals name="sound_profile_legacy_found">
-        <item quantity="one">%d profile from an older OpenSCQ30</item>
-        <item quantity="other">%d profiles from an older OpenSCQ30</item>
+        <item quantity="one">%d profile from an earlier version</item>
+        <item quantity="other">%d profiles from an earlier version</item>
     </plurals>
     <string name="sound_profile_legacy_description">Move them to your saved profiles to use them with this device.</string>
     <string name="sound_profile_migrate_all">Move all</string>
     <string name="sound_profile_legacy_show">Show</string>
     <string name="sound_profile_legacy_hide">Hide</string>
     <string name="sound_profile_more_named">More for %1$s</string>
+    <string name="sound_profile_export_conflict">If names differ only by surrounding spaces, select one profile at a time. Skip unnamed profiles.</string>
     <string name="sound_profile_export_empty">Save a profile to export it.</string>
 </resources>

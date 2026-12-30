@@ -3,12 +3,16 @@
 // columns, one per band.
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
-import { AppState, Actions, Page, EqBand, EqProfile, EqOutcome, ImportItem, TransferNote } from "../types.slint";
+import { AppState, Actions, Page, EqBand, EqProfile, EqOutcome, ProfileSaveState, ImportItem, TransferNote } from "../types.slint";
 import { Icon, IconButton, Button, ButtonKind, Chip, TextLink, Panel, PanelHeading, Note, Banner, Tag, ProfileCurve, MenuItem, CheckRow, TextField } from "../components/basics.slint";
 import { PageHeading } from "../shell.slint";
 import { DialogFrame, DialogBody, DialogActions, ConfirmDialog, DialogItemFocus } from "../components/dialog.slint";
 
 export global EqText {
+    public pure function profile-label(profile: EqProfile) -> string {
+        return profile.name-padded ? "“" + profile.name + "”" : profile.name;
+    }
+
     public pure function frequency(band: EqBand) -> string {
         return band.khz ? @tr("{} kHz", band.frequency) : @tr("{} Hz", band.frequency);
     }
@@ -22,6 +26,7 @@ export global EqText {
         if note == TransferNote.too-large { return @tr("The file is too large"); }
         if note == TransferNote.read-failed { return @tr("Could not read the file"); }
         if note == TransferNote.imported { return @tr("Imported {n} profile" | "Imported {n} profiles" % count); }
+        if note == TransferNote.profile-conflict { return @tr("Changes were not saved. Check the profile names and settings, then try again."); }
         if note == TransferNote.store-failed { return @tr("The profile library could not be updated. The saved entries are unchanged."); }
         return "";
     }
@@ -55,7 +60,7 @@ export global EqText {
                 : @tr("Equalizer values are unavailable for this device.");
         }
         if outcome == EqOutcome.not-ready { return @tr("The device is still nearby. Settings will return when it reconnects."); }
-        if outcome == EqOutcome.invalid { return @tr("This device only supports the built-in equalizer profiles."); }
+        if outcome == EqOutcome.invalid { return @tr("This device only supports factory equalizer presets."); }
         if outcome == EqOutcome.unconfirmed { return @tr("The change was sent, but the device did not confirm it. The last confirmed curve is shown."); }
         return "";
     }
@@ -299,7 +304,7 @@ component BandsPanel inherits Panel {
     }
     EqualizerChart { editable: !AppState.eq-read-only; }
     if AppState.eq-read-only: Text {
-        text: @tr("This device only supports the built-in equalizer profiles.");
+        text: @tr("This device only supports factory equalizer presets.");
         color: Theme.muted;
         font-size: Theme.font-small;
         wrap: word-wrap;
@@ -374,7 +379,7 @@ component BandsPanel inherits Panel {
             has-icon: true;
             icon: Icons.save;
             clicked => {
-                AppState.eq-save-problem = 0;
+                AppState.eq-save-state = ProfileSaveState.editing;
                 AppState.eq-saving = true;
             }
         }
@@ -389,7 +394,7 @@ component ProfileRow inherits Rectangle {
     border-radius: 14px;
     background: touch.has-hover && enabled ? Theme.hover : transparent;
     accessible-role: button;
-    accessible-label: profile.name;
+    accessible-label: EqText.profile-label(profile);
     accessible-action-default => { if enabled { Actions.eq-apply(profile.name); } }
     touch := TouchArea {
         enabled: root.enabled;
@@ -411,7 +416,7 @@ component ProfileRow inherits Rectangle {
             HorizontalLayout {
                 spacing: 8px;
                 Text {
-                    text: root.profile.name;
+                    text: EqText.profile-label(root.profile);
                     color: Theme.text;
                     font-weight: 600;
                     overflow: elide;
@@ -472,7 +477,7 @@ component ProfileRow inherits Rectangle {
 component SavedProfiles inherits Panel {
     in property <bool> enabled: true;
     PanelHeading {
-        text: @tr("My profiles");
+        text: @tr("Equalizer profiles");
         icon: Icons.save;
     }
     if AppState.eq-profiles.length == 0: Text {
@@ -487,7 +492,7 @@ component SavedProfiles inherits Panel {
     }
 }
 
-// Profiles of OpenSCQ30 1.x that this device's saved profiles don't have yet.
+// Legacy profiles that have yet to be migrated to this device's library.
 component LegacyBanner inherits Rectangle {
     border-radius: 15px;
     background: Theme.primary-container;
@@ -572,10 +577,18 @@ component ExportBlock inherits VerticalLayout {
             toggled(checked) => { Actions.eq-export-choose("", checked); }
         }
         for profile in AppState.eq-profiles: CheckRow {
-            text: profile.name;
+            text: EqText.profile-label(profile);
             checked: profile.export;
             toggled(checked) => { Actions.eq-export-choose(profile.name, checked); }
         }
+    }
+    if AppState.eq-profiles.length > 0 && AppState.eq-export-conflict: Text {
+        text: @tr("If names differ only by surrounding spaces, select one profile at a time. Skip unnamed profiles.");
+        accessible-role: text;
+        accessible-label: self.text;
+        color: Theme.error;
+        font-size: Theme.font-small;
+        wrap: word-wrap;
     }
     if AppState.eq-profiles.length > 0: HorizontalLayout {
         spacing: 8px;
@@ -585,14 +598,14 @@ component ExportBlock inherits VerticalLayout {
             kind: ButtonKind.soft;
             has-icon: true;
             icon: Icons.download;
-            enabled: AppState.eq-export-count > 0;
+            enabled: AppState.eq-export-count > 0 && !AppState.eq-export-conflict;
             clicked => { Actions.eq-export-file(); }
         }
         Button {
             text: @tr("Copy");
             has-icon: true;
             icon: Icons.copy;
-            enabled: AppState.eq-export-count > 0;
+            enabled: AppState.eq-export-count > 0 && !AppState.eq-export-conflict;
             clicked => { Actions.eq-export-copy(); }
         }
     }
@@ -643,7 +656,7 @@ component TransferPanel inherits Panel {
         icon: Icons.folder;
     }
     Text {
-        text: @tr("Share profiles, keep them in a file or move them to another computer.");
+        text: @tr("Share profiles, keep them in a file or move them to another phone or computer.");
         color: Theme.muted;
         font-size: Theme.font-small;
         wrap: word-wrap;
@@ -785,17 +798,17 @@ export component SaveProfileDialog inherits DialogFrame {
             name := TextField {
                 label: @tr("Name");
                 placeholder: @tr("My sound");
-                edited => { AppState.eq-save-problem = 0; }
-                accepted => { Actions.eq-save(name.text, AppState.eq-save-problem == 2); }
+                edited => { AppState.eq-save-state = ProfileSaveState.editing; }
+                accepted => { Actions.eq-save(name.text, AppState.eq-save-state == ProfileSaveState.confirm-replace); }
                 init => { self.focus(); }
             }
-            if AppState.eq-save-problem == 1: Text {
-                text: @tr("Enter a profile name.");
-                color: Theme.error;
-                font-size: Theme.font-small;
-            }
-            if AppState.eq-save-problem == 2: Text {
-                text: @tr("A profile named “{}” already exists. Replace its saved values?", AppState.eq-save-existing);
+            if AppState.eq-save-state != ProfileSaveState.editing: Text {
+                text: AppState.eq-save-state == ProfileSaveState.empty-name ? @tr("Enter a profile name.")
+                    : AppState.eq-save-state == ProfileSaveState.confirm-replace
+                        ? @tr("A profile named “{}” already exists. Replace its saved values?", AppState.eq-save-existing)
+                        : EqText.note(AppState.transfer-note, 0);
+                accessible-role: text;
+                accessible-label: self.text;
                 color: Theme.error;
                 font-size: Theme.font-small;
                 wrap: word-wrap;
@@ -807,11 +820,11 @@ export component SaveProfileDialog inherits DialogFrame {
                 clicked => { AppState.eq-saving = false; }
             }
             Button {
-                text: AppState.eq-save-problem == 2 ? @tr("Replace profile") : @tr("Save");
+                text: AppState.eq-save-state == ProfileSaveState.confirm-replace ? @tr("Replace profile") : @tr("Save");
                 kind: ButtonKind.primary;
                 has-icon: true;
                 icon: Icons.save;
-                clicked => { Actions.eq-save(name.text, AppState.eq-save-problem == 2); }
+                clicked => { Actions.eq-save(name.text, AppState.eq-save-state == ProfileSaveState.confirm-replace); }
             }
         }
     }

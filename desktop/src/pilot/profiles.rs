@@ -30,12 +30,12 @@ use openscl4_session::QuickPresetValues;
 use openscq30_lib::{
     client::{
         SettingMap,
-        equalizer::TransferProfile,
+        equalizer::{TransferProfile, profile_write_name, validated_import},
         presets::{PresetStatus, preset_summary},
         saved_presets::{quick_preset_values, saved_curve, stored_mode_name},
         sound_mode::{self, ambient_mode, scale_mode, sound_mode_scale_settings},
     },
-    equalizer_profiles::{ProfileConstraints, validate_profile},
+    equalizer_profiles::ProfileConstraints,
     settings::{Equalizer, Range, Setting, SettingId, Value},
     storage::{QuickPreset as SharedPreset, QuickPresetField as SharedField},
 };
@@ -71,6 +71,8 @@ pub(super) enum LibraryError {
     PresetExists,
     /// A profile in an imported file is not usable with the confirmed model.
     InvalidProfile,
+    /// The target is ambiguous or has changed since this window displayed it.
+    ProfileConflict,
     /// The preset an editor action names is not stored.
     UnknownPreset,
     /// The confirmed model has no visible equalizer curve, so profiles cannot be imported or exported.
@@ -87,6 +89,7 @@ impl LibraryError {
             Self::EmptyName => "ProfileStore(EmptyName)".to_string(),
             Self::EmptyPreset => "ProfileStore(EmptyPreset)".to_string(),
             Self::PresetExists => "ProfileStore(PresetExists)".to_string(),
+            Self::ProfileConflict => "ProfileStore(ProfileConflict)".to_string(),
             Self::InvalidProfile => "ProfileStore(InvalidProfile)".to_string(),
             Self::UnknownPreset => "ProfileStore(UnknownPreset)".to_string(),
             Self::NoEqualizer => "ProfileStore(NoEqualizer)".to_string(),
@@ -238,6 +241,14 @@ impl Library {
         presets
     }
 
+    pub(super) fn profile_write_name<'a>(
+        &'a self,
+        model: ModelDriver,
+        name: &'a str,
+    ) -> Option<&'a str> {
+        resolve_profile_name(self.snapshot(), model, name)
+    }
+
     /// Saves a profile or replaces the saved values of an existing name and commits the store.
     pub(super) fn save_profile(
         &mut self,
@@ -245,28 +256,43 @@ impl Library {
         name: &str,
         gains: &[i16],
     ) -> Result<(), LibraryError> {
-        let name = checked_name(name)?;
-        self.upsert_profiles([EqualizerProfile {
-            key: key(model, name),
-            volume_adjustments: gains.to_vec(),
-        }])
+        if name.trim().is_empty() {
+            return Err(LibraryError::EmptyName);
+        }
+        self.upsert_profiles(model, [(name, gains.to_vec())])
     }
 
-    fn upsert_profiles(
+    fn upsert_profiles<'a>(
         &mut self,
-        profiles: impl IntoIterator<Item = EqualizerProfile>,
+        model: ModelDriver,
+        updates: impl IntoIterator<Item = (&'a str, Vec<i16>)>,
     ) -> Result<(), LibraryError> {
-        self.update_snapshot(None, |snapshot| {
-            let saved = &mut snapshot.equalizer_profiles;
-            for profile in profiles {
-                match saved.iter_mut().find(|entry| entry.key == profile.key) {
-                    Some(entry) => *entry = profile,
-                    None => saved.push(profile),
+        let written = self.update_snapshot(None, |shown, current| {
+            for (requested, volume_adjustments) in updates {
+                // A concurrent save can turn a new key into a replacement, or change which
+                // legacy spelling the preview refers to. Reject the entire batch in that case.
+                let Some(name) = resolve_profile_name(shown, model, requested) else {
+                    return false;
+                };
+                if resolve_profile_name(current, model, requested) != Some(name)
+                    || current.equalizer_profile(key_model(model), name)
+                        != shown.equalizer_profile(key_model(model), name)
+                {
+                    return false;
+                }
+                let key = key(model, name);
+                let saved = &mut current.equalizer_profiles;
+                match saved.iter_mut().find(|entry| entry.key == key) {
+                    Some(entry) => entry.volume_adjustments = volume_adjustments,
+                    None => saved.push(EqualizerProfile {
+                        key,
+                        volume_adjustments,
+                    }),
                 }
             }
             true
         })?;
-        Ok(())
+        written.then_some(()).ok_or(LibraryError::ProfileConflict)
     }
 
     /// Edit the latest snapshot under the store lock. Replaying a window snapshot
@@ -275,7 +301,7 @@ impl Library {
     fn update_snapshot(
         &mut self,
         selected: Option<&QuickPresetRevision>,
-        update: impl FnOnce(&mut ProfileSnapshot) -> bool,
+        update: impl FnOnce(&ProfileSnapshot, &mut ProfileSnapshot) -> bool,
     ) -> Result<bool, LibraryError> {
         if self.unreadable {
             return Err(LibraryError::Unreadable);
@@ -288,7 +314,7 @@ impl Library {
             let mut library = latest
                 .map(|value| value.library.clone())
                 .unwrap_or_default();
-            changed = update(&mut library.snapshot);
+            changed = update(self.snapshot(), &mut library.snapshot);
             changed.then_some(library)
         })?;
         self.refresh()?;
@@ -320,7 +346,7 @@ impl Library {
         current: Current,
     ) -> Result<(), LibraryError> {
         let preset = Self::capture_preset(model, name, current)?;
-        self.update_snapshot(None, |snapshot| {
+        self.update_snapshot(None, |_, snapshot| {
             if snapshot
                 .quick_preset(&preset.key.model, &preset.key.name)
                 .is_some()
@@ -342,7 +368,7 @@ impl Library {
         current: Current,
     ) -> Result<(), LibraryError> {
         let preset = Self::capture_preset(model, name, current)?;
-        self.update_snapshot(None, |snapshot| {
+        self.update_snapshot(None, |_, snapshot| {
             let saved = &mut snapshot.quick_presets;
             match saved.iter_mut().find(|entry| entry.key == preset.key) {
                 Some(entry) => *entry = preset,
@@ -433,17 +459,9 @@ impl Library {
             return Err(LibraryError::NoEqualizer);
         };
         let constraints = ProfileConstraints::from(&equalizer);
-        let mut validated = Vec::with_capacity(profiles.len());
-        for profile in profiles {
-            let name = checked_name(&profile.name)?;
-            let gains = validate_profile(profile, &constraints)
-                .map_err(|_| LibraryError::InvalidProfile)?;
-            validated.push(EqualizerProfile {
-                key: key(model, name),
-                volume_adjustments: gains,
-            });
-        }
-        self.upsert_profiles(validated)?;
+        let validated =
+            validated_import(profiles, &constraints).ok_or(LibraryError::InvalidProfile)?;
+        self.upsert_profiles(model, validated)?;
         Ok(profiles.len())
     }
 
@@ -465,7 +483,7 @@ impl Library {
         if updates.is_empty() {
             return Err(LibraryError::EmptyPreset);
         }
-        self.update_snapshot(Some(&selected), |snapshot| {
+        self.update_snapshot(Some(&selected), |_, snapshot| {
             let Some(preset) = snapshot
                 .quick_presets
                 .iter_mut()
@@ -576,13 +594,17 @@ impl Library {
         {
             return Ok(false);
         }
-        let key = key(model, name);
-        self.update_snapshot(None, |snapshot| {
-            let profiles = &mut snapshot.equalizer_profiles;
-            let before = profiles.len();
-            profiles.retain(|saved| saved.key != key);
-            profiles.len() != before
-        })
+        let removed = self.update_snapshot(None, |shown, current| {
+            let model = key_model(model);
+            if current.equalizer_profile(model, name) != shown.equalizer_profile(model, name) {
+                return false;
+            }
+            current
+                .equalizer_profiles
+                .retain(|entry| entry.key.model != model || entry.key.name != name);
+            true
+        })?;
+        removed.then_some(true).ok_or(LibraryError::ProfileConflict)
     }
 
     pub(super) fn refresh(&mut self) -> Result<(), LibraryError> {
@@ -592,6 +614,21 @@ impl Library {
         self.versioned = self.store.load_versioned_library()?.unwrap_or_default();
         Ok(())
     }
+}
+
+fn resolve_profile_name<'a>(
+    snapshot: &'a ProfileSnapshot,
+    model: ModelDriver,
+    name: &'a str,
+) -> Option<&'a str> {
+    profile_write_name(
+        name,
+        snapshot
+            .equalizer_profiles
+            .iter()
+            .filter(|profile| profile.key.model == key_model(model))
+            .map(|profile| profile.key.name.as_str()),
+    )
 }
 
 /// A save needs a name the profile and preset lists can tell apart.
@@ -1328,6 +1365,136 @@ mod tests {
     const VISIBLE_GAINS: [f64; 8] = [-12.0, 0.0, 13.4, 0.0, 0.0, 0.0, 0.0, 0.0];
 
     #[test]
+    fn a_concurrent_writer_cannot_change_the_previewed_profile_target() {
+        let model = ModelDriver::A3954;
+        for external_name in ["Дом", " Дом "] {
+            let directory = tempfile::tempdir().unwrap();
+            let mut import_window = library(&directory);
+            let mut save_window = library(&directory);
+            let external = ProfileSnapshot {
+                equalizer_profiles: vec![EqualizerProfile {
+                    key: key(model, external_name),
+                    volume_adjustments: vec![20; 8],
+                }],
+                quick_presets: Vec::new(),
+            };
+            store(&directory).replace(&external).unwrap();
+
+            let profiles = [
+                imported("Дорога", &VISIBLE_GAINS),
+                imported("Дом", &VISIBLE_GAINS),
+            ];
+            import_window
+                .import_profiles(model, &profiles)
+                .expect_err("a previewed new key now targets another writer's profile");
+            assert_eq!(store(&directory).load().unwrap(), Some(external.clone()));
+            save_window
+                .save_profile(model, "Дом", &gains(60))
+                .expect_err("an unseen replacement needs confirmation");
+            assert_eq!(store(&directory).load().unwrap(), Some(external));
+        }
+    }
+
+    #[test]
+    fn padded_profile_import_reports_the_replacement_it_commits() {
+        use super::super::app_transfer::{export_text, import_preview};
+
+        let directory = tempfile::tempdir().unwrap();
+        let mut active = library(&directory);
+        let model = ModelDriver::A3954;
+        let equalizer = crate::equalizer::core_equalizer(model).unwrap();
+        active.save_profile(model, "Дом", &[0; 8]).unwrap();
+
+        let text = export_text(&[imported(" Дом ", &VISIBLE_GAINS)]);
+        let preview = import_preview(&text, Some(&equalizer), &["Дом".into()]).unwrap();
+        assert!(!preview.blocked);
+        assert_eq!(preview.items[0].status, 1, "warn before overwriting Дом");
+        assert_eq!(preview.items[0].name.as_str(), "Дом");
+        assert_eq!(active.import_profiles(model, &preview.profiles).unwrap(), 1);
+        let (reopened, error) = Library::open(store(&directory));
+        assert!(error.is_none());
+        let saved = reopened.profiles(model);
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].key.name, "Дом");
+        assert_eq!(saved[0].volume_adjustments, [-120, 0, 134, 0, 0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn a_unique_legacy_key_is_reused_by_preview_save_and_import() {
+        use super::super::app_transfer::{export_text, import_preview};
+
+        let directory = tempfile::tempdir().unwrap();
+        let model = ModelDriver::A3954;
+        store(&directory)
+            .replace(&ProfileSnapshot {
+                equalizer_profiles: vec![EqualizerProfile {
+                    key: key(model, " Дом "),
+                    volume_adjustments: vec![0; 8],
+                }],
+                quick_presets: Vec::new(),
+            })
+            .unwrap();
+        let mut active = library(&directory);
+        for alias in ["Дом", "  Дом  "] {
+            let text = export_text(&[imported(alias, &VISIBLE_GAINS)]);
+            let preview = import_preview(&text, None, &[" Дом ".into()]).unwrap();
+            assert_eq!(preview.items[0].status, 1, "{alias:?}");
+            assert_eq!(preview.items[0].name.as_str(), " Дом ");
+            active.import_profiles(model, &preview.profiles).unwrap();
+            assert_eq!(active.profiles(model)[0].volume_adjustments[0], -120);
+            active.save_profile(model, alias, &[0; 8]).unwrap();
+            let reopened = store(&directory).load().unwrap().unwrap();
+            assert_eq!(reopened.equalizer_profiles.len(), 1);
+            assert_eq!(reopened.equalizer_profiles[0].key.name, " Дом ");
+            assert_eq!(reopened.equalizer_profiles[0].volume_adjustments[0], 0);
+        }
+    }
+
+    #[test]
+    fn legacy_profile_keys_survive_export_and_ambiguous_documents_are_rejected() {
+        use super::super::app_transfer::{export_text, exported_profiles, import_preview};
+
+        let directory = tempfile::tempdir().unwrap();
+        let model = ModelDriver::A3954;
+        let equalizer = crate::equalizer::core_equalizer(model).unwrap();
+        let names = ["Дом".to_owned(), " Дом ".to_owned()];
+        let snapshot = ProfileSnapshot {
+            equalizer_profiles: names
+                .iter()
+                .enumerate()
+                .map(|(i, name)| EqualizerProfile {
+                    key: key(model, name),
+                    volume_adjustments: vec![i as i16 * 10; 8],
+                })
+                .collect(),
+            quick_presets: Vec::new(),
+        };
+        store(&directory).replace(&snapshot).unwrap();
+        let mut active = library(&directory);
+        for name in &names {
+            let selected = active.export_values(model, std::slice::from_ref(name));
+            let text = export_text(&exported_profiles(selected, &equalizer));
+            let preview = import_preview(&text, Some(&equalizer), &names).unwrap();
+            assert_eq!(preview.items[0].name.as_str(), name);
+            assert_eq!(preview.items[0].status, 1);
+            active.import_profiles(model, &preview.profiles).unwrap();
+        }
+        let both = exported_profiles(active.export_values(model, &names), &equalizer);
+        assert_eq!(both.len(), 2);
+        assert!(import_preview(&export_text(&both), Some(&equalizer), &names).is_none());
+        active
+            .import_profiles(model, &both)
+            .expect_err("ambiguous profile names cannot be committed");
+        let alias = [imported("  Дом  ", &VISIBLE_GAINS)];
+        assert!(import_preview(&export_text(&alias), Some(&equalizer), &names).is_none());
+        active.import_profiles(model, &alias).unwrap_err();
+        active.save_profile(model, "  Дом  ", &[0; 8]).unwrap_err();
+        assert_eq!(store(&directory).load().unwrap(), Some(snapshot));
+        assert!(active.delete_profile(model, " Дом ").unwrap());
+        assert!(active.profile_values(model, "Дом").is_some());
+    }
+
+    #[test]
     fn saving_a_profile_preserves_external_preset_edits() {
         assert_external_presets_survive(|library, model| {
             library.save_profile(model, "Дома", &gains(60)).unwrap();
@@ -1519,6 +1686,7 @@ mod tests {
             // Out of the measured -12.0..=+13.4 dB range.
             ("Громкий", vec![20.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
             ("Безымянный", vec![0.0; 8]),
+            (" Должен сохраниться ", vec![0.0; 8]),
         ] {
             let name = if name == "Безымянный" {
                 "  "

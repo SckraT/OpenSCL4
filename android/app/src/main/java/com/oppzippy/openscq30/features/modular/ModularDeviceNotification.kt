@@ -103,7 +103,7 @@ internal object ModularDeviceNotification {
         val openId = revision.sessionToken?.openId
         val builder = NotificationCompat.Builder(context, DeviceService.NOTIFICATION_CHANNEL_ID)
             .setOnlyAlertOnce(true)
-            .setSmallIcon(R.drawable.openscq30_logo_foreground)
+            .setSmallIcon(R.drawable.openscl4_logo_foreground)
             .setContentTitle(title)
             .setContentText(text)
             .setContentIntent(openApp)

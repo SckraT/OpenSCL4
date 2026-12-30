@@ -88,7 +88,7 @@ fun ModularPilotScreen(
             TopAppBar(
                 title = {
                     Text(
-                        stringResource(R.string.modular_pilot_title),
+                        stringResource(R.string.modular_demo_title),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -372,7 +372,7 @@ private fun StoredPresetsCard(
                 if (stored.omittedFields > 0) {
                     Text(
                         stringResource(
-                            R.string.modular_pilot_stored_preset_omitted,
+                            R.string.modular_demo_stored_preset_omitted,
                             stored.omittedFields,
                         ),
                         style = MaterialTheme.typography.bodySmall,

@@ -125,7 +125,7 @@ class AutoConnectService : LifecycleService() {
     }
 
     private fun buildNotification() = Notification.Builder(this, NOTIFICATION_CHANNEL_ID).setOngoing(true)
-        .setOnlyAlertOnce(true).setSmallIcon(R.drawable.openscq30_logo_foreground).setContentTitle(
+        .setOnlyAlertOnce(true).setSmallIcon(R.drawable.openscl4_logo_foreground).setContentTitle(
             getString(R.string.auto_connect_waiting_for_device),
         ).setContentText(getString(R.string.auto_connect_waiting_for_device_description)).setContentIntent(
             PendingIntent.getActivity(

@@ -93,7 +93,7 @@
     "owner": "#591",
     "reason": "System-surface migration still references the current Kotlin namespace, existing resources, and session types.",
     "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
-    "sha256": "ce8bfb4021013108a04f5235bee9f34d8154e20be933185f7751469e1932b455"
+    "sha256": "ed7f0b25e651dfd96030dd6dfe47a25de4306c509f738f8c976853326368707d"
   },
   "android/app/src/main/java/com/oppzippy/openscq30/features/migration/LegacyProfileMigration.kt": {
     "owner": "#591",
@@ -111,7 +111,7 @@
     "owner": "#591",
     "reason": "System-surface migration still references the current Kotlin namespace, existing resources, and session types.",
     "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
-    "sha256": "37e0b0d282895a2ae7b4a32cbe90e67c23e4db74845f09c8ad55b3bb6ee118bf"
+    "sha256": "715a0dfead5f36928ca2362d02c311f49c195023203a42323b26bc0df328064f"
   },
   "android/app/src/main/java/com/oppzippy/openscq30/features/modular/ModularDeviceService.kt": {
     "owner": "#591",
@@ -215,6 +215,18 @@
     "review": "Reassess with #587 and #591; keep the exact 1.x filename where required for direct updates.",
     "sha256": "b0773c14a9fd830b1e046caecd8788281aeba024e5b150c7ee03095fe14e07e1"
   },
+  "android/app/src/main/java/com/oppzippy/openscq30/ui/sound/EqualizerProfileTransfer.kt": {
+    "owner": "#591",
+    "reason": "Save and import previews resolve profile keys through the current generated UniFFI binding.",
+    "review": "Remove with the Kotlin and namespace migration in #591.",
+    "sha256": "fb5759b6d1ca58ac9089758f1fea1f1b48cab82835e279237911b3b38bd31f86"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/ui/sound/ProfileDocumentRead.kt": {
+    "owner": "#591",
+    "reason": "The Android document reader and regression test share the existing application package until the staged package migration.",
+    "review": "Remove this exception when the package and directory are migrated in #591.",
+    "sha256": "a5d15c1b0155f6b21fb471b7a86202a7de91d18f036da809a278ffd86635fafb"
+  },
   "android/app/src/main/java/com/oppzippy/openscq30/widget/PinnedWidgetInitialization.kt": {
     "owner": "#572",
     "reason": "The literal worker name and prior cached JSON are required for direct updates that skip the transition release.",
@@ -225,7 +237,7 @@
     "owner": "#591",
     "reason": "System-surface migration still references the current Kotlin namespace, existing resources, and session types.",
     "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
-    "sha256": "bce4ba126c16153d7e922f24ab4a613fe503ecea64906dca39e2ccb8d3ada16d"
+    "sha256": "c365bc6f4a2c0ce594f6d409f445b6cb9b86c8fd1407bd5db8a6aa4af5bcd48a"
   },
   "android/app/src/main/java/com/oppzippy/openscq30/widget/SettingWidgetWorkerFactory.kt": {
     "owner": "#591",
@@ -243,7 +255,7 @@
     "owner": "#555",
     "reason": "One shared link credits the project by Kyle Scheuing and contributors in every locale.",
     "review": "Check the attribution and destination when changing the link or moving it.",
-    "sha256": "a4adbf337852bb88a794e53763f69ad4b0f401c5378044552db3d66ccba87635"
+    "sha256": "bd6412ecff0de415346e356f53bc43e90077840b6eb22772dc94602684bb74a3"
   },
   "android/app/src/test/java/com/oppzippy/openscq30/features/migration/LegacyProfileMigrationBridgeTest.kt": {
     "owner": "#591",
@@ -389,6 +401,18 @@
     "review": "Remove with the Kotlin and namespace migration in #591.",
     "sha256": "90c334cca0a7e61f382ae0f6af49548dcaf6eb1538b87b5902e3d51afb2cd262"
   },
+  "android/app/src/test/java/com/oppzippy/openscq30/ui/sound/ProfileDocumentTest.kt": {
+    "owner": "#591",
+    "reason": "The Android document reader and regression test share the existing application package until the staged package migration.",
+    "review": "Remove this exception when the package and directory are migrated in #591.",
+    "sha256": "7efb01a0c5d020b0beeb23c0922cb69af035074c94d32223598b98ea3fee430e"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/ui/sound/ProfileExportRobolectricTest.kt": {
+    "owner": "#591",
+    "reason": "The profile export UI regression uses the current Android test package and generated resources.",
+    "review": "Remove with the Kotlin and namespace migration in #591.",
+    "sha256": "be687280c2dd5b671a09a978268e6b36f4f1310db295e5ff3825f3c718a9b546"
+  },
   "android/app/src/test/java/com/oppzippy/openscq30/widget/SettingWidgetStateTest.kt": {
     "owner": "#591",
     "reason": "System-surface migration still references the current Kotlin namespace, existing resources, and session types.",
@@ -442,6 +466,12 @@
     "reason": "Negative environment and directory tests prove the former override and original-client database are never selected.",
     "review": "Retain the negative isolation tests; review deliberate remaining references in #593.",
     "sha256": "2bed47cff9a6e046af06a535a1bcf05afdf0486b4972b54821abb639ee71f9a6"
+  },
+  "desktop/src/pilot/app_transfer.rs": {
+    "owner": "#582",
+    "reason": "An explicit historical filename in the regression test proves legacy files remain accepted.",
+    "review": "Keep only the compatibility input; revisit with the staged Desktop path migration.",
+    "sha256": "060e59a7d6050af53efd67b22c279506a225810df9255e6652f095f3f73c0e72"
   },
   "desktop/src/pilot/app_wiring.rs": {
     "owner": "#585",
@@ -561,13 +591,19 @@
     "owner": "#593",
     "reason": "The registry keys name existing Android source paths for the staged session and package migrations.",
     "review": "Recompute on each path change and drop this entry with the last affected key in #587 and #591.",
-    "sha256": "1a6d6ac68977e562b3ad9c54107215e66729cf3e0d1b871e3cc0a2a22b04b0fc"
+    "sha256": "596eab91588feab2fd21f827f2f03ca2019888dc4cafcf36e8eea4ee87871e03"
   },
   "scripts/dedup_metrics.py": {
     "owner": "#553",
     "reason": "Reproduce the original four-area measurement on the pinned source snapshot.",
     "review": "Remove the old selection when comparison with the pre-migration snapshot is retired.",
     "sha256": "e9d99903c774ade73dd4613b578773c74b77182fd29ee78031fa40ffb0ba8122"
+  },
+  "scripts/tests/test_client_surface_names.py": {
+    "owner": "#582",
+    "reason": "Negative names checks, existing technical paths and upstream credit verify current client-facing identity.",
+    "review": "Remove technical path references after the staged path renames; retain the compatibility and attribution checks.",
+    "sha256": "7ae432043974a678b3e1860348b06be43dde975d17a0755597c5c00ba1cfa3c8"
   },
   "scripts/tests/test_public_command.py": {
     "owner": "#593",

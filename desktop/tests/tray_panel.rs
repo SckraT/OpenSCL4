@@ -928,7 +928,7 @@ mod tests {
         assert_eq!("Matches current settings", description(&trip));
         assert_eq!(Some(true), music.accessible_checkable());
         assert_eq!(Some(true), music.accessible_checked());
-        assert_eq!("Applied", description(&music));
+        assert_eq!("Last applied preset", description(&music));
 
         button(panel, "Work").invoke_accessible_default_action();
         assert_eq!(
@@ -952,7 +952,7 @@ mod tests {
             tree(panel)
         );
         assert_eq!(
-            "Applied",
+            "Last applied preset",
             description(&button(panel, "Music")),
             "a confirmed applied preset keeps its confirmed state while another waits"
         );
@@ -1037,7 +1037,7 @@ mod tests {
         assert_eq!(Some(false), trip.accessible_enabled());
         assert_eq!("Waiting for confirmation", description(&trip));
         let music = button(panel, "Music");
-        assert_eq!("Applied", description(&music));
+        assert_eq!("Last applied preset", description(&music));
         assert_eq!(Some(false), music.accessible_enabled());
 
         noise.invoke_accessible_default_action();

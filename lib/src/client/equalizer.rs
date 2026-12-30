@@ -1,6 +1,8 @@
 //! Equalizer values and the profile file format, as android/app/src/main/java/com/oppzippy/openscq30/ui/sound/
 //! EqualizerProfileTransfer.kt and SoundEqualizerPage.kt handle them.
 
+use std::collections::HashSet;
+
 use openscl4_models::{
     A3116_CUSTOM_PRESET_ID, DeviceState, EQUALIZER_BANDS, EqualizerSetting,
     LEGACY_CUSTOM_PRESET_ID, ModelDriver,
@@ -146,6 +148,60 @@ pub fn parse_profiles(text: &str) -> Option<Vec<TransferProfile>> {
     equalizer_profiles::parse_profiles(text.trim()).ok()
 }
 
+/// Prefer the exact key, then a single older spelling with extra whitespace.
+/// Only a new profile receives the trimmed spelling. Reject an ambiguous
+/// alias even if one of the stored keys happens to have no padding.
+pub fn profile_write_name<'a>(
+    name: &'a str,
+    stored: impl Iterator<Item = &'a str>,
+) -> Option<&'a str> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let mut matched = None;
+    let mut ambiguous = false;
+    for key in stored {
+        if key == name {
+            return Some(key);
+        }
+        if key.trim() == trimmed {
+            ambiguous = matched.is_some();
+            matched = Some(key);
+        }
+    }
+    (!ambiguous).then_some(matched.unwrap_or(trimmed))
+}
+
+/// A file must be unambiguous even in a fresh library. A mixed document
+/// with "A" and " A " cannot safely round-trip between clients.
+fn distinct_names(profiles: &[TransferProfile]) -> bool {
+    let mut seen = HashSet::new();
+    !profiles.is_empty()
+        && profiles.iter().all(|profile| {
+            let name = profile.name.trim();
+            !name.is_empty() && seen.insert(name)
+        })
+}
+
+/// Validate the entire document before either client mutates its store.
+/// Keep the original name until the write can resolve it against saved keys.
+pub fn validated_import<'a>(
+    profiles: &'a [TransferProfile],
+    limits: &ProfileConstraints,
+) -> Option<Vec<(&'a str, Vec<i16>)>> {
+    if !distinct_names(profiles) {
+        return None;
+    }
+    profiles
+        .iter()
+        .map(|profile| {
+            let values = equalizer_profiles::validate_profile(profile, limits).ok()?;
+            Some((profile.name.as_str(), values))
+        })
+        .collect()
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImportStatus {
     New,
@@ -163,15 +219,22 @@ impl ImportStatus {
 /// What importing would do with each profile, checked the way the library checks it: the device's number of bands,
 /// and each value within its range once scaled to the device's precision. Without the device's equalizer (while only
 /// one earbud is connected) only the names are compared, and the library checks the rest.
+/// An empty preview rejects files with blank, duplicate or ambiguous names as a whole.
 pub fn preview_import(
     profiles: &[TransferProfile],
     existing_names: &[&str],
     equalizer: Option<&Equalizer>,
 ) -> Vec<ImportStatus> {
+    if !distinct_names(profiles) {
+        return Vec::new();
+    }
     let constraints = equalizer.map(ProfileConstraints::from);
-    profiles
-        .iter()
-        .map(|profile| {
+    let mut statuses = Vec::with_capacity(profiles.len());
+    for profile in profiles {
+        let Some(name) = profile_write_name(&profile.name, existing_names.iter().copied()) else {
+            return Vec::new();
+        };
+        statuses.push(
             match constraints
                 .as_ref()
                 .map(|limits| equalizer_profiles::validate_profile(profile, limits))
@@ -180,11 +243,12 @@ pub fn preview_import(
                     ImportStatus::WrongBandCount
                 }
                 Some(Err(ProfileValidationError::OutOfRange { .. })) => ImportStatus::OutOfRange,
-                _ if existing_names.contains(&profile.name.as_str()) => ImportStatus::Replaces,
+                _ if existing_names.contains(&name) => ImportStatus::Replaces,
                 _ => ImportStatus::New,
-            }
-        })
-        .collect()
+            },
+        );
+    }
+    statuses
 }
 
 /// A value the user typed, in decibels with a point or a comma, in device units. Rejects overflow, values out of the
@@ -261,7 +325,10 @@ pub fn frequency(hz: u16) -> (String, bool) {
 pub fn unmigrated<'a, T>(legacy: &'a [(String, T)], custom_names: &[&str]) -> Vec<&'a (String, T)> {
     legacy
         .iter()
-        .filter(|(name, _)| !custom_names.contains(&name.as_str()))
+        .filter(|(name, _)| {
+            profile_write_name(name, custom_names.iter().copied())
+                .is_some_and(|key| !custom_names.contains(&key))
+        })
         .collect()
 }
 
@@ -312,10 +379,52 @@ mod tests {
     }
 
     #[test]
+    fn both_clients_share_the_same_cyrillic_profile_document() {
+        let reference = include_str!("../../tests/fixtures/profile_exchange.json").trim();
+        let profiles = vec![
+            profile("В дороге", &[-12.0, 0.0, 13.4, 0.0, 0.0, 0.0, 0.0, 0.0]),
+            profile("Тихий", &FLAT),
+        ];
+        assert_eq!(reference, profiles_json(&profiles));
+        assert_eq!(Some(profiles.clone()), parse_profiles(reference));
+        assert_eq!(
+            vec![ImportStatus::Replaces, ImportStatus::New],
+            preview_import(&profiles, &["В дороге"], Some(&equalizer())),
+        );
+    }
+
+    #[test]
     fn text_that_is_not_a_profiles_file_is_rejected() {
         assert_eq!(None, parse_profiles("hello"));
         assert_eq!(None, parse_profiles(r#"{"name": "not a list"}"#));
         assert_eq!(None, parse_profiles(r#"[{"name": "no values"}]"#));
+    }
+
+    #[test]
+    fn a_unique_legacy_key_is_used_unless_an_exact_key_disambiguates_the_choice() {
+        let resolve = |name| profile_write_name(name, [" Дом ", "Дом ", "Дом"].into_iter());
+        assert_eq!(resolve("Дом"), Some("Дом"));
+        assert_eq!(resolve(" Дом "), Some(" Дом "));
+        assert_eq!(resolve("  Дом  "), None);
+        assert_eq!(resolve(" В дороге "), Some("В дороге"));
+        assert_eq!(resolve(" "), None);
+        assert_eq!(
+            profile_write_name("Дом", [" Дом "].into_iter()),
+            Some(" Дом ")
+        );
+    }
+
+    #[test]
+    fn a_profile_file_requires_distinct_non_blank_names_after_trimming() {
+        for invalid in ["", "  ", "\u{2003}", "Дом", "\tДом\u{a0}"] {
+            let rows = [profile("Дом", &FLAT), profile(invalid, &FLAT)];
+            assert!(preview_import(&rows, &[], None).is_empty(), "{invalid:?}");
+        }
+        let rows = [profile(" Дом ", &FLAT), profile("Д ом", &FLAT)];
+        assert_eq!(
+            preview_import(&rows, &["Дом"], None),
+            [ImportStatus::Replaces, ImportStatus::New]
+        );
     }
 
     #[test]
@@ -378,7 +487,12 @@ mod tests {
 
     #[test]
     fn old_profiles_with_a_saved_profile_of_the_same_name_were_moved_already() {
-        let legacy = vec![("Old".to_string(), 1), ("Moved".to_string(), 2)];
+        let legacy = vec![
+            ("Old".to_string(), 1),
+            ("Moved".to_string(), 2),
+            (" Moved ".to_string(), 3),
+            ("  ".to_string(), 4),
+        ];
         assert_eq!(vec![&legacy[0]], unmigrated(&legacy, &["Moved"]));
     }
 

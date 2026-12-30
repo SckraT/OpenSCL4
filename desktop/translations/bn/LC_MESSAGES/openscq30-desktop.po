@@ -538,11 +538,11 @@ msgstr "কেসের স্ক্রিন"
 msgid "Status"
 msgstr "অবস্থা"
 
-msgid "Connected devices"
-msgstr "সংযুক্ত ডিভাইস"
+msgid "Sources"
+msgstr "উৎস"
 
-msgid "The modes the ambient sound mode action switches between."
-msgstr "পারিপার্শ্বিক সাউন্ড মোডের অ্যাকশন যে মোডগুলোর মধ্যে বদলায়।"
+msgid "Choose which modes the “Sound mode” action cycles through."
+msgstr "«সাউন্ড মোড» অ্যাকশনটি কোন কোন মোডের মধ্যে পরিবর্তন করবে তা বেছে নিন।"
 
 msgid "The earbud volume limit does not replace guidance on safe listening duration."
 msgstr "ইয়ারবাডের ভলিউম সীমা নিরাপদে শোনার সময়ের নির্দেশনার বিকল্প নয়।"
@@ -747,8 +747,8 @@ msgstr "ইকুয়ালাইজারের ব্যান্ড: {}"
 msgid "Equalizer curve. Drag to adjust a frequency, or use the sliders below."
 msgstr "ইকুয়ালাইজারের বক্ররেখা। একটি ফ্রিকোয়েন্সি সমন্বয় করতে টানুন, অথবা নিচের স্লাইডার ব্যবহার করুন।"
 
-msgid "This device only supports the built-in equalizer profiles."
-msgstr "এই ডিভাইস শুধু বিল্ট-ইন ইকুয়ালাইজার প্রোফাইল সমর্থন করে।"
+msgid "This device only supports factory equalizer presets."
+msgstr "এই ডিভাইস কেবল কারখানার ইকুয়ালাইজার প্রিসেট সমর্থন করে।"
 
 msgid "Values in decibels, from {} to {} dB"
 msgstr "ডেসিবেলে মান, {} থেকে {} dB পর্যন্ত"
@@ -771,8 +771,8 @@ msgstr "ইকুয়ালাইজার বদলালে স্পেশ�
 msgid "Drag the points on the chart, move the sliders with ↑ ↓ or type the values."
 msgstr "গ্রাফের বিন্দু টানুন, ↑ ↓ দিয়ে স্লাইডার সরান বা মান লিখুন।"
 
-msgid "My profiles"
-msgstr "আমার প্রোফাইল"
+msgid "Equalizer profiles"
+msgstr "ইকুয়ালাইজার প্রোফাইল"
 
 msgid "Save the current sound to come back to it later."
 msgstr "বর্তমান সাউন্ড সংরক্ষণ করুন, যাতে পরে ফিরে আসতে পারেন।"
@@ -813,8 +813,8 @@ msgstr "সরান"
 msgid "Import and export"
 msgstr "ইমপোর্ট ও এক্সপোর্ট"
 
-msgid "Share profiles, keep them in a file or move them to another computer."
-msgstr "প্রোফাইল শেয়ার করুন, ফাইলে রাখুন বা অন্য কম্পিউটারে নিয়ে যান।"
+msgid "Share profiles, keep them in a file or move them to another phone or computer."
+msgstr "প্রোফাইল শেয়ার করুন, ফাইলে রাখুন বা অন্য ফোন বা কম্পিউটারে স্থানান্তর করুন।"
 
 msgid "Import"
 msgstr "ইমপোর্ট"
@@ -824,6 +824,9 @@ msgstr "সব নির্বাচন করুন"
 
 msgid "Save a profile to export it."
 msgstr "এক্সপোর্ট করতে একটি প্রোফাইল সংরক্ষণ করুন।"
+
+msgid "If names differ only by surrounding spaces, select one profile at a time. Skip unnamed profiles."
+msgstr "নামের শুরু বা শেষের স্পেস ছাড়া আর কোনো পার্থক্য না থাকলে একবারে একটি প্রোফাইল বেছে নিন। নামহীন প্রোফাইল বাদ দিন।"
 
 msgid "Save to file"
 msgstr "ফাইলে সংরক্ষণ করুন"
@@ -936,6 +939,9 @@ msgstr "প্রয়োগ করুন"
 
 msgid "Edit"
 msgstr "সম্পাদনা"
+
+msgid "Last applied preset"
+msgstr "সর্বশেষ প্রয়োগ করা প্রিসেট"
 
 msgid "Matches current settings"
 msgstr "বর্তমান সেটিংসের সাথে মিলে যায়"
@@ -1178,9 +1184,6 @@ msgstr "Previous song"
 msgid "Next song"
 msgstr "Next song"
 
-msgid "Ambient sound mode"
-msgstr "Ambient sound mode"
-
 msgid "Voice assistant"
 msgstr "Voice assistant"
 
@@ -1234,6 +1237,9 @@ msgstr "প্রিসেটটি সম্পূর্ণভাবে প্�
 
 msgid "This file contains profiles this device cannot use"
 msgstr "এই ফাইলে এমন প্রোফাইল রয়েছে যা এই ডিভাইস ব্যবহার করতে পারে না"
+
+msgid "Changes were not saved. Check the profile names and settings, then try again."
+msgstr "পরিবর্তনগুলো সংরক্ষণ করা হয়নি। প্রোফাইলের নাম ও সেটিংস পরীক্ষা করে আবার চেষ্টা করুন।"
 
 msgid "The profile library could not be updated. The saved entries are unchanged."
 msgstr "প্রোফাইল লাইব্রেরি আপডেট করা যায়নি। সংরক্ষিত এন্ট্রিগুলো অপরিবর্তিত আছে।"

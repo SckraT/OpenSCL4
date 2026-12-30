@@ -538,11 +538,11 @@ msgstr "Layar casing"
 msgid "Status"
 msgstr "Status"
 
-msgid "Connected devices"
-msgstr "Perangkat terhubung"
+msgid "Sources"
+msgstr "Sumber"
 
-msgid "The modes the ambient sound mode action switches between."
-msgstr "Mode yang dilalui aksi mode suara sekitar."
+msgid "Choose which modes the “Sound mode” action cycles through."
+msgstr "Pilih mode yang akan diaktifkan secara bergantian oleh tindakan “Mode suara”."
 
 msgid "The earbud volume limit does not replace guidance on safe listening duration."
 msgstr "Batas volume earbud tidak menggantikan panduan tentang lama mendengarkan yang aman."
@@ -747,8 +747,8 @@ msgstr "Pita equalizer: {}"
 msgid "Equalizer curve. Drag to adjust a frequency, or use the sliders below."
 msgstr "Kurva equalizer. Seret untuk mengatur frekuensi, atau gunakan penggeser di bawah."
 
-msgid "This device only supports the built-in equalizer profiles."
-msgstr "Perangkat ini hanya mendukung profil equalizer bawaan."
+msgid "This device only supports factory equalizer presets."
+msgstr "Perangkat ini hanya mendukung preset equalizer bawaan pabrik."
 
 msgid "Values in decibels, from {} to {} dB"
 msgstr "Nilai dalam desibel, dari {} sampai {} dB"
@@ -771,8 +771,8 @@ msgstr "Mengubah equalizer mematikan audio spasial."
 msgid "Drag the points on the chart, move the sliders with ↑ ↓ or type the values."
 msgstr "Seret titik pada grafik, gerakkan penggeser dengan ↑ ↓, atau ketik nilainya."
 
-msgid "My profiles"
-msgstr "Profil saya"
+msgid "Equalizer profiles"
+msgstr "Profil equalizer"
 
 msgid "Save the current sound to come back to it later."
 msgstr "Simpan suara saat ini untuk kembali nanti."
@@ -813,8 +813,8 @@ msgstr "Pindahkan"
 msgid "Import and export"
 msgstr "Impor dan ekspor"
 
-msgid "Share profiles, keep them in a file or move them to another computer."
-msgstr "Bagikan profil, simpan dalam file, atau pindahkan ke komputer lain."
+msgid "Share profiles, keep them in a file or move them to another phone or computer."
+msgstr "Bagikan profil, simpan dalam berkas, atau pindahkan ke ponsel atau komputer lain."
 
 msgid "Import"
 msgstr "Impor"
@@ -824,6 +824,9 @@ msgstr "Pilih semua"
 
 msgid "Save a profile to export it."
 msgstr "Simpan profil untuk mengekspornya."
+
+msgid "If names differ only by surrounding spaces, select one profile at a time. Skip unnamed profiles."
+msgstr "Jika nama hanya berbeda pada spasi di awal atau akhir, pilih satu profil setiap kali. Lewati profil tanpa nama."
 
 msgid "Save to file"
 msgstr "Simpan ke file"
@@ -933,6 +936,9 @@ msgstr "Terapkan"
 
 msgid "Edit"
 msgstr "Edit"
+
+msgid "Last applied preset"
+msgstr "Preset terakhir yang diterapkan"
 
 msgid "Matches current settings"
 msgstr "Sama dengan pengaturan saat ini"
@@ -1175,9 +1181,6 @@ msgstr "Lagu Sebelumnya"
 msgid "Next song"
 msgstr "Lagu Berikutnya"
 
-msgid "Ambient sound mode"
-msgstr "Mode Suara Ambient"
-
 msgid "Voice assistant"
 msgstr "Asisten Suara"
 
@@ -1231,6 +1234,9 @@ msgstr "Preset tidak diterapkan sepenuhnya: perangkat tidak mengonfirmasi semua 
 
 msgid "This file contains profiles this device cannot use"
 msgstr "File ini berisi profil yang tidak dapat digunakan oleh perangkat ini"
+
+msgid "Changes were not saved. Check the profile names and settings, then try again."
+msgstr "Perubahan tidak disimpan. Periksa nama dan setelan profil, lalu coba lagi."
 
 msgid "The profile library could not be updated. The saved entries are unchanged."
 msgstr "Pustaka profil tidak dapat diperbarui. Entri yang tersimpan tidak berubah."

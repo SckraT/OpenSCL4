@@ -10,6 +10,7 @@
     <string name="sound_preset_apply">Применить</string>
     <string name="sound_preset_applied">Применён</string>
     <string name="sound_preset_edit">Изменить</string>
+    <string name="sound_preset_last_applied">Последний применённый пресет</string>
     <string name="sound_preset_matches">Совпадает с текущими настройками</string>
     <string name="sound_preset_more">Действия с пресетом «%1$s»</string>
     <string name="sound_preset_field_summary">%1$s · %2$s</string>

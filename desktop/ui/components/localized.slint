@@ -18,7 +18,7 @@ export global LocalizedText {
     }
 
     pure function setting-label-1(id: string) -> string {
-        if id == "ambientSoundMode" { return @tr("Ambient Sound Mode"); }
+        if id == "ambientSoundMode" { return @tr("Sound mode"); }
         if id == "transparencyMode" { return @tr("Transparency Mode"); }
         if id == "noiseCancelingMode" { return @tr("Noise Canceling Mode"); }
         if id == "doublePress" { return @tr("Double Press"); }
@@ -85,13 +85,13 @@ export global LocalizedText {
         if id == "ancPersonalizedToEarCanal" { return @tr("ANC Personalized to Ear Canal"); }
         if id == "powerOff" { return @tr("Power Off"); }
         if id == "ldac" { return @tr("LDAC"); }
-        if id == "dualConnections" { return @tr("Dual Connections"); }
-        if id == "dualConnectionsDevices" { return @tr("Dual Connections Devices"); }
+        if id == "dualConnections" { return @tr("Multipoint"); }
+        if id == "dualConnectionsDevices" { return @tr("Sources"); }
         if id == "atmospheric" { return @tr("Atmospheric"); }
         // The settings a failed change can name in the error banner: their shared setting id resolves through this
         // branch set, so the banner quotes a translated name instead of the identifier.
         if id == "customNoiseCanceling" { return @tr("Custom Noise Canceling"); }
-        if id == "presetEqualizerProfile" { return @tr("Preset Profile"); }
+        if id == "presetEqualizerProfile" { return @tr("Factory presets"); }
         if id == "customEqualizerProfile" { return @tr("Custom Profile"); }
         if id == "volumeAdjustments" { return @tr("Volume Adjustments"); }
         if id == "singlePress" { return @tr("Single Press"); }
@@ -193,7 +193,7 @@ export global LocalizedText {
         if value == "Volume down" { return @tr("Volume down"); }
         if value == "Previous song" { return @tr("Previous song"); }
         if value == "Next song" { return @tr("Next song"); }
-        if value == "Ambient sound mode" { return @tr("Ambient sound mode"); }
+        if value == "Sound mode" || value == "Ambient sound mode" { return @tr("Sound mode"); }
         if value == "Voice assistant" { return @tr("Voice assistant"); }
         if value == "Play/pause" { return @tr("Play/pause"); }
         if value == "Bass up" { return @tr("Bass up"); }

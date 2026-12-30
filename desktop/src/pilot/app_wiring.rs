@@ -1591,7 +1591,6 @@ mod tests {
     use crate::ControlSide;
     use crate::LocalizedText;
     use crate::PilotText;
-    use crate::TransferNote;
     use crate::app::tray::{
         TrayBatterySlot, TrayPanelAction, TrayPanelBattery, TrayPanelNotice, TrayPanelNoticeOwner,
         TrayPanelRequest, TrayPanelView, TrayPresetState, TrayPresetStopReason,
@@ -1600,6 +1599,7 @@ mod tests {
     use crate::pilot::migration::fixture::{PRESET, PRESET_GAINS, PROFILE};
     use crate::pilot::test_fixtures::{a3949_state, a3954_state, state_from_fixture};
     use crate::test_window::hold_window;
+    use crate::{ProfileSaveState, TransferNote};
 
     /// The measured virtual Soundcore A3062 state from `core/data`, decoded by its own driver.
     fn a3062_state() -> DeviceState {
@@ -5089,7 +5089,7 @@ mod tests {
             (1, "Volume down"),
             (2, "Previous song"),
             (3, "Next song"),
-            (4, "Ambient sound mode"),
+            (4, "Sound mode"),
             (5, "Voice assistant"),
             (6, "Play/pause"),
             (7, "Bass up"),
@@ -10497,6 +10497,163 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     }
 
     #[test]
+    fn ambiguous_export_leaves_the_file_and_clipboard_untouched_until_selection_changes() {
+        use i_slint_backend_testing::{AccessibleRole, ElementHandle};
+        use openscl4_profiles::{EqualizerProfile, ProfileKey, ProfileSnapshot, ProfileStore};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        element_platform();
+        let directory = tempfile::tempdir().unwrap();
+        let store = ProfileStore::new(directory.path().join("profiles.json"));
+        store
+            .replace(&ProfileSnapshot {
+                equalizer_profiles: ["Дом", " Дом ", "Офис"]
+                    .into_iter()
+                    .map(|name| EqualizerProfile {
+                        key: ProfileKey {
+                            model: "A3954".into(),
+                            name: name.into(),
+                        },
+                        volume_adjustments: vec![0; 8],
+                    })
+                    .collect(),
+                quick_presets: Vec::new(),
+            })
+            .unwrap();
+        let seams = TransferSeams::new(directory.path());
+        std::fs::write(seams.export_path(), "original").unwrap();
+        *seams.clipboard.lock().unwrap() = Some("original".into());
+        let mut transfer = seams.setup();
+        let chooser = transfer.save;
+        let calls = Arc::new(AtomicUsize::new(0));
+        let observed = Arc::clone(&calls);
+        transfer.save = Arc::new(move || {
+            observed.fetch_add(1, Ordering::SeqCst);
+            chooser()
+        });
+        let window = element_window(true, |_| {});
+        let events = start_for_test_with(
+            &window,
+            Arc::new(VirtualTestOpener::new()),
+            TestSeams::default().setup_with_transfer(
+                TrayBinding::presence(false, false, true),
+                test_config(),
+                super::super::profiles::Store::open(store),
+                transfer,
+                app_diagnostics::Setup {
+                    chooser: Arc::new(|| None),
+                },
+            ),
+        );
+        wait_for_connected(&window, &events);
+        window
+            .window()
+            .set_size(slint::LogicalSize::new(1680., 5000.));
+        let state = window.global::<AppState>();
+        state.set_page(Page::Equalizer);
+        let actions = window.global::<Actions>();
+        assert_eq!(state.get_eq_export_count(), 3);
+        assert!(state.get_eq_export_conflict());
+        actions.invoke_eq_export_copy();
+        assert_eq!(seams.clipboard.lock().unwrap().as_deref(), Some("original"));
+        actions.invoke_eq_export_file();
+        for (locale, warning) in [
+            (
+                "en",
+                "If names differ only by surrounding spaces, select one profile at a time. Skip unnamed profiles.",
+            ),
+            (
+                "ru",
+                "Если имена отличаются только пробелами по краям, выбирайте по одному профилю. Пропустите профили без имени.",
+            ),
+        ] {
+            slint::select_bundled_translation(locale).unwrap();
+            i_slint_backend_testing::mock_elapsed_time(Duration::from_secs(1));
+            assert!(has_label(&window, warning), "missing warning {warning}");
+            for label in ["“ Дом ”", "Дом", "Офис"] {
+                for role in [AccessibleRole::Button, AccessibleRole::Checkbox] {
+                    let mut rows = ElementHandle::find_by_accessible_label(&window, label);
+                    assert!(
+                        rows.any(|row| row.accessible_role() == Some(role)),
+                        "{role:?} {label}"
+                    );
+                }
+            }
+        }
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        assert_eq!(
+            std::fs::read_to_string(seams.export_path()).unwrap(),
+            "original"
+        );
+
+        actions.invoke_eq_export_choose("Дом".into(), false);
+        assert!(!state.get_eq_export_conflict());
+        actions.invoke_eq_export_copy();
+        let copied = seams.clipboard.lock().unwrap().clone().unwrap();
+        let preview = app_transfer::import_preview(&copied, None, &[]).unwrap();
+        assert_eq!(preview.profiles.len(), 2);
+        assert_eq!(preview.profiles[0].name, " Дом ");
+        actions.invoke_eq_export_choose("Офис".into(), false);
+        actions.invoke_eq_export_file();
+        wait(&window, &events, "single export", |window| {
+            window.global::<AppState>().get_transfer_note() == TransferNote::FileSaved
+        });
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        let saved = std::fs::read_to_string(seams.export_path()).unwrap();
+        let preview = app_transfer::import_preview(&saved, None, &[]).unwrap();
+        assert_eq!(preview.profiles.len(), 1);
+        assert_eq!(preview.profiles[0].name, " Дом ");
+        ElementHandle::find_by_accessible_label(&window, "“ Дом ”")
+            .find(|row| row.accessible_checked() == Some(true))
+            .expect("checked export row for the padded key")
+            .invoke_accessible_default_action();
+        assert_eq!(state.get_eq_export_count(), 0);
+        super::stop();
+    }
+
+    #[test]
+    fn source_panel_heading_and_sound_mode_action_match_the_window_language() {
+        element_platform();
+        let files = tempfile::tempdir().unwrap();
+        let (_directory, window, _events) = migrated_window_on(
+            element_window(true, |_| {}),
+            TransferSeams::new(files.path()).setup(),
+            Arc::new(VirtualTestOpener::new()),
+        );
+        window
+            .window()
+            .set_size(slint::LogicalSize::new(1680., 3000.));
+        let actions = window.global::<Actions>();
+        let localized = window.global::<LocalizedText>();
+        for (locale, sources, mode, intro) in [
+            (
+                "en",
+                "Sources",
+                "Sound mode",
+                "Choose which modes the “Sound mode” action cycles through.",
+            ),
+            (
+                "ru",
+                "Источники",
+                "Режим звука",
+                "Выберите режимы, которые переключает действие «Режим звука».",
+            ),
+        ] {
+            slint::select_bundled_translation(locale).unwrap();
+            actions.invoke_navigate(Page::Connections);
+            i_slint_backend_testing::mock_elapsed_time(Duration::from_secs(1));
+            assert!(has_label(&window, sources), "missing heading {sources}");
+            actions.invoke_navigate(Page::Controls);
+            i_slint_backend_testing::mock_elapsed_time(Duration::from_secs(1));
+            for value in ["Sound mode", "Ambient sound mode"] {
+                assert_eq!(localized.invoke_option(value.into()).as_str(), mode);
+            }
+            assert!(has_label(&window, intro), "missing note {intro}");
+        }
+        super::stop();
+    }
+
+    #[test]
     fn import_feedback_reports_the_committed_count_in_both_languages() {
         use i_slint_backend_testing::mock_elapsed_time;
 
@@ -10604,7 +10761,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let directory = tempfile::tempdir().expect("temporary configuration directory");
         drop(legacy_database(&directory.path().join(DATABASE_FILE)));
         let seams = TransferSeams::new(directory.path());
-        let import_path = directory.path().join("import.json");
+        let import_path = directory.path().join("import.backup");
         let corrupt_path = directory.path().join("corrupt.json");
         let imported = TransferProfile {
             name: "Импорт".to_owned(),
@@ -10753,6 +10910,13 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             let app = window.global::<AppState>();
             app.get_importing() && app.get_import_items().row_count() == 2
         });
+        assert!(
+            window
+                .global::<AppState>()
+                .get_import_items()
+                .iter()
+                .all(|item| item.status == 1)
+        );
         actions.invoke_eq_import();
         wait(&window, &events, "the re-imported profiles", |window| {
             let app = window.global::<AppState>();
@@ -11845,6 +12009,146 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         super::stop();
     }
 
+    fn padded_profile_store(path: &std::path::Path) -> openscl4_profiles::ProfileStore {
+        use openscl4_profiles::{EqualizerProfile, ProfileKey, ProfileSnapshot, ProfileStore};
+
+        let store = ProfileStore::new(path);
+        let initial = ProfileSnapshot {
+            equalizer_profiles: vec![EqualizerProfile {
+                key: ProfileKey {
+                    model: "A3954".into(),
+                    name: " Дом ".into(),
+                },
+                volume_adjustments: vec![80; 8],
+            }],
+            quick_presets: Vec::new(),
+        };
+        store.replace(&initial).unwrap();
+        store
+    }
+
+    #[test]
+    fn concurrent_profile_replacement_requires_a_new_confirmation_for_the_current_key() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("profiles.json");
+        let store = padded_profile_store(&path);
+        let (_temp, window, _events, _opener, _ledger) = recording_tray_window(
+            super::super::profiles::Store::open(openscl4_profiles::ProfileStore::new(&path)),
+        );
+        let state = window.global::<AppState>();
+        let actions = window.global::<Actions>();
+        state.set_eq_saving(true);
+        actions.invoke_eq_save("Дом".into(), false);
+        assert_eq!(state.get_eq_save_existing().as_str(), " Дом ");
+
+        let mut external = store.load().unwrap().unwrap();
+        let mut exact = external.equalizer_profiles[0].clone();
+        exact.key.name = "Дом".into();
+        exact.volume_adjustments = vec![40; 8];
+        external.equalizer_profiles.push(exact);
+        store.replace(&external).unwrap();
+
+        actions.invoke_eq_save("Дом".into(), true);
+        assert_eq!(store.load().unwrap().as_ref(), Some(&external));
+        assert!(state.get_eq_saving());
+        assert_eq!(state.get_eq_save_state(), ProfileSaveState::Failed);
+        assert_eq!(state.get_transfer_note(), TransferNote::ProfileConflict);
+        assert!(state.get_eq_save_existing().is_empty());
+        assert_eq!(saved_profile_names(&window), [" Дом ", "Дом"]);
+
+        actions.invoke_eq_save(
+            "Дом".into(),
+            state.get_eq_save_state() == ProfileSaveState::ConfirmReplace,
+        );
+        assert_eq!(state.get_eq_save_state(), ProfileSaveState::ConfirmReplace);
+        assert_eq!(state.get_eq_save_existing().as_str(), "Дом");
+        assert_eq!(store.load().unwrap(), Some(external));
+        actions.invoke_eq_save("Дом".into(), true);
+        assert!(!state.get_eq_saving());
+        assert_eq!(state.get_transfer_note(), TransferNote::None);
+        let saved = store.load().unwrap().unwrap();
+        assert_eq!(
+            saved
+                .equalizer_profile("A3954", " Дом ")
+                .unwrap()
+                .volume_adjustments,
+            [80; 8]
+        );
+        assert_ne!(
+            saved
+                .equalizer_profile("A3954", "Дом")
+                .unwrap()
+                .volume_adjustments,
+            [40; 8]
+        );
+        super::stop();
+    }
+
+    #[test]
+    fn concurrent_profile_edit_refuses_deletion_and_refreshes_the_visible_curve() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("profiles.json");
+        let store = padded_profile_store(&path);
+        let (_temp, window, _events, _opener, _ledger) = recording_tray_window(
+            super::super::profiles::Store::open(openscl4_profiles::ProfileStore::new(&path)),
+        );
+        let state = window.global::<AppState>();
+        let actions = window.global::<Actions>();
+        let before = state.get_eq_profiles().row_data(0).unwrap().curve;
+        let mut external = store.load().unwrap().unwrap();
+        external.equalizer_profiles[0].volume_adjustments = vec![-60; 8];
+        store.replace(&external).unwrap();
+
+        actions.invoke_eq_delete(" Дом ".into());
+        assert_eq!(store.load().unwrap(), Some(external));
+        assert_eq!(state.get_transfer_note(), TransferNote::ProfileConflict);
+        assert_ne!(before, state.get_eq_profiles().row_data(0).unwrap().curve);
+        actions.invoke_eq_delete(" Дом ".into());
+        assert_eq!(state.get_transfer_note(), TransferNote::None);
+        assert!(saved_profile_names(&window).is_empty());
+        super::stop();
+    }
+
+    #[test]
+    fn a_unique_legacy_key_is_shown_before_the_save_dialog_replaces_it() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("profiles.json");
+        let store = padded_profile_store(&path);
+        let (_temp, window, _events, _opener, _ledger) = recording_tray_window(
+            super::super::profiles::Store::open(openscl4_profiles::ProfileStore::new(&path)),
+        );
+        let initial = store.load().unwrap().unwrap();
+        let state = window.global::<AppState>();
+        let actions = window.global::<Actions>();
+        state.set_eq_saving(true);
+        actions.invoke_eq_save("Дом".into(), false);
+        assert_eq!(state.get_eq_save_state(), ProfileSaveState::ConfirmReplace);
+        assert_eq!(state.get_eq_save_existing().as_str(), " Дом ");
+        assert_eq!(store.load().unwrap(), Some(initial));
+        actions.invoke_eq_save("Дом".into(), true);
+        let profiles = store.load().unwrap().unwrap().equalizer_profiles;
+        assert_eq!(profiles.len(), 1);
+        assert_eq!(profiles[0].key.name, " Дом ");
+        assert_ne!(profiles[0].volume_adjustments, [80; 8]);
+        super::stop();
+    }
+
+    #[test]
+    fn padded_profile_save_requires_confirmation_for_the_actual_store_key() {
+        let (_directory, window, _events, _opener) = migrated_window();
+        let state = window.global::<AppState>();
+        let actions = window.global::<Actions>();
+        state.set_eq_saving(true);
+        actions.invoke_eq_save(format!(" {PROFILE} ").into(), false);
+        assert!(state.get_eq_saving());
+        assert_eq!(state.get_eq_save_state(), ProfileSaveState::ConfirmReplace);
+        assert_eq!(state.get_eq_save_existing().as_str(), PROFILE);
+        actions.invoke_eq_save(format!(" {PROFILE} ").into(), true);
+        assert!(!state.get_eq_saving());
+        assert_eq!(saved_profile_names(&window), [PROFILE]);
+        super::stop();
+    }
+
     /// A store refusal is a localized transfer note, not the device error banner, and the store keeps its records.
     #[test]
     fn a_store_refusal_is_a_transfer_note_and_not_a_device_error() {
@@ -11865,6 +12169,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                 app.get_transfer_note(),
                 "the refused save is a typed transfer note"
             );
+            assert_eq!(app.get_eq_save_state(), ProfileSaveState::EmptyName);
             assert_eq!(
                 "",
                 app.get_error_message().key.as_str(),

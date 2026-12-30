@@ -43,7 +43,7 @@
     <string name="replace">Replace</string>
     <string name="disconnected">Disconnected</string>
     <string name="disconnect">Disconnect</string>
-    <string name="quick_presets">Quick Presets</string>
+    <string name="quick_presets">Quick presets</string>
     <string name="auto_connect">Auto Connect</string>
     <string name="auto_connect_waiting_for_device">Waiting for a device</string>
     <string name="auto_connect_waiting_for_device_description">Auto Connect is on and connects when your device is nearby.</string>
@@ -79,14 +79,9 @@
     <string name="search">Search</string>
     <string name="no_items_found">No Items Found</string>
     <string name="version_2_breaking_changes">
-        &lt;h1>Updated to OpenSCQ30 v2&lt;/h1>
+        &lt;h1>Updated to OpenSCL4 v2&lt;/h1>
         &lt;br>
-        &lt;b>Breaking Changes&lt;/b>
-        &lt;ul>
-            &lt;li>Custom equalizer profiles are now device specific. Legacy equalizer profiles must be migrated on the Migrate Legacy Equalizer Profiles page after connecting to a device.&lt;/li>
-            &lt;li>Quick presets are now stored in a different format, and no automatic migration is available, so they must be re-created.&lt;/li>
-            &lt;li>Device model auto detection is removed, so you now need to select the device model when adding a device.&lt;/li>
-        &lt;/ul>
+        &lt;p>OpenSCL4 attempts to migrate saved equalizer profiles and quick presets. After connecting to your device, check your saved items.&lt;/p>
         &lt;p>See &lt;a href="https://github.com/SckraT/OpenSCL4/blob/master/CHANGELOG.md">CHANGELOG.md&lt;/a> for details.&lt;/p>
     </string>
     <string name="connected">Connected</string>
@@ -107,9 +102,9 @@
     <string name="compact_layout">Compact Layout</string>
     <string name="session_reason_device_not_found">The device was not found</string>
     <string name="session_reason_connection_failed">The device could not be connected</string>
-    <string name="modular_pilot_title">Modular session pilot</string>
-    <string name="modular_pilot_entry_title">Modular session pilot</string>
-    <string name="modular_pilot_entry_description">Open the virtual Liberty 4 Pro through the new bridge</string>
+    <string name="modular_demo_title">Device demonstration</string>
+    <string name="modular_demo_entry_title">Device demonstration</string>
+    <string name="modular_demo_entry_description">Open a virtual Liberty 4 Pro without controlling a real device.</string>
     <string name="modular_pilot_connection_label">Connection</string>
     <string name="modular_pilot_status_connecting">Connecting…</string>
     <string name="modular_pilot_status_connected">Connected</string>
@@ -265,7 +260,7 @@
     <string name="modular_pilot_stored_presets_section">Migrated quick presets</string>
     <string name="modular_pilot_stored_preset_apply">Apply</string>
     <string name="modular_pilot_stored_preset_result">Migrated preset</string>
-    <string name="modular_pilot_stored_preset_omitted">%1$d further 1.x settings stay saved but are outside the pilot</string>
+    <string name="modular_demo_stored_preset_omitted">%1$d more settings from 1.x remain saved but are not supported here</string>
     <string name="modular_pilot_stored_presets_failure">Migrated presets are unavailable: %1$s</string>
     <string name="modular_pilot_presets_failure_missing">the profile store does not exist</string>
     <string name="modular_pilot_presets_failure_unreadable">the profile store cannot be read</string>

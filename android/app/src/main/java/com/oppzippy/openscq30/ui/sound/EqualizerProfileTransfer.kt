@@ -5,6 +5,7 @@ import com.oppzippy.openscq30.lib.bindings.ClientTransferProfile
 import com.oppzippy.openscq30.lib.bindings.clientEqualizerDeviceValues
 import com.oppzippy.openscq30.lib.bindings.clientParseProfiles
 import com.oppzippy.openscq30.lib.bindings.clientPreviewImport
+import com.oppzippy.openscq30.lib.bindings.clientProfileWriteNames
 import com.oppzippy.openscq30.lib.bindings.clientProfilesJson
 import com.oppzippy.openscq30.lib.wrapper.Equalizer
 
@@ -14,18 +15,34 @@ internal fun parseProfiles(text: String): List<TransferProfile>? = clientParsePr
 
 internal fun profilesJson(profiles: List<TransferProfile>): String = clientProfilesJson(profiles)
 
+/** Validate names as a recipient with an empty library would, while keeping the original spellings. */
+internal fun exportDocument(profiles: List<TransferProfile>): String? {
+    if (profiles.isEmpty() || clientPreviewImport(profiles, emptyList(), null).isEmpty()) return null
+    return profilesJson(profiles)
+}
+
 internal enum class ImportStatus { New, Replaces, WrongBandCount, OutOfRange }
 
 internal data class ImportPreviewItem(val profile: TransferProfile, val status: ImportStatus) {
     val isValid get() = status == ImportStatus.New || status == ImportStatus.Replaces
 }
 
+internal fun profileWriteName(name: String, existingNames: List<String>): String =
+    clientProfileWriteNames(listOf(name), existingNames).single()
+
 internal fun previewImport(
     profiles: List<TransferProfile>,
     existingNames: Collection<String>,
     equalizer: Equalizer?,
-): List<ImportPreviewItem> = clientPreviewImport(profiles, existingNames.toList(), equalizer)
-    .mapIndexed { index, status -> ImportPreviewItem(profiles[index], ImportStatus.valueOf(status)) }
+): List<ImportPreviewItem> {
+    val existing = existingNames.toList()
+    val statuses = clientPreviewImport(profiles, existing, equalizer)
+    if (statuses.isEmpty()) return emptyList()
+    val names = clientProfileWriteNames(profiles.map { it.name }, existing)
+    return statuses.mapIndexed { index, status ->
+        ImportPreviewItem(profiles[index].copy(name = names[index]), ImportStatus.valueOf(status))
+    }
+}
 
 internal fun TransferProfile.deviceValues(fractionDigits: Short): List<Short> =
     clientEqualizerDeviceValues(this, fractionDigits)
@@ -39,4 +56,9 @@ internal fun legacyProfilesImportDocument(profiles: List<LegacyEqualizerProfile>
 internal fun unmigratedLegacyProfiles(
     legacy: List<LegacyEqualizerProfile>,
     customNames: Collection<String>,
-): List<LegacyEqualizerProfile> = legacy.filter { it.name !in customNames }
+): List<LegacyEqualizerProfile> {
+    val keys = clientProfileWriteNames(legacy.map { it.name }, customNames.toList())
+    return legacy.filterIndexed { index, _ ->
+        keys[index].isNotEmpty() && keys[index] !in customNames
+    }
+}

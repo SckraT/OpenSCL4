@@ -1788,6 +1788,437 @@ fn local_profile_import_validates_the_whole_document_before_writing() {
         vec![-120, 0, 30, -30, 0, 0, 0, 0]
     );
 
+    // The same profile document format used by the desktop window and generated
+    // Kotlin bridge imports Cyrillic names without changing the document format.
+    let replacement = serde_json::json!({
+        "type": "string",
+        "value": include_str!("../../../lib/tests/fixtures/profile_exchange.json").trim(),
+    })
+    .to_string();
+    let applied = service
+        .write_setting(
+            imported_view.session_token,
+            imported_view.revision,
+            "importCustomEqualizerProfiles".to_owned(),
+            replacement,
+        )
+        .expect("the shared desktop document imports through the Android service");
+    assert!(matches!(applied, ModularWriteResult::Applied { .. }));
+    let replaced_view = latest_ready_view(&updates, imported_view.revision);
+    let replaced = ProfileStore::new(&paths.destination)
+        .load()
+        .expect("store")
+        .expect("saved profiles");
+    assert_eq!(
+        replaced
+            .equalizer_profile("A3954", "В дороге")
+            .expect("shared profile")
+            .volume_adjustments,
+        vec![-120, 0, 134, 0, 0, 0, 0, 0],
+    );
+    let changed = serde_json::json!({
+        "type": "string",
+        "value": r#"[{"name":"В дороге","volumeAdjustments":[1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]}]"#,
+    })
+    .to_string();
+    let applied = service
+        .write_setting(
+            replaced_view.session_token,
+            replaced_view.revision,
+            "importCustomEqualizerProfiles".to_owned(),
+            changed,
+        )
+        .expect("same-name imports replace instead of duplicating");
+    assert!(matches!(applied, ModularWriteResult::Applied { .. }));
+    let duplicate_view = latest_ready_view(&updates, replaced_view.revision);
+    let replaced = ProfileStore::new(&paths.destination)
+        .load()
+        .unwrap()
+        .unwrap();
+    assert_eq!(3, replaced.equalizer_profiles.len());
+    assert_eq!(
+        replaced
+            .equalizer_profile("A3954", "В дороге")
+            .expect("replaced profile")
+            .volume_adjustments,
+        vec![10, 0, 0, 0, 0, 0, 0, 0],
+    );
+
+    // A mixed document cannot update a previously valid entry before an
+    // invalid second entry is noticed.
+    let invalid_mixed = serde_json::json!({
+        "type": "string",
+        "value": r#"[{"name":"В дороге","volumeAdjustments":[2.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]},{"name":"Неверный","volumeAdjustments":[1.0]}]"#,
+    })
+    .to_string();
+    let rejected = service
+        .write_setting(
+            duplicate_view.session_token,
+            duplicate_view.revision,
+            "importCustomEqualizerProfiles".to_owned(),
+            invalid_mixed,
+        )
+        .expect("mixed document is rejected");
+    assert_eq!(
+        rejected,
+        ModularWriteResult::Rejected {
+            reason: ModularRejection::InvalidValue
+        }
+    );
+    assert_eq!(
+        replaced,
+        ProfileStore::new(&paths.destination)
+            .load()
+            .unwrap()
+            .unwrap()
+    );
+    subscription.unsubscribe();
+    let _ = service.close_session();
+}
+
+const SAVE_HOME: &str = r#"{"type":"modifiableSelectCommand","value":{"type":"add","name":"Дом"}}"#;
+
+fn import_home() -> String {
+    serde_json::json!({
+        "type": "string",
+        "value": r#"[{"name":"Офис","volumeAdjustments":[1,0,0,0,0,0,0,0]},
+                     {"name":"Дом","volumeAdjustments":[2,0,0,0,0,0,0,0]}]"#
+    })
+    .to_string()
+}
+
+/// The legacy migration and other store users do not have to publish a device revision.
+/// A choice made against the old catalog must refresh it without partially committing the edit.
+fn assert_stale_profile_edit(
+    paths: &Paths,
+    setting: &str,
+    input: &str,
+    current_name: &str,
+    after_preview: impl FnOnce(),
+) {
+    let service = ModularSessionService::new();
+    service.set_profile_store(paths.destination.display().to_string());
+    let (recorder, updates) = Recorder::new();
+    let subscription = service.subscribe(recorder);
+    service.open_demo().unwrap();
+    let shown = wait_for_ready(&updates);
+    after_preview();
+    let before = fs::read(&paths.destination).unwrap();
+    let submit = |view: &ModularSessionView| {
+        service
+            .write_setting(
+                view.session_token,
+                view.revision,
+                setting.into(),
+                input.into(),
+            )
+            .unwrap()
+    };
+    assert_eq!(
+        submit(&shown),
+        ModularWriteResult::Rejected {
+            reason: ModularRejection::StaleRevision
+        },
+    );
+    assert_eq!(fs::read(&paths.destination).unwrap(), before);
+    let refreshed = latest_ready_view(&updates, shown.revision);
+    assert_eq!(refreshed.revision, shown.revision + 1);
+    assert!(ready_snapshot(&refreshed).catalog.iter().any(|entry| {
+        matches!(&entry.setting.0, Setting::ModifiableSelect { setting, .. }
+            if setting.options.iter().any(|option| option == current_name))
+    }));
+    // A new decision based on the refreshed record can proceed.
+    assert!(matches!(
+        submit(&refreshed),
+        ModularWriteResult::Applied { .. }
+    ));
+    subscription.unsubscribe();
+    let _ = service.close_session();
+}
+
+#[test]
+fn local_profile_save_rechecks_a_late_migration() {
+    let paths = Paths::new();
+    legacy_fixture(&paths.source)
+        .execute(
+            "UPDATE equalizer_profile SET name=' Дом ' WHERE device_model=?1",
+            [MODEL],
+        )
+        .unwrap();
+    assert_stale_profile_edit(
+        &paths,
+        "customEqualizerProfile",
+        SAVE_HOME,
+        " Дом ",
+        || {
+            paths.migrate().unwrap();
+        },
+    );
+}
+
+#[test]
+fn local_profile_import_rejects_the_whole_batch_after_a_late_migration() {
+    let paths = Paths::new();
+    legacy_fixture(&paths.source)
+        .execute(
+            "UPDATE equalizer_profile SET name='Дом' WHERE device_model=?1",
+            [MODEL],
+        )
+        .unwrap();
+    assert_stale_profile_edit(
+        &paths,
+        "importCustomEqualizerProfiles",
+        &import_home(),
+        "Дом",
+        || {
+            paths.migrate().unwrap();
+        },
+    );
+}
+
+#[test]
+fn local_profile_delete_cannot_remove_a_profile_missing_from_the_displayed_catalog() {
+    let paths = Paths::new();
+    drop(legacy_fixture(&paths.source));
+    let remove = serde_json::json!({
+        "type": "modifiableSelectCommand", "value": {"type": "remove", "name": PRESET}
+    });
+    assert_stale_profile_edit(
+        &paths,
+        "customEqualizerProfile",
+        &remove.to_string(),
+        PRESET,
+        || {
+            paths.migrate().unwrap();
+        },
+    );
+}
+
+#[test]
+fn local_profile_save_import_and_delete_reject_a_changed_curve() {
+    let remove = r#"{"type":"modifiableSelectCommand","value":{"type":"remove","name":"Дом"}}"#;
+    for (setting, input) in [
+        ("customEqualizerProfile", remove),
+        ("customEqualizerProfile", SAVE_HOME),
+        ("importCustomEqualizerProfiles", import_home().as_str()),
+    ] {
+        let paths = Paths::new();
+        let store = ProfileStore::new(&paths.destination);
+        let key = |name: &str| ProfileKey {
+            model: "A3954".into(),
+            name: name.into(),
+        };
+        let mut library = ProfileLibrary::default();
+        library.snapshot.equalizer_profiles.push(EqualizerProfile {
+            key: key("Дом"),
+            volume_adjustments: vec![0; 8],
+        });
+        library.deleted_equalizer_profiles.push(key("Офис"));
+        store.replace_library(&library).unwrap();
+        assert_stale_profile_edit(&paths, setting, input, "Дом", || {
+            library.snapshot.equalizer_profiles[0].volume_adjustments = vec![40; 8];
+            store.replace_library(&library).unwrap();
+        });
+    }
+}
+
+#[test]
+fn local_profile_import_keeps_unrelated_edits_from_a_late_migration() {
+    let paths = Paths::new();
+    drop(legacy_fixture(&paths.source));
+    let store = ProfileStore::new(&paths.destination);
+    let service = ModularSessionService::new();
+    service.set_profile_store(paths.destination.display().to_string());
+    let (recorder, updates) = Recorder::new();
+    let subscription = service.subscribe(recorder);
+    service.open_demo().unwrap();
+    let shown = wait_for_ready(&updates);
+    paths.migrate().unwrap();
+    let mut expected = store.load_versioned_library().unwrap().unwrap();
+    for (name, gain) in [("Офис", 10), ("Дом", 20)] {
+        expected
+            .library
+            .snapshot
+            .equalizer_profiles
+            .push(EqualizerProfile {
+                key: ProfileKey {
+                    model: "A3954".into(),
+                    name: name.into(),
+                },
+                volume_adjustments: vec![gain, 0, 0, 0, 0, 0, 0, 0],
+            });
+    }
+    let result = service
+        .write_setting(
+            shown.session_token,
+            shown.revision,
+            "importCustomEqualizerProfiles".into(),
+            import_home(),
+        )
+        .unwrap();
+    assert!(matches!(result, ModularWriteResult::Applied { .. }));
+    assert_eq!(store.load_versioned_library().unwrap().unwrap(), expected);
+    subscription.unsubscribe();
+    let _ = service.close_session();
+}
+
+#[test]
+fn a_unique_legacy_key_is_reused_by_android_save_and_import() {
+    let paths = Paths::new();
+    let store = ProfileStore::new(&paths.destination);
+    store
+        .replace(&ProfileSnapshot {
+            equalizer_profiles: vec![EqualizerProfile {
+                key: ProfileKey {
+                    model: "A3954".into(),
+                    name: " Дом ".into(),
+                },
+                volume_adjustments: vec![0; 8],
+            }],
+            quick_presets: Vec::new(),
+        })
+        .unwrap();
+    let service = ModularSessionService::new();
+    service.set_profile_store(paths.destination.display().to_string());
+    let (recorder, updates) = Recorder::new();
+    let subscription = service.subscribe(recorder);
+    service.open_demo().unwrap();
+    let mut view = wait_for_ready(&updates);
+    for (setting, input) in [
+        (
+            "importCustomEqualizerProfiles",
+            serde_json::json!({
+                "type": "string",
+                "value": r#"[{"name":"Дом","volumeAdjustments":[1,0,0,0,0,0,0,0]}]"#
+            }),
+        ),
+        (
+            "customEqualizerProfile",
+            serde_json::json!({
+                "type": "modifiableSelectCommand", "value": {"type":"add", "name":"  Дом  "}
+            }),
+        ),
+    ] {
+        let outcome = service
+            .write_setting(
+                view.session_token,
+                view.revision,
+                setting.into(),
+                input.to_string(),
+            )
+            .unwrap();
+        assert!(matches!(outcome, ModularWriteResult::Applied { .. }));
+        view = latest_ready_view(&updates, view.revision);
+        let profiles = store.load().unwrap().unwrap().equalizer_profiles;
+        assert_eq!(profiles.len(), 1, "{setting}");
+        assert_eq!(profiles[0].key.name, " Дом ");
+        if setting == "importCustomEqualizerProfiles" {
+            assert_eq!(profiles[0].volume_adjustments[0], 10);
+        }
+    }
+    subscription.unsubscribe();
+    let _ = service.close_session();
+}
+
+#[test]
+fn profile_import_and_delete_respect_normalized_and_legacy_keys() {
+    let paths = Paths::new();
+    let store = ProfileStore::new(&paths.destination);
+    let initial = ProfileSnapshot {
+        equalizer_profiles: ["Дом", " Дом ", "  "]
+            .into_iter()
+            .map(|name| EqualizerProfile {
+                key: ProfileKey {
+                    model: "A3954".into(),
+                    name: name.into(),
+                },
+                volume_adjustments: vec![0; 8],
+            })
+            .collect(),
+        quick_presets: Vec::new(),
+    };
+    store.replace(&initial).unwrap();
+    let service = ModularSessionService::new();
+    service.set_profile_store(paths.destination.display().to_string());
+    let (recorder, updates) = Recorder::new();
+    let subscription = service.subscribe(recorder);
+    service.open_demo().unwrap();
+    let ready = wait_for_ready(&updates);
+    let import = |names: &[&str]| {
+        let profiles: Vec<_> = names
+            .iter()
+            .map(|name| {
+                serde_json::json!({
+                    "name": name, "volumeAdjustments": [1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]
+                })
+            })
+            .collect();
+        service.write_setting(
+            ready.session_token,
+            ready.revision,
+            "importCustomEqualizerProfiles".into(),
+            serde_json::json!({"type": "string", "value": serde_json::to_string(&profiles).unwrap()}).to_string(),
+        ).unwrap()
+    };
+    for bad in [
+        &["Дом", " Дом "][..],
+        &["Дом", "  "],
+        &["Дом", "Дом"],
+        &["Новый", "  Дом  "],
+        &[],
+    ] {
+        assert_eq!(
+            import(bad),
+            ModularWriteResult::Rejected {
+                reason: ModularRejection::InvalidValue
+            },
+            "{bad:?}"
+        );
+        assert_eq!(store.load().unwrap().unwrap(), initial);
+    }
+    let refused = service
+        .write_setting(
+            ready.session_token,
+            ready.revision,
+            "customEqualizerProfile".into(),
+            r#"{"type":"modifiableSelectCommand","value":{"type":"add","name":"  Дом  "}}"#.into(),
+        )
+        .unwrap();
+    assert_eq!(
+        refused,
+        ModularWriteResult::Rejected {
+            reason: ModularRejection::InvalidValue
+        }
+    );
+    assert_eq!(store.load().unwrap().unwrap(), initial);
+    assert!(matches!(
+        import(&[" Дом ", " Другой "]),
+        ModularWriteResult::Applied { .. }
+    ));
+    let view = latest_ready_view(&updates, ready.revision);
+    let saved = store.load().unwrap().unwrap();
+    assert_eq!(saved.equalizer_profiles.len(), 4);
+    for (name, gain) in [("Дом", 0), (" Дом ", 10), ("Другой", 10)] {
+        assert_eq!(
+            saved
+                .equalizer_profile("A3954", name)
+                .unwrap()
+                .volume_adjustments[0],
+            gain
+        );
+    }
+    let removed = service
+        .write_setting(
+            view.session_token,
+            view.revision,
+            "customEqualizerProfile".into(),
+            r#"{"type":"modifiableSelectCommand","value":{"type":"remove","name":"  "}}"#.into(),
+        )
+        .unwrap();
+    assert!(matches!(removed, ModularWriteResult::Applied { .. }));
+    let kept = store.load().unwrap().unwrap();
+    assert!(kept.equalizer_profile("A3954", "  ").is_none());
+    assert!(kept.equalizer_profile("A3954", " Дом ").is_some());
     subscription.unsubscribe();
     let _ = service.close_session();
 }

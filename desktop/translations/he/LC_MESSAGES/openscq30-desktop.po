@@ -538,11 +538,11 @@ msgstr "מסך הקייס"
 msgid "Status"
 msgstr "מצב"
 
-msgid "Connected devices"
-msgstr "מכשירים מחוברים"
+msgid "Sources"
+msgstr "מקורות"
 
-msgid "The modes the ambient sound mode action switches between."
-msgstr "המצבים שביניהם מחליפה הפעולה של מצב צליל הסביבה."
+msgid "Choose which modes the “Sound mode” action cycles through."
+msgstr "בחירת המצבים שהפעולה ״מצב צליל״ תעבור ביניהם."
 
 msgid "The earbud volume limit does not replace guidance on safe listening duration."
 msgstr "הגבלת עוצמת השמע של האוזניות אינה מחליפה הנחיות לגבי משך האזנה בטוח."
@@ -747,8 +747,8 @@ msgstr "פסי האיקוולייזר: {}"
 msgid "Equalizer curve. Drag to adjust a frequency, or use the sliders below."
 msgstr "עקומת האיקוולייזר. גרור כדי לכוונן תדר, או השתמש במחוונים למטה."
 
-msgid "This device only supports the built-in equalizer profiles."
-msgstr "מכשיר זה תומך רק בפרופילי האיקוולייזר המובנים."
+msgid "This device only supports factory equalizer presets."
+msgstr "מכשיר זה תומך רק בהגדרות האקולייזר של היצרן."
 
 msgid "Values in decibels, from {} to {} dB"
 msgstr "ערכים בדציבלים, מ-{} עד {} dB"
@@ -771,8 +771,8 @@ msgstr "שינוי האיקוולייזר מכבה את השמע המרחבי."
 msgid "Drag the points on the chart, move the sliders with ↑ ↓ or type the values."
 msgstr "גרור את הנקודות בגרף, הזז את המחוונים עם ↑ ↓ או הקלד ערכים."
 
-msgid "My profiles"
-msgstr "הפרופילים שלי"
+msgid "Equalizer profiles"
+msgstr "פרופילי אקולייזר"
 
 msgid "Save the current sound to come back to it later."
 msgstr "שמור את הצליל הנוכחי כדי לחזור אליו מאוחר יותר."
@@ -813,8 +813,8 @@ msgstr "העבר"
 msgid "Import and export"
 msgstr "ייבוא וייצוא"
 
-msgid "Share profiles, keep them in a file or move them to another computer."
-msgstr "שתף פרופילים, שמור אותם בקובץ או העבר אותם למחשב אחר."
+msgid "Share profiles, keep them in a file or move them to another phone or computer."
+msgstr "שתפו פרופילים, שמרו אותם בקובץ או העבירו אותם לטלפון או למחשב אחר."
 
 msgid "Import"
 msgstr "ייבוא"
@@ -824,6 +824,9 @@ msgstr "בחר הכול"
 
 msgid "Save a profile to export it."
 msgstr "שמור פרופיל כדי לייצא אותו."
+
+msgid "If names differ only by surrounding spaces, select one profile at a time. Skip unnamed profiles."
+msgstr "אם השמות שונים רק ברווחים בתחילתם או בסופם, יש לבחור פרופיל אחד בכל פעם. יש לדלג על פרופילים ללא שם."
 
 msgid "Save to file"
 msgstr "שמור לקובץ"
@@ -936,6 +939,9 @@ msgstr "החל"
 
 msgid "Edit"
 msgstr "עריכה"
+
+msgid "Last applied preset"
+msgstr "ההגדרה הקבועה האחרונה שהוחלה"
 
 msgid "Matches current settings"
 msgstr "תואם להגדרות הנוכחיות"
@@ -1178,9 +1184,6 @@ msgstr "שיר קודם"
 msgid "Next song"
 msgstr "שיר הבא"
 
-msgid "Ambient sound mode"
-msgstr "מצב צליל סביבתי"
-
 msgid "Voice assistant"
 msgstr "עוזרת קולית"
 
@@ -1234,6 +1237,9 @@ msgstr "הפריסט לא הוחל במלואו: המכשיר לא אישר את
 
 msgid "This file contains profiles this device cannot use"
 msgstr "קובץ זה מכיל פרופילים שהמכשיר הזה לא יכול להשתמש בהם"
+
+msgid "Changes were not saved. Check the profile names and settings, then try again."
+msgstr "השינויים לא נשמרו. יש לבדוק את שמות הפרופילים ואת ההגדרות ולנסות שוב."
 
 msgid "The profile library could not be updated. The saved entries are unchanged."
 msgstr "לא ניתן היה לעדכן את ספריית הפרופילים. הרשומות השמורות לא השתנו."

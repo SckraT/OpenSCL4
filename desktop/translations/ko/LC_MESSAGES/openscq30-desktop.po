@@ -538,11 +538,11 @@ msgstr "케이스 화면"
 msgid "Status"
 msgstr "상태"
 
-msgid "Connected devices"
-msgstr "연결된 기기"
+msgid "Sources"
+msgstr "소스"
 
-msgid "The modes the ambient sound mode action switches between."
-msgstr "주변음 모드 동작이 전환하는 모드입니다."
+msgid "Choose which modes the “Sound mode” action cycles through."
+msgstr "‘사운드 모드’ 동작으로 전환할 모드를 선택하세요."
 
 msgid "The earbud volume limit does not replace guidance on safe listening duration."
 msgstr "이어폰 음량 제한은 안전한 청취 시간에 대한 안내를 대신하지 않습니다."
@@ -747,8 +747,8 @@ msgstr "이퀄라이저 밴드: {}"
 msgid "Equalizer curve. Drag to adjust a frequency, or use the sliders below."
 msgstr "이퀄라이저 곡선. 드래그해서 주파수를 조정하거나 아래 슬라이더를 사용하세요."
 
-msgid "This device only supports the built-in equalizer profiles."
-msgstr "이 기기는 내장 이퀄라이저 프로필만 지원합니다."
+msgid "This device only supports factory equalizer presets."
+msgstr "이 기기는 기본 제공 이퀄라이저 프리셋만 지원합니다."
 
 msgid "Values in decibels, from {} to {} dB"
 msgstr "데시벨 단위 값, {}부터 {} dB까지"
@@ -771,8 +771,8 @@ msgstr "이퀄라이저를 바꾸면 공간 음향이 꺼집니다."
 msgid "Drag the points on the chart, move the sliders with ↑ ↓ or type the values."
 msgstr "그래프의 점을 드래그하거나, ↑ ↓ 키로 슬라이더를 움직이거나, 값을 입력하세요."
 
-msgid "My profiles"
-msgstr "내 프로필"
+msgid "Equalizer profiles"
+msgstr "이퀄라이저 프로필"
 
 msgid "Save the current sound to come back to it later."
 msgstr "현재 사운드를 저장해 나중에 다시 사용하세요."
@@ -813,8 +813,8 @@ msgstr "옮기기"
 msgid "Import and export"
 msgstr "가져오기 및 내보내기"
 
-msgid "Share profiles, keep them in a file or move them to another computer."
-msgstr "프로필을 공유하고, 파일로 보관하거나, 다른 컴퓨터로 옮기세요."
+msgid "Share profiles, keep them in a file or move them to another phone or computer."
+msgstr "프로필을 공유하거나 파일에 저장하거나 다른 휴대전화나 컴퓨터로 옮기세요."
 
 msgid "Import"
 msgstr "가져오기"
@@ -824,6 +824,9 @@ msgstr "모두 선택"
 
 msgid "Save a profile to export it."
 msgstr "내보내려면 프로필을 저장하세요."
+
+msgid "If names differ only by surrounding spaces, select one profile at a time. Skip unnamed profiles."
+msgstr "이름 앞뒤의 공백만 다르면 프로필을 하나씩 선택하세요. 이름이 없는 프로필은 건너뛰세요."
 
 msgid "Save to file"
 msgstr "파일로 저장"
@@ -933,6 +936,9 @@ msgstr "적용"
 
 msgid "Edit"
 msgstr "편집"
+
+msgid "Last applied preset"
+msgstr "마지막으로 적용한 프리셋"
 
 msgid "Matches current settings"
 msgstr "현재 설정과 같음"
@@ -1175,9 +1181,6 @@ msgstr "이전 곡"
 msgid "Next song"
 msgstr "다음 곡"
 
-msgid "Ambient sound mode"
-msgstr "주변음 모드"
-
 msgid "Voice assistant"
 msgstr "음성 비서"
 
@@ -1231,6 +1234,9 @@ msgstr "프리셋이 완전히 적용되지 않았습니다. 기기가 모든 �
 
 msgid "This file contains profiles this device cannot use"
 msgstr "이 파일에는 이 기기가 사용할 수 없는 프로필이 포함되어 있습니다"
+
+msgid "Changes were not saved. Check the profile names and settings, then try again."
+msgstr "변경 사항이 저장되지 않았습니다. 프로필 이름과 설정을 확인한 후 다시 시도하세요."
 
 msgid "The profile library could not be updated. The saved entries are unchanged."
 msgstr "프로필 라이브러리를 업데이트할 수 없습니다. 저장된 항목은 변경되지 않았습니다."

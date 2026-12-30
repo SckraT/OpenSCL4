@@ -538,11 +538,11 @@ msgstr "Case-Display"
 msgid "Status"
 msgstr "Status"
 
-msgid "Connected devices"
-msgstr "Verbundene Geräte"
+msgid "Sources"
+msgstr "Quellen"
 
-msgid "The modes the ambient sound mode action switches between."
-msgstr "Die Modi, zwischen denen die Aktion für den Umgebungsgeräusch-Modus wechselt."
+msgid "Choose which modes the “Sound mode” action cycles through."
+msgstr "Wähle die Modi aus, zwischen denen die Aktion „Klangmodus“ wechselt."
 
 msgid "The earbud volume limit does not replace guidance on safe listening duration."
 msgstr "Die Lautstärkebegrenzung der Ohrhörer ersetzt keine Empfehlungen zur sicheren Hördauer."
@@ -747,8 +747,8 @@ msgstr "Equalizer-Bänder: {}"
 msgid "Equalizer curve. Drag to adjust a frequency, or use the sliders below."
 msgstr "Equalizer-Kurve. Ziehe, um eine Frequenz anzupassen, oder nutze die Schieberegler darunter."
 
-msgid "This device only supports the built-in equalizer profiles."
-msgstr "Dieses Gerät unterstützt nur die eingebauten Equalizer-Profile."
+msgid "This device only supports factory equalizer presets."
+msgstr "Dieses Gerät unterstützt nur werkseitige Equalizer-Voreinstellungen."
 
 msgid "Values in decibels, from {} to {} dB"
 msgstr "Werte in Dezibel, von {} bis {} dB"
@@ -771,8 +771,8 @@ msgstr "Eine Änderung des Equalizers schaltet den räumlichen Klang aus."
 msgid "Drag the points on the chart, move the sliders with ↑ ↓ or type the values."
 msgstr "Ziehe die Punkte im Diagramm, bewege die Schieberegler mit ↑ ↓ oder gib die Werte ein."
 
-msgid "My profiles"
-msgstr "Meine Profile"
+msgid "Equalizer profiles"
+msgstr "Equalizer-Profile"
 
 msgid "Save the current sound to come back to it later."
 msgstr "Speichere den aktuellen Klang, um später zu ihm zurückzukehren."
@@ -813,8 +813,8 @@ msgstr "Übertragen"
 msgid "Import and export"
 msgstr "Import und Export"
 
-msgid "Share profiles, keep them in a file or move them to another computer."
-msgstr "Teile Profile, bewahre sie in einer Datei auf oder übertrage sie auf einen anderen Computer."
+msgid "Share profiles, keep them in a file or move them to another phone or computer."
+msgstr "Teile Profile, speichere sie in einer Datei oder übertrage sie auf ein anderes Telefon oder einen anderen Computer."
 
 msgid "Import"
 msgstr "Import"
@@ -824,6 +824,9 @@ msgstr "Alle auswählen"
 
 msgid "Save a profile to export it."
 msgstr "Speichere ein Profil, um es zu exportieren."
+
+msgid "If names differ only by surrounding spaces, select one profile at a time. Skip unnamed profiles."
+msgstr "Wenn sich Namen nur durch Leerzeichen am Anfang oder Ende unterscheiden, wähle jeweils ein Profil aus. Überspringe Profile ohne Namen."
 
 msgid "Save to file"
 msgstr "In Datei speichern"
@@ -936,6 +939,9 @@ msgstr "Anwenden"
 
 msgid "Edit"
 msgstr "Bearbeiten"
+
+msgid "Last applied preset"
+msgstr "Zuletzt angewandte Voreinstellung"
 
 msgid "Matches current settings"
 msgstr "Entspricht den aktuellen Einstellungen"
@@ -1178,9 +1184,6 @@ msgstr "Vorheriges Lied"
 msgid "Next song"
 msgstr "Nächstes Lied"
 
-msgid "Ambient sound mode"
-msgstr "Umgebungsgeräusch-Modus"
-
 msgid "Voice assistant"
 msgstr "Sprachassistent"
 
@@ -1234,6 +1237,9 @@ msgstr "Das Preset wurde nicht vollständig angewendet: Das Gerät hat nicht jed
 
 msgid "This file contains profiles this device cannot use"
 msgstr "Diese Datei enthält Profile, die dieses Gerät nicht verwenden kann"
+
+msgid "Changes were not saved. Check the profile names and settings, then try again."
+msgstr "Die Änderungen wurden nicht gespeichert. Überprüfe die Profilnamen und Einstellungen und versuche es erneut."
 
 msgid "The profile library could not be updated. The saved entries are unchanged."
 msgstr "Die Profilbibliothek konnte nicht aktualisiert werden. Die gespeicherten Einträge sind unverändert."

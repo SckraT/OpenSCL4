@@ -538,11 +538,11 @@ msgstr "ケース画面"
 msgid "Status"
 msgstr "状態"
 
-msgid "Connected devices"
-msgstr "接続中のデバイス"
+msgid "Sources"
+msgstr "接続元"
 
-msgid "The modes the ambient sound mode action switches between."
-msgstr "環境サウンドモードの操作で切り替わるモード。"
+msgid "Choose which modes the “Sound mode” action cycles through."
+msgstr "「サウンドモード」操作で切り替えるモードを選択してください。"
 
 msgid "The earbud volume limit does not replace guidance on safe listening duration."
 msgstr "イヤホンの音量制限は、安全な聴取時間の目安に代わるものではありません。"
@@ -747,8 +747,8 @@ msgstr "イコライザーのバンド: {}"
 msgid "Equalizer curve. Drag to adjust a frequency, or use the sliders below."
 msgstr "イコライザーのカーブ。ドラッグして周波数を調整するか、下のスライダーを使います。"
 
-msgid "This device only supports the built-in equalizer profiles."
-msgstr "このデバイスは内蔵のイコライザープロファイルのみに対応しています。"
+msgid "This device only supports factory equalizer presets."
+msgstr "このデバイスは工場出荷時のイコライザープリセットのみに対応しています。"
 
 msgid "Values in decibels, from {} to {} dB"
 msgstr "値はデシベルで、{} から {} dB まで"
@@ -771,8 +771,8 @@ msgstr "イコライザーを変更すると空間オーディオがオフにな
 msgid "Drag the points on the chart, move the sliders with ↑ ↓ or type the values."
 msgstr "グラフの点をドラッグするか、↑ ↓ キーでスライダーを動かすか、値を入力します。"
 
-msgid "My profiles"
-msgstr "マイプロファイル"
+msgid "Equalizer profiles"
+msgstr "イコライザープロファイル"
 
 msgid "Save the current sound to come back to it later."
 msgstr "今のサウンドを保存して、あとで戻れるようにします。"
@@ -813,8 +813,8 @@ msgstr "移行"
 msgid "Import and export"
 msgstr "インポートとエクスポート"
 
-msgid "Share profiles, keep them in a file or move them to another computer."
-msgstr "プロファイルを共有したり、ファイルに保存したり、別のコンピューターに移したりできます。"
+msgid "Share profiles, keep them in a file or move them to another phone or computer."
+msgstr "プロファイルを共有したり、ファイルに保存したり、別のスマートフォンやコンピューターに移動できます。"
 
 msgid "Import"
 msgstr "インポート"
@@ -824,6 +824,9 @@ msgstr "すべて選択"
 
 msgid "Save a profile to export it."
 msgstr "エクスポートするにはプロファイルを保存してください。"
+
+msgid "If names differ only by surrounding spaces, select one profile at a time. Skip unnamed profiles."
+msgstr "名前の先頭または末尾の空白だけが異なる場合は、プロファイルを 1 つずつ選択してください。名前のないプロファイルは除外してください。"
 
 msgid "Save to file"
 msgstr "ファイルに保存"
@@ -933,6 +936,9 @@ msgstr "適用"
 
 msgid "Edit"
 msgstr "編集"
+
+msgid "Last applied preset"
+msgstr "最後に適用したプリセット"
 
 msgid "Matches current settings"
 msgstr "現在の設定と一致"
@@ -1175,9 +1181,6 @@ msgstr "戻る"
 msgid "Next song"
 msgstr "次へ"
 
-msgid "Ambient sound mode"
-msgstr "環境サウンドモード"
-
 msgid "Voice assistant"
 msgstr "システム音声アシスタント"
 
@@ -1231,6 +1234,9 @@ msgstr "プリセットは完全には適用されませんでした。デバイ
 
 msgid "This file contains profiles this device cannot use"
 msgstr "このファイルには、このデバイスで使用できないプロファイルが含まれています"
+
+msgid "Changes were not saved. Check the profile names and settings, then try again."
+msgstr "変更は保存されませんでした。プロファイル名と設定を確認し、もう一度お試しください。"
 
 msgid "The profile library could not be updated. The saved entries are unchanged."
 msgstr "プロファイルライブラリを更新できませんでした。保存されたエントリは変更されていません。"

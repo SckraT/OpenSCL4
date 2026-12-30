@@ -739,7 +739,7 @@ export component PilotWindow inherits Window {
                 VerticalLayout {
                     spacing: 8px;
                     Text {
-                        text: @tr("My profiles");
+                        text: @tr("Equalizer profiles");
                         color: Theme.muted;
                         font-size: Theme.font-small;
                     }
@@ -816,7 +816,7 @@ export component PilotWindow inherits Window {
                             vertical-alignment: center;
                         }
                         if preset.applied : Text {
-                            text: @tr("Applied");
+                            text: @tr("Last applied preset");
                             color: Theme.green;
                             font-size: Theme.font-caption;
                             vertical-alignment: center;
@@ -957,7 +957,7 @@ export component PilotWindow inherits Window {
                     if PilotSettings.sources-available : VerticalLayout {
                         spacing: 6px;
                         Text {
-                            text: @tr("Connected devices");
+                            text: @tr("Sources");
                             color: Theme.muted;
                             font-size: Theme.font-caption;
                         }

@@ -4254,7 +4254,7 @@
           "category": "buttonConfiguration",
           "kind": "information",
           "setting": {
-            "translatedValue": "Ambient Sound Mode",
+            "translatedValue": "Sound mode",
             "type": "information",
             "value": "AmbientSoundMode"
           },
@@ -4933,7 +4933,7 @@
           "category": "buttonConfiguration",
           "kind": "information",
           "setting": {
-            "translatedValue": "Ambient Sound Mode",
+            "translatedValue": "Sound mode",
             "type": "information",
             "value": "AmbientSoundMode"
           },
@@ -5605,7 +5605,7 @@
           "category": "buttonConfiguration",
           "kind": "information",
           "setting": {
-            "translatedValue": "Ambient Sound Mode",
+            "translatedValue": "Sound mode",
             "type": "information",
             "value": "AmbientSoundMode"
           },

@@ -538,11 +538,11 @@ msgstr "Екран кейса"
 msgid "Status"
 msgstr "Стан"
 
-msgid "Connected devices"
-msgstr "Підключені пристрої"
+msgid "Sources"
+msgstr "Джерела"
 
-msgid "The modes the ambient sound mode action switches between."
-msgstr "Режими, між якими перемикає дія режиму навколишнього звуку."
+msgid "Choose which modes the “Sound mode” action cycles through."
+msgstr "Виберіть режими, між якими перемикатиме дія «Режим звуку»."
 
 msgid "The earbud volume limit does not replace guidance on safe listening duration."
 msgstr "Обмеження гучності навушників не замінює рекомендацій щодо безпечної тривалості прослуховування."
@@ -747,8 +747,8 @@ msgstr "Смуги еквалайзера: {}"
 msgid "Equalizer curve. Drag to adjust a frequency, or use the sliders below."
 msgstr "Крива еквалайзера. Перетягніть, щоб змінити частоту, або скористайтеся повзунками нижче."
 
-msgid "This device only supports the built-in equalizer profiles."
-msgstr "Ця модель підтримує лише вбудовані профілі еквалайзера."
+msgid "This device only supports factory equalizer presets."
+msgstr "Цей пристрій підтримує лише заводські пресети еквалайзера."
 
 msgid "Values in decibels, from {} to {} dB"
 msgstr "Значення в децибелах, від {} до {} дБ"
@@ -771,8 +771,8 @@ msgstr "Зміна еквалайзера вимикає просторовий 
 msgid "Drag the points on the chart, move the sliders with ↑ ↓ or type the values."
 msgstr "Перетягуйте точки на графіку, рухайте повзунки клавішами ↑ ↓ або вводьте значення."
 
-msgid "My profiles"
-msgstr "Мої профілі"
+msgid "Equalizer profiles"
+msgstr "Профілі еквалайзера"
 
 msgid "Save the current sound to come back to it later."
 msgstr "Збережіть поточний звук, щоб повернутися до нього пізніше."
@@ -813,8 +813,8 @@ msgstr "Перенести"
 msgid "Import and export"
 msgstr "Імпорт та експорт"
 
-msgid "Share profiles, keep them in a file or move them to another computer."
-msgstr "Діліться профілями, зберігайте їх у файлі чи переносьте на інший комп’ютер."
+msgid "Share profiles, keep them in a file or move them to another phone or computer."
+msgstr "Діліться профілями, зберігайте їх у файлі або переносьте на інший телефон чи комп’ютер."
 
 msgid "Import"
 msgstr "Імпорт"
@@ -824,6 +824,9 @@ msgstr "Вибрати всі"
 
 msgid "Save a profile to export it."
 msgstr "Збережіть профіль, щоб його експортувати."
+
+msgid "If names differ only by surrounding spaces, select one profile at a time. Skip unnamed profiles."
+msgstr "Якщо імена відрізняються лише пробілами на початку чи в кінці, вибирайте по одному профілю. Пропустіть профілі без імені."
 
 msgid "Save to file"
 msgstr "Зберегти у файл"
@@ -939,6 +942,9 @@ msgstr "Застосувати"
 
 msgid "Edit"
 msgstr "Змінити"
+
+msgid "Last applied preset"
+msgstr "Останній застосований пресет"
 
 msgid "Matches current settings"
 msgstr "Збігається з поточними налаштуваннями"
@@ -1181,9 +1187,6 @@ msgstr "Попередня пісня"
 msgid "Next song"
 msgstr "Наступна пісня"
 
-msgid "Ambient sound mode"
-msgstr "Режим навколишнього звуку"
-
 msgid "Voice assistant"
 msgstr "Голосовий помічник"
 
@@ -1237,6 +1240,9 @@ msgstr "Пресет застосовано не повністю: пристр�
 
 msgid "This file contains profiles this device cannot use"
 msgstr "Цей файл містить профілі, які цей пристрій не може використовувати"
+
+msgid "Changes were not saved. Check the profile names and settings, then try again."
+msgstr "Зміни не збережено. Перевірте назви й налаштування профілів і повторіть спробу."
 
 msgid "The profile library could not be updated. The saved entries are unchanged."
 msgstr "Не вдалося оновити бібліотеку профілів. Збережені записи не змінено."

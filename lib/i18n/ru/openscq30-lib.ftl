@@ -40,17 +40,17 @@ soundcore-d1301 = Soundcore Sleep A30
 soundcore-development = Отладочная информация Soundcore
 
 general = Общие настройки
-sound-modes = Звуковые режимы
+sound-modes = Режимы звука
 equalizer = Эквалайзер
 equalizer-import-export = Импорт и экспорт профилей эквалайзера
 device-information = Информация об устройстве
 miscellaneous = Прочее
 
-ambient-sound-mode = Режим окружающего звука
+ambient-sound-mode = Режим звука
 transparency-mode = Режим прозрачности
 noise-canceling-mode = Режим шумоподавления
 custom-noise-canceling = Пользовательское шумоподавление
-preset-profile = Предустановленный профиль
+preset-profile = Заводские пресеты
 custom-profile = Пользовательский профиль
 volume-adjustments = Настройки громкости
 import-custom-equalizer-profiles = Импорт пользовательских профилей
@@ -241,8 +241,8 @@ softest = Самое лёгкое нажатие
 medium = Среднее
 firmest = Самое сильное нажатие
 
-dual-connections = Подключение к двум устройствам
-dual-connections-devices = Подключённые устройства
+dual-connections = Многоточечное подключение
+dual-connections-devices = Источники
 
 fixed = Фиксированный
 head-tracking = Отслеживание движений головы

@@ -538,11 +538,11 @@ msgstr "Kutu ekranı"
 msgid "Status"
 msgstr "Durum"
 
-msgid "Connected devices"
-msgstr "Bağlı cihazlar"
+msgid "Sources"
+msgstr "Kaynaklar"
 
-msgid "The modes the ambient sound mode action switches between."
-msgstr "Ortam ses modu eyleminin aralarında geçiş yaptığı modlar."
+msgid "Choose which modes the “Sound mode” action cycles through."
+msgstr "“Ses modu” eyleminin hangi modlar arasında geçiş yapacağını seçin."
 
 msgid "The earbud volume limit does not replace guidance on safe listening duration."
 msgstr "Kulaklığın ses sınırı, güvenli dinleme süresiyle ilgili önerilerin yerini tutmaz."
@@ -747,8 +747,8 @@ msgstr "Ekolayzer bantları: {}"
 msgid "Equalizer curve. Drag to adjust a frequency, or use the sliders below."
 msgstr "Ekolayzer eğrisi. Bir frekansı ayarlamak için sürükleyin ya da aşağıdaki kaydırıcıları kullanın."
 
-msgid "This device only supports the built-in equalizer profiles."
-msgstr "Bu cihaz yalnızca yerleşik ekolayzer profillerini destekler."
+msgid "This device only supports factory equalizer presets."
+msgstr "Bu cihaz yalnızca fabrika ekolayzer ön ayarlarını destekler."
 
 msgid "Values in decibels, from {} to {} dB"
 msgstr "Desibel cinsinden değerler, {} ile {} dB arası"
@@ -771,8 +771,8 @@ msgstr "Ekolayzeri değiştirmek uzamsal sesi kapatır."
 msgid "Drag the points on the chart, move the sliders with ↑ ↓ or type the values."
 msgstr "Grafikteki noktaları sürükleyin, kaydırıcıları ↑ ↓ tuşlarıyla hareket ettirin veya değerleri yazın."
 
-msgid "My profiles"
-msgstr "Profillerim"
+msgid "Equalizer profiles"
+msgstr "Ekolayzer profilleri"
 
 msgid "Save the current sound to come back to it later."
 msgstr "Daha sonra geri dönmek için geçerli sesi kaydedin."
@@ -813,8 +813,8 @@ msgstr "Taşı"
 msgid "Import and export"
 msgstr "İçe ve dışa aktarma"
 
-msgid "Share profiles, keep them in a file or move them to another computer."
-msgstr "Profilleri paylaşın, bir dosyada saklayın ya da başka bir bilgisayara taşıyın."
+msgid "Share profiles, keep them in a file or move them to another phone or computer."
+msgstr "Profilleri paylaşın, dosyada saklayın veya başka bir telefona ya da bilgisayara taşıyın."
 
 msgid "Import"
 msgstr "İçe aktarma"
@@ -824,6 +824,9 @@ msgstr "Tümünü seç"
 
 msgid "Save a profile to export it."
 msgstr "Dışa aktarmak için bir profil kaydedin."
+
+msgid "If names differ only by surrounding spaces, select one profile at a time. Skip unnamed profiles."
+msgstr "Adlar yalnızca baştaki veya sondaki boşluklarla farklılık gösteriyorsa her seferinde tek bir profil seçin. Adsız profilleri atlayın."
 
 msgid "Save to file"
 msgstr "Dosyaya kaydet"
@@ -936,6 +939,9 @@ msgstr "Uygula"
 
 msgid "Edit"
 msgstr "Düzenle"
+
+msgid "Last applied preset"
+msgstr "Son uygulanan ön ayar"
 
 msgid "Matches current settings"
 msgstr "Geçerli ayarlarla aynı"
@@ -1178,9 +1184,6 @@ msgstr "Önceki Şarkı"
 msgid "Next song"
 msgstr "Sonraki Şarkı"
 
-msgid "Ambient sound mode"
-msgstr "Ortam Ses Modu"
-
 msgid "Voice assistant"
 msgstr "Sesli Asistan"
 
@@ -1234,6 +1237,9 @@ msgstr "Ön ayar tam olarak uygulanmadı: cihaz tüm ayarları doğrulamadı."
 
 msgid "This file contains profiles this device cannot use"
 msgstr "Bu dosya, bu cihazın kullanamayacağı profiller içeriyor"
+
+msgid "Changes were not saved. Check the profile names and settings, then try again."
+msgstr "Değişiklikler kaydedilmedi. Profil adlarını ve ayarlarını kontrol edip tekrar deneyin."
 
 msgid "The profile library could not be updated. The saved entries are unchanged."
 msgstr "Profil kitaplığı güncellenemedi. Kayıtlı girişler değişmedi."

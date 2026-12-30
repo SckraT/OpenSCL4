@@ -52,13 +52,14 @@ connection states.
 Example of the shared input field:
 
 ```slint
+import { AppState, Actions, ProfileSaveState } from "../types.slint";
 import { TextField } from "../components/basics.slint";
 
 name := TextField {
     label: @tr("Profile name");
     placeholder: @tr("My sound");
-    edited => { AppState.eq-save-problem = 0; }
-    accepted => { Actions.eq-save(name.text, false); }
+    edited => { AppState.eq-save-state = ProfileSaveState.editing; }
+    accepted => { Actions.eq-save(name.text, AppState.eq-save-state == ProfileSaveState.confirm-replace); }
 }
 ```
 

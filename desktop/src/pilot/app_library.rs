@@ -33,7 +33,8 @@ use openscq30_lib::settings::SettingId;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::{
-    AppState, AppWindow, EqProfile, PresetCard, PresetItem, PresetTarget, ToastKind, TransferNote,
+    AppState, AppWindow, EqProfile, PresetCard, PresetItem, PresetTarget, ProfileSaveState,
+    ToastKind, TransferNote,
     app::tray::{
         TrayNoticeClock, TrayPanelNotice, TrayPanelPreset, TrayPresetField, TrayPresetProgress,
         TrayPresetState, TrayPresetStopReason,
@@ -462,7 +463,7 @@ impl LibraryBinding {
             .collect();
         let mut offered = Vec::new();
         for (name, profile) in &self.config_profiles {
-            let Ok(name) = profiles::checked_name(name) else {
+            let Some(name) = self.library.profile_write_name(model, name) else {
                 continue;
             };
             let gains = &profile.volume_offsets;
@@ -512,6 +513,7 @@ impl LibraryBinding {
         let rows = offered
             .into_iter()
             .map(|(name, gains)| EqProfile {
+                name_padded: name.trim() != name,
                 name: name.into(),
                 curve: curve_text(&gains),
                 bands: gains.len() as i32,
@@ -555,6 +557,7 @@ impl LibraryBinding {
                     matched_profile = profile.key.name.clone();
                 }
                 EqProfile {
+                    name_padded: profile.key.name.trim() != profile.key.name,
                     name: profile.key.name.clone().into(),
                     curve: curve_text(&profile.volume_adjustments),
                     bands: i32::try_from(profile.volume_adjustments.len()).unwrap_or_default(),
@@ -575,6 +578,14 @@ impl LibraryBinding {
         let selected = profiles.iter().filter(|profile| profile.export).count();
         state.set_eq_export_count(i32::try_from(selected).unwrap_or(i32::MAX));
         if profiles_fingerprint != self.profiles_fingerprint {
+            // Recheck the selection only when the profile rows change. The
+            // callbacks also validate their own snapshot before any side effect.
+            state.set_eq_export_conflict(
+                selected > 0
+                    && !app_transfer::can_export(
+                        &self.export_profiles(model, &self.export_selection(model)),
+                    ),
+            );
             self.profiles_fingerprint = profiles_fingerprint;
             state.set_eq_profiles(ModelRc::new(VecModel::from(profiles)));
         }
@@ -1097,26 +1108,40 @@ impl LibraryBinding {
         let Some(curve) = self.current().equalizer else {
             return;
         };
-        let existing = self
-            .library
-            .profiles(model)
-            .iter()
-            .any(|profile| profile.key.name == name);
         let state = window.global::<AppState>();
-        if existing && !replace {
-            state.set_eq_save_existing(name.into());
-            state.set_eq_save_problem(2);
+        if let Some(key) = self.library.profile_write_name(model, name)
+            && self
+                .library
+                .profiles(model)
+                .iter()
+                .any(|profile| profile.key.name == key)
+            && !(replace
+                && state.get_eq_save_state() == ProfileSaveState::ConfirmReplace
+                && state.get_eq_save_existing().as_str() == key)
+        {
+            state.set_eq_save_existing(key.into());
+            state.set_eq_save_state(ProfileSaveState::ConfirmReplace);
             return;
         }
+        // A failed write can reload a different key or curve. A retry must ask again.
+        state.set_eq_save_state(ProfileSaveState::Editing);
+        state.set_eq_save_existing("".into());
         match self.update_library(model, None, |library| {
             library.save_profile(model, name, &curve.volume_adjustments)
         }) {
             Ok(()) => {
                 state.set_eq_saving(false);
-                state.set_eq_save_problem(0);
+                self.clear_profile_failure();
                 self.publish(window);
             }
-            Err(error) => self.show_store_error(window, &error),
+            Err(error) => {
+                state.set_eq_save_state(if matches!(error, profiles::LibraryError::EmptyName) {
+                    ProfileSaveState::EmptyName
+                } else {
+                    ProfileSaveState::Failed
+                });
+                self.show_store_error(window, &error);
+            }
         }
     }
 
@@ -1126,7 +1151,10 @@ impl LibraryBinding {
             return;
         };
         match self.update_library(model, None, |library| library.delete_profile(model, name)) {
-            Ok(_) => self.publish(window),
+            Ok(_) => {
+                self.clear_profile_failure();
+                self.publish(window);
+            }
             Err(error) => self.show_store_error(window, &error),
         }
     }
@@ -1207,7 +1235,7 @@ impl LibraryBinding {
             return;
         };
         let profiles = self.export_profiles(model, &self.export_selection(model));
-        if profiles.is_empty() {
+        if !app_transfer::can_export(&profiles) {
             return;
         }
         app_transfer::copy(
@@ -1313,7 +1341,7 @@ impl LibraryBinding {
 
     /// Asks where to save the profiles and writes them off the window's thread.
     fn save_export(&mut self, profiles: Vec<openscq30_lib::client::equalizer::TransferProfile>) {
-        if profiles.is_empty() {
+        if !app_transfer::can_export(&profiles) {
             return;
         }
         let chooser = Arc::clone(&self.transfer.save);
@@ -1354,7 +1382,11 @@ impl LibraryBinding {
                 state.set_importing(true);
                 self.import = Some(preview);
             }
-            None => self.set_note(window, TransferNote::NotProfiles, 0),
+            None => {
+                self.import = None;
+                window.global::<AppState>().set_importing(false);
+                self.set_note(window, TransferNote::NotProfiles, 0);
+            }
         }
     }
 
@@ -1406,6 +1438,15 @@ impl LibraryBinding {
         self.publish_transfer(window);
     }
 
+    fn clear_profile_failure(&mut self) {
+        if matches!(
+            self.note,
+            Some((TransferNote::ProfileConflict | TransferNote::StoreFailed, _))
+        ) {
+            self.note = None;
+        }
+    }
+
     /// Shows a store failure as a localized transfer note.
     ///
     /// A store refusal is not a device write: the error banner's wording ("the device kept its previous value")
@@ -1413,7 +1454,13 @@ impl LibraryBinding {
     /// log; the page's transfer note carries the localized message and the store is left as it was.
     fn show_store_error(&mut self, window: &AppWindow, error: &profiles::LibraryError) {
         tracing::warn!("the profile library could not be written: {}", error.code());
-        self.set_note(window, TransferNote::StoreFailed, 0);
+        // A refused write may still have refreshed the store from another writer.
+        let note = match error {
+            profiles::LibraryError::ProfileConflict => TransferNote::ProfileConflict,
+            _ => TransferNote::StoreFailed,
+        };
+        self.note = Some((note, 0));
+        self.publish(window);
     }
 }
 
