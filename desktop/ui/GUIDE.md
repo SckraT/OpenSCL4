@@ -109,7 +109,7 @@ Use `text <=> model` only when the model itself is intentionally two-way. For a 
 ## 5. Add or change translatable text
 
 1. Static text: write `@tr("Source sentence")` and add the same source to every
-   `desktop/translations/<language>/LC_MESSAGES/openscq30-desktop.po`. Missing or empty translations fail the test.
+   `desktop/translations/<language>/LC_MESSAGES/openscl4-desktop.po`. Missing or empty translations fail the test.
 2. Model-sourced text: add a constant and constructor in `desktop/src/messages.rs`, a matching branch with its
    English source in `desktop/ui/messages.slint`, and the source's Russian translation to the `.po` documents. The
    other languages fall back to the English source until the catalogs reach parity.
@@ -120,7 +120,7 @@ Use `text <=> model` only when the model itself is intentionally two-way. For a 
    test fails on a mismatch, on an unused translation and on a duplicate identifier.
 
 ```sh
-cargo test --locked -p openscq30-desktop --test translations
+cargo test --locked -p openscl4-desktop --test translations
 ```
 
 ### The compact Windows tray panel (#441)
@@ -169,12 +169,12 @@ presentation and passes only `TrayPanelView::preset_notice()` fields when a pres
 component tests for that detail are in `desktop/tests/tray_panel.rs`; the host mapping/placement tests are in
 `tray_panel_host.rs`.
 
-- `cargo test --locked -p openscq30-desktop --test tray_panel` — the headless accessibility suite through
+- `cargo test --locked -p openscl4-desktop --test tray_panel` — the headless accessibility suite through
   `i-slint-backend-testing`: identity, art, battery states, connection states, enabled/disabled and pending states,
   keys passed to callbacks, pending on selected/applied tiles, long lists, bounded-height scrolling through Tab,
   empty-space rules, notices, language/theme/110/125 % content scale, the 15-locale translation checks and Tab order
   with the visible focus ring.
-- `cargo test --locked -p openscq30-desktop --test tray_panel_visual` — a software-rendered probe
+- `cargo test --locked -p openscl4-desktop --test tray_panel_visual` — a software-rendered probe
   (`MinimalSoftwareWindow`) that counts the light, dark, sage, 110 % and 125 % token colours, including the pending
   ink on a confirmed primary tile, that the panel actually draws.
 
@@ -196,11 +196,11 @@ From the repository root, on the changed tree:
 
 ```sh
 cargo fmt --all --check
-cargo test --locked -p openscq30-desktop
-cargo clippy --locked -p openscq30-desktop --all-targets -- -D warnings
+cargo test --locked -p openscl4-desktop
+cargo clippy --locked -p openscl4-desktop --all-targets -- -D warnings
 ```
 
-Add `-p openscq30-lib` to the test and clippy commands when shared client behaviour changed (ADR-0001), and run the
+Add `-p openscl4-lib` to the test and clippy commands when shared client behaviour changed (ADR-0001), and run the
 repository checks for scripts and documentation when those changed:
 
 ```sh
@@ -208,7 +208,7 @@ python3 -m unittest discover -s scripts/tests -v
 just format-check
 ```
 
-`cargo test -p openscq30-desktop` covers the first three seams below. The window has four verification seams, and a
+`cargo test -p openscl4-desktop` covers the first three seams below. The window has four verification seams, and a
 UI change is not done while one of them fails or is unaccounted for:
 
 1. **Unit tests** of the model and wiring: a state the page draws comes from the model, and an action a backend does
@@ -257,13 +257,13 @@ are inserted after the profile import and catalog load succeed, and their addres
    focused A3954 link-loss/recovery acceptance: `OPENSCL4_PILOT_TEST_FAULT_DIR` names a directory (default: system
    temp `openscl4-pilot-fault`); writing `drop` makes the debug `ControllableVirtualSoundcoreDevice` drop the link
    and refuse connects while `recover` is absent, and writing `recover` lets the same session retry and confirm
-   Ready. Both files are consumed by the app's watcher; the info logs use target `openscq30_desktop::pilot_fault`.
+   Ready. Both files are consumed by the app's watcher; the info logs use target `openscl4_desktop::pilot_fault`.
    The scenario checks Reconnecting with disabled mode tiles, refuses a real click on the disabled Normal tile,
    checks the held recovery state opens no new session, then writes `recover` and checks the same session returns to
    Connected without replaying the refused command (the pre-fault slider stays 11 before an intentional post-recovery
    Normal click moves it to 6). `-Mode release` reads the W7 legacy lifecycle debug lines (target
-   `openscq30_desktop::lifecycle`: `release session opened`, `release transport released`, `release session closed`)
-   with `RUST_LOG=openscq30_desktop::lifecycle=debug,openscq30_lib::api::connection::session=debug`, and checks one
+   `openscl4_desktop::lifecycle`: `release session opened`, `release transport released`, `release session closed`)
+   with `RUST_LOG=openscl4_desktop::lifecycle=debug,openscl4_lib::api::connection::session=debug`, and checks one
    installed transport and that exact opened/released/closed order after the natural Quit. A pilot target switch from
    the initial A3954 session to a saved A3062/A3949 record is checked in its log (`opened,closed,opened`) and in the
    new panel and native menu, which must carry no previous A3954 name or case battery. The results directory contains

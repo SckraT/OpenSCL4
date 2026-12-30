@@ -22,7 +22,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install basic requirements
-        # libfontconfig1-dev for openscq30-desktop, which Slint draws
+        # libfontconfig1-dev for openscl4-desktop, which Slint draws
         run: sudo apt-get update && sudo apt-get install -y pkg-config libdbus-1-dev libxkbcommon-dev libfontconfig1-dev libsqlite3-dev
       - name: Install rust
         run: rustup show active-toolchain
@@ -31,13 +31,13 @@ jobs:
       - name: Run clippy
         run: >-
           cargo clippy --locked --all-targets
-          -p openscq30-lib -p openscq30-desktop -p openscq30-android
+          -p openscl4-lib -p openscl4-desktop -p openscq30-android
           -p openscl4-transport -p openscl4-protocol -p openscl4-transport-mock
           -p openscl4-models -p openscl4-session -p openscl4-transport-bluez
           -p openscl4-profiles -p openscl4-diagnostics
           -- -D warnings
       - name: Lint the CLI and its tests
-        run: cargo clippy --locked -p openscq30-cli --all-targets -- -D warnings
+        run: cargo clippy --locked -p openscl4-cli --all-targets -- -D warnings
 
   documentation:
     runs-on: ubuntu-24.04

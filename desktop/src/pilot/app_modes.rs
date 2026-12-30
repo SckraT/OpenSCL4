@@ -38,21 +38,21 @@
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use openscl4_models::{
-    AmbientNoiseCancelingMode, DeviceState, ModelDriver, SoundMode, SoundModeSetting,
-    TransparencyMode,
-};
-use openscl4_session::{
-    CommandId, CommandOutcome, CommandResult, ConnectionState, SessionCommand, SessionView,
-};
-use openscq30_i18n::Translate;
-use openscq30_lib::{
+use openscl4_i18n::Translate;
+use openscl4_lib::{
     client::{
         catalog::{self, Readout, RememberedStrengths, displayed_option},
         groups::SettingGroup,
         sound_mode::ambient_mode_label,
     },
     settings::{Setting, SettingId, Value},
+};
+use openscl4_models::{
+    AmbientNoiseCancelingMode, DeviceState, ModelDriver, SoundMode, SoundModeSetting,
+    TransparencyMode,
+};
+use openscl4_session::{
+    CommandId, CommandOutcome, CommandResult, ConnectionState, SessionCommand, SessionView,
 };
 use slint::{ComponentHandle, Model, ModelRc};
 
@@ -1497,7 +1497,7 @@ pub(super) fn publish_snapshot(window: &AppWindow, view: &SessionView) {
         .map_or_else(Vec::new, |confirmed| {
             super::app_settings::page_groups(
                 confirmed,
-                &openscq30_lib::client::catalog::Readout::default(),
+                &openscl4_lib::client::catalog::Readout::default(),
             )
         });
     publish_sound_pages(window, view.last_confirmed.as_ref(), &groups);
@@ -1507,6 +1507,9 @@ pub(super) fn publish_snapshot(window: &AppWindow, view: &SessionView) {
 mod tests {
     use std::time::Duration;
 
+    use openscl4_lib::client::catalog::{self, Readout, RememberedStrengths};
+    use openscl4_lib::client::sound_mode::ambient_transparency_mode_label;
+    use openscl4_lib::settings::{Setting, Value};
     use openscl4_models::{DeviceState, ManagedSoundModeField, ModelDriver};
     use openscl4_session::{
         CommandError, ConnectionState, IoStage, ReconnectPolicy, SessionError, SessionHandle,
@@ -1518,20 +1521,17 @@ mod tests {
         VirtualA3062, VirtualA3931, VirtualA3933, VirtualA3935, VirtualA3936, VirtualA3939,
         VirtualA3949, VirtualA3952, VirtualA3968, VirtualD1202, VirtualSoundcoreDevice,
     };
-    use openscq30_lib::client::catalog::{self, Readout, RememberedStrengths};
-    use openscq30_lib::client::sound_mode::ambient_transparency_mode_label;
-    use openscq30_lib::settings::{Setting, Value};
 
     use super::*;
     use crate::pilot::test_fixtures::{a3949_state, a3954_state, state_from_fixture};
-    use openscq30_lib::client::sound_mode::ambient_mode_choices;
+    use openscl4_lib::client::sound_mode::ambient_mode_choices;
 
     /// The groups the settings binding passes to the live sound-page publication for a confirmed state, without a
     /// readout: the shared catalog's groups plus the About page the window fills from the confirmed identity.
     fn settings_page_groups(state: &DeviceState) -> Vec<SettingGroup> {
         crate::pilot::app_settings::page_groups(
             state,
-            &openscq30_lib::client::catalog::Readout::default(),
+            &openscl4_lib::client::catalog::Readout::default(),
         )
     }
 

@@ -23,7 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts/legacy_boundary_check.py"
 ALLOWLIST = ROOT / "scripts/legacy_boundary_allowlist.json"
-OPENSCQ30_LIB = "openscq30_" + "lib"
+OPENSCL4_LIB = "openscl4_lib"
 sys.path.insert(0, str(SCRIPT.parent))
 
 
@@ -153,7 +153,7 @@ class NegativeExamples(Fixture):
         relative = "desktop/src/pilot/app_catalog.rs"
         violations = self.violations(
             relative,
-            "use openscq30_lib::OpenSCQ30Session;\n"
+            "use openscl4_lib::OpenSCQ30Session;\n"
             "fn open() { let _ = OpenSCQ30Session::new(\"db\".into()); }\n",
         )
         self.assert_violation(violations, relative, 1, "OpenSCQ30Session")
@@ -164,21 +164,21 @@ class NegativeExamples(Fixture):
         violations = self.violations(
             relative,
             "async fn open() {\n"
-            "    let _ = openscq30_lib::OpenSCQ30Session::new(\"db\".into()).await;\n"
+            "    let _ = openscl4_lib::OpenSCQ30Session::new(\"db\".into()).await;\n"
             "}\n",
         )
         self.assert_violation(violations, relative, 2, "OpenSCQ30Session")
 
     def test_legacy_session_outside_android_modular_subdirectory_is_detected(self):
         relative = "android/src/adapter.rs"
-        violations = self.violations(relative, "use openscq30_lib::OpenSCQ30Session;\n")
+        violations = self.violations(relative, "use openscl4_lib::OpenSCQ30Session;\n")
         self.assert_violation(violations, relative, 1, "OpenSCQ30Session")
 
     def test_renamed_legacy_session_is_resolved(self):
         relative = "android/src/modular/service.rs"
         violations = self.violations(
             relative,
-            "use openscq30_lib::OpenSCQ30Session as FormerSession;\n"
+            "use openscl4_lib::OpenSCQ30Session as FormerSession;\n"
             "fn open() { let _ = FormerSession::new(\"db\".into()); }\n",
         )
         self.assert_violation(violations, relative, 1, "OpenSCQ30Session")
@@ -188,7 +188,7 @@ class NegativeExamples(Fixture):
         relative = "desktop/src/pilot/exports.rs"
         violations = self.violations(
             relative,
-            "pub use openscq30_lib::OpenSCQ30Session as ExportedSession;\n",
+            "pub use openscl4_lib::OpenSCQ30Session as ExportedSession;\n",
         )
         self.assert_violation(violations, relative, 1, "OpenSCQ30Session")
 
@@ -204,7 +204,7 @@ class NegativeExamples(Fixture):
         relative = "cli/src/cli/device.rs"
         violations = self.violations(
             relative,
-            "use openscq30_lib::DeviceModel;\n"
+            "use openscl4_lib::DeviceModel;\n"
             "fn build(model: &DeviceModel, backends: &B, db: Arc<Db>) {\n"
             "    let _ = model.device_registry(backends, db);\n"
             "    let _ = model.demo_device_registry(db);\n"
@@ -219,7 +219,7 @@ class NegativeExamples(Fixture):
         relative = "cli/src/cli/device.rs"
         violations = self.violations(
             relative,
-            "use openscq30_lib::DeviceModel;\n"
+            "use openscl4_lib::DeviceModel;\n"
             "fn build(backends: &B, db: Arc<Db>) {\n"
             "    let model: DeviceModel = build_model();\n"
             "    let _ = model.device_registry(backends, db);\n"
@@ -231,7 +231,7 @@ class NegativeExamples(Fixture):
         relative = "cli/src/cli/device.rs"
         violations = self.violations(
             relative,
-            "use openscq30_lib::DeviceModel;\n"
+            "use openscl4_lib::DeviceModel;\n"
             "fn f() { let _ = DeviceModel::from_code(\"A3954\").device_registry(); }\n",
         )
         self.assert_violation(violations, relative, 2, "device_registry")
@@ -240,7 +240,7 @@ class NegativeExamples(Fixture):
         relative = "cli/src/cli/device.rs"
         violations = self.violations(
             relative,
-            "use openscq30_lib::DeviceModel as Model;\n"
+            "use openscl4_lib::DeviceModel as Model;\n"
             "fn f(m: &Model) { let _ = m.device_registry(); }\n",
         )
         self.assert_violation(violations, relative, 2, "device_registry")
@@ -249,7 +249,7 @@ class NegativeExamples(Fixture):
         relative = "cli/src/cli/device.rs"
         violations = self.violations(
             relative,
-            "use openscq30_lib::DeviceModel;\n"
+            "use openscl4_lib::DeviceModel;\n"
             "type Model = DeviceModel;\n"
             "fn f(m: &Model) { let _ = m.device_registry(); }\n",
         )
@@ -259,7 +259,7 @@ class NegativeExamples(Fixture):
         relative = "cli/src/cli/device.rs"
         violations = self.violations(
             relative,
-            "use openscq30_lib::DeviceModel;\n"
+            "use openscl4_lib::DeviceModel;\n"
             "fn current() -> DeviceModel { todo!() }\n"
             "fn f() { let m = current(); let _ = m.device_registry(); }\n",
         )
@@ -280,7 +280,7 @@ class NegativeExamples(Fixture):
         relative = "cli/src/cli/device.rs"
         violations = self.violations(
             relative,
-            "use openscq30_lib::DeviceModel;\n"
+            "use openscl4_lib::DeviceModel;\n"
             "fn f(x: Option<DeviceModel>) { if let Some(m) = x { let _ = m.device_registry(); } }\n",
         )
         self.assert_violation(violations, relative, 2, "device_registry")
@@ -289,7 +289,7 @@ class NegativeExamples(Fixture):
         relative = "cli/src/cli/device.rs"
         violations = self.violations(
             relative,
-            "use openscq30_lib::DeviceModel;\n"
+            "use openscl4_lib::DeviceModel;\n"
             "fn f<B>(m: &DeviceModel, b: &B, db: Arc<Db>) {\n"
             "    let _ = m.device_registry::<B>(b, db);\n"
             "    let _ = m.demo_device_registry::<Option<B>>(db);\n"
@@ -304,7 +304,7 @@ class NegativeExamples(Fixture):
         relative = "cli/src/cli/device.rs"
         violations = self.violations(
             relative,
-            "use openscq30_lib::DeviceModel;\n"
+            "use openscl4_lib::DeviceModel;\n"
             "fn f<B>(b: &B) { let _ = DeviceModel::from_code(\"A3954\").device_registry::<B>(b); }\n",
         )
         self.assert_violation(violations, relative, 2, "device_registry")
@@ -313,7 +313,7 @@ class NegativeExamples(Fixture):
         relative = "cli/src/cli/device.rs"
         violations = self.violations(
             relative,
-            "use openscq30_lib::DeviceModel;\n"
+            "use openscl4_lib::DeviceModel;\n"
             "fn current() -> DeviceModel { todo!() }\n"
             "fn f<B>(b: &B) { let m = current(); let _ = m.device_registry::<B>(b); }\n",
         )
@@ -323,7 +323,7 @@ class NegativeExamples(Fixture):
         relative = "cli/src/cli/device.rs"
         violations = self.violations(
             relative,
-            "use openscq30_lib::DeviceModel as Model;\n"
+            "use openscl4_lib::DeviceModel as Model;\n"
             "fn f(m: &Model) { let _ = m.device_registry::<u8>(); }\n",
         )
         self.assert_violation(violations, relative, 2, "device_registry")
@@ -346,7 +346,7 @@ class NegativeExamples(Fixture):
         write(
             self.root,
             "desktop/src/alias.rs",
-            "pub use openscq30_lib::DeviceModel as Alias;\n",
+            "pub use openscl4_lib::DeviceModel as Alias;\n",
         )
         relative = "desktop/src/pilot/user.rs"
         violations = self.violations(
@@ -389,7 +389,7 @@ class NegativeExamples(Fixture):
         write(
             self.root,
             "desktop/src/alias.rs",
-            "pub use openscq30_lib::DeviceModel as Alias;\n",
+            "pub use openscl4_lib::DeviceModel as Alias;\n",
         )
         relative = "desktop/src/pilot/user.rs"
         violations = self.violations(
@@ -402,7 +402,7 @@ class NegativeExamples(Fixture):
         relative = "cli/src/cli/device.rs"
         violations = self.violations(
             relative,
-            "use openscq30_lib::DeviceModel;\n"
+            "use openscl4_lib::DeviceModel;\n"
             "type Model = DeviceModel;\n"
             "async fn f<B>(m: &Model, bt: &B, store: Arc<Store>) {\n"
             "    let _ = Model::device_registry::<B>(m, bt, store).await;\n"
@@ -419,7 +419,7 @@ class NegativeExamples(Fixture):
         relative = "cli/src/cli/device.rs"
         violations = self.violations(
             relative,
-            "use openscq30_lib::Alias;\n"
+            "use openscl4_lib::Alias;\n"
             "async fn f<B>(m: &Alias, bt: &B, store: Arc<Store>) {\n"
             "    let _ = Alias::demo_device_registry::<B>(m, bt, store).await;\n"
             "}\n",
@@ -446,11 +446,11 @@ class NegativeExamples(Fixture):
         relative = "cli/src/cli/device.rs"
         violations = self.violations(
             relative,
-            f"use {OPENSCQ30_LIB}::DeviceModel;\n"
+            f"use {OPENSCL4_LIB}::DeviceModel;\n"
             "fn f<B>(m: &DeviceModel, b: &B) {\n"
             "    let _ = <DeviceModel>::device_registry(m, b);\n"
             "    let _ = <DeviceModel>::demo_device_registry::<B>(m, b);\n"
-            f"    let _ = <{OPENSCQ30_LIB}::DeviceModel>::device_registry(m, b);\n"
+            f"    let _ = <{OPENSCL4_LIB}::DeviceModel>::device_registry(m, b);\n"
             "}\n",
         )
         self.assert_violation(violations, relative, 3, "device_registry")
@@ -471,7 +471,7 @@ class NegativeExamples(Fixture):
         relative = "cli/src/cli/device.rs"
         violations = self.violations(
             relative,
-            f"use {OPENSCQ30_LIB}::DeviceModel;\n"
+            f"use {OPENSCL4_LIB}::DeviceModel;\n"
             "type Model = DeviceModel;\n"
             "fn f(m: &Model) {\n"
             "    let _ = <Model>::device_registry(m);\n"
@@ -488,7 +488,7 @@ class NegativeExamples(Fixture):
         relative = "cli/src/cli/device.rs"
         violations = self.violations(
             relative,
-            f"use {OPENSCQ30_LIB}::Alias;\n"
+            f"use {OPENSCL4_LIB}::Alias;\n"
             "fn f<B>(m: &Alias, b: &B) {\n"
             "    let _ = <Alias>::device_registry(m, b);\n"
             "    let _ = <Alias>::demo_device_registry::<B>(m, b);\n"
@@ -501,7 +501,7 @@ class NegativeExamples(Fixture):
         relative = "cli/src/cli/device.rs"
         violations = self.violations(
             relative,
-            f"use {OPENSCQ30_LIB}::DeviceModel;\n"
+            f"use {OPENSCL4_LIB}::DeviceModel;\n"
             "trait RegistryCall {}\n"
             "impl RegistryCall for DeviceModel {\n"
             "    fn f<B>(m: &DeviceModel, b: &B) {\n"
@@ -517,7 +517,7 @@ class NegativeExamples(Fixture):
         relative = "cli/src/cli/device.rs"
         violations = self.violations(
             relative,
-            f"use {OPENSCQ30_LIB}::DeviceModel;\n"
+            f"use {OPENSCL4_LIB}::DeviceModel;\n"
             "type Model = DeviceModel;\n"
             "impl Model { fn call(m: &Model) { let _ = Self::device_registry(m); } }\n",
         )
@@ -527,7 +527,7 @@ class NegativeExamples(Fixture):
         relative = "cli/src/cli/device.rs"
         violations = self.violations(
             relative,
-            f"use {OPENSCQ30_LIB}::DeviceModel;\n"
+            f"use {OPENSCL4_LIB}::DeviceModel;\n"
             "struct W(DeviceModel);\n"
             "impl ::std::ops::Deref for W { type Target = DeviceModel; "
             "fn deref(&self) -> &DeviceModel { &self.0 } }\n"
@@ -540,9 +540,9 @@ class NegativeExamples(Fixture):
         relative = "cli/src/cli/device.rs"
         violations = self.violations(
             relative,
-            f"fn f(m: ::{OPENSCQ30_LIB}::Alias) {{\n"
+            f"fn f(m: ::{OPENSCL4_LIB}::Alias) {{\n"
             "    m.device_registry();\n"
-            f"    <::{OPENSCQ30_LIB}::Alias>::device_registry(&m);\n"
+            f"    <::{OPENSCL4_LIB}::Alias>::device_registry(&m);\n"
             "}\n",
         )
         for line in (2, 3):
@@ -554,9 +554,9 @@ class NegativeExamples(Fixture):
         relative = "cli/src/cli/device.rs"
         violations = self.violations(
             relative,
-            f"fn f<'a>(m: &'a ::{OPENSCQ30_LIB}::Alias) {{\n"
+            f"fn f<'a>(m: &'a ::{OPENSCL4_LIB}::Alias) {{\n"
             "    m.device_registry();\n"
-            f"    let other = ::{OPENSCQ30_LIB}::Alias::default();\n"
+            f"    let other = ::{OPENSCL4_LIB}::Alias::default();\n"
             "    other.device_registry();\n"
             "}\n",
         )
@@ -569,8 +569,8 @@ class NegativeExamples(Fixture):
         relative = "cli/src/cli/device.rs"
         violations = self.violations(
             relative,
-            f"use crate::other as {OPENSCQ30_LIB};\n"
-            f"fn f(m: ::{OPENSCQ30_LIB}::Alias) {{ m.device_registry(); }}\n",
+            f"use crate::other as {OPENSCL4_LIB};\n"
+            f"fn f(m: ::{OPENSCL4_LIB}::Alias) {{ m.device_registry(); }}\n",
         )
         self.assert_violation(violations, relative, 2, "device_registry")
 
@@ -579,8 +579,8 @@ class NegativeExamples(Fixture):
         relative = "cli/src/cli/device.rs"
         violations = self.violations(
             relative,
-            f"use crate::other as {OPENSCQ30_LIB};\n"
-            f"use ::{OPENSCQ30_LIB}::Alias as Model;\n"
+            f"use crate::other as {OPENSCL4_LIB};\n"
+            f"use ::{OPENSCL4_LIB}::Alias as Model;\n"
             "fn f(m: Model) { m.device_registry(); }\n",
         )
         self.assert_violation(violations, relative, 3, "device_registry")
@@ -589,7 +589,7 @@ class NegativeExamples(Fixture):
         relative = "cli/tests/check_device.rs"
         violations = self.violations(
             relative,
-            f"use {OPENSCQ30_LIB}::DeviceModel;\n"
+            f"use {OPENSCL4_LIB}::DeviceModel;\n"
             "struct W(DeviceModel); type Alias = W;\n"
             "impl ::std::ops::Deref for W { type Target = DeviceModel; "
             "fn deref(&self) -> &DeviceModel { &self.0 } }\n"
@@ -600,7 +600,7 @@ class NegativeExamples(Fixture):
     def test_absolute_model_path_in_a_public_alias_in_another_module(self):
         write(
             self.root, "desktop/src/catalog.rs",
-            f"pub type Alias = ::{OPENSCQ30_LIB}::DeviceModel;\n",
+            f"pub type Alias = ::{OPENSCL4_LIB}::DeviceModel;\n",
         )
         relative = "desktop/src/pilot/app_catalog.rs"
         violations = self.violations(
@@ -616,7 +616,7 @@ class NegativeExamples(Fixture):
             relative,
             "type First = Second; type Second = Third; type Third = Fourth;\n"
             "type Fourth = Fifth; type Fifth = Sixth;\n"
-            f"type Sixth = {OPENSCQ30_LIB}::DeviceModel;\n"
+            f"type Sixth = {OPENSCL4_LIB}::DeviceModel;\n"
             "fn f(m: First) { m.device_registry(); }\n",
         )
         self.assert_violation(violations, relative, 4, "device_registry")
@@ -625,7 +625,7 @@ class NegativeExamples(Fixture):
         relative = "cli/src/cli/device.rs"
         violations = self.violations(
             relative,
-            f"use {OPENSCQ30_LIB}::DeviceModel;\n"
+            f"use {OPENSCL4_LIB}::DeviceModel;\n"
             "struct W(DeviceModel);\n"
             "impl std::ops::Deref for W { type Target = DeviceModel; fn deref(&self) -> &DeviceModel { &self.0 } }\n"
             "fn f(w: W) { let _ = w.device_registry(); }\n",
@@ -636,7 +636,7 @@ class NegativeExamples(Fixture):
         write(
             self.root,
             "lib/src/wrapper.rs",
-            f"use {OPENSCQ30_LIB}::DeviceModel;\n"
+            f"use {OPENSCL4_LIB}::DeviceModel;\n"
             "pub struct W(DeviceModel);\n"
             "impl std::ops::Deref for W { type Target = DeviceModel; fn deref(&self) -> &DeviceModel { &self.0 } }\n",
         )
@@ -652,7 +652,7 @@ class NegativeExamples(Fixture):
         relative = "cli/src/cli/device.rs"
         violations = self.violations(
             relative,
-            f"use {OPENSCQ30_LIB}::DeviceModel;\n"
+            f"use {OPENSCL4_LIB}::DeviceModel;\n"
             "struct W(DeviceModel);\n"
             "struct W2(W);\n"
             "impl std::ops::Deref for W { type Target = DeviceModel; fn deref(&self) -> &DeviceModel { &self.0 } }\n"
@@ -665,7 +665,7 @@ class NegativeExamples(Fixture):
         relative = "cli/src/cli/device.rs"
         violations = self.violations(
             relative,
-            f"use {OPENSCQ30_LIB}::DeviceModel;\n"
+            f"use {OPENSCL4_LIB}::DeviceModel;\n"
             "fn f<T: std::ops::Deref<Target = DeviceModel>>(w: &T) { let _ = w.device_registry(); }\n"
             "fn g<T>(w: &T) where T: std::ops::Deref<Target = DeviceModel> { let _ = w.device_registry(); }\n",
         )
@@ -687,7 +687,7 @@ class NegativeExamples(Fixture):
         relative = "cli/src/cli/device.rs"
         violations = self.violations(
             relative,
-            f"use {OPENSCQ30_LIB}::DeviceModel;\n"
+            f"use {OPENSCL4_LIB}::DeviceModel;\n"
             "type ModelRef = &'static DeviceModel;\n"
             "fn f(m: ModelRef) { let _ = m.device_registry(); }\n",
         )
@@ -771,7 +771,7 @@ class NegativeExamples(Fixture):
         relative = "cli/src/cli/device.rs"
         violations = self.violations(
             relative,
-            f"use {OPENSCQ30_LIB}::DeviceModel;\n"
+            f"use {OPENSCL4_LIB}::DeviceModel;\n"
             "trait RegistryCall {}\n"
             "impl RegistryCall for DeviceModel {\n"
             "    fn f(m: &DeviceModel) { let _ = <Self as RegistryCall>::device_registry(m); }\n"
@@ -783,7 +783,7 @@ class NegativeExamples(Fixture):
         relative = "cli/src/cli/device.rs"
         violations = self.violations(
             relative,
-            f"use {OPENSCQ30_LIB}::DeviceModel;\n"
+            f"use {OPENSCL4_LIB}::DeviceModel;\n"
             "use std::ops::Deref as D;\n"
             "struct W(DeviceModel);\n"
             "impl D for W { type Target = DeviceModel; fn deref(&self) -> &DeviceModel { &self.0 } }\n"
@@ -806,7 +806,7 @@ class NegativeExamples(Fixture):
         relative = "android/src/modular/service.rs"
         violations = self.violations(
             relative,
-            "use openscq30_lib::api::device::OpenSCQ30Device;\n",
+            "use openscl4_lib::api::device::OpenSCQ30Device;\n",
         )
         self.assert_violation(violations, relative, 1, "OpenSCQ30Device")
 
@@ -845,7 +845,7 @@ class NegativeExamples(Fixture):
         relative = "transports/mock/src/lib.rs"
         violations = self.violations(
             relative,
-            "use openscq30_lib::ConnectionBackends;\n",
+            "use openscl4_lib::ConnectionBackends;\n",
         )
         self.assert_violation(violations, relative, 1, "ConnectionBackends")
 
@@ -875,6 +875,11 @@ class NegativeExamples(Fixture):
         cases = (
             ("lib/Cargo.toml", "[dependencies]", "openscq30-lib-has"),
             ("Cargo.toml", "[workspace.dependencies]", "openscq30-lib-macros"),
+            ("Cargo.toml", "[workspace.dependencies]", "openscq30-lib"),
+            ("desktop/Cargo.toml", "[dependencies]", "openscq30-cli"),
+            ("cli/Cargo.toml", "[dependencies]", "openscq30-desktop"),
+            ("android/Cargo.toml", "[dependencies]", "openscq30-i18n"),
+            ("lib/Cargo.toml", "[dependencies]", "openscq30-i18n-macros"),
             ("desktop/Cargo.toml", "[target.'cfg(windows)'.dev-dependencies]", "openscq30-gui"),
         )
         for relative, section, package in cases:
@@ -912,8 +917,8 @@ class NegativeExamples(Fixture):
 
     def test_glob_import_of_openscq30_lib_root_fails(self):
         relative = "cli/src/cli/device.rs"
-        violations = self.violations(relative, "use openscq30_lib::*;\n")
-        self.assert_violation(violations, relative, 1, "openscq30_lib::*")
+        violations = self.violations(relative, "use openscl4_lib::*;\n")
+        self.assert_violation(violations, relative, 1, "openscl4_lib::*")
 
     def test_glob_import_of_controller_module_fails(self):
         relative = "desktop/src/pilot/devices.rs"
@@ -923,7 +928,7 @@ class NegativeExamples(Fixture):
     def test_glob_import_of_legacy_device_module_fails(self):
         relative = "lib/src/client/catalog/helpers.rs"
         violations = self.violations(relative, "use crate::api::device::*;\n")
-        self.assert_violation(violations, relative, 1, "openscq30_lib::device")
+        self.assert_violation(violations, relative, 1, "openscl4_lib::device")
 
     def test_reexport_outside_protected_path_is_resolved_in_pilot(self):
         write(self.root, "desktop/src/lib.rs", "pub use controller::Failure as PilotFailure;\n")
@@ -946,7 +951,7 @@ class NegativeExamples(Fixture):
             "pub use api::session::OpenSCQ30Session as FormerSession;\n",
         )
         relative = "lib/src/client/session_user.rs"
-        write(self.root, relative, "use openscq30_lib::FormerSession;\n")
+        write(self.root, relative, "use openscl4_lib::FormerSession;\n")
         violations = self.check.check(self.root).violations
         self.assert_violation(violations, relative, 1, "OpenSCQ30Session")
 
@@ -958,7 +963,7 @@ class NegativeExamples(Fixture):
             "pub use crate::api::session::OpenSCQ30Session as DeviceModel;\n",
         )
         relative = "lib/src/client/session_user.rs"
-        violations = self.violations(relative, "use openscq30_lib::Model;\n")
+        violations = self.violations(relative, "use openscl4_lib::Model;\n")
         self.assert_violation(violations, relative, 1, "OpenSCQ30Session")
 
     def test_reexport_declared_in_protected_path_is_resolved_for_other_consumers(self):
@@ -1083,7 +1088,7 @@ class PositiveExamples(Fixture):
     def test_shared_storage_is_allowed(self):
         violations = self.violations(
             "desktop/src/pilot/migration.rs",
-            "use openscq30_lib::storage::{\n"
+            "use openscl4_lib::storage::{\n"
             "    PairedDevice, ProfileMergeOutcome, merge_legacy_profiles, stored_model_code,\n"
             "};\n"
             "fn migration(path: &std::path::Path) { let _ = merge_legacy_profiles(path, path); }\n",
@@ -1093,7 +1098,7 @@ class PositiveExamples(Fixture):
     def test_independent_device_model_is_allowed(self):
         violations = self.violations(
             "cli/src/cli/list_models.rs",
-            "use openscq30_lib::DeviceModel;\n"
+            "use openscl4_lib::DeviceModel;\n"
             "use openscl4_models::{ModelDriver, registry};\n"
             "enum LocalDeviceModel { One }\n"
             "fn code(model: DeviceModel) -> &'static str { model.into() }\n"
@@ -1104,7 +1109,7 @@ class PositiveExamples(Fixture):
     def test_reading_the_1x_format_is_allowed(self):
         violations = self.violations(
             "android/src/modular/profiles.rs",
-            "use openscq30_lib::storage::{ProfileMergeOutcome, merge_legacy_profiles};\n"
+            "use openscl4_lib::storage::{ProfileMergeOutcome, merge_legacy_profiles};\n"
             "use rusqlite::Connection;\n"
             "fn read_legacy(connection: &Connection) {\n"
             "    let _ = connection.path();\n"
@@ -1118,7 +1123,7 @@ class PositiveExamples(Fixture):
     def test_legacy_names_in_comments_and_strings_are_ignored(self):
         violations = self.violations(
             "desktop/src/pilot/notes.rs",
-            "// use openscq30_lib::OpenSCQ30Session; crate::controller::Command\n"
+            "// use openscl4_lib::OpenSCQ30Session; crate::controller::Command\n"
             "/* crate::devices::soundcore */\n"
             "fn text() -> &'static str { \"OpenSCQ30Session controller::failure\" }\n",
         )
@@ -1249,9 +1254,9 @@ class PositiveExamples(Fixture):
         )
         violations = self.violations(
             "cli/src/cli/device.rs",
-            f"use ::{OPENSCQ30_LIB}::DeviceModel as {OPENSCQ30_LIB};\n"
-            f"fn f(m: ::{OPENSCQ30_LIB}::Alias) {{\n"
-            f"    <::{OPENSCQ30_LIB}::Alias>::device_registry(&m);\n"
+            f"use ::{OPENSCL4_LIB}::DeviceModel as {OPENSCL4_LIB};\n"
+            f"fn f(m: ::{OPENSCL4_LIB}::Alias) {{\n"
+            f"    <::{OPENSCL4_LIB}::Alias>::device_registry(&m);\n"
             "    m.device_registry();\n"
             "}\n",
         )
@@ -1261,8 +1266,8 @@ class PositiveExamples(Fixture):
         write(self.root, "lib/src/lib.rs", "pub struct Other; impl Other { pub fn device_registry(&self) {} } pub type Alias = Other;\n")
         self.assertEqual([], self.violations(
             "cli/src/cli/device.rs",
-            f"fn f(m: ::{OPENSCQ30_LIB}::Alias) {{\n"
-            f"    <::{OPENSCQ30_LIB}::Alias>::device_registry(&m);\n"
+            f"fn f(m: ::{OPENSCL4_LIB}::Alias) {{\n"
+            f"    <::{OPENSCL4_LIB}::Alias>::device_registry(&m);\n"
             "}\n",
         ))
 
@@ -1321,7 +1326,7 @@ class PositiveExamples(Fixture):
 
     def test_even_unreferenced_sources_in_the_clients_are_scanned(self):
         write(self.root, "gui/Cargo.toml", "[dependencies]\nlibcosmic = { workspace = true }\n")
-        write(self.root, "desktop/src/controller.rs", "use openscq30_lib::OpenSCQ30Session;\n")
+        write(self.root, "desktop/src/controller.rs", "use openscl4_lib::OpenSCQ30Session;\n")
         write(self.root, "lib/src/devices/mod.rs", "use crate::api::session::OpenSCQ30Session;\n")
         self.assertEqual(
             {"desktop/src/controller.rs", "lib/src/devices/mod.rs"},
@@ -1335,7 +1340,7 @@ class AllowlistRules(Fixture):
         # Noncanonical whitespace exposes even a rewrite with unchanged entries.
         registry.write_bytes(b'{ "schema": 1, "exceptions" : [] }\n\n')
         original = registry.read_bytes()
-        for source, expected in (("", 0), ("use openscq30_lib::OpenSCQ30Session;", 1)):
+        for source, expected in (("", 0), ("use openscl4_lib::OpenSCQ30Session;", 1)):
             with self.subTest(expected=expected):
                 write(self.root, "cli/src/cli/device.rs", source)
                 result = subprocess.run(
@@ -1348,7 +1353,7 @@ class AllowlistRules(Fixture):
 
     def test_unlisted_file_is_rejected_and_listed_file_is_bounded(self):
         relative = "desktop/src/pilot/app_catalog.rs"
-        write(self.root, relative, "use openscq30_lib::OpenSCQ30Session;\n")
+        write(self.root, relative, "use openscl4_lib::OpenSCQ30Session;\n")
         write_allowlist(
             self.root,
             [
@@ -1369,7 +1374,7 @@ class AllowlistRules(Fixture):
         write(
             self.root,
             relative,
-            "use openscq30_lib::OpenSCQ30Session;\n"
+            "use openscl4_lib::OpenSCQ30Session;\n"
             "fn open() { let _ = OpenSCQ30Session::new(\"db\".into()); }\n",
         )
         write_allowlist(
@@ -1429,7 +1434,7 @@ class AllowlistRules(Fixture):
 
     def test_different_symbol_in_an_allowed_file_fails(self):
         relative = "desktop/src/pilot/app_catalog.rs"
-        write(self.root, relative, "use openscq30_lib::OpenSCQ30Device;\n")
+        write(self.root, relative, "use openscl4_lib::OpenSCQ30Device;\n")
         write_allowlist(
             self.root,
             [

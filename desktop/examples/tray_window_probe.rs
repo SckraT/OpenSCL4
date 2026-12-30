@@ -4,11 +4,11 @@
 //! `tray.slint` and a small frameless Slint window that exercises the public `tray_window` API.
 //! The window follows the W7 contract: `ProbePanelContent` is a root Rectangle (the stand-in for
 //! W3's `TrayPanel`), and `ProbePanelWindow` is the separate `Window { no-frame: true; }` wrapper.
-//! Run it with `cargo run --locked -p openscq30-desktop --example tray_window_probe`.
+//! Run it with `cargo run --locked -p openscl4-desktop --example tray_window_probe`.
 
 use std::time::Duration;
 
-use openscq30_desktop::{
+use openscl4_desktop::{
     Tray,
     tray_window::{TrayToggle, TrayWindow},
 };

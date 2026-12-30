@@ -9,8 +9,8 @@ use std::{
 
 use async_trait::async_trait;
 use macaddr::MacAddr6;
-use openscq30_i18n::Translate;
-use openscq30_lib::DeviceModel;
+use openscl4_i18n::Translate;
+use openscl4_lib::DeviceModel;
 use uuid::{Uuid, uuid};
 
 use super::discovery::{

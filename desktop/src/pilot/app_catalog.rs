@@ -1,9 +1,9 @@
 //! The existing Add device dialog in the closed pilot's window, with the modular catalog path.
 //!
 //! The dialog is `desktop/ui/pages/add_device.slint`, unchanged in shape: the exact model first, then which of the
-//! platform's paired devices it is. Discovery goes through the shared [`openscq30_lib::Discovery`] rules over a
+//! platform's paired devices it is. Discovery goes through the shared [`openscl4_lib::Discovery`] rules over a
 //! platform [`DiscoverySource`] and the write/removal go through the shared
-//! [`openscq30_lib::storage::SavedDevicesStore`] over the app's own database. The dialog, the card and the session
+//! [`openscl4_lib::storage::SavedDevicesStore`] over the app's own database. The dialog, the card and the session
 //! share the same saved record shape and the saved record is opened through the session's own transport, so a device
 //! the window adds is the same saved record the release client would add. A model with no modular driver is still
 //! written as the release client writes it and its card names the reason instead of disappearing (the catalog's
@@ -30,7 +30,7 @@ use std::{
 };
 
 use macaddr::MacAddr6;
-use openscq30_lib::{
+use openscl4_lib::{
     DeviceModel, DiscoveredDevice, Discovery, DiscoveryError, DiscoveryRequest, DiscoverySnapshot,
     DiscoverySource, RedactedMac, StubDiscoverySource,
     storage::{PairedDevice, SavedDevicesError, SavedDevicesStore},
@@ -255,7 +255,7 @@ fn test_discovery_source(model: DeviceModel) -> Option<Arc<dyn DiscoverySource>>
         stub.push_devices(vec![DiscoveredDevice::new(
             RedactedMac::from_octets([0x02, 0, 0, 0, 0, 1]),
             view::model_name(model),
-            [openscq30_lib::SERIAL_PORT_UUID],
+            [openscl4_lib::SERIAL_PORT_UUID],
         )]);
     }
     Some(Arc::new(stub))
@@ -663,7 +663,7 @@ mod tests {
         DiscoveredDevice::new(
             RedactedMac::from_octets([0x02, 0, 0, 0, 0, 1]),
             name,
-            [openscq30_lib::SERIAL_PORT_UUID],
+            [openscl4_lib::SERIAL_PORT_UUID],
         )
     }
 

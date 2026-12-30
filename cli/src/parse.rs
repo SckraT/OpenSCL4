@@ -3,7 +3,7 @@ mod primitives;
 use std::{borrow::Cow, sync::LazyLock};
 
 use anyhow::{anyhow, bail};
-use openscq30_lib::settings::{self, ModifiableSelectCommand, Setting, Value};
+use openscl4_lib::settings::{self, ModifiableSelectCommand, Setting, Value};
 use regex::Regex;
 
 pub fn setting_value(setting: &Setting, unparsed: Option<String>) -> anyhow::Result<Value> {
@@ -196,7 +196,7 @@ fn parse_time(unparsed: &str) -> anyhow::Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use openscq30_lib::client::catalog::value_is_valid;
+    use openscl4_lib::client::catalog::value_is_valid;
 
     #[test]
     fn parse_time_12_hour_12_am() {

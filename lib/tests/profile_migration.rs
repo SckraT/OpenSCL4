@@ -10,13 +10,13 @@ mod tests {
         time::{Duration, Instant},
     };
 
+    use openscl4_lib::storage::{
+        ProfileMergeOutcome, ProfileMigrationError, ProfileMigrationOutcome, merge_legacy_profiles,
+        migrate_legacy_profiles,
+    };
     use openscl4_profiles::{
         EqualizerProfile, PresetValue, ProfileKey, ProfileLibrary, ProfileSnapshot, ProfileStore,
         ProfileStoreError, QuickPreset, QuickPresetField,
-    };
-    use openscq30_lib::storage::{
-        ProfileMergeOutcome, ProfileMigrationError, ProfileMigrationOutcome, merge_legacy_profiles,
-        migrate_legacy_profiles,
     };
     use rusqlite::{Connection, OpenFlags};
 

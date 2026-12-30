@@ -16,6 +16,7 @@ use std::{
 
 use async_trait::async_trait;
 use bytes::Bytes;
+use openscl4_lib::settings::Setting;
 use openscl4_models::{SoundMode, SoundModeSetting};
 use openscl4_transport::{
     ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink, TransportProvider,
@@ -25,7 +26,6 @@ use openscl4_transport_mock::{
     VirtualA3909, VirtualA3949, VirtualA3951, VirtualD1301, VirtualSoundcoreDevice,
     VirtualUnknownIdentity,
 };
-use openscq30_lib::settings::Setting;
 
 use super::{
     catalog::{ModularCatalogEntry, ModularSettingKind},
@@ -777,7 +777,7 @@ fn the_confirmed_snapshot_publishes_the_shared_catalog_on_its_revision() {
         let spelling = id.to_string();
         assert_eq!(
             spelling
-                .parse::<openscq30_lib::settings::SettingId>()
+                .parse::<openscl4_lib::settings::SettingId>()
                 .expect("a valid setting id"),
             id
         );
@@ -982,7 +982,7 @@ fn a3954_mode_write_restores_the_remembered_strength_through_the_shared_catalog(
     assert_eq!(
         catalog_entry(&ready, "ambientSoundMode").map(|entry| entry.setting.0.clone()),
         Some(Setting::Select {
-            setting: openscq30_lib::settings::Select {
+            setting: openscl4_lib::settings::Select {
                 options: ["Normal", "NoiseCanceling", "Transparency"]
                     .iter()
                     .map(|option| std::borrow::Cow::Borrowed(*option))
@@ -1317,7 +1317,7 @@ fn a_lost_confirmation_is_a_typed_failure_and_keeps_the_devices_fresh_state() {
     assert_eq!(
         catalog_entry(&ready, "ambientSoundMode").map(|entry| entry.setting.0.clone()),
         Some(Setting::Select {
-            setting: openscq30_lib::settings::Select {
+            setting: openscl4_lib::settings::Select {
                 options: ["Normal", "NoiseCanceling", "Transparency"]
                     .iter()
                     .map(|option| std::borrow::Cow::Borrowed(*option))
@@ -2101,7 +2101,7 @@ fn a_3876_zero_range_value_stays_distinct_from_a_false_toggle() {
     assert_eq!(
         balance.setting.0,
         Setting::I32Range {
-            setting: openscq30_lib::settings::Range {
+            setting: openscl4_lib::settings::Range {
                 range: -6..=6,
                 step: 1,
             },
@@ -6012,7 +6012,7 @@ fn d1301_targeted_timer_and_alarm_rows_arrive_on_the_confirmed_revision() {
     assert_eq!(
         duration.setting.0,
         Setting::I32Range {
-            setting: openscq30_lib::settings::Range {
+            setting: openscl4_lib::settings::Range {
                 range: 1..=240,
                 step: 1,
             },
@@ -6042,7 +6042,7 @@ fn d1301_targeted_timer_and_alarm_rows_arrive_on_the_confirmed_revision() {
     assert_eq!(
         catalog_entry(&ready, "alarm1Repeat").map(|entry| &entry.setting.0),
         Some(&Setting::MultiSelect {
-            setting: openscq30_lib::settings::Select {
+            setting: openscl4_lib::settings::Select {
                 options: [
                     "Sunday",
                     "Monday",
@@ -6087,7 +6087,7 @@ fn d1301_targeted_timer_and_alarm_rows_arrive_on_the_confirmed_revision() {
     assert_eq!(
         catalog_entry(&ready, "alarm1Volume").map(|entry| &entry.setting.0),
         Some(&Setting::I32Range {
-            setting: openscq30_lib::settings::Range {
+            setting: openscl4_lib::settings::Range {
                 range: 0..=100,
                 step: 1,
             },
@@ -6097,7 +6097,7 @@ fn d1301_targeted_timer_and_alarm_rows_arrive_on_the_confirmed_revision() {
     assert_eq!(
         catalog_entry(&ready, "alarm1SnoozeDuration").map(|entry| &entry.setting.0),
         Some(&Setting::I32Range {
-            setting: openscq30_lib::settings::Range {
+            setting: openscl4_lib::settings::Range {
                 range: 0..=10,
                 step: 1,
             },
@@ -6235,7 +6235,7 @@ fn d1301_timer_writes_publish_confirmed_revisions_and_stay_reversible() {
             .find(|entry| entry.setting_id.0.to_string() == "autoStopTimerDuration")
             .map(|entry| entry.setting.0.clone()),
         Some(Setting::I32Range {
-            setting: openscq30_lib::settings::Range {
+            setting: openscl4_lib::settings::Range {
                 range: 1..=240,
                 step: 1,
             },
@@ -6314,7 +6314,7 @@ fn d1301_state_backed_sleep_controls_are_confirmed_by_fresh_state() {
     assert_eq!(
         catalog_entry(&current, "listeningMode").map(|entry| entry.setting.0.clone()),
         Some(Setting::Select {
-            setting: openscq30_lib::settings::Select {
+            setting: openscl4_lib::settings::Select {
                 options: vec![
                     std::borrow::Cow::Borrowed("Bluetooth"),
                     std::borrow::Cow::Borrowed("Local"),

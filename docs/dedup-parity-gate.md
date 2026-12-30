@@ -178,7 +178,7 @@ technical/capture-групп EXC-010…EXC-015). Каждое — с решен�
 1. Получить список блокирующих строк:
    `python scripts/model_parity_surfaces.py --report --json` (или `--report` без `--json`).
 2. Взять строку из `gaps`, например `A3959/batteryLevelLeft/cli`. Найти/добавить проверку:
-   интеграционный тест CLI (`cargo test --locked -p openscq30-cli --test device`), тест пилота
+   интеграционный тест CLI (`cargo test --locked -p openscl4-cli --test device`), тест окна
    (`desktop/src/pilot/*`), либо закоммиченный прогон (`docs/evidence/*`). Для `run:` берите лог
    (`*-checks.txt`/`*-uia.txt`/`*-gate-windows.txt`) и копируйте строку `PASS`/`FAIL`, а не обзорный
    документ. Для legacy-референса достаточно записи `demoSettings` в матрице.

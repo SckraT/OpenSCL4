@@ -27,18 +27,18 @@ use std::{
     time::Duration,
 };
 
+use openscl4_lib::{
+    client::catalog::{
+        self, CatalogWriteFailure, Command, Readout, RememberedStrengths, SleepAudioWriteError,
+    },
+    settings::{SettingId, Value},
+};
 use openscl4_session::{
     CommandOutcome, ConnectionState, ModelDriver, ReconnectPolicy, SessionCommand, SessionHandle,
     SessionRunner, SessionView, SoundMode, SoundModeSetting, registry,
 };
 use openscl4_transport::{ConnectTarget, RedactedMac, TransportProvider};
 use openscl4_transport_mock::VirtualSoundcoreDevice;
-use openscq30_lib::{
-    client::catalog::{
-        self, CatalogWriteFailure, Command, Readout, RememberedStrengths, SleepAudioWriteError,
-    },
-    settings::{SettingId, Value},
-};
 use tokio::{
     runtime::Runtime,
     sync::{oneshot, watch},
@@ -861,7 +861,7 @@ impl ModularSessionService {
     /// revision, the setting is a reported control or action whose shared
     /// availability admits a write, and the value has the reported type and
     /// fits its range, options or gain bounds. The shared
-    /// `openscq30_lib::client::catalog::command` then translates the value into
+    /// `openscl4_lib::client::catalog::command` then translates the value into
     /// the typed `SessionCommand` the session dispatches.
     ///
     /// The result keeps the session's own typed outcomes: `Applied` from a fresh
@@ -869,7 +869,7 @@ impl ModularSessionService {
     /// from the fresh pre-read, a typed refusal before any frame, and a typed
     /// failure when the link or its confirmation was lost. The D1301 sleep-audio
     /// choice runs the shared two-command orchestration
-    /// (`openscq30_lib::client::catalog::write_sleep_audio`) and reports its
+    /// (`openscl4_lib::client::catalog::write_sleep_audio`) and reports its
     /// `SleepAudioPartial` and `SleepAudioMismatch` results as themselves. A
     /// JSON value that cannot be decoded is a typed
     /// [`ModularRejection::InvalidValue`] before any frame, never a panic.
@@ -1270,9 +1270,9 @@ impl ModularSessionService {
         current_token: u64,
         state: &DeviceState,
         readout: &Readout,
-        local: openscq30_lib::client::catalog::LocalWrite,
+        local: openscl4_lib::client::catalog::LocalWrite,
     ) -> Result<ModularWriteResult, ModularServiceError> {
-        use openscq30_lib::client::catalog::LocalWrite;
+        use openscl4_lib::client::catalog::LocalWrite;
         let epoch = lock(&self.inner.state)
             .accepted_epoch
             .unwrap_or(current_token);
@@ -2413,7 +2413,7 @@ mod tests {
             .catalog
             .iter()
             .find(|entry| entry.setting_id.0.to_string() == id)?;
-        let openscq30_lib::settings::Setting::Toggle { value } = entry.setting.0 else {
+        let openscl4_lib::settings::Setting::Toggle { value } = entry.setting.0 else {
             return None;
         };
         Some(value)

@@ -7,11 +7,11 @@
 #[cfg(test)]
 mod tests {
     use i18n_embed::unic_langid::LanguageIdentifier;
+    use openscl4_lib::client::catalog::{self, Readout};
+    use openscl4_lib::client::equalizer::factory_preset_label;
+    use openscl4_lib::settings::{Setting, SettingId, Value};
     use openscl4_models::{DeviceState, ModelDriver};
     use openscl4_protocol::FrameDecoder;
-    use openscq30_lib::client::catalog::{self, Readout};
-    use openscq30_lib::client::equalizer::factory_preset_label;
-    use openscq30_lib::settings::{Setting, SettingId, Value};
 
     fn a3909_state() -> DeviceState {
         let bytes = include_bytes!(concat!(
@@ -136,7 +136,7 @@ mod tests {
             );
         }
 
-        openscq30_lib::i18n::init(&["ru"
+        openscl4_lib::i18n::init(&["ru"
             .parse::<LanguageIdentifier>()
             .expect("Russian is a valid language identifier")]);
         let Setting::PresetEqualizerProfileSelect {

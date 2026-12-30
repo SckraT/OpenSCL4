@@ -8,8 +8,8 @@
 
 use std::sync::Arc;
 
+use openscl4_lib::settings::Setting;
 use openscl4_transport_mock::{VirtualA3909, VirtualA3926, VirtualA3930, VirtualA3951};
-use openscq30_lib::settings::Setting;
 
 use super::{
     parity_contract::{

@@ -159,8 +159,8 @@ class EvidenceHelperTests(PowerShellHelperTestCase):
             """
 $lines = @(
     'OpenSCL4 2.14.0 (windows, x86_64)',
-    '2026-12-16T09:00:00Z  INFO openscq30_desktop::pilot::lifecycle: the pilot session opened',
-    '2026-12-16T09:01:00Z  INFO openscq30_desktop::pilot::lifecycle: the pilot session closed'
+    '2026-12-16T09:00:00Z  INFO openscl4_desktop::pilot::lifecycle: the pilot session opened',
+    '2026-12-16T09:01:00Z  INFO openscl4_desktop::pilot::lifecycle: the pilot session closed'
 )
 [pscustomobject]@{
     Events = @(Get-PilotSessionEvents -Lines $lines)

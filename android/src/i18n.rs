@@ -1,5 +1,5 @@
-use openscq30_i18n::Translate;
-use openscq30_lib::{client::catalog::localize_catalog_value, settings};
+use openscl4_i18n::Translate;
+use openscl4_lib::{client::catalog::localize_catalog_value, settings};
 
 use crate::serializable;
 

@@ -16,7 +16,7 @@ use std::{ffi::OsString, path::PathBuf, process::ExitCode};
 use anyhow::anyhow;
 use clap::ArgMatches;
 use dirs::config_dir;
-use openscq30_lib::storage::{SavedDevicesError, SavedDevicesStore};
+use openscl4_lib::storage::{SavedDevicesError, SavedDevicesStore};
 use tracing::level_filters::LevelFilter;
 use tracing_subscriber::{EnvFilter, filter::filter_fn, prelude::*};
 
@@ -190,7 +190,7 @@ mod logging_tests {
     use tracing_subscriber::{filter::filter_fn, prelude::*};
 
     #[test]
-    fn protected_session_output_rejects_sensitive_third_party_targets() {
+    fn protected_session_output_allows_only_audited_targets() {
         #[derive(Clone)]
         struct Buffer(Arc<Mutex<Vec<u8>>>);
         impl Write for Buffer {
@@ -230,6 +230,11 @@ mod logging_tests {
             tracing::subscriber::with_default(subscriber, || {
                 tracing::debug!(target: "openscl4_transport_windows::rfcomm", "sanitized transport event");
                 tracing::debug!(target: "openscl4_session", "sanitized session event");
+                tracing::debug!(target: "openscl4_cli::session", "address=01:23:45:67:89:AB");
+                tracing::debug!(target: "openscl4_lib::storage", "serial=SYNTHETIC-SERIAL-123");
+                tracing::debug!(target: "openscl4_desktop", "path=/org/bluez/hci0/dev_01_23_45_67_89_AB");
+                tracing::debug!(target: "openscl4_i18n", "address=01:23:45:67:89:AB");
+                tracing::debug!(target: "openscl4_i18n_macros", "serial=SYNTHETIC-SERIAL-123");
                 tracing::debug!(target: "bluer::device", "address=01:23:45:67:89:AB");
                 tracing::debug!(target: "openscl4_transport_windows_extra::rfcomm", "serial=SYNTHETIC-SERIAL-123");
                 tracing::debug!(target: "zbus::proxy", "path=/org/bluez/hci0/dev_01_23_45_67_89_AB");

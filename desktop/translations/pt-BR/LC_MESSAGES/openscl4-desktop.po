@@ -1,735 +1,735 @@
 msgid ""
 msgstr ""
-"Project-Id-Version: openscq30-desktop\n"
-"Language: tr\n"
+"Project-Id-Version: openscl4-desktop\n"
+"Language: pt-BR\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
 
 # Sidebar and page names
 msgid "Overview"
-msgstr "Genel bakış"
+msgstr "Visão geral"
 
 msgid "Sound mode"
-msgstr "Ses modu"
+msgstr "Modo de som"
 
 msgid "Equalizer"
-msgstr "Ekolayzer"
+msgstr "Equalizador"
 
 msgid "Sound and effects"
-msgstr "Ses ve efektler"
+msgstr "Som e efeitos"
 
 msgid "Quick presets"
-msgstr "Hızlı ön ayarlar"
+msgstr "Predefinições rápidas"
 
 msgid "Controls"
-msgstr "Kontroller"
+msgstr "Controles"
 
 msgid "Comfort"
-msgstr "Konfor"
+msgstr "Conforto"
 
 msgid "Power and prompts"
-msgstr "Güç ve bildirimler"
+msgstr "Energia e avisos"
 
 msgid "Connections"
-msgstr "Bağlantılar"
+msgstr "Conexões"
 
 msgid "Case"
-msgstr "Kutu"
+msgstr "Estojo"
 
 msgid "About the device"
-msgstr "Cihaz hakkında"
+msgstr "Sobre o dispositivo"
 
 msgid "Sleep"
-msgstr "Uyku"
+msgstr "Sono"
 
 msgid "Lights"
-msgstr "Işıklar"
+msgstr "Luzes"
 
 msgid "Alarms"
-msgstr "Alarmlar"
+msgstr "Alarmes"
 
 msgid "Other"
-msgstr "Diğer"
+msgstr "Outros"
 
 msgid "My devices"
-msgstr "Cihazlarım"
+msgstr "Meus dispositivos"
 
 msgid "Settings"
-msgstr "Ayarlar"
+msgstr "Configurações"
 
 msgid "Sound"
-msgstr "Ses"
+msgstr "Som"
 
 msgid "Device"
-msgstr "Cihaz"
+msgstr "Dispositivo"
 
 msgid "SOUND"
-msgstr "SES"
+msgstr "SOM"
 
 msgid "DEVICE"
-msgstr "CİHAZ"
+msgstr "DISPOSITIVO"
 
 # Slogans and descriptions, as in the Android app
 msgid "Hear what matters."
-msgstr "Önemli olanı duyun."
+msgstr "Ouça o que importa."
 
 msgid "Your sound, your way."
-msgstr "Sesiniz, sizin tarzınız."
+msgstr "Seu som, do seu jeito."
 
 msgid "Inside the sound."
-msgstr "Sesin içinde."
+msgstr "Dentro do som."
 
 msgid "One preset. Your settings."
-msgstr "Tek ön ayar. Sizin ayarlarınız."
+msgstr "Uma predefinição. Suas configurações."
 
 msgid "A touch. And you’re in control."
-msgstr "Bir dokunuş. Kontrol sizde."
+msgstr "Um toque. E você no controle."
 
 msgid "Comfortable listening. Every day."
-msgstr "Rahat dinleme. Her gün."
+msgstr "Audição confortável. Todos os dias."
 
 msgid "Always ready."
-msgstr "Her zaman hazır."
+msgstr "Sempre pronto."
 
 msgid "Stay connected. To two at once."
-msgstr "Bağlı kalın. Aynı anda iki cihaza."
+msgstr "Fique conectado. A dois ao mesmo tempo."
 
 msgid "A little case. More possibilities."
-msgstr "Küçük bir kutu. Daha çok olanak."
+msgstr "Um estojo pequeno. Mais possibilidades."
 
 msgid "All about your device."
-msgstr "Cihazınız hakkında her şey."
+msgstr "Tudo sobre o seu dispositivo."
 
 msgid "Your devices."
-msgstr "Cihazlarınız."
+msgstr "Seus dispositivos."
 
 msgid "Make it yours."
-msgstr "Zevkinize göre."
+msgstr "Do seu jeito."
 
 msgid "Choose how much of the world to let into your sound."
-msgstr "Sesinize dünyanın ne kadarını katacağınızı seçin."
+msgstr "Escolha quanto do mundo deixar entrar no seu som."
 
 msgid "Pick a profile or tune every frequency."
-msgstr "Bir profil seçin ya da her frekansı ayarlayın."
+msgstr "Escolha um perfil ou ajuste cada frequência."
 
 msgid "Codec, latency and how the sound is processed."
-msgstr "Kodek, gecikme ve sesin işlenme biçimi."
+msgstr "Codec, latência e como o som é processado."
 
 msgid "Save your favourite combinations and return to them with a click."
-msgstr "Sevdiğiniz kombinasyonları kaydedin ve tek tıkla onlara dönün."
+msgstr "Salve suas combinações favoritas e volte a elas com um clique."
 
 msgid "What presses do, and which modes they switch between."
-msgstr "Dokunuşların ne yaptığı ve hangi modlar arasında geçtiği."
+msgstr "O que os toques fazem e entre quais modos alternam."
 
 msgid "Settings that adapt your earbuds to your habits."
-msgstr "Kulaklıklarınızı alışkanlıklarınıza uyduran ayarlar."
+msgstr "Configurações que adaptam seus fones aos seus hábitos."
 
 msgid "Settings that adapt your speaker to your habits."
-msgstr "Hoparlörünüzü alışkanlıklarınıza uyduran ayarlar."
+msgstr "Configurações que adaptam sua caixa de som aos seus hábitos."
 
 msgid "When the device turns off and what it tells you."
-msgstr "Cihazın ne zaman kapandığı ve size neler söylediği."
+msgstr "Quando o dispositivo desliga e o que ele avisa."
 
 msgid "Switch between your phone and computer."
-msgstr "Telefonunuzla bilgisayarınız arasında geçiş yapın."
+msgstr "Alterne entre o celular e o computador."
 
 msgid "The case screen’s features and how the case is doing."
-msgstr "Kutu ekranının işlevleri ve kutunun durumu."
+msgstr "As funções da tela do estojo e o estado dele."
 
 msgid "Battery, firmware and serial numbers."
-msgstr "Pil, donanım yazılımı ve seri numaraları."
+msgstr "Bateria, firmware e números de série."
 
 msgid "All your familiar headphones in one place."
-msgstr "Tanıdık tüm kulaklıklarınız tek bir yerde."
+msgstr "Todos os seus fones conhecidos em um só lugar."
 
 msgid "An app that feels comfortable to use."
-msgstr "Kullanması rahat bir uygulama."
+msgstr "Um app confortável de usar."
 
 # Connection
 msgid "No devices"
-msgstr "Cihaz yok"
+msgstr "Nenhum dispositivo"
 
 msgid "Add a device"
-msgstr "Cihaz ekle"
+msgstr "Adicionar um dispositivo"
 
 msgid "Connected"
-msgstr "Bağlandı"
+msgstr "Conectado"
 
 msgid "Connecting…"
-msgstr "Bağlanıyor…"
+msgstr "Conectando…"
 
 msgid "Not connected"
-msgstr "Bağlı değil"
+msgstr "Não conectado"
 
 msgid "Connected to {}"
-msgstr "{} cihazına bağlı"
+msgstr "Conectado a {}"
 
 msgid "Connecting to {}"
-msgstr "{} cihazına bağlanıyor"
+msgstr "Conectando a {}"
 
 msgid "Reconnecting:"
-msgstr "Yeniden bağlanıyor:"
+msgstr "Reconectando:"
 
 msgid "Reconnecting to {}"
-msgstr "{} cihazına yeniden bağlanıyor"
+msgstr "Reconectando a {}"
 
 msgid "The device is still nearby. Settings will return when it reconnects."
-msgstr "Cihaz hâlâ yakında. Yeniden bağlandığında ayarlar geri gelecek."
+msgstr "O dispositivo ainda está por perto. As configurações voltarão quando ele se reconectar."
 
 msgid "Connection lost"
-msgstr "Bağlantı koptu"
+msgstr "Conexão perdida"
 
 msgid "Bluetooth is off"
-msgstr "Bluetooth kapalı"
+msgstr "O Bluetooth está desligado"
 
 msgid "Disconnected"
-msgstr "Bağlantı kesildi"
+msgstr "Desconectado"
 
 msgid "Connecting to your headphones"
-msgstr "Kulaklığınıza bağlanılıyor"
+msgstr "Conectando aos seus fones"
 
 msgid "Connecting to your speaker"
-msgstr "Hoparlörünüze bağlanılıyor"
+msgstr "Conectando à sua caixa de som"
 
 msgid "Could not connect"
-msgstr "Bağlanılamadı"
+msgstr "Não foi possível conectar"
 
 msgid "{} is not connected"
-msgstr "{} bağlı değil"
+msgstr "{} não está conectado"
 
 msgid "Open the case or turn on your headphones. Controls will appear once connected."
-msgstr "Kutuyu açın veya kulaklığınızı açın. Kontroller bağlandıktan sonra görünür."
+msgstr "Abra o estojo ou ligue seus fones. Os controles aparecem depois da conexão."
 
 msgid "Turn on your speaker. Controls will appear once connected."
-msgstr "Hoparlörünüzü açın. Kontroller bağlandıktan sonra görünür."
+msgstr "Ligue sua caixa de som. Os controles aparecem depois da conexão."
 
 msgid "Check that your headphones are nearby and connected to this computer by Bluetooth."
-msgstr "Kulaklığınızın yakında olduğunu ve bu bilgisayara Bluetooth ile bağlı olduğunu kontrol edin."
+msgstr "Verifique se seus fones estão por perto e conectados a este computador por Bluetooth."
 
 msgid "Check that your speaker is nearby and connected to this computer by Bluetooth."
-msgstr "Hoparlörünüzün yakında olduğunu ve bu bilgisayara Bluetooth ile bağlı olduğunu kontrol edin."
+msgstr "Verifique se sua caixa de som está por perto e conectada a este computador por Bluetooth."
 
 msgid "Turn on Bluetooth in Windows settings, then try connecting again."
-msgstr "Windows ayarlarında Bluetooth’u açın ve yeniden bağlanmayı deneyin."
+msgstr "Ligue o Bluetooth nas configurações do Windows e tente conectar de novo."
 
 msgid "Turn on Bluetooth in the system settings, then try connecting again."
-msgstr "Sistem ayarlarında Bluetooth’u açın ve yeniden bağlanmayı deneyin."
+msgstr "Ligue o Bluetooth nas configurações do sistema e tente conectar de novo."
 
 msgid "Connect to see battery levels and change settings."
-msgstr "Pil düzeyini görmek ve ayarları değiştirmek için bağlanın."
+msgstr "Conecte para ver a bateria e alterar as configurações."
 
 msgid "The device was not found. Make sure it is turned on and nearby."
-msgstr "Cihaz bulunamadı. Açık ve yakında olduğundan emin olun."
+msgstr "O dispositivo não foi encontrado. Verifique se ele está ligado e por perto."
 
 msgid "The device did not answer in time. Try again."
-msgstr "Cihaz zamanında yanıt vermedi. Yeniden deneyin."
+msgstr "O dispositivo não respondeu a tempo. Tente de novo."
 
 msgid "Cancel"
-msgstr "İptal"
+msgstr "Cancelar"
 
 msgid "Connect"
-msgstr "Bağlan"
+msgstr "Conectar"
 
 msgid "Connect again"
-msgstr "Yeniden bağlan"
+msgstr "Conectar de novo"
 
 msgid "Bluetooth settings"
-msgstr "Bluetooth ayarları"
+msgstr "Configurações de Bluetooth"
 
 msgid "Could not change “{}”. The device kept its previous value."
-msgstr "“{}” değiştirilemedi. Cihaz önceki değerini korudu."
+msgstr "Não foi possível alterar “{}”. O dispositivo manteve o valor anterior."
 
 msgid "The change to “{}” was not confirmed. Its current value is unknown."
-msgstr "“{}” değişikliği doğrulanmadı. Geçerli değer bilinmiyor."
+msgstr "A alteração de “{}” não foi confirmada. O valor atual é desconhecido."
 
 msgid "The change to “{}” may have been sent, but the device did not confirm it. Its current value is unknown."
-msgstr "“{}” değişikliği gönderilmiş olabilir, ancak cihaz bunu doğrulamadı. Geçerli değer bilinmiyor."
+msgstr "A alteração de “{}” pode ter sido enviada, mas o dispositivo não a confirmou. O valor atual é desconhecido."
 
 msgid "The change was sent, but the device did not confirm it. The last confirmed curve is shown."
-msgstr "Değişiklik gönderildi, ancak cihaz bunu doğrulamadı. Son doğrulanan eğri gösteriliyor."
+msgstr "A alteração foi enviada, mas o dispositivo não a confirmou. A última curva confirmada é exibida."
 
 msgid "Retry"
-msgstr "Yeniden dene"
+msgstr "Tentar de novo"
 
 msgid "Close"
-msgstr "Kapat"
+msgstr "Fechar"
 
 # My devices
 msgid "Open"
-msgstr "Aç"
+msgstr "Abrir"
 
 msgid "Forget device"
-msgstr "Cihazı unut"
+msgstr "Esquecer dispositivo"
 
 msgid "Demo device · Not connected"
-msgstr "Demo cihaz · Bağlı değil"
+msgstr "Dispositivo de demonstração · Não conectado"
 
 msgid "Saved device · Not connected"
-msgstr "Kayıtlı cihaz · Bağlı değil"
+msgstr "Dispositivo salvo · Não conectado"
 
 msgid "Add device"
-msgstr "Cihaz ekle"
+msgstr "Adicionar dispositivo"
 
 msgid "A model, then its paired device"
-msgstr "Önce model, sonra eşlenmiş cihaz"
+msgstr "Um modelo, depois o dispositivo pareado"
 
 msgid "Your sound starts here."
-msgstr "Sesiniz burada başlar."
+msgstr "Seu som começa aqui."
 
 msgid "Add your headphones to adjust sound and controls."
-msgstr "Ses ve kontrolleri ayarlamak için kulaklığınızı ekleyin."
+msgstr "Adicione seus fones para ajustar som e controles."
 
 msgid "Forget {}?"
-msgstr "{} unutulsun mu?"
+msgstr "Esquecer {}?"
 
 msgid "The device leaves this list together with its profiles and presets in the app. Its pairing with Windows stays."
-msgstr "Cihaz, uygulamadaki profilleri ve ön ayarlarıyla birlikte bu listeden çıkar. Windows ile eşleşmesi kalır."
+msgstr "O dispositivo sai desta lista junto com seus perfis e predefinições no app. O pareamento com o Windows continua."
 
 msgid "The device leaves this list together with its profiles and presets in the app. Its pairing with this computer stays."
-msgstr "Cihaz, uygulamadaki profilleri ve ön ayarlarıyla birlikte bu listeden çıkar. Bu bilgisayarla eşleşmesi kalır."
+msgstr "O dispositivo sai desta lista junto com seus perfis e predefinições no app. O pareamento com este computador continua."
 
 msgid "Forget"
-msgstr "Unut"
+msgstr "Esquecer"
 
 # Adding a device
 msgid "Find your model."
-msgstr "Modelinizi bulun."
+msgstr "Encontre seu modelo."
 
 msgid "Choose the exact model so you see the controls your device supports."
-msgstr "Cihazınızın desteklediği ayarları görmek için tam modeli seçin."
+msgstr "Escolha o modelo exato para ver as configurações compatíveis com seu dispositivo."
 
 msgid "Model name or code, such as A3954"
-msgstr "Model adı veya kodu, örneğin A3954"
+msgstr "Nome ou código do modelo, como A3954"
 
 msgid "All"
-msgstr "Tümü"
+msgstr "Todos"
 
 msgid "Earbuds"
-msgstr "Kulak içi"
+msgstr "Fones intra-auriculares"
 
 msgid "Over-ear"
-msgstr "Kulak üstü"
+msgstr "Over-ear"
 
 msgid "Open-ear"
-msgstr "Açık kulak"
+msgstr "Abertos"
 
 msgid "Speakers"
-msgstr "Hoparlörler"
+msgstr "Caixas de som"
 
 msgid "No models found. Try another name or code."
-msgstr "Model bulunamadı. Başka bir ad veya kod deneyin."
+msgstr "Nenhum modelo encontrado. Tente outro nome ou código."
 
 msgid "Ready to connect your headphones?"
-msgstr "Kulaklığınızı bağlamaya hazır mısınız?"
+msgstr "Pronto para conectar seus fones?"
 
 msgid "Ready to connect your speaker?"
-msgstr "Hoparlörünüzü bağlamaya hazır mısınız?"
+msgstr "Pronto para conectar sua caixa de som?"
 
 msgid "Choose the device paired with Windows. If it is not listed, pair it in Bluetooth settings first."
-msgstr "Windows ile eşlenmiş cihazı seçin. Listede yoksa önce Bluetooth ayarlarında eşleyin."
+msgstr "Escolha o dispositivo pareado com o Windows. Se ele não estiver na lista, pareie-o antes nas configurações de Bluetooth."
 
 msgid "Choose the device paired with this computer. If it is not listed, pair it in Bluetooth settings first."
-msgstr "Bu bilgisayarla eşlenmiş cihazı seçin. Listede yoksa önce Bluetooth ayarlarında eşleyin."
+msgstr "Escolha o dispositivo pareado com este computador. Se ele não estiver na lista, pareie-o antes nas configurações de Bluetooth."
 
 msgid "Another model"
-msgstr "Başka model"
+msgstr "Outro modelo"
 
 msgid "Demo mode"
-msgstr "Demo modu"
+msgstr "Modo de demonstração"
 
 msgid "Explore the interface without real headphones"
-msgstr "Arayüzü gerçek kulaklık olmadan keşfedin"
+msgstr "Explore a interface sem fones de verdade"
 
 msgid "Paired devices"
-msgstr "Eşlenmiş cihazlar"
+msgstr "Dispositivos pareados"
 
 msgid "Refresh"
-msgstr "Yenile"
+msgstr "Atualizar"
 
 msgid "Bluetooth is off. Turn it on in Windows settings."
-msgstr "Bluetooth kapalı. Windows ayarlarında açın."
+msgstr "O Bluetooth está desligado. Ligue-o nas configurações do Windows."
 
 msgid "Bluetooth is off. Turn it on in the system settings."
-msgstr "Bluetooth kapalı. Sistem ayarlarında açın."
+msgstr "O Bluetooth está desligado. Ligue-o nas configurações do sistema."
 
 msgid "Looking for paired devices…"
-msgstr "Eşlenmiş cihazlar aranıyor…"
+msgstr "Procurando dispositivos pareados…"
 
 msgid "Make sure your headphones are turned on and paired with Windows, then refresh."
-msgstr "Kulaklığınızın açık ve Windows ile eşlenmiş olduğundan emin olun, sonra yenileyin."
+msgstr "Verifique se seus fones estão ligados e pareados com o Windows e atualize."
 
 msgid "Make sure your headphones are turned on and paired with this computer, then refresh."
-msgstr "Kulaklığınızın açık ve bu bilgisayarla eşlenmiş olduğundan emin olun, sonra yenileyin."
+msgstr "Verifique se seus fones estão ligados e pareados com este computador e atualize."
 
 msgid "Simulated device data"
-msgstr "Benzetilmiş cihaz verileri"
+msgstr "Dados de dispositivo simulados"
 
 msgid "Paired in Windows · looks like the chosen model"
-msgstr "Windows’ta eşlenmiş · seçilen modele benziyor"
+msgstr "Pareado no Windows · parece o modelo escolhido"
 
 msgid "Paired with this computer · looks like the chosen model"
-msgstr "Bu bilgisayarla eşlenmiş · seçilen modele benziyor"
+msgstr "Pareado com este computador · parece o modelo escolhido"
 
 msgid "Paired in Windows"
-msgstr "Windows’ta eşlenmiş"
+msgstr "Pareado no Windows"
 
 msgid "Paired with this computer"
-msgstr "Bu bilgisayarla eşlenmiş"
+msgstr "Pareado com este computador"
 
 msgid "Could not add the device."
-msgstr "Cihaz eklenemedi."
+msgstr "Não foi possível adicionar o dispositivo."
 
 msgid "Demo mode uses simulated device data and does not control real headphones."
-msgstr "Demo modu benzetilmiş veriler kullanır ve gerçek kulaklıkları kontrol etmez."
+msgstr "O modo de demonstração usa dados simulados e não controla fones de verdade."
 
 msgid "Back"
-msgstr "Geri"
+msgstr "Voltar"
 
 # Section pages
 msgid "Mode and strength"
-msgstr "Mod ve güç"
+msgstr "Modo e intensidade"
 
 msgid "Sound mode from 1 to 11"
-msgstr "1’den 11’e ses modu"
+msgstr "Modo de som de 1 a 11"
 
 msgid "Transparency, strength {}"
-msgstr "Şeffaflık, güç {}"
+msgstr "Transparência, intensidade {}"
 
 msgid "Noise canceling, strength {}"
-msgstr "Gürültü engelleme, güç {}"
+msgstr "Cancelamento de ruído, intensidade {}"
 
 msgid "Your strength is remembered."
-msgstr "Seçtiğiniz güç hatırlanır."
+msgstr "Sua intensidade fica guardada."
 
 msgid "Back in noise canceling or transparency, the last strength of that mode is used."
-msgstr "Gürültü engellemeye veya şeffaflığa dönüldüğünde o modun son gücü kullanılır."
+msgstr "Ao voltar ao cancelamento de ruído ou à transparência, é usada a última intensidade desse modo."
 
 msgid "Lowers the noise around you."
-msgstr "Etrafınızdaki gürültüyü azaltır."
+msgstr "Reduz o ruído ao seu redor."
 
 msgid "Keeps the sounds around you audible."
-msgstr "Etrafınızdaki sesleri duyulur tutar."
+msgstr "Mantém audíveis os sons ao seu redor."
 
 msgid "No processing of ambient sound."
-msgstr "Ortam sesi işlenmez."
+msgstr "Sem processamento do som ambiente."
 
 msgid "Single press"
-msgstr "Tek dokunuş"
+msgstr "Toque único"
 
 msgid "Double press"
-msgstr "Çift dokunuş"
+msgstr "Toque duplo"
 
 msgid "Triple press"
-msgstr "Üçlü dokunuş"
+msgstr "Toque triplo"
 
 msgid "Long press"
-msgstr "Uzun basma"
+msgstr "Toque longo"
 
 msgid "Slide up"
-msgstr "Yukarı kaydırma"
+msgstr "Deslizar para cima"
 
 msgid "Slide down"
-msgstr "Aşağı kaydırma"
+msgstr "Deslizar para baixo"
 
 msgid "Noise canceling"
-msgstr "Gürültü engelleme"
+msgstr "Cancelamento de ruído"
 
 msgid "Transparency"
-msgstr "Şeffaflık"
+msgstr "Transparência"
 
 msgid "Normal"
 msgstr "Normal"
 
 msgid "Noise canceling strength"
-msgstr "Gürültü engelleme gücü"
+msgstr "Intensidade do cancelamento de ruído"
 
 msgid "Transparency strength"
-msgstr "Şeffaflık gücü"
+msgstr "Intensidade da transparência"
 
 msgid "Airplane mode updates"
-msgstr "Uçak modu güncellemeleri"
+msgstr "Atualizações do modo avião"
 
 msgid "Lowers wind noise in the microphones"
-msgstr "Mikrofonlardaki rüzgâr gürültüsünü azaltır"
+msgstr "Reduz o ruído do vento nos microfones"
 
 msgid "Pause automatically when you remove an earbud"
-msgstr "Bir kulaklığı çıkardığınızda otomatik duraklat"
+msgstr "Pausar ao tirar um fone"
 
 msgid "Lower the music while you talk"
-msgstr "Siz konuşurken müziği kıs"
+msgstr "Abaixar a música enquanto você fala"
 
 msgid "When the music comes back after you stop talking"
-msgstr "Konuşmayı bıraktıktan sonra müziğin ne zaman döneceği"
+msgstr "Quando a música volta depois que você para de falar"
 
 msgid "Keeps the sound full when an earbud sits loosely"
-msgstr "Kulaklık gevşek oturduğunda sesi dolgun tutar"
+msgstr "Mantém o som cheio quando um fone fica frouxo"
 
 msgid "Limit the volume of your earbuds"
-msgstr "Kulaklığınızın ses düzeyini sınırlayın"
+msgstr "Limitar o volume dos seus fones"
 
 msgid "Limit the volume of your speaker"
-msgstr "Hoparlörünüzün ses düzeyini sınırlayın"
+msgstr "Limitar o volume da sua caixa de som"
 
 msgid "Volume of the speaker"
-msgstr "Hoparlörün ses düzeyi"
+msgstr "Volume da caixa de som"
 
 msgid "High-quality sound over Bluetooth"
-msgstr "Bluetooth üzerinden yüksek kaliteli ses"
+msgstr "Som de alta qualidade por Bluetooth"
 
 msgid "A wider sound stage for music and video"
-msgstr "Müzik ve video için daha geniş bir ses sahnesi"
+msgstr "Um palco sonoro mais amplo para música e vídeo"
 
 msgid "Connect to up to two devices at once"
-msgstr "Aynı anda en fazla iki cihaza bağlanın"
+msgstr "Conecte até dois dispositivos ao mesmo tempo"
 
 msgid "When the device is not in use"
-msgstr "Cihaz kullanılmadığında"
+msgstr "Quando o dispositivo não está em uso"
 
 msgid "A voice prompt when the battery runs low"
-msgstr "Pil azaldığında sesli uyarı"
+msgstr "Um aviso de voz quando a bateria está fraca"
 
 msgid "Voice messages about modes and connections"
-msgstr "Modlar ve bağlantılar hakkında sesli mesajlar"
+msgstr "Mensagens de voz sobre modos e conexões"
 
 msgid "Turn the speaker off now"
-msgstr "Hoparlörü şimdi kapat"
+msgstr "Desligar a caixa de som agora"
 
 msgid "Show this function on the case screen"
-msgstr "Bu işlevi kutu ekranında göster"
+msgstr "Mostrar esta função na tela do estojo"
 
 msgid "Independent of the app language"
-msgstr "Uygulama dilinden bağımsız"
+msgstr "Independente do idioma do app"
 
 msgid "Bring back what the buttons did out of the box"
-msgstr "Düğmelerin fabrika işlevlerini geri getir"
+msgstr "Restaurar as funções originais dos botões"
 
 msgid "dB"
 msgstr "dB"
 
 msgid "Copy"
-msgstr "Kopyala"
+msgstr "Copiar"
 
 msgid "Copied"
-msgstr "Kopyalandı"
+msgstr "Copiado"
 
 msgid "Reset"
-msgstr "Sıfırla"
+msgstr "Redefinir"
 
 msgid "Turn off"
-msgstr "Kapat"
+msgstr "Desligar"
 
 msgid "No paired devices reported by your earbuds."
-msgstr "Kulaklığınız eşlenmiş cihaz bildirmiyor."
+msgstr "Seus fones não informam dispositivos pareados."
 
 msgid "Volume"
-msgstr "Ses düzeyi"
+msgstr "Volume"
 
 msgid "Presses"
-msgstr "Dokunuşlar"
+msgstr "Toques"
 
 msgid "Switching modes"
-msgstr "Mod geçişi"
+msgstr "Troca de modos"
 
 msgid "Case screen"
-msgstr "Kutu ekranı"
+msgstr "Tela do estojo"
 
 msgid "Status"
-msgstr "Durum"
+msgstr "Estado"
 
 msgid "Sources"
-msgstr "Kaynaklar"
+msgstr "Fontes"
 
 msgid "Choose which modes the “Sound mode” action cycles through."
-msgstr "“Ses modu” eyleminin hangi modlar arasında geçiş yapacağını seçin."
+msgstr "Escolha os modos que a ação “Modo de som” alterna."
 
 msgid "The earbud volume limit does not replace guidance on safe listening duration."
-msgstr "Kulaklığın ses sınırı, güvenli dinleme süresiyle ilgili önerilerin yerini tutmaz."
+msgstr "O limite de volume dos fones não substitui as orientações sobre o tempo seguro de audição."
 
 msgid "The speaker’s volume limit does not replace guidance on safe listening duration."
-msgstr "Hoparlörün ses sınırı, güvenli dinleme süresiyle ilgili önerilerin yerini tutmaz."
+msgstr "O limite de volume da caixa de som não substitui as orientações sobre o tempo seguro de audição."
 
 msgid "This list shows devices paired with your earbuds, not nearby Bluetooth devices. Forgetting this computer ends control of the earbuds."
-msgstr "Bu liste yakındaki Bluetooth cihazlarını değil, kulaklığınızla eşlenmiş cihazları gösterir. Bu bilgisayarı unutmak kulaklığın kontrolünü sonlandırır."
+msgstr "Esta lista mostra os dispositivos pareados com seus fones, não os dispositivos Bluetooth por perto. Esquecer este computador encerra o controle dos fones."
 
 msgid "Left earbud"
-msgstr "Sol kulaklık"
+msgstr "Fone esquerdo"
 
 msgid "Right earbud"
-msgstr "Sağ kulaklık"
+msgstr "Fone direito"
 
 msgid "Earbud"
-msgstr "Kulaklık"
+msgstr "Fone"
 
 msgid "Left"
-msgstr "Sol"
+msgstr "Esquerdo"
 
 msgid "Right"
-msgstr "Sağ"
+msgstr "Direito"
 
 msgid "Actions for the chosen earbud."
-msgstr "Seçilen kulaklığın eylemleri."
+msgstr "Ações do fone escolhido."
 
 msgid "Actions of the buttons on the device."
-msgstr "Cihazdaki düğmelerin eylemleri."
+msgstr "Ações dos botões do dispositivo."
 
 msgid "The device carries out these actions itself. Windows media keys work as usual."
-msgstr "Bu eylemleri cihazın kendisi yapar. Windows medya tuşları her zamanki gibi çalışır."
+msgstr "O próprio dispositivo executa essas ações. As teclas de mídia do Windows funcionam normalmente."
 
 msgid "The device carries out these actions itself. Media keys work as usual."
-msgstr "Bu eylemleri cihazın kendisi yapar. Medya tuşları her zamanki gibi çalışır."
+msgstr "O próprio dispositivo executa essas ações. As teclas de mídia funcionam normalmente."
 
 msgid "Small details. More comfort."
-msgstr "Küçük ayrıntılar. Daha fazla konfor."
+msgstr "Pequenos detalhes. Mais conforto."
 
 msgid "Let your earbuds adapt to you."
-msgstr "Kulaklığınız size uysun."
+msgstr "Deixe seus fones se adaptarem a você."
 
 msgid "Let your speaker adapt to you."
-msgstr "Hoparlörünüz size uysun."
+msgstr "Deixe sua caixa de som se adaptar a você."
 
 msgid "These settings are stored in the device and work with any sound source."
-msgstr "Bu ayarlar cihazda saklanır ve her ses kaynağıyla çalışır."
+msgstr "Estas configurações ficam salvas no dispositivo e funcionam com qualquer fonte de som."
 
 msgid "Auto power off works while the device plays no sound."
-msgstr "Otomatik kapanma, cihaz ses çalmıyorken çalışır."
+msgstr "O desligamento automático age enquanto o dispositivo não reproduz som."
 
 msgid "Bluetooth and devices"
-msgstr "Bluetooth ve cihazlar"
+msgstr "Bluetooth e dispositivos"
 
 msgid "Pairing and removing devices"
-msgstr "Cihaz eşleme ve kaldırma"
+msgstr "Parear e remover dispositivos"
 
 msgid "Output device and volume"
-msgstr "Çıkış cihazı ve ses düzeyi"
+msgstr "Dispositivo de saída e volume"
 
 msgid "Windows plays sound without LDAC. The setting is for your phone and other sources with LDAC."
-msgstr "Windows sesi LDAC olmadan çalar. Bu ayar telefonunuz ve LDAC destekli diğer kaynaklar içindir."
+msgstr "O Windows reproduz o som sem LDAC. A configuração serve para o celular e outras fontes com LDAC."
 
 msgid "On Liberty 4 Pro, changing the equalizer turns off spatial audio. You can turn it on again here."
-msgstr "Liberty 4 Pro’da ekolayzeri değiştirmek uzamsal sesi kapatır. Buradan yeniden açabilirsiniz."
+msgstr "No Liberty 4 Pro, mudar o equalizador desliga o áudio espacial. Você pode ligá-lo de novo aqui."
 
 msgid "Choose the features available on your case screen. The case language is independent of the app language."
-msgstr "Kutu ekranında bulunacak işlevleri seçin. Kutunun dili uygulama dilinden bağımsızdır."
+msgstr "Escolha as funções disponíveis na tela do estojo. O idioma do estojo é independente do idioma do app."
 
 msgid "The device reports these itself and keeps them up to date."
-msgstr "Cihaz bu bilgileri kendisi bildirir ve güncel tutar."
+msgstr "O próprio dispositivo informa esses dados e os mantém atualizados."
 
 msgid "The serial number and firmware version help when you contact support."
-msgstr "Seri numarası ve donanım yazılımı sürümü desteğe başvururken işe yarar."
+msgstr "O número de série e a versão do firmware ajudam quando você fala com o suporte."
 
 # Overview
 msgid "Presses and slides"
-msgstr "Dokunuşlar ve kaydırmalar"
+msgstr "Toques e deslizes"
 
 msgid "Presses and switching modes"
-msgstr "Dokunuşlar ve mod geçişi"
+msgstr "Toques e troca de modos"
 
 msgid "on"
-msgstr "açık"
+msgstr "ligado"
 
 msgid "off"
-msgstr "kapalı"
+msgstr "desligado"
 
 msgid "On: {} of {}"
-msgstr "Açık: {} / {}"
+msgstr "Ligados: {} de {}"
 
 msgid "Volume: {}"
-msgstr "Ses düzeyi: {}"
+msgstr "Volume: {}"
 
 msgid "Auto power off: {}"
-msgstr "Otomatik kapanma: {}"
+msgstr "Desligamento automático: {}"
 
 msgid "Two devices at once"
-msgstr "Aynı anda iki cihaz"
+msgstr "Dois dispositivos ao mesmo tempo"
 
 msgid "One device at a time"
-msgstr "Tek seferde bir cihaz"
+msgstr "Um dispositivo por vez"
 
 msgid "Case battery {}"
-msgstr "Kutu pili {}"
+msgstr "Bateria do estojo {}"
 
 msgid "Battery"
-msgstr "Pil"
+msgstr "Bateria"
 
 msgid "1 earbud"
-msgstr "1 kulaklık"
+msgstr "1 fone"
 
 msgid "Add quick toggles"
-msgstr "Hızlı anahtar ekle"
+msgstr "Adicionar botões rápidos"
 
 msgid "Quick toggles"
-msgstr "Hızlı anahtarlar"
+msgstr "Botões rápidos"
 
 msgid "Your sound"
-msgstr "Sesiniz"
+msgstr "Seu som"
 
 msgid "All presets"
-msgstr "Tüm ön ayarlar"
+msgstr "Todas as predefinições"
 
 msgid "Customize"
-msgstr "Özelleştir"
+msgstr "Personalizar"
 
 msgid "Available when both earbuds are connected"
-msgstr "İki kulaklık da bağlıyken kullanılabilir"
+msgstr "Disponível quando os dois fones estão conectados"
 
 msgid "Current profile"
-msgstr "Geçerli profil"
+msgstr "Perfil atual"
 
 msgid "Your own settings"
-msgstr "Kendi ayarlarınız"
+msgstr "Suas próprias configurações"
 
 msgid "{} bands · {}…{} dB"
-msgstr "{} bant · {}…{} dB"
+msgstr "{} bandas · {}…{} dB"
 
 msgid "Low frequencies"
-msgstr "Düşük frekanslar"
+msgstr "Frequências baixas"
 
 msgid "High frequencies"
-msgstr "Yüksek frekanslar"
+msgstr "Frequências altas"
 
 msgid "Save your favourite combinations of settings."
-msgstr "Sevdiğiniz ayar kombinasyonlarını kaydedin."
+msgstr "Salve suas combinações favoritas de configurações."
 
 msgid "No settings chosen yet"
-msgstr "Henüz ayar seçilmedi"
+msgstr "Nenhuma configuração escolhida ainda"
 
 msgid "Edit device screen"
-msgstr "Cihaz ekranını düzenle"
+msgstr "Editar a tela do dispositivo"
 
 msgid "Only one earbud is connected. The equalizer is unavailable, LDAC cannot be switched, and other settings can still be changed."
-msgstr "Yalnizca bir kulaklik bagli. Ekolayzer kullanilamiyor, LDAC degistirilemiyor; diger ayarlar degistirilebilir."
+msgstr "Apenas um fone esta conectado. O equalizador nao esta disponivel, o LDAC nao pode ser alternado e as outras configuracoes ainda podem ser alteradas."
 
 msgid "Move up"
-msgstr "Yukarı taşı"
+msgstr "Mover para cima"
 
 msgid "Move down"
-msgstr "Aşağı taşı"
+msgstr "Mover para baixo"
 
 msgid "Your device screen."
-msgstr "Cihaz ekranınız."
+msgstr "A tela do seu dispositivo."
 
 msgid "Turn on the blocks you use and move them up or down to change the order."
-msgstr "Kullandığınız blokları açın ve sırayı değiştirmek için yukarı veya aşağı taşıyın."
+msgstr "Ligue os blocos que você usa e mova-os para cima ou para baixo para mudar a ordem."
 
 msgid "Ready-made sets"
-msgstr "Hazır setler"
+msgstr "Conjuntos prontos"
 
 msgid "Minimal"
-msgstr "En az"
+msgstr "Mínimo"
 
 msgid "Standard"
-msgstr "Standart"
+msgstr "Padrão"
 
 msgid "Full"
-msgstr "Tam"
+msgstr "Completo"
 
 msgid "Done"
-msgstr "Bitti"
+msgstr "Concluído"
 
 msgid "Choose the switches on the device card. The settings themselves do not change."
-msgstr "Cihaz kartındaki anahtarları seçin. Ayarların kendisi değişmez."
+msgstr "Escolha os botões do cartão do dispositivo. As configurações em si não mudam."
 
 # Equalizer
 msgid "{} Hz"
@@ -742,283 +742,283 @@ msgid "{}, dB"
 msgstr "{}, dB"
 
 msgid "Equalizer bands: {}"
-msgstr "Ekolayzer bantları: {}"
+msgstr "Bandas do equalizador: {}"
 
 msgid "Equalizer curve. Drag to adjust a frequency, or use the sliders below."
-msgstr "Ekolayzer eğrisi. Bir frekansı ayarlamak için sürükleyin ya da aşağıdaki kaydırıcıları kullanın."
+msgstr "Curva do equalizador. Arraste para ajustar uma frequência ou use os controles deslizantes abaixo."
 
 msgid "This device only supports factory equalizer presets."
-msgstr "Bu cihaz yalnızca fabrika ekolayzer ön ayarlarını destekler."
+msgstr "Este dispositivo só é compatível com as predefinições de fábrica do equalizador."
 
 msgid "Values in decibels, from {} to {} dB"
-msgstr "Desibel cinsinden değerler, {} ile {} dB arası"
+msgstr "Valores em decibéis, de {} a {} dB"
 
 msgid "Save profile"
-msgstr "Profili kaydet"
+msgstr "Salvar perfil"
 
 msgid "All profiles ({})"
-msgstr "Tüm profiller ({})"
+msgstr "Todos os perfis ({})"
 
 msgid "Show fewer"
-msgstr "Daha az göster"
+msgstr "Mostrar menos"
 
 msgid "Equalizer values are unavailable for this device."
-msgstr "Bu cihaz için ekolayzer değerleri kullanılamıyor."
+msgstr "Os valores do equalizador não estão disponíveis para este dispositivo."
 
 msgid "Changing the equalizer turns off spatial audio."
-msgstr "Ekolayzeri değiştirmek uzamsal sesi kapatır."
+msgstr "Mudar o equalizador desliga o áudio espacial."
 
 msgid "Drag the points on the chart, move the sliders with ↑ ↓ or type the values."
-msgstr "Grafikteki noktaları sürükleyin, kaydırıcıları ↑ ↓ tuşlarıyla hareket ettirin veya değerleri yazın."
+msgstr "Arraste os pontos do gráfico, mova os controles com ↑ ↓ ou digite os valores."
 
 msgid "Equalizer profiles"
-msgstr "Ekolayzer profilleri"
+msgstr "Perfis do equalizador"
 
 msgid "Save the current sound to come back to it later."
-msgstr "Daha sonra geri dönmek için geçerli sesi kaydedin."
+msgstr "Salve o som atual para voltar a ele depois."
 
 msgid "Applied"
-msgstr "Uygulandı"
+msgstr "Aplicado"
 
 msgid "Bands: {}"
-msgstr "Bant: {}"
+msgstr "Bandas: {}"
 
 msgid "More for “{}”"
-msgstr "“{}” için daha fazlası"
+msgstr "Mais para “{}”"
 
 msgid "Export"
-msgstr "Dışa aktarma"
+msgstr "Exportação"
 
 msgid "Delete"
-msgstr "Sil"
+msgstr "Excluir"
 
 msgid "Saved profiles stay where they are. You can apply them when both earbuds are connected."
-msgstr "Kayıtlı profiller yerinde kalır. İki kulaklık da bağlandığında uygulayabilirsiniz."
+msgstr "Os perfis salvos continuam onde estão. Você pode aplicá-los quando os dois fones estiverem conectados."
 
 msgid "Old equalizer profiles: {}. Move them to your saved profiles to use them with this device."
-msgstr "Eski ekolayzer profilleri: {}. Bu cihazla kullanmak için profillerinize taşıyın."
+msgstr "Perfis de equalizador antigos: {}. Mova-os para seus perfis para usá-los com este dispositivo."
 
 msgid "Show"
-msgstr "Göster"
+msgstr "Mostrar"
 
 msgid "Hide"
-msgstr "Gizle"
+msgstr "Ocultar"
 
 msgid "Move all"
-msgstr "Tümünü taşı"
+msgstr "Mover todos"
 
 msgid "Move"
-msgstr "Taşı"
+msgstr "Mover"
 
 msgid "Import and export"
-msgstr "İçe ve dışa aktarma"
+msgstr "Importação e exportação"
 
 msgid "Share profiles, keep them in a file or move them to another phone or computer."
-msgstr "Profilleri paylaşın, dosyada saklayın veya başka bir telefona ya da bilgisayara taşıyın."
+msgstr "Compartilhe perfis, salve-os em um arquivo ou transfira-os para outro celular ou computador."
 
 msgid "Import"
-msgstr "İçe aktarma"
+msgstr "Importação"
 
 msgid "Select all"
-msgstr "Tümünü seç"
+msgstr "Selecionar todos"
 
 msgid "Save a profile to export it."
-msgstr "Dışa aktarmak için bir profil kaydedin."
+msgstr "Salve um perfil para exportá-lo."
 
 msgid "If names differ only by surrounding spaces, select one profile at a time. Skip unnamed profiles."
-msgstr "Adlar yalnızca baştaki veya sondaki boşluklarla farklılık gösteriyorsa her seferinde tek bir profil seçin. Adsız profilleri atlayın."
+msgstr "Se os nomes diferirem apenas pelos espaços no início ou no fim, selecione um perfil por vez. Ignore perfis sem nome."
 
 msgid "Save to file"
-msgstr "Dosyaya kaydet"
+msgstr "Salvar em arquivo"
 
 msgid "A file or text with OpenSCL4 profiles. Before importing you'll see what changes."
-msgstr "OpenSCL4 profilleri içeren bir dosya veya metin. İçe aktarmadan önce nelerin değişeceğini göreceksiniz."
+msgstr "Um arquivo ou texto com perfis do OpenSCL4. Antes de importar, você verá o que muda."
 
 msgid "Open file"
-msgstr "Dosya aç"
+msgstr "Abrir arquivo"
 
 msgid "Paste"
-msgstr "Yapıştır"
+msgstr "Colar"
 
 msgid "Saved to the file"
-msgstr "Dosyaya kaydedildi"
+msgstr "Salvo no arquivo"
 
 msgid "Could not save the file"
-msgstr "Dosya kaydedilemedi"
+msgstr "Não foi possível salvar o arquivo"
 
 msgid "This is not an equalizer profiles file"
-msgstr "Bu bir ekolayzer profili dosyası değil"
+msgstr "Este não é um arquivo de perfis de equalizador"
 
 msgid "The clipboard is empty"
-msgstr "Pano boş"
+msgstr "A área de transferência está vazia"
 
 msgid "The file is too large"
-msgstr "Dosya çok büyük"
+msgstr "O arquivo é grande demais"
 
 msgid "Could not read the file"
-msgstr "Dosya okunamadı"
+msgstr "Não foi possível ler o arquivo"
 
 msgid "Imported {n} profile"
 msgid_plural "Imported {n} profiles"
-msgstr[0] "{n} profil içe aktarıldı"
-msgstr[1] "{n} profil içe aktarıldı"
+msgstr[0] "{n} perfil importado"
+msgstr[1] "{n} perfis importados"
 
 msgid "Moved {n} profile"
 msgid_plural "Moved {n} profiles"
-msgstr[0] "{n} profil taşındı"
-msgstr[1] "{n} profil taşındı"
+msgstr[0] "{n} perfil movido"
+msgstr[1] "{n} perfis movidos"
 
 msgid "Profile saved"
-msgstr "Profil kaydedildi"
+msgstr "Perfil salvo"
 
 msgid "Profile deleted"
-msgstr "Profil silindi"
+msgstr "Perfil excluído"
 
 msgid "Save the current device equalizer values as a reusable profile."
-msgstr "Cihazın geçerli ekolayzer değerlerini yeniden kullanılabilir bir profil olarak kaydedin."
+msgstr "Salve os valores atuais do equalizador do dispositivo como um perfil reutilizável."
 
 msgid "Name"
-msgstr "Ad"
+msgstr "Nome"
 
 msgid "My sound"
-msgstr "Benim sesim"
+msgstr "Meu som"
 
 msgid "Enter a profile name."
-msgstr "Bir profil adı girin."
+msgstr "Digite um nome para o perfil."
 
 msgid "A profile named “{}” already exists. Replace its saved values?"
-msgstr "“{}” adlı bir profil zaten var. Kayıtlı değerleri değiştirilsin mi?"
+msgstr "Já existe um perfil chamado “{}”. Substituir os valores salvos?"
 
 msgid "Replace profile"
-msgstr "Profili değiştir"
+msgstr "Substituir perfil"
 
 msgid "Save"
-msgstr "Kaydet"
+msgstr "Salvar"
 
 msgid "Delete equalizer profile?"
-msgstr "Ekolayzer profili silinsin mi?"
+msgstr "Excluir o perfil de equalizador?"
 
 msgid "Are you sure you want to delete “{}”?"
-msgstr "“{}” profilini silmek istediğinizden emin misiniz?"
+msgstr "Tem certeza de que quer excluir “{}”?"
 
 msgid "Import profiles"
-msgstr "Profilleri içe aktar"
+msgstr "Importar perfis"
 
 msgid "New"
-msgstr "Yeni"
+msgstr "Novo"
 
 msgid "Replaces the saved profile"
-msgstr "Kayıtlı profilin yerini alır"
+msgstr "Substitui o perfil salvo"
 
 msgid "{} bands, this device has {}"
-msgstr "{} bant, bu cihazda {} var"
+msgstr "{} bandas, este dispositivo tem {}"
 
 msgid "Values outside this device’s range"
-msgstr "Değerler bu cihazın aralığının dışında"
+msgstr "Valores fora do intervalo deste dispositivo"
 
 msgid "Profiles marked in red can not be used with this device, so the file can not be imported."
-msgstr "Kırmızıyla işaretlenen profiller bu cihaza uymuyor, bu yüzden dosya içe aktarılamaz."
+msgstr "Os perfis marcados em vermelho não servem para este dispositivo, então o arquivo não pode ser importado."
 
 msgid "Import {n} profile"
 msgid_plural "Import {n} profiles"
-msgstr[0] "{n} profili içe aktar"
-msgstr[1] "{n} profili içe aktar"
+msgstr[0] "Importar {n} perfil"
+msgstr[1] "Importar {n} perfis"
 
 # Quick presets
 msgid "More actions for {}"
-msgstr "{} için diğer eylemler"
+msgstr "Mais ações para {}"
 
 msgid "Use Edit to choose which settings to apply."
-msgstr "Hangi ayarların uygulanacağını seçmek için Düzenle’yi kullanın."
+msgstr "Use Editar para escolher quais configurações aplicar."
 
 msgid "+{} more"
-msgstr "+{} tane daha"
+msgstr "+{} outros"
 
 msgid "Apply"
-msgstr "Uygula"
+msgstr "Aplicar"
 
 msgid "Edit"
-msgstr "Düzenle"
+msgstr "Editar"
 
 msgid "Last applied preset"
-msgstr "Son uygulanan ön ayar"
+msgstr "Última predefinição aplicada"
 
 msgid "Matches current settings"
-msgstr "Geçerli ayarlarla aynı"
+msgstr "Igual às configurações atuais"
 
 msgid "Your sound, in one preset"
-msgstr "Sesiniz tek bir ön ayarda"
+msgstr "Seu som em uma predefinição"
 
 msgid "Save your current settings and choose the ones you want to apply together."
-msgstr "Geçerli ayarlarınızı kaydedin ve birlikte uygulamak istediklerinizi seçin."
+msgstr "Salve suas configurações atuais e escolha as que quer aplicar juntas."
 
 msgid "Create preset"
-msgstr "Ön ayar oluştur"
+msgstr "Criar predefinição"
 
 msgid "The preset or connection changed. Select the preset again."
-msgstr "Ön ayar veya bağlantı değişti. Ön ayarı yeniden seçin."
+msgstr "A predefinição ou a conexão mudou. Selecione a predefinição de novo."
 
 msgid "Settings in these presets are unavailable now, so they will not be applied."
-msgstr "Bu ön ayarlardaki bazı ayarlar şu anda kullanılamıyor ve uygulanmayacak."
+msgstr "Algumas configuracoes destes predefinicoes nao estao disponiveis agora e nao serao aplicadas."
 
 msgid "We'll save the current settings. Then choose which of them to apply."
-msgstr "Geçerli ayarları kaydedeceğiz. Ardından hangilerinin uygulanacağını seçin."
+msgstr "Vamos salvar as configurações atuais. Depois escolha quais aplicar."
 
 msgid "For example, for work"
-msgstr "Örneğin iş için"
+msgstr "Por exemplo, para o trabalho"
 
 msgid "Enter a preset name."
-msgstr "Bir ön ayar adı girin."
+msgstr "Digite um nome para a predefinição."
 
 msgid "“{}” already exists. Replace its saved values with the current device settings? Your choice of included settings will be kept."
-msgstr "“{}” zaten var. Kayıtlı değerleri cihazın geçerli ayarlarıyla değiştirilsin mi? Dahil edilen ayar seçiminiz korunur."
+msgstr "“{}” já existe. Substituir os valores salvos pelas configurações atuais do dispositivo? Sua escolha das configurações incluídas será mantida."
 
 msgid "Replace"
-msgstr "Değiştir"
+msgstr "Substituir"
 
 msgid "Create"
-msgstr "Oluştur"
+msgstr "Criar"
 
 msgid "Custom curve"
-msgstr "Özel eğri"
+msgstr "Curva própria"
 
 msgid "Only selected settings are applied with this preset. Changes to this selection are saved immediately."
-msgstr "Bu ön ayar yalnızca seçili ayarları uygular. Seçimdeki değişiklikler hemen kaydedilir."
+msgstr "Esta predefinição aplica só as configurações selecionadas. As mudanças na seleção são salvas na hora."
 
 msgid "No saved settings yet. Load the current device settings to get started."
-msgstr "Henüz kayıtlı ayar yok. Başlamak için cihazın geçerli ayarlarını yükleyin."
+msgstr "Ainda não há configurações salvas. Carregue as configurações atuais do dispositivo para começar."
 
 msgid "Load current settings"
-msgstr "Geçerli ayarları yükle"
+msgstr "Carregar configurações atuais"
 
 msgid "Replace this preset’s saved values with the current device settings? Your choice of included settings will be kept. This does not change the device."
-msgstr "Bu ön ayarın kayıtlı değerleri cihazın geçerli ayarlarıyla değiştirilsin mi? Dahil edilen ayar seçiminiz korunur. Cihazın kendisi değişmez."
+msgstr "Substituir os valores salvos desta predefinição pelas configurações atuais do dispositivo? Sua escolha das configurações incluídas será mantida. O dispositivo não muda."
 
 msgid "Load"
-msgstr "Yükle"
+msgstr "Carregar"
 
 msgid "Delete preset?"
-msgstr "Ön ayar silinsin mi?"
+msgstr "Excluir a predefinição?"
 
 msgid "Delete “{}”? Your current device settings will be kept."
-msgstr "“{}” silinsin mi? Cihazın geçerli ayarları korunur."
+msgstr "Excluir “{}”? As configurações atuais do dispositivo serão mantidas."
 
 msgid "Preset “{}” applied"
-msgstr "“{}” ön ayarı uygulandı"
+msgstr "Predefinição “{}” aplicada"
 
 
 msgid "Preset deleted"
-msgstr "Ön ayar silindi"
+msgstr "Predefinição excluída"
 
 msgid "Preset values replaced"
-msgstr "Ön ayar değerleri değiştirildi"
+msgstr "Valores da predefinição substituídos"
 
 msgid "Current settings loaded into the preset"
-msgstr "Geçerli ayarlar ön ayara yüklendi"
+msgstr "Configurações atuais carregadas na predefinição"
 
 # App settings
 msgid "Appearance"
-msgstr "Görünüm"
+msgstr "Aparência"
 
 msgid "Theme"
 msgstr "Tema"
@@ -1027,225 +1027,225 @@ msgid "Follow system"
 msgstr "Follow system"
 
 msgid "Light"
-msgstr "Açık"
+msgstr "Claro"
 
 msgid "Dark"
-msgstr "Koyu"
+msgstr "Escuro"
 
 msgid "Content scale"
-msgstr "İçerik ölçeği"
+msgstr "Escala do conteúdo"
 
 msgid "Larger text and elements"
-msgstr "Daha büyük metin ve öğeler"
+msgstr "Texto e elementos maiores"
 
 msgid "Palette"
-msgstr "Palet"
+msgstr "Paleta"
 
 msgid "Colors of buttons and highlights"
-msgstr "Düğme ve vurgu renkleri"
+msgstr "Cores dos botões e destaques"
 
 msgid "Purple"
-msgstr "Mor"
+msgstr "Roxo"
 
 msgid "Sage"
-msgstr "Adaçayı"
+msgstr "Sálvia"
 
 msgid "Rose"
-msgstr "Gül"
+msgstr "Rosa"
 
 msgid "Device color in pictures"
-msgstr "Resimlerdeki cihaz rengi"
+msgstr "Cor do dispositivo nas imagens"
 
 msgid "As the theme"
-msgstr "Tema gibi"
+msgstr "Como o tema"
 
 msgid "Silver"
-msgstr "Gümüş"
+msgstr "Prateado"
 
 msgid "Black"
-msgstr "Siyah"
+msgstr "Preto"
 
 msgid "Sound modes"
-msgstr "Ses modları"
+msgstr "Modos de som"
 
 msgid "The view for devices with the scale, such as Liberty 4 Pro"
-msgstr "Liberty 4 Pro gibi ölçekli cihazlar için görünüm"
+msgstr "A visualização para dispositivos com escala, como o Liberty 4 Pro"
 
 msgid "Tiles"
-msgstr "Kutucuklar"
+msgstr "Blocos"
 
 msgid "Scale 1–11"
-msgstr "Ölçek 1–11"
+msgstr "Escala 1–11"
 
 msgid "One earbud badge"
-msgstr "Tek kulaklık rozeti"
+msgstr "Selo de um fone"
 
 msgid "Show when only one earbud is connected"
-msgstr "Yalnızca bir kulaklık bağlıyken göster"
+msgstr "Mostrar quando só um fone está conectado"
 
 msgid "App language"
-msgstr "Uygulama dili"
+msgstr "Idioma do app"
 
 msgid "Your color.\nYour mood."
-msgstr "Sizin renginiz.\nSizin ruh haliniz."
+msgstr "Sua cor.\nSeu humor."
 
 msgid "A familiar character. A new space."
-msgstr "Tanıdık bir karakter. Yeni bir alan."
+msgstr "Um caráter familiar. Um espaço novo."
 
 msgid "Home screen"
-msgstr "Ana ekran"
+msgstr "Tela inicial"
 
 msgid "Keep the blocks you need and put them in the order you like."
-msgstr "İhtiyacınız olan blokları tutun ve istediğiniz sıraya koyun."
+msgstr "Mantenha os blocos de que precisa e coloque-os na ordem que preferir."
 
 msgid "Edit home screen"
-msgstr "Ana ekranı düzenle"
+msgstr "Editar a tela inicial"
 
 msgid "About"
-msgstr "Hakkında"
+msgstr "Sobre"
 
 msgid "OpenSCL4 {} · free software under the GNU GPL 3."
 msgstr "OpenSCL4 {} · free software under the GNU GPL 3."
 
 msgid "Based on {} by Kyle Scheuing and contributors."
-msgstr "Kyle Scheuing ve katkıda bulunanların geliştirdiği {} temel alınmıştır."
+msgstr "Baseado em {}, de Kyle Scheuing e colaboradores."
 
 msgid "Diagnostics"
-msgstr "Tanılama"
+msgstr "Diagnóstico"
 
 msgid "Copy the latest log entries to find the cause of a problem."
-msgstr "Bir sorunun nedenini bulmak için son günlük kayıtlarını kopyalayın."
+msgstr "Copie as últimas entradas do registro para encontrar a causa de um problema."
 
 msgid "Copy logs"
-msgstr "Günlükleri kopyala"
+msgstr "Copiar registros"
 
 msgid "Close to notification area"
-msgstr "Bildirim alanına kapat"
+msgstr "Fechar para a área de notificação"
 
 msgid "Keep running when the window is closed"
-msgstr "Pencere kapatıldığında çalışmaya devam et"
+msgstr "Continuar em execução ao fechar a janela"
 
 msgid "No presets yet"
-msgstr "Henüz ön ayar yok"
+msgstr "Ainda não há predefinições"
 
 msgid "Notification area icon"
-msgstr "Bildirim alanı simgesi"
+msgstr "Ícone na área de notificação"
 
 msgid "Open OpenSCL4"
-msgstr "OpenSCL4’ı aç"
+msgstr "Abrir OpenSCL4"
 
 msgid "Quit"
-msgstr "Çıkış"
+msgstr "Sair"
 
 msgid "Quit OpenSCL4"
-msgstr "OpenSCL4’dan çık"
+msgstr "Sair do OpenSCL4"
 
 msgid "Desktop and quick access"
-msgstr "Masaüstü ve hızlı erişim"
+msgstr "Área de trabalho e acesso rápido"
 
 msgid "The notification area icon is unavailable. Closing the window quits the app."
 msgstr "The notification area icon is unavailable. Closing the window quits the app."
 
 msgid "Accepted"
-msgstr "Kabul edildi"
+msgstr "Aceito"
 
 msgid "LDAC"
 msgstr "LDAC"
 
 msgid "Disconnect"
-msgstr "Bağlantıyı kes"
+msgstr "Desconectar"
 
 msgid "Capture frames"
-msgstr "Çerçeveleri yakala"
+msgstr "Capturar quadros"
 
 msgid "Atmospheric pressure"
-msgstr "Atmosfer basıncı"
+msgstr "Pressão atmosférica"
 
 msgid "Remote camera"
-msgstr "Uzak kamera"
+msgstr "Câmera remota"
 
 msgid "Find device"
-msgstr "Cihazı bul"
+msgstr "Encontrar dispositivo"
 
 msgid "Spatial audio on the case"
-msgstr "Kılıfta mekânsal ses"
+msgstr "Áudio espacial no estojo"
 msgid "{}: {}"
 msgstr "{}: {}"
 
 msgid "Volume up"
-msgstr "Ses Atırma"
+msgstr "Aumentar Volume"
 
 msgid "Volume down"
-msgstr "Ses Azaltma"
+msgstr "Diminuir Volume"
 
 msgid "Previous song"
-msgstr "Önceki Şarkı"
+msgstr "Faixa Anterior"
 
 msgid "Next song"
-msgstr "Sonraki Şarkı"
+msgstr "Próxima Faixa"
 
 msgid "Voice assistant"
-msgstr "Sesli Asistan"
+msgstr "Assistente de Voz"
 
 msgid "Play/pause"
-msgstr "Oynat / Durdur"
+msgstr "Pausar"
 
 msgid "Bass up"
-msgstr "BaseUp"
+msgstr "Mais Grave"
 
 msgid "Gaming mode"
-msgstr "Oyun Modu"
+msgstr "Modo Jogo"
 
 msgid "Disabled"
-msgstr "Devre Dışı"
+msgstr "Desativado"
 
 msgid "Action {}"
-msgstr "Eylem {}"
+msgstr "Ação {}"
 
 msgid "Reset buttons"
-msgstr "Butonları Varsayılana Sıfırla"
+msgstr "Redefinir a configuração de botões"
 
 msgid "Device {}"
-msgstr "Cihaz {}"
+msgstr "Dispositivo {}"
 
 msgid "Case language"
-msgstr "Kılıf dili"
+msgstr "Idioma do estojo"
 
 msgid "Japanese"
-msgstr "Japonca"
+msgstr "Japonês"
 
 msgid "English"
-msgstr "İngilizce"
+msgstr "Inglês"
 
 msgid "Chinese"
-msgstr "Çince"
+msgstr "Chinês"
 
 msgid "This device could not be identified. It may not be supported by this release."
-msgstr "Bu cihaz tanımlanamadı. Bu sürüm tarafından desteklenmiyor olabilir."
+msgstr "Não foi possível identificar este dispositivo. Ele pode não ser compatível com esta versão."
 
 msgid "This saved model is not supported by this release."
-msgstr "Bu sürüm bu kayıtlı modeli desteklemiyor."
+msgstr "Esta versão não oferece suporte a este modelo salvo."
 
 msgid "The connected device is {}, not the saved {}."
-msgstr "Bağlı cihaz {}, kayıtlı {} değil."
+msgstr "O dispositivo conectado é {}, não o {} salvo."
 
 msgid "Settings not applied: {}."
-msgstr "Uygulanmayan ayarlar: {}."
+msgstr "Configurações não aplicadas: {}."
 
 msgid "The preset was not applied in full: the device did not confirm every setting."
-msgstr "Ön ayar tam olarak uygulanmadı: cihaz tüm ayarları doğrulamadı."
+msgstr "A predefinição não foi aplicada por completo: o dispositivo não confirmou todas as configurações."
 
 msgid "This file contains profiles this device cannot use"
-msgstr "Bu dosya, bu cihazın kullanamayacağı profiller içeriyor"
+msgstr "Este arquivo contém perfis que este dispositivo não pode usar"
 
 msgid "Changes were not saved. Check the profile names and settings, then try again."
-msgstr "Değişiklikler kaydedilmedi. Profil adlarını ve ayarlarını kontrol edip tekrar deneyin."
+msgstr "As alterações não foram salvas. Confira os nomes e as configurações dos perfis e tente novamente."
 
 msgid "The profile library could not be updated. The saved entries are unchanged."
-msgstr "Profil kitaplığı güncellenemedi. Kayıtlı girişler değişmedi."
+msgstr "Não foi possível atualizar a biblioteca de perfis. As entradas salvas não foram alteradas."
 
 msgid "The device confirmed these settings before the application stopped: {}."
-msgstr "Uygulama durmadan önce cihaz bu ayarları onayladı: {}."
+msgstr "O dispositivo confirmou estas configurações antes de a aplicação parar: {}."
 
 # Device setting options
 msgid "Change mode"
@@ -1377,160 +1377,160 @@ msgstr "120 minutes"
 
 # Operation state
 msgid "Succeeded"
-msgstr "Başarılı"
+msgstr "Concluído"
 
 msgid "Failed"
-msgstr "Başarısız"
+msgstr "Falhou"
 
 msgid "Pending"
-msgstr "Beklemede"
+msgstr "Pendente"
 
 msgid "Not run"
-msgstr "Çalıştırılmadı"
+msgstr "Não executado"
 
 msgid "See what the device reports."
-msgstr "Cihazın neler bildirdiğini görün."
+msgstr "Veja o que o dispositivo informa."
 
 msgid "Three read-only probes and the captured connection frames. Nothing is sent automatically."
-msgstr "Üç salt okunur yoklama ve yakalanan bağlantı çerçeveleri. Hiçbir şey otomatik gönderilmez."
+msgstr "Três sondagens somente leitura e os quadros de conexão capturados. Nada é enviado automaticamente."
 
 msgid "Capture"
-msgstr "Yakalama"
+msgstr "Captura"
 
 msgid "Review"
-msgstr "İnceleme"
+msgstr "Revisão"
 
 msgid "Charging"
-msgstr "Şarj"
+msgstr "Carregamento"
 
 msgid "What is collected"
-msgstr "Neler toplanır"
+msgstr "O que é coletado"
 
 msgid "Start capture"
-msgstr "Yakalamayı başlat"
+msgstr "Iniciar captura"
 
 msgid "Connect a device to run the diagnostics."
-msgstr "Tanılamayı çalıştırmak için bir cihaz bağlayın."
+msgstr "Conecte um dispositivo para executar os diagnósticos."
 
 msgid "Open My devices"
-msgstr "Cihazlarım'ı aç"
+msgstr "Abrir Meus dispositivos"
 
 msgid "{} of 3 probes"
-msgstr "3 yoklamadan {}"
+msgstr "{} de 3 sondagens"
 
 msgid "Recording frames…"
-msgstr "Çerçeveler kaydediliyor…"
+msgstr "Gravando quadros…"
 
 msgid "State"
-msgstr "Durum"
+msgstr "Estado"
 
 msgid "Probes"
-msgstr "Yoklamalar"
+msgstr "Sondagens"
 
 msgid "Archive"
-msgstr "Arşiv"
+msgstr "Arquivo"
 
 msgid "The archive contains the manifest, the probe results and the captured frames."
-msgstr "Arşiv manifesti, yoklama sonuçlarını ve yakalanan çerçeveleri içerir."
+msgstr "O arquivo contém o manifesto, os resultados das sondagens e os quadros capturados."
 
 msgid "{} frames"
-msgstr "{} çerçeve"
+msgstr "{} quadros"
 
 msgid "Note (optional)"
-msgstr "Not (isteğe bağlı)"
+msgstr "Nota (opcional)"
 
 msgid "Describe what happened"
-msgstr "Ne olduğunu açıklayın"
+msgstr "Descreva o que aconteceu"
 
 msgid "Do not enter a serial number, Bluetooth address or personal data."
-msgstr "Seri numarası, Bluetooth adresi veya kişisel veri girmeyin."
+msgstr "Não insira número de série, endereço Bluetooth ou dados pessoais."
 
 msgid "Save ZIP"
-msgstr "ZIP kaydet"
+msgstr "Salvar ZIP"
 
 msgid "Open GitHub issue"
-msgstr "GitHub sorunu aç"
+msgstr "Abrir issue no GitHub"
 
 msgid "The issue names the model and the probe results only. The note stays in the archive."
-msgstr "Sorun yalnızca modeli ve yoklama sonuçlarını belirtir. Not arşivde kalır."
+msgstr "A issue nomeia apenas o modelo e os resultados das sondagens. A nota permanece no arquivo."
 
 msgid "The archive is saved."
-msgstr "Arşiv kaydedildi."
+msgstr "O arquivo foi salvo."
 
 msgid "{} bytes"
-msgstr "{} bayt"
+msgstr "{} bytes"
 
 msgid "Collect connection data and save an archive to send to support."
-msgstr "Bağlantı verilerini toplayın ve desteğe göndermek için bir arşiv kaydedin."
+msgstr "Colete dados de conexão e salve um arquivo para enviar ao suporte."
 
 msgid "Open diagnostics"
-msgstr "Tanılamayı aç"
+msgstr "Abrir diagnósticos"
 
 msgid "The archive stays on this computer unless you send it yourself."
-msgstr "Arşiv, kendiniz göndermediğiniz sürece bu bilgisayarda kalır."
+msgstr "O arquivo permanece neste computador, a menos que você o envie."
 
 msgid "No serial number, Bluetooth address or peer name is written to the archive."
-msgstr "Arşive seri numarası, Bluetooth adresi veya eşleştirilmiş cihaz adı yazılmaz."
+msgstr "Nenhum número de série, endereço Bluetooth ou nome de dispositivo pareado é gravado no arquivo."
 
 msgid "The app asks the device three read-only questions and records the frames they exchange. The probes write nothing to the device."
-msgstr "Uygulama cihaza üç salt okunur soru sorar ve alışverişi yapılan çerçeveleri kaydeder. Yoklamalar cihaza hiçbir şey yazmaz."
+msgstr "O aplicativo faz ao dispositivo três perguntas somente leitura e grava os quadros trocados. As sondagens não gravam nada no dispositivo."
 
 msgid "Diagnostics unavailable: the device is not identified, so the probes cannot run. The captured frames can still be saved."
-msgstr "Tanılama kullanılamıyor: cihaz tanımlanmadı, bu yüzden yoklamalar çalıştırılamıyor. Yakalanan çerçeveler yine de kaydedilebilir."
+msgstr "Diagnósticos indisponíveis: o dispositivo não foi identificado, então as sondagens não podem ser executadas. Os quadros capturados ainda podem ser salvos."
 
 msgid "Diagnostics unavailable: the session is not ready. Connect the device and try again."
-msgstr "Tanılama kullanılamıyor: oturum hazır değil. Cihazı bağlayın ve tekrar deneyin."
+msgstr "Diagnósticos indisponíveis: a sessão não está pronta. Conecte o dispositivo e tente novamente."
 
 msgid "The connection was lost or changed during the run, so no results were kept."
-msgstr "Çalışma sırasında bağlantı kesildi veya değişti, bu yüzden hiçbir sonuç saklanmadı."
+msgstr "A conexão foi perdida ou alterada durante a execução, então nenhum resultado foi mantido."
 
 msgid "The archive could not be saved."
-msgstr "Arşiv kaydedilemedi."
+msgstr "Não foi possível salvar o arquivo."
 
 msgid "The archive contains the manifest and any frames captured while this page was open. It may contain no frames."
-msgstr "Arşiv, manifesti ve bu sayfa açıkken yakalanan çerçeveleri içerir. Hiç çerçeve içermeyebilir."
+msgstr "O arquivo contém o manifesto e os quadros capturados enquanto esta página estava aberta. Pode não conter quadros."
 
 # Tray panel (#441)
 
 msgid "Quick controls"
-msgstr "Hızlı kontroller"
+msgstr "Controles rápidos"
 
 msgid "Reconnecting…"
-msgstr "Yeniden bağlanıyor…"
+msgstr "Reconectando…"
 
 msgid "Unknown"
-msgstr "Bilinmiyor"
+msgstr "Desconhecido"
 
 msgid "Waiting for confirmation"
-msgstr "Onay bekleniyor"
+msgstr "Aguardando confirmação"
 
 msgid "The command did not complete. Try again."
-msgstr "Komut tamamlanamadı. Yeniden deneyin."
+msgstr "O comando não foi concluído. Tente novamente."
 
 msgid "The change was rejected. The device kept its previous value."
-msgstr "Değişiklik reddedildi. Cihaz önceki değerini korudu."
+msgstr "A alteração foi recusada. O dispositivo manteve o valor anterior."
 
 msgid "The device did not confirm the change. Its current value is unknown."
-msgstr "Cihaz değişikliği doğrulamadı. Geçerli değer bilinmiyor."
+msgstr "O dispositivo não confirmou a alteração. O valor atual é desconhecido."
 
 msgid "Could not change “{}”. {}."
-msgstr "“{}” değiştirilemedi. {}."
+msgstr "Não foi possível alterar “{}”. {}."
 
 msgid "The device did not confirm the remaining settings."
-msgstr "Cihaz kalan ayarları onaylamadı."
+msgstr "O dispositivo não confirmou as configurações restantes."
 
 
 msgid "The connection was lost before the preset application completed. Changes may have been sent to the device but were not confirmed."
-msgstr "Bağlantı, ön ayar uygulaması tamamlanmadan kesildi. Değişiklikler cihaza gönderilmiş olabilir ama onaylanmadı."
+msgstr "A conexão foi perdida antes de a aplicação do predefinido ser concluída. As alterações podem ter sido enviadas ao dispositivo, mas não foram confirmadas."
 
 msgid "The device did not confirm the change to “{}”."
-msgstr "Cihaz “{}” değişikliğini doğrulamadı."
+msgstr "O dispositivo não confirmou a alteração de “{}”."
 
 msgid "The preset stopped before the change to “{}” was sent."
-msgstr "Ön ayar, “{}” değişikliği gönderilmeden önce durduruldu."
+msgstr "O predefinido parou antes de a alteração de “{}” ser enviada."
 
 msgid "The preset stopped before the remaining change was sent."
-msgstr "Ön ayar, kalan değişiklik gönderilmeden önce durduruldu."
+msgstr "O predefinido parou antes de a alteração restante ser enviada."
 
 msgid "Airplane Mode"
-msgstr "Uçak modu"
+msgstr "Modo avião"

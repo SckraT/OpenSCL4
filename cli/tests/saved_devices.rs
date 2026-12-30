@@ -704,7 +704,7 @@ CREATE UNIQUE INDEX idx_equalizer_profile_volume_adjustments ON equalizer_profil
                 continue;
             }
             let lower = trimmed.to_lowercase();
-            for forbidden in ["slint", "openscq30-desktop", "libcosmic"] {
+            for forbidden in ["slint", "openscl4-desktop", "libcosmic"] {
                 assert!(
                     !lower.contains(forbidden),
                     "the headless CLI manifest must stay free of graphics dependencies: {trimmed}"

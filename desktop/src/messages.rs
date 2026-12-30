@@ -334,7 +334,7 @@ mod tests {
                 "Не удалось изменить «Пользовательский профиль». На устройстве осталось прежнее значение.",
                 catalog
                     .invoke_text(setting_write_failure(
-                        openscq30_lib::settings::SettingId::CustomEqualizerProfile.into()
+                        openscl4_lib::settings::SettingId::CustomEqualizerProfile.into()
                     ))
                     .as_str(),
                 "the legacy migration quotes the custom-profile setting id through the localization global"
@@ -451,7 +451,7 @@ mod tests {
                 "the English source belongs in ui/messages.slint: {source}"
             );
             assert!(
-                include_str!("../translations/ru/LC_MESSAGES/openscq30-desktop.po")
+                include_str!("../translations/ru/LC_MESSAGES/openscl4-desktop.po")
                     .contains(&format!("msgid \"{source}\"")),
                 "the Russian document has no msgid for: {source}"
             );
@@ -469,7 +469,7 @@ mod tests {
                 "the probe-status seam needs a catalog branch: {source}"
             );
             assert!(
-                include_str!("../translations/ru/LC_MESSAGES/openscq30-desktop.po")
+                include_str!("../translations/ru/LC_MESSAGES/openscl4-desktop.po")
                     .contains(&format!("msgid \"{source}\"")),
                 "the Russian document has no msgid for: {source}"
             );

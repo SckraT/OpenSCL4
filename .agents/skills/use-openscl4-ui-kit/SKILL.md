@@ -37,7 +37,7 @@ read the whole component you are changing.
 ## 3. Translate through the right source
 
 - Static window text is a `@tr` source and needs a non-empty translation in every language document
-  `desktop/translations/<language>/LC_MESSAGES/openscq30-desktop.po`.
+  `desktop/translations/<language>/LC_MESSAGES/openscl4-desktop.po`.
 - A sentence the model composes is a `UiMessage` key resolved by `Messages.text` (`desktop/ui/messages.slint`), with
   the key and constructor in `desktop/src/messages.rs`; Rust never carries the English sentence. A translatable word
   quoted inside the sentence is a second key (`subject.*`, a shared setting id, `reason.*`).
@@ -69,10 +69,10 @@ and label evidence with the hash of the binary actually tested.
    Add or update the model/backend tests for a behavioural change, and a headless component test in
    `desktop/src/accessibility.rs` for a new accessibility binding or layout invariant.
 2. Run, from the repository root:
-   `cargo fmt --all --check`, `cargo test --locked -p openscq30-desktop`,
-   `cargo clippy --locked -p openscq30-desktop --all-targets -- -D warnings`.
-   Add `-p openscq30-lib` to the last two when a shared client rule changed.
-3. Run the translation test (`cargo test --locked -p openscq30-desktop --test translations`); it lists every
+   `cargo fmt --all --check`, `cargo test --locked -p openscl4-desktop`,
+   `cargo clippy --locked -p openscl4-desktop --all-targets -- -D warnings`.
+   Add `-p openscl4-lib` to the last two when a shared client rule changed.
+3. Run the translation test (`cargo test --locked -p openscl4-desktop --test translations`); it lists every
    missing, empty, unused or mismatched source.
 4. Drive the changed screens through UI Automation in English and Russian.
    `pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet <issue> -ExePath <debug>/openscl4.exe` for the closed

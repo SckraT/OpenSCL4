@@ -64,10 +64,10 @@ inherits = "release"
 strip = false        # uniffi-bindgen requires debug info
 
 [workspace.dependencies]
-openscq30-lib = { path = "./lib" }
-openscq30-i18n = { path = "./i18n" }
-openscq30-i18n-macros = { path = "./i18n-macros" }
-openscq30-cli = { path = "./cli" }
+openscl4-lib = { path = "./lib" }
+openscl4-i18n = { path = "./i18n" }
+openscl4-i18n-macros = { path = "./i18n-macros" }
+openscl4-cli = { path = "./cli" }
 openscl4-protocol = { path = "core/crates/protocol" }
 openscl4-transport = { path = "core/crates/transport" }
 openscl4-models = { path = "core/crates/models" }

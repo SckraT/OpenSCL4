@@ -1,13 +1,13 @@
 //! Platform discovery sources for the modular catalog.
 //!
-//! `openscq30_lib::discovery` applies the shared model and RFCOMM service rules; this module only lists what the
+//! `openscl4_lib::discovery` applies the shared model and RFCOMM service rules; this module only lists what the
 //! platform reports: Windows through WinRT and Linux through BlueZ on the system bus. Both map platform failures
 //! to the typed [`DiscoveryError`] without exposing addresses, names or platform messages. The platform calls
 //! need a real Bluetooth adapter; the unit tests below cover the pure mappings and parsing rules separately.
 
 use std::{future::Future, pin::Pin, sync::Arc};
 
-use openscq30_lib::{DiscoveredDevice, DiscoveryError, DiscoverySource};
+use openscl4_lib::{DiscoveredDevice, DiscoveryError, DiscoverySource};
 
 /// The platform's discovery source for the running OS.
 pub(super) fn platform_source() -> Arc<dyn DiscoverySource> {
@@ -124,7 +124,7 @@ fn bluez_discovered(snapshot: BluezSnapshot) -> Result<Vec<DiscoveredDevice>, Di
             .unwrap_or_default();
         let services = parse_service_uuids(device.uuids);
         discovered.push(DiscoveredDevice::new(
-            openscq30_lib::RedactedMac::from_octets(octets),
+            openscl4_lib::RedactedMac::from_octets(octets),
             name,
             services,
         ));
@@ -209,7 +209,7 @@ fn windows_discover() -> Result<Vec<DiscoveredDevice>, DiscoveryError> {
             .unwrap_or_default();
         let services = parse_service_uuids(windows_service_ids(&device));
         discovered.push(DiscoveredDevice::new(
-            openscq30_lib::RedactedMac::from_octets(windows_address_octets(address)),
+            openscl4_lib::RedactedMac::from_octets(windows_address_octets(address)),
             name,
             services,
         ));
@@ -408,7 +408,7 @@ impl DiscoverySource for UnavailableDiscoverySource {
 
 #[cfg(test)]
 mod tests {
-    use openscq30_lib::SERIAL_PORT_UUID;
+    use openscl4_lib::SERIAL_PORT_UUID;
 
     use super::*;
 
@@ -542,7 +542,7 @@ mod tests {
     fn formatted_service_ids_parse_back_into_the_shared_type() {
         let services = parse_service_uuids([format_uuid(SERIAL_PORT_UUID.as_u128())]);
         let discovered = DiscoveredDevice::new(
-            openscq30_lib::RedactedMac::from_octets([0; 6]),
+            openscl4_lib::RedactedMac::from_octets([0; 6]),
             "probe",
             services,
         );
