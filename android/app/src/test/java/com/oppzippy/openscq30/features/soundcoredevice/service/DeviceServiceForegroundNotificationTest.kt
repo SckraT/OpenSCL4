@@ -13,6 +13,7 @@ import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.features.modular.DISCONNECTED_FAILURE
 import com.oppzippy.openscq30.features.modular.ModularDeviceNotification
 import com.oppzippy.openscq30.features.modular.ModularPilotActionReceiver
+import com.oppzippy.openscq30.features.modular.ModularPilotProcess
 import com.oppzippy.openscq30.features.modular.ModularPilotState
 import com.oppzippy.openscq30.features.modular.ModularPilotSurface
 import com.oppzippy.openscq30.features.modular.ModularPilotSurfacePresenter
@@ -82,7 +83,7 @@ class DeviceServiceForegroundNotificationTest {
         val coordinator = mockk<AutoConnectCoordinator>(relaxed = true) {
             every { pilotState } returns state
             every { activeTargetAddress() } returns address
-            every { requestServiceStart(any(), any(), null, any()) } answers {
+            every { requestServiceStart(any(), any(), null, null, any()) } answers {
                 lastArg<(Boolean) -> Boolean>()(true)
             }
         }
@@ -103,12 +104,65 @@ class DeviceServiceForegroundNotificationTest {
     }
 
     @Test
+    fun aLegacyWidgetStartCannotClaimOrOpenADevice() {
+        val intent = Intent(ApplicationProvider.getApplicationContext(), DeviceService::class.java)
+            .putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, address)
+        deviceService.onStartCommand(intent, 0, 1)
+        shadowOf(Looper.getMainLooper()).idle()
+        verify(exactly = 0) { deviceService.modularCoordinator.requestServiceStart(any(), any(), any(), any(), any()) }
+        assertEquals(null, deviceService.modularTargetAddress.value)
+        assertFalse(DeviceService.isRunning.value)
+        assertTrue(shadowOf(deviceService).isForegroundStopped)
+    }
+
+    @Test
+    fun aFreshDisconnectedWidgetStartIsAdmittedButAnOldProjectionCannotReplaceIt() {
+        state.value = ModularPilotState(sequence = 4L, view = closedView(1uL).toPilotView())
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        every {
+            deviceService.modularCoordinator.requestServiceStart(address.lowercase(), false, null, 4L, any())
+        } answers
+            {
+                lastArg<(Boolean) -> Boolean>()(true)
+            }
+        val fresh = Intent(context, DeviceService::class.java)
+            .putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, address)
+            .also { DeviceService.stampSelectionStart(it, DeviceStartSource.WIDGET, ModularPilotProcess.id, 4L) }
+        deviceService.onStartCommand(fresh, 0, 1)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(canonicalMacAddress(address), deviceService.modularTargetAddress.value)
+        state.value = ModularPilotState(
+            sequence = 5L,
+            view = readyView(revision = 3uL, generation = 1uL).toPilotView(),
+            sessionToken = ModularSessionToken(1L),
+        )
+        val oldAddress = "AA:BB:CC:DD:EE:02"
+        val unstamped = Intent(context, DeviceService::class.java)
+            .putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, oldAddress)
+        val previousProcess = Intent(context, DeviceService::class.java)
+            .putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, oldAddress)
+            .also { DeviceService.stampSelectionStart(it, DeviceStartSource.WIDGET, "previous-process", 5L) }
+        val previousProjection = Intent(context, DeviceService::class.java)
+            .putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, oldAddress)
+            .also { DeviceService.stampSelectionStart(it, DeviceStartSource.WIDGET, ModularPilotProcess.id, 4L) }
+        listOf(unstamped, previousProcess, previousProjection).forEachIndexed { index, stale ->
+            deviceService.onStartCommand(stale, 0, index + 2)
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        verify(exactly = 1) { deviceService.modularCoordinator.requestServiceStart(any(), any(), any(), any(), any()) }
+        assertEquals(canonicalMacAddress(address), deviceService.modularTargetAddress.value)
+        assertTrue(DeviceService.isRunning.value)
+        assertFalse(shadowOf(deviceService).isForegroundStopped)
+    }
+
+    @Test
     @Config(qualifiers = "ru")
     fun theForegroundStartupPlaceholderUsesTheAppLanguageBeforeTheFirstRevision() {
         val context = ApplicationProvider.getApplicationContext<Application>()
         state.value = ModularPilotState(sequence = 1L, view = closedView(1uL).toPilotView())
         val intent = Intent(context, DeviceService::class.java)
             .putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, address)
+            .also { DeviceService.stampSelectionStart(it, DeviceStartSource.APP) }
 
         deviceService.onStartCommand(intent, 0, 1)
 
@@ -125,12 +179,13 @@ class DeviceServiceForegroundNotificationTest {
     fun aRefusedDuplicateForegroundStartUsesTheLatestStartIdOnMain() {
         state.value = ModularPilotState(sequence = 1L, view = closedView(1uL).toPilotView())
         val replies = mutableListOf<(Boolean) -> Boolean>()
-        every { deviceService.modularCoordinator.requestServiceStart(any(), any(), null, any()) } answers {
+        every { deviceService.modularCoordinator.requestServiceStart(any(), any(), null, null, any()) } answers {
             replies += lastArg<(Boolean) -> Boolean>()
         }
         val intent = Intent(ApplicationProvider.getApplicationContext(), DeviceService::class.java)
             .putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, address)
             .putExtra(DeviceService.INTENT_EXTRA_FROM_SYSTEM_EVENT, true)
+            .also { DeviceService.stampSelectionStart(it, DeviceStartSource.AUTO_CONNECT) }
 
         deviceService.onStartCommand(intent, 0, 7)
         shadowOf(Looper.getMainLooper()).idle()
@@ -152,6 +207,7 @@ class DeviceServiceForegroundNotificationTest {
         val context = ApplicationProvider.getApplicationContext<Application>()
         val intent = Intent(context, DeviceService::class.java)
             .putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, address)
+            .also { DeviceService.stampSelectionStart(it, DeviceStartSource.APP) }
         val mainLooper = shadowOf(Looper.getMainLooper())
         deviceService.onStartCommand(intent, 0, 1)
         deviceService.onBind(intent)
@@ -168,13 +224,14 @@ class DeviceServiceForegroundNotificationTest {
 
         assertTrue("the same service instance publishes that it is running again", DeviceService.isRunning.value)
         assertEquals(canonicalMacAddress(address), deviceService.modularTargetAddress.value)
-        verify(exactly = 2) { deviceService.modularCoordinator.requestServiceStart(any(), false, null, any()) }
+        verify(exactly = 2) { deviceService.modularCoordinator.requestServiceStart(any(), false, null, null, any()) }
     }
 
     @Test
     fun modularForegroundNotificationIsReadOnlyWhileTheReturnedLinkNeedsAFreshSync() {
         val intent = Intent(ApplicationProvider.getApplicationContext(), DeviceService::class.java)
             .putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, address)
+            .also { DeviceService.stampSelectionStart(it, DeviceStartSource.APP) }
 
         deviceService.onStartCommand(intent, 0, 1)
         shadowOf(Looper.getMainLooper()).idle()
@@ -243,6 +300,7 @@ class DeviceServiceForegroundNotificationTest {
         val context = ApplicationProvider.getApplicationContext<Application>()
         val intent = Intent(context, DeviceService::class.java)
             .putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, address)
+            .also { DeviceService.stampSelectionStart(it, DeviceStartSource.APP) }
         deviceService.onStartCommand(intent, 0, 1)
         shadowOf(Looper.getMainLooper()).idle()
 

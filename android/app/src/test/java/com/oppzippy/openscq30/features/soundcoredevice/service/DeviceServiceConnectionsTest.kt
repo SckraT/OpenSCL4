@@ -70,6 +70,69 @@ class DeviceServiceConnectionsTest {
     }
 
     @Test
+    fun aFreshWidgetProjectionOpensExactlyItsSavedTarget() = runTest {
+        val fixture = fixture(listOf(realA3954()))
+        // The constructor's sequence zero is only the baseline; let the service
+        // collector publish the actual disconnected revision before drawing it.
+        runCurrent()
+        val disconnectedSequence = fixture.coordinator.pilotState.value.sequence
+        assertTrue(disconnectedSequence > 0L)
+        assertEquals(ModularConnection.Closed, fixture.coordinator.sessionView.value.connection)
+        fixture.connections.select(ADDRESS, widgetSequence = disconnectedSequence)
+        runCurrent()
+        assertEquals(1, fixture.bridges.created.size)
+        assertEquals(ADDRESS.lowercase(), fixture.bridges.last().openRealTargets.single().macAddress)
+        assertEquals(ADDRESS.lowercase(), fixture.connections.modularTargetAddress.value)
+    }
+
+    @Test
+    fun aWidgetStartWhoseProjectionWasReplacedInTheCoordinatorQueueOpensNoSocketOfItsOwn() = runTest {
+        val fixture = fixture(listOf(realA3954(), realA3954(OTHER_ADDRESS)))
+        runCurrent()
+        val disconnectedSequence = fixture.coordinator.pilotState.value.sequence
+        assertTrue(disconnectedSequence > 0L)
+        assertEquals(ModularConnection.Closed, fixture.coordinator.sessionView.value.connection)
+        // Queue a genuine app selection first; when the widget's request reaches the
+        // same coordinator the inactive sequence it was drawn from is no longer current.
+        fixture.coordinator.requestSavedDeviceOpen(OTHER_ADDRESS)
+        var refused = 0
+        fixture.connections.select(ADDRESS, widgetSequence = disconnectedSequence) {
+            refused++
+            true
+        }
+        runCurrent()
+        assertTrue(fixture.coordinator.pilotState.value.sequence > disconnectedSequence)
+        assertEquals(1, refused)
+        assertEquals(1, fixture.bridges.created.size)
+        assertEquals(OTHER_ADDRESS.lowercase(), fixture.bridges.last().openRealTargets.single().macAddress)
+        assertNull(fixture.connections.modularTargetAddress.value)
+    }
+
+    @Test
+    fun anIgnoredLegacyStartCannotReplaceAPendingCurrentSelectionAndItsRefusalStopsLatestId() = runTest {
+        val replies = mutableListOf<(Boolean) -> Boolean>()
+        val coordinator = mockk<AutoConnectCoordinator> {
+            every { requestServiceStart(any(), any(), null, null, any()) } answers {
+                replies += lastArg<(Boolean) -> Boolean>()
+            }
+        }
+        val connections = DeviceServiceConnections(coordinator, backgroundScope)
+        connections.select(ADDRESS) { error("the previous start ID has been replaced") }
+        runCurrent()
+        var stops = 0
+        connections.ignoreStart {
+            stops++
+            true
+        }
+        assertEquals(1, replies.size)
+        assertEquals(0, stops)
+        assertFalse(replies.single()(false))
+        runCurrent()
+        assertEquals(1, stops)
+        assertNull(connections.modularTargetAddress.value)
+    }
+
+    @Test
     fun theOwnedModularTargetAddressFollowsOwnershipAndIsClearedOnStop() = runTest {
         val fixture = fixture(listOf(realA3954()))
         assertNull(fixture.connections.modularTargetAddress.value)
@@ -599,7 +662,7 @@ class DeviceServiceConnectionsTest {
     fun aRefusalQueuedForMainCannotStopANewerSelection() = runTest {
         val replies = mutableListOf<(Boolean) -> Boolean>()
         val coordinator = mockk<AutoConnectCoordinator> {
-            every { requestServiceStart(any(), any(), null, any()) } answers {
+            every { requestServiceStart(any(), any(), null, null, any()) } answers {
                 replies += lastArg<(Boolean) -> Boolean>()
             }
         }
@@ -653,6 +716,66 @@ class DeviceServiceConnectionsTest {
 
         assertTrue(fixture.bridges.created.isEmpty())
         assertTrue(fixture.coordinator.sessionView.value.connection is ModularConnection.Failed)
+    }
+
+    @Test
+    fun aWidgetTapForTheSamePendingSystemTargetDoesNotRequireAutoConnect() = runTest {
+        val fixture = fixture(listOf(realA3954()), autoConnect = { false })
+        runCurrent()
+        val sequence = fixture.coordinator.pilotState.value.sequence
+        fixture.connections.select(ADDRESS, fromSystemEvent = true, systemObservation = sequence)
+        fixture.connections.select(ADDRESS, widgetSequence = sequence)
+        runCurrent()
+
+        assertEquals(1, fixture.bridges.created.size)
+        assertEquals(ADDRESS.lowercase(), fixture.bridges.last().openRealTargets.single().macAddress)
+    }
+
+    @Test
+    fun aWidgetDeliveryCannotDisplaceAPendingAppSelection() = runTest {
+        val fixture = fixture(listOf(realA3954(), realA3954(OTHER_ADDRESS)))
+        runCurrent()
+        val sequence = fixture.coordinator.pilotState.value.sequence
+        fixture.connections.select(ADDRESS)
+        fixture.connections.select(OTHER_ADDRESS, widgetSequence = sequence)
+        runCurrent()
+
+        assertEquals(1, fixture.bridges.created.size)
+        assertEquals(ADDRESS.lowercase(), fixture.bridges.last().openRealTargets.single().macAddress)
+    }
+
+    @Test
+    fun aSystemStartCannotReplaceAQueuedWidgetSelection() = runTest {
+        checkWidgetPriority(systemFirst = false)
+    }
+
+    @Test
+    fun aFreshWidgetSelectionSupersedesAPendingSystemStart() = runTest {
+        checkWidgetPriority(systemFirst = true)
+    }
+
+    private fun TestScope.checkWidgetPriority(systemFirst: Boolean) {
+        val serviceScope = CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler))
+        val fixture = fixture(listOf(realA3954(), realA3954(OTHER_ADDRESS)), serviceScope = serviceScope)
+        runCurrent()
+        val sequence = fixture.coordinator.pilotState.value.sequence
+        assertTrue(sequence > 0L)
+        assertEquals(ModularConnection.Closed, fixture.coordinator.sessionView.value.connection)
+
+        fun systemStart() = fixture.connections.select(
+            OTHER_ADDRESS,
+            fromSystemEvent = true,
+            systemObservation = sequence,
+        )
+
+        if (systemFirst) systemStart()
+        fixture.connections.select(ADDRESS, widgetSequence = sequence)
+        if (!systemFirst) systemStart()
+        runCurrent()
+
+        assertEquals(1, fixture.bridges.created.size)
+        assertEquals(ADDRESS.lowercase(), fixture.bridges.last().openRealTargets.single().macAddress)
+        assertEquals(ADDRESS.lowercase(), fixture.connections.modularTargetAddress.value)
     }
 
     @Test

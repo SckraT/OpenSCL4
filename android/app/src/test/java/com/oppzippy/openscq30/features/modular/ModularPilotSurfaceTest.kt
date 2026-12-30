@@ -78,6 +78,7 @@ class ModularPilotSurfaceTest {
         val widgetState = surface.toWidgetState(revision = ModularPilotSurfaceRevision(7L, null))
         assertEquals(
             SettingWidgetState.Modular(
+                publicationProcess = ModularPilotProcess.id,
                 deviceName = "A3954",
                 firmware = "04.29",
                 mode = ModularPilotMode.NORMAL.name,
@@ -161,7 +162,7 @@ class ModularPilotSurfaceTest {
     @Test
     fun theInactiveWidgetStateCarriesNoDeviceIdentifier() {
         val inactive = ModularPilotSurface.Inactive.toWidgetState(revision = ModularPilotSurfaceRevision(1L, null))
-        assertEquals(SettingWidgetState.Disconnected, inactive)
+        assertEquals(SettingWidgetState.Disconnected(1L, ModularPilotProcess.id), inactive)
         val json = Json.encodeToString<SettingWidgetState>(inactive)
         assertFalse(
             "the inactive widget state must not carry a Bluetooth address: $json",
@@ -177,6 +178,7 @@ class ModularPilotSurfaceTest {
         )
         assertEquals(
             SettingWidgetState.Modular(
+                publicationProcess = ModularPilotProcess.id,
                 deviceName = null,
                 connection = MODULAR_CONNECTION_CONNECTING,
                 sequence = 4L,
@@ -314,6 +316,75 @@ class ModularPilotSurfaceTest {
         awaitSink { delivered.isNotEmpty() }
         assertEquals(1L, delivered.single().second)
         assertEquals(ModularPilotMode.NORMAL, (delivered.single().first as ModularPilotSurface.Ready).mode)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun coldStartResetRetriesWithoutAConnectionRevision() = runTest {
+        val states = MutableStateFlow(state(sequence = 0L))
+        val owner = mockk<AutoConnectCoordinator> { every { pilotState } returns states }
+        var resetAttempts = 0
+        val sink = object : ModularPilotSurfaceSink {
+            override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision): Boolean =
+                error("baseline is not a connection event")
+
+            override suspend fun resetStaleSurfaces() {
+                if (++resetAttempts == 1) throw IOException("launcher temporarily unavailable")
+            }
+        }
+        val presenter = ModularPilotSurfacePresenter(
+            coordinator = owner,
+            sink = sink,
+            scope = backgroundScope,
+            logger = { _, _ -> },
+            retryDelayMillis = 10L,
+        )
+        presenter.ensureStarted()
+        runCurrent()
+        assertEquals(1, resetAttempts)
+        advanceTimeBy(10L)
+        runCurrent()
+        assertEquals(2, resetAttempts)
+        advanceTimeBy(100L)
+        runCurrent()
+        assertEquals(2, resetAttempts)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun freshPublicationSupersedesFailedColdStartReset() = runTest {
+        val states = MutableStateFlow(state(sequence = 0L))
+        val owner = mockk<AutoConnectCoordinator> { every { pilotState } returns states }
+        var resetAttempts = 0
+        val published = mutableListOf<Long>()
+        val sink = object : ModularPilotSurfaceSink {
+            override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision): Boolean {
+                published += revision.sequence
+                return true
+            }
+
+            override suspend fun resetStaleSurfaces() {
+                resetAttempts++
+                throw IOException("launcher temporarily unavailable")
+            }
+        }
+        val presenter = ModularPilotSurfacePresenter(
+            coordinator = owner,
+            sink = sink,
+            scope = backgroundScope,
+            logger = { _, _ -> },
+            retryDelayMillis = 10L,
+        )
+        presenter.ensureStarted()
+        runCurrent()
+        assertEquals(1, resetAttempts)
+        states.value = state(sequence = 1L)
+        runCurrent()
+        assertEquals(listOf(1L), published)
+        advanceTimeBy(100L)
+        runCurrent()
+        assertEquals(1, resetAttempts)
+        assertEquals(listOf(1L), published)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -632,7 +703,7 @@ class ModularPilotSurfaceTest {
         val sink = RecordingSurfaceSink()
         val presenter = testPresenter(readyCoordinator, backgroundScope, sink)
         val rendered = mutableListOf<String>()
-        val publishDisconnected: suspend () -> Unit = { rendered += "Disconnected" }
+        val publishDisconnected: suspend (Long) -> Unit = { sequence -> rendered += "Disconnected at $sequence" }
 
         // DataStore rejected the transaction before the widget had any persisted state.
         assertEquals(
@@ -654,7 +725,7 @@ class ModularPilotSurfaceTest {
                 publishDisconnected = publishDisconnected,
             ),
         )
-        assertEquals(listOf("Disconnected"), rendered)
+        assertEquals(listOf("Disconnected at 2"), rendered)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

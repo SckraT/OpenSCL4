@@ -1,0 +1,14 @@
+{
+    "type": "com.oppzippy.openscq30.widget.SettingWidgetState.Modular",
+    "deviceName": "A3954",
+    "sequence": 7,
+    "sessionTokenGeneration": 1,
+    "viewRevision": 4,
+    "rows": [
+        {
+            "type": "com.oppzippy.openscq30.widget.WidgetSetting.Editable",
+            "settingId": "ldac",
+            "setting": { "type": "toggle", "value": true }
+        }
+    ]
+}

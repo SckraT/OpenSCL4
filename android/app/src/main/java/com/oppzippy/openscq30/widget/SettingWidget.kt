@@ -58,6 +58,7 @@ import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.modular.ModularPilotActionReceiver
 import com.oppzippy.openscq30.features.modular.ModularPilotCatalogEntry
 import com.oppzippy.openscq30.features.modular.ModularPilotFailure
+import com.oppzippy.openscq30.features.modular.ModularPilotProcess
 import com.oppzippy.openscq30.features.modular.ModularPilotSettingKind
 import com.oppzippy.openscq30.features.modular.ModularPilotSurface
 import com.oppzippy.openscq30.features.modular.ModularPilotSurfaceRevision
@@ -70,6 +71,7 @@ import com.oppzippy.openscq30.features.modular.legacyDeviceModelKey
 import com.oppzippy.openscq30.features.modular.modularModeSummaryRes
 import com.oppzippy.openscq30.features.modular.toClientSettingAvailability
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
+import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceStartSource
 import com.oppzippy.openscq30.lib.bindings.AvailabilityReason
 import com.oppzippy.openscq30.lib.bindings.ClientSettingAvailability
 import com.oppzippy.openscq30.lib.bindings.ClientSettingControl
@@ -92,55 +94,7 @@ import dagger.hilt.components.SingletonComponent
 import java.math.BigDecimal
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
-import kotlinx.serialization.ExperimentalSerializationApi
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonIgnoreUnknownKeys
-
-@Serializable
-internal sealed class SettingWidgetState {
-    @Serializable
-    data object Disconnected : SettingWidgetState()
-
-    /**
-     * The modular pilot's confirmed state.
-     *
-     * Only the public model code, firmware-independent values and write admission codes are persisted; the
-     * modular boundary carries no MAC address or serial number, so the widget cannot reveal one. A missing
-     * [deviceName] renders the localized fallback name instead of any identifier.
-     */
-    @Serializable
-    @OptIn(ExperimentalSerializationApi::class)
-    @JsonIgnoreUnknownKeys
-    data class Modular(
-        val deviceName: String? = null,
-        val firmware: String? = null,
-        val mode: String? = null,
-        val equalizerGains: List<Int>? = null,
-        val ldac: Boolean? = null,
-        val connection: String = MODULAR_CONNECTION_READY,
-        /** The surface revision the actions in this widget state are addressed to. */
-        val sequence: Long = 0L,
-        /** The session that published the revision, so an action of a replaced session is rejected. */
-        @SerialName("sessionTokenGeneration")
-        val openId: Long? = null,
-        /** The typed loss cause code, when the session is lost. */
-        val failureCode: String? = null,
-        /** The session revision of the snapshot, checked again by the service before a widget write. */
-        @SerialName("viewRevision")
-        val snapshotRevision: Long = 0L,
-        /** The settings configured for this widget, read from the catalog of the same revision. */
-        val rows: List<WidgetSetting> = emptyList(),
-        val canRetry: Boolean = true,
-    ) : SettingWidgetState()
-}
-
-/** Connection codes of [SettingWidgetState.Modular]. */
-internal const val MODULAR_CONNECTION_CONNECTING = "CONNECTING"
-internal const val MODULAR_CONNECTION_READY = "READY"
-internal const val MODULAR_CONNECTION_RECONNECTING = "RECONNECTING"
-internal const val MODULAR_CONNECTION_LOST = "LOST"
 
 class SettingWidget : GlanceAppWidget() {
     companion object {
@@ -207,9 +161,11 @@ class SettingWidget : GlanceAppWidget() {
         }
     }
 
-    internal suspend fun initializeDisconnected(context: Context, glanceId: GlanceId) {
+    internal suspend fun initializeDisconnected(context: Context, glanceId: GlanceId, sequence: Long) {
         updateAppWidgetState(context, glanceId) { preferences ->
-            preferences[STATE_KEY] = Json.encodeToString<SettingWidgetState>(SettingWidgetState.Disconnected)
+            preferences[STATE_KEY] = Json.encodeToString<SettingWidgetState>(
+                SettingWidgetState.Disconnected(sequence, ModularPilotProcess.id),
+            )
         }
         update(context, glanceId)
     }
@@ -258,9 +214,10 @@ class SettingWidget : GlanceAppWidget() {
     }
 
     /** Invalidate old tokens and 1.x cached controls without touching per-model preferences. */
-    internal suspend fun resetStaleModularState(context: Context): Boolean = updateModularWidgetState(context) {
-        Json.encodeToString<SettingWidgetState>(SettingWidgetState.Disconnected)
-    }
+    internal suspend fun resetStaleModularState(context: Context, sequence: Long): Boolean =
+        updateModularWidgetState(context) {
+            Json.encodeToString<SettingWidgetState>(SettingWidgetState.Disconnected(sequence, ModularPilotProcess.id))
+        }
 
     private suspend fun updateModularWidgetState(context: Context, replacement: (String?) -> String?): Boolean {
         val manager = GlanceAppWidgetManager(context)
@@ -281,13 +238,6 @@ class SettingWidget : GlanceAppWidget() {
     )
 }
 
-/** An unknown or damaged cache is never a source of actionable controls after an upgrade. */
-internal fun decodeWidgetState(json: String?): SettingWidgetState = try {
-    json?.let { Json.decodeFromString<SettingWidgetState>(it) } ?: SettingWidgetState.Disconnected
-} catch (_: IllegalArgumentException) {
-    SettingWidgetState.Disconnected
-}
-
 @Composable
 private fun Content(
     context: Context,
@@ -305,13 +255,13 @@ private fun Content(
                         state.deviceName
                             ?: context.getString(R.string.modular_pilot_surface_unknown_device)
 
-                    SettingWidgetState.Disconnected -> context.getString(R.string.disconnected)
+                    is SettingWidgetState.Disconnected -> context.getString(R.string.disconnected)
                 }
                 TitleBar(startIcon = ImageProvider(R.drawable.openscq30_logo_foreground), title = title)
             },
         ) {
             when (state) {
-                SettingWidgetState.Disconnected -> Disconnected(context, pairedDevices)
+                is SettingWidgetState.Disconnected -> Disconnected(context, state, pairedDevices)
                 is SettingWidgetState.Modular -> ModularContent(context, state, isCompactLayout)
             }
         }
@@ -319,13 +269,23 @@ private fun Content(
 }
 
 @Composable
-private fun Disconnected(context: Context, pairedDevices: List<PairedDevice>) {
+private fun Disconnected(context: Context, state: SettingWidgetState.Disconnected, pairedDevices: List<PairedDevice>) {
     LazyColumn {
         items(pairedDevices) { pairedDevice ->
             Column {
+                // A legacy or damaged snapshot degrades to a read-only list.
+                // Only an actual current disconnected publication can mint a start action.
+                val sequence = state.sequence
+                val process = state.publicationProcess
+                val action = if (sequence != null && process == ModularPilotProcess.id) {
+                    GlanceModifier.clickable(
+                        actionConnectToPairedDevice(context, pairedDevice.macAddress, process, sequence),
+                    )
+                } else {
+                    GlanceModifier
+                }
                 Row(
-                    modifier = GlanceModifier
-                        .clickable(actionConnectToPairedDevice(context, pairedDevice.macAddress))
+                    modifier = action
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                         .background(GlanceTheme.colors.surfaceVariant)
@@ -481,6 +441,7 @@ internal fun ModularPilotSurface.toWidgetState(
     is ModularPilotSurface.Connecting -> SettingWidgetState.Modular(
         deviceName = deviceLabel,
         connection = MODULAR_CONNECTION_CONNECTING,
+        publicationProcess = ModularPilotProcess.id,
         sequence = revision.sequence,
         openId = revision.sessionToken?.openId,
         snapshotRevision = revision.snapshotRevision,
@@ -493,6 +454,7 @@ internal fun ModularPilotSurface.toWidgetState(
         equalizerGains = equalizerGains,
         ldac = ldac,
         connection = MODULAR_CONNECTION_READY,
+        publicationProcess = ModularPilotProcess.id,
         sequence = revision.sequence,
         openId = revision.sessionToken?.openId,
         snapshotRevision = revision.snapshotRevision,
@@ -506,6 +468,7 @@ internal fun ModularPilotSurface.toWidgetState(
         equalizerGains = equalizerGains,
         ldac = ldac,
         connection = MODULAR_CONNECTION_RECONNECTING,
+        publicationProcess = ModularPilotProcess.id,
         sequence = revision.sequence,
         openId = revision.sessionToken?.openId,
         failureCode = failure.failureCode(),
@@ -516,6 +479,7 @@ internal fun ModularPilotSurface.toWidgetState(
     is ModularPilotSurface.Lost -> SettingWidgetState.Modular(
         deviceName = deviceLabel,
         connection = MODULAR_CONNECTION_LOST,
+        publicationProcess = ModularPilotProcess.id,
         sequence = revision.sequence,
         openId = revision.sessionToken?.openId,
         failureCode = failure.failureCode(),
@@ -523,7 +487,7 @@ internal fun ModularPilotSurface.toWidgetState(
         canRetry = canRetry,
     )
 
-    is ModularPilotSurface.Inactive -> SettingWidgetState.Disconnected
+    is ModularPilotSurface.Inactive -> SettingWidgetState.Disconnected(revision.sequence, ModularPilotProcess.id)
 }
 
 /** The stable code of a typed pilot failure, persisted instead of a localized string. */
@@ -553,26 +517,6 @@ internal fun modularFailureSummaryRes(code: String): Int? = when (code) {
     "MODEL" -> R.string.modular_pilot_failure_model
     "CLOSED" -> R.string.modular_pilot_failure_closed
     else -> null
-}
-
-/**
- * A selected setting the widget draws: its control, its value when it cannot be changed, or the reason it has no value
- * to draw.
- */
-@Serializable
-internal sealed class WidgetSetting {
-    @Serializable
-    data class Editable(val settingId: String, val setting: Setting) : WidgetSetting()
-
-    /** A confirmed information row: a value the widget can show but never a control. */
-    @Serializable
-    data class Information(val settingId: String, val setting: Setting) : WidgetSetting()
-
-    @Serializable
-    data class ReadOnly(val settingId: String, val setting: Setting, val reason: AvailabilityReason) : WidgetSetting()
-
-    @Serializable
-    data class Blocked(val settingId: String, val reason: AvailabilityReason) : WidgetSetting()
 }
 
 /**
@@ -961,9 +905,11 @@ private fun ReadOnlySettingValue(settingId: String, value: String) {
 @Composable
 private fun defaultTextStyle(): TextStyle = TextStyle(color = GlanceTheme.colors.onSurface)
 
-private fun actionConnectToPairedDevice(context: Context, macAddress: String): Action = actionStartService(
-    Intent(context, DeviceService::class.java).apply {
-        putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, macAddress)
-    },
-    isForegroundService = true,
-)
+private fun actionConnectToPairedDevice(context: Context, macAddress: String, process: String, sequence: Long): Action =
+    actionStartService(
+        Intent(context, DeviceService::class.java).apply {
+            putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, macAddress)
+            DeviceService.stampSelectionStart(this, DeviceStartSource.WIDGET, process, sequence)
+        },
+        isForegroundService = true,
+    )

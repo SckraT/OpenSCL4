@@ -59,6 +59,7 @@ class ModularPilotDeviceSwitchTest {
         assertEquals(2L, firstPublish.view.generation)
         assertEquals(
             SettingWidgetState.Modular(
+                publicationProcess = ModularPilotProcess.id,
                 deviceName = "A3954",
                 firmware = "04.29",
                 mode = ModularPilotMode.NOISE_CANCELING.name,

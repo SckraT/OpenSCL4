@@ -3,6 +3,7 @@ package com.oppzippy.openscq30.features.quicksettings
 import android.app.Application
 import android.content.Context
 import android.os.Looper
+import android.service.quicksettings.Tile
 import androidx.test.core.app.ApplicationProvider
 import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
@@ -117,12 +118,37 @@ class LdacTileServicePhoneLinkTest {
         attachContext(service, ApplicationProvider.getApplicationContext())
         service.modularService = modularService
         service.presenter = presenter
+        // Exercise the same rendering path as the real tile host, not just the global latest state.
+        service.update(ModularPilotTile.state.value, mockk<Tile>(relaxed = true))
     }
 
     @After
     fun tearDown() {
         ModularPilotTile.update(ModularPilotSurface.Inactive, null)
         scope.cancel()
+    }
+
+    @Test
+    fun aRestoredTileCannotToggleBeforeItsCurrentProcessRender() {
+        val restored = Robolectric.buildService(LdacTileService::class.java).get()
+        attachContext(restored, ApplicationProvider.getApplicationContext())
+        restored.modularService = modularService
+        restored.presenter = presenter
+        restored.onClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        coVerify(exactly = 0) { modularService.writeSetting(any(), any(), any(), any()) }
+
+        val tile = mockk<Tile>(relaxed = true)
+        restored.update(ModularPilotTile.state.value, tile)
+        coEvery { modularService.writeSetting(any(), any(), any(), any()) } returns
+            ModularWriteResult.Applied(snapshot(ModularSoundMode.NORMAL, 6))
+        restored.onClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        coVerify(exactly = 1) { modularService.writeSetting(any(), any(), 1L, token) }
+        restored.onTileRemoved()
+        restored.onClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        coVerify(exactly = 1) { modularService.writeSetting(any(), any(), any(), any()) }
     }
 
     @Test

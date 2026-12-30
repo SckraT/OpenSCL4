@@ -124,6 +124,7 @@ class DeviceServiceTaskRemovalTest {
     fun onTaskRemovedReleasesTheModularSocketAndStopsTheService() {
         val intent = Intent(ApplicationProvider.getApplicationContext(), DeviceService::class.java)
             .putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, address)
+            .also { DeviceService.stampSelectionStart(it, DeviceStartSource.APP) }
 
         val startResult = deviceService.onStartCommand(intent, 0, 1)
         shadowOf(Looper.getMainLooper()).idle()
@@ -172,6 +173,7 @@ class DeviceServiceTaskRemovalTest {
     fun isConnectedFollowsThePhoneLinkGateAndReopensTheSessionOncePerLoss() {
         val intent = Intent(ApplicationProvider.getApplicationContext(), DeviceService::class.java)
             .putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, address)
+            .also { DeviceService.stampSelectionStart(it, DeviceStartSource.APP) }
         deviceService.onStartCommand(intent, 0, 1)
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals("the service start opened one modular session", 1, bridges.created.size)

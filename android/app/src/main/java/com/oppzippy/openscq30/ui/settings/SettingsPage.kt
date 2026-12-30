@@ -145,7 +145,7 @@ private fun SettingsContent(
     if (showWidgetHelp) {
         AlertDialog(
             onDismissRequest = { showWidgetHelp = false },
-            title = { Text(stringResource(R.string.sound_widget)) },
+            title = { Text(stringResource(R.string.system_controls_restore)) },
             text = { Text(stringResource(R.string.sound_widget_help)) },
             confirmButton = {
                 TextButton(onClick = { showWidgetHelp = false }) { Text(stringResource(R.string.close)) }
@@ -345,6 +345,13 @@ private fun SettingsContent(
                         onClick = {
                             if (!requestPinSettingWidget(context)) showWidgetHelp = true
                         },
+                    )
+                    SettingsDivider()
+                    SettingsAction(
+                        title = stringResource(R.string.system_controls_restore),
+                        description = stringResource(R.string.system_controls_restore_description),
+                        icon = R.drawable.view_agenda_24px,
+                        onClick = { showWidgetHelp = true },
                     )
                     SettingsDivider()
                     SettingsToggle(
