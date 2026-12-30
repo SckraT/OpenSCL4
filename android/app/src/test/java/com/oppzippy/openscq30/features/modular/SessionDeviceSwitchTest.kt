@@ -109,19 +109,9 @@ class SessionDeviceSwitchTest {
     }
 
     /** Requests a session and publishes the fake bridge's confirmed state once it subscribed. */
-    private suspend fun openSession(expectedSessions: Int) {
+    private fun openSession(expectedSessions: Int) {
         coordinator.requestSessionOpen()
-        val bridge = withTimeout(30.seconds) {
-            while (true) {
-                val latest = sessions.created.lastOrNull()
-                if (sessions.created.size >= expectedSessions && latest != null && latest.subscribeCount > 0) {
-                    return@withTimeout latest
-                }
-                delay(10)
-            }
-            error("unreachable")
-        }
-        bridge.emitReady()
+        sessions.awaitNewSubscription(expectedSessions, timeoutMillis = 30_000).emitReady()
     }
 
     private suspend fun awaitReady(model: String): DeviceSurface.Ready = withTimeout(30.seconds) {

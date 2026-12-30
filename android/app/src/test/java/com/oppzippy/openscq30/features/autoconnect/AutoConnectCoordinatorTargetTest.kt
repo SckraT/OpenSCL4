@@ -56,6 +56,31 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class AutoConnectCoordinatorTargetTest {
     @Test
+    fun theInitialClosedReplayDoesNotInvalidateTheFirstDemoRequest() = runTest {
+        val fixture = fixture(emptyList())
+        val displayed = fixture.coordinator.sessionState.value
+        // The service replays Closed between the screen reading the revision and the queue handling its request.
+        runCurrent()
+        fixture.coordinator.requestDemoSessionOpen(displayed.sequence)
+        runCurrent()
+
+        assertEquals(1, fixture.bridges.created.size)
+        val bridge = fixture.bridges.last()
+        assertEquals(1, bridge.openDemoCount)
+        assertEquals(1, bridge.subscribeCount)
+        bridge.emitReady()
+        runCurrent()
+        assertTrue(ready(fixture.coordinator, fixture.service))
+
+        // The same request really is stale once the session changes.
+        fixture.coordinator.requestDemoSessionOpen(displayed.sequence)
+        runCurrent()
+        assertEquals(1, fixture.bridges.created.size)
+        assertEquals(1, bridge.subscribeCount)
+        assertTrue(ready(fixture.coordinator, fixture.service))
+    }
+
+    @Test
     fun aSavedDeviceOpensItsRealTargetAndNeverTheDemo() = runTest {
         val connector = FakeConnector()
         val fixture = fixture(listOf(realA3954()), connector = connector)
