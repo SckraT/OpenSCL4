@@ -334,7 +334,7 @@ class ModularCatalogTest {
     }
 
     @Test
-    fun theGeneratedServiceRefusesStaleTokensRevisionsAndMalformedValuesBeforeAnyWrite() {
+    fun writeSettingAndRefreshPeersRejectStaleSelectionsBeforeDispatch() {
         val direct = ModularSessionService()
         try {
             direct.openDemo()
@@ -367,7 +367,16 @@ class ModularCatalogTest {
             )
             assertEquals(
                 ModularWriteResult.Rejected(ModularRejection.STALE_REVISION),
-                direct.writeSetting(ready.sessionToken, ready.revision + 1uL, "ldac", changedJson),
+                direct.writeSetting(
+                    sessionToken = ready.sessionToken,
+                    snapshotRevision = ready.revision + 1uL,
+                    settingId = "ldac",
+                    valueJson = changedJson,
+                ),
+            )
+            assertEquals(
+                ModularWriteResult.Rejected(ModularRejection.STALE_REVISION),
+                direct.refreshPeers(sessionToken = ready.sessionToken, snapshotRevision = ready.revision + 1uL),
             )
             assertEquals(
                 ModularWriteResult.Rejected(ModularRejection.STALE_SESSION),
@@ -399,6 +408,10 @@ class ModularCatalogTest {
             assertEquals(
                 ModularWriteResult.Rejected(ModularRejection.STALE_SESSION),
                 direct.writeSetting(ready.sessionToken, reopened.revision, "ldac", boolJson(initiallyEnabled)),
+            )
+            assertEquals(
+                ModularWriteResult.Rejected(ModularRejection.STALE_SESSION),
+                direct.refreshPeers(sessionToken = ready.sessionToken, snapshotRevision = reopened.revision),
             )
             val restored = direct.writeSetting(
                 reopened.sessionToken,
