@@ -11638,6 +11638,42 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     }
 
     #[test]
+    fn a_unique_legacy_key_is_shown_before_the_save_dialog_replaces_it() {
+        use openscl4_profiles::{EqualizerProfile, ProfileKey, ProfileSnapshot, ProfileStore};
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("profiles.json");
+        let store = ProfileStore::new(&path);
+        let initial = ProfileSnapshot {
+            equalizer_profiles: vec![EqualizerProfile {
+                key: ProfileKey {
+                    model: "A3954".into(),
+                    name: " Дом ".into(),
+                },
+                volume_adjustments: vec![80; 8],
+            }],
+            quick_presets: Vec::new(),
+        };
+        store.replace(&initial).unwrap();
+        let (_temp, window, _events, _opener, _ledger) = recording_tray_window(
+            super::super::profiles::Store::open(ProfileStore::new(&path)),
+        );
+        let state = window.global::<AppState>();
+        let actions = window.global::<Actions>();
+        state.set_eq_saving(true);
+        actions.invoke_eq_save("Дом".into(), false);
+        assert_eq!(state.get_eq_save_problem(), 2);
+        assert_eq!(state.get_eq_save_existing().as_str(), " Дом ");
+        assert_eq!(store.load().unwrap(), Some(initial));
+        actions.invoke_eq_save("Дом".into(), true);
+        let profiles = store.load().unwrap().unwrap().equalizer_profiles;
+        assert_eq!(profiles.len(), 1);
+        assert_eq!(profiles[0].key.name, " Дом ");
+        assert_ne!(profiles[0].volume_adjustments, [80; 8]);
+        super::stop();
+    }
+
+    #[test]
     fn padded_profile_save_requires_confirmation_for_the_actual_store_key() {
         let (_directory, window, _events, _opener) = migrated_window();
         let state = window.global::<AppState>();

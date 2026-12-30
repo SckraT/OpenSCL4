@@ -148,18 +148,29 @@ pub fn parse_profiles(text: &str) -> Option<Vec<TransferProfile>> {
     equalizer_profiles::parse_profiles(text.trim()).ok()
 }
 
-/// Never rename a key written by an older client. Otherwise the trimmed
-/// name is the key used for both replacement warnings and writes.
-pub fn profile_write_name<'n, 's>(
-    name: &'n str,
-    mut stored: impl Iterator<Item = &'s str>,
-) -> &'n str {
+/// Prefer the exact key, then a single older spelling with extra whitespace.
+/// Only a new profile receives the trimmed spelling. Reject an ambiguous
+/// alias even if one of the stored keys happens to have no padding.
+pub fn profile_write_name<'a>(
+    name: &'a str,
+    stored: impl Iterator<Item = &'a str>,
+) -> Option<&'a str> {
     let trimmed = name.trim();
-    if !trimmed.is_empty() && trimmed != name && stored.any(|key| key == name) {
-        name
-    } else {
-        trimmed
+    if trimmed.is_empty() {
+        return None;
     }
+    let mut matched = None;
+    let mut ambiguous = false;
+    for key in stored {
+        if key == name {
+            return Some(key);
+        }
+        if key.trim() == trimmed {
+            ambiguous = matched.is_some();
+            matched = Some(key);
+        }
+    }
+    (!ambiguous).then_some(matched.unwrap_or(trimmed))
 }
 
 /// A file must be unambiguous even in a fresh library. A mixed document
@@ -208,7 +219,7 @@ impl ImportStatus {
 /// What importing would do with each profile, checked the way the library checks it: the device's number of bands,
 /// and each value within its range once scaled to the device's precision. Without the device's equalizer (while only
 /// one earbud is connected) only the names are compared, and the library checks the rest.
-/// An empty preview rejects files with blank or duplicate names as a whole.
+/// An empty preview rejects files with blank, duplicate or ambiguous names as a whole.
 pub fn preview_import(
     profiles: &[TransferProfile],
     existing_names: &[&str],
@@ -218,9 +229,12 @@ pub fn preview_import(
         return Vec::new();
     }
     let constraints = equalizer.map(ProfileConstraints::from);
-    profiles
-        .iter()
-        .map(|profile| {
+    let mut statuses = Vec::with_capacity(profiles.len());
+    for profile in profiles {
+        let Some(name) = profile_write_name(&profile.name, existing_names.iter().copied()) else {
+            return Vec::new();
+        };
+        statuses.push(
             match constraints
                 .as_ref()
                 .map(|limits| equalizer_profiles::validate_profile(profile, limits))
@@ -229,17 +243,12 @@ pub fn preview_import(
                     ImportStatus::WrongBandCount
                 }
                 Some(Err(ProfileValidationError::OutOfRange { .. })) => ImportStatus::OutOfRange,
-                _ => {
-                    let name = profile_write_name(&profile.name, existing_names.iter().copied());
-                    if existing_names.contains(&name) {
-                        ImportStatus::Replaces
-                    } else {
-                        ImportStatus::New
-                    }
-                }
-            }
-        })
-        .collect()
+                _ if existing_names.contains(&name) => ImportStatus::Replaces,
+                _ => ImportStatus::New,
+            },
+        );
+    }
+    statuses
 }
 
 /// A value the user typed, in decibels with a point or a comma, in device units. Rejects overflow, values out of the
@@ -317,8 +326,8 @@ pub fn unmigrated<'a, T>(legacy: &'a [(String, T)], custom_names: &[&str]) -> Ve
     legacy
         .iter()
         .filter(|(name, _)| {
-            let key = profile_write_name(name, custom_names.iter().copied());
-            !key.is_empty() && !custom_names.contains(&key)
+            profile_write_name(name, custom_names.iter().copied())
+                .is_some_and(|key| !custom_names.contains(&key))
         })
         .collect()
 }
@@ -389,6 +398,20 @@ mod tests {
         assert_eq!(None, parse_profiles("hello"));
         assert_eq!(None, parse_profiles(r#"{"name": "not a list"}"#));
         assert_eq!(None, parse_profiles(r#"[{"name": "no values"}]"#));
+    }
+
+    #[test]
+    fn a_unique_legacy_key_is_used_unless_an_exact_key_disambiguates_the_choice() {
+        let resolve = |name| profile_write_name(name, [" Дом ", "Дом ", "Дом"].into_iter());
+        assert_eq!(resolve("Дом"), Some("Дом"));
+        assert_eq!(resolve(" Дом "), Some(" Дом "));
+        assert_eq!(resolve("  Дом  "), None);
+        assert_eq!(resolve(" В дороге "), Some("В дороге"));
+        assert_eq!(resolve(" "), None);
+        assert_eq!(
+            profile_write_name("Дом", [" Дом "].into_iter()),
+            Some(" Дом ")
+        );
     }
 
     #[test]

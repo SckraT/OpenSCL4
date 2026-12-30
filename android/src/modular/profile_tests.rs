@@ -1877,6 +1877,64 @@ fn local_profile_import_validates_the_whole_document_before_writing() {
 }
 
 #[test]
+fn a_unique_legacy_key_is_reused_by_android_save_and_import() {
+    let paths = Paths::new();
+    let store = ProfileStore::new(&paths.destination);
+    store
+        .replace(&ProfileSnapshot {
+            equalizer_profiles: vec![EqualizerProfile {
+                key: ProfileKey {
+                    model: "A3954".into(),
+                    name: " Дом ".into(),
+                },
+                volume_adjustments: vec![0; 8],
+            }],
+            quick_presets: Vec::new(),
+        })
+        .unwrap();
+    let service = ModularSessionService::new();
+    service.set_profile_store(paths.destination.display().to_string());
+    let (recorder, updates) = Recorder::new();
+    let subscription = service.subscribe(recorder);
+    service.open_demo().unwrap();
+    let mut view = wait_for_ready(&updates);
+    for (setting, input) in [
+        (
+            "importCustomEqualizerProfiles",
+            serde_json::json!({
+                "type": "string",
+                "value": r#"[{"name":"Дом","volumeAdjustments":[1,0,0,0,0,0,0,0]}]"#
+            }),
+        ),
+        (
+            "customEqualizerProfile",
+            serde_json::json!({
+                "type": "modifiableSelectCommand", "value": {"type":"add", "name":"  Дом  "}
+            }),
+        ),
+    ] {
+        let outcome = service
+            .write_setting(
+                view.session_token,
+                view.revision,
+                setting.into(),
+                input.to_string(),
+            )
+            .unwrap();
+        assert!(matches!(outcome, ModularWriteResult::Applied { .. }));
+        view = latest_ready_view(&updates, view.revision);
+        let profiles = store.load().unwrap().unwrap().equalizer_profiles;
+        assert_eq!(profiles.len(), 1, "{setting}");
+        assert_eq!(profiles[0].key.name, " Дом ");
+        if setting == "importCustomEqualizerProfiles" {
+            assert_eq!(profiles[0].volume_adjustments[0], 10);
+        }
+    }
+    subscription.unsubscribe();
+    let _ = service.close_session();
+}
+
+#[test]
 fn profile_import_and_delete_respect_normalized_and_legacy_keys() {
     let paths = Paths::new();
     let store = ProfileStore::new(&paths.destination);
@@ -1916,7 +1974,13 @@ fn profile_import_and_delete_respect_normalized_and_legacy_keys() {
             serde_json::json!({"type": "string", "value": serde_json::to_string(&profiles).unwrap()}).to_string(),
         ).unwrap()
     };
-    for bad in [&["Дом", " Дом "][..], &["Дом", "  "], &["Дом", "Дом"], &[]] {
+    for bad in [
+        &["Дом", " Дом "][..],
+        &["Дом", "  "],
+        &["Дом", "Дом"],
+        &["Новый", "  Дом  "],
+        &[],
+    ] {
         assert_eq!(
             import(bad),
             ModularWriteResult::Rejected {
@@ -1926,6 +1990,21 @@ fn profile_import_and_delete_respect_normalized_and_legacy_keys() {
         );
         assert_eq!(store.load().unwrap().unwrap(), initial);
     }
+    let refused = service
+        .write_setting(
+            ready.session_token,
+            ready.revision,
+            "customEqualizerProfile".into(),
+            r#"{"type":"modifiableSelectCommand","value":{"type":"add","name":"  Дом  "}}"#.into(),
+        )
+        .unwrap();
+    assert_eq!(
+        refused,
+        ModularWriteResult::Rejected {
+            reason: ModularRejection::InvalidValue
+        }
+    );
+    assert_eq!(store.load().unwrap().unwrap(), initial);
     assert!(matches!(
         import(&[" Дом ", " Другой "]),
         ModularWriteResult::Applied { .. }

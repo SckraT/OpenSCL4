@@ -460,38 +460,50 @@ fn clear_preset_deletion(library: &mut ProfileLibrary, model: &str, name: &str) 
         .retain(|key| !(models_match(&key.model, model) && key.name == name));
 }
 
-fn upsert_equalizer_profile(
-    library: &mut ProfileLibrary,
+/// Resolve every name under the store lock. An ambiguous key aborts the
+/// entire batch, including any pending changes to deletion markers.
+fn write_equalizer_profiles<'a>(
+    store: &str,
     model: &str,
-    name: &str,
-    values: Vec<i16>,
-) {
-    let name = profile_write_name(
-        name,
-        library
-            .snapshot
-            .equalizer_profiles
-            .iter()
-            .filter(|profile| models_match(&profile.key.model, model))
-            .map(|profile| profile.key.name.as_str()),
-    );
-    clear_profile_deletion(library, model, name);
-    if let Some(existing) = library
-        .snapshot
-        .equalizer_profiles
-        .iter_mut()
-        .find(|profile| models_match(&profile.key.model, model) && profile.key.name == name)
-    {
-        existing.volume_adjustments = values;
-    } else {
-        library.snapshot.equalizer_profiles.push(EqualizerProfile {
-            key: ProfileKey {
-                model: stored_model_code(model).to_owned(),
-                name: name.to_owned(),
-            },
-            volume_adjustments: values,
-        });
-    }
+    updates: impl IntoIterator<Item = (&'a str, Vec<i16>)>,
+) -> Result<(), ProfileWriteError> {
+    let mut result = Err(ProfileWriteError::InvalidValue);
+    update_library(store, |current| {
+        let mut library = current
+            .map(|versioned| versioned.library.clone())
+            .unwrap_or_default();
+        for (requested, values) in updates {
+            let name = profile_write_name(
+                requested,
+                library
+                    .snapshot
+                    .equalizer_profiles
+                    .iter()
+                    .filter(|profile| models_match(&profile.key.model, model))
+                    .map(|profile| profile.key.name.as_str()),
+            )?
+            .to_owned();
+            clear_profile_deletion(&mut library, model, &name);
+            let profiles = &mut library.snapshot.equalizer_profiles;
+            if let Some(existing) = profiles
+                .iter_mut()
+                .find(|profile| models_match(&profile.key.model, model) && profile.key.name == name)
+            {
+                existing.volume_adjustments = values;
+            } else {
+                profiles.push(EqualizerProfile {
+                    key: ProfileKey {
+                        model: stored_model_code(model).to_owned(),
+                        name,
+                    },
+                    volume_adjustments: values,
+                });
+            }
+        }
+        result = Ok(());
+        Some(library)
+    })?;
+    result
 }
 
 /// Saves the confirmed visible curve under `name` in the model's profile library.
@@ -507,14 +519,7 @@ pub(super) fn save_equalizer_profile(
     if curve.is_empty() {
         return Err(ProfileWriteError::InvalidValue);
     }
-    let model = state.model.code();
-    update_library(store, |current| {
-        let mut library = current
-            .map(|versioned| versioned.library.clone())
-            .unwrap_or_default();
-        upsert_equalizer_profile(&mut library, model, name, curve);
-        Some(library)
-    })
+    write_equalizer_profiles(store, state.model.code(), [(name, curve)])
 }
 
 /// Deletes the named saved profile of one model and records its key as deleted.
@@ -567,16 +572,7 @@ pub(super) fn import_equalizer_profiles(
     };
     let validated =
         validated_import(&parsed, &constraints).ok_or(ProfileWriteError::InvalidValue)?;
-    let model = state.model.code();
-    update_library(store, |current| {
-        let mut library = current
-            .map(|versioned| versioned.library.clone())
-            .unwrap_or_default();
-        for (name, values) in validated {
-            upsert_equalizer_profile(&mut library, model, name, values);
-        }
-        Some(library)
-    })
+    write_equalizer_profiles(store, state.model.code(), validated)
 }
 
 /// Reads every stored quick preset of one model as JSON for the profile editor.

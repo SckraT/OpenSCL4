@@ -431,10 +431,11 @@ impl LibraryBinding {
             .collect();
         let mut offered = Vec::new();
         for (name, profile) in &self.config_profiles {
-            let name = self.library.profile_write_name(model, name);
+            let Some(name) = self.library.profile_write_name(model, name) else {
+                continue;
+            };
             let gains = &profile.volume_offsets;
-            if name.is_empty()
-                || gains.len() != eq.band_hz.len()
+            if gains.len() != eq.band_hz.len()
                 || gains.iter().any(|gain| !(eq.min..=eq.max).contains(gain))
                 || !can_move_curve(model, gains)
                 || crate::equalizer::existing_name(&names, name).is_some()
@@ -1049,15 +1050,16 @@ impl LibraryBinding {
         let Some(curve) = self.current().equalizer else {
             return;
         };
-        let name = self.library.profile_write_name(model, name);
-        let existing = self
-            .library
-            .profiles(model)
-            .iter()
-            .any(|profile| profile.key.name == name);
         let state = window.global::<AppState>();
-        if existing && !replace {
-            state.set_eq_save_existing(name.into());
+        if !replace
+            && let Some(key) = self.library.profile_write_name(model, name)
+            && self
+                .library
+                .profiles(model)
+                .iter()
+                .any(|profile| profile.key.name == key)
+        {
+            state.set_eq_save_existing(key.into());
             state.set_eq_save_problem(2);
             return;
         }

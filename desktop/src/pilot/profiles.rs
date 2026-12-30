@@ -235,7 +235,11 @@ impl Library {
         presets
     }
 
-    pub(super) fn profile_write_name<'n>(&self, model: ModelDriver, name: &'n str) -> &'n str {
+    pub(super) fn profile_write_name<'a>(
+        &'a self,
+        model: ModelDriver,
+        name: &'a str,
+    ) -> Option<&'a str> {
         profile_write_name(
             name,
             self.snapshot()
@@ -253,10 +257,12 @@ impl Library {
         name: &str,
         gains: &[i16],
     ) -> Result<(), LibraryError> {
-        let name = self.profile_write_name(model, name);
-        if name.is_empty() {
+        if name.trim().is_empty() {
             return Err(LibraryError::EmptyName);
         }
+        let name = self
+            .profile_write_name(model, name)
+            .ok_or(LibraryError::InvalidProfile)?;
         let profile = EqualizerProfile {
             key: key(model, name),
             volume_adjustments: gains.to_vec(),
@@ -385,7 +391,10 @@ impl Library {
             validated_import(profiles, &constraints).ok_or(LibraryError::InvalidProfile)?;
         let mut snapshot = self.snapshot().clone();
         for (name, volume_adjustments) in validated {
-            let key = key(model, self.profile_write_name(model, name));
+            let name = self
+                .profile_write_name(model, name)
+                .ok_or(LibraryError::InvalidProfile)?;
+            let key = key(model, name);
             match snapshot
                 .equalizer_profiles
                 .iter_mut()
@@ -1305,6 +1314,37 @@ mod tests {
     }
 
     #[test]
+    fn a_unique_legacy_key_is_reused_by_preview_save_and_import() {
+        use super::super::app_transfer::{export_text, import_preview};
+
+        let directory = tempfile::tempdir().unwrap();
+        let model = ModelDriver::A3954;
+        store(&directory)
+            .replace(&ProfileSnapshot {
+                equalizer_profiles: vec![EqualizerProfile {
+                    key: key(model, " Дом "),
+                    volume_adjustments: vec![0; 8],
+                }],
+                quick_presets: Vec::new(),
+            })
+            .unwrap();
+        let mut active = library(&directory);
+        for alias in ["Дом", "  Дом  "] {
+            let text = export_text(&[imported(alias, &VISIBLE_GAINS)]);
+            let preview = import_preview(&text, None, &[" Дом ".into()]).unwrap();
+            assert_eq!(preview.items[0].status, 1, "{alias:?}");
+            assert_eq!(preview.items[0].name.as_str(), " Дом ");
+            active.import_profiles(model, &preview.profiles).unwrap();
+            assert_eq!(active.profiles(model)[0].volume_adjustments[0], -120);
+            active.save_profile(model, alias, &[0; 8]).unwrap();
+            let reopened = store(&directory).load().unwrap().unwrap();
+            assert_eq!(reopened.equalizer_profiles.len(), 1);
+            assert_eq!(reopened.equalizer_profiles[0].key.name, " Дом ");
+            assert_eq!(reopened.equalizer_profiles[0].volume_adjustments[0], 0);
+        }
+    }
+
+    #[test]
     fn legacy_profile_keys_survive_export_and_ambiguous_documents_are_rejected() {
         use super::super::app_transfer::{export_text, exported_profiles, import_preview};
 
@@ -1339,6 +1379,10 @@ mod tests {
         active
             .import_profiles(model, &both)
             .expect_err("ambiguous profile names cannot be committed");
+        let alias = [imported("  Дом  ", &VISIBLE_GAINS)];
+        assert!(import_preview(&export_text(&alias), Some(&equalizer), &names).is_none());
+        active.import_profiles(model, &alias).unwrap_err();
+        active.save_profile(model, "  Дом  ", &[0; 8]).unwrap_err();
         assert_eq!(store(&directory).load().unwrap(), Some(snapshot));
         assert!(active.delete_profile(model, " Дом ").unwrap());
         assert!(active.profile_values(model, "Дом").is_some());

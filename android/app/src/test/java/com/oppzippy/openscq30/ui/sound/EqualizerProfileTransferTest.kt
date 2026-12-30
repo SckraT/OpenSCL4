@@ -43,6 +43,21 @@ class EqualizerProfileTransferTest {
     }
 
     @Test
+    fun aUniqueLegacyKeyIsShownBeforeReplacementAndAmbiguousAliasesAreRefused() {
+        val saved = listOf(" Дом ")
+        for (alias in listOf("Дом", "  Дом  ")) {
+            val item = previewImport(listOf(profile(alias, *flat)), saved, equalizer).single()
+            assertEquals(ImportStatus.Replaces, item.status)
+            assertEquals(saved.single(), item.profile.name)
+            assertEquals(saved.single(), profileWriteName(alias, saved))
+        }
+        val multiple = saved + "Дом"
+        assertEquals("", profileWriteName("  Дом  ", multiple))
+        assertEquals(emptyList<ImportPreviewItem>(), previewImport(listOf(profile("  Дом  ", *flat)), multiple, null))
+        assertEquals("Дом", profileWriteName("Дом", multiple))
+    }
+
+    @Test
     fun importAndSaveUseTheSameNameAndKeepExistingKeysDistinct() {
         val padded = profile(" Дом ", *flat)
         val plain = profile("Дом", *flat)

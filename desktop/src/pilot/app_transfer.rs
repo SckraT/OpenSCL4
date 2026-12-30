@@ -194,25 +194,27 @@ pub(super) fn import_preview(
     let items = profiles
         .iter()
         .zip(statuses)
-        .map(|(profile, status)| ImportItem {
-            name: profile_write_name(&profile.name, names.iter().copied()).into(),
-            curve: match equalizer {
-                Some(equalizer) if status.is_valid() => crate::equalizer::mini_curve(
-                    &device_values(profile, equalizer.fraction_digits),
-                    equalizer,
-                )
-                .into(),
-                _ => Default::default(),
-            },
-            status: match status {
-                ImportStatus::New => 0,
-                ImportStatus::Replaces => 1,
-                ImportStatus::WrongBandCount => 2,
-                ImportStatus::OutOfRange => 3,
-            },
-            bands: i32::try_from(profile.volume_adjustments.len()).unwrap_or_default(),
+        .map(|(profile, status)| {
+            Some(ImportItem {
+                name: profile_write_name(&profile.name, names.iter().copied())?.into(),
+                curve: match equalizer {
+                    Some(equalizer) if status.is_valid() => crate::equalizer::mini_curve(
+                        &device_values(profile, equalizer.fraction_digits),
+                        equalizer,
+                    )
+                    .into(),
+                    _ => Default::default(),
+                },
+                status: match status {
+                    ImportStatus::New => 0,
+                    ImportStatus::Replaces => 1,
+                    ImportStatus::WrongBandCount => 2,
+                    ImportStatus::OutOfRange => 3,
+                },
+                bands: i32::try_from(profile.volume_adjustments.len()).unwrap_or_default(),
+            })
         })
-        .collect();
+        .collect::<Option<Vec<_>>>()?;
     Some(ImportPreview {
         profiles,
         items,
