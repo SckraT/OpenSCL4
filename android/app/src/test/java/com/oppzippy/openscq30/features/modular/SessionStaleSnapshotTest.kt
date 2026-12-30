@@ -14,6 +14,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.withTimeout
@@ -60,10 +61,9 @@ class SessionStaleSnapshotTest {
         // Control exactly when the display catches up to the real coordinator. The refusal
         // belongs on A while it is still displayed, and must disappear on transition to B.
         coordinator.requestSessionOpen()
-        val bridge = awaitNewSubscription(expectedBridges = 1)
-        bridge.emitReady()
-        pumpUntil { coordinator.sessionState.value.view.connection is SessionConnection.Ready }
-        val display = MutableStateFlow(coordinator.sessionState.value)
+        val bridgeA = sessions.awaitNewSubscription(expectedBridges = 1)
+        bridgeA.emitReady()
+        val display = MutableStateFlow(awaitReadySession())
         val delayedCoordinator = mockk<AutoConnectCoordinator>(relaxed = true)
         every { delayedCoordinator.sessionState } returns display
         val viewModel =
@@ -77,15 +77,16 @@ class SessionStaleSnapshotTest {
         pumpUntil { viewModel.uiState.value.canChangeMode }
         val displayedA = viewModel.uiState.value
         val tokenA = requireNotNull(displayedA.sessionToken)
-        val bridgeA = sessions.last()
 
-        // The device is replaced directly while the view model has not collected the newer revision yet:
-        // the screen still displays A and its token.
-        service.closeSession()
-        service.openSession()
-        val bridgeB = awaitNewSubscription(expectedBridges = 2)
+        // Let the coordinator own the replacement while the screen still displays A and its token.
+        coordinator.disconnectSession()
+        coordinator.requestSessionOpen()
+        val bridgeB = sessions.awaitNewSubscription(expectedBridges = 2)
         bridgeB.emitReady()
-        assertTrue(service.publishedSession.value.token != tokenA)
+        val readyB = awaitReadySession()
+        val tokenB = requireNotNull(readyB.sessionToken)
+        assertTrue(tokenB != tokenA)
+        assertEquals(tokenA, viewModel.uiState.value.sessionToken)
 
         viewModel.setSoundMode(requireNotNull(displayedA.snapshot?.modeOptions?.firstOrNull()))
         pumpUntil { viewModel.uiState.value.operationError != null || viewModel.uiState.value.lastWrite != null }
@@ -97,9 +98,7 @@ class SessionStaleSnapshotTest {
         assertEquals(SessionOperationError.NOT_OPEN, viewModel.uiState.value.operationError)
         assertTrue(bridgeA.soundModeWrites.isEmpty())
 
-        val tokenB = requireNotNull(service.publishedSession.value.token)
-        pumpUntil { coordinator.sessionState.value.sessionToken == tokenB }
-        display.value = coordinator.sessionState.value
+        display.value = readyB
         pumpUntil { viewModel.uiState.value.sessionToken == tokenB }
         assertNull(viewModel.uiState.value.operationError)
         assertNull(viewModel.uiState.value.lastWrite)
@@ -135,15 +134,9 @@ class SessionStaleSnapshotTest {
         assertTrue("a null token must not send a command", sessions.created.isEmpty())
     }
 
-    private suspend fun awaitNewSubscription(expectedBridges: Int): FakeModularSessionBridge = withTimeout(10.seconds) {
-        while (true) {
-            val latest = sessions.created.lastOrNull()
-            if (sessions.created.size >= expectedBridges && latest != null && latest.subscribeCount > 0) {
-                return@withTimeout latest
-            }
-            delay(5)
-        }
-        error("unreachable")
+    private suspend fun awaitReadySession(): DeviceSessionState = withTimeout(10.seconds) {
+        val token = requireNotNull(service.publishedSession.value.token)
+        coordinator.sessionState.first { it.sessionToken == token && it.view.connection is SessionConnection.Ready }
     }
 
     /** Runs the queued view-model work until [predicate] holds. */

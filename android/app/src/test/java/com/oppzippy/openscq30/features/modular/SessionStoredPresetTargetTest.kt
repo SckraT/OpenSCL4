@@ -390,7 +390,7 @@ private class StoredPresetRig(models: List<String>) {
     )
 
     suspend fun awaitReady(viewModel: DemoSessionViewModel) {
-        awaitNewSubscription(expectedBridges = 1).emitReady()
+        sessions.awaitNewSubscription(expectedBridges = 1, timeoutMillis = 30_000).emitReady()
         withTimeout(30.seconds) {
             viewModel.uiState.first { it.canChangeMode }
         }
@@ -418,26 +418,12 @@ private class StoredPresetRig(models: List<String>) {
     suspend fun replaceSession(expectedBridges: Int) {
         coordinator.disconnectSession()
         coordinator.requestSessionOpen()
-        awaitNewSubscription(expectedBridges).emitReady()
+        sessions.awaitNewSubscription(expectedBridges, timeoutMillis = 30_000).emitReady()
     }
 
     suspend fun close() {
         coordinator.disconnectSession()
         service.closeSession()
         scope.cancel()
-    }
-
-    private suspend fun awaitNewSubscription(expectedBridges: Int): FakeModularSessionBridge {
-        val bridge = withTimeout(30.seconds) {
-            while (true) {
-                val latest = sessions.created.lastOrNull()
-                if (sessions.created.size >= expectedBridges && latest != null && latest.subscribeCount > 0) {
-                    return@withTimeout latest
-                }
-                delay(5)
-            }
-            error("unreachable")
-        }
-        return bridge
     }
 }
