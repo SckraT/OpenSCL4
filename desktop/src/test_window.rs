@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 ///
 /// The buffer lets a test check that no control identifier reaches the
 /// logs. Other tests may write to the same buffer, so a test only checks for its own unique markers.
-pub(crate) fn captured_logs() -> Arc<Mutex<Vec<u8>>> {
+pub fn captured_logs() -> Arc<Mutex<Vec<u8>>> {
     use std::sync::OnceLock;
     static LOGS: OnceLock<Arc<Mutex<Vec<u8>>>> = OnceLock::new();
     struct Buffer(Arc<Mutex<Vec<u8>>>);
@@ -41,7 +41,7 @@ pub(crate) fn captured_logs() -> Arc<Mutex<Vec<u8>>> {
 }
 
 /// The captured log text, so a test can check what the window wrote.
-pub(crate) fn log_text() -> String {
+pub fn log_text() -> String {
     let bytes = captured_logs()
         .lock()
         .expect("the log buffer is not poisoned")

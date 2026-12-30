@@ -88,7 +88,7 @@ fn host_loss_only_restores_a_tray_hidden_window_and_quit_releases_its_link() {
         dispatch(Event::TrayStatus(TrayStatus {
             host: available,
             registered: available,
-        }))
+        }));
     };
     // A normal or manually minimized window was never hidden by the tray.
     for minimized in [false, true] {
