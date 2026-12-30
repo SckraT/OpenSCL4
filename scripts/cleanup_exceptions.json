@@ -779,6 +779,12 @@
     "review": "Keep historical evidence pinned; review active references again in #592.",
     "sha256": "7163043f75b458d1315a2fc333ca5eb3b339a66a164793f37463ed638c252519"
   },
+  "docs/model-parity-android-baseline.json": {
+    "owner": "#591",
+    "reason": "Active Android test links must follow the renamed Kotlin files under the current package.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "ebf3848bebb3b6b15e2a1f3471d8eab6f8547ef2a90a8bb472480f1c116467e5"
+  },
   "docs/model-parity-android.json": {
     "owner": "#591",
     "reason": "Active Android test links must follow the renamed Kotlin files under the current package.",
