@@ -56,8 +56,8 @@ jobs:
       - run: rustup show active-toolchain
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
       - run: cargo fmt --all --check
-      - run: cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets -- -D warnings
-      - run: dbus-run-session -- cargo test --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android
+      - run: cargo clippy --locked -p openscl4-lib -p openscl4-desktop -p openscq30-android --all-targets -- -D warnings
+      - run: dbus-run-session -- cargo test --locked -p openscl4-lib -p openscl4-desktop -p openscq30-android
       - run: python3 scripts/release.py build linux
       - run: desktop-file-validate packaging/linux/io.github.sckrat.openscl4.desktop
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -171,9 +171,9 @@ jobs:
           persist-credentials: false
       - run: rustup show active-toolchain
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
-      - run: cargo test --locked -p openscq30-lib -p openscq30-desktop
+      - run: cargo test --locked -p openscl4-lib -p openscl4-desktop
       - name: Check the command line prints into a console
-        run: cargo test --locked -p openscq30-desktop --test windows_console
+        run: cargo test --locked -p openscl4-desktop --test windows_console
       - name: Locate installer compiler
         shell: pwsh
         run: |
@@ -206,7 +206,7 @@ jobs:
           # `windows_console` allocates a console, starts the program as its child and reads the output back. Point
           # it at the packaged release program so the shipped binary, not only the test build, is checked.
           $env:OPENSCL4_TEST_BINARY = (Get-ChildItem build-output/openscl4-*-windows-x86_64.exe | Where-Object { $_.Name -notlike '*-setup.exe' }).FullName
-          cargo test --locked -p openscq30-desktop --test windows_console
+          cargo test --locked -p openscl4-desktop --test windows_console
       - name: Check the command line exit code in an interactive cmd
         shell: pwsh
         run: |

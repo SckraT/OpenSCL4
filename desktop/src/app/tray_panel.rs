@@ -13,9 +13,8 @@ use std::{
     },
 };
 
-use openscl4_models::{DeviceState, ModelDriver};
-use openscq30_i18n::Translate;
-use openscq30_lib::{
+use openscl4_i18n::Translate;
+use openscl4_lib::{
     DeviceModel,
     client::{
         battery::{BatteryLabel, DeviceBattery, with_missing_earbud},
@@ -25,6 +24,7 @@ use openscq30_lib::{
     },
     settings::{Setting, SettingId},
 };
+use openscl4_models::{DeviceState, ModelDriver};
 
 use crate::{model::device_art::DeviceArt, view};
 /// The connection stage the tray shows.
@@ -161,7 +161,7 @@ pub enum TrayPresetStopReason {
     // do not identify one, so the live panel never guesses it.
     #[cfg(test)]
     Unavailable {
-        reason: openscq30_lib::client::availability::AvailabilityReason,
+        reason: openscl4_lib::client::availability::AvailabilityReason,
     },
     /// The write was interrupted before it could be confirmed; `may_have_written` says whether the unfinished write
     /// may have reached the device.

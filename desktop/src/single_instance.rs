@@ -340,12 +340,12 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn the_same_folder_gets_the_same_name_whatever_its_case() {
-        let key = folder_key(Path::new(r"C:\Users\Me\AppData\Roaming\openscq30"));
+        let key = folder_key(Path::new(r"C:\Users\Me\AppData\Roaming\openscl4"));
         assert_eq!(
             key,
-            folder_key(Path::new(r"c:\users\me\appdata\roaming\OpenSCQ30"))
+            folder_key(Path::new(r"c:\users\me\appdata\roaming\OpenSCL4"))
         );
-        assert_ne!(key, folder_key(Path::new(r"C:\tests\openscq30")));
+        assert_ne!(key, folder_key(Path::new(r"C:\tests\openscl4")));
         assert_eq!(16, key.len());
     }
 

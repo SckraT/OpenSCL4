@@ -58,8 +58,8 @@ For an end-to-end write, identify the Kotlin test that opens the real bridge wit
 ### Release clients
 
 ```sh
-cargo test --locked -p openscq30-lib -p openscq30-desktop
-cargo clippy --locked -p openscq30-lib -p openscq30-desktop --all-targets -- -D warnings
+cargo test --locked -p openscl4-lib -p openscl4-desktop
+cargo clippy --locked -p openscl4-lib -p openscl4-desktop --all-targets -- -D warnings
 cargo fmt --all --check
 ```
 
@@ -75,7 +75,7 @@ Start with tests for the changed package on its supported host. For model, sessi
 cargo test --locked -p openscl4-models -p openscl4-session -p openscl4-transport-mock
 ```
 
-For framing or conformance fixture changes, run `cargo test --locked -p openscl4-protocol --test conformance`. For CLI scenario changes, use the scenario command in the full core gate below. For changes to the user-facing device settings commands, run `cargo test --locked -p openscq30-cli --test device`. The public `openscl4` command opens the Slint window without arguments and runs that command line for subcommands; the headless `openscl4-cli` build names itself and keeps the command line free of Slint. `cargo test --locked -p openscq30-desktop --test entrypoint` covers the dispatch, the help and exit codes, the catalog JSON and a virtual device session through the public binary, and `cargo test --locked -p openscq30-cli --test command_name` covers the headless name.
+For framing or conformance fixture changes, run `cargo test --locked -p openscl4-protocol --test conformance`. For CLI scenario changes, use the scenario command in the full core gate below. For changes to the user-facing device settings commands, run `cargo test --locked -p openscl4-cli --test device`. The public `openscl4` command opens the Slint window without arguments and runs that command line for subcommands; the headless `openscl4-cli` build names itself and keeps the command line free of Slint. `cargo test --locked -p openscl4-desktop --test entrypoint` covers the dispatch, the help and exit codes, the catalog JSON and a virtual device session through the public binary, and `cargo test --locked -p openscl4-cli --test command_name` covers the headless name.
 
 For changes to session writes, cover the affected cases at the public `SessionHandle` boundary with virtual time. [Review standards](../../../docs/agents/review-standards.md#project-rules-cite-the-source)
 
@@ -100,8 +100,8 @@ For changes to the core, transports, their fixtures or CLI scenarios, run `cargo
 Run the virtual CLI scenarios on both hosts.
 
 ```sh
-cargo test --locked -p openscq30-cli --test device
-cargo test --locked -p openscq30-cli --test scenario_a3954 --test scenario_a3062 --test scenario_a3949 --test scenario_a3028 --test scenario_a3947_a3955 --test scenario_a3953 --test scenario_a3957 --test scenario_a3027 --test scenario_a3116 --test scenario_separate_identity --test scenario_a3035 --test scenario_a3004_a3005_a3033 --test scenario_dual_battery --test scenario_a3944_family --test scenario_dual_with_peers --test scenario_a3931 --test scenario_a3933 --test scenario_d1301 --test scenario_d1202
+cargo test --locked -p openscl4-cli --test device
+cargo test --locked -p openscl4-cli --test scenario_a3954 --test scenario_a3062 --test scenario_a3949 --test scenario_a3028 --test scenario_a3947_a3955 --test scenario_a3953 --test scenario_a3957 --test scenario_a3027 --test scenario_a3116 --test scenario_separate_identity --test scenario_a3035 --test scenario_a3004_a3005_a3033 --test scenario_dual_battery --test scenario_a3944_family --test scenario_dual_with_peers --test scenario_a3931 --test scenario_a3933 --test scenario_d1301 --test scenario_d1202
 ```
 
 Use CI for any host unavailable locally. Done when the tests on both hosts and the applicable lint checks pass on the submitted commit.
@@ -109,8 +109,8 @@ Use CI for any host unavailable locally. Done when the tests on both hosts and t
 ## 3. Release-client gate on Windows
 
 ```powershell
-cargo test --locked -p openscq30-lib -p openscq30-desktop
-cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets -- -D warnings
+cargo test --locked -p openscl4-lib -p openscl4-desktop
+cargo clippy --locked -p openscl4-lib -p openscl4-desktop -p openscq30-android --all-targets -- -D warnings
 cargo fmt --all --check
 python -m unittest discover -s scripts/tests -v
 ```
@@ -126,8 +126,8 @@ Done when all commands exit 0. If only `openscq30-android` fails on Windows, run
 ## 4. Release-client gate on Linux/CI
 
 ```sh
-dbus-run-session -- cargo test --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android
-cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets -- -D warnings
+dbus-run-session -- cargo test --locked -p openscl4-lib -p openscl4-desktop -p openscq30-android
+cargo clippy --locked -p openscl4-lib -p openscl4-desktop -p openscq30-android --all-targets -- -D warnings
 cargo fmt --all --check
 python3 -m unittest discover -s scripts/tests -v
 just format-check
@@ -182,7 +182,7 @@ Done when the capture shows the state you meant to reach, not merely that a comm
 
 ### Windows tray
 
-For commands shared by the tray and main window, use `cargo test --locked -p openscq30-desktop --lib` for a narrow check. A full Desktop package run on the same SHA with the same features already covers these tests. Verify [actions across surfaces](../../../docs/agents/testing-standards.md#actions-across-surfaces) through the requested backend. Check the actual retry and outbound frames, including a refusal or a no-op.
+For commands shared by the tray and main window, use `cargo test --locked -p openscl4-desktop --lib` for a narrow check. A full Desktop package run on the same SHA with the same features already covers these tests. Verify [actions across surfaces](../../../docs/agents/testing-standards.md#actions-across-surfaces) through the requested backend. Check the actual retry and outbound frames, including a refusal or a no-op.
 
 For Windows shell acceptance, check whether the assigned checkout includes `scripts/tray-panel-check.ps1`. Inspect its parameters and use a build from the reviewed SHA. Run only the requested paths. Use a debug build and an isolated evidence directory for virtual devices.
 
@@ -194,6 +194,6 @@ Set `$exe` and `$evidence` to the actual paths before running. Record the source
 
 ## Traps
 
-- For a headless CLI check, select `-p openscq30-cli`. Both `cargo test --workspace` and `just test` also build the Slint desktop client.
+- For a headless CLI check, select `-p openscl4-cli`. Both `cargo test --workspace` and `just test` also build the Slint desktop client.
 - A green narrow loop does not cover `android/app/`: Kotlin-only changes need the Gradle unit tests, and instrumentation only covers them on a device or emulator.
 - The pinned toolchain (`.build-tool-versions`, `rust-toolchain.toml`) is part of the gate: reproduce CI with it rather than the newest system defaults.

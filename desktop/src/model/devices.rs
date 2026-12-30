@@ -1,7 +1,7 @@
 //! Saved devices, as android/app/src/main/java/com/oppzippy/openscq30/ui/deviceselection/ActiveDevice.kt.
 
 use macaddr::MacAddr6;
-use openscq30_lib::storage::PairedDevice;
+use openscl4_lib::storage::PairedDevice;
 
 /// The device at the top of the list: the one the app is connected or connecting to, otherwise the one the user
 /// opened last, otherwise the first saved device.
@@ -29,7 +29,7 @@ pub fn split_brand(model_name: &str) -> (Option<&str>, &str) {
 
 #[cfg(test)]
 mod tests {
-    use openscq30_lib::DeviceModel;
+    use openscl4_lib::DeviceModel;
 
     use super::*;
 

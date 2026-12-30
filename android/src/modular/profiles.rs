@@ -1,7 +1,7 @@
 //! Profile library of the Android client: the 1.x migration and stored quick presets.
 //!
 //! The migration itself is owned by the shared storage layer
-//! ([`openscq30_lib::storage::merge_legacy_profiles`]): it copies the source read-only through the
+//! ([`openscl4_lib::storage::merge_legacy_profiles`]): it copies the source read-only through the
 //! SQLite backup API, retains that snapshot beside the destination, merges the 1.x records whose model
 //! and name the store does not have yet and publishes the complete versioned store with one atomic
 //! rename. A store an earlier 2.0 build wrote keeps winning its own records, so the update carries the
@@ -11,18 +11,13 @@
 //!
 //! The store names a model by its public code (`A3954`); a Room slot stored by the 1.x client keeps the
 //! 1.x spelling (`SoundcoreA3954`). Both clients resolve a persisted model spelling through the shared
-//! [`openscq30_lib::storage::stored_model_code`] rule, so a slot still resolves by its stored model and
+//! [`openscl4_lib::storage::stored_model_code`] rule, so a slot still resolves by its stored model and
 //! preset name. The stored mode, its strength and the equalizer curve are converted by the shared
 //! `client::saved_presets` helpers used by the Desktop client.
 
 use std::{collections::HashSet, path::Path};
 
-use openscl4_models::{DeviceState, ModelDriver};
-use openscl4_profiles::{
-    EqualizerProfile, PresetValue, ProfileKey, ProfileLibrary, ProfileSnapshot, ProfileStore,
-    ProfileStoreError, QuickPreset, QuickPresetField, VersionedLibrary,
-};
-use openscq30_lib::{
+use openscl4_lib::{
     client::quick_presets::{self, captures_preset_field, merge_captured_preset_fields},
     client::saved_presets::quick_preset_values as shared_preset_values,
     client::{
@@ -35,6 +30,11 @@ use openscq30_lib::{
         LegacyMigrationMarkerState, ProfileMergeOutcome, ProfileMigrationError,
         merge_legacy_profiles, read_android_profile_marker, stored_model_code as shared_model_code,
     },
+};
+use openscl4_models::{DeviceState, ModelDriver};
+use openscl4_profiles::{
+    EqualizerProfile, PresetValue, ProfileKey, ProfileLibrary, ProfileSnapshot, ProfileStore,
+    ProfileStoreError, QuickPreset, QuickPresetField, VersionedLibrary,
 };
 
 use super::catalog::ModularCatalogEntry;
@@ -198,7 +198,7 @@ pub fn merge_legacy_profile_store(
 ///
 /// The model may be a 1.x model name (`SoundcoreA3954`) or a public model code
 /// (`A3954`); both resolve to the same entries through the shared
-/// [`openscq30_lib::storage::stored_model_code`] rule, so a Room slot stored by the
+/// [`openscl4_lib::storage::stored_model_code`] rule, so a Room slot stored by the
 /// 1.x client keeps resolving after the shared import starts writing public model
 /// codes. A missing store is an empty library, not an error: the migration may not
 /// have run yet; the completed-migration marker check is what reports a lost store.
@@ -393,7 +393,7 @@ pub fn stored_quick_preset(
 
 /// The session request of a stored quick preset, and how many enabled fields stay in the store.
 ///
-/// The projection itself is the shared [`openscq30_lib::client::saved_presets::quick_preset_values`]
+/// The projection itself is the shared [`openscl4_lib::client::saved_presets::quick_preset_values`]
 /// rule, so the Android bridge and the Desktop client apply a stored 1.x preset the same way: the stored
 /// mode, its manual strength and the equalizer curve become the one measured write the model can confirm,
 /// and every other or unsupported stored field stays in the profile store counted in `omitted`.
@@ -990,7 +990,7 @@ mod tests {
                 ),
             ],
         );
-        let curve = openscq30_lib::client::saved_presets::saved_curve(&[
+        let curve = openscl4_lib::client::saved_presets::saved_curve(&[
             60, 0, -30, 15, 0, 45, -60, 30, 0, -15,
         ]);
 

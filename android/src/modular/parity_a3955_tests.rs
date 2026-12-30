@@ -16,14 +16,14 @@ use std::{
 
 use async_trait::async_trait;
 use bytes::Bytes;
+use openscl4_lib::client::catalog::{self, Readout};
+use openscl4_lib::settings::{CategoryId, Setting, SettingId};
 use openscl4_models::{DeviceState, ModelDriver};
 use openscl4_protocol::FrameDecoder;
 use openscl4_transport::{
     ConnectTarget, LinkRx, LinkTx, TransportError, TransportLink, TransportProvider,
 };
 use openscl4_transport_mock::{VirtualA3947, VirtualA3955};
-use openscq30_lib::client::catalog::{self, Readout};
-use openscq30_lib::settings::{CategoryId, Setting, SettingId};
 
 use super::{
     catalog::ModularSettingKind,

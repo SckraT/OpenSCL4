@@ -14,6 +14,7 @@ use std::{
     sync::Arc,
 };
 
+use openscl4_lib::settings::{Select, Setting};
 use openscl4_transport::TransportProvider;
 use openscl4_transport_mock::{
     VirtualA3004, VirtualA3005, VirtualA3027, VirtualA3028, VirtualA3029, VirtualA3030,
@@ -24,7 +25,6 @@ use openscl4_transport_mock::{
     VirtualA3953, VirtualA3955, VirtualA3957, VirtualA3959, VirtualA3968, VirtualD1101,
     VirtualD1202, VirtualD1202C, VirtualD1301, VirtualSoundcoreDevice,
 };
-use openscq30_lib::settings::{Select, Setting};
 
 use super::{
     catalog::{ModularCatalogEntry, ModularSettingKind},

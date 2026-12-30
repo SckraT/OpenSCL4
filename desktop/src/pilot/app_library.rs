@@ -20,6 +20,7 @@
 use super::app_preferences::toast;
 use std::sync::Arc;
 
+use openscl4_lib::settings::SettingId;
 use openscl4_models::{
     DeviceState, EQUALIZER_BANDS, EQUALIZER_MAX_GAIN, EQUALIZER_MIN_GAIN, EqualizerSetting,
     ModelDriver,
@@ -29,7 +30,6 @@ use openscl4_session::{
     CommandError, ConnectionState, PresetFieldMismatch, QuickPresetValues, SessionCommand,
     SessionView,
 };
-use openscq30_lib::settings::SettingId;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::{
@@ -1337,7 +1337,7 @@ impl LibraryBinding {
         &self,
         model: ModelDriver,
         selected: &[String],
-    ) -> Vec<openscq30_lib::client::equalizer::TransferProfile> {
+    ) -> Vec<openscl4_lib::client::equalizer::TransferProfile> {
         let Some(equalizer) = crate::equalizer::core_equalizer(model) else {
             return Vec::new();
         };
@@ -1355,7 +1355,7 @@ impl LibraryBinding {
     }
 
     /// Asks where to save the profiles and writes them off the window's thread.
-    fn save_export(&mut self, profiles: Vec<openscq30_lib::client::equalizer::TransferProfile>) {
+    fn save_export(&mut self, profiles: Vec<openscl4_lib::client::equalizer::TransferProfile>) {
         if !app_transfer::can_export(&profiles) {
             return;
         }
@@ -1431,7 +1431,7 @@ impl LibraryBinding {
         &mut self,
         window: &AppWindow,
         model: ModelDriver,
-        profiles: &[openscq30_lib::equalizer_profiles::TransferProfile],
+        profiles: &[openscl4_lib::equalizer_profiles::TransferProfile],
     ) {
         match self.update_library(model, None, |library| {
             library.import_profiles(model, profiles)
@@ -1674,7 +1674,7 @@ fn preset_writes_something(values: &QuickPresetValues) -> bool {
 /// The TOML banner offers to move a profile for use on this device. File
 /// import and export remain independent of the model's write support.
 fn can_move_curve(model: ModelDriver, gains: &[i16]) -> bool {
-    model.equalizer_is_writable(openscq30_lib::client::saved_presets::saved_curve(gains))
+    model.equalizer_is_writable(openscl4_lib::client::saved_presets::saved_curve(gains))
 }
 
 /// Whether the saved gains are the confirmed curve, padded to the stored band count.

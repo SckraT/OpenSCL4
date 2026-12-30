@@ -1,6 +1,6 @@
 //! The shared settings catalog of one confirmed device state, as it crosses UniFFI.
 //!
-//! The entries are the shared `openscq30_lib::client::catalog` rows for the
+//! The entries are the shared `openscl4_lib::client::catalog` rows for the
 //! confirmed state plus the Android-only ACK-only actions the shared catalog
 //! exposes through its separate `action_rows` function: the stable legacy
 //! [`SettingId`], the category the catalog places the setting in, the shared
@@ -19,8 +19,7 @@
 //! and the targeted D1301 timer/alarm report) are read here. A report that was
 //! not read successfully has no value: its rows are absent instead of guessed.
 
-use openscl4_models::DeviceState;
-use openscq30_lib::{
+use openscl4_lib::{
     client::{
         SettingMap,
         availability::setting_availability,
@@ -28,6 +27,7 @@ use openscq30_lib::{
     },
     settings::Setting,
 };
+use openscl4_models::DeviceState;
 
 use crate::{client::ClientSettingAvailability, serializable};
 

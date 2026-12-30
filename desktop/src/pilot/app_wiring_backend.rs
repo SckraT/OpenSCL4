@@ -4,10 +4,10 @@
 //! fields, the device list and the state-publication helpers) is reached through `super`, so the move
 //! adds no public surface and changes no behavior.
 
+use openscl4_lib::{client::groups::SettingGroup, settings::SettingId};
 use openscl4_models::{DeviceState, ModelDriver, SoundModeSetting};
 use openscl4_session::{ConnectionState, SessionCommand, SessionView};
 use openscl4_transport::RedactedMac;
-use openscq30_lib::{client::groups::SettingGroup, settings::SettingId};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use super::{

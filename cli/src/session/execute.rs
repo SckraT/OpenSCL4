@@ -12,14 +12,14 @@
 use std::fmt;
 
 use anyhow::anyhow;
+use openscl4_lib::client::catalog::{
+    self, CatalogWriteFailure, Command, LocalWrite, Readout, SleepAudioWriteError,
+};
+use openscl4_lib::settings::{Setting, SettingId, Value};
 use openscl4_models::{Alarm, AutoStopTimer, PostSleepAudio, SleepAudio};
 use openscl4_session::{
     CommandError, CommandOutcome, DeviceState, DispatchError, SessionCommand, SessionHandle,
 };
-use openscq30_lib::client::catalog::{
-    self, CatalogWriteFailure, Command, LocalWrite, Readout, SleepAudioWriteError,
-};
-use openscq30_lib::settings::{Setting, SettingId, Value};
 
 use crate::{parse, session::profiles::LocalProfiles};
 
@@ -425,9 +425,9 @@ async fn run_local(
         LocalWrite::ImportProfiles(document) => {
             let (band_count, fraction_digits, min, max) =
                 catalog::profile_constraints(state).ok_or_else(|| anyhow!("no equalizer"))?;
-            let parsed = openscq30_lib::equalizer_profiles::parse_profiles(&document)
+            let parsed = openscl4_lib::equalizer_profiles::parse_profiles(&document)
                 .map_err(|error| anyhow!("the profiles document is not valid JSON: {error}"))?;
-            let profile_constraints = openscq30_lib::equalizer_profiles::ProfileConstraints {
+            let profile_constraints = openscl4_lib::equalizer_profiles::ProfileConstraints {
                 band_count,
                 fraction_digits,
                 min,
@@ -435,7 +435,7 @@ async fn run_local(
             };
             let mut validated = Vec::with_capacity(parsed.len());
             for profile in &parsed {
-                let values = openscq30_lib::equalizer_profiles::validate_profile(
+                let values = openscl4_lib::equalizer_profiles::validate_profile(
                     profile,
                     &profile_constraints,
                 )

@@ -251,7 +251,7 @@ fn language_documents(desktop: &Path) -> Vec<(String, PathBuf)> {
         let entry = entry.unwrap();
         if entry.file_type().unwrap().is_dir() {
             let language = entry.file_name().to_string_lossy().to_string();
-            let path = entry.path().join("LC_MESSAGES/openscq30-desktop.po");
+            let path = entry.path().join("LC_MESSAGES/openscl4-desktop.po");
             documents.push((language, path));
         }
     }
@@ -515,7 +515,7 @@ mod tests {
                  \n\
                  {entries}"
             );
-            fs::write(directory.join("openscq30-desktop.po"), document).unwrap();
+            fs::write(directory.join("openscl4-desktop.po"), document).unwrap();
             self
         }
     }
@@ -681,7 +681,7 @@ mod tests {
                 .path()
                 .join("translations")
                 .join(CATALOG_LANGUAGE)
-                .join("LC_MESSAGES/openscq30-desktop.po"),
+                .join("LC_MESSAGES/openscl4-desktop.po"),
             existing_id,
             "Существующее предложение каталога {}",
         );
@@ -710,7 +710,7 @@ mod tests {
                 .path()
                 .join("translations")
                 .join(CATALOG_LANGUAGE)
-                .join("LC_MESSAGES/openscq30-desktop.po"),
+                .join("LC_MESSAGES/openscl4-desktop.po"),
             id,
             "Симулированное предложение каталога {}",
         );
@@ -871,7 +871,7 @@ mod tests {
     fn action_names_are_localized() {
         let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
         let ru =
-            fs::read_to_string(manifest.join("translations/ru/LC_MESSAGES/openscq30-desktop.po"))
+            fs::read_to_string(manifest.join("translations/ru/LC_MESSAGES/openscl4-desktop.po"))
                 .unwrap();
         let entries = po_entries(&ru);
         let translation = |id: &str| {
@@ -928,7 +928,7 @@ mod tests {
         append_po_entry(
             &desktop
                 .path()
-                .join("translations/de/LC_MESSAGES/openscq30-desktop.po"),
+                .join("translations/de/LC_MESSAGES/openscl4-desktop.po"),
             "Used",
             "Noch benutzt",
         );
@@ -953,7 +953,7 @@ mod tests {
             manifest
                 .join("translations")
                 .join(CATALOG_LANGUAGE)
-                .join("LC_MESSAGES/openscq30-desktop.po"),
+                .join("LC_MESSAGES/openscl4-desktop.po"),
         )
         .unwrap();
         let translated: BTreeSet<String> = po_entries(&russian)

@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 
 pub use equalizer::*;
-use openscq30_i18n_macros::Translate;
+use openscl4_i18n_macros::Translate;
 pub use range::*;
 pub use select::*;
 use serde::{Deserialize, Serialize};

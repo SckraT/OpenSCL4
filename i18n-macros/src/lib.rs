@@ -76,7 +76,7 @@ impl ToTokens for TranslatableEnum {
     fn to_tokens(&self, tokens: &mut proc_macro2::TokenStream) {
         let Self { ident, variants } = self;
         tokens.extend(quote! {
-            impl ::openscq30_i18n::Translate for #ident {
+            impl ::openscl4_i18n::Translate for #ident {
                 fn translate(&self) -> String {
                     match self {
                         #(#variants)*

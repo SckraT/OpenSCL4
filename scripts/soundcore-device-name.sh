@@ -2,7 +2,7 @@
 set -euo pipefail
 
 script_path="$(readlink -f -- "$0")"
-ftl_path="$(dirname -- "$script_path")/../lib/i18n/en/openscq30-lib.ftl"
+ftl_path="$(dirname -- "$script_path")/../lib/i18n/en/openscl4-lib.ftl"
 
 search_term="$1"
 

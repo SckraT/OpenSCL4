@@ -8,7 +8,7 @@
 //! setting ids the release window already translates, which is what gives a row its localized name and description;
 //! the values, availability and typed results come from the core's `ModelDriver::capabilities()` and the confirmed
 //! [`DeviceState`], never from a pilot-local table. The settings outside this binding's own four handlers are read
-//! and written through the shared catalog in `openscq30_lib::client::catalog`, which lists a setting only while the
+//! and written through the shared catalog in `openscl4_lib::client::catalog`, which lists a setting only while the
 //! confirmed state reports it and the session exposes its command, and which translates a row's edit back into the
 //! same typed command the command line sends. Two D1301 pages need targeted reports instead of the bulk state: the
 //! alarm list (`ReadAlarms`) and the auto-stop timer (`ReadAutoStopTimer`) are read once per connection generation
@@ -27,16 +27,16 @@
 
 use std::sync::Arc;
 
+use openscl4_i18n::Translate;
+use openscl4_lib::client::availability::{self, SettingAvailability};
+use openscl4_lib::client::catalog::{self, Readout};
+use openscl4_lib::client::groups::SettingGroup;
+use openscl4_lib::settings::{Setting as LibrarySetting, SettingId};
 use openscl4_models::{Alarm, AutoStopTimer, CaseLanguage, PostSleepAudio};
 use openscl4_session::{
     CommandOutcome, ConnectionState, DeviceState, DispatchError, PeerId, SessionCommand,
     SessionView,
 };
-use openscq30_i18n::Translate;
-use openscq30_lib::client::availability::{self, SettingAvailability};
-use openscq30_lib::client::catalog::{self, Readout};
-use openscq30_lib::client::groups::SettingGroup;
-use openscq30_lib::settings::{Setting as LibrarySetting, SettingId};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use crate::{
@@ -333,11 +333,9 @@ impl SettingsBinding {
             }
             Page::Power => {
                 if let Some(timer) = setting(SettingId::AutoPowerOff) {
-                    card.text = openscq30_lib::settings::localize_value(
-                        Some(&timer),
-                        &timer.clone().into(),
-                    )
-                    .into();
+                    card.text =
+                        openscl4_lib::settings::localize_value(Some(&timer), &timer.clone().into())
+                            .into();
                 }
             }
             _ => {}

@@ -1,4 +1,4 @@
-pub use openscq30_lib::client::device_art::{DeviceArt, DeviceKind, device_art};
+pub use openscl4_lib::client::device_art::{DeviceArt, DeviceKind, device_art};
 
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,

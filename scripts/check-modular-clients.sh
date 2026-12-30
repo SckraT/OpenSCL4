@@ -34,10 +34,10 @@ python=${PYTHON:-python3}
 "$python" -B -m unittest discover -s scripts/tests
 
 cargo check --locked -p openscq30-android --all-targets
-cargo test --locked -p openscq30-lib --no-default-features
-cargo check --locked -p openscq30-lib --all-targets --all-features
+cargo test --locked -p openscl4-lib --no-default-features
+cargo check --locked -p openscl4-lib --all-targets --all-features
 # Includes the virtual device list-settings and setting --json contracts.
-cargo test --locked -p openscq30-cli
-dbus-run-session -- cargo test --locked -p openscq30-desktop
-cargo run --locked -q -p openscq30-cli --bin openscl4-cli -- list-models --json > models.json
+cargo test --locked -p openscl4-cli
+dbus-run-session -- cargo test --locked -p openscl4-desktop
+cargo run --locked -q -p openscl4-cli --bin openscl4-cli -- list-models --json > models.json
 "$python" -B scripts/check-model-catalog.py models.json

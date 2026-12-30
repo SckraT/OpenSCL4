@@ -33,7 +33,7 @@ desktop/src/pilot/app_catalog.rs):
   * legacy-device           OpenSCQ30Device / OpenSCQ30DeviceRegistry and the
                             lib/src/api/device.rs surface
   * legacy-driver           the former driver modules crate::devices/** inside
-                            openscq30-lib, and the driver factory
+                            openscl4-lib, and the driver factory
                             device_registry / demo_device_registry
                             (lib/src/devices/**, including device_model.rs).
                             A method call to device_registry or
@@ -86,18 +86,18 @@ desktop/src/pilot/app_catalog.rs):
   * legacy-android-adapter  the former Android UniFFI adapter module
                             android/src/api.rs (new_session and its surface)
   * legacy-reexport         glob imports and glob re-exports that expose
-                            legacy modules or the openscq30-lib crate root
+                            legacy modules or the openscl4-lib crate root
   * legacy-gui              libcosmic / the openscq30-gui package from any
                             protected crate (manifest or source)
-  * legacy-package          retired openscq30-lib-has / openscq30-lib-macros
+  * legacy-package          retired helpers and former names of the renamed Rust packages
   * legacy-feature          retired legacy-protocol declaration
 
 Allowed shared surfaces (not legacy dependencies):
-  * openscq30_lib::storage (including 1.x migration helpers such as
+  * openscl4_lib::storage (including 1.x migration helpers such as
     merge_legacy_profiles and stored_model_code)
   * DeviceModel and other public identities that outlive a driver
   * openscl4_models ModelDriver/registry and the modular core/session crates
-  * openscq30_lib::client, settings, equalizer_profiles, connection descriptors
+  * openscl4_lib::client, settings, equalizer_profiles, connection descriptors
 
 Identity of the exception registry
 ----------------------------------
@@ -154,7 +154,7 @@ What remains for human review (not proven by this static check)
     resolution (protected files there are still scanned for forbidden
     imports and paths, and allowlisted only through the exception registry).
     cli/tests/** remains reachable because cli/Cargo.toml depends on
-    openscq30-lib, while core/crates/** and transports/** would need a new
+    openscl4-lib, while core/crates/** and transports/** would need a new
     Cargo dependency before such an alias could be reached;
   * Rust macro expansions are not expanded: tokens passed to a macro
     invocation are scanned as ordinary tokens, but a path synthesized inside a
@@ -251,9 +251,9 @@ TARGET_DESCRIPTIONS = {
     "OpenSCQ30DeviceRegistry": "legacy device registry lib/src/api/device.rs (OpenSCQ30DeviceRegistry)",
     "api::session": "legacy session module lib/src/api/session.rs",
     "api::*": "glob import of the legacy API module lib/src/api/** (session/device)",
-    "crate::*": "glob import of the openscq30-lib crate root that re-exports legacy symbols",
-    "openscq30_lib::device": "legacy device module lib/src/api/device.rs",
-    "openscq30_lib::*": "glob import of the openscq30-lib crate root that re-exports legacy symbols",
+    "crate::*": "glob import of the openscl4-lib crate root that re-exports legacy symbols",
+    "openscl4_lib::device": "legacy device module lib/src/api/device.rs",
+    "openscl4_lib::*": "glob import of the openscl4-lib crate root that re-exports legacy symbols",
     "crate::devices": "legacy driver module lib/src/devices/** (crate::devices)",
     "device_registry": "legacy driver factory device_registry (lib/src/devices/device_model.rs)",
     "ConnectionBackends": "legacy connection backend lib/src/connection_backend.rs (ConnectionBackends)",
@@ -297,7 +297,7 @@ TOKEN = re.compile(r"::|[A-Za-z_][A-Za-z0-9_]*|[^\sA-Za-z0-9_]")
 
 LEGACY_USE_AFTER = {None, ";", "{", "}", "pub", ")", "]"}
 
-EXTERNAL_CRATE_PREFIXES = {"openscq30_lib", "openscq30_gui", "libcosmic"}
+EXTERNAL_CRATE_PREFIXES = {"openscl4_lib", "openscq30_gui", "libcosmic"}
 
 
 
@@ -669,7 +669,7 @@ def apply_reexports(
             break
         seen.add(current)
         crate_id = mapped[0]
-        lookup_crate = LIB_CRATE if crate_id == "openscq30_lib" else crate_id
+        lookup_crate = LIB_CRATE if crate_id == "openscl4_lib" else crate_id
         rest = mapped[1:]
         replaced = False
         for position in range(len(rest) - 1, -1, -1):
@@ -714,11 +714,11 @@ def _classify_normalized(segments: list[str], glob: bool) -> tuple[str, str] | N
         if segment in UNIQUE_SYMBOLS:
             return UNIQUE_SYMBOLS[segment]
     if glob:
-        if segments == ["openscq30_lib"]:
-            return ("legacy-reexport", "openscq30_lib::*")
+        if segments == ["openscl4_lib"]:
+            return ("legacy-reexport", "openscl4_lib::*")
         if segments == [LIB_CRATE]:
             return ("legacy-reexport", "crate::*")
-        if segments[0] in {LIB_CRATE, "openscq30_lib"} and segments[1:] == ["api"]:
+        if segments[0] in {LIB_CRATE, "openscl4_lib"} and segments[1:] == ["api"]:
             return ("legacy-reexport", "api::*")
     if segments[0] == ANDROID_CRATE and len(segments) >= 2 and segments[1] == "api":
         if len(segments) >= 3:
@@ -730,7 +730,7 @@ def _classify_normalized(segments: list[str], glob: bool) -> tuple[str, str] | N
         member = segments[2] if len(segments) >= 3 else None
         target = f"controller::{member}" if member else "controller"
         return ("legacy-controller", target)
-    if segments[0] in {LIB_CRATE, "openscq30_lib"} and len(segments) >= 2:
+    if segments[0] in {LIB_CRATE, "openscl4_lib"} and len(segments) >= 2:
         rest = segments[1:]
         if rest[:1] == ["devices"]:
             if rest == ["devices", "DeviceModel"] or rest[:3] == [
@@ -741,7 +741,7 @@ def _classify_normalized(segments: list[str], glob: bool) -> tuple[str, str] | N
                 return None
             return ("legacy-driver", "crate::devices")
         if rest[:1] == ["device"] or rest[:2] == ["api", "device"]:
-            return ("legacy-device", "openscq30_lib::device")
+            return ("legacy-device", "openscl4_lib::device")
         if rest[:2] == ["api", "session"]:
             return ("legacy-session", "api::session")
         if rest[:1] == ["connection_backend"]:
@@ -795,7 +795,7 @@ def _device_model_target(
         if "DeviceModel" in mapped:
             return mapped
         crate_id = mapped[0]
-        lookup_crate = LIB_CRATE if crate_id == "openscq30_lib" else crate_id
+        lookup_crate = LIB_CRATE if crate_id == "openscl4_lib" else crate_id
         rest = mapped[1:]
         replaced = False
         for position in range(len(rest) - 1, -1, -1):
@@ -2335,7 +2335,7 @@ def _analyze_sources(root: Path) -> SourceAnalysis:
             if not target_paths:
                 continue
             key_crate = (
-                LIB_CRATE if canonical_self[0] == "openscq30_lib" else canonical_self[0]
+                LIB_CRATE if canonical_self[0] == "openscl4_lib" else canonical_self[0]
             )
             wrapper_key = (
                 key_crate,
@@ -2404,7 +2404,7 @@ def collect_reexports(root: Path) -> ReexportIndex:
             if not canonical_target:
                 continue
             target_crate = (
-                LIB_CRATE if canonical_target[0] == "openscq30_lib" else canonical_target[0]
+                LIB_CRATE if canonical_target[0] == "openscl4_lib" else canonical_target[0]
             )
             target_key = (target_crate, tuple(canonical_target[1:]))
             target_names = effective_names.get(target_key)

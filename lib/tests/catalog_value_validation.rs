@@ -8,8 +8,8 @@
 mod tests {
     use std::borrow::Cow;
 
-    use openscq30_lib::client::catalog::value_is_valid;
-    use openscq30_lib::settings::{
+    use openscl4_lib::client::catalog::value_is_valid;
+    use openscl4_lib::settings::{
         Equalizer, ModifiableSelectCommand, MultiSelectWithRemoveCommand, Range, Select, Setting,
         Value,
     };
@@ -299,7 +299,7 @@ mod tests {
         assert!(
             matches!(
                 setting.mode(),
-                openscq30_lib::settings::SettingMode::WriteOnly
+                openscl4_lib::settings::SettingMode::WriteOnly
             ),
             "an action select has no readable current value"
         );

@@ -1,723 +1,723 @@
 msgid ""
 msgstr ""
-"Project-Id-Version: openscq30-desktop\n"
-"Language: pl\n"
+"Project-Id-Version: openscl4-desktop\n"
+"Language: pt-BR\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Plural-Forms: nplurals=3; plural=(n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
 
 # Sidebar and page names
 msgid "Overview"
-msgstr "Przegląd"
+msgstr "Visão geral"
 
 msgid "Sound mode"
-msgstr "Tryb dźwięku"
+msgstr "Modo de som"
 
 msgid "Equalizer"
-msgstr "Korektor"
+msgstr "Equalizador"
 
 msgid "Sound and effects"
-msgstr "Dźwięk i efekty"
+msgstr "Som e efeitos"
 
 msgid "Quick presets"
-msgstr "Szybkie ustawienia"
+msgstr "Predefinições rápidas"
 
 msgid "Controls"
-msgstr "Sterowanie"
+msgstr "Controles"
 
 msgid "Comfort"
-msgstr "Komfort"
+msgstr "Conforto"
 
 msgid "Power and prompts"
-msgstr "Zasilanie i komunikaty"
+msgstr "Energia e avisos"
 
 msgid "Connections"
-msgstr "Połączenia"
+msgstr "Conexões"
 
 msgid "Case"
-msgstr "Etui"
+msgstr "Estojo"
 
 msgid "About the device"
-msgstr "O urządzeniu"
+msgstr "Sobre o dispositivo"
 
 msgid "Sleep"
-msgstr "Sen"
+msgstr "Sono"
 
 msgid "Lights"
-msgstr "Oświetlenie"
+msgstr "Luzes"
 
 msgid "Alarms"
-msgstr "Alarmy"
+msgstr "Alarmes"
 
 msgid "Other"
-msgstr "Inne"
+msgstr "Outros"
 
 msgid "My devices"
-msgstr "Moje urządzenia"
+msgstr "Meus dispositivos"
 
 msgid "Settings"
-msgstr "Ustawienia"
+msgstr "Configurações"
 
 msgid "Sound"
-msgstr "Dźwięk"
+msgstr "Som"
 
 msgid "Device"
-msgstr "Urządzenie"
+msgstr "Dispositivo"
 
 msgid "SOUND"
-msgstr "DŹWIĘK"
+msgstr "SOM"
 
 msgid "DEVICE"
-msgstr "URZĄDZENIE"
+msgstr "DISPOSITIVO"
 
 # Slogans and descriptions, as in the Android app
 msgid "Hear what matters."
-msgstr "Słuchaj tego, co ważne."
+msgstr "Ouça o que importa."
 
 msgid "Your sound, your way."
-msgstr "Twój dźwięk, po twojemu."
+msgstr "Seu som, do seu jeito."
 
 msgid "Inside the sound."
-msgstr "W samym środku dźwięku."
+msgstr "Dentro do som."
 
 msgid "One preset. Your settings."
-msgstr "Jedno ustawienie. Twoje preferencje."
+msgstr "Uma predefinição. Suas configurações."
 
 msgid "A touch. And you’re in control."
-msgstr "Jedno dotknięcie. I masz kontrolę."
+msgstr "Um toque. E você no controle."
 
 msgid "Comfortable listening. Every day."
-msgstr "Wygodne słuchanie. Każdego dnia."
+msgstr "Audição confortável. Todos os dias."
 
 msgid "Always ready."
-msgstr "Zawsze gotowe."
+msgstr "Sempre pronto."
 
 msgid "Stay connected. To two at once."
-msgstr "Bądź w kontakcie. Z dwoma naraz."
+msgstr "Fique conectado. A dois ao mesmo tempo."
 
 msgid "A little case. More possibilities."
-msgstr "Małe etui. Więcej możliwości."
+msgstr "Um estojo pequeno. Mais possibilidades."
 
 msgid "All about your device."
-msgstr "Wszystko o twoim urządzeniu."
+msgstr "Tudo sobre o seu dispositivo."
 
 msgid "Your devices."
-msgstr "Twoje urządzenia."
+msgstr "Seus dispositivos."
 
 msgid "Make it yours."
-msgstr "Po twojemu."
+msgstr "Do seu jeito."
 
 msgid "Choose how much of the world to let into your sound."
-msgstr "Wybierz, ile świata wpuścić do swojego dźwięku."
+msgstr "Escolha quanto do mundo deixar entrar no seu som."
 
 msgid "Pick a profile or tune every frequency."
-msgstr "Wybierz profil lub dostrój każdą częstotliwość."
+msgstr "Escolha um perfil ou ajuste cada frequência."
 
 msgid "Codec, latency and how the sound is processed."
-msgstr "Kodek, opóźnienie i sposób przetwarzania dźwięku."
+msgstr "Codec, latência e como o som é processado."
 
 msgid "Save your favourite combinations and return to them with a click."
-msgstr "Zapisz ulubione zestawienia i wracaj do nich jednym kliknięciem."
+msgstr "Salve suas combinações favoritas e volte a elas com um clique."
 
 msgid "What presses do, and which modes they switch between."
-msgstr "Co robią dotknięcia i między jakimi trybami przełączają."
+msgstr "O que os toques fazem e entre quais modos alternam."
 
 msgid "Settings that adapt your earbuds to your habits."
-msgstr "Ustawienia, które dopasowują słuchawki do twoich nawyków."
+msgstr "Configurações que adaptam seus fones aos seus hábitos."
 
 msgid "Settings that adapt your speaker to your habits."
-msgstr "Ustawienia, które dopasowują głośnik do twoich nawyków."
+msgstr "Configurações que adaptam sua caixa de som aos seus hábitos."
 
 msgid "When the device turns off and what it tells you."
-msgstr "Kiedy urządzenie się wyłącza i co ci komunikuje."
+msgstr "Quando o dispositivo desliga e o que ele avisa."
 
 msgid "Switch between your phone and computer."
-msgstr "Przełączaj się między telefonem a komputerem."
+msgstr "Alterne entre o celular e o computador."
 
 msgid "The case screen’s features and how the case is doing."
-msgstr "Funkcje ekranu etui i jego stan."
+msgstr "As funções da tela do estojo e o estado dele."
 
 msgid "Battery, firmware and serial numbers."
-msgstr "Bateria, oprogramowanie i numery seryjne."
+msgstr "Bateria, firmware e números de série."
 
 msgid "All your familiar headphones in one place."
-msgstr "Wszystkie twoje słuchawki w jednym miejscu."
+msgstr "Todos os seus fones conhecidos em um só lugar."
 
 msgid "An app that feels comfortable to use."
-msgstr "Aplikacja wygodna w użyciu."
+msgstr "Um app confortável de usar."
 
 # Connection
 msgid "No devices"
-msgstr "Brak urządzeń"
+msgstr "Nenhum dispositivo"
 
 msgid "Add a device"
-msgstr "Dodaj urządzenie"
+msgstr "Adicionar um dispositivo"
 
 msgid "Connected"
-msgstr "Połączono"
+msgstr "Conectado"
 
 msgid "Connecting…"
-msgstr "Łączenie…"
+msgstr "Conectando…"
 
 msgid "Not connected"
-msgstr "Nie połączono"
+msgstr "Não conectado"
 
 msgid "Connected to {}"
-msgstr "Połączono z {}"
+msgstr "Conectado a {}"
 
 msgid "Connecting to {}"
-msgstr "Łączenie z {}"
+msgstr "Conectando a {}"
 
 msgid "Reconnecting:"
-msgstr "Ponowne łączenie:"
+msgstr "Reconectando:"
 
 msgid "Reconnecting to {}"
-msgstr "Ponowne łączenie z {}"
+msgstr "Reconectando a {}"
 
 msgid "The device is still nearby. Settings will return when it reconnects."
-msgstr "Urządzenie jest nadal w pobliżu. Ustawienia wrócą po ponownym połączeniu."
+msgstr "O dispositivo ainda está por perto. As configurações voltarão quando ele se reconectar."
 
 msgid "Connection lost"
-msgstr "Utracono połączenie"
+msgstr "Conexão perdida"
 
 msgid "Bluetooth is off"
-msgstr "Bluetooth jest wyłączony"
+msgstr "O Bluetooth está desligado"
 
 msgid "Disconnected"
-msgstr "Rozłączono"
+msgstr "Desconectado"
 
 msgid "Connecting to your headphones"
-msgstr "Łączenie ze słuchawkami"
+msgstr "Conectando aos seus fones"
 
 msgid "Connecting to your speaker"
-msgstr "Łączenie z głośnikiem"
+msgstr "Conectando à sua caixa de som"
 
 msgid "Could not connect"
-msgstr "Nie udało się połączyć"
+msgstr "Não foi possível conectar"
 
 msgid "{} is not connected"
-msgstr "{} nie jest połączone"
+msgstr "{} não está conectado"
 
 msgid "Open the case or turn on your headphones. Controls will appear once connected."
-msgstr "Otwórz etui lub włącz słuchawki. Sterowanie pojawi się po połączeniu."
+msgstr "Abra o estojo ou ligue seus fones. Os controles aparecem depois da conexão."
 
 msgid "Turn on your speaker. Controls will appear once connected."
-msgstr "Włącz głośnik. Sterowanie pojawi się po połączeniu."
+msgstr "Ligue sua caixa de som. Os controles aparecem depois da conexão."
 
 msgid "Check that your headphones are nearby and connected to this computer by Bluetooth."
-msgstr "Sprawdź, czy słuchawki są w pobliżu i połączone z tym komputerem przez Bluetooth."
+msgstr "Verifique se seus fones estão por perto e conectados a este computador por Bluetooth."
 
 msgid "Check that your speaker is nearby and connected to this computer by Bluetooth."
-msgstr "Sprawdź, czy głośnik jest w pobliżu i połączony z tym komputerem przez Bluetooth."
+msgstr "Verifique se sua caixa de som está por perto e conectada a este computador por Bluetooth."
 
 msgid "Turn on Bluetooth in Windows settings, then try connecting again."
-msgstr "Włącz Bluetooth w ustawieniach systemu Windows, a potem spróbuj połączyć ponownie."
+msgstr "Ligue o Bluetooth nas configurações do Windows e tente conectar de novo."
 
 msgid "Turn on Bluetooth in the system settings, then try connecting again."
-msgstr "Włącz Bluetooth w ustawieniach systemu, a potem spróbuj połączyć ponownie."
+msgstr "Ligue o Bluetooth nas configurações do sistema e tente conectar de novo."
 
 msgid "Connect to see battery levels and change settings."
-msgstr "Połącz się, aby zobaczyć stan baterii i zmienić ustawienia."
+msgstr "Conecte para ver a bateria e alterar as configurações."
 
 msgid "The device was not found. Make sure it is turned on and nearby."
-msgstr "Nie znaleziono urządzenia. Upewnij się, że jest włączone i w pobliżu."
+msgstr "O dispositivo não foi encontrado. Verifique se ele está ligado e por perto."
 
 msgid "The device did not answer in time. Try again."
-msgstr "Urządzenie nie odpowiedziało na czas. Spróbuj ponownie."
+msgstr "O dispositivo não respondeu a tempo. Tente de novo."
 
 msgid "Cancel"
-msgstr "Anuluj"
+msgstr "Cancelar"
 
 msgid "Connect"
-msgstr "Połącz"
+msgstr "Conectar"
 
 msgid "Bluetooth settings"
-msgstr "Ustawienia Bluetooth"
+msgstr "Configurações de Bluetooth"
 
 msgid "Could not change “{}”. The device kept its previous value."
-msgstr "Nie udało się zmienić „{}”. Urządzenie zachowało poprzednią wartość."
+msgstr "Não foi possível alterar “{}”. O dispositivo manteve o valor anterior."
 
 msgid "The change to “{}” was not confirmed. Its current value is unknown."
-msgstr "Zmiana „{}” nie została potwierdzona. Bieżąca wartość jest nieznana."
+msgstr "A alteração de “{}” não foi confirmada. O valor atual é desconhecido."
 
 msgid "The change to “{}” may have been sent, but the device did not confirm it. Its current value is unknown."
-msgstr "Zmiana „{}” mogła zostać wysłana, ale urządzenie jej nie potwierdziło. Bieżąca wartość jest nieznana."
+msgstr "A alteração de “{}” pode ter sido enviada, mas o dispositivo não a confirmou. O valor atual é desconhecido."
 
 msgid "The change was sent, but the device did not confirm it. The last confirmed curve is shown."
-msgstr "Zmiana została wysłana, ale urządzenie jej nie potwierdziło. Wyświetlana jest ostatnia potwierdzona krzywa."
+msgstr "A alteração foi enviada, mas o dispositivo não a confirmou. A última curva confirmada é exibida."
 
 msgid "Retry"
-msgstr "Ponów"
+msgstr "Tentar de novo"
 
 msgid "Close"
-msgstr "Zamknij"
+msgstr "Fechar"
 
 # My devices
 msgid "Open"
-msgstr "Otwórz"
+msgstr "Abrir"
 
 msgid "Forget device"
-msgstr "Zapomnij urządzenie"
+msgstr "Esquecer dispositivo"
 
 msgid "Demo device · Not connected"
-msgstr "Urządzenie demonstracyjne · Nie połączono"
+msgstr "Dispositivo de demonstração · Não conectado"
 
 msgid "Saved device · Not connected"
-msgstr "Zapisane urządzenie · Nie połączono"
+msgstr "Dispositivo salvo · Não conectado"
 
 msgid "Add device"
-msgstr "Dodaj urządzenie"
+msgstr "Adicionar dispositivo"
 
 msgid "A model, then its paired device"
-msgstr "Model, a potem sparowane urządzenie"
+msgstr "Um modelo, depois o dispositivo pareado"
 
 msgid "Your sound starts here."
-msgstr "Tu zaczyna się twój dźwięk."
+msgstr "Seu som começa aqui."
 
 msgid "Add your headphones to adjust sound and controls."
-msgstr "Dodaj słuchawki, aby dostosować dźwięk i sterowanie."
+msgstr "Adicione seus fones para ajustar som e controles."
 
 msgid "Forget {}?"
-msgstr "Zapomnieć {}?"
+msgstr "Esquecer {}?"
 
 msgid "The device leaves this list together with its profiles and presets in the app. Its pairing with Windows stays."
-msgstr "Urządzenie zniknie z tej listy razem z profilami i ustawieniami w aplikacji. Parowanie z systemem Windows pozostanie."
+msgstr "O dispositivo sai desta lista junto com seus perfis e predefinições no app. O pareamento com o Windows continua."
 
 msgid "The device leaves this list together with its profiles and presets in the app. Its pairing with this computer stays."
-msgstr "Urządzenie zniknie z tej listy razem z profilami i ustawieniami w aplikacji. Parowanie z tym komputerem pozostanie."
+msgstr "O dispositivo sai desta lista junto com seus perfis e predefinições no app. O pareamento com este computador continua."
 
 msgid "Forget"
-msgstr "Zapomnij"
+msgstr "Esquecer"
 
 # Adding a device
 msgid "Find your model."
-msgstr "Znajdź swój model."
+msgstr "Encontre seu modelo."
 
 msgid "Choose the exact model so you see the controls your device supports."
-msgstr "Wybierz dokładny model, aby zobaczyć ustawienia obsługiwane przez twoje urządzenie."
+msgstr "Escolha o modelo exato para ver as configurações compatíveis com seu dispositivo."
 
 msgid "Model name or code, such as A3954"
-msgstr "Nazwa lub kod modelu, np. A3954"
+msgstr "Nome ou código do modelo, como A3954"
 
 msgid "All"
-msgstr "Wszystkie"
+msgstr "Todos"
 
 msgid "Earbuds"
-msgstr "Douszne"
+msgstr "Fones intra-auriculares"
 
 msgid "Over-ear"
-msgstr "Nauszne"
+msgstr "Over-ear"
 
 msgid "Open-ear"
-msgstr "Otwarte"
+msgstr "Abertos"
 
 msgid "Speakers"
-msgstr "Głośniki"
+msgstr "Caixas de som"
 
 msgid "No models found. Try another name or code."
-msgstr "Nie znaleziono modeli. Spróbuj innej nazwy lub kodu."
+msgstr "Nenhum modelo encontrado. Tente outro nome ou código."
 
 msgid "Ready to connect your headphones?"
-msgstr "Gotowy, by połączyć słuchawki?"
+msgstr "Pronto para conectar seus fones?"
 
 msgid "Ready to connect your speaker?"
-msgstr "Gotowy, by połączyć głośnik?"
+msgstr "Pronto para conectar sua caixa de som?"
 
 msgid "Choose the device paired with Windows. If it is not listed, pair it in Bluetooth settings first."
-msgstr "Wybierz urządzenie sparowane z systemem Windows. Jeśli go nie ma, najpierw sparuj je w ustawieniach Bluetooth."
+msgstr "Escolha o dispositivo pareado com o Windows. Se ele não estiver na lista, pareie-o antes nas configurações de Bluetooth."
 
 msgid "Choose the device paired with this computer. If it is not listed, pair it in Bluetooth settings first."
-msgstr "Wybierz urządzenie sparowane z tym komputerem. Jeśli go nie ma, najpierw sparuj je w ustawieniach Bluetooth."
+msgstr "Escolha o dispositivo pareado com este computador. Se ele não estiver na lista, pareie-o antes nas configurações de Bluetooth."
 
 msgid "Another model"
-msgstr "Inny model"
+msgstr "Outro modelo"
 
 msgid "Paired devices"
-msgstr "Sparowane urządzenia"
+msgstr "Dispositivos pareados"
 
 msgid "Refresh"
-msgstr "Odśwież"
+msgstr "Atualizar"
 
 msgid "Bluetooth is off. Turn it on in Windows settings."
-msgstr "Bluetooth jest wyłączony. Włącz go w ustawieniach systemu Windows."
+msgstr "O Bluetooth está desligado. Ligue-o nas configurações do Windows."
 
 msgid "Bluetooth is off. Turn it on in the system settings."
-msgstr "Bluetooth jest wyłączony. Włącz go w ustawieniach systemu."
+msgstr "O Bluetooth está desligado. Ligue-o nas configurações do sistema."
 
 msgid "Looking for paired devices…"
-msgstr "Szukanie sparowanych urządzeń…"
+msgstr "Procurando dispositivos pareados…"
 
 msgid "Make sure your headphones are turned on and paired with Windows, then refresh."
-msgstr "Upewnij się, że słuchawki są włączone i sparowane z systemem Windows, a potem odśwież."
+msgstr "Verifique se seus fones estão ligados e pareados com o Windows e atualize."
 
 msgid "Make sure your headphones are turned on and paired with this computer, then refresh."
-msgstr "Upewnij się, że słuchawki są włączone i sparowane z tym komputerem, a potem odśwież."
+msgstr "Verifique se seus fones estão ligados e pareados com este computador e atualize."
 
 msgid "Simulated device data"
-msgstr "Symulowane dane urządzenia"
+msgstr "Dados de dispositivo simulados"
 
 msgid "Paired in Windows · looks like the chosen model"
-msgstr "Sparowane w Windows · wygląda na wybrany model"
+msgstr "Pareado no Windows · parece o modelo escolhido"
 
 msgid "Paired with this computer · looks like the chosen model"
-msgstr "Sparowane z tym komputerem · wygląda na wybrany model"
+msgstr "Pareado com este computador · parece o modelo escolhido"
 
 msgid "Paired in Windows"
-msgstr "Sparowane w Windows"
+msgstr "Pareado no Windows"
 
 msgid "Paired with this computer"
-msgstr "Sparowane z tym komputerem"
+msgstr "Pareado com este computador"
 
 msgid "Could not add the device."
-msgstr "Nie udało się dodać urządzenia."
+msgstr "Não foi possível adicionar o dispositivo."
 
 msgid "Back"
-msgstr "Wstecz"
+msgstr "Voltar"
 
 # Section pages
 msgid "Mode and strength"
-msgstr "Tryb i siła"
+msgstr "Modo e intensidade"
 
 msgid "Sound mode from 1 to 11"
-msgstr "Tryb dźwięku od 1 do 11"
+msgstr "Modo de som de 1 a 11"
 
 msgid "Transparency, strength {}"
-msgstr "Przezroczystość, siła {}"
+msgstr "Transparência, intensidade {}"
 
 msgid "Noise canceling, strength {}"
-msgstr "Redukcja szumów, siła {}"
+msgstr "Cancelamento de ruído, intensidade {}"
 
 msgid "Your strength is remembered."
-msgstr "Twoja siła jest zapamiętywana."
+msgstr "Sua intensidade fica guardada."
 
 msgid "Back in noise canceling or transparency, the last strength of that mode is used."
-msgstr "Po powrocie do redukcji szumów lub przezroczystości używana jest ostatnia siła tego trybu."
+msgstr "Ao voltar ao cancelamento de ruído ou à transparência, é usada a última intensidade desse modo."
 
 msgid "Lowers the noise around you."
-msgstr "Wycisza hałas wokół ciebie."
+msgstr "Reduz o ruído ao seu redor."
 
 msgid "Keeps the sounds around you audible."
-msgstr "Pozwala słyszeć dźwięki otoczenia."
+msgstr "Mantém audíveis os sons ao seu redor."
 
 msgid "No processing of ambient sound."
-msgstr "Bez przetwarzania dźwięków otoczenia."
+msgstr "Sem processamento do som ambiente."
 
 msgid "Single press"
-msgstr "Pojedyncze dotknięcie"
+msgstr "Toque único"
 
 msgid "Double press"
-msgstr "Podwójne dotknięcie"
+msgstr "Toque duplo"
 
 msgid "Triple press"
-msgstr "Potrójne dotknięcie"
+msgstr "Toque triplo"
 
 msgid "Long press"
-msgstr "Długie naciśnięcie"
+msgstr "Toque longo"
 
 msgid "Slide up"
-msgstr "Przesunięcie w górę"
+msgstr "Deslizar para cima"
 
 msgid "Slide down"
-msgstr "Przesunięcie w dół"
+msgstr "Deslizar para baixo"
 
 msgid "Noise canceling"
-msgstr "Redukcja szumów"
+msgstr "Cancelamento de ruído"
 
 msgid "Transparency"
-msgstr "Przezroczystość"
+msgstr "Transparência"
 
 msgid "Normal"
-msgstr "Normalny"
+msgstr "Normal"
 
 msgid "Noise canceling strength"
-msgstr "Siła redukcji szumów"
+msgstr "Intensidade do cancelamento de ruído"
 
 msgid "Transparency strength"
-msgstr "Siła przezroczystości"
+msgstr "Intensidade da transparência"
 
 msgid "Airplane mode updates"
-msgstr "Aktualizacje trybu samolotowego"
+msgstr "Atualizações do modo avião"
 
 msgid "Lowers wind noise in the microphones"
-msgstr "Wycisza szum wiatru w mikrofonach"
+msgstr "Reduz o ruído do vento nos microfones"
 
 msgid "Pause automatically when you remove an earbud"
-msgstr "Wstrzymuj automatycznie po wyjęciu słuchawki"
+msgstr "Pausar ao tirar um fone"
 
 msgid "Lower the music while you talk"
-msgstr "Ściszaj muzykę, gdy mówisz"
+msgstr "Abaixar a música enquanto você fala"
 
 msgid "When the music comes back after you stop talking"
-msgstr "Kiedy muzyka wraca, gdy przestaniesz mówić"
+msgstr "Quando a música volta depois que você para de falar"
 
 msgid "Keeps the sound full when an earbud sits loosely"
-msgstr "Utrzymuje pełny dźwięk, gdy słuchawka luźno siedzi"
+msgstr "Mantém o som cheio quando um fone fica frouxo"
 
 msgid "Limit the volume of your earbuds"
-msgstr "Ogranicz głośność słuchawek"
+msgstr "Limitar o volume dos seus fones"
 
 msgid "Limit the volume of your speaker"
-msgstr "Ogranicz głośność głośnika"
+msgstr "Limitar o volume da sua caixa de som"
 
 msgid "Volume of the speaker"
-msgstr "Głośność głośnika"
+msgstr "Volume da caixa de som"
 
 msgid "High-quality sound over Bluetooth"
-msgstr "Dźwięk wysokiej jakości przez Bluetooth"
+msgstr "Som de alta qualidade por Bluetooth"
 
 msgid "A wider sound stage for music and video"
-msgstr "Szersza scena dźwiękowa dla muzyki i filmów"
+msgstr "Um palco sonoro mais amplo para música e vídeo"
 
 msgid "Connect to up to two devices at once"
-msgstr "Łącz się z maksymalnie dwoma urządzeniami naraz"
+msgstr "Conecte até dois dispositivos ao mesmo tempo"
 
 msgid "When the device is not in use"
-msgstr "Gdy urządzenie nie jest używane"
+msgstr "Quando o dispositivo não está em uso"
 
 msgid "A voice prompt when the battery runs low"
-msgstr "Komunikat głosowy przy niskim poziomie baterii"
+msgstr "Um aviso de voz quando a bateria está fraca"
 
 msgid "Voice messages about modes and connections"
-msgstr "Komunikaty głosowe o trybach i połączeniach"
+msgstr "Mensagens de voz sobre modos e conexões"
 
 msgid "Turn the speaker off now"
-msgstr "Wyłącz teraz głośnik"
+msgstr "Desligar a caixa de som agora"
 
 msgid "Show this function on the case screen"
-msgstr "Pokazuj tę funkcję na ekranie etui"
+msgstr "Mostrar esta função na tela do estojo"
 
 msgid "Independent of the app language"
-msgstr "Niezależnie od języka aplikacji"
+msgstr "Independente do idioma do app"
 
 msgid "Bring back what the buttons did out of the box"
-msgstr "Przywróć fabryczne działanie przycisków"
+msgstr "Restaurar as funções originais dos botões"
 
 msgid "dB"
 msgstr "dB"
 
 msgid "Copy"
-msgstr "Kopiuj"
+msgstr "Copiar"
 
 msgid "Copied"
-msgstr "Skopiowano"
+msgstr "Copiado"
 
 msgid "Reset"
-msgstr "Resetuj"
+msgstr "Redefinir"
 
 msgid "Turn off"
-msgstr "Wyłącz"
+msgstr "Desligar"
 
 msgid "No paired devices reported by your earbuds."
-msgstr "Słuchawki nie zgłaszają sparowanych urządzeń."
+msgstr "Seus fones não informam dispositivos pareados."
 
 msgid "Volume"
-msgstr "Głośność"
+msgstr "Volume"
 
 msgid "Presses"
-msgstr "Dotknięcia"
+msgstr "Toques"
 
 msgid "Switching modes"
-msgstr "Przełączanie trybów"
+msgstr "Troca de modos"
 
 msgid "Case screen"
-msgstr "Ekran etui"
+msgstr "Tela do estojo"
 
 msgid "Status"
-msgstr "Stan"
+msgstr "Estado"
 
 msgid "Sources"
-msgstr "Źródła"
+msgstr "Fontes"
 
 msgid "Choose which modes the “Sound mode” action cycles through."
-msgstr "Wybierz tryby, które będzie przełączać działanie „Tryb dźwięku”."
+msgstr "Escolha os modos que a ação “Modo de som” alterna."
 
 msgid "The earbud volume limit does not replace guidance on safe listening duration."
-msgstr "Limit głośności słuchawek nie zastępuje zaleceń dotyczących bezpiecznego czasu słuchania."
+msgstr "O limite de volume dos fones não substitui as orientações sobre o tempo seguro de audição."
 
 msgid "The speaker’s volume limit does not replace guidance on safe listening duration."
-msgstr "Limit głośności głośnika nie zastępuje zaleceń dotyczących bezpiecznego czasu słuchania."
+msgstr "O limite de volume da caixa de som não substitui as orientações sobre o tempo seguro de audição."
 
 msgid "This list shows devices paired with your earbuds, not nearby Bluetooth devices. Forgetting this computer ends control of the earbuds."
-msgstr "Ta lista pokazuje urządzenia sparowane ze słuchawkami, a nie pobliskie urządzenia Bluetooth. Zapomnienie tego komputera kończy sterowanie słuchawkami."
+msgstr "Esta lista mostra os dispositivos pareados com seus fones, não os dispositivos Bluetooth por perto. Esquecer este computador encerra o controle dos fones."
 
 msgid "Left earbud"
-msgstr "Lewa słuchawka"
+msgstr "Fone esquerdo"
 
 msgid "Right earbud"
-msgstr "Prawa słuchawka"
+msgstr "Fone direito"
 
 msgid "Earbud"
-msgstr "Słuchawka"
+msgstr "Fone"
 
 msgid "Left"
-msgstr "Lewa"
+msgstr "Esquerdo"
 
 msgid "Right"
-msgstr "Prawa"
+msgstr "Direito"
 
 msgid "Actions for the chosen earbud."
-msgstr "Akcje wybranej słuchawki."
+msgstr "Ações do fone escolhido."
 
 msgid "Actions of the buttons on the device."
-msgstr "Akcje przycisków urządzenia."
+msgstr "Ações dos botões do dispositivo."
 
 msgid "The device carries out these actions itself. Windows media keys work as usual."
-msgstr "Urządzenie samo wykonuje te akcje. Klawisze multimedialne systemu Windows działają jak zwykle."
+msgstr "O próprio dispositivo executa essas ações. As teclas de mídia do Windows funcionam normalmente."
 
 msgid "The device carries out these actions itself. Media keys work as usual."
-msgstr "Urządzenie samo wykonuje te akcje. Klawisze multimedialne działają jak zwykle."
+msgstr "O próprio dispositivo executa essas ações. As teclas de mídia funcionam normalmente."
 
 msgid "Small details. More comfort."
-msgstr "Drobne szczegóły. Więcej komfortu."
+msgstr "Pequenos detalhes. Mais conforto."
 
 msgid "Let your earbuds adapt to you."
-msgstr "Pozwól słuchawkom dopasować się do ciebie."
+msgstr "Deixe seus fones se adaptarem a você."
 
 msgid "Let your speaker adapt to you."
-msgstr "Pozwól głośnikowi dopasować się do ciebie."
+msgstr "Deixe sua caixa de som se adaptar a você."
 
 msgid "These settings are stored in the device and work with any sound source."
-msgstr "Te ustawienia są zapisywane w urządzeniu i działają z każdym źródłem dźwięku."
+msgstr "Estas configurações ficam salvas no dispositivo e funcionam com qualquer fonte de som."
 
 msgid "Auto power off works while the device plays no sound."
-msgstr "Automatyczne wyłączanie działa, gdy urządzenie nie odtwarza dźwięku."
+msgstr "O desligamento automático age enquanto o dispositivo não reproduz som."
 
 msgid "Bluetooth and devices"
-msgstr "Bluetooth i urządzenia"
+msgstr "Bluetooth e dispositivos"
 
 msgid "Pairing and removing devices"
-msgstr "Parowanie i usuwanie urządzeń"
+msgstr "Parear e remover dispositivos"
 
 msgid "Output device and volume"
-msgstr "Urządzenie wyjściowe i głośność"
+msgstr "Dispositivo de saída e volume"
 
 msgid "Windows plays sound without LDAC. The setting is for your phone and other sources with LDAC."
-msgstr "Windows odtwarza dźwięk bez LDAC. To ustawienie jest dla telefonu i innych źródeł z LDAC."
+msgstr "O Windows reproduz o som sem LDAC. A configuração serve para o celular e outras fontes com LDAC."
 
 msgid "On Liberty 4 Pro, changing the equalizer turns off spatial audio. You can turn it on again here."
-msgstr "W Liberty 4 Pro zmiana korektora wyłącza dźwięk przestrzenny. Możesz go tu włączyć ponownie."
+msgstr "No Liberty 4 Pro, mudar o equalizador desliga o áudio espacial. Você pode ligá-lo de novo aqui."
 
 msgid "Choose the features available on your case screen. The case language is independent of the app language."
-msgstr "Wybierz funkcje dostępne na ekranie etui. Język etui jest niezależny od języka aplikacji."
+msgstr "Escolha as funções disponíveis na tela do estojo. O idioma do estojo é independente do idioma do app."
 
 msgid "The device reports these itself and keeps them up to date."
-msgstr "Urządzenie samo podaje te dane i je aktualizuje."
+msgstr "O próprio dispositivo informa esses dados e os mantém atualizados."
 
 msgid "The serial number and firmware version help when you contact support."
-msgstr "Numer seryjny i wersja oprogramowania pomagają w kontakcie z pomocą techniczną."
+msgstr "O número de série e a versão do firmware ajudam quando você fala com o suporte."
 
 # Overview
 msgid "Presses and slides"
-msgstr "Dotknięcia i przesunięcia"
+msgstr "Toques e deslizes"
 
 msgid "Presses and switching modes"
-msgstr "Dotknięcia i przełączanie trybów"
+msgstr "Toques e troca de modos"
 
 msgid "on"
-msgstr "wł."
+msgstr "ligado"
 
 msgid "off"
-msgstr "wył."
+msgstr "desligado"
 
 msgid "On: {} of {}"
-msgstr "Włączone: {} z {}"
+msgstr "Ligados: {} de {}"
 
 msgid "Volume: {}"
-msgstr "Głośność: {}"
+msgstr "Volume: {}"
 
 msgid "Auto power off: {}"
-msgstr "Automatyczne wyłączanie: {}"
+msgstr "Desligamento automático: {}"
 
 msgid "Two devices at once"
-msgstr "Dwa urządzenia naraz"
+msgstr "Dois dispositivos ao mesmo tempo"
 
 msgid "One device at a time"
-msgstr "Jedno urządzenie naraz"
+msgstr "Um dispositivo por vez"
 
 msgid "Case battery {}"
-msgstr "Bateria etui {}"
+msgstr "Bateria do estojo {}"
 
 msgid "Battery"
 msgstr "Bateria"
 
 msgid "1 earbud"
-msgstr "1 słuchawka"
+msgstr "1 fone"
 
 msgid "Add quick toggles"
-msgstr "Dodaj szybkie przełączniki"
+msgstr "Adicionar botões rápidos"
 
 msgid "Quick toggles"
-msgstr "Szybkie przełączniki"
+msgstr "Botões rápidos"
 
 msgid "Your sound"
-msgstr "Twój dźwięk"
+msgstr "Seu som"
 
 msgid "All presets"
-msgstr "Wszystkie ustawienia"
+msgstr "Todas as predefinições"
 
 msgid "Customize"
-msgstr "Dostosuj"
+msgstr "Personalizar"
 
 msgid "Available when both earbuds are connected"
-msgstr "Dostępne, gdy połączone są obie słuchawki"
+msgstr "Disponível quando os dois fones estão conectados"
 
 msgid "Current profile"
-msgstr "Bieżący profil"
+msgstr "Perfil atual"
 
 msgid "Your own settings"
-msgstr "Własne ustawienia"
+msgstr "Suas próprias configurações"
 
 msgid "{} bands · {}…{} dB"
-msgstr "Pasma: {} · {}…{} dB"
+msgstr "{} bandas · {}…{} dB"
 
 msgid "Low frequencies"
-msgstr "Niskie częstotliwości"
+msgstr "Frequências baixas"
 
 msgid "High frequencies"
-msgstr "Wysokie częstotliwości"
+msgstr "Frequências altas"
 
 msgid "Save your favourite combinations of settings."
-msgstr "Zapisz ulubione zestawienia ustawień."
+msgstr "Salve suas combinações favoritas de configurações."
 
 msgid "No settings chosen yet"
-msgstr "Nie wybrano jeszcze ustawień"
+msgstr "Nenhuma configuração escolhida ainda"
 
 msgid "Edit device screen"
-msgstr "Edytuj ekran urządzenia"
+msgstr "Editar a tela do dispositivo"
 
 msgid "Only one earbud is connected. The equalizer is unavailable, LDAC cannot be switched, and other settings can still be changed."
-msgstr "Podlaczona jest tylko jedna sluchawka. Korektor jest niedostepny, nie mozna przelaczyc LDAC, a pozostale ustawienia nadal mozna zmieniac."
+msgstr "Apenas um fone esta conectado. O equalizador nao esta disponivel, o LDAC nao pode ser alternado e as outras configuracoes ainda podem ser alteradas."
 
 msgid "Move up"
-msgstr "W górę"
+msgstr "Mover para cima"
 
 msgid "Move down"
-msgstr "W dół"
+msgstr "Mover para baixo"
 
 msgid "Your device screen."
-msgstr "Ekran twojego urządzenia."
+msgstr "A tela do seu dispositivo."
 
 msgid "Turn on the blocks you use and move them up or down to change the order."
-msgstr "Włącz bloki, których używasz, i przesuwaj je w górę lub w dół, aby zmienić kolejność."
+msgstr "Ligue os blocos que você usa e mova-os para cima ou para baixo para mudar a ordem."
 
 msgid "Ready-made sets"
-msgstr "Gotowe zestawy"
+msgstr "Conjuntos prontos"
 
 msgid "Minimal"
-msgstr "Minimalny"
+msgstr "Mínimo"
 
 msgid "Standard"
-msgstr "Standardowy"
+msgstr "Padrão"
 
 msgid "Full"
-msgstr "Pełny"
+msgstr "Completo"
 
 msgid "Done"
-msgstr "Gotowe"
+msgstr "Concluído"
 
 msgid "Choose the switches on the device card. The settings themselves do not change."
-msgstr "Wybierz przełączniki na karcie urządzenia. Same ustawienia się nie zmienią."
+msgstr "Escolha os botões do cartão do dispositivo. As configurações em si não mudam."
 
 # Equalizer
 msgid "{} Hz"
@@ -730,406 +730,403 @@ msgid "{}, dB"
 msgstr "{}, dB"
 
 msgid "Equalizer bands: {}"
-msgstr "Pasma korektora: {}"
+msgstr "Bandas do equalizador: {}"
 
 msgid "Equalizer curve. Drag to adjust a frequency, or use the sliders below."
-msgstr "Krzywa korektora. Przeciągnij, aby zmienić częstotliwość, lub użyj suwaków poniżej."
+msgstr "Curva do equalizador. Arraste para ajustar uma frequência ou use os controles deslizantes abaixo."
 
 msgid "This device only supports factory equalizer presets."
-msgstr "To urządzenie obsługuje tylko fabryczne ustawienia wstępne korektora."
+msgstr "Este dispositivo só é compatível com as predefinições de fábrica do equalizador."
 
 msgid "Values in decibels, from {} to {} dB"
-msgstr "Wartości w decybelach, od {} do {} dB"
+msgstr "Valores em decibéis, de {} a {} dB"
 
 msgid "Save profile"
-msgstr "Zapisz profil"
+msgstr "Salvar perfil"
 
 msgid "All profiles ({})"
-msgstr "Wszystkie profile ({})"
+msgstr "Todos os perfis ({})"
 
 msgid "Show fewer"
-msgstr "Pokaż mniej"
+msgstr "Mostrar menos"
 
 msgid "Equalizer values are unavailable for this device."
-msgstr "Wartości korektora są niedostępne dla tego urządzenia."
+msgstr "Os valores do equalizador não estão disponíveis para este dispositivo."
 
 msgid "Changing the equalizer turns off spatial audio."
-msgstr "Zmiana korektora wyłącza dźwięk przestrzenny."
+msgstr "Mudar o equalizador desliga o áudio espacial."
 
 msgid "Drag the points on the chart, move the sliders with ↑ ↓ or type the values."
-msgstr "Przeciągaj punkty na wykresie, przesuwaj suwaki klawiszami ↑ ↓ lub wpisuj wartości."
+msgstr "Arraste os pontos do gráfico, mova os controles com ↑ ↓ ou digite os valores."
 
 msgid "Equalizer profiles"
-msgstr "Profile korektora"
+msgstr "Perfis do equalizador"
 
 msgid "Save the current sound to come back to it later."
-msgstr "Zapisz bieżący dźwięk, aby do niego wrócić."
+msgstr "Salve o som atual para voltar a ele depois."
 
 msgid "Applied"
-msgstr "Zastosowano"
+msgstr "Aplicado"
 
 msgid "Bands: {}"
-msgstr "Pasma: {}"
+msgstr "Bandas: {}"
 
 msgid "More for “{}”"
-msgstr "Więcej dla „{}”"
+msgstr "Mais para “{}”"
 
 msgid "Export"
-msgstr "Eksport"
+msgstr "Exportação"
 
 msgid "Delete"
-msgstr "Usuń"
+msgstr "Excluir"
 
 msgid "Saved profiles stay where they are. You can apply them when both earbuds are connected."
-msgstr "Zapisane profile pozostają na miejscu. Możesz je zastosować, gdy połączone będą obie słuchawki."
+msgstr "Os perfis salvos continuam onde estão. Você pode aplicá-los quando os dois fones estiverem conectados."
 
 msgid "Old equalizer profiles: {}. Move them to your saved profiles to use them with this device."
-msgstr "Stare profile korektora: {}. Przenieś je do swoich profili, aby używać ich z tym urządzeniem."
+msgstr "Perfis de equalizador antigos: {}. Mova-os para seus perfis para usá-los com este dispositivo."
 
 msgid "Show"
-msgstr "Pokaż"
+msgstr "Mostrar"
 
 msgid "Hide"
-msgstr "Ukryj"
+msgstr "Ocultar"
 
 msgid "Move all"
-msgstr "Przenieś wszystkie"
+msgstr "Mover todos"
 
 msgid "Move"
-msgstr "Przenieś"
+msgstr "Mover"
 
 msgid "Import and export"
-msgstr "Import i eksport"
+msgstr "Importação e exportação"
 
 msgid "Share profiles, keep them in a file or move them to another phone or computer."
-msgstr "Udostępniaj profile, zapisuj je w pliku lub przenoś na inny telefon albo komputer."
+msgstr "Compartilhe perfis, salve-os em um arquivo ou transfira-os para outro celular ou computador."
 
 msgid "Import"
-msgstr "Import"
+msgstr "Importação"
 
 msgid "Select all"
-msgstr "Zaznacz wszystkie"
+msgstr "Selecionar todos"
 
 msgid "Save a profile to export it."
-msgstr "Zapisz profil, aby go wyeksportować."
+msgstr "Salve um perfil para exportá-lo."
 
 msgid "If names differ only by surrounding spaces, select one profile at a time. Skip unnamed profiles."
-msgstr "Jeśli nazwy różnią się tylko spacjami na początku lub na końcu, wybieraj po jednym profilu. Pomiń profile bez nazwy."
+msgstr "Se os nomes diferirem apenas pelos espaços no início ou no fim, selecione um perfil por vez. Ignore perfis sem nome."
 
 msgid "Save to file"
-msgstr "Zapisz do pliku"
+msgstr "Salvar em arquivo"
 
 msgid "A file or text with OpenSCL4 profiles. Before importing you'll see what changes."
-msgstr "Plik lub tekst z profilami OpenSCL4. Przed importem zobaczysz, co się zmieni."
+msgstr "Um arquivo ou texto com perfis do OpenSCL4. Antes de importar, você verá o que muda."
 
 msgid "Open file"
-msgstr "Otwórz plik"
+msgstr "Abrir arquivo"
 
 msgid "Paste"
-msgstr "Wklej"
+msgstr "Colar"
 
 msgid "Saved to the file"
-msgstr "Zapisano w pliku"
+msgstr "Salvo no arquivo"
 
 msgid "Could not save the file"
-msgstr "Nie udało się zapisać pliku"
+msgstr "Não foi possível salvar o arquivo"
 
 msgid "This is not an equalizer profiles file"
-msgstr "To nie jest plik z profilami korektora"
+msgstr "Este não é um arquivo de perfis de equalizador"
 
 msgid "The clipboard is empty"
-msgstr "Schowek jest pusty"
+msgstr "A área de transferência está vazia"
 
 msgid "The file is too large"
-msgstr "Plik jest za duży"
+msgstr "O arquivo é grande demais"
 
 msgid "Could not read the file"
-msgstr "Nie udało się odczytać pliku"
+msgstr "Não foi possível ler o arquivo"
 
 msgid "Imported {n} profile"
 msgid_plural "Imported {n} profiles"
-msgstr[0] "Zaimportowano {n} profil"
-msgstr[1] "Zaimportowano {n} profile"
-msgstr[2] "Zaimportowano {n} profili"
+msgstr[0] "{n} perfil importado"
+msgstr[1] "{n} perfis importados"
 
 msgid "Moved {n} profile"
 msgid_plural "Moved {n} profiles"
-msgstr[0] "Przeniesiono {n} profil"
-msgstr[1] "Przeniesiono {n} profile"
-msgstr[2] "Przeniesiono {n} profili"
+msgstr[0] "{n} perfil movido"
+msgstr[1] "{n} perfis movidos"
 
 msgid "Profile saved"
-msgstr "Zapisano profil"
+msgstr "Perfil salvo"
 
 msgid "Profile deleted"
-msgstr "Usunięto profil"
+msgstr "Perfil excluído"
 
 msgid "Save the current device equalizer values as a reusable profile."
-msgstr "Zapisz bieżące wartości korektora urządzenia jako profil wielokrotnego użytku."
+msgstr "Salve os valores atuais do equalizador do dispositivo como um perfil reutilizável."
 
 msgid "Name"
-msgstr "Nazwa"
+msgstr "Nome"
 
 msgid "My sound"
-msgstr "Mój dźwięk"
+msgstr "Meu som"
 
 msgid "Enter a profile name."
-msgstr "Wpisz nazwę profilu."
+msgstr "Digite um nome para o perfil."
 
 msgid "A profile named “{}” already exists. Replace its saved values?"
-msgstr "Profil o nazwie „{}” już istnieje. Zastąpić jego zapisane wartości?"
+msgstr "Já existe um perfil chamado “{}”. Substituir os valores salvos?"
 
 msgid "Replace profile"
-msgstr "Zastąp profil"
+msgstr "Substituir perfil"
 
 msgid "Save"
-msgstr "Zapisz"
+msgstr "Salvar"
 
 msgid "Delete equalizer profile?"
-msgstr "Usunąć profil korektora?"
+msgstr "Excluir o perfil de equalizador?"
 
 msgid "Are you sure you want to delete “{}”?"
-msgstr "Czy na pewno chcesz usunąć „{}”?"
+msgstr "Tem certeza de que quer excluir “{}”?"
 
 msgid "Import profiles"
-msgstr "Importuj profile"
+msgstr "Importar perfis"
 
 msgid "New"
-msgstr "Nowy"
+msgstr "Novo"
 
 msgid "Replaces the saved profile"
-msgstr "Zastąpi zapisany profil"
+msgstr "Substitui o perfil salvo"
 
 msgid "{} bands, this device has {}"
-msgstr "Pasm: {}, a to urządzenie ma {}"
+msgstr "{} bandas, este dispositivo tem {}"
 
 msgid "Values outside this device’s range"
-msgstr "Wartości spoza zakresu tego urządzenia"
+msgstr "Valores fora do intervalo deste dispositivo"
 
 msgid "Profiles marked in red can not be used with this device, so the file can not be imported."
-msgstr "Profile zaznaczone na czerwono nie pasują do tego urządzenia, więc pliku nie można zaimportować."
+msgstr "Os perfis marcados em vermelho não servem para este dispositivo, então o arquivo não pode ser importado."
 
 msgid "Import {n} profile"
 msgid_plural "Import {n} profiles"
-msgstr[0] "Importuj {n} profil"
-msgstr[1] "Importuj {n} profile"
-msgstr[2] "Importuj {n} profili"
+msgstr[0] "Importar {n} perfil"
+msgstr[1] "Importar {n} perfis"
 
 # Quick presets
 msgid "More actions for {}"
-msgstr "Więcej akcji dla {}"
+msgstr "Mais ações para {}"
 
 msgid "Use Edit to choose which settings to apply."
-msgstr "Użyj Edytuj, aby wybrać ustawienia do zastosowania."
+msgstr "Use Editar para escolher quais configurações aplicar."
 
 msgid "+{} more"
-msgstr "+{} więcej"
+msgstr "+{} outros"
 
 msgid "Apply"
-msgstr "Zastosuj"
+msgstr "Aplicar"
 
 msgid "Edit"
-msgstr "Edytuj"
+msgstr "Editar"
 
 msgid "Last applied preset"
-msgstr "Ostatnio zastosowane ustawienie wstępne"
+msgstr "Última predefinição aplicada"
 
 msgid "Matches current settings"
-msgstr "Zgodne z bieżącymi ustawieniami"
+msgstr "Igual às configurações atuais"
 
 msgid "Your sound, in one preset"
-msgstr "Twój dźwięk w jednym ustawieniu"
+msgstr "Seu som em uma predefinição"
 
 msgid "Save your current settings and choose the ones you want to apply together."
-msgstr "Zapisz bieżące ustawienia i wybierz te, które chcesz stosować razem."
+msgstr "Salve suas configurações atuais e escolha as que quer aplicar juntas."
 
 msgid "Create preset"
-msgstr "Utwórz ustawienie"
+msgstr "Criar predefinição"
 
 msgid "The preset or connection changed. Select the preset again."
-msgstr "Ustawienie wstępne lub połączenie uległo zmianie. Wybierz ustawienie wstępne ponownie."
+msgstr "A predefinição ou a conexão mudou. Selecione a predefinição de novo."
 
 msgid "Settings in these presets are unavailable now, so they will not be applied."
-msgstr "Niektóre ustawienia w tych ustawieniach wstępnych są teraz niedostępne i nie zostaną zastosowane."
+msgstr "Algumas configuracoes destes predefinicoes nao estao disponiveis agora e nao serao aplicadas."
 
 msgid "We'll save the current settings. Then choose which of them to apply."
-msgstr "Zapiszemy bieżące ustawienia. Potem zaznacz, które z nich stosować."
+msgstr "Vamos salvar as configurações atuais. Depois escolha quais aplicar."
 
 msgid "For example, for work"
-msgstr "Na przykład do pracy"
+msgstr "Por exemplo, para o trabalho"
 
 msgid "Enter a preset name."
-msgstr "Wpisz nazwę ustawienia."
+msgstr "Digite um nome para a predefinição."
 
 msgid "“{}” already exists. Replace its saved values with the current device settings? Your choice of included settings will be kept."
-msgstr "„{}” już istnieje. Zastąpić zapisane wartości bieżącymi ustawieniami urządzenia? Twój wybór uwzględnionych ustawień zostanie zachowany."
+msgstr "“{}” já existe. Substituir os valores salvos pelas configurações atuais do dispositivo? Sua escolha das configurações incluídas será mantida."
 
 msgid "Replace"
-msgstr "Zastąp"
+msgstr "Substituir"
 
 msgid "Create"
-msgstr "Utwórz"
+msgstr "Criar"
 
 msgid "Custom curve"
-msgstr "Własna krzywa"
+msgstr "Curva própria"
 
 msgid "Only selected settings are applied with this preset. Changes to this selection are saved immediately."
-msgstr "To ustawienie stosuje tylko zaznaczone ustawienia. Zmiany wyboru są zapisywane od razu."
+msgstr "Esta predefinição aplica só as configurações selecionadas. As mudanças na seleção são salvas na hora."
 
 msgid "No saved settings yet. Load the current device settings to get started."
-msgstr "Brak zapisanych ustawień. Wczytaj bieżące ustawienia urządzenia, aby zacząć."
+msgstr "Ainda não há configurações salvas. Carregue as configurações atuais do dispositivo para começar."
 
 msgid "Load current settings"
-msgstr "Wczytaj bieżące ustawienia"
+msgstr "Carregar configurações atuais"
 
 msgid "Replace this preset’s saved values with the current device settings? Your choice of included settings will be kept. This does not change the device."
-msgstr "Zastąpić zapisane wartości tego ustawienia bieżącymi ustawieniami urządzenia? Twój wybór uwzględnionych ustawień zostanie zachowany. Samo urządzenie się nie zmieni."
+msgstr "Substituir os valores salvos desta predefinição pelas configurações atuais do dispositivo? Sua escolha das configurações incluídas será mantida. O dispositivo não muda."
 
 msgid "Load"
-msgstr "Wczytaj"
+msgstr "Carregar"
 
 msgid "Delete preset?"
-msgstr "Usunąć ustawienie?"
+msgstr "Excluir a predefinição?"
 
 msgid "Delete “{}”? Your current device settings will be kept."
-msgstr "Usunąć „{}”? Bieżące ustawienia urządzenia zostaną zachowane."
+msgstr "Excluir “{}”? As configurações atuais do dispositivo serão mantidas."
 
 msgid "Preset “{}” applied"
-msgstr "Zastosowano ustawienie „{}”"
+msgstr "Predefinição “{}” aplicada"
 
 
 msgid "Preset deleted"
-msgstr "Usunięto ustawienie"
+msgstr "Predefinição excluída"
 
 msgid "Preset values replaced"
-msgstr "Zastąpiono wartości ustawienia"
+msgstr "Valores da predefinição substituídos"
 
 msgid "Current settings loaded into the preset"
-msgstr "Wczytano bieżące ustawienia do ustawienia"
+msgstr "Configurações atuais carregadas na predefinição"
 
 # App settings
 msgid "Appearance"
-msgstr "Wygląd"
+msgstr "Aparência"
 
 msgid "Theme"
-msgstr "Motyw"
+msgstr "Tema"
 
 msgid "Follow system"
 msgstr "Follow system"
 
 msgid "Light"
-msgstr "Jasny"
+msgstr "Claro"
 
 msgid "Dark"
-msgstr "Ciemny"
+msgstr "Escuro"
 
 msgid "Content scale"
-msgstr "Skala zawartości"
+msgstr "Escala do conteúdo"
 
 msgid "Larger text and elements"
-msgstr "Większy tekst i elementy"
+msgstr "Texto e elementos maiores"
 
 msgid "Palette"
 msgstr "Paleta"
 
 msgid "Colors of buttons and highlights"
-msgstr "Kolory przycisków i wyróżnień"
+msgstr "Cores dos botões e destaques"
 
 msgid "Purple"
-msgstr "Fioletowa"
+msgstr "Roxo"
 
 msgid "Sage"
-msgstr "Szałwiowa"
+msgstr "Sálvia"
 
 msgid "Rose"
-msgstr "Różowa"
+msgstr "Rosa"
 
 msgid "Device color in pictures"
-msgstr "Kolor urządzenia na obrazkach"
+msgstr "Cor do dispositivo nas imagens"
 
 msgid "As the theme"
-msgstr "Jak motyw"
+msgstr "Como o tema"
 
 msgid "Silver"
-msgstr "Srebrny"
+msgstr "Prateado"
 
 msgid "Black"
-msgstr "Czarny"
+msgstr "Preto"
 
 msgid "Sound modes"
-msgstr "Tryby dźwięku"
+msgstr "Modos de som"
 
 msgid "The view for devices with the scale, such as Liberty 4 Pro"
-msgstr "Widok dla urządzeń ze skalą, takich jak Liberty 4 Pro"
+msgstr "A visualização para dispositivos com escala, como o Liberty 4 Pro"
 
 msgid "Tiles"
-msgstr "Kafelki"
+msgstr "Blocos"
 
 msgid "Scale 1–11"
-msgstr "Skala 1–11"
+msgstr "Escala 1–11"
 
 msgid "One earbud badge"
-msgstr "Znaczek jednej słuchawki"
+msgstr "Selo de um fone"
 
 msgid "Show when only one earbud is connected"
-msgstr "Pokazuj, gdy połączona jest tylko jedna słuchawka"
+msgstr "Mostrar quando só um fone está conectado"
 
 msgid "App language"
-msgstr "Język aplikacji"
+msgstr "Idioma do app"
 
 msgid "Your color.\nYour mood."
-msgstr "Twój kolor.\nTwój nastrój."
+msgstr "Sua cor.\nSeu humor."
 
 msgid "A familiar character. A new space."
-msgstr "Znajomy charakter. Nowa przestrzeń."
+msgstr "Um caráter familiar. Um espaço novo."
 
 msgid "Home screen"
-msgstr "Ekran główny"
+msgstr "Tela inicial"
 
 msgid "Keep the blocks you need and put them in the order you like."
-msgstr "Zostaw potrzebne bloki i ułóż je w wygodnej kolejności."
+msgstr "Mantenha os blocos de que precisa e coloque-os na ordem que preferir."
 
 msgid "Edit home screen"
-msgstr "Edytuj ekran główny"
+msgstr "Editar a tela inicial"
 
 msgid "About"
-msgstr "O aplikacji"
+msgstr "Sobre"
 
 msgid "OpenSCL4 {} · free software under the GNU GPL 3."
 msgstr "OpenSCL4 {} · free software under the GNU GPL 3."
 
 msgid "Based on {} by Kyle Scheuing and contributors."
-msgstr "Na podstawie {} autorstwa Kyle’a Scheuinga i współtwórców."
+msgstr "Baseado em {}, de Kyle Scheuing e colaboradores."
 
 msgid "Diagnostics"
-msgstr "Diagnostyka"
+msgstr "Diagnóstico"
 
 msgid "Copy logs"
-msgstr "Kopiuj dzienniki"
+msgstr "Copiar registros"
 
 msgid "Close to notification area"
-msgstr "Zamykaj do obszaru powiadomień"
+msgstr "Fechar para a área de notificação"
 
 msgid "Keep running when the window is closed"
-msgstr "Kontynuuj działanie po zamknięciu okna"
+msgstr "Continuar em execução ao fechar a janela"
 
 msgid "No presets yet"
-msgstr "Nie ma jeszcze ustawień wstępnych"
+msgstr "Ainda não há predefinições"
 
 msgid "Notification area icon"
-msgstr "Ikona w obszarze powiadomień"
+msgstr "Ícone na área de notificação"
 
 msgid "Open OpenSCL4"
-msgstr "Otwórz OpenSCL4"
+msgstr "Abrir OpenSCL4"
 
 msgid "Quit"
-msgstr "Zakończ"
+msgstr "Sair"
 
 msgid "Quit OpenSCL4"
-msgstr "Zakończ OpenSCL4"
+msgstr "Sair do OpenSCL4"
 
 msgid "Desktop and quick access"
-msgstr "Pulpit i szybki dostęp"
+msgstr "Área de trabalho e acesso rápido"
 
 msgid "The notification area icon is unavailable. Closing the window quits the app."
 msgstr "The notification area icon is unavailable. Closing the window quits the app."
@@ -1138,73 +1135,73 @@ msgid "LDAC"
 msgstr "LDAC"
 
 msgid "Volume up"
-msgstr "Volume up"
+msgstr "Aumentar Volume"
 
 msgid "Volume down"
-msgstr "Volume down"
+msgstr "Diminuir Volume"
 
 msgid "Previous song"
-msgstr "Previous song"
+msgstr "Faixa Anterior"
 
 msgid "Next song"
-msgstr "Next song"
+msgstr "Próxima Faixa"
 
 msgid "Voice assistant"
-msgstr "Voice assistant"
+msgstr "Assistente de Voz"
 
 msgid "Play/pause"
-msgstr "Play/pause"
+msgstr "Pausar"
 
 msgid "Bass up"
-msgstr "Bass up"
+msgstr "Mais Grave"
 
 msgid "Gaming mode"
-msgstr "Gaming mode"
+msgstr "Modo Jogo"
 
 msgid "Disabled"
-msgstr "Disabled"
+msgstr "Desativado"
 
 msgid "Action {}"
-msgstr "Akcja {}"
+msgstr "Ação {}"
 
 msgid "Device {}"
-msgstr "Urządzenie {}"
+msgstr "Dispositivo {}"
 
 msgid "Japanese"
-msgstr "Japoński"
+msgstr "Japonês"
 
 msgid "English"
-msgstr "Angielski"
+msgstr "Inglês"
 
 msgid "Chinese"
-msgstr "Chiński"
+msgstr "Chinês"
 
 msgid "This device could not be identified. It may not be supported by this release."
-msgstr "Nie udało się zidentyfikować tego urządzenia. Może nie być obsługiwane przez tę wersję."
+msgstr "Não foi possível identificar este dispositivo. Ele pode não ser compatível com esta versão."
 
 msgid "This saved model is not supported by this release."
-msgstr "Ta wersja nie obsługuje tego zapisanego modelu."
+msgstr "Esta versão não oferece suporte a este modelo salvo."
 
 msgid "The connected device is {}, not the saved {}."
-msgstr "Połączone urządzenie to {}, a nie zapisany {}."
+msgstr "O dispositivo conectado é {}, não o {} salvo."
 
 msgid "Settings not applied: {}."
-msgstr "Nie zastosowane ustawienia: {}."
+msgstr "Configurações não aplicadas: {}."
 
 msgid "The preset was not applied in full: the device did not confirm every setting."
-msgstr "Preset nie został zastosowany w pełni: urządzenie nie potwierdziło wszystkich ustawień."
+msgstr "A predefinição não foi aplicada por completo: o dispositivo não confirmou todas as configurações."
 
 msgid "This file contains profiles this device cannot use"
-msgstr "Ten plik zawiera profile, których to urządzenie nie może użyć"
+msgstr "Este arquivo contém perfis que este dispositivo não pode usar"
 
 msgid "Changes were not saved. Check the profile names and settings, then try again."
-msgstr "Nie zapisano zmian. Sprawdź nazwy i ustawienia profili, a następnie spróbuj ponownie."
+msgstr "As alterações não foram salvas. Confira os nomes e as configurações dos perfis e tente novamente."
 
 msgid "The profile library could not be updated. The saved entries are unchanged."
-msgstr "Nie udało się zaktualizować biblioteki profili. Zapisane wpisy pozostały bez zmian."
+msgstr "Não foi possível atualizar a biblioteca de perfis. As entradas salvas não foram alteradas."
 
 msgid "The device confirmed these settings before the application stopped: {}."
-msgstr "Urządzenie potwierdziło te ustawienia przed zatrzymaniem aplikacji: {}."
+msgstr "O dispositivo confirmou estas configurações antes de a aplicação parar: {}."
 
 # Device setting options
 msgid "Change mode"
@@ -1336,160 +1333,160 @@ msgstr "120 minutes"
 
 # Operation state
 msgid "Succeeded"
-msgstr "Powodzenie"
+msgstr "Concluído"
 
 msgid "Failed"
-msgstr "Niepowodzenie"
+msgstr "Falhou"
 
 msgid "Pending"
-msgstr "Oczekiwanie"
+msgstr "Pendente"
 
 msgid "Not run"
-msgstr "Nie uruchomiono"
+msgstr "Não executado"
 
 msgid "See what the device reports."
-msgstr "Zobacz, co zgłasza urządzenie."
+msgstr "Veja o que o dispositivo informa."
 
 msgid "Three read-only probes and the captured connection frames. Nothing is sent automatically."
-msgstr "Trzy sondy tylko do odczytu i przechwycone ramki połączenia. Nic nie jest wysyłane automatycznie."
+msgstr "Três sondagens somente leitura e os quadros de conexão capturados. Nada é enviado automaticamente."
 
 msgid "Capture"
-msgstr "Przechwytywanie"
+msgstr "Captura"
 
 msgid "Review"
-msgstr "Przegląd"
+msgstr "Revisão"
 
 msgid "Charging"
-msgstr "Ładowanie"
+msgstr "Carregamento"
 
 msgid "What is collected"
-msgstr "Co jest zbierane"
+msgstr "O que é coletado"
 
 msgid "Start capture"
-msgstr "Rozpocznij przechwytywanie"
+msgstr "Iniciar captura"
 
 msgid "Connect a device to run the diagnostics."
-msgstr "Podłącz urządzenie, aby uruchomić diagnostykę."
+msgstr "Conecte um dispositivo para executar os diagnósticos."
 
 msgid "Open My devices"
-msgstr "Otwórz Moje urządzenia"
+msgstr "Abrir Meus dispositivos"
 
 msgid "{} of 3 probes"
-msgstr "{} z 3 sond"
+msgstr "{} de 3 sondagens"
 
 msgid "Recording frames…"
-msgstr "Nagrywanie ramek…"
+msgstr "Gravando quadros…"
 
 msgid "State"
-msgstr "Stan"
+msgstr "Estado"
 
 msgid "Probes"
-msgstr "Sondy"
+msgstr "Sondagens"
 
 msgid "Archive"
-msgstr "Archiwum"
+msgstr "Arquivo"
 
 msgid "The archive contains the manifest, the probe results and the captured frames."
-msgstr "Archiwum zawiera manifest, wyniki sond i przechwycone ramki."
+msgstr "O arquivo contém o manifesto, os resultados das sondagens e os quadros capturados."
 
 msgid "{} frames"
-msgstr "{} ramek"
+msgstr "{} quadros"
 
 msgid "Note (optional)"
-msgstr "Notatka (opcjonalnie)"
+msgstr "Nota (opcional)"
 
 msgid "Describe what happened"
-msgstr "Opisz, co się stało"
+msgstr "Descreva o que aconteceu"
 
 msgid "Do not enter a serial number, Bluetooth address or personal data."
-msgstr "Nie wpisuj numeru seryjnego, adresu Bluetooth ani danych osobowych."
+msgstr "Não insira número de série, endereço Bluetooth ou dados pessoais."
 
 msgid "Save ZIP"
-msgstr "Zapisz ZIP"
+msgstr "Salvar ZIP"
 
 msgid "Open GitHub issue"
-msgstr "Otwórz zgłoszenie GitHub"
+msgstr "Abrir issue no GitHub"
 
 msgid "The issue names the model and the probe results only. The note stays in the archive."
-msgstr "Zgłoszenie zawiera tylko model i wyniki sond. Notatka pozostaje w archiwum."
+msgstr "A issue nomeia apenas o modelo e os resultados das sondagens. A nota permanece no arquivo."
 
 msgid "The archive is saved."
-msgstr "Archiwum zostało zapisane."
+msgstr "O arquivo foi salvo."
 
 msgid "{} bytes"
-msgstr "{} bajtów"
+msgstr "{} bytes"
 
 msgid "Collect connection data and save an archive to send to support."
-msgstr "Zbierz dane połączenia i zapisz archiwum do wysłania do pomocy technicznej."
+msgstr "Colete dados de conexão e salve um arquivo para enviar ao suporte."
 
 msgid "Open diagnostics"
-msgstr "Otwórz diagnostykę"
+msgstr "Abrir diagnósticos"
 
 msgid "The archive stays on this computer unless you send it yourself."
-msgstr "Archiwum pozostaje na tym komputerze, chyba że wyślesz je samodzielnie."
+msgstr "O arquivo permanece neste computador, a menos que você o envie."
 
 msgid "No serial number, Bluetooth address or peer name is written to the archive."
-msgstr "Do archiwum nie trafia numer seryjny, adres Bluetooth ani nazwa urządzenia sparowanego."
+msgstr "Nenhum número de série, endereço Bluetooth ou nome de dispositivo pareado é gravado no arquivo."
 
 msgid "The app asks the device three read-only questions and records the frames they exchange. The probes write nothing to the device."
-msgstr "Aplikacja zadaje urządzeniu trzy pytania tylko do odczytu i zapisuje wymieniane ramki. Sondy niczego nie zapisują na urządzeniu."
+msgstr "O aplicativo faz ao dispositivo três perguntas somente leitura e grava os quadros trocados. As sondagens não gravam nada no dispositivo."
 
 msgid "Diagnostics unavailable: the device is not identified, so the probes cannot run. The captured frames can still be saved."
-msgstr "Diagnostyka niedostępna: urządzenie nie zostało zidentyfikowane, więc sondy nie mogą zostać uruchomione. Przechwycone ramki nadal można zapisać."
+msgstr "Diagnósticos indisponíveis: o dispositivo não foi identificado, então as sondagens não podem ser executadas. Os quadros capturados ainda podem ser salvos."
 
 msgid "Diagnostics unavailable: the session is not ready. Connect the device and try again."
-msgstr "Diagnostyka niedostępna: sesja nie jest gotowa. Podłącz urządzenie i spróbuj ponownie."
+msgstr "Diagnósticos indisponíveis: a sessão não está pronta. Conecte o dispositivo e tente novamente."
 
 msgid "The connection was lost or changed during the run, so no results were kept."
-msgstr "Połączenie zostało utracone lub zmienione podczas przebiegu, więc nie zachowano żadnych wyników."
+msgstr "A conexão foi perdida ou alterada durante a execução, então nenhum resultado foi mantido."
 
 msgid "The archive could not be saved."
-msgstr "Nie udało się zapisać archiwum."
+msgstr "Não foi possível salvar o arquivo."
 
 msgid "The archive contains the manifest and any frames captured while this page was open. It may contain no frames."
-msgstr "Archiwum zawiera manifest i wszystkie ramki przechwycone, gdy ta strona była otwarta. Może nie zawierać żadnych ramek."
+msgstr "O arquivo contém o manifesto e os quadros capturados enquanto esta página estava aberta. Pode não conter quadros."
 
 # Tray panel (#441)
 
 msgid "Quick controls"
-msgstr "Szybkie sterowanie"
+msgstr "Controles rápidos"
 
 msgid "Reconnecting…"
-msgstr "Ponowne łączenie…"
+msgstr "Reconectando…"
 
 msgid "Unknown"
-msgstr "Nieznany"
+msgstr "Desconhecido"
 
 msgid "Waiting for confirmation"
-msgstr "Oczekiwanie na potwierdzenie"
+msgstr "Aguardando confirmação"
 
 msgid "The command did not complete. Try again."
-msgstr "Polecenie nie zostało ukończone. Spróbuj ponownie."
+msgstr "O comando não foi concluído. Tente novamente."
 
 msgid "The change was rejected. The device kept its previous value."
-msgstr "Zmiana została odrzucona. Urządzenie zachowało poprzednią wartość."
+msgstr "A alteração foi recusada. O dispositivo manteve o valor anterior."
 
 msgid "The device did not confirm the change. Its current value is unknown."
-msgstr "Urządzenie nie potwierdziło zmiany. Bieżąca wartość jest nieznana."
+msgstr "O dispositivo não confirmou a alteração. O valor atual é desconhecido."
 
 msgid "Could not change “{}”. {}."
-msgstr "Nie udało się zmienić „{}”. {}."
+msgstr "Não foi possível alterar “{}”. {}."
 
 msgid "The device did not confirm the remaining settings."
-msgstr "Urządzenie nie potwierdziło pozostałych ustawień."
+msgstr "O dispositivo não confirmou as configurações restantes."
 
 
 msgid "The connection was lost before the preset application completed. Changes may have been sent to the device but were not confirmed."
-msgstr "Połączenie zostało utracone, zanim zakończono stosowanie presetu. Zmiany mogły zostać wysłane do urządzenia, ale nie zostały potwierdzone."
+msgstr "A conexão foi perdida antes de a aplicação do predefinido ser concluída. As alterações podem ter sido enviadas ao dispositivo, mas não foram confirmadas."
 
 msgid "The device did not confirm the change to “{}”."
-msgstr "Urządzenie nie potwierdziło zmiany „{}”."
+msgstr "O dispositivo não confirmou a alteração de “{}”."
 
 msgid "The preset stopped before the change to “{}” was sent."
-msgstr "Preset zatrzymał się, zanim zmiana „{}” została wysłana."
+msgstr "O predefinido parou antes de a alteração de “{}” ser enviada."
 
 msgid "The preset stopped before the remaining change was sent."
-msgstr "Preset zatrzymał się, zanim pozostała zmiana została wysłana."
+msgstr "O predefinido parou antes de a alteração restante ser enviada."
 
 msgid "Airplane Mode"
-msgstr "Tryb samolotowy"
+msgstr "Modo avião"

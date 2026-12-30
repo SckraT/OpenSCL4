@@ -80,7 +80,7 @@ fn windows() {
 
     let resource_dir = Path::new("resources");
     let template = fs::read_to_string(resource_dir.join("resources.rc")).unwrap();
-    let icon_path = std::path::absolute(resource_dir.join("com.oppzippy.OpenSCQ30.ico")).unwrap();
+    let icon_path = std::path::absolute(resource_dir.join("openscl4.ico")).unwrap();
     let resources_with_version =
         build_support::render_resource_script(&template, version, &icon_path);
 
@@ -95,5 +95,5 @@ fn windows() {
         .manifest_required()
         .unwrap();
     println!("cargo:rerun-if-changed=resources/resources.rc");
-    println!("cargo:rerun-if-changed=resources/com.oppzippy.OpenSCQ30.ico");
+    println!("cargo:rerun-if-changed=resources/openscl4.ico");
 }

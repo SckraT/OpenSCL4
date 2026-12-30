@@ -10,13 +10,18 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CLIENT_ROOTS = ("openscq30-lib", "openscq30-cli", "openscq30-desktop", "openscq30-android")
+CLIENT_ROOTS = ("openscl4-lib", "openscl4-cli", "openscl4-desktop", "openscq30-android")
 RETIRED_FEATURE = "legacy-protocol"
 RETIRED_PACKAGES = {
     "libcosmic": "legacy-gui",
     "openscq30-gui": "legacy-gui",
     "openscq30-lib-has": "legacy-package",
     "openscq30-lib-macros": "legacy-package",
+    "openscq30-lib": "legacy-package",
+    "openscq30-cli": "legacy-package",
+    "openscq30-desktop": "legacy-package",
+    "openscq30-i18n": "legacy-package",
+    "openscq30-i18n-macros": "legacy-package",
 }
 HEADLESS_FORBIDDEN = re.compile(r"slint|^(libcosmic|iced|winit)([-_]|$)", re.IGNORECASE)
 
@@ -37,7 +42,7 @@ def graph_violations(root, package, target):
         dependencies.add(name)
         if name in RETIRED_PACKAGES:
             violations.add(f"{package}: retired Cargo dependency {name}")
-        if package == "openscq30-cli" and HEADLESS_FORBIDDEN.search(name):
+        if package == "openscl4-cli" and HEADLESS_FORBIDDEN.search(name):
             violations.add(f"{package}: graphical dependency {name} in the headless CLI")
         if RETIRED_FEATURE in features.removesuffix(" (*)").split(","):
             violations.add(f"{package}: {name} enabled retired Cargo feature {RETIRED_FEATURE}")
@@ -47,10 +52,13 @@ def graph_violations(root, package, target):
 
 
 def probe_forbidden_dependencies(target):
-    # Cargo must resolve both edges under their real package names. The local
-    # aliases and the absence of a graphical prefix must not hide either edge.
-    packages = {"lib-has": "openscq30-lib-has", "backend": "vendor-Slint-backend"}
-    consumer = "openscq30-cli"
+    # Aliases must not hide an obsolete helper, a pre-rename package or a graphical backend.
+    packages = {
+        "lib-has": "openscq30-lib-has",
+        "shared": "openscq30-lib",
+        "backend": "vendor-Slint-backend",
+    }
+    consumer = "openscl4-cli"
     with tempfile.TemporaryDirectory(prefix="openscl4-cargo-probe-") as temporary:
         root = Path(temporary)
         pin = ROOT / "rust-toolchain.toml"
@@ -77,8 +85,9 @@ def probe_forbidden_dependencies(target):
         subprocess.run(["cargo", "generate-lockfile", "--offline"], cwd=root, check=True)
         violations = graph_violations(root, consumer, target)
         expected = [
-            "openscq30-cli: graphical dependency vendor-Slint-backend in the headless CLI",
-            "openscq30-cli: retired Cargo dependency openscq30-lib-has",
+            "openscl4-cli: graphical dependency vendor-Slint-backend in the headless CLI",
+            "openscl4-cli: retired Cargo dependency openscq30-lib",
+            "openscl4-cli: retired Cargo dependency openscq30-lib-has",
         ]
         if violations != expected:
             raise ValueError(f"Cargo dependency probe expected {expected!r}, got {violations!r}")

@@ -1,6 +1,6 @@
 use clap::ArgMatches;
 use macaddr::MacAddr6;
-use openscq30_lib::{
+use openscl4_lib::{
     DeviceModel,
     storage::{PairedDevice, SavedDevicesError, SavedDevicesStore},
 };

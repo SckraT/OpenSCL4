@@ -4,7 +4,7 @@
 //! [`openscl4_models::registry`], which owns the model codes and service IDs.
 
 use macaddr::MacAddr6;
-use openscq30_i18n_macros::Translate;
+use openscl4_i18n_macros::Translate;
 use serde::{Deserialize, Serialize};
 use strum::{AsRefStr, Display, EnumIter, EnumString, IntoStaticStr, VariantArray};
 
@@ -84,8 +84,8 @@ impl DeviceModel {
 mod tests {
     use std::{collections::BTreeMap, str::FromStr};
 
+    use openscl4_i18n::Translate;
     use openscl4_models::{ModelDriver, registry};
-    use openscq30_i18n::Translate;
     use strum::VariantArray;
 
     use super::*;
@@ -208,7 +208,7 @@ mod tests {
 
     #[test]
     fn every_public_model_has_a_localized_name() {
-        let catalog: BTreeMap<&str, &str> = include_str!("../i18n/en/openscq30-lib.ftl")
+        let catalog: BTreeMap<&str, &str> = include_str!("../i18n/en/openscl4-lib.ftl")
             .lines()
             .filter_map(|line| line.split_once('='))
             .map(|(key, value)| (key.trim(), value.trim()))

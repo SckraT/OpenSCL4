@@ -154,7 +154,7 @@ mod tests {
         let catalog = catalog.as_array().expect("the catalog is an array");
         use std::collections::BTreeSet;
 
-        use openscq30_lib::DeviceModel;
+        use openscl4_lib::DeviceModel;
         use strum::VariantArray;
 
         let public: BTreeSet<String> = catalog

@@ -4,7 +4,7 @@
 
 use std::{fs, path::Path};
 
-use openscq30_desktop::model::device_art::DeviceArt;
+use openscl4_desktop::model::device_art::DeviceArt;
 
 const ANDROID: &str = "http://schemas.android.com/apk/res/android";
 const AAPT: &str = "http://schemas.android.com/aapt";

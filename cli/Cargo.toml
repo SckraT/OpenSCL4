@@ -1,5 +1,5 @@
 [package]
-name = "openscq30-cli"
+name = "openscl4-cli"
 description = "The command line behind the public openscl4 command; builds and runs without a graphics dependency"
 edition = "2024"
 version.workspace = true
@@ -16,11 +16,11 @@ path = "src/main.rs"
 workspace = true
 
 [features]
-bundled-dependencies = ["openscq30-lib/bundled-dependencies"]
+bundled-dependencies = ["openscl4-lib/bundled-dependencies"]
 
 [dependencies]
-openscq30-lib = { workspace = true }
-openscq30-i18n = { workspace = true }
+openscl4-lib = { workspace = true }
+openscl4-i18n = { workspace = true }
 openscl4-session.workspace = true
 openscl4-models.workspace = true
 openscl4-transport.workspace = true

@@ -116,12 +116,12 @@ enum Event {
     /// request the dialog abandoned (closed, another model, a refresh) changes nothing.
     DiscoveryFinished {
         token: u64,
-        result: Result<openscq30_lib::DiscoverySnapshot, app_catalog::CatalogFailure>,
+        result: Result<openscl4_lib::DiscoverySnapshot, app_catalog::CatalogFailure>,
     },
     /// The Add device dialog's catalog write finished: the selected record is saved, or the typed cause is shown.
     Paired {
         token: u64,
-        result: Result<openscq30_lib::storage::PairedDevice, app_catalog::CatalogFailure>,
+        result: Result<openscl4_lib::storage::PairedDevice, app_catalog::CatalogFailure>,
     },
     /// The session worker abandoned the attempt the window cancelled: a running discovery was dropped and an open
     /// session (if any) was closed and released. The window has stopped showing the attempt, so this only makes the

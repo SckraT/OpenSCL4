@@ -8,7 +8,7 @@
 //! replacing the kept source or the retained snapshot with an empty store.
 //!
 //! The shared client rules are not reimplemented here: the mode/strength scale and the preset match rule come
-//! from `openscq30_lib::client`, the same module the release clients use (`docs/agents/review-standards.md`
+//! from `openscl4_lib::client`, the same module the release clients use (`docs/agents/review-standards.md`
 //! requires that). The modern session owns admission and the wire range of the curve, so the saved gains are
 //! written as saved and the session refuses an out-of-range curve before a frame; only the shared band count is
 //! applied to a shorter saved curve.
@@ -18,16 +18,7 @@
 
 use std::borrow::Cow;
 
-use openscl4_models::{
-    EQUALIZER_MAX_GAIN, EQUALIZER_MIN_GAIN, EqualizerSetting, ModelDriver, SoundMode,
-    SoundModeSetting,
-};
-use openscl4_profiles::{
-    EqualizerProfile, PresetValue, ProfileKey, ProfileSnapshot, ProfileStore, ProfileStoreError,
-    QuickPreset, QuickPresetField, QuickPresetRevision, VersionedLibrary,
-};
-use openscl4_session::QuickPresetValues;
-use openscq30_lib::{
+use openscl4_lib::{
     client::{
         SettingMap,
         equalizer::{TransferProfile, profile_write_name, validated_import},
@@ -40,6 +31,15 @@ use openscq30_lib::{
     settings::{Equalizer, Range, Setting, SettingId, Value},
     storage::{QuickPreset as SharedPreset, QuickPresetField as SharedField},
 };
+use openscl4_models::{
+    EQUALIZER_MAX_GAIN, EQUALIZER_MIN_GAIN, EqualizerSetting, ModelDriver, SoundMode,
+    SoundModeSetting,
+};
+use openscl4_profiles::{
+    EqualizerProfile, PresetValue, ProfileKey, ProfileSnapshot, ProfileStore, ProfileStoreError,
+    QuickPreset, QuickPresetField, QuickPresetRevision, VersionedLibrary,
+};
+use openscl4_session::QuickPresetValues;
 
 /// The sound mode and curve the card currently confirms, which a new profile or preset saves.
 #[derive(Clone, Copy, Default)]
@@ -740,8 +740,8 @@ fn shared_settings(current: Current) -> SettingMap {
 }
 
 /// The ambient mode options the shared rule compares against.
-fn shared_ambient_select() -> openscq30_lib::settings::Select {
-    openscq30_lib::settings::Select {
+fn shared_ambient_select() -> openscl4_lib::settings::Select {
+    openscl4_lib::settings::Select {
         options: ambient_mode::ALL
             .iter()
             .map(|mode| Cow::Borrowed(*mode))
@@ -768,8 +768,8 @@ fn key(model: ModelDriver, name: &str) -> ProfileKey {
 
 #[cfg(test)]
 mod tests {
+    use openscl4_lib::client::saved_presets::stored_mode;
     use openscl4_models::EQUALIZER_BANDS;
-    use openscq30_lib::client::saved_presets::stored_mode;
 
     use super::*;
 

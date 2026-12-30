@@ -1,6 +1,6 @@
 //! The library's Fluent catalogs and the Russian dictionary the window shares with them.
 //!
-//! `lib/i18n/<language>/openscq30-lib.ftl` is the catalog behind `fl!` and the `#[translate]` derive. Fluent
+//! `lib/i18n/<language>/openscl4-lib.ftl` is the catalog behind `fl!` and the `#[translate]` derive. Fluent
 //! falls back to the `en` message when a language lacks one, so an incomplete catalog is invisible at runtime.
 //! The first test pins the gaps measured on `682dde797` in [`KNOWN_MISSING`] and fails when a language misses
 //! more messages than recorded or no longer matches the recorded count (a closed gap lowers it in the same
@@ -33,7 +33,7 @@ const REFERENCE_LANGUAGE: &str = "en";
 const RUSSIAN_LANGUAGE: &str = "ru";
 
 /// The window's maintained Russian catalog, relative to the workspace root.
-const WINDOW_CATALOG: &str = "desktop/translations/ru/LC_MESSAGES/openscq30-desktop.po";
+const WINDOW_CATALOG: &str = "desktop/translations/ru/LC_MESSAGES/openscl4-desktop.po";
 
 /// The number of messages each language still misses, measured on `682dde797` before this test existed. The
 /// dedup plan (Ф5, Q9=a) names the largest gaps (`pl` translates 2 of the 303 `en` messages, `bn` 8, `fr` 33);
@@ -105,10 +105,10 @@ fn catalogs(root: &Path) -> Vec<(String, PathBuf)> {
             continue;
         }
         let language = entry.file_name().to_string_lossy().into_owned();
-        let path = entry.path().join("openscq30-lib.ftl");
+        let path = entry.path().join("openscl4-lib.ftl");
         assert!(
             path.is_file(),
-            "the {language} language directory carries no openscq30-lib.ftl"
+            "the {language} language directory carries no openscl4-lib.ftl"
         );
         catalogs.push((language, path));
     }

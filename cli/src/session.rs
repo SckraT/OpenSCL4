@@ -12,12 +12,12 @@ pub mod profiles;
 use std::str::FromStr;
 
 use macaddr::MacAddr6;
+use openscl4_lib::{DeviceModel, storage::SavedDevicesStore};
 use openscl4_session::{
     ConnectionState, DeviceState, ModelDriver, SessionError, SessionHandle, SessionRunner,
     UnidentifiedReason, UnidentifiedState, registry,
 };
 use openscl4_transport::{ConnectTarget, RedactedMac, TransportError};
-use openscq30_lib::{DeviceModel, storage::SavedDevicesStore};
 
 use crate::virtual_device;
 
@@ -248,17 +248,17 @@ pub async fn local_profiles(model: ModelDriver) -> anyhow::Result<LocalProfiles>
 #[cfg(test)]
 mod tests {
     use macaddr::MacAddr6;
+    use openscl4_lib::storage::{PairedDevice, SavedDevicesStore};
     use openscl4_models::{D1202_SERVICE_ID, D1202C_SERVICE_ID};
-    use openscq30_lib::storage::{PairedDevice, SavedDevicesStore};
 
     use super::*;
 
     #[test]
     fn every_public_driver_selects_its_own_stored_profile_model() {
-        let models = openscq30_lib::available_models();
+        let models = openscl4_lib::available_models();
         assert_eq!(40, models.len());
         for expected in models {
-            let code = openscq30_lib::model_code(expected);
+            let code = openscl4_lib::model_code(expected);
             let driver = registry::by_code(code).expect("a public model has a driver");
             assert_eq!(
                 storage_model(driver).expect("stored model"),
@@ -266,7 +266,7 @@ mod tests {
                 "{code}"
             );
             assert_eq!(
-                openscq30_lib::storage::stored_model_code(expected.as_ref()),
+                openscl4_lib::storage::stored_model_code(expected.as_ref()),
                 code
             );
         }

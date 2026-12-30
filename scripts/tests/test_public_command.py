@@ -39,7 +39,7 @@ class PublicCommandTest(unittest.TestCase):
     def test_readme_generator_runs_the_headless_command(self):
         generator = (ROOT / "scripts/generate-readme").read_text(encoding="utf-8")
         self.assertIn(
-            "cargo run -q --locked -p openscq30-cli --bin openscl4-cli -- list-models --json",
+            "cargo run -q --locked -p openscl4-cli --bin openscl4-cli -- list-models --json",
             generator,
         )
         # The generator must not build the Slint client just for the catalog.
@@ -68,14 +68,14 @@ class PublicCommandTest(unittest.TestCase):
 
     def test_ci_builds_the_headless_command_line_under_its_own_name(self):
         windows = (ROOT / ".github/workflows/test-windows.yml").read_text(encoding="utf-8")
-        self.assertIn("cargo test --locked -p openscq30-cli --lib", windows)
+        self.assertIn("cargo test --locked -p openscl4-cli --lib", windows)
         self.assertNotIn("--bin openscq30", windows)
         linux = (ROOT / ".github/workflows/test.yml").read_text(encoding="utf-8")
         self.assertIn("--bin openscl4-cli", linux)
         self.assertNotIn("target/debug/openscq30", linux)
         self.assertIn("target/debug/openscl4-cli", linux)
         lint = (ROOT / ".github/workflows/lint.yml").read_text(encoding="utf-8")
-        self.assertIn("cargo clippy --locked -p openscq30-cli --all-targets", lint)
+        self.assertIn("cargo clippy --locked -p openscl4-cli --all-targets", lint)
         self.assertNotIn("--bin openscq30", lint)
 
     def test_scenario_targets_match_both_platforms_and_the_manual(self):
@@ -98,7 +98,7 @@ class PublicCommandTest(unittest.TestCase):
     def test_current_scenario_examples_do_not_use_the_removed_subcommand(self):
         paths = ("docs/development.md", "cli/resources/manual/openscl4-cli.1",
                  ".github/workflows/test.yml", ".github/workflows/test-windows.yml")
-        stale = re.compile(r"(?:openscl4(?:-cli)?(?:\.exe)?|openscq30-cli\s+--)\s+pilot\b|--test pilot_\w+")
+        stale = re.compile(r"(?:openscl4(?:-cli)?(?:\.exe)?|openscl4-cli\s+--)\s+pilot\b|--test pilot_\w+")
         for path in paths:
             with self.subTest(path=path):
                 self.assertIsNone(stale.search((ROOT / path).read_text(encoding="utf-8")))
@@ -117,7 +117,7 @@ class PublicCommandTest(unittest.TestCase):
     def test_ci_checks_the_windows_console_output_and_exit_codes(self):
         build = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
         self.assertIn(
-            "cargo test --locked -p openscq30-desktop --test windows_console", build
+            "cargo test --locked -p openscl4-desktop --test windows_console", build
         )
         # The packaged release program is what the console test runs in CI.
         self.assertIn("OPENSCL4_TEST_BINARY", build)

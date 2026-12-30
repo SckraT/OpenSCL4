@@ -86,7 +86,7 @@ class ClientSurfaceNamesTest(unittest.TestCase):
             },
         }
         for locale, settings in expected.items():
-            catalog = (ROOT / f"lib/i18n/{locale}/openscq30-lib.ftl").read_text(encoding="utf-8")
+            catalog = (ROOT / f"lib/i18n/{locale}/openscl4-lib.ftl").read_text(encoding="utf-8")
             for key, label in settings.items():
                 with self.subTest(locale=locale, key=key):
                     self.assertRegex(catalog, rf"(?m)^{re.escape(key)} = {re.escape(label)}$")

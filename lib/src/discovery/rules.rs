@@ -6,8 +6,8 @@
 
 use std::collections::HashSet;
 
+use openscl4_i18n::Translate;
 use openscl4_models::{ModelDriver, registry};
-use openscq30_i18n::Translate;
 use strum::VariantArray;
 use uuid::{Uuid, uuid};
 

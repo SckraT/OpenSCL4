@@ -38,16 +38,16 @@ jobs:
       - name: Cache cargo dependencies
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
       - name: Check the Windows Desktop dependency graph
-        run: python -B scripts/check_cargo_boundaries.py openscq30-desktop
+        run: python -B scripts/check_cargo_boundaries.py openscl4-desktop
       - name: Run shared and desktop tests
         run: >-
-          cargo test --locked -p openscq30-lib -p openscq30-desktop
+          cargo test --locked -p openscl4-lib -p openscl4-desktop
           -p openscl4-transport -p openscl4-protocol -p openscl4-transport-mock
           -p openscl4-models -p openscl4-session -p openscl4-transport-windows
           -p openscl4-profiles -p openscl4-diagnostics
       - name: Run CLI unit tests
-        run: cargo test --locked -p openscq30-cli --lib
+        run: cargo test --locked -p openscl4-cli --lib
       - name: Test the virtual CLI scenarios
-        run: cargo test --locked -p openscq30-cli --test command_name --test scenario_a3954 --test scenario_a3062 --test scenario_a3949 --test scenario_a3028 --test scenario_a3947_a3955 --test scenario_a3953 --test scenario_a3957 --test scenario_a3027 --test scenario_a3116 --test scenario_separate_identity --test scenario_a3035 --test scenario_a3004_a3005_a3033 --test scenario_dual_battery --test scenario_a3944_family --test scenario_dual_with_peers --test scenario_a3931 --test scenario_a3933 --test scenario_d1301 --test scenario_d1202
+        run: cargo test --locked -p openscl4-cli --test command_name --test scenario_a3954 --test scenario_a3062 --test scenario_a3949 --test scenario_a3028 --test scenario_a3947_a3955 --test scenario_a3953 --test scenario_a3957 --test scenario_a3027 --test scenario_a3116 --test scenario_separate_identity --test scenario_a3035 --test scenario_a3004_a3005_a3033 --test scenario_dual_battery --test scenario_a3944_family --test scenario_dual_with_peers --test scenario_a3931 --test scenario_a3933 --test scenario_d1301 --test scenario_d1202
       - name: Test the session-backed device commands
-        run: cargo test --locked -p openscq30-cli --test device
+        run: cargo test --locked -p openscl4-cli --test device

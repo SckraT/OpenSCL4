@@ -27,12 +27,12 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use openscl4_session::{ConnectionState, ModelDriver, SessionView, registry};
-use openscl4_transport::RedactedMac;
-use openscq30_lib::{
+use openscl4_lib::{
     DeviceModel,
     storage::{PairedDevice, SavedDevicesError, SavedDevicesStore},
 };
+use openscl4_session::{ConnectionState, ModelDriver, SessionView, registry};
+use openscl4_transport::RedactedMac;
 /// The model the selector's virtual entry answers as. The virtual responder the reproducible contract tests
 /// replay is the Liberty 4 Pro; the session reads that identity from the state response.
 const VIRTUAL_MODEL: ModelDriver = ModelDriver::A3954;
@@ -466,8 +466,8 @@ pub(super) const REGISTERED_DRIVERS: usize = 40;
 #[cfg(test)]
 mod tests {
     use macaddr::MacAddr6;
+    use openscl4_lib::{DeviceModel, storage::SqliteDatabase};
     use openscl4_models::registry;
-    use openscq30_lib::{DeviceModel, storage::SqliteDatabase};
 
     use super::*;
 

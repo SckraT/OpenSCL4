@@ -24,12 +24,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use async_trait::async_trait;
 use bytes::Bytes;
+use openscl4_lib::settings::Setting;
 use openscl4_models::{Button, Gesture};
 use openscl4_protocol::{Direction, FrameDecoder};
 use openscl4_transport::{
     ConnectTarget, LinkRx, LinkTx, TransportError, TransportLink, TransportProvider,
 };
-use openscq30_lib::settings::Setting;
 use tokio::sync::mpsc;
 
 use super::{

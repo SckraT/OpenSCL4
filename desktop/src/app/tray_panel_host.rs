@@ -16,7 +16,7 @@ use std::{
 };
 
 #[cfg(test)]
-use openscq30_i18n::Translate;
+use openscl4_i18n::Translate;
 use slint::{ComponentHandle, LogicalSize, ModelRc, SharedString, VecModel};
 
 use crate::{
@@ -831,8 +831,8 @@ pub mod test_support {
 #[cfg(test)]
 mod tests {
     use i_slint_backend_testing::{AccessibleRole, ElementQuery};
-    use openscq30_i18n::Translate;
-    use openscq30_lib::{client::availability::AvailabilityReason, settings::SettingId};
+    use openscl4_i18n::Translate;
+    use openscl4_lib::{client::availability::AvailabilityReason, settings::SettingId};
     use slint::{ComponentHandle, Model};
 
     use super::test_support::headless_host;

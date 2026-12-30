@@ -1,9 +1,9 @@
 //! Typed settings requests of the AppWindow device-settings pages and their translation into session commands.
 
+use openscl4_lib::client::catalog::{self, Command as CatalogCommand, Readout};
+use openscl4_lib::settings::{Setting as LibrarySetting, SettingId, Value as SettingValue};
 use openscl4_models::{CaseFeatures, CaseLanguage, PostSleepAudio};
 use openscl4_session::{DeviceState, SessionCommand};
-use openscq30_lib::client::catalog::{self, Command as CatalogCommand, Readout};
-use openscq30_lib::settings::{Setting as LibrarySetting, SettingId, Value as SettingValue};
 
 /// A typed settings request the window's Retry repeats. It is `Copy`, so the banner keeps it by value and no
 /// handle, address or name is stored with it.

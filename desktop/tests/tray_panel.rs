@@ -12,7 +12,7 @@ mod tests {
     use std::time::Duration;
 
     use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
-    use openscq30_desktop::tray_panel_ui::{
+    use openscl4_desktop::tray_panel_ui::{
         PaletteChoice, Theme, TrayPanel, TrayPanelBattery, TrayPanelConnection, TrayPanelMode,
         TrayPanelPreset, TrayPanelPresetStop,
     };

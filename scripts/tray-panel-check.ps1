@@ -793,7 +793,7 @@ function Assert-MainLdacControls([long]$mainHwnd, [string]$deviceName) {
 }
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Language strings used by the scenario (from desktop/translations/<language>/.../openscq30-desktop.po and strings.slint)
+# Language strings used by the scenario (from desktop/translations/<language>/.../openscl4-desktop.po and strings.slint)
 # ---------------------------------------------------------------------------------------------------------------------
 $labels = if ($Language -eq 'ru') {
     [pscustomobject]@{

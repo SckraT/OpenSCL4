@@ -7201,7 +7201,7 @@ mod tests {
                 expected
                     .iter()
                     .map(
-                        |name| openscq30_lib::client::equalizer::factory_preset_label(name)
+                        |name| openscl4_lib::client::equalizer::factory_preset_label(name)
                             .unwrap_or_else(|| (*name).to_owned())
                     )
                     .collect::<Vec<_>>(),

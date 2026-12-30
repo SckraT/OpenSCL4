@@ -2,7 +2,7 @@
 //!
 //! A release build is a console program, so `cmd` and PowerShell wait for it and keep the command's exit code on
 //! `%ERRORLEVEL%` / `$LASTEXITCODE`. A plain start opens the Slint window and releases the console.
-//! Any argument goes to `openscq30-cli`, including help and argument errors. The
+//! Any argument goes to `openscl4-cli`, including help and argument errors. The
 //! headless `openscl4-cli` binary runs the same command line without this dispatch, so CI builds and runs it
 //! without a graphics dependency.
 
@@ -33,7 +33,7 @@ fn launch_from(arguments: impl IntoIterator) -> Launch {
 pub fn main_entry() -> ExitCode {
     match launch_from(std::env::args_os().skip(1)) {
         Launch::ModularDesktop => window(),
-        Launch::CommandLine => openscq30_cli::main_entry(PUBLIC_COMMAND, true),
+        Launch::CommandLine => openscl4_cli::main_entry(PUBLIC_COMMAND, true),
     }
 }
 

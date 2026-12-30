@@ -84,7 +84,7 @@ pub fn apply(configured: Option<&str>) -> &'static str {
         tracing::warn!("could not select the {language} translation: {err:?}");
     }
     if let Ok(identifier) = LanguageIdentifier::from_str(language) {
-        openscq30_lib::i18n::init(&[identifier]);
+        openscl4_lib::i18n::init(&[identifier]);
     }
     language
 }
@@ -114,7 +114,7 @@ mod tests {
         let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         for language in LANGUAGES.iter().skip(1) {
             let po = manifest.join(format!(
-                "translations/{}/LC_MESSAGES/openscq30-desktop.po",
+                "translations/{}/LC_MESSAGES/openscl4-desktop.po",
                 language.code
             ));
             assert!(po.exists(), "{} has no translations", language.code);

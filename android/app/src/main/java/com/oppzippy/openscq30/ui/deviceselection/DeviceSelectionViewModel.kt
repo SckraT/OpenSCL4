@@ -252,9 +252,8 @@ class DeviceSelectionViewModel @Inject constructor(
                 toastHandler.add(R.string.error_pairing, Toast.LENGTH_SHORT)
                 return@launch
             }
-            // Unpair before removing the association, since if something goes wrong, it's less broken to still be
-            // associated but not be paired with openscq30_lib rather than the other way around. The other way around would
-            // show the user a device available to connect to that we can't actually connect to.
+            // Remove the saved device first. If that fails, the app still needs the system association
+            // to connect to the device shown in the catalog.
             onUnpaired()
             refreshPairedDevices()
             if (!pairedDevice.isDemo) {

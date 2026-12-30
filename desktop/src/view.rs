@@ -1,7 +1,7 @@
 //! Turns what the app knows into what the window shows.
 
-use openscq30_i18n::Translate;
-use openscq30_lib::DeviceModel;
+use openscl4_i18n::Translate;
+use openscl4_lib::DeviceModel;
 use strum::VariantArray;
 
 use crate::{

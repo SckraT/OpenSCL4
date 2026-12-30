@@ -1,6 +1,6 @@
 use std::{collections::HashMap, str::FromStr};
 
-use openscq30_lib::{
+use openscl4_lib::{
     client::{
         self, availability, battery,
         controls::{ControlSide as LibControlSide, SettingControl, setting_control},

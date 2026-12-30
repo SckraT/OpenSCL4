@@ -23,8 +23,8 @@
 
 use std::sync::Arc;
 
+use openscl4_lib::settings::Setting;
 use openscl4_transport_mock::VirtualA3909;
-use openscq30_lib::settings::Setting;
 
 use super::{
     catalog::{ModularCatalogEntry, ModularSettingKind},

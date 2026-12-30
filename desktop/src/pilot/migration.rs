@@ -2,7 +2,7 @@
 //!
 //! The 1.x client kept them in its own SQLite database next to the configuration; the closed pilot keeps
 //! them in a versioned `profiles.json`. The first pilot start imports the former into the latter through the
-//! shared atomic migration (`openscq30_lib::storage`, decided in #139/#180): the source is copied with
+//! shared atomic migration (`openscl4_lib::storage`, decided in #139/#180): the source is copied with
 //! SQLite's backup API without being changed, the retained copy is written before the store is activated, and
 //! the complete store file is published in one rename.
 //!
@@ -35,8 +35,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use openscl4_lib::storage::{ProfileMigrationError, merge_legacy_profiles};
 use openscl4_profiles::ProfileStore;
-use openscq30_lib::storage::{ProfileMigrationError, merge_legacy_profiles};
 use serde::Serialize;
 
 /// The SQLite database the 1.x client keeps its saved devices, equalizer profiles and quick presets in,
@@ -300,11 +300,11 @@ fn cause(error: &ProfileMigrationError, retained_exists: bool) -> Error {
 mod tests {
     use std::{fs, io};
 
-    use openscl4_profiles::{PresetValue, ProfileStore, ProfileStoreError};
-    use openscq30_lib::{
+    use openscl4_lib::{
         DeviceModel,
         storage::{ProfileMigrationError, SqliteDatabase, merge_legacy_profiles},
     };
+    use openscl4_profiles::{PresetValue, ProfileStore, ProfileStoreError};
 
     use super::fixture::{PRESET, PRESET_GAINS, PROFILE, PROFILE_GAINS, legacy_database};
     use super::*;
@@ -1205,7 +1205,7 @@ pub(super) mod fixture {
     use std::{borrow::Cow, path::Path};
 
     use macaddr::MacAddr6;
-    use openscq30_lib::{
+    use openscl4_lib::{
         DeviceModel,
         settings::{SettingId, Value},
         storage::{PairedDevice, QuickPreset, QuickPresetField, SqliteDatabase},
