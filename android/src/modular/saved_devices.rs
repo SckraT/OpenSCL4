@@ -197,26 +197,84 @@ pub enum AndroidDatabaseMigrationError {
     Io,
 }
 
+impl From<openscq30_lib::storage::AndroidDatabaseError> for AndroidDatabaseMigrationError {
+    fn from(error: openscq30_lib::storage::AndroidDatabaseError) -> Self {
+        use openscq30_lib::storage::AndroidDatabaseError;
+        match error {
+            AndroidDatabaseError::Ambiguous => Self::Ambiguous,
+            AndroidDatabaseError::InvalidDatabase | AndroidDatabaseError::Sqlite(_) => {
+                Self::InvalidDatabase
+            }
+            AndroidDatabaseError::Io(_) => Self::Io,
+        }
+    }
+}
+
+impl TryFrom<openscq30_lib::storage::AndroidDatabaseSelection> for AndroidDatabaseLocation {
+    type Error = AndroidDatabaseMigrationError;
+
+    fn try_from(
+        selected: openscq30_lib::storage::AndroidDatabaseSelection,
+    ) -> Result<Self, Self::Error> {
+        Ok(Self {
+            path: selected
+                .path
+                .into_os_string()
+                .into_string()
+                .map_err(|_| AndroidDatabaseMigrationError::Io)?,
+            legacy_profiles: selected.legacy_profiles,
+        })
+    }
+}
+
+/// The validated candidate as shown in the recovery dialog, with an opaque stale-choice check.
+#[derive(uniffi::Record)]
+pub struct AndroidDatabaseRecoveryCandidate {
+    pub name: String,
+    pub devices: u64,
+    pub profiles: u64,
+    pub presets: u64,
+    pub fingerprint: u64,
+}
+
+#[uniffi::export]
+pub fn list_android_database_candidates(
+    data_dir: String,
+) -> Result<Vec<AndroidDatabaseRecoveryCandidate>, AndroidDatabaseMigrationError> {
+    Ok(
+        openscq30_lib::storage::android_database_candidates(std::path::Path::new(&data_dir))?
+            .into_iter()
+            .map(|candidate| AndroidDatabaseRecoveryCandidate {
+                name: candidate.name,
+                devices: candidate.devices,
+                profiles: candidate.profiles,
+                presets: candidate.presets,
+                fingerprint: candidate.fingerprint,
+            })
+            .collect(),
+    )
+}
+
+#[uniffi::export]
+pub fn recover_android_database(
+    data_dir: String,
+    choice: AndroidDatabaseRecoveryCandidate,
+) -> Result<AndroidDatabaseLocation, AndroidDatabaseMigrationError> {
+    let choice = openscq30_lib::storage::AndroidDatabaseCandidate {
+        name: choice.name,
+        devices: choice.devices,
+        profiles: choice.profiles,
+        presets: choice.presets,
+        fingerprint: choice.fingerprint,
+    };
+    openscq30_lib::storage::recover_android_database(std::path::Path::new(&data_dir), &choice)?
+        .try_into()
+}
+
 /// Runs before the catalog or profile import opens SQLite, off the UI thread.
 #[uniffi::export]
 pub fn resolve_android_database(
     data_dir: String,
 ) -> Result<AndroidDatabaseLocation, AndroidDatabaseMigrationError> {
-    use openscq30_lib::storage::{AndroidDatabaseError, select_android_database};
-    let selected =
-        select_android_database(std::path::Path::new(&data_dir)).map_err(|error| match error {
-            AndroidDatabaseError::Ambiguous => AndroidDatabaseMigrationError::Ambiguous,
-            AndroidDatabaseError::InvalidDatabase | AndroidDatabaseError::Sqlite(_) => {
-                AndroidDatabaseMigrationError::InvalidDatabase
-            }
-            AndroidDatabaseError::Io(_) => AndroidDatabaseMigrationError::Io,
-        })?;
-    Ok(AndroidDatabaseLocation {
-        path: selected
-            .path
-            .into_os_string()
-            .into_string()
-            .map_err(|_| AndroidDatabaseMigrationError::Io)?,
-        legacy_profiles: selected.legacy_profiles,
-    })
+    openscq30_lib::storage::select_android_database(std::path::Path::new(&data_dir))?.try_into()
 }

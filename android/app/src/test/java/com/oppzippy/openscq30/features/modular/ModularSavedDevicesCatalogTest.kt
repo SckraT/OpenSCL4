@@ -10,6 +10,8 @@ import com.oppzippy.openscq30.lib.bindings.ModularConnectionVariant
 import com.oppzippy.openscq30.lib.bindings.ModularDiscovery
 import com.oppzippy.openscq30.lib.bindings.ModularDiscoverySnapshot
 import com.oppzippy.openscq30.lib.bindings.ModularSavedDevices
+import com.oppzippy.openscq30.lib.bindings.listAndroidDatabaseCandidates
+import com.oppzippy.openscq30.lib.bindings.recoverAndroidDatabase
 import com.oppzippy.openscq30.lib.bindings.resolveAndroidDatabase
 import com.oppzippy.openscq30.lib.wrapper.ConnectionDescriptor
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
@@ -84,7 +86,7 @@ class ModularSavedDevicesCatalogTest {
     }
 
     @Test
-    fun catalog_refuses_ambiguous_database_and_retries_after_restoring_one() = runTest {
+    fun catalog_refuses_ambiguous_database_and_retries_after_explicit_recovery() = runTest {
         val root = Files.createTempDirectory("saved-database").toFile()
         try {
             val legacy = File(root, "openscq30_lib.sqlite")
@@ -97,8 +99,17 @@ class ModularSavedDevicesCatalogTest {
             )
             val refusal = runCatching { catalog.list() }.exceptionOrNull() as SavedDevicesCatalogException
             assertEquals(SavedDevicesFailure.DATABASE_AMBIGUOUS, refusal.failure)
-            assertTrue(active.renameTo(File(root, "unconfirmed.backup")))
+            val beforeLegacy = legacy.readBytes().toList()
+            val beforeActive = active.readBytes().toList()
+            val candidates = listAndroidDatabaseCandidates(root.path)
+            assertEquals(setOf(legacy.name, active.name), candidates.map { it.name }.toSet())
+            assertTrue(candidates.all { it.devices == 1uL })
+            val selected = recoverAndroidDatabase(root.path, candidates.single { it.name == legacy.name })
+            assertEquals("openscl4-recovered.sqlite", File(selected.path).name)
             assertEquals(listOf(PairedDevice(ADDRESS, "SoundcoreA3954", false)), catalog.list())
+            assertEquals(selected.path, resolveAndroidDatabase(root.path).path)
+            assertEquals(beforeLegacy, legacy.readBytes().toList())
+            assertEquals(beforeActive, active.readBytes().toList())
         } finally {
             root.deleteRecursively()
         }

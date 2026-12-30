@@ -93,7 +93,7 @@
     "owner": "#591",
     "reason": "The Android SQLite migration and tests use the current Kotlin namespace, generated bindings, and existing localized resource identifiers.",
     "review": "Reassess with #587 and #591; keep the exact 1.x filename where required for direct updates.",
-    "sha256": "15d9975b18a6ea277cb928d9f256325af69bcf96f5bd7d0d7db9abdbc0fef48f"
+    "sha256": "6db7b0307366905c2b1afb8ea8907871d7e70dffd2a0b9c0b30c5e2c1f9c02be"
   },
   "android/app/src/main/java/com/oppzippy/openscq30/ui/OpenSCQ30RootViewModel.kt": {
     "owner": "#587",
@@ -105,13 +105,13 @@
     "owner": "#591",
     "reason": "The Android SQLite migration and tests use the current Kotlin namespace, generated bindings, and existing localized resource identifiers.",
     "review": "Reassess with #587 and #591; keep the exact 1.x filename where required for direct updates.",
-    "sha256": "8b5059c426f70431b5b9f4e33e91f734fc851a57e283bbbe3dc7415bfc477c41"
+    "sha256": "a9c6a413857692a596ee0f2d4a2a474bef6d342a6f6e95659d08f7b26a25cbbd"
   },
   "android/app/src/main/java/com/oppzippy/openscq30/ui/deviceselection/DeviceSelectionViewModel.kt": {
     "owner": "#591",
     "reason": "The Android SQLite migration and tests use the current Kotlin namespace, generated bindings, and existing localized resource identifiers.",
     "review": "Reassess with #587 and #591; keep the exact 1.x filename where required for direct updates.",
-    "sha256": "0136f7eda53630a169561ea312ba259bb80e7784144ef2172ece081fcf020660"
+    "sha256": "eefff9b6cff22f841bc48c82b655e22b5c72abd93d5f24307729423bc3d48380"
   },
   "android/app/src/main/res/values/strings.xml": {
     "owner": "#555",
@@ -129,7 +129,7 @@
     "owner": "#591",
     "reason": "The Android SQLite migration and tests use the current Kotlin namespace, generated bindings, and existing localized resource identifiers.",
     "review": "Reassess with #587 and #591; keep the exact 1.x filename where required for direct updates.",
-    "sha256": "3c89dc7c94013eba091cc5b9e41d445e85303477f0c548cdc9203c9e68a22075"
+    "sha256": "dd508119bcf905434765c7bb016f7e048408f81465f47cfba36ac26f06afc799"
   },
   "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ClosedModeSystemSurfacesRobolectricTest.kt": {
     "owner": "#587",
@@ -159,7 +159,7 @@
     "owner": "#591",
     "reason": "The Android SQLite migration and tests use the current Kotlin namespace, generated bindings, and existing localized resource identifiers.",
     "review": "Reassess with #587 and #591; keep the exact 1.x filename where required for direct updates.",
-    "sha256": "f73f4c1a0fa3a231a227ba9c490e1b34034f1cb4574be5ff168067d42f43fbb1"
+    "sha256": "13e1e028b13ef383d4da53f3b8f83ea2e4ec25f3a5c499edc2f279e8f5c3c1f8"
   },
   "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularStoredProfileActionsTest.kt": {
     "owner": "#591",
@@ -195,7 +195,7 @@
     "owner": "#589",
     "reason": "The new Android resolver uses the current shared Rust package.",
     "review": "Remove the old package name in #589; do not remove legacy storage compatibility.",
-    "sha256": "b0a0750ad03bff731654bde18c2d8294d81c0557e5896fa0c89f836682dd9bfd"
+    "sha256": "5adfa78bc1eebbf54eefd1612a6a3ad8ee6dad2cd9506c255b3faca12f39fc6e"
   },
   "desktop/ui/pages/settings.slint": {
     "owner": "#555",
@@ -255,12 +255,24 @@
     "owner": "#593",
     "reason": "The registry keys name existing Android source paths for the staged session and package migrations.",
     "review": "Recompute on each path change and drop this entry with the last affected key in #587 and #591.",
-    "sha256": "4c1241e9d2676e92d7d866e7926961d27a417db7b5f9767c939aac0d389f5ac1"
+    "sha256": "fc6962044caee3ad4bfaeb6215388892dbf4bbc700e6f49c6aa233dfa4c263d5"
   },
   "scripts/dedup_metrics.py": {
     "owner": "#553",
     "reason": "Reproduce the original four-area measurement on the pinned source snapshot.",
     "review": "Remove the old selection when comparison with the pre-migration snapshot is retired.",
     "sha256": "e9d99903c774ade73dd4613b578773c74b77182fd29ee78031fa40ffb0ba8122"
+  },
+  "android/app/src/androidTest/java/com/oppzippy/openscq30/SavedDatabaseRecoveryUiTest.kt": {
+    "owner": "#571",
+    "reason": "The existing Android namespace and saved-database recovery fixture keep the deployed identifiers until staged migration.",
+    "review": "Recheck the generated bindings and user recovery with #587 and #591.",
+    "sha256": "37fc90216195deb027f0c24442069218a6c76edc254c486f3618905a51340909"
+  },
+  "android/src/modular/saved_devices_tests.rs": {
+    "owner": "#571",
+    "reason": "The existing Android namespace and saved-database recovery fixture keep the deployed identifiers until staged migration.",
+    "review": "Recheck the generated bindings and user recovery with #587 and #591.",
+    "sha256": "ed3d80b5a58df7bda4b514e8235e79f96b26f110c35cf412750a9c36f28252fd"
   }
 }

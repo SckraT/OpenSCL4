@@ -129,15 +129,25 @@ for the same closed selection and sequence.
 
 Before opening saved devices or importing 1.x profiles, Android resolves the active
 `openscl4.sqlite` in its own application data directory. The shared storage resolver
-checks the schema and integrity, copies a legacy SQLite database with its committed
-WAL through SQLite's backup API, verifies the records, and publishes the file with
-an internal migration marker in one atomic rename. The old file is retained; after
+checks the required tables, column types, constraints and indexes against the
+supported schema and performs a typed control read of every row. It copies a
+legacy SQLite database with its committed WAL through SQLite's backup API,
+verifies the records, and publishes the file with an internal migration marker
+in one atomic rename. The old file is retained; after
 publication only the active database receives saved-device updates. Simultaneous
 catalog and import calls resolve the same file. A single previously restored database
-with the known schema is supported; multiple unconfirmed sources are refused. The
-My devices screen reports a storage error and offers Retry instead of showing an
-empty list. No source outside the application's own directory or Room database is
-selected. The profile backup and import marker remain separate.
+with the known schema is supported; multiple unconfirmed sources are refused
+until the user explicitly confirms a validated candidate on the My devices
+screen. The dialog offers filenames and counts only, and the shared resolver
+revalidates the chosen content against its fingerprint before publication. If the
+ordinary name is already occupied, a new authoritative `openscl4-recovered.sqlite`
+with its own internal marker is published without overwriting either original.
+Both consumers resolve that same marked file after restart; competing publication
+markers are refused rather than silently selecting one. The profile import reads
+the resolved path, but an existing retained profile backup or completed import
+marker is not replaced. Other failures offer Retry instead of showing an empty
+list. No source outside the application's own directory is selected; the Room
+database remains untouched.
 
 The 1.x profile import runs at application start through the shared
 `merge_legacy_profiles` function: the source database is read-only, its snapshot

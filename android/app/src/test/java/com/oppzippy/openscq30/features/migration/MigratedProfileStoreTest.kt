@@ -12,7 +12,9 @@ import com.oppzippy.openscq30.lib.bindings.ModularConnection
 import com.oppzippy.openscq30.lib.bindings.ModularLegacyMergeOutcome
 import com.oppzippy.openscq30.lib.bindings.ModularSavedDevices
 import com.oppzippy.openscq30.lib.bindings.ModularServiceException
+import com.oppzippy.openscq30.lib.bindings.listAndroidDatabaseCandidates
 import com.oppzippy.openscq30.lib.bindings.mergeLegacyProfileStore
+import com.oppzippy.openscq30.lib.bindings.recoverAndroidDatabase
 import com.oppzippy.openscq30.lib.bindings.resolveAndroidDatabase
 import com.oppzippy.openscq30.lib.bindings.storedQuickPresetNames
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
@@ -58,6 +60,41 @@ class MigratedProfileStoreTest {
     @After
     fun tearDown() {
         unmockkStatic(Log::class)
+    }
+
+    @Test
+    fun explicitRecoverySuppliesTheSameDatabaseToCatalogAndProfileMigration() {
+        val root = temporaryFolder.newFolder("ambiguous-update")
+        val paths = legacyPaths(root)
+        val fixture = LegacyProfileFixture.create(paths.source)
+        val previousActive = File(root, "openscl4.sqlite")
+        ModularSavedDevices(previousActive.path).use {
+            it.add(PairedDevice("00:00:00:00:00:01", "SoundcoreA3028", true))
+        }
+        val originalFiles = directorySnapshot(root)
+        val candidates = listAndroidDatabaseCandidates(root.path)
+        val choice = candidates.single { it.name == File(paths.source).name }
+        assertEquals(1uL, choice.devices)
+        assertEquals(1uL, choice.profiles)
+        assertEquals(1uL, choice.presets)
+        val selected = recoverAndroidDatabase(root.path, choice)
+        assertTrue(selected.legacyProfiles)
+        assertEquals("openscl4-recovered.sqlite", File(selected.path).name)
+        val profileSource = resolveAndroidDatabase(root.path).path
+        assertEquals(selected.path, profileSource)
+        assertEquals(
+            ModularLegacyMergeOutcome(imported = 2u),
+            mergeLegacyProfileStore(profileSource, paths.backup, paths.destination),
+        )
+        ModularSavedDevices(resolveAndroidDatabase(root.path).path).use {
+            assertEquals(listOf(fixture.device), it.list())
+        }
+        assertEquals(
+            ModularLegacyMergeOutcome(imported = 0u),
+            mergeLegacyProfileStore(profileSource, paths.backup, paths.destination),
+        )
+        val finalFiles = directorySnapshot(root)
+        originalFiles.forEach { (name, bytes) -> assertArrayEquals(bytes, finalFiles[name]) }
     }
 
     @Test(timeout = 60_000)
