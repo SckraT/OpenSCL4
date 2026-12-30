@@ -30,7 +30,7 @@ mod tests {
     use openscl4_protocol::{Direction, encode_frame};
     use openscl4_session::{
         CommandError, CommandOutcome, ConnectionState, DeviceState, DispatchError, IoStage, PeerId,
-        SessionCommand, SessionError, SessionHandle, SessionRunner,
+        ReconnectPolicy, SessionCommand, SessionError, SessionHandle, SessionRunner,
     };
     use openscl4_transport::{
         ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink,
@@ -798,6 +798,28 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn forget_keeps_the_expected_neighbour_even_when_a_new_source_appears() {
+        let mut plan = ReplayPlan::new();
+        plan.exchanges.push_back((
+            request(FORGET_COMMAND, &PEER_ADDRESSES[1]),
+            Some(reply(FORGET_COMMAND, &[])),
+        ));
+        plan.exchanges.push_back((
+            request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]),
+            Some(single_peer_page(&[(2, true), (0, false)])),
+        ));
+        let handle = start(plan.exchanges);
+        ready(&handle).await;
+        let neighbour = peer_id(&handle, 0);
+        let removed = peer_id(&handle, 1);
+        apply(&handle, SessionCommand::ForgetPeer { id: removed }).await;
+        assert_eq!(peer_flags(&handle), Some(vec![true, false]));
+        assert_eq!(peer_id(&handle, 1), neighbour);
+        assert_ne!(peer_id(&handle, 0), removed);
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn forget_is_confirmed_from_the_list_when_the_device_does_not_acknowledge() {
         let mut plan = ReplayPlan::new();
         // The legacy wait matches the command, so a missing response only waits
@@ -984,7 +1006,10 @@ mod tests {
             handle,
             attempted,
             forwarded,
-        } = start_interrupted_peer(FORGET_COMMAND, PeerFaultStage::BeforeTransmission);
+        } = start_interrupted_peer(
+            PeerFaultStage::BeforeTransmission,
+            ReconnectPolicy::External,
+        );
         ready(&handle).await;
         let second = peer_id(&handle, 1);
 
@@ -1020,7 +1045,7 @@ mod tests {
             handle,
             attempted,
             forwarded,
-        } = start_interrupted_peer(FORGET_COMMAND, PeerFaultStage::AfterTransmission);
+        } = start_interrupted_peer(PeerFaultStage::AfterTransmission, ReconnectPolicy::External);
         ready(&handle).await;
         let second = peer_id(&handle, 1);
 
@@ -1050,6 +1075,53 @@ mod tests {
         assert_eq!(attempted.lock().expect("attempted frames").len(), 1);
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn recovery_after_a_sent_forget_accepts_new_reads_without_resending_the_write() {
+        let InterruptedPeerSession {
+            handle,
+            attempted,
+            forwarded,
+        } = start_interrupted_peer(PeerFaultStage::AfterTransmission, ReconnectPolicy::Internal);
+        let old = handle
+            .confirmed_view()
+            .await
+            .expect("first link")
+            .generation;
+        let pending = handle
+            .dispatch_in_generation(
+                SessionCommand::ForgetPeer {
+                    id: peer_id(&handle, 1),
+                },
+                old,
+            )
+            .expect("queue the forget");
+        assert_eq!(pending.wait().await, Err(CommandError::Disconnected));
+
+        let current = handle
+            .confirmed_view()
+            .await
+            .expect("recovered link")
+            .generation;
+        assert!(current > old);
+        assert_eq!(
+            handle
+                .dispatch_in_generation(SessionCommand::RefreshPeers, old)
+                .err(),
+            Some(DispatchError::NotReady)
+        );
+        apply(&handle, SessionCommand::RefreshPeers).await;
+        assert_eq!(peer_flags(&handle), Some(vec![true, false]));
+        assert_eq!(
+            *attempted.lock().expect("attempted frames"),
+            vec![FORGET_COMMAND]
+        );
+        assert_eq!(
+            *forwarded.lock().expect("forwarded frames"),
+            vec![FORGET_COMMAND]
+        );
+        handle.close().await.expect("release the link");
+    }
+
     #[derive(Clone, Copy)]
     enum PeerFaultStage {
         BeforeTransmission,
@@ -1062,12 +1134,15 @@ mod tests {
         forwarded: Arc<Mutex<Vec<[u8; 2]>>>,
     }
 
-    fn start_interrupted_peer(command: [u8; 2], stage: PeerFaultStage) -> InterruptedPeerSession {
+    fn start_interrupted_peer(
+        stage: PeerFaultStage,
+        policy: ReconnectPolicy,
+    ) -> InterruptedPeerSession {
         let attempted = Arc::new(Mutex::new(Vec::new()));
         let forwarded = Arc::new(Mutex::new(Vec::new()));
-        let handle = SessionRunner::start(
+        let handle = SessionRunner::start_with_policy(
             InterruptedPeerProvider {
-                command,
+                command: FORGET_COMMAND,
                 stage,
                 attempted: Arc::clone(&attempted),
                 forwarded: Arc::clone(&forwarded),
@@ -1076,6 +1151,7 @@ mod tests {
                 service: None,
                 mac: RedactedMac::from_octets([0; 6]),
             },
+            policy,
         );
         InterruptedPeerSession {
             handle,
@@ -1404,6 +1480,47 @@ mod tests {
             "the confirmation list reports the selected identity connected at its new position"
         );
         handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn disconnect_follows_a_reordered_identity_or_stops_if_it_disappears() {
+        for present in [true, false] {
+            let mut plan = ReplayPlan::new();
+            let replacement = if present { 0 } else { 2 };
+            plan.exchanges.push_back((
+                request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]),
+                Some(single_peer_page(&[(1, true), (replacement, true)])),
+            ));
+            if present {
+                plan.exchanges.push_back((
+                    request(DUAL_CONNECTIONS_DISCONNECT_COMMAND, &PEER_ADDRESSES[0]),
+                    None,
+                ));
+                plan.exchanges.push_back((
+                    request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]),
+                    Some(single_peer_page(&[(1, true), (0, false)])),
+                ));
+            }
+            let handle = start(plan.exchanges);
+            ready(&handle).await;
+            let selected = peer_id(&handle, 0);
+            let neighbour = peer_id(&handle, 1);
+            let result = handle
+                .dispatch(SessionCommand::DisconnectPeer { id: selected })
+                .expect("queue the disconnect")
+                .wait()
+                .await;
+            assert_eq!(peer_id(&handle, 0), neighbour);
+            if present {
+                assert!(matches!(result, Ok(CommandOutcome::Applied(_))));
+                assert_eq!(peer_id(&handle, 1), selected);
+                assert_eq!(peer_flags(&handle), Some(vec![true, false]));
+            } else {
+                assert_eq!(result, Err(CommandError::PeerListChanged));
+                assert_eq!(peer_flags(&handle), Some(vec![true, true]));
+            }
+            handle.close().await.expect("release the link");
+        }
     }
 
     #[tokio::test(start_paused = true)]

@@ -14,10 +14,12 @@ use openscl4_transport::TransportError;
 use crate::machine::{
     ActiveAux, ActiveProbe, ActiveWrite, AuxRequest, AuxStage, CLOSE_TIMEOUT, CONNECT_TIMEOUT,
     ConnectionState, EQ_WRITE_INTERVAL, Effect, Input, MULTI_RESPONSE_PACKET_TIMEOUT,
-    MULTI_RESPONSE_TIMEOUT, PeerActionKind, PeerActionStart, PeerSync, PeerSyncCompletion,
-    PendingEq, QueuedCommand, RECOVERY_WINDOW, REPLY_TIMEOUT, RETRY_INTERVAL, ReconnectPolicy,
-    Recovery, SessionMachine, SessionView, SyncExtras, TARGETED_CONFIRMATION_TIMEOUT,
-    UnidentifiedReason, UnidentifiedState, WriteStage, is_link_end, retryable,
+    MULTI_RESPONSE_TIMEOUT, PeerActionKind, PeerSync, PeerSyncCompletion, PendingEq, QueuedCommand,
+    RECOVERY_WINDOW, REPLY_TIMEOUT, RETRY_INTERVAL, ReconnectPolicy, Recovery, SessionMachine,
+    SessionView, SyncExtras, TARGETED_CONFIRMATION_TIMEOUT, UnidentifiedReason, UnidentifiedState,
+    WriteStage, is_link_end,
+    peers::{PeerConnection, PeerPages},
+    retryable,
 };
 use crate::{
     CommandError, CommandId, CommandOutcome, IoStage, SessionCommand, SessionError, WriteTarget,
@@ -167,24 +169,14 @@ impl SessionMachine {
                 // the confirmation read starts as soon as the frame reaches
                 // the transport. A response the device still sends is a
                 // foreign frame to that read and never moves its deadline.
-                let action_confirmation = self.peer_action.as_ref().and_then(|action| match action
-                    .kind
+                if let Some(action) = &self.peer_action
+                    && let PeerActionKind::Connection(change) = action.kind
                 {
-                    PeerActionKind::Connect => Some(true),
-                    PeerActionKind::Disconnect => Some(false),
-                    // The forget frame waits for its own acknowledgement,
-                    // handled by the common receive deadline below.
-                    PeerActionKind::Forget { .. } => None,
-                });
-                if let Some(expected_connected) = action_confirmation {
-                    let action = self
-                        .peer_action
-                        .take()
-                        .expect("the action was inspected above");
-                    let (peer, deadline) = (action.peer, action.deadline);
+                    let (id, deadline) = (action.id, action.deadline);
+                    self.peer_action = None;
                     let ConnectionState::Ready(state) = self.view.connection else {
                         return self.limit_to_recovery(Effect::Complete(
-                            action.id,
+                            id,
                             Err(CommandError::Unconfirmed(SessionError::Timeout(
                                 IoStage::Receive,
                             ))),
@@ -194,11 +186,7 @@ impl SessionMachine {
                         now,
                         state.model,
                         state,
-                        PeerSyncCompletion::PeerAction {
-                            id: action.id,
-                            peer,
-                            expected_connected,
-                        },
+                        PeerSyncCompletion::PeerAction { id, change },
                         deadline,
                     );
                     return self.limit_to_recovery(effect);
@@ -382,13 +370,7 @@ impl SessionMachine {
                 return Effect::Complete(command.id, Err(CommandError::PeerListUnavailable));
             }
             if let SessionCommand::ForgetPeer { id } = command.command {
-                return self.begin_peer_action(
-                    now,
-                    command.id,
-                    PeerActionStart::Forget,
-                    id,
-                    device,
-                );
+                return self.begin_peer_forget(now, command.id, id);
             }
             if command.command == SessionCommand::RefreshPeers {
                 if device.dual_connections_enabled() == Some(true) {
@@ -403,20 +385,18 @@ impl SessionMachine {
                 return Effect::Complete(command.id, Err(CommandError::PeerListUnavailable));
             }
             if let SessionCommand::ConnectPeer { id } = command.command {
-                return self.begin_peer_action(
+                return self.begin_peer_connection(
                     now,
                     command.id,
-                    PeerActionStart::Connect,
-                    id,
+                    PeerConnection::Connect(id),
                     device,
                 );
             }
             if let SessionCommand::DisconnectPeer { id } = command.command {
-                return self.begin_peer_action(
+                return self.begin_peer_connection(
                     now,
                     command.id,
-                    PeerActionStart::Disconnect,
-                    id,
+                    PeerConnection::Disconnect(id),
                     device,
                 );
             }
@@ -843,38 +823,13 @@ impl SessionMachine {
             // re-read and the removal is confirmed from it instead.
             self.reply_deadline = None;
             return match action.kind {
-                PeerActionKind::Forget {
-                    peer,
-                    position,
-                    expected,
-                } => {
-                    if let ConnectionState::Ready(state) = self.view.connection {
-                        return self.begin_peer_sync(
-                            now,
-                            state.model,
-                            state,
-                            PeerSyncCompletion::Forget {
-                                id: action.id,
-                                peer,
-                                position,
-                                expected,
-                            },
-                            now + MULTI_RESPONSE_TIMEOUT,
-                        );
-                    }
-                    Effect::Complete(
-                        action.id,
-                        Err(CommandError::Unconfirmed(SessionError::Timeout(
-                            IoStage::Receive,
-                        ))),
-                    )
-                }
+                PeerActionKind::Forget(removal) => self.read_after_forget(now, action.id, removal),
                 // Connect and disconnect never wait for a response of their
                 // own: the list read of their confirmation starts as soon as
                 // the frame reaches the transport, so reaching this deadline
                 // with one of them pending means the action cannot be
                 // confirmed at all.
-                PeerActionKind::Connect | PeerActionKind::Disconnect => Effect::Complete(
+                PeerActionKind::Connection(_) => Effect::Complete(
                     action.id,
                     Err(CommandError::Unconfirmed(SessionError::Timeout(
                         IoStage::Receive,
@@ -885,7 +840,7 @@ impl SessionMachine {
             // A complete action read whose flag has not settled waits through a
             // poll interval. Its timer starts a clean poll, not a timeout
             // restart: there are no outstanding pages of that old response.
-            let complete = !sync.pages.is_empty() && sync.pages.iter().all(Option::is_some);
+            let complete = matches!(sync.pages, PeerPages::Complete);
             if complete
                 && matches!(sync.completion, PeerSyncCompletion::PeerAction { .. })
                 && now < sync.deadline
