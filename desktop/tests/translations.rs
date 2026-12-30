@@ -887,7 +887,7 @@ mod tests {
             "Volume down",
             "Previous song",
             "Next song",
-            "Ambient sound mode",
+            "Sound mode",
             "Voice assistant",
             "Play/pause",
             "Bass up",

@@ -538,11 +538,11 @@ msgstr "מסך הקייס"
 msgid "Status"
 msgstr "מצב"
 
-msgid "Connected devices"
-msgstr "מכשירים מחוברים"
+msgid "Sources"
+msgstr "מקורות"
 
-msgid "The modes the ambient sound mode action switches between."
-msgstr "המצבים שביניהם מחליפה הפעולה של מצב צליל הסביבה."
+msgid "Choose which modes the “Sound mode” action cycles through."
+msgstr "בחירת המצבים שהפעולה ״מצב צליל״ תעבור ביניהם."
 
 msgid "The earbud volume limit does not replace guidance on safe listening duration."
 msgstr "הגבלת עוצמת השמע של האוזניות אינה מחליפה הנחיות לגבי משך האזנה בטוח."
@@ -1180,9 +1180,6 @@ msgstr "שיר קודם"
 
 msgid "Next song"
 msgstr "שיר הבא"
-
-msgid "Ambient sound mode"
-msgstr "מצב צליל סביבתי"
 
 msgid "Voice assistant"
 msgstr "עוזרת קולית"

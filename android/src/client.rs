@@ -477,6 +477,19 @@ pub fn client_profiles_json(profiles: Vec<ClientTransferProfile>) -> String {
     equalizer::profiles_json(&profiles.into_iter().map(Into::into).collect::<Vec<_>>())
 }
 
+/// Names shown by save, import and the legacy migration banner must match
+/// the keys the versioned profile store will write.
+#[uniffi::export]
+pub fn client_profile_write_names(names: Vec<String>, existing_names: Vec<String>) -> Vec<String> {
+    names
+        .into_iter()
+        .map(|name| {
+            equalizer::profile_write_name(&name, existing_names.iter().map(String::as_str))
+                .to_owned()
+        })
+        .collect()
+}
+
 #[uniffi::export]
 pub fn client_preview_import(
     profiles: Vec<ClientTransferProfile>,

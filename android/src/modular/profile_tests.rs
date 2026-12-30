@@ -1877,6 +1877,88 @@ fn local_profile_import_validates_the_whole_document_before_writing() {
 }
 
 #[test]
+fn profile_import_and_delete_respect_normalized_and_legacy_keys() {
+    let paths = Paths::new();
+    let store = ProfileStore::new(&paths.destination);
+    let initial = ProfileSnapshot {
+        equalizer_profiles: ["Дом", " Дом ", "  "]
+            .into_iter()
+            .map(|name| EqualizerProfile {
+                key: ProfileKey {
+                    model: "A3954".into(),
+                    name: name.into(),
+                },
+                volume_adjustments: vec![0; 8],
+            })
+            .collect(),
+        quick_presets: Vec::new(),
+    };
+    store.replace(&initial).unwrap();
+    let service = ModularSessionService::new();
+    service.set_profile_store(paths.destination.display().to_string());
+    let (recorder, updates) = Recorder::new();
+    let subscription = service.subscribe(recorder);
+    service.open_demo().unwrap();
+    let ready = wait_for_ready(&updates);
+    let import = |names: &[&str]| {
+        let profiles: Vec<_> = names
+            .iter()
+            .map(|name| {
+                serde_json::json!({
+                    "name": name, "volumeAdjustments": [1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]
+                })
+            })
+            .collect();
+        service.write_setting(
+            ready.session_token,
+            ready.revision,
+            "importCustomEqualizerProfiles".into(),
+            serde_json::json!({"type": "string", "value": serde_json::to_string(&profiles).unwrap()}).to_string(),
+        ).unwrap()
+    };
+    for bad in [&["Дом", " Дом "][..], &["Дом", "  "], &["Дом", "Дом"], &[]] {
+        assert_eq!(
+            import(bad),
+            ModularWriteResult::Rejected {
+                reason: ModularRejection::InvalidValue
+            },
+            "{bad:?}"
+        );
+        assert_eq!(store.load().unwrap().unwrap(), initial);
+    }
+    assert!(matches!(
+        import(&[" Дом ", " Другой "]),
+        ModularWriteResult::Applied { .. }
+    ));
+    let view = latest_ready_view(&updates, ready.revision);
+    let saved = store.load().unwrap().unwrap();
+    assert_eq!(saved.equalizer_profiles.len(), 4);
+    for (name, gain) in [("Дом", 0), (" Дом ", 10), ("Другой", 10)] {
+        assert_eq!(
+            saved
+                .equalizer_profile("A3954", name)
+                .unwrap()
+                .volume_adjustments[0],
+            gain
+        );
+    }
+    let removed = service
+        .write_setting(
+            view.session_token,
+            view.revision,
+            "customEqualizerProfile".into(),
+            r#"{"type":"modifiableSelectCommand","value":{"type":"remove","name":"  "}}"#.into(),
+        )
+        .unwrap();
+    assert!(matches!(removed, ModularWriteResult::Applied { .. }));
+    let kept = store.load().unwrap().unwrap();
+    assert!(kept.equalizer_profile("A3954", "  ").is_none());
+    assert!(kept.equalizer_profile("A3954", " Дом ").is_some());
+    subscription.unsubscribe();
+    let _ = service.close_session();
+}
+
+#[test]
 fn a_live_equalizer_uses_the_displayed_revision_after_a_local_profile_publication() {
     let paths = Paths::new();
     let store = paths.destination.display().to_string();

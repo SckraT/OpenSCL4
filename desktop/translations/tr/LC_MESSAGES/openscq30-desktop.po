@@ -538,11 +538,11 @@ msgstr "Kutu ekranı"
 msgid "Status"
 msgstr "Durum"
 
-msgid "Connected devices"
-msgstr "Bağlı cihazlar"
+msgid "Sources"
+msgstr "Kaynaklar"
 
-msgid "The modes the ambient sound mode action switches between."
-msgstr "Ortam ses modu eyleminin aralarında geçiş yaptığı modlar."
+msgid "Choose which modes the “Sound mode” action cycles through."
+msgstr "“Ses modu” eyleminin hangi modlar arasında geçiş yapacağını seçin."
 
 msgid "The earbud volume limit does not replace guidance on safe listening duration."
 msgstr "Kulaklığın ses sınırı, güvenli dinleme süresiyle ilgili önerilerin yerini tutmaz."
@@ -1180,9 +1180,6 @@ msgstr "Önceki Şarkı"
 
 msgid "Next song"
 msgstr "Sonraki Şarkı"
-
-msgid "Ambient sound mode"
-msgstr "Ortam Ses Modu"
 
 msgid "Voice assistant"
 msgstr "Sesli Asistan"

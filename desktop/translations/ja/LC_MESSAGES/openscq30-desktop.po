@@ -538,11 +538,11 @@ msgstr "ケース画面"
 msgid "Status"
 msgstr "状態"
 
-msgid "Connected devices"
-msgstr "接続中のデバイス"
+msgid "Sources"
+msgstr "接続元"
 
-msgid "The modes the ambient sound mode action switches between."
-msgstr "環境サウンドモードの操作で切り替わるモード。"
+msgid "Choose which modes the “Sound mode” action cycles through."
+msgstr "「サウンドモード」操作で切り替えるモードを選択してください。"
 
 msgid "The earbud volume limit does not replace guidance on safe listening duration."
 msgstr "イヤホンの音量制限は、安全な聴取時間の目安に代わるものではありません。"
@@ -1177,9 +1177,6 @@ msgstr "戻る"
 
 msgid "Next song"
 msgstr "次へ"
-
-msgid "Ambient sound mode"
-msgstr "環境サウンドモード"
 
 msgid "Voice assistant"
 msgstr "システム音声アシスタント"

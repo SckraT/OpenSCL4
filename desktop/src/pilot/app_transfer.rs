@@ -30,7 +30,7 @@ use openscq30_lib::{
     client::{
         equalizer::{
             ImportStatus, TransferProfile, device_values, parse_profiles, preview_import,
-            profiles_json,
+            profile_write_name, profiles_json,
         },
         saved_presets::{stored_mode, stored_mode_name},
         sound_mode::ambient_mode_label,
@@ -185,17 +185,17 @@ pub(super) fn import_preview(
     saved_names: &[String],
 ) -> Option<ImportPreview> {
     let profiles = parse_profiles(text)?;
-    if profiles.is_empty() {
-        return None;
-    }
     let names: Vec<&str> = saved_names.iter().map(String::as_str).collect();
     let statuses = preview_import(&profiles, &names, equalizer);
+    if statuses.is_empty() {
+        return None;
+    }
     let blocked = statuses.iter().any(|status| !status.is_valid());
     let items = profiles
         .iter()
         .zip(statuses)
         .map(|(profile, status)| ImportItem {
-            name: profile.name.clone().into(),
+            name: profile_write_name(&profile.name, names.iter().copied()).into(),
             curve: match equalizer {
                 Some(equalizer) if status.is_valid() => crate::equalizer::mini_curve(
                     &device_values(profile, equalizer.fraction_digits),

@@ -265,7 +265,7 @@ internal fun ProfileTransferSection(
 
     fun preview(text: String?) {
         val profiles = text?.let(::parseProfiles)
-        if (profiles.isNullOrEmpty()) {
+        if (profiles.isNullOrEmpty() || previewImport(profiles, profileNames, equalizer).isEmpty()) {
             previewText = null
             importMessage = TransferMessage(context.getString(R.string.sound_profile_not_profiles), isError = true)
         } else {
@@ -425,7 +425,9 @@ internal fun ProfileTransferSection(
 
     previewText?.let { text ->
         ImportPreviewDialog(
-            items = previewImport(parseProfiles(text).orEmpty(), profileNames, equalizer),
+            items = remember(text, profileNames, equalizer) {
+                previewImport(parseProfiles(text).orEmpty(), profileNames, equalizer)
+            },
             equalizer = equalizer,
             onDismiss = { previewText = null },
             onImport = { count ->

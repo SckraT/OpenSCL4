@@ -538,11 +538,11 @@ msgstr "কেসের স্ক্রিন"
 msgid "Status"
 msgstr "অবস্থা"
 
-msgid "Connected devices"
-msgstr "সংযুক্ত ডিভাইস"
+msgid "Sources"
+msgstr "উৎস"
 
-msgid "The modes the ambient sound mode action switches between."
-msgstr "পারিপার্শ্বিক সাউন্ড মোডের অ্যাকশন যে মোডগুলোর মধ্যে বদলায়।"
+msgid "Choose which modes the “Sound mode” action cycles through."
+msgstr "«সাউন্ড মোড» অ্যাকশনটি কোন কোন মোডের মধ্যে পরিবর্তন করবে তা বেছে নিন।"
 
 msgid "The earbud volume limit does not replace guidance on safe listening duration."
 msgstr "ইয়ারবাডের ভলিউম সীমা নিরাপদে শোনার সময়ের নির্দেশনার বিকল্প নয়।"
@@ -1180,9 +1180,6 @@ msgstr "Previous song"
 
 msgid "Next song"
 msgstr "Next song"
-
-msgid "Ambient sound mode"
-msgstr "Ambient sound mode"
 
 msgid "Voice assistant"
 msgstr "Voice assistant"

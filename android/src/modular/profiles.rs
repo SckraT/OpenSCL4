@@ -23,12 +23,15 @@ use openscl4_profiles::{
     ProfileStoreError, QuickPreset, QuickPresetField, VersionedLibrary,
 };
 use openscq30_lib::{
-    client::catalog,
     client::quick_presets::{
         apply_preset_field_toggle, captures_preset_field, merge_captured_preset_fields,
     },
     client::saved_presets::quick_preset_values as shared_preset_values,
-    equalizer_profiles::{self, ProfileConstraints},
+    client::{
+        catalog,
+        equalizer::{self, profile_write_name, validated_import},
+    },
+    equalizer_profiles::ProfileConstraints,
     settings::Value,
     storage::{
         ProfileMergeOutcome, ProfileMigrationError, merge_legacy_profiles,
@@ -457,14 +460,47 @@ fn clear_preset_deletion(library: &mut ProfileLibrary, model: &str, name: &str) 
         .retain(|key| !(models_match(&key.model, model) && key.name == name));
 }
 
+fn upsert_equalizer_profile(
+    library: &mut ProfileLibrary,
+    model: &str,
+    name: &str,
+    values: Vec<i16>,
+) {
+    let name = profile_write_name(
+        name,
+        library
+            .snapshot
+            .equalizer_profiles
+            .iter()
+            .filter(|profile| models_match(&profile.key.model, model))
+            .map(|profile| profile.key.name.as_str()),
+    );
+    clear_profile_deletion(library, model, name);
+    if let Some(existing) = library
+        .snapshot
+        .equalizer_profiles
+        .iter_mut()
+        .find(|profile| models_match(&profile.key.model, model) && profile.key.name == name)
+    {
+        existing.volume_adjustments = values;
+    } else {
+        library.snapshot.equalizer_profiles.push(EqualizerProfile {
+            key: ProfileKey {
+                model: stored_model_code(model).to_owned(),
+                name: name.to_owned(),
+            },
+            volume_adjustments: values,
+        });
+    }
+}
+
 /// Saves the confirmed visible curve under `name` in the model's profile library.
 pub(super) fn save_equalizer_profile(
     store: &str,
     state: &DeviceState,
     name: &str,
 ) -> Result<(), ProfileWriteError> {
-    let name = name.trim();
-    if name.is_empty() {
+    if name.trim().is_empty() {
         return Err(ProfileWriteError::InvalidValue);
     }
     let curve = catalog::visible_curve(state).ok_or(ProfileWriteError::InvalidValue)?;
@@ -476,23 +512,7 @@ pub(super) fn save_equalizer_profile(
         let mut library = current
             .map(|versioned| versioned.library.clone())
             .unwrap_or_default();
-        clear_profile_deletion(&mut library, model, name);
-        if let Some(existing) = library
-            .snapshot
-            .equalizer_profiles
-            .iter_mut()
-            .find(|profile| models_match(&profile.key.model, model) && profile.key.name == name)
-        {
-            existing.volume_adjustments = curve;
-        } else {
-            library.snapshot.equalizer_profiles.push(EqualizerProfile {
-                key: ProfileKey {
-                    model: stored_model_code(model).to_owned(),
-                    name: name.to_owned(),
-                },
-                volume_adjustments: curve,
-            });
-        }
+        upsert_equalizer_profile(&mut library, model, name, curve);
         Some(library)
     })
 }
@@ -506,9 +526,8 @@ pub(super) fn delete_equalizer_profile(
     model: &str,
     name: &str,
 ) -> Result<(), ProfileWriteError> {
-    if name.trim().is_empty() {
-        return Err(ProfileWriteError::InvalidValue);
-    }
+    // Older versions accepted even whitespace-only names. A delete targets
+    // the precise stored key, never the canonical spelling of another record.
     update_library(store, |current| {
         let mut library = current?.library.clone();
         let mut removed = Vec::new();
@@ -539,43 +558,22 @@ pub(super) fn import_equalizer_profiles(
 ) -> Result<(), ProfileWriteError> {
     let (band_count, fraction_digits, min, max) =
         catalog::profile_constraints(state).ok_or(ProfileWriteError::InvalidValue)?;
-    let parsed = equalizer_profiles::parse_profiles(document)
-        .map_err(|_| ProfileWriteError::InvalidValue)?;
+    let parsed = equalizer::parse_profiles(document).ok_or(ProfileWriteError::InvalidValue)?;
     let constraints = ProfileConstraints {
         band_count,
         fraction_digits,
         min,
         max,
     };
-    let mut validated = Vec::with_capacity(parsed.len());
-    for profile in &parsed {
-        let values = equalizer_profiles::validate_profile(profile, &constraints)
-            .map_err(|_| ProfileWriteError::InvalidValue)?;
-        validated.push((profile.name.clone(), values));
-    }
+    let validated =
+        validated_import(&parsed, &constraints).ok_or(ProfileWriteError::InvalidValue)?;
     let model = state.model.code();
     update_library(store, |current| {
         let mut library = current
             .map(|versioned| versioned.library.clone())
             .unwrap_or_default();
         for (name, values) in validated {
-            clear_profile_deletion(&mut library, model, &name);
-            if let Some(existing) = library
-                .snapshot
-                .equalizer_profiles
-                .iter_mut()
-                .find(|profile| models_match(&profile.key.model, model) && profile.key.name == name)
-            {
-                existing.volume_adjustments = values;
-            } else {
-                library.snapshot.equalizer_profiles.push(EqualizerProfile {
-                    key: ProfileKey {
-                        model: stored_model_code(model).to_owned(),
-                        name,
-                    },
-                    volume_adjustments: values,
-                });
-            }
+            upsert_equalizer_profile(&mut library, model, name, values);
         }
         Some(library)
     })

@@ -538,11 +538,11 @@ msgstr "Tela do estojo"
 msgid "Status"
 msgstr "Estado"
 
-msgid "Connected devices"
-msgstr "Dispositivos conectados"
+msgid "Sources"
+msgstr "Fontes"
 
-msgid "The modes the ambient sound mode action switches between."
-msgstr "Os modos entre os quais a ação do modo de som ambiente alterna."
+msgid "Choose which modes the “Sound mode” action cycles through."
+msgstr "Escolha os modos que a ação “Modo de som” alterna."
 
 msgid "The earbud volume limit does not replace guidance on safe listening duration."
 msgstr "O limite de volume dos fones não substitui as orientações sobre o tempo seguro de audição."
@@ -1180,9 +1180,6 @@ msgstr "Faixa Anterior"
 
 msgid "Next song"
 msgstr "Próxima Faixa"
-
-msgid "Ambient sound mode"
-msgstr "Modo Som Ambiente"
 
 msgid "Voice assistant"
 msgstr "Assistente de Voz"

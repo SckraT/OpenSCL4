@@ -279,7 +279,7 @@ internal fun NumericEqualizerSheet(
 internal fun SaveEqualizerDialog(existingNames: List<String>, onDismiss: () -> Unit, onSave: (String) -> Unit) {
     var name by rememberSaveable { mutableStateOf("") }
     var confirmOverwrite by rememberSaveable { mutableStateOf(false) }
-    val trimmedName = name.trim()
+    val writeName = remember(name, existingNames) { profileWriteName(name, existingNames) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.sound_profile_save)) },
@@ -297,7 +297,7 @@ internal fun SaveEqualizerDialog(existingNames: List<String>, onDismiss: () -> U
                 )
                 if (confirmOverwrite) {
                     Text(
-                        stringResource(R.string.sound_profile_overwrite_warning, trimmedName),
+                        stringResource(R.string.sound_profile_overwrite_warning, writeName),
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
@@ -305,14 +305,14 @@ internal fun SaveEqualizerDialog(existingNames: List<String>, onDismiss: () -> U
         },
         confirmButton = {
             TextButton(
-                enabled = trimmedName.isNotEmpty(),
+                enabled = writeName.isNotEmpty(),
                 onClick = {
-                    if (trimmedName in existingNames &&
+                    if (writeName in existingNames &&
                         !confirmOverwrite
                     ) {
                         confirmOverwrite = true
                     } else {
-                        onSave(trimmedName)
+                        onSave(writeName)
                     }
                 },
             ) {

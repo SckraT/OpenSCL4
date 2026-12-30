@@ -538,11 +538,11 @@ msgstr "Layar casing"
 msgid "Status"
 msgstr "Status"
 
-msgid "Connected devices"
-msgstr "Perangkat terhubung"
+msgid "Sources"
+msgstr "Sumber"
 
-msgid "The modes the ambient sound mode action switches between."
-msgstr "Mode yang dilalui aksi mode suara sekitar."
+msgid "Choose which modes the “Sound mode” action cycles through."
+msgstr "Pilih mode yang akan diaktifkan secara bergantian oleh tindakan “Mode suara”."
 
 msgid "The earbud volume limit does not replace guidance on safe listening duration."
 msgstr "Batas volume earbud tidak menggantikan panduan tentang lama mendengarkan yang aman."
@@ -1177,9 +1177,6 @@ msgstr "Lagu Sebelumnya"
 
 msgid "Next song"
 msgstr "Lagu Berikutnya"
-
-msgid "Ambient sound mode"
-msgstr "Mode Suara Ambient"
 
 msgid "Voice assistant"
 msgstr "Asisten Suara"

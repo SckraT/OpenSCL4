@@ -77,6 +77,12 @@
     "review": "Remove session references with #587 and reassess package imports for #591.",
     "sha256": "147c20a9fb020be35a4e3266cb3c935e450f21d47f485c0b20918c4803d46a3a"
   },
+  "android/app/src/main/java/com/oppzippy/openscq30/ui/sound/EqualizerProfileTransfer.kt": {
+    "owner": "#591",
+    "reason": "Save and import previews resolve profile keys through the current generated UniFFI binding.",
+    "review": "Remove with the Kotlin and namespace migration in #591.",
+    "sha256": "fb5759b6d1ca58ac9089758f1fea1f1b48cab82835e279237911b3b38bd31f86"
+  },
   "android/app/src/main/java/com/oppzippy/openscq30/ui/sound/ProfileDocumentRead.kt": {
     "owner": "#591",
     "reason": "The Android document reader and regression test share the existing application package until the staged package migration.",
@@ -207,7 +213,7 @@
     "owner": "#593",
     "reason": "The registry keys name existing Android source paths for the staged session and package migrations.",
     "review": "Recompute on each path change and drop this entry with the last affected key in #587 and #591.",
-    "sha256": "fb8199617676011c7cec1a1216cdb7df4945012e17ef88dfb1640769b6a5437f"
+    "sha256": "c979a48e6a8778978f75189c5cb1f0ace508cf0707dc07324e7eb63d8799a1da"
   },
   "scripts/dedup_metrics.py": {
     "owner": "#553",

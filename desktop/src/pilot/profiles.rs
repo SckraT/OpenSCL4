@@ -30,12 +30,12 @@ use openscl4_session::QuickPresetValues;
 use openscq30_lib::{
     client::{
         SettingMap,
-        equalizer::TransferProfile,
+        equalizer::{TransferProfile, profile_write_name, validated_import},
         presets::{PresetStatus, preset_summary},
         saved_presets::{quick_preset_values, saved_curve, stored_mode_name},
         sound_mode::{self, ambient_mode, scale_mode, sound_mode_scale_settings},
     },
-    equalizer_profiles::{ProfileConstraints, validate_profile},
+    equalizer_profiles::ProfileConstraints,
     settings::{Equalizer, Range, Setting, SettingId, Value},
     storage::{QuickPreset as SharedPreset, QuickPresetField as SharedField},
 };
@@ -235,6 +235,17 @@ impl Library {
         presets
     }
 
+    pub(super) fn profile_write_name<'n>(&self, model: ModelDriver, name: &'n str) -> &'n str {
+        profile_write_name(
+            name,
+            self.snapshot()
+                .equalizer_profiles
+                .iter()
+                .filter(|profile| profile.key.model == key_model(model))
+                .map(|profile| profile.key.name.as_str()),
+        )
+    }
+
     /// Saves a profile or replaces the saved values of an existing name and commits the store.
     pub(super) fn save_profile(
         &mut self,
@@ -242,7 +253,10 @@ impl Library {
         name: &str,
         gains: &[i16],
     ) -> Result<(), LibraryError> {
-        let name = checked_name(name)?;
+        let name = self.profile_write_name(model, name);
+        if name.is_empty() {
+            return Err(LibraryError::EmptyName);
+        }
         let profile = EqualizerProfile {
             key: key(model, name),
             volume_adjustments: gains.to_vec(),
@@ -367,31 +381,25 @@ impl Library {
             return Err(LibraryError::NoEqualizer);
         };
         let constraints = ProfileConstraints::from(&equalizer);
-        let mut validated = Vec::with_capacity(profiles.len());
-        for profile in profiles {
-            let name = checked_name(&profile.name)?;
-            let gains = validate_profile(profile, &constraints)
-                .map_err(|_| LibraryError::InvalidProfile)?;
-            validated.push((name.to_owned(), gains));
-        }
+        let validated =
+            validated_import(profiles, &constraints).ok_or(LibraryError::InvalidProfile)?;
         let mut snapshot = self.snapshot().clone();
-        for (name, gains) in &validated {
-            let key = key(model, name);
-            let profile = EqualizerProfile {
-                key: key.clone(),
-                volume_adjustments: gains.clone(),
-            };
+        for (name, volume_adjustments) in validated {
+            let key = key(model, self.profile_write_name(model, name));
             match snapshot
                 .equalizer_profiles
                 .iter_mut()
                 .find(|saved| saved.key == key)
             {
-                Some(saved) => *saved = profile,
-                None => snapshot.equalizer_profiles.push(profile),
+                Some(saved) => saved.volume_adjustments = volume_adjustments,
+                None => snapshot.equalizer_profiles.push(EqualizerProfile {
+                    key,
+                    volume_adjustments,
+                }),
             }
         }
         self.commit(snapshot)?;
-        Ok(validated.len())
+        Ok(profiles.len())
     }
 
     /// Replaces the saved values of an existing preset with the confirmed settings, keeping its enabled fields.
@@ -1273,6 +1281,70 @@ mod tests {
     const VISIBLE_GAINS: [f64; 8] = [-12.0, 0.0, 13.4, 0.0, 0.0, 0.0, 0.0, 0.0];
 
     #[test]
+    fn padded_profile_import_reports_the_replacement_it_commits() {
+        use super::super::app_transfer::{export_text, import_preview};
+
+        let directory = tempfile::tempdir().unwrap();
+        let mut active = library(&directory);
+        let model = ModelDriver::A3954;
+        let equalizer = crate::equalizer::core_equalizer(model).unwrap();
+        active.save_profile(model, "Дом", &[0; 8]).unwrap();
+
+        let text = export_text(&[imported(" Дом ", &VISIBLE_GAINS)]);
+        let preview = import_preview(&text, Some(&equalizer), &["Дом".into()]).unwrap();
+        assert!(!preview.blocked);
+        assert_eq!(preview.items[0].status, 1, "warn before overwriting Дом");
+        assert_eq!(preview.items[0].name.as_str(), "Дом");
+        assert_eq!(active.import_profiles(model, &preview.profiles).unwrap(), 1);
+        let (reopened, error) = Library::open(store(&directory));
+        assert!(error.is_none());
+        let saved = reopened.profiles(model);
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].key.name, "Дом");
+        assert_eq!(saved[0].volume_adjustments, [-120, 0, 134, 0, 0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn legacy_profile_keys_survive_export_and_ambiguous_documents_are_rejected() {
+        use super::super::app_transfer::{export_text, exported_profiles, import_preview};
+
+        let directory = tempfile::tempdir().unwrap();
+        let model = ModelDriver::A3954;
+        let equalizer = crate::equalizer::core_equalizer(model).unwrap();
+        let names = ["Дом".to_owned(), " Дом ".to_owned()];
+        let snapshot = ProfileSnapshot {
+            equalizer_profiles: names
+                .iter()
+                .enumerate()
+                .map(|(i, name)| EqualizerProfile {
+                    key: key(model, name),
+                    volume_adjustments: vec![i as i16 * 10; 8],
+                })
+                .collect(),
+            quick_presets: Vec::new(),
+        };
+        store(&directory).replace(&snapshot).unwrap();
+        let mut active = library(&directory);
+        for name in &names {
+            let selected = active.export_values(model, std::slice::from_ref(name));
+            let text = export_text(&exported_profiles(selected, &equalizer));
+            let preview = import_preview(&text, Some(&equalizer), &names).unwrap();
+            assert_eq!(preview.items[0].name.as_str(), name);
+            assert_eq!(preview.items[0].status, 1);
+            active.import_profiles(model, &preview.profiles).unwrap();
+        }
+        let both = exported_profiles(active.export_values(model, &names), &equalizer);
+        assert_eq!(both.len(), 2);
+        assert!(import_preview(&export_text(&both), Some(&equalizer), &names).is_none());
+        active
+            .import_profiles(model, &both)
+            .expect_err("ambiguous profile names cannot be committed");
+        assert_eq!(store(&directory).load().unwrap(), Some(snapshot));
+        assert!(active.delete_profile(model, " Дом ").unwrap());
+        assert!(active.profile_values(model, "Дом").is_some());
+    }
+
+    #[test]
     fn an_imported_profiles_file_round_trips_through_the_store() {
         let directory = tempfile::tempdir().expect("temporary directory");
         let mut library = library(&directory);
@@ -1330,6 +1402,7 @@ mod tests {
             // Out of the measured -12.0..=+13.4 dB range.
             ("Громкий", vec![20.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
             ("Безымянный", vec![0.0; 8]),
+            (" Должен сохраниться ", vec![0.0; 8]),
         ] {
             let name = if name == "Безымянный" {
                 "  "

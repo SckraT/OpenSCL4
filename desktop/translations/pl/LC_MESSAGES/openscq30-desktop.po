@@ -538,11 +538,11 @@ msgstr "Ekran etui"
 msgid "Status"
 msgstr "Stan"
 
-msgid "Connected devices"
-msgstr "Połączone urządzenia"
+msgid "Sources"
+msgstr "Źródła"
 
-msgid "The modes the ambient sound mode action switches between."
-msgstr "Tryby, między którymi przełącza akcja trybu dźwięku otoczenia."
+msgid "Choose which modes the “Sound mode” action cycles through."
+msgstr "Wybierz tryby, które będzie przełączać działanie „Tryb dźwięku”."
 
 msgid "The earbud volume limit does not replace guidance on safe listening duration."
 msgstr "Limit głośności słuchawek nie zastępuje zaleceń dotyczących bezpiecznego czasu słuchania."
@@ -1183,9 +1183,6 @@ msgstr "Previous song"
 
 msgid "Next song"
 msgstr "Next song"
-
-msgid "Ambient sound mode"
-msgstr "Ambient sound mode"
 
 msgid "Voice assistant"
 msgstr "Voice assistant"

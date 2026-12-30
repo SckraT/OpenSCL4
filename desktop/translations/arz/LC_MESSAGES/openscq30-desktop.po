@@ -538,11 +538,11 @@ msgstr "شاشة العلبة"
 msgid "Status"
 msgstr "الحالة"
 
-msgid "Connected devices"
-msgstr "الأجهزة المتصلة"
+msgid "Sources"
+msgstr "المصادر"
 
-msgid "The modes the ambient sound mode action switches between."
-msgstr "الأوضاع اللي بيبدّل بينها إجراء وضع الصوت المحيط."
+msgid "Choose which modes the “Sound mode” action cycles through."
+msgstr "اختار الأوضاع اللي إجراء «وضع الصوت» بيبدّل بينها."
 
 msgid "The earbud volume limit does not replace guidance on safe listening duration."
 msgstr "حد الصوت في السماعات مش بديل عن نصايح مدة السماع الآمنة."
@@ -1192,9 +1192,6 @@ msgstr "Previous song"
 
 msgid "Next song"
 msgstr "Next song"
-
-msgid "Ambient sound mode"
-msgstr "وضع الصوت المحيط"
 
 msgid "Voice assistant"
 msgstr "Voice assistant"

@@ -538,11 +538,11 @@ msgstr "Case-Display"
 msgid "Status"
 msgstr "Status"
 
-msgid "Connected devices"
-msgstr "Verbundene Geräte"
+msgid "Sources"
+msgstr "Quellen"
 
-msgid "The modes the ambient sound mode action switches between."
-msgstr "Die Modi, zwischen denen die Aktion für den Umgebungsgeräusch-Modus wechselt."
+msgid "Choose which modes the “Sound mode” action cycles through."
+msgstr "Wähle die Modi aus, zwischen denen die Aktion „Klangmodus“ wechselt."
 
 msgid "The earbud volume limit does not replace guidance on safe listening duration."
 msgstr "Die Lautstärkebegrenzung der Ohrhörer ersetzt keine Empfehlungen zur sicheren Hördauer."
@@ -1180,9 +1180,6 @@ msgstr "Vorheriges Lied"
 
 msgid "Next song"
 msgstr "Nächstes Lied"
-
-msgid "Ambient sound mode"
-msgstr "Umgebungsgeräusch-Modus"
 
 msgid "Voice assistant"
 msgstr "Sprachassistent"

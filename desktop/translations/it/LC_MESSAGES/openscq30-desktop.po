@@ -538,11 +538,11 @@ msgstr "Schermo della custodia"
 msgid "Status"
 msgstr "Stato"
 
-msgid "Connected devices"
-msgstr "Dispositivi connessi"
+msgid "Sources"
+msgstr "Sorgenti"
 
-msgid "The modes the ambient sound mode action switches between."
-msgstr "Le modalità tra cui passa l’azione della modalità suono ambientale."
+msgid "Choose which modes the “Sound mode” action cycles through."
+msgstr "Scegli le modalità tra cui passare con l’azione «Modalità audio»."
 
 msgid "The earbud volume limit does not replace guidance on safe listening duration."
 msgstr "Il limite di volume degli auricolari non sostituisce le indicazioni sulla durata di ascolto sicura."
@@ -1180,9 +1180,6 @@ msgstr "Brano precedente"
 
 msgid "Next song"
 msgstr "Brano successivo"
-
-msgid "Ambient sound mode"
-msgstr "Modalità Suono ambientale"
 
 msgid "Voice assistant"
 msgstr "Assistente vocale"

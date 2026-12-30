@@ -431,11 +431,10 @@ impl LibraryBinding {
             .collect();
         let mut offered = Vec::new();
         for (name, profile) in &self.config_profiles {
-            let Ok(name) = profiles::checked_name(name) else {
-                continue;
-            };
+            let name = self.library.profile_write_name(model, name);
             let gains = &profile.volume_offsets;
-            if gains.len() != eq.band_hz.len()
+            if name.is_empty()
+                || gains.len() != eq.band_hz.len()
                 || gains.iter().any(|gain| !(eq.min..=eq.max).contains(gain))
                 || !can_move_curve(model, gains)
                 || crate::equalizer::existing_name(&names, name).is_some()
@@ -1050,6 +1049,7 @@ impl LibraryBinding {
         let Some(curve) = self.current().equalizer else {
             return;
         };
+        let name = self.library.profile_write_name(model, name);
         let existing = self
             .library
             .profiles(model)
@@ -1302,7 +1302,11 @@ impl LibraryBinding {
                 state.set_importing(true);
                 self.import = Some(preview);
             }
-            None => self.set_note(window, TransferNote::NotProfiles, 0),
+            None => {
+                self.import = None;
+                window.global::<AppState>().set_importing(false);
+                self.set_note(window, TransferNote::NotProfiles, 0);
+            }
         }
     }
 

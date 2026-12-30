@@ -5090,7 +5090,7 @@ mod tests {
             (1, "Volume down"),
             (2, "Previous song"),
             (3, "Next song"),
-            (4, "Ambient sound mode"),
+            (4, "Sound mode"),
             (5, "Voice assistant"),
             (6, "Play/pause"),
             (7, "Bass up"),
@@ -10484,6 +10484,48 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     }
 
     #[test]
+    fn source_panel_heading_and_sound_mode_action_match_the_window_language() {
+        element_platform();
+        let files = tempfile::tempdir().unwrap();
+        let (_directory, window, _events) = migrated_window_on(
+            element_window(true, |_| {}),
+            TransferSeams::new(files.path()).setup(),
+            Arc::new(VirtualTestOpener::new()),
+        );
+        window
+            .window()
+            .set_size(slint::LogicalSize::new(1680., 3000.));
+        let actions = window.global::<Actions>();
+        let localized = window.global::<LocalizedText>();
+        for (locale, sources, mode, intro) in [
+            (
+                "en",
+                "Sources",
+                "Sound mode",
+                "Choose which modes the “Sound mode” action cycles through.",
+            ),
+            (
+                "ru",
+                "Источники",
+                "Режим звука",
+                "Выберите режимы, которые переключает действие «Режим звука».",
+            ),
+        ] {
+            slint::select_bundled_translation(locale).unwrap();
+            actions.invoke_navigate(Page::Connections);
+            i_slint_backend_testing::mock_elapsed_time(Duration::from_secs(1));
+            assert!(has_label(&window, sources), "missing heading {sources}");
+            actions.invoke_navigate(Page::Controls);
+            i_slint_backend_testing::mock_elapsed_time(Duration::from_secs(1));
+            for value in ["Sound mode", "Ambient sound mode"] {
+                assert_eq!(localized.invoke_option(value.into()).as_str(), mode);
+            }
+            assert!(has_label(&window, intro), "missing note {intro}");
+        }
+        super::stop();
+    }
+
+    #[test]
     fn import_feedback_reports_the_committed_count_in_both_languages() {
         use i_slint_backend_testing::mock_elapsed_time;
 
@@ -11592,6 +11634,22 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             .expect("the store still reads")
             .expect("the store still exists");
         assert_eq!(before, after, "a blocked import changes no stored record");
+        super::stop();
+    }
+
+    #[test]
+    fn padded_profile_save_requires_confirmation_for_the_actual_store_key() {
+        let (_directory, window, _events, _opener) = migrated_window();
+        let state = window.global::<AppState>();
+        let actions = window.global::<Actions>();
+        state.set_eq_saving(true);
+        actions.invoke_eq_save(format!(" {PROFILE} ").into(), false);
+        assert!(state.get_eq_saving());
+        assert_eq!(state.get_eq_save_problem(), 2);
+        assert_eq!(state.get_eq_save_existing().as_str(), PROFILE);
+        actions.invoke_eq_save(format!(" {PROFILE} ").into(), true);
+        assert!(!state.get_eq_saving());
+        assert_eq!(saved_profile_names(&window), [PROFILE]);
         super::stop();
     }
 

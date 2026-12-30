@@ -43,6 +43,25 @@ class EqualizerProfileTransferTest {
     }
 
     @Test
+    fun importAndSaveUseTheSameNameAndKeepExistingKeysDistinct() {
+        val padded = profile(" Дом ", *flat)
+        val plain = profile("Дом", *flat)
+        val names = listOf("Дом")
+        val item = previewImport(listOf(padded), names, equalizer).single()
+        assertEquals(ImportStatus.Replaces, item.status)
+        assertEquals(plain, item.profile)
+        assertEquals("Дом", profileWriteName(" Дом ", names))
+        assertEquals("Дом", profileWriteName("\u0085Дом\u0085", names))
+        val legacyKeys = listOf(" Дом ", "Дом")
+        assertEquals(" Дом ", profileWriteName(" Дом ", legacyKeys))
+        assertEquals(padded, previewImport(listOf(padded), legacyKeys, equalizer).single().profile)
+        assertEquals(listOf(padded, plain), parseProfiles(profilesJson(listOf(padded, plain))))
+        for (ambiguous in listOf(padded, plain, profile(" ", *flat))) {
+            assertEquals(emptyList<ImportPreviewItem>(), previewImport(listOf(plain, ambiguous), names, equalizer))
+        }
+    }
+
+    @Test
     fun textThatIsNotAProfilesFileIsRejected() {
         assertNull(parseProfiles("hello"))
         assertNull(parseProfiles("""{"name": "not a list"}"""))
@@ -99,7 +118,8 @@ class EqualizerProfileTransferTest {
     fun oldProfilesWithASavedProfileOfTheSameNameWereMovedAlready() {
         val old = LegacyEqualizerProfile("Old", 10, -20, 30, 40, 50, 60, 70, 80)
         val moved = LegacyEqualizerProfile("Moved", 0, 0, 0, 0, 0, 0, 0, 0)
-        assertEquals(listOf(old), unmigratedLegacyProfiles(listOf(old, moved), listOf("Moved")))
+        val padded = LegacyEqualizerProfile(" Moved ", 0, 0, 0, 0, 0, 0, 0, 0)
+        assertEquals(listOf(old), unmigratedLegacyProfiles(listOf(old, moved, padded), listOf("Moved")))
         assertEquals(profile("Old", 1.0, -2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0), old.toTransferProfile())
     }
 }

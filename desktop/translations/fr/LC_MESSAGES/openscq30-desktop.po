@@ -538,11 +538,11 @@ msgstr "Écran du boîtier"
 msgid "Status"
 msgstr "État"
 
-msgid "Connected devices"
-msgstr "Appareils connectés"
+msgid "Sources"
+msgstr "Sources"
 
-msgid "The modes the ambient sound mode action switches between."
-msgstr "Les modes entre lesquels bascule l’action du mode de son ambiant."
+msgid "Choose which modes the “Sound mode” action cycles through."
+msgstr "Choisissez les modes à parcourir avec l’action « Mode sonore »."
 
 msgid "The earbud volume limit does not replace guidance on safe listening duration."
 msgstr "La limite de volume des écouteurs ne remplace pas les recommandations sur la durée d’écoute sans risque."
@@ -1180,9 +1180,6 @@ msgstr "Previous song"
 
 msgid "Next song"
 msgstr "Next song"
-
-msgid "Ambient sound mode"
-msgstr "Ambient sound mode"
 
 msgid "Voice assistant"
 msgstr "Voice assistant"

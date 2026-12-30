@@ -538,11 +538,11 @@ msgstr "Экран кейса"
 msgid "Status"
 msgstr "Состояние"
 
-msgid "Connected devices"
-msgstr "Подключённые устройства"
+msgid "Sources"
+msgstr "Источники"
 
-msgid "The modes the ambient sound mode action switches between."
-msgstr "Режимы, которые перебирает действие «Режим окружающего звука»."
+msgid "Choose which modes the “Sound mode” action cycles through."
+msgstr "Выберите режимы, которые переключает действие «Режим звука»."
 
 msgid "The earbud volume limit does not replace guidance on safe listening duration."
 msgstr "Ограничение наушников не заменяет рекомендации по безопасной длительности прослушивания."
@@ -1184,9 +1184,6 @@ msgstr "Предыдущий трек"
 msgid "Next song"
 msgstr "Следующий трек"
 
-msgid "Ambient sound mode"
-msgstr "Режим окружающего звука"
-
 msgid "Voice assistant"
 msgstr "Голосовой помощник"
 
@@ -1601,9 +1598,6 @@ msgstr "Выключить"
 
 msgid "Multipoint"
 msgstr "Многоточечное подключение"
-
-msgid "Sources"
-msgstr "Источники"
 
 msgid "Atmospheric"
 msgstr "Атмосферное давление"

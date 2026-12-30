@@ -312,7 +312,7 @@ export global PanelText {
         if kind == PanelKind.cycle { return @tr("Switching modes"); }
         if kind == PanelKind.case-screen { return @tr("Case screen"); }
         if kind == PanelKind.case-status { return @tr("Status"); }
-        if kind == PanelKind.dual-devices { return @tr("Connected devices"); }
+        if kind == PanelKind.dual-devices { return @tr("Sources"); }
         return "";
     }
 
@@ -326,7 +326,7 @@ export global PanelText {
     }
 
     public pure function intro(kind: PanelKind) -> string {
-        if kind == PanelKind.cycle { return @tr("The modes the ambient sound mode action switches between."); }
+        if kind == PanelKind.cycle { return @tr("Choose which modes the “Sound mode” action cycles through."); }
         return "";
     }
 

@@ -538,11 +538,11 @@ msgstr "Pantalla del estuche"
 msgid "Status"
 msgstr "Estado"
 
-msgid "Connected devices"
-msgstr "Dispositivos conectados"
+msgid "Sources"
+msgstr "Fuentes"
 
-msgid "The modes the ambient sound mode action switches between."
-msgstr "Los modos entre los que cambia la acción del modo de sonido ambiente."
+msgid "Choose which modes the “Sound mode” action cycles through."
+msgstr "Elige los modos entre los que alterna la acción «Modo de sonido»."
 
 msgid "The earbud volume limit does not replace guidance on safe listening duration."
 msgstr "El límite de volumen de los auriculares no sustituye las recomendaciones sobre el tiempo de escucha seguro."
@@ -1180,9 +1180,6 @@ msgstr "Canción anterior"
 
 msgid "Next song"
 msgstr "Siguiente canción"
-
-msgid "Ambient sound mode"
-msgstr "Modo de sonido ambiente"
 
 msgid "Voice assistant"
 msgstr "Asistente de voz"
