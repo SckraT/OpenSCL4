@@ -23,6 +23,33 @@ export { RowKind, SettingRow, PanelKind, SettingsPanel, ModeOption, ToastKind, B
 export { PresetTarget } from "types.slint";
 export { LocalizedText } from "components/localized.slint";
 
+// The shell's responsive allocation, shared by its real window and the boundary tests.
+export global PageWidthRules {
+    out property <length> expanded-sidebar-width: 236px * Theme.content-scale;
+    // Spend only the additional width beyond the compact rail's breakpoint: expanding the navigation
+    // must not take back space the page already had (#621). The window reveals the labels only once
+    // the full scaled column fits; the rail and its tab instances stay in place during the transition.
+    public pure function sidebar-width(window-width: length) -> length {
+        return min(expanded-sidebar-width, 68px + max(0px, window-width - 1030px));
+    }
+    // Increase the two page margins using only additional viewport width. The viewport already excludes
+    // the scroll gutter; both padding and column selection use it, not the outer window width.
+    public pure function page-padding(viewport-width: length) -> length {
+        return min(Theme.space-7, Theme.space-5 + max(0px, viewport-width - 720px * Theme.content-scale) / 2);
+    }
+    public pure function page-width(viewport-width: length) -> length {
+        return max(0px, viewport-width - 2 * PageWidthRules.page-padding(viewport-width));
+    }
+    // Inner content widths, excluding the gutter and both margins. These retain the room the existing
+    // 900/860 px outer breakpoints provided at 100 %, and scale with the content (#341, #312).
+    public pure function wide-page(page-width: length) -> bool {
+        return page-width > 832px * Theme.content-scale;
+    }
+    public pure function wide-section(page-width: length) -> bool {
+        return page-width > 792px * Theme.content-scale;
+    }
+}
+
 export component AppWindow inherits Window {
     title: (AppState.connection == Connection.connected && AppState.page != Page.devices && AppState.page != Page.settings
         && AppState.page != Page.diagnostics
@@ -37,13 +64,11 @@ export component AppWindow inherits Window {
     default-font-size: Theme.font-body;
     icon: @image-url("icons/app.svg");
 
-    private property <bool> compact: root.width <= 1030px;
-    // The two-column breakpoints: Settings, Equalizer, Quick presets and Overview put an aside beside the main
-    // column, and the device section pages do the same with their own thresholds. The room the pages' scaled content
-    // needs grows with the content scale, so the threshold is multiplied by it as well: a raised scale folds a page
-    // into one column instead of squeezing the main column until its controls leave the panel (#341, #312).
-    private property <bool> wide-page: root.width - sidebar.width > 900px * Theme.content-scale;
-    private property <bool> wide-section: root.width - sidebar.width > 860px * Theme.content-scale;
+    private property <length> sidebar-width: PageWidthRules.sidebar-width(root.width);
+    private property <length> page-padding: PageWidthRules.page-padding(scroll.visible-width);
+    private property <length> page-width: PageWidthRules.page-width(scroll.visible-width);
+    private property <bool> wide-page: PageWidthRules.wide-page(root.page-width);
+    private property <bool> wide-section: PageWidthRules.wide-section(root.page-width);
     // The diagnostics page is a page of the whole window, not of the connected device: it has its own steps and no
     // connection banner, so it is not a device page.
     private property <bool> device-page: AppState.page != Page.devices && AppState.page != Page.settings
@@ -59,10 +84,10 @@ export component AppWindow inherits Window {
 
     // placed by hand: the sidebar's width follows the window's, so it must not be part of the window's own layout
     sidebar := Sidebar {
-        compact: root.compact;
+        compact: root.sidebar-width < PageWidthRules.expanded-sidebar-width;
         x: 0px;
         y: 0px;
-        width: root.compact ? 68px : 236px * Theme.content-scale;
+        width: root.sidebar-width;
         height: root.height;
     }
     Rectangle {
@@ -75,7 +100,7 @@ export component AppWindow inherits Window {
                 vertical-stretch: 1;
                 content := VerticalLayout {
                     width: scroll.visible-width;
-                    padding: (root.width <= 800px * Theme.content-scale ? 20px : 28px) * Theme.content-scale;
+                    padding: root.page-padding;
                     padding-top: 24px;
                     spacing: 16px;
                     alignment: start;

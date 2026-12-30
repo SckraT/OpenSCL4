@@ -299,29 +299,24 @@ export component SectionPage inherits VerticalLayout {
     // height and the window's own ScrollArea owns the overflow, so an aside is never cut by a height some column
     // happened to need.
     PageHeading { page: root.page; }
-    if root.wide: HorizontalLayout {
-        spacing: 20px;
-        alignment: stretch;
-        // the settings take most of the width, the side column at most a third; set widths, so that what the
-        // settings say does not move the edge between them
+    // Keep the same controls when the aside moves below the main column: rebuilding either column
+    // on a resize would discard keyboard focus and the control's local input state.
+    GridLayout {
+        spacing: root.wide ? 20px : 16px;
         MainColumn {
+            row: 0;
+            col: 0;
             page: root.page;
-            width: parent.width - parent.spacing - aside.width;
+            width: root.wide ? parent.width - parent.spacing - aside.width : parent.width;
+            height: self.preferred-height;
         }
         aside := AsideColumn {
+            row: root.wide ? 0 : 1;
+            col: root.wide ? 1 : 0;
             page: root.page;
-            width: max(280px, min(420px, parent.width * 0.36));
-        }
-    }
-    if !root.wide: VerticalLayout {
-        spacing: 16px;
-        MainColumn {
-            page: root.page;
-            width: parent.width;
-        }
-        AsideColumn {
-            page: root.page;
-            width: parent.width;
+            width: root.wide ? max(280px, min(420px, parent.width * 0.36)) : parent.width;
+            // Measure at the actual width; a shorter grid row would clip the aside's final line (#355).
+            height: self.preferred-height;
         }
     }
 }
