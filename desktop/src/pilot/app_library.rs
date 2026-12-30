@@ -43,6 +43,7 @@ use crate::{
 
 use super::{
     Dispatch, Event,
+    app_eq::EqBinding,
     app_session::SessionRef,
     app_transfer::{self, ImportPreview},
     audio::{self, Area},
@@ -75,9 +76,15 @@ pub(super) enum LibraryRequest {
     Profile(String),
 }
 
+pub(super) struct Setup {
+    pub(super) store: profiles::Store,
+    pub(super) transfer: app_transfer::Setup,
+}
+
 /// The saved profiles and quick presets of the confirmed model, as the existing pages show them.
 pub(super) struct LibraryBinding {
     session: SessionRef,
+    eq: EqBinding,
     runtime: tokio::runtime::Handle,
     dispatch: Dispatch,
     banner: BannerBinding,
@@ -142,12 +149,12 @@ pub(super) struct LibraryBinding {
 
 impl LibraryBinding {
     pub(super) fn new(
-        store: profiles::Store,
+        Setup { store, transfer }: Setup,
         session: SessionRef,
         runtime: tokio::runtime::Handle,
         dispatch: Dispatch,
         banner: BannerBinding,
-        transfer: app_transfer::Setup,
+        eq: EqBinding,
         notice_clock: TrayNoticeClock,
     ) -> Self {
         let profiles::Store {
@@ -157,6 +164,7 @@ impl LibraryBinding {
         } = store;
         Self {
             session,
+            eq,
             runtime,
             dispatch,
             banner,
@@ -283,6 +291,8 @@ impl LibraryBinding {
         if !self.connection_ready || generation_changed {
             // A watch receiver can skip the disconnect and see the next Ready directly.
             // Matching values on that link do not establish an application there.
+            // Keep the old result available for an interruption notice only until the next request.
+            self.busy = false;
             self.last_applied = None;
             self.pending_preset_revision = None;
             self.tray_presets.connection_left_ready();
@@ -870,8 +880,11 @@ impl LibraryBinding {
             }
         };
         self.busy = true;
-        self.pending = Some(token);
         self.waiting = Some(waiting);
+        if values.equalizer.is_some() {
+            self.eq.begin_curve(window, &token);
+        }
+        self.pending = Some(token);
         // The page names the fields this application leaves out while the session confirms the rest.
         self.skipped = i32::try_from(skipped).unwrap_or(i32::MAX);
         self.partial = false;
@@ -886,7 +899,10 @@ impl LibraryBinding {
 
     /// Publishes the typed end of one library command.
     pub(super) fn apply_report(&mut self, window: &AppWindow, report: audio::Report) {
-        let Some(token) = self.pending.take() else {
+        let Some(token) = self
+            .pending
+            .take_if(|pending| pending.generation() == report.generation)
+        else {
             return;
         };
         let requested = self.pending_values.take();
@@ -929,6 +945,7 @@ impl LibraryBinding {
             self.partial = partial;
             self.preset_confirmed = confirmed_fields;
         }
+        self.eq.finish_curve(window, &token);
         let tone = tone_of_end(&report.end);
         match tone {
             None => {

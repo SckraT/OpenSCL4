@@ -191,8 +191,24 @@ impl Backend {
                     }
                 }
             }
-            // The library applies a saved profile or preset through the same typed command as the rest of the
-            // window; a result without a pending library command belongs to the equalizer page and is ignored here.
+            Event::FactoryPresetFinished {
+                token,
+                tone,
+                snapshot_revision,
+            } => {
+                if token.epoch() == self.epoch
+                    && token.generation() == self.generation
+                    && let Some(window) = self.window()
+                {
+                    self.observe_snapshot_revision(token.generation(), snapshot_revision);
+                    self.publish_latest_snapshot();
+                    self.eq.finish_curve(&window, &token);
+                    match tone {
+                        None => self.banner.succeed(&window, token),
+                        Some(tone) => self.banner.fail(&window, token, tone),
+                    }
+                }
+            }
             Event::AudioFinished { epoch, report } => {
                 if epoch == self.epoch
                     && let Some(window) = self.window()

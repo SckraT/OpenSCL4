@@ -512,6 +512,7 @@ fn start(
         runtime.handle().clone(),
         numbers,
         banner.clone(),
+        dispatch.clone(),
     );
     let modes = ModesBinding::new(
         session.clone(),
@@ -528,12 +529,15 @@ fn start(
     );
     let clipboard = transfer.set_clipboard_text.clone();
     let library = LibraryBinding::new(
-        library,
+        app_library::Setup {
+            store: library,
+            transfer,
+        },
         session.clone(),
         runtime.handle().clone(),
         dispatch.clone(),
         banner.clone(),
-        transfer,
+        eq.clone(),
         notice_clock,
     );
     let diagnostics = DiagnosticsBinding::new(
@@ -1550,6 +1554,7 @@ fn overview_fingerprint(
 #[cfg(test)]
 #[path = "../bindings/tests"]
 mod tests {
+    mod acceptance;
     mod dialogs;
     mod sidebar;
 
@@ -7458,6 +7463,8 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         /// Drops the next sound-mode write before it reaches the device, so no acknowledgement or read-back of
         /// the requested mode can arrive while the link stays up.
         swallow_next_mode_write: AtomicBool,
+        swallow_next_curve: AtomicBool,
+        reorder_sources: AtomicBool,
         /// Holds the next inbound chunk after a mode write until the test releases its gate, so a command's
         /// completion can be ordered explicitly against another command and its snapshots.
         arm_next_mode_reply: AtomicBool,
@@ -7572,15 +7579,15 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         fn open(&self, entry: &DeviceEntry) -> lifecycle::OpenFuture {
             self.ledger.opens.fetch_add(1, SeqCst);
             let model = entry.model;
+            let mac = entry
+                .saved_mac()
+                .unwrap_or_else(|| RedactedMac::from_octets([0; 6]));
             let ledger = Arc::clone(&self.ledger);
             let handles = Arc::clone(&self.handles);
             Box::pin(async move {
                 let handle = SessionRunner::start_with_policy(
                     RecordingProvider { model, ledger },
-                    ConnectTarget {
-                        mac: RedactedMac::from_octets([0; 6]),
-                        service: None,
-                    },
+                    ConnectTarget { mac, service: None },
                     ReconnectPolicy::Internal,
                 );
                 handles
@@ -7604,10 +7611,24 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             target: &ConnectTarget,
         ) -> Result<Box<dyn TransportLink>, TransportError> {
             let inner: Box<dyn TransportProvider> = match self.model {
+                ModelDriver::A3954
+                    if target.mac
+                        == RedactedMac::from_octets(
+                            crate::test_window::identifiers::CONTROL_DEVICE_MAC,
+                        ) =>
+                {
+                    Box::new(crate::test_window::identifiers::ControlIdentifiers {
+                        one_earbud: false,
+                    })
+                }
                 ModelDriver::A3954 => Box::new(VirtualSoundcoreDevice),
+                ModelDriver::A3062 if self.ledger.reorder_sources.load(SeqCst) => {
+                    Box::new(VirtualA3062::with_reordered_peers())
+                }
                 ModelDriver::A3062 => Box::new(VirtualA3062),
                 ModelDriver::A3945 => Box::new(VirtualA3945),
                 ModelDriver::A3949 => Box::new(VirtualA3949),
+                ModelDriver::A3909 => Box::new(VirtualA3909),
                 ModelDriver::A3936 => Box::new(VirtualA3936),
                 _ => return Err(TransportError::DeviceNotFound),
             };
@@ -7665,6 +7686,9 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             let mut drop_after = false;
             let mut swallow = false;
             if let Some(frame) = recorded_frame(&data) {
+                if frame.command == EQUALIZER_COMMAND {
+                    swallow = self.ledger.swallow_next_curve.swap(false, SeqCst);
+                }
                 if frame.command == SOUND_MODE_COMMAND {
                     if self.ledger.arm_next_mode_reply.swap(false, SeqCst) {
                         self.ledger.gate_next_mode_reply.store(true, SeqCst);
