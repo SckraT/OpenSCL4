@@ -47,11 +47,11 @@ equalizer-import-export = Equalizer Import/Export
 device-information = Device Information
 miscellaneous = Miscellaneous
 
-ambient-sound-mode = Ambient Sound Mode
+ambient-sound-mode = Sound mode
 transparency-mode = Transparency Mode
 noise-canceling-mode = Noise Canceling Mode
 custom-noise-canceling = Custom Noise Canceling
-preset-profile = Preset Profile
+preset-profile = Factory presets
 custom-profile = Custom Profile
 volume-adjustments = Volume Adjustments
 import-custom-equalizer-profiles = Import Custom Profiles
@@ -236,8 +236,8 @@ softest = Softest
 medium = Medium
 firmest = Firmest
 
-dual-connections = Dual Connections
-dual-connections-devices = Dual Connections Devices
+dual-connections = Multipoint
+dual-connections-devices = Sources
 
 fixed = Fixed
 head-tracking = Head Tracking

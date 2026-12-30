@@ -28,6 +28,21 @@ class EqualizerProfileTransferTest {
     }
 
     @Test
+    fun crossesTheDesktopProfileExchangeContract() {
+        val reference = requireNotNull(javaClass.getResource("/profile_exchange.json")).readText().trim()
+        val profiles = listOf(
+            profile("В дороге", -12.0, 0.0, 13.4, 0.0, 0.0, 0.0, 0.0, 0.0),
+            profile("Тихий", *flat),
+        )
+        assertEquals(profiles, parseProfiles(reference))
+        assertEquals(reference, profilesJson(profiles))
+        assertEquals(
+            listOf(ImportStatus.Replaces, ImportStatus.New),
+            previewImport(profiles, listOf("В дороге"), equalizer).map { it.status },
+        )
+    }
+
+    @Test
     fun textThatIsNotAProfilesFileIsRejected() {
         assertNull(parseProfiles("hello"))
         assertNull(parseProfiles("""{"name": "not a list"}"""))

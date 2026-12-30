@@ -316,8 +316,8 @@ private fun SettingsContent(
                     if (modularPilot != null) {
                         SettingsDivider()
                         SettingsAction(
-                            title = stringResource(R.string.modular_pilot_entry_title),
-                            description = stringResource(R.string.modular_pilot_entry_description),
+                            title = stringResource(R.string.modular_demo_entry_title),
+                            description = stringResource(R.string.modular_demo_entry_description),
                             icon = R.drawable.devices_other_24px,
                             onClick = modularPilot,
                         )

@@ -747,8 +747,8 @@ msgstr "Bandas do equalizador: {}"
 msgid "Equalizer curve. Drag to adjust a frequency, or use the sliders below."
 msgstr "Curva do equalizador. Arraste para ajustar uma frequência ou use os controles deslizantes abaixo."
 
-msgid "This device only supports the built-in equalizer profiles."
-msgstr "Este dispositivo só aceita os perfis de equalizador integrados."
+msgid "This device only supports factory equalizer presets."
+msgstr "Este dispositivo só é compatível com as predefinições de fábrica do equalizador."
 
 msgid "Values in decibels, from {} to {} dB"
 msgstr "Valores em decibéis, de {} a {} dB"
@@ -771,8 +771,8 @@ msgstr "Mudar o equalizador desliga o áudio espacial."
 msgid "Drag the points on the chart, move the sliders with ↑ ↓ or type the values."
 msgstr "Arraste os pontos do gráfico, mova os controles com ↑ ↓ ou digite os valores."
 
-msgid "My profiles"
-msgstr "Meus perfis"
+msgid "Equalizer profiles"
+msgstr "Perfis do equalizador"
 
 msgid "Save the current sound to come back to it later."
 msgstr "Salve o som atual para voltar a ele depois."
@@ -813,8 +813,8 @@ msgstr "Mover"
 msgid "Import and export"
 msgstr "Importação e exportação"
 
-msgid "Share profiles, keep them in a file or move them to another computer."
-msgstr "Compartilhe perfis, guarde-os em um arquivo ou leve-os para outro computador."
+msgid "Share profiles, keep them in a file or move them to another phone or computer."
+msgstr "Compartilhe perfis, salve-os em um arquivo ou transfira-os para outro celular ou computador."
 
 msgid "Import"
 msgstr "Importação"
@@ -936,6 +936,9 @@ msgstr "Aplicar"
 
 msgid "Edit"
 msgstr "Editar"
+
+msgid "Last applied preset"
+msgstr "Última predefinição aplicada"
 
 msgid "Matches current settings"
 msgstr "Igual às configurações atuais"

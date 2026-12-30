@@ -55,7 +55,7 @@ export global EqText {
                 : @tr("Equalizer values are unavailable for this device.");
         }
         if outcome == EqOutcome.not-ready { return @tr("The device is still nearby. Settings will return when it reconnects."); }
-        if outcome == EqOutcome.invalid { return @tr("This device only supports the built-in equalizer profiles."); }
+        if outcome == EqOutcome.invalid { return @tr("This device only supports factory equalizer presets."); }
         if outcome == EqOutcome.unconfirmed { return @tr("The change was sent, but the device did not confirm it. The last confirmed curve is shown."); }
         return "";
     }
@@ -299,7 +299,7 @@ component BandsPanel inherits Panel {
     }
     EqualizerChart { editable: !AppState.eq-read-only; }
     if AppState.eq-read-only: Text {
-        text: @tr("This device only supports the built-in equalizer profiles.");
+        text: @tr("This device only supports factory equalizer presets.");
         color: Theme.muted;
         font-size: Theme.font-small;
         wrap: word-wrap;
@@ -472,7 +472,7 @@ component ProfileRow inherits Rectangle {
 component SavedProfiles inherits Panel {
     in property <bool> enabled: true;
     PanelHeading {
-        text: @tr("My profiles");
+        text: @tr("Equalizer profiles");
         icon: Icons.save;
     }
     if AppState.eq-profiles.length == 0: Text {
@@ -643,7 +643,7 @@ component TransferPanel inherits Panel {
         icon: Icons.folder;
     }
     Text {
-        text: @tr("Share profiles, keep them in a file or move them to another computer.");
+        text: @tr("Share profiles, keep them in a file or move them to another phone or computer.");
         color: Theme.muted;
         font-size: Theme.font-small;
         wrap: word-wrap;

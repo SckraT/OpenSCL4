@@ -77,7 +77,7 @@ import kotlinx.coroutines.withContext
 
 private const val EXPORT_SELECTION = "exportCustomEqualizerProfiles"
 private const val EXPORT_OUTPUT = "exportCustomEqualizerProfilesOutput"
-private const val EXPORT_FILE_NAME = "openscq30-equalizer-profiles.json"
+private const val EXPORT_FILE_NAME = "openscl4-equalizer-profiles.json"
 private const val MAX_IMPORT_BYTES = 1024 * 1024
 
 /**
@@ -411,7 +411,8 @@ internal fun ProfileTransferSection(
                     }) { ActionLabel(R.drawable.content_paste_24px, R.string.sound_profile_paste) }
                     OutlinedButton(
                         enabled = enabled,
-                        onClick = { openLauncher.launch(arrayOf("application/json", "text/*")) },
+                        // The contents, not a provider's filename or MIME guess, determine whether this is a profile file.
+                        onClick = { openLauncher.launch(arrayOf("*/*")) },
                     ) {
                         ActionLabel(R.drawable.folder_open_24px, R.string.sound_profile_open_file)
                     }

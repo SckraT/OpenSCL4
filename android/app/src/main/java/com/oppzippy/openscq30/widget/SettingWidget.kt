@@ -304,7 +304,7 @@ private fun Content(
 
                     SettingWidgetState.Disconnected -> context.getString(R.string.disconnected)
                 }
-                TitleBar(startIcon = ImageProvider(R.drawable.openscq30_logo_foreground), title = title)
+                TitleBar(startIcon = ImageProvider(R.drawable.openscl4_logo_foreground), title = title)
             },
         ) {
             when (state) {

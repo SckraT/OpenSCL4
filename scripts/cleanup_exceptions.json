@@ -81,7 +81,7 @@
     "owner": "#555",
     "reason": "One shared link credits the project by Kyle Scheuing and contributors in every locale.",
     "review": "Check the attribution and destination when changing the link or moving it.",
-    "sha256": "a4adbf337852bb88a794e53763f69ad4b0f401c5378044552db3d66ccba87635"
+    "sha256": "bd6412ecff0de415346e356f53bc43e90077840b6eb22772dc94602684bb74a3"
   },
   "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ClosedModeSystemSurfacesRobolectricTest.kt": {
     "owner": "#587",
@@ -137,6 +137,12 @@
     "review": "Remove with the Kotlin and namespace migration in #591.",
     "sha256": "90c334cca0a7e61f382ae0f6af49548dcaf6eb1538b87b5902e3d51afb2cd262"
   },
+  "desktop/src/pilot/app_transfer.rs": {
+    "owner": "#582",
+    "reason": "An explicit historical filename in the regression test proves legacy files remain accepted.",
+    "review": "Keep only the compatibility input; revisit with the staged Desktop path migration.",
+    "sha256": "060e59a7d6050af53efd67b22c279506a225810df9255e6652f095f3f73c0e72"
+  },
   "desktop/ui/pages/settings.slint": {
     "owner": "#555",
     "reason": "Original project attribution and link to Kyle Scheuing and contributors.",
@@ -189,12 +195,18 @@
     "owner": "#593",
     "reason": "The registry keys name existing Android source paths for the staged session and package migrations.",
     "review": "Recompute on each path change and drop this entry with the last affected key in #587 and #591.",
-    "sha256": "4595c1886cb4e656e4cfa7aa2dbe64003f0873502d6405d701220dae48910151"
+    "sha256": "075a0b8b840ae895648a11f4e33fd8bd79ac6e2cc07061fa689019e047ca490a"
   },
   "scripts/dedup_metrics.py": {
     "owner": "#553",
     "reason": "Reproduce the original four-area measurement on the pinned source snapshot.",
     "review": "Remove the old selection when comparison with the pre-migration snapshot is retired.",
     "sha256": "e9d99903c774ade73dd4613b578773c74b77182fd29ee78031fa40ffb0ba8122"
+  },
+  "scripts/tests/test_client_surface_names.py": {
+    "owner": "#582",
+    "reason": "Negative names checks, existing technical paths and upstream credit verify current client-facing identity.",
+    "review": "Remove technical path references after the staged path renames; retain the compatibility and attribution checks.",
+    "sha256": "7ae432043974a678b3e1860348b06be43dde975d17a0755597c5c00ba1cfa3c8"
   }
 }

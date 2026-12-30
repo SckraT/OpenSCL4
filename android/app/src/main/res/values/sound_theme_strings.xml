@@ -11,7 +11,7 @@
     <string name="sound_notification_controls_description">Control your device outside the app</string>
     <string name="sound_widget">Home screen widget</string>
     <string name="sound_widget_description">Presets and frequently used settings</string>
-    <string name="sound_widget_help">Touch and hold an empty area of your home screen, choose Widgets, then add the OpenSCQ30 widget. Connect to your headphones to configure its controls.</string>
+    <string name="sound_widget_help">If the widget disappeared after an update, touch and hold an empty area of your home screen, choose Widgets, and add OpenSCL4. Connect your device to configure the controls and compact layout. To restore the LDAC tile, expand Quick Settings, tap Edit, and drag the LDAC tile into the active tiles. Reconnect before using it.</string>
     <string name="sound_auto_connect_description">Reconnect when your headphones are available</string>
     <string name="sound_diagnostics">Diagnostics</string>
     <string name="sound_logs_description">Copy recent app logs to help troubleshoot issues</string>

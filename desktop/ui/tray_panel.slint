@@ -83,7 +83,7 @@ global TrayPanelText {
     // State 1 matches the current settings but was not necessarily applied last; state 2 was applied last and is
     // still in effect. Both words already exist in the window's catalogue and its translations.
     public pure function preset-description(state: int) -> string {
-        if state == 2 { return @tr("Applied"); }
+        if state == 2 { return @tr("Last applied preset"); }
         if state == 1 { return @tr("Matches current settings"); }
         return "";
     }

@@ -10591,7 +10591,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let directory = tempfile::tempdir().expect("temporary configuration directory");
         drop(legacy_database(&directory.path().join(DATABASE_FILE)));
         let seams = TransferSeams::new(directory.path());
-        let import_path = directory.path().join("import.json");
+        let import_path = directory.path().join("import.backup");
         let corrupt_path = directory.path().join("corrupt.json");
         let imported = TransferProfile {
             name: "Импорт".to_owned(),
@@ -10740,6 +10740,13 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             let app = window.global::<AppState>();
             app.get_importing() && app.get_import_items().row_count() == 2
         });
+        assert!(
+            window
+                .global::<AppState>()
+                .get_import_items()
+                .iter()
+                .all(|item| item.status == 1)
+        );
         actions.invoke_eq_import();
         wait(&window, &events, "the re-imported profiles", |window| {
             let app = window.global::<AppState>();

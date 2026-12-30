@@ -96,7 +96,7 @@ class SettingsViewModel @Inject constructor(
 
         val clipboardManager = context.getSystemService<ClipboardManager>()
         if (clipboardManager != null) {
-            clipboardManager.setPrimaryClip(ClipData.newPlainText("OpenSCQ30 logs", logs))
+            clipboardManager.setPrimaryClip(ClipData.newPlainText("OpenSCL4 logs", logs))
         } else {
             toastHandler.add("Failed to get clipboard manager", Toast.LENGTH_SHORT)
         }
@@ -119,7 +119,7 @@ class SettingsViewModel @Inject constructor(
 
         val clipboardManager = context.getSystemService<ClipboardManager>()
         if (clipboardManager != null) {
-            clipboardManager.setPrimaryClip(ClipData.newPlainText("OpenSCQ30 logs", logs))
+            clipboardManager.setPrimaryClip(ClipData.newPlainText("OpenSCL4 logs", logs))
         } else {
             toastHandler.add("Failed to get clipboard manager", Toast.LENGTH_SHORT)
         }

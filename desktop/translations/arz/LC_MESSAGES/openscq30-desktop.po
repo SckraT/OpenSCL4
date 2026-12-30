@@ -747,8 +747,8 @@ msgstr "نطاقات معادل الصوت: {}"
 msgid "Equalizer curve. Drag to adjust a frequency, or use the sliders below."
 msgstr "منحنى معادل الصوت. اسحب علشان تظبط تردد، أو استخدم المؤشرات اللي تحت."
 
-msgid "This device only supports the built-in equalizer profiles."
-msgstr "الجهاز ده بيدعم بروفايلات معادل الصوت المدمجة بس."
+msgid "This device only supports factory equalizer presets."
+msgstr "الجهاز ده بيدعم إعدادات الإيكولايزر الجاهزة من المصنع بس."
 
 msgid "Values in decibels, from {} to {} dB"
 msgstr "القيم بالديسيبل، من {} لـ {} dB"
@@ -771,8 +771,8 @@ msgstr "تغيير معادل الصوت بيقفل الصوت المجسم."
 msgid "Drag the points on the chart, move the sliders with ↑ ↓ or type the values."
 msgstr "اسحب النقط على الرسم، حرّك المؤشرات بـ ↑ ↓ أو اكتب القيم."
 
-msgid "My profiles"
-msgstr "بروفايلاتي"
+msgid "Equalizer profiles"
+msgstr "بروفايلات الإيكولايزر"
 
 msgid "Save the current sound to come back to it later."
 msgstr "احفظ الصوت الحالي علشان ترجعله بعدين."
@@ -813,8 +813,8 @@ msgstr "انقل"
 msgid "Import and export"
 msgstr "الاستيراد والتصدير"
 
-msgid "Share profiles, keep them in a file or move them to another computer."
-msgstr "شارك البروفايلات، احفظها في ملف أو انقلها لكمبيوتر تاني."
+msgid "Share profiles, keep them in a file or move them to another phone or computer."
+msgstr "شارك البروفايلات أو احفظها في ملف أو انقلها لموبايل أو كمبيوتر تاني."
 
 msgid "Import"
 msgstr "استيراد"
@@ -948,6 +948,9 @@ msgstr "طبّق"
 
 msgid "Edit"
 msgstr "تعديل"
+
+msgid "Last applied preset"
+msgstr "آخر إعداد مسبق اتطبق"
 
 msgid "Matches current settings"
 msgstr "زي الإعدادات الحالية"

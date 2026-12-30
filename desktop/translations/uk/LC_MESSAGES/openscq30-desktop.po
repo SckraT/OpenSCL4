@@ -747,8 +747,8 @@ msgstr "Смуги еквалайзера: {}"
 msgid "Equalizer curve. Drag to adjust a frequency, or use the sliders below."
 msgstr "Крива еквалайзера. Перетягніть, щоб змінити частоту, або скористайтеся повзунками нижче."
 
-msgid "This device only supports the built-in equalizer profiles."
-msgstr "Ця модель підтримує лише вбудовані профілі еквалайзера."
+msgid "This device only supports factory equalizer presets."
+msgstr "Цей пристрій підтримує лише заводські пресети еквалайзера."
 
 msgid "Values in decibels, from {} to {} dB"
 msgstr "Значення в децибелах, від {} до {} дБ"
@@ -771,8 +771,8 @@ msgstr "Зміна еквалайзера вимикає просторовий 
 msgid "Drag the points on the chart, move the sliders with ↑ ↓ or type the values."
 msgstr "Перетягуйте точки на графіку, рухайте повзунки клавішами ↑ ↓ або вводьте значення."
 
-msgid "My profiles"
-msgstr "Мої профілі"
+msgid "Equalizer profiles"
+msgstr "Профілі еквалайзера"
 
 msgid "Save the current sound to come back to it later."
 msgstr "Збережіть поточний звук, щоб повернутися до нього пізніше."
@@ -813,8 +813,8 @@ msgstr "Перенести"
 msgid "Import and export"
 msgstr "Імпорт та експорт"
 
-msgid "Share profiles, keep them in a file or move them to another computer."
-msgstr "Діліться профілями, зберігайте їх у файлі чи переносьте на інший комп’ютер."
+msgid "Share profiles, keep them in a file or move them to another phone or computer."
+msgstr "Діліться профілями, зберігайте їх у файлі або переносьте на інший телефон чи комп’ютер."
 
 msgid "Import"
 msgstr "Імпорт"
@@ -939,6 +939,9 @@ msgstr "Застосувати"
 
 msgid "Edit"
 msgstr "Змінити"
+
+msgid "Last applied preset"
+msgstr "Останній застосований пресет"
 
 msgid "Matches current settings"
 msgstr "Збігається з поточними налаштуваннями"

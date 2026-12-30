@@ -747,8 +747,8 @@ msgstr "ইকুয়ালাইজারের ব্যান্ড: {}"
 msgid "Equalizer curve. Drag to adjust a frequency, or use the sliders below."
 msgstr "ইকুয়ালাইজারের বক্ররেখা। একটি ফ্রিকোয়েন্সি সমন্বয় করতে টানুন, অথবা নিচের স্লাইডার ব্যবহার করুন।"
 
-msgid "This device only supports the built-in equalizer profiles."
-msgstr "এই ডিভাইস শুধু বিল্ট-ইন ইকুয়ালাইজার প্রোফাইল সমর্থন করে।"
+msgid "This device only supports factory equalizer presets."
+msgstr "এই ডিভাইস কেবল কারখানার ইকুয়ালাইজার প্রিসেট সমর্থন করে।"
 
 msgid "Values in decibels, from {} to {} dB"
 msgstr "ডেসিবেলে মান, {} থেকে {} dB পর্যন্ত"
@@ -771,8 +771,8 @@ msgstr "ইকুয়ালাইজার বদলালে স্পেশ�
 msgid "Drag the points on the chart, move the sliders with ↑ ↓ or type the values."
 msgstr "গ্রাফের বিন্দু টানুন, ↑ ↓ দিয়ে স্লাইডার সরান বা মান লিখুন।"
 
-msgid "My profiles"
-msgstr "আমার প্রোফাইল"
+msgid "Equalizer profiles"
+msgstr "ইকুয়ালাইজার প্রোফাইল"
 
 msgid "Save the current sound to come back to it later."
 msgstr "বর্তমান সাউন্ড সংরক্ষণ করুন, যাতে পরে ফিরে আসতে পারেন।"
@@ -813,8 +813,8 @@ msgstr "সরান"
 msgid "Import and export"
 msgstr "ইমপোর্ট ও এক্সপোর্ট"
 
-msgid "Share profiles, keep them in a file or move them to another computer."
-msgstr "প্রোফাইল শেয়ার করুন, ফাইলে রাখুন বা অন্য কম্পিউটারে নিয়ে যান।"
+msgid "Share profiles, keep them in a file or move them to another phone or computer."
+msgstr "প্রোফাইল শেয়ার করুন, ফাইলে রাখুন বা অন্য ফোন বা কম্পিউটারে স্থানান্তর করুন।"
 
 msgid "Import"
 msgstr "ইমপোর্ট"
@@ -936,6 +936,9 @@ msgstr "প্রয়োগ করুন"
 
 msgid "Edit"
 msgstr "সম্পাদনা"
+
+msgid "Last applied preset"
+msgstr "সর্বশেষ প্রয়োগ করা প্রিসেট"
 
 msgid "Matches current settings"
 msgstr "বর্তমান সেটিংসের সাথে মিলে যায়"

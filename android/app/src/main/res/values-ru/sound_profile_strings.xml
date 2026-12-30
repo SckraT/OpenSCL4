@@ -4,13 +4,13 @@
     <string name="sound_profile_eq_description">Подберите профиль или настройте каждую частоту.</string>
     <string name="sound_profile_band_count">Полосы эквалайзера: %1$d</string>
     <string name="sound_profile_db">дБ</string>
-    <string name="sound_profile_read_only">Эта модель поддерживает только встроенные профили эквалайзера.</string>
+    <string name="sound_profile_read_only">Эта модель поддерживает только заводские пресеты эквалайзера.</string>
     <string name="sound_profile_connection_read_only">Эквалайзер нельзя изменить, пока устройство переподключается.</string>
     <string name="sound_profile_enter_values">Ввести значения</string>
     <string name="sound_profile_reset">Сбросить</string>
     <string name="sound_profile_save">Сохранить профиль</string>
     <string name="sound_profile_eq_unavailable">Значения эквалайзера для этого устройства недоступны.</string>
-    <string name="sound_profile_saved_profiles">Мои профили</string>
+    <string name="sound_profile_saved_profiles">Профили эквалайзера</string>
     <string name="sound_profile_band_accessibility">%1$s, %2$s дБ</string>
     <string name="sound_profile_chart_description">Кривая эквалайзера. Проведите по графику, чтобы изменить частоту, или используйте ползунки ниже.</string>
     <string name="sound_profile_precise_title">Точная настройка</string>
@@ -23,7 +23,7 @@
     <string name="sound_profile_replace">Заменить профиль</string>
     <string name="sound_profile_save_short">Сохранить</string>
     <string name="sound_profile_transfer_title">Импорт и экспорт</string>
-    <string name="sound_profile_transfer_description">Делитесь профилями, храните их в файле или переносите на другой телефон.</string>
+    <string name="sound_profile_transfer_description">Делитесь профилями, храните их в файле или переносите на другой телефон или компьютер.</string>
     <string name="sound_profile_export_title">Экспорт</string>
     <string name="sound_profile_select_all">Выбрать все</string>
     <string name="sound_profile_share">Поделиться</string>
@@ -58,10 +58,10 @@
         <item quantity="other">Импортировано %d профиля</item>
     </plurals>
     <plurals name="sound_profile_legacy_found">
-        <item quantity="one">%d профиль из старой версии OpenSCQ30</item>
-        <item quantity="few">%d профиля из старой версии OpenSCQ30</item>
-        <item quantity="many">%d профилей из старой версии OpenSCQ30</item>
-        <item quantity="other">%d профиля из старой версии OpenSCQ30</item>
+        <item quantity="one">%d профиль из предыдущей версии</item>
+        <item quantity="few">%d профиля из предыдущей версии</item>
+        <item quantity="many">%d профилей из предыдущей версии</item>
+        <item quantity="other">%d профиля из предыдущей версии</item>
     </plurals>
     <string name="sound_profile_legacy_description">Перенесите их в свои профили, чтобы пользоваться ими с этим устройством.</string>
     <string name="sound_profile_migrate_all">Перенести все</string>

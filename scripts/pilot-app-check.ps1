@@ -1159,6 +1159,7 @@ function New-Library-Words {
         createDescription = if ($Language -eq 'ru') { 'Сохраним текущие настройки. Затем отметьте, какие из них применять.' } else { "We'll save the current settings. Then choose which of them to apply." }
         apply = if ($Language -eq 'ru') { 'Применить' } else { 'Apply' }
         applied = if ($Language -eq 'ru') { 'Применено' } else { 'Applied' }
+        lastApplied = if ($Language -eq 'ru') { 'Последний применённый пресет' } else { 'Last applied preset' }
         matches = if ($Language -eq 'ru') { 'Совпадает с текущими настройками' } else { 'Matches current settings' }
         bands = @(
             (& $hz '100' $false), (& $hz '200' $false), (& $hz '400' $false), (& $hz '800' $false),
@@ -1750,7 +1751,7 @@ function Invoke-ReleaseWindowScenario {
     $confirmName = if ($Language -eq 'ru') { 'Название' } else { 'Name' }
     $confirmCreatePreset = if ($Language -eq 'ru') { 'Создать пресет' } else { 'Create preset' }
     $confirmCreate = if ($Language -eq 'ru') { 'Создать' } else { 'Create' }
-    $confirmProfilesHeading = if ($Language -eq 'ru') { 'Мои профили' } else { 'My profiles' }
+    $confirmProfilesHeading = if ($Language -eq 'ru') { 'Профили эквалайзера' } else { 'Equalizer profiles' }
     $confirmSaveProfileDescription = if ($Language -eq 'ru') { 'Сохраните текущие значения эквалайзера устройства для повторного использования.' } else { 'Save the current device equalizer values as a reusable profile.' }
     $confirmProfileName = '312 profile'
     $confirmPresetName = '312 preset'
@@ -1889,7 +1890,7 @@ closeToTray = false
             Check "the Equalizer page reopens after Delete profile $confirmCase" ($confirmProfileDeleted.Confirmed -and ($confirmProfileLeftTree -match $confirmDevicesPagePattern) -and $confirmProfileScan.Complete -and ($confirmProfileScan.Tree -match $confirmEqPagePattern))
             $confirmProfilePost = Test-DeletionPostcondition -Tree $confirmProfileScan.Tree -DialogPattern $confirmProfileTitlePattern -RequiredPatterns @($confirmEqPagePattern, $confirmProfilePanelPattern, $confirmProfileEmptyPattern) -AbsentPatterns @($confirmProfileMorePattern, $confirmProfileRowPattern)
             Check "Enter on the focused Delete profile action removes the profile $confirmCase" ($confirmProfileScan.Complete -and $confirmProfilePost.Passed)
-            Check "the Delete profile confirmation leaves the empty My profiles state reachable $confirmCase" ($confirmProfileScan.Complete -and ($confirmProfileScan.Tree -match $confirmProfilePanelPattern) -and ($confirmProfileScan.Tree -match $confirmProfileEmptyPattern))
+            Check "the Delete profile confirmation leaves the empty Equalizer profiles state reachable $confirmCase" ($confirmProfileScan.Complete -and ($confirmProfileScan.Tree -match $confirmProfilePanelPattern) -and ($confirmProfileScan.Tree -match $confirmProfileEmptyPattern))
 
             # Delete preset: create one through Quick presets, finish its editor, then use its card menu's Delete.
             Check "the release sidebar opens Quick presets for the confirm run $confirmCase" (Invoke-Named "^$([regex]::Escape($confirmPresetsName))$")
@@ -2613,7 +2614,7 @@ try {
     $bandsTitle = if ($Language -eq 'ru') { 'Полосы эквалайзера: 8' } else { 'Equalizer bands: 8' }
     $rangeTitle = if ($Language -eq 'ru') { 'Значения в децибелах' } else { 'Values in decibels' }
     $ownSettings = if ($Language -eq 'ru') { 'Свои настройки' } else { 'Your own settings' }
-    $myProfiles = if ($Language -eq 'ru') { 'Мои профили' } else { 'My profiles' }
+    $myProfiles = if ($Language -eq 'ru') { 'Профили эквалайзера' } else { 'Equalizer profiles' }
     $saveProfile = if ($Language -eq 'ru') { 'Сохранить профиль' } else { 'Save profile' }
     $resetName = if ($Language -eq 'ru') { 'Сбросить' } else { 'Reset' }
     Check 'the sidebar offers the confirmed Equalizer page' ($null -ne (Find-Element "^$eqName$"))
@@ -2712,7 +2713,7 @@ try {
     # --- the wired device settings pages, in the same window and on the same one session ---
     $pageText = @{
         controls = @{ title = 'Управление|Controls'; marker = 'Однократное нажатие|Single press' }
-        connections = @{ title = 'Подключения|Connections'; marker = 'Двойные подключения|Подключение к двум устройствам|Dual Connections' }
+        connections = @{ title = 'Подключения|Connections'; marker = 'Многоточечное подключение|Multipoint' }
         case = @{ title = 'Кейс|Case'; marker = 'Язык кейса|Case Language' }
         effects = @{ title = 'Звук и эффекты|Sound and effects'; marker = 'LDAC' }
         comfort = @{ title = 'Комфорт|Comfort'; marker = 'Безопасный уровень громкости|Limit High Volume' }
@@ -3837,7 +3838,7 @@ $gridSeededToggles
     $scaleAside = if ($Language -eq 'ru') { 'Ваш цвет' } else { 'Your color' }
     $scaleThemeDark = if ($Language -eq 'ru') { 'Тёмная' } else { 'Dark' }
     $scaleDeviceBlack = if ($Language -eq 'ru') { 'Чёрный' } else { 'Black' }
-    $scaleProfilesTitle = if ($Language -eq 'ru') { 'Мои профили' } else { 'My profiles' }
+    $scaleProfilesTitle = if ($Language -eq 'ru') { 'Профили эквалайзера' } else { 'Equalizer profiles' }
     $scaleSectionName = if ($Language -eq 'ru') { 'Комфорт' } else { 'Comfort' }
     $scaleSectionAside = if ($Language -eq 'ru') { 'Маленькие детали' } else { 'Small details' }
     $scalePresetName = '341 preset'
@@ -4643,7 +4644,7 @@ closeToTray = false
         Check 'the saved P20i record is the confirmed open card' (Wait-Card-Action 'A3949' $openName)
         Check 'the P20i equalizer entry opens from the sidebar' (Invoke-Named "^$eqName$")
         $allProfiles = if ($Language -eq 'ru') { 'Все профили (22)' } else { 'All profiles (22)' }
-        $builtinOnly = if ($Language -eq 'ru') { 'Эта модель поддерживает только встроенные профили эквалайзера.' } else { 'This device only supports the built-in equalizer profiles.' }
+        $builtinOnly = if ($Language -eq 'ru') { 'Эта модель поддерживает только заводские пресеты эквалайзера.' } else { 'This device only supports factory equalizer presets.' }
         $signatureLabel = if ($Language -eq 'ru') { 'Фирменное звучание Soundcore' } else { 'Soundcore Signature' }
         $pianoLabel = if ($Language -eq 'ru') { 'Фортепиано' } else { 'Piano' }
         $p20iEq = Wait-Tree ([regex]::Escape($allProfiles))
@@ -4893,14 +4894,14 @@ overviewLayout = "soundMode,equalizer,quickPresets,controls,comfort,spatial,powe
         $presetApplied = Wait-Tree-Condition {
             param($tree)
             ($tree -match [regex]::Escape("Button name='$($words.applied)'")) -and
-            ($tree -match [regex]::Escape($words.matches))
+            ($tree -match [regex]::Escape($words.lastApplied))
         } 25
         $appliedTree = Dump-Tree 'Quick presets page after applying the saved preset'
         Save-Screenshot 'preset-applied'
         Check 'the applied preset is marked in the confirmed snapshot' ($presetApplied -match [regex]::Escape("Button name='$($words.applied)'"))
         # ... and the same action, now the applied mark that cannot run again, is announced disabled.
         Check 'the applied preset card action is announced disabled' ($appliedTree -match [regex]::Escape("Button name='$($words.applied)' disabled"))
-        Check 'the applied preset matches the confirmed settings' ($presetApplied -match [regex]::Escape($words.matches))
+        Check 'the applied preset is labelled as the last applied preset' ($presetApplied -match [regex]::Escape($words.lastApplied))
         Check 'the preset application needed no error banner' ($appliedTree -notmatch [regex]::Escape("Button name='$libraryRetry'"))
 
         # The session confirmed the preset's fields: the mode and the curve are read back from fresh snapshots.
@@ -4957,7 +4958,7 @@ overviewLayout = "soundMode,equalizer,quickPresets,controls,comfort,spatial,powe
         $presetDeleteTitle = if ($Language -eq 'ru') { 'Удалить пресет?' } else { 'Delete preset?' }
         $presetDeleteDescription = if ($Language -eq 'ru') { "Удалить «$presetName»? Текущие настройки устройства сохранятся." } else { "Delete `u{201C}$presetName`u{201D}? Your current device settings will be kept." }
         $morePreset = if ($Language -eq 'ru') { "Действия с пресетом «$presetName»" } else { "More actions for $presetName" }
-        $profilePanelHeading = if ($Language -eq 'ru') { 'Мои профили' } else { 'My profiles' }
+        $profilePanelHeading = if ($Language -eq 'ru') { 'Профили эквалайзера' } else { 'Equalizer profiles' }
         $presetEmptyText = if ($Language -eq 'ru') { 'Ваш звук — в одном пресете' } else { 'Your sound, in one preset' }
         $deleteEqPagePattern = if ($Language -eq 'ru') { "Text name='Подберите профиль или настройте каждую частоту.'" } else { "Text name='Pick a profile or tune every frequency.'" }
         $deletePresetPagePattern = if ($Language -eq 'ru') { "Text name='Один пресет. Ваши настройки.'" } else { "Text name='One preset. Your settings.'" }

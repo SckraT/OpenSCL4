@@ -89,7 +89,7 @@ component PresetCardView inherits Rectangle {
                 y: (parent.height - self.height) / 2;
             }
             Text {
-                text: @tr("Matches current settings");
+                text: root.applied ? @tr("Last applied preset") : @tr("Matches current settings");
                 color: root.ink;
                 font-size: Theme.font-caption;
                 vertical-alignment: center;

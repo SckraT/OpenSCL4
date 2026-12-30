@@ -747,8 +747,8 @@ msgstr "Ekolayzer bantları: {}"
 msgid "Equalizer curve. Drag to adjust a frequency, or use the sliders below."
 msgstr "Ekolayzer eğrisi. Bir frekansı ayarlamak için sürükleyin ya da aşağıdaki kaydırıcıları kullanın."
 
-msgid "This device only supports the built-in equalizer profiles."
-msgstr "Bu cihaz yalnızca yerleşik ekolayzer profillerini destekler."
+msgid "This device only supports factory equalizer presets."
+msgstr "Bu cihaz yalnızca fabrika ekolayzer ön ayarlarını destekler."
 
 msgid "Values in decibels, from {} to {} dB"
 msgstr "Desibel cinsinden değerler, {} ile {} dB arası"
@@ -771,8 +771,8 @@ msgstr "Ekolayzeri değiştirmek uzamsal sesi kapatır."
 msgid "Drag the points on the chart, move the sliders with ↑ ↓ or type the values."
 msgstr "Grafikteki noktaları sürükleyin, kaydırıcıları ↑ ↓ tuşlarıyla hareket ettirin veya değerleri yazın."
 
-msgid "My profiles"
-msgstr "Profillerim"
+msgid "Equalizer profiles"
+msgstr "Ekolayzer profilleri"
 
 msgid "Save the current sound to come back to it later."
 msgstr "Daha sonra geri dönmek için geçerli sesi kaydedin."
@@ -813,8 +813,8 @@ msgstr "Taşı"
 msgid "Import and export"
 msgstr "İçe ve dışa aktarma"
 
-msgid "Share profiles, keep them in a file or move them to another computer."
-msgstr "Profilleri paylaşın, bir dosyada saklayın ya da başka bir bilgisayara taşıyın."
+msgid "Share profiles, keep them in a file or move them to another phone or computer."
+msgstr "Profilleri paylaşın, dosyada saklayın veya başka bir telefona ya da bilgisayara taşıyın."
 
 msgid "Import"
 msgstr "İçe aktarma"
@@ -936,6 +936,9 @@ msgstr "Uygula"
 
 msgid "Edit"
 msgstr "Düzenle"
+
+msgid "Last applied preset"
+msgstr "Son uygulanan ön ayar"
 
 msgid "Matches current settings"
 msgstr "Geçerli ayarlarla aynı"

@@ -282,11 +282,16 @@ private fun SoundPresetCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    // Only the check mark says the preset was applied, since other presets can match the device too
+                    // A matching preset is not necessarily the one applied last.
                     if (applied) {
                         Icon(painterResource(R.drawable.check_circle_24px), contentDescription = null)
                     }
-                    Text(stringResource(R.string.sound_preset_matches), style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        stringResource(
+                            if (applied) R.string.sound_preset_last_applied else R.string.sound_preset_matches,
+                        ),
+                        style = MaterialTheme.typography.labelLarge,
+                    )
                 }
             }
             FlowRow(

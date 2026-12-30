@@ -747,8 +747,8 @@ msgstr "פסי האיקוולייזר: {}"
 msgid "Equalizer curve. Drag to adjust a frequency, or use the sliders below."
 msgstr "עקומת האיקוולייזר. גרור כדי לכוונן תדר, או השתמש במחוונים למטה."
 
-msgid "This device only supports the built-in equalizer profiles."
-msgstr "מכשיר זה תומך רק בפרופילי האיקוולייזר המובנים."
+msgid "This device only supports factory equalizer presets."
+msgstr "מכשיר זה תומך רק בהגדרות האקולייזר של היצרן."
 
 msgid "Values in decibels, from {} to {} dB"
 msgstr "ערכים בדציבלים, מ-{} עד {} dB"
@@ -771,8 +771,8 @@ msgstr "שינוי האיקוולייזר מכבה את השמע המרחבי."
 msgid "Drag the points on the chart, move the sliders with ↑ ↓ or type the values."
 msgstr "גרור את הנקודות בגרף, הזז את המחוונים עם ↑ ↓ או הקלד ערכים."
 
-msgid "My profiles"
-msgstr "הפרופילים שלי"
+msgid "Equalizer profiles"
+msgstr "פרופילי אקולייזר"
 
 msgid "Save the current sound to come back to it later."
 msgstr "שמור את הצליל הנוכחי כדי לחזור אליו מאוחר יותר."
@@ -813,8 +813,8 @@ msgstr "העבר"
 msgid "Import and export"
 msgstr "ייבוא וייצוא"
 
-msgid "Share profiles, keep them in a file or move them to another computer."
-msgstr "שתף פרופילים, שמור אותם בקובץ או העבר אותם למחשב אחר."
+msgid "Share profiles, keep them in a file or move them to another phone or computer."
+msgstr "שתפו פרופילים, שמרו אותם בקובץ או העבירו אותם לטלפון או למחשב אחר."
 
 msgid "Import"
 msgstr "ייבוא"
@@ -936,6 +936,9 @@ msgstr "החל"
 
 msgid "Edit"
 msgstr "עריכה"
+
+msgid "Last applied preset"
+msgstr "ההגדרה הקבועה האחרונה שהוחלה"
 
 msgid "Matches current settings"
 msgstr "תואם להגדרות הנוכחיות"

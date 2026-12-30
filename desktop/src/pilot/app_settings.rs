@@ -1670,7 +1670,7 @@ mod tests {
                 .map(|toggle| toggle.label.to_string())
         };
         assert_eq!(
-            Some("Подключение к двум устройствам".to_string()),
+            Some("Многоточечное подключение".to_string()),
             label("dualConnections"),
             "the localized setting name is the quick toggle's label"
         );

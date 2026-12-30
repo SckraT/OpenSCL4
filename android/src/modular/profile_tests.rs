@@ -1788,6 +1788,90 @@ fn local_profile_import_validates_the_whole_document_before_writing() {
         vec![-120, 0, 30, -30, 0, 0, 0, 0]
     );
 
+    // The same profile document format used by the desktop window and generated
+    // Kotlin bridge imports Cyrillic names without changing the document format.
+    let replacement = serde_json::json!({
+        "type": "string",
+        "value": include_str!("../../../lib/tests/fixtures/profile_exchange.json").trim(),
+    })
+    .to_string();
+    let applied = service
+        .write_setting(
+            imported_view.session_token,
+            imported_view.revision,
+            "importCustomEqualizerProfiles".to_owned(),
+            replacement,
+        )
+        .expect("the shared desktop document imports through the Android service");
+    assert!(matches!(applied, ModularWriteResult::Applied { .. }));
+    let replaced_view = latest_ready_view(&updates, imported_view.revision);
+    let replaced = ProfileStore::new(&paths.destination)
+        .load()
+        .expect("store")
+        .expect("saved profiles");
+    assert_eq!(
+        replaced
+            .equalizer_profile("A3954", "В дороге")
+            .expect("shared profile")
+            .volume_adjustments,
+        vec![-120, 0, 134, 0, 0, 0, 0, 0],
+    );
+    let changed = serde_json::json!({
+        "type": "string",
+        "value": r#"[{"name":"В дороге","volumeAdjustments":[1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]}]"#,
+    })
+    .to_string();
+    let applied = service
+        .write_setting(
+            replaced_view.session_token,
+            replaced_view.revision,
+            "importCustomEqualizerProfiles".to_owned(),
+            changed,
+        )
+        .expect("same-name imports replace instead of duplicating");
+    assert!(matches!(applied, ModularWriteResult::Applied { .. }));
+    let duplicate_view = latest_ready_view(&updates, replaced_view.revision);
+    let replaced = ProfileStore::new(&paths.destination)
+        .load()
+        .unwrap()
+        .unwrap();
+    assert_eq!(3, replaced.equalizer_profiles.len());
+    assert_eq!(
+        replaced
+            .equalizer_profile("A3954", "В дороге")
+            .expect("replaced profile")
+            .volume_adjustments,
+        vec![10, 0, 0, 0, 0, 0, 0, 0],
+    );
+
+    // A mixed document cannot update a previously valid entry before an
+    // invalid second entry is noticed.
+    let invalid_mixed = serde_json::json!({
+        "type": "string",
+        "value": r#"[{"name":"В дороге","volumeAdjustments":[2.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]},{"name":"Неверный","volumeAdjustments":[1.0]}]"#,
+    })
+    .to_string();
+    let rejected = service
+        .write_setting(
+            duplicate_view.session_token,
+            duplicate_view.revision,
+            "importCustomEqualizerProfiles".to_owned(),
+            invalid_mixed,
+        )
+        .expect("mixed document is rejected");
+    assert_eq!(
+        rejected,
+        ModularWriteResult::Rejected {
+            reason: ModularRejection::InvalidValue
+        }
+    );
+    assert_eq!(
+        replaced,
+        ProfileStore::new(&paths.destination)
+            .load()
+            .unwrap()
+            .unwrap()
+    );
     subscription.unsubscribe();
     let _ = service.close_session();
 }

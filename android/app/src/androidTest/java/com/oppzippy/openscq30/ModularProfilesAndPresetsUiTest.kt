@@ -519,6 +519,7 @@ class ModularProfilesAndPresetsUiTest : EmptyActivityTestBase() {
         openDeviceAction(getString(R.string.quick_presets))
         waitFor(hasTestTag("sound_preset_Пресет"))
         composeRule.onNodeWithText(getString(R.string.sound_preset_applied)).assertExists()
+        composeRule.onNodeWithText(getString(R.string.sound_preset_last_applied)).assertExists()
 
         composeRule.onNodeWithContentDescription(getString(R.string.sound_preset_more, "Пресет")).performClick()
         waitFor(hasText(getString(R.string.sound_preset_edit)))
@@ -530,6 +531,7 @@ class ModularProfilesAndPresetsUiTest : EmptyActivityTestBase() {
         waitFor(hasTestTag("sound_preset_Пресет"))
 
         composeRule.onNodeWithText(getString(R.string.sound_preset_apply)).assertExists()
+        composeRule.onNodeWithText(getString(R.string.sound_preset_last_applied)).assertDoesNotExist()
         assertFalse(
             "the applied mark disappears after the applied preset is edited",
             composeRule.onAllNodes(hasText(getString(R.string.sound_preset_applied)))

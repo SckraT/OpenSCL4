@@ -312,6 +312,21 @@ mod tests {
     }
 
     #[test]
+    fn both_clients_share_the_same_cyrillic_profile_document() {
+        let reference = include_str!("../../tests/fixtures/profile_exchange.json").trim();
+        let profiles = vec![
+            profile("В дороге", &[-12.0, 0.0, 13.4, 0.0, 0.0, 0.0, 0.0, 0.0]),
+            profile("Тихий", &FLAT),
+        ];
+        assert_eq!(reference, profiles_json(&profiles));
+        assert_eq!(Some(profiles.clone()), parse_profiles(reference));
+        assert_eq!(
+            vec![ImportStatus::Replaces, ImportStatus::New],
+            preview_import(&profiles, &["В дороге"], Some(&equalizer())),
+        );
+    }
+
+    #[test]
     fn text_that_is_not_a_profiles_file_is_rejected() {
         assert_eq!(None, parse_profiles("hello"));
         assert_eq!(None, parse_profiles(r#"{"name": "not a list"}"#));

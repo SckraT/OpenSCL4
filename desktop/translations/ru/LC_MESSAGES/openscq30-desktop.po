@@ -747,8 +747,8 @@ msgstr "Полосы эквалайзера: {}"
 msgid "Equalizer curve. Drag to adjust a frequency, or use the sliders below."
 msgstr "Кривая эквалайзера. Перетащите точку, чтобы изменить частоту, или используйте ползунки ниже."
 
-msgid "This device only supports the built-in equalizer profiles."
-msgstr "Эта модель поддерживает только встроенные профили эквалайзера."
+msgid "This device only supports factory equalizer presets."
+msgstr "Эта модель поддерживает только заводские пресеты эквалайзера."
 
 msgid "Values in decibels, from {} to {} dB"
 msgstr "Значения в децибелах, от {} до {} дБ"
@@ -771,8 +771,8 @@ msgstr "Изменение эквалайзера отключает прост�
 msgid "Drag the points on the chart, move the sliders with ↑ ↓ or type the values."
 msgstr "Перетаскивайте точки на графике, двигайте ползунки клавишами ↑ ↓ или вводите значения."
 
-msgid "My profiles"
-msgstr "Мои профили"
+msgid "Equalizer profiles"
+msgstr "Профили эквалайзера"
 
 msgid "Save the current sound to come back to it later."
 msgstr "Сохраните текущий звук, чтобы вернуться к нему позже."
@@ -813,8 +813,8 @@ msgstr "Перенести"
 msgid "Import and export"
 msgstr "Импорт и экспорт"
 
-msgid "Share profiles, keep them in a file or move them to another computer."
-msgstr "Делитесь профилями, храните их в файле или переносите на другой компьютер."
+msgid "Share profiles, keep them in a file or move them to another phone or computer."
+msgstr "Делитесь профилями, храните их в файле или переносите на другой телефон или компьютер."
 
 msgid "Import"
 msgstr "Импорт"
@@ -939,6 +939,9 @@ msgstr "Применить"
 
 msgid "Edit"
 msgstr "Изменить"
+
+msgid "Last applied preset"
+msgstr "Последний применённый пресет"
 
 msgid "Matches current settings"
 msgstr "Совпадает с текущими настройками"
@@ -1416,9 +1419,6 @@ msgstr "неизвестно"
 
 # The names and values of the device model (#318)
 
-msgid "Ambient Sound Mode"
-msgstr "Режим окружающего звука"
-
 msgid "Transparency Mode"
 msgstr "Режим прозрачности"
 
@@ -1599,11 +1599,11 @@ msgstr "Индивидуальная настройка шумоподавлен
 msgid "Power Off"
 msgstr "Выключить"
 
-msgid "Dual Connections"
-msgstr "Подключение к двум устройствам"
+msgid "Multipoint"
+msgstr "Многоточечное подключение"
 
-msgid "Dual Connections Devices"
-msgstr "Подключённые устройства"
+msgid "Sources"
+msgstr "Источники"
 
 msgid "Atmospheric"
 msgstr "Атмосферное давление"
@@ -1876,8 +1876,8 @@ msgstr "Ожидание…"
 msgid "Volume Adjustments"
 msgstr "Настройки громкости"
 
-msgid "Preset Profile"
-msgstr "Предустановленный профиль"
+msgid "Factory presets"
+msgstr "Заводские пресеты"
 
 msgid "Custom Profile"
 msgstr "Пользовательский профиль"

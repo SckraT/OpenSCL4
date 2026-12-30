@@ -4,7 +4,7 @@
 //! draws the editor of which fields a preset applies; this module supplies what those panels show without a window, so
 //! its rules are testable on their own:
 //!
-//! - the file format is the client's own `openscq30-equalizer-profiles.json` from OpenSCQ4 1.x: a JSON array of
+//! - the file format stays the client's compatible 1.x profile exchange: a JSON array of
 //!   `{"name": string, "volumeAdjustments": [dB, …]}`. The gains are decibels as floating point in the file and tenths
 //!   of a decibel in the [`openscl4_profiles`] store, so a profile written by the release client imports into the
 //!   versioned store, exports back to the same text and re-imports to the same record;
@@ -41,7 +41,7 @@ use openscq30_lib::{
 use crate::{ImportItem, PresetFieldRow, PresetGroup, TransferNote};
 
 /// The file name the release client uses for its profile export; the desktop save dialog suggests it.
-pub(super) const EXPORT_FILE_NAME: &str = "openscq30-equalizer-profiles.json";
+pub(super) const EXPORT_FILE_NAME: &str = "openscl4-equalizer-profiles.json";
 
 /// The largest profile file the window reads, as the release window's import limit.
 pub(super) const MAX_IMPORT_BYTES: u64 = 1024 * 1024;
@@ -441,6 +441,12 @@ mod tests {
             profile("Тихий", &FLAT),
         ];
         let json = export_text(&profiles);
+        let reference = include_str!("../../../lib/tests/fixtures/profile_exchange.json").trim();
+        assert_eq!(
+            reference, json,
+            "the same document the Android bridge exports"
+        );
+        assert_eq!(Some(profiles.clone()), parse_profiles(reference));
         assert_eq!(Some(profiles.clone()), parse_profiles(&json));
         assert!(
             json.contains("volumeAdjustments"),
@@ -534,11 +540,19 @@ mod tests {
     #[test]
     fn a_profiles_file_reads_with_its_size_limit_and_typed_notes() {
         let directory = tempfile::tempdir().expect("temporary directory");
-        let path = directory.path().join("profiles.json");
-        std::fs::write(&path, export_text(&[profile("Мой", &FLAT)]))
-            .expect("the test writes the file");
-        let text = read_profiles_file(&path).expect("a profiles file is read");
-        assert!(parse_profiles(&text).is_some());
+        for filename in [
+            EXPORT_FILE_NAME,
+            "openscq30-equalizer-profiles.json",
+            "profiles.backup",
+        ] {
+            let path = directory.path().join(filename);
+            std::fs::write(&path, export_text(&[profile("Мой", &FLAT)]))
+                .expect("the test writes the file");
+            let text = read_profiles_file(&path).expect("a profiles file is read");
+            let preview = import_preview(&text, Some(&a3954_equalizer()), &[])
+                .expect("a valid document is accepted regardless of its name");
+            assert!(!preview.blocked);
+        }
         assert_eq!(
             TransferNote::ReadFailed,
             read_profiles_file(&directory.path().join("missing.json"))
