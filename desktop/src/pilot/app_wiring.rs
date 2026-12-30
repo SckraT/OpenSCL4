@@ -512,6 +512,7 @@ fn start(
         runtime.handle().clone(),
         numbers,
         banner.clone(),
+        dispatch.clone(),
     );
     let modes = ModesBinding::new(
         session.clone(),
@@ -7570,15 +7571,15 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         fn open(&self, entry: &DeviceEntry) -> lifecycle::OpenFuture {
             self.ledger.opens.fetch_add(1, SeqCst);
             let model = entry.model;
+            let mac = entry
+                .saved_mac()
+                .unwrap_or_else(|| RedactedMac::from_octets([0; 6]));
             let ledger = Arc::clone(&self.ledger);
             let handles = Arc::clone(&self.handles);
             Box::pin(async move {
                 let handle = SessionRunner::start_with_policy(
                     RecordingProvider { model, ledger },
-                    ConnectTarget {
-                        mac: RedactedMac::from_octets([0; 6]),
-                        service: None,
-                    },
+                    ConnectTarget { mac, service: None },
                     ReconnectPolicy::Internal,
                 );
                 handles
@@ -7602,6 +7603,16 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             target: &ConnectTarget,
         ) -> Result<Box<dyn TransportLink>, TransportError> {
             let inner: Box<dyn TransportProvider> = match self.model {
+                ModelDriver::A3954
+                    if target.mac
+                        == RedactedMac::from_octets(
+                            crate::test_window::identifiers::CONTROL_DEVICE_MAC,
+                        ) =>
+                {
+                    Box::new(crate::test_window::identifiers::ControlIdentifiers {
+                        one_earbud: false,
+                    })
+                }
                 ModelDriver::A3954 => Box::new(VirtualSoundcoreDevice),
                 ModelDriver::A3062 if self.ledger.reorder_sources.load(SeqCst) => {
                     Box::new(VirtualA3062::with_reordered_peers())

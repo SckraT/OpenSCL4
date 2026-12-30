@@ -1,6 +1,105 @@
 use super::*;
 
 #[test]
+fn a_factory_preset_supersedes_earlier_edits_while_the_library_is_still_waiting() {
+    let opener = Arc::new(RecordingOpener::new());
+    let ledger = opener.ledger();
+    let (_directory, window, events) = migrated_window_with(silent_transfer(), opener);
+    let actions = window.global::<Actions>();
+    let app = window.global::<AppState>();
+    let release = ledger.hold_next_mode_reply();
+    actions.invoke_apply_preset(PRESET.into());
+    wait_until("the first field awaiting its reply", || {
+        ledger.mode_frames().len() == 1
+    });
+    actions.invoke_eq_commit(0, -60);
+    assert!(app.get_eq_pending());
+    actions.invoke_eq_preset("Piano".into());
+    assert!(!app.get_eq_pending());
+    release.send(()).unwrap();
+    dispatch(audio_result(&events));
+    wait(&window, &events, "confirmed factory curve", |_| {
+        app.get_eq_preset().as_str() == "Piano"
+    });
+    settle(&events);
+    assert_eq!(2, ledger.equalizer_frames());
+    assert_eq!("Piano", app.get_eq_preset().as_str());
+    assert!(!app.get_eq_pending());
+    stop();
+}
+
+#[test]
+fn only_the_factory_completion_releases_the_next_band_edit() {
+    let opener = Arc::new(RecordingOpener::new());
+    let ledger = opener.ledger();
+    let (_directory, window, events) = migrated_window_with(silent_transfer(), opener);
+    let actions = window.global::<Actions>();
+    let app = window.global::<AppState>();
+    let release = ledger.hold_next_mode_reply();
+    actions.invoke_apply_preset(PRESET.into());
+    wait_until("the first field awaiting its reply", || {
+        ledger.mode_frames().len() == 1
+    });
+    actions.invoke_eq_commit(0, -60);
+    actions.invoke_eq_preset("Piano".into());
+    actions.invoke_eq_commit(1, 45);
+    release.send(()).unwrap();
+
+    // Both operations have finished on the device. Deliver the library's
+    // completion first, even if its event was scheduled later.
+    let mut library = None;
+    let mut factory = None;
+    while library.is_none() || factory.is_none() {
+        let event = events.recv_timeout(Duration::from_secs(20)).unwrap();
+        match event {
+            Event::AudioFinished { .. } => library = Some(event),
+            Event::FactoryPresetFinished { tone: None, .. } => factory = Some(event),
+            event => dispatch(event),
+        }
+    }
+    dispatch(library.unwrap());
+    assert!(app.get_eq_pending());
+    assert_eq!("Piano", app.get_eq_preset().as_str());
+    let mut expected = bands(&window);
+    expected[1] = 45;
+    assert_eq!(2, ledger.equalizer_frames());
+    dispatch(factory.unwrap());
+    wait(&window, &events, "the newer edit on Piano", |_| {
+        !app.get_eq_pending() && bands(&window) == expected
+    });
+    assert_eq!(3, ledger.equalizer_frames());
+    stop();
+}
+
+#[test]
+fn an_unconfirmed_factory_preset_releases_edits_against_the_previous_read_back() {
+    let opener = Arc::new(RecordingOpener::new());
+    let ledger = opener.ledger();
+    let (_directory, window, events) = migrated_window_with(silent_transfer(), opener);
+    let actions = window.global::<Actions>();
+    let app = window.global::<AppState>();
+    let mut expected = bands(&window);
+    expected[0] = -60;
+    ledger.swallow_next_curve.store(true, SeqCst);
+    actions.invoke_eq_preset("Piano".into());
+    actions.invoke_eq_commit(0, -60);
+    let refused = wait_event(&events, "unconfirmed factory curve", |event| {
+        matches!(event, Event::FactoryPresetFinished { tone: Some(_), .. })
+    });
+    assert!(app.get_eq_pending());
+    assert_eq!(1, ledger.equalizer_frames());
+    dispatch(refused);
+    wait(
+        &window,
+        &events,
+        "edit after an unconfirmed factory curve",
+        |_| !app.get_eq_pending() && bands(&window) == expected,
+    );
+    assert_eq!(2, ledger.equalizer_frames());
+    stop();
+}
+
+#[test]
 fn band_edits_wait_for_the_preset_and_only_replace_the_moved_bands() {
     let opener = Arc::new(RecordingOpener::new());
     let ledger = opener.ledger();

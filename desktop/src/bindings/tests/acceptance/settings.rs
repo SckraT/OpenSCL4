@@ -1,4 +1,44 @@
 use super::*;
+use crate::test_window::identifiers::{
+    CONTROL_DEVICE_MAC, CONTROL_PEER_MACS, assert_markers_absent,
+};
+
+fn assert_window_redacted(window: &AppWindow) {
+    let app = window.global::<AppState>();
+    for text in [
+        app.get_device_name(),
+        app.get_device_code(),
+        app.get_device_firmware(),
+        app.get_failure_message().arg0,
+        app.get_error_message().arg0,
+        app.get_diagnostic_note(),
+        app.get_diagnostic_saved_name(),
+    ] {
+        assert_markers_absent(text.as_str(), "window");
+    }
+    for card in app.get_devices().iter() {
+        for text in [
+            card.mac,
+            card.name,
+            card.code,
+            card.firmware,
+            card.unavailable_saved,
+            card.unavailable_detected,
+        ] {
+            assert_markers_absent(text.as_str(), "device card");
+        }
+    }
+    for panel in app.get_panels().iter() {
+        for row in panel.rows.iter() {
+            for text in [row.id, row.label, row.reason, row.text]
+                .into_iter()
+                .chain(row.options.iter())
+            {
+                assert_markers_absent(text.as_str(), "settings and remembered sources");
+            }
+        }
+    }
+}
 
 #[test]
 fn a_one_earbud_record_refuses_ldac_before_a_frame() {
@@ -113,12 +153,14 @@ fn the_a3954_review_exports_sanitized_peer_frames_after_link_loss() {
     let window = seeded_headless_window();
     let opener = Arc::new(RecordingOpener::new());
     let ledger = opener.ledger();
-    for (offset, marker) in [(16, "3954TESTREVIEW01"), (38, "ZCASE9")] {
-        for (index, byte) in marker.bytes().enumerate() {
-            ledger.override_state_byte(offset + index, byte);
-        }
-    }
-    let events = start_for_test_with(&window, opener.clone(), setup);
+    let saved =
+        DeviceEntry::saved_a3954("A3954".into(), RedactedMac::from_octets(CONTROL_DEVICE_MAC));
+    let events = start_for_test_with_catalog(
+        &window,
+        opener.clone(),
+        Catalog::new(vec![saved], None),
+        setup,
+    );
     wait_for_connected(&window, &events);
     let actions = window.global::<Actions>();
     actions.invoke_connect("1".into());
@@ -138,6 +180,7 @@ fn the_a3954_review_exports_sanitized_peer_frames_after_link_loss() {
         setting_row(w, Page::Connections, "dualConnectionsDevices")
             .is_some_and(|row| row.options.row_count() == 4)
     });
+    assert_window_redacted(&window);
     actions.invoke_navigate(Page::Diagnostics);
     let peers = handle.dual_connections_peers().unwrap();
     let id = peers.iter().find(|peer| peer.connected).unwrap().id;
@@ -150,12 +193,14 @@ fn the_a3954_review_exports_sanitized_peer_frames_after_link_loss() {
     assert!(!ledger.frames().iter().any(|frame| frame.command == command));
     session_command(handle, SessionCommand::DisconnectPeer { id }).unwrap();
     session_command(handle, SessionCommand::ConnectPeer { id: other }).unwrap();
+    session_command(handle, SessionCommand::ForgetPeer { id }).unwrap();
     actions.invoke_diagnostic_start();
     wait(&window, &events, "the completed review", |_| {
         app.get_diagnostic_step() == crate::DiagnosticStep::Review
     });
     assert!(app.get_diagnostic_report());
     assert!(app.get_diagnostic_frame_count() > 0);
+    assert_window_redacted(&window);
     disconnect(&ledger);
     wait(&window, &events, "the dropped link", |_| {
         app.get_connection() == ConnectionView::Recovering
@@ -171,51 +216,55 @@ fn the_a3954_review_exports_sanitized_peer_frames_after_link_loss() {
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
-    let peer_list = records
+    let pages = records
         .iter()
-        .find(|frame| {
+        .filter(|frame| {
             frame["direction"] == "inbound" && frame["command"] == serde_json::json!([11, 1])
         })
-        .unwrap();
-    assert_eq!("metadata_only", peer_list["outcome"]);
-    assert!(peer_list.get("frame_hex").is_none());
+        .collect::<Vec<_>>();
+    assert!(pages.len() >= 2);
+    for page in pages {
+        assert_eq!("metadata_only", page["outcome"]);
+        assert!(page.get("frame_hex").is_none());
+    }
     for command in [
         command,
         openscl4_models::DUAL_CONNECTIONS_DISCONNECT_COMMAND,
+        openscl4_models::DUAL_CONNECTIONS_FORGET_COMMAND,
     ] {
         let wire = ledger
             .frames()
             .into_iter()
             .find(|frame| frame.command == command)
             .unwrap();
-        assert_ne!([0; 6], wire.body.as_slice());
+        assert!(
+            CONTROL_PEER_MACS
+                .iter()
+                .any(|address| wire.body.as_slice() == address)
+        );
         let published = records
             .iter()
-            .find(|frame| {
+            .filter(|frame| {
                 frame["direction"] == "outbound" && frame["command"] == serde_json::json!(command)
             })
-            .unwrap();
-        assert_eq!("sanitized", published["outcome"]);
-        let hex = published["frame_hex"].as_str().unwrap();
+            .collect::<Vec<_>>();
+        assert_eq!(1, published.len());
+        assert_eq!("sanitized", published[0]["outcome"]);
+        let hex = published[0]["frame_hex"].as_str().unwrap();
         let data = (0..hex.len())
             .step_by(2)
             .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
             .collect::<Vec<_>>();
         assert_eq!([0; 6], recorded_frame(&data).unwrap().body.as_slice());
     }
-    let surfaces = format!(
-        "{names:?}{contents}{}{}{}{}",
-        app.get_device_name(),
-        app.get_device_firmware(),
-        app.get_diagnostic_saved_name(),
-        log_text()
-    )
-    .to_ascii_uppercase();
-    for marker in ["3954TESTREVIEW01", "ZCASE9"] {
-        assert!(!surfaces.contains(marker) && !surfaces.contains(&hex_text(marker)));
+    for name in names {
+        assert_markers_absent(&name, "ZIP entry name");
     }
+    assert_markers_absent(&contents, "ZIP contents");
+    assert_window_redacted(&window);
     assert!(contents.contains("A3954"));
     stop();
+    assert_markers_absent(&log_text(), "logs");
     assert!(handle.subscribe().borrow().connection.is_terminal());
     assert!(
         ledger
@@ -225,6 +274,100 @@ fn the_a3954_review_exports_sanitized_peer_frames_after_link_loss() {
             .iter()
             .all(|link| link.is_closed())
     );
+}
+
+#[test]
+fn a_delayed_save_cannot_publish_while_the_next_open_hangs_or_fails() {
+    use crate::test_window::{captured_logs, log_text};
+
+    struct OpenAttempts(RecordingOpener);
+
+    impl SessionOpener for OpenAttempts {
+        fn open(&self, entry: &DeviceEntry) -> lifecycle::OpenFuture {
+            match entry.id {
+                1 => Box::pin(std::future::pending()),
+                2 => Box::pin(async { Err(OpenError::Transport(TransportError::Busy)) }),
+                _ => self.0.open(entry),
+            }
+        }
+    }
+
+    let _logs = captured_logs();
+    let dir = tempfile::tempdir().unwrap();
+    let chosen = dir.path().join("previous-review.zip");
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let held = Mutex::new(held);
+    let mut setup = test_setup();
+    setup.diagnostics.chooser = Arc::new(move || {
+        held.lock()
+            .unwrap()
+            .recv_timeout(Duration::from_secs(30))
+            .unwrap();
+        Some(chosen.clone())
+    });
+    let window = seeded_headless_window();
+    let opener = Arc::new(OpenAttempts(RecordingOpener::new()));
+    let catalog = Catalog::new(
+        vec![
+            saved_entry(ModelDriver::A3062, "Unresponsive", 1),
+            saved_entry(ModelDriver::A3062, "Busy", 2),
+            DeviceEntry::saved_a3954("A3954".into(), RedactedMac::from_octets(CONTROL_DEVICE_MAC)),
+        ],
+        None,
+    );
+    let events = start_for_test_with_catalog(&window, opener.clone(), catalog, setup);
+    wait_for_connected(&window, &events);
+    let actions = window.global::<Actions>();
+    let app = window.global::<AppState>();
+    for (next, expected) in [
+        ("1", ConnectionView::Connecting),
+        ("2", ConnectionView::Failed),
+    ] {
+        actions.invoke_connect("3".into());
+        wait_for_connected(&window, &events);
+        actions.invoke_navigate(Page::Diagnostics);
+        actions.invoke_diagnostic_start();
+        wait(&window, &events, "the current review", |_| {
+            app.get_diagnostic_step() == crate::DiagnosticStep::Review
+        });
+        actions.invoke_diagnostic_save_zip();
+        assert!(app.get_diagnostic_busy());
+        actions.invoke_connect(next.into());
+        if expected == ConnectionView::Failed {
+            assert_eq!(
+                OpenError::Transport(TransportError::Busy),
+                wait_for_open_failure(&events)
+            );
+        } else {
+            dispatch(wait_event(
+                &events,
+                "the hung attempt",
+                |event| matches!(event, Event::Opening { entry, .. } if entry.id == 1),
+            ));
+        }
+        assert_eq!(expected, app.get_connection());
+        release.send(()).unwrap();
+        dispatch(wait_event(&events, "the stale save", |event| {
+            matches!(event, Event::DiagnosticsSaved { .. })
+        }));
+        assert_eq!(expected, app.get_connection());
+        assert_eq!(crate::DiagnosticStep::Device, app.get_diagnostic_step());
+        assert_eq!(crate::DiagnosticFailure::None, app.get_diagnostic_failure());
+        assert!(!app.get_diagnostic_busy());
+        assert_eq!("", app.get_diagnostic_saved_name().as_str());
+        assert_eq!(0, app.get_diagnostic_saved_bytes());
+        assert_window_redacted(&window);
+    }
+    stop();
+    assert_eq!(3, opener.0.opens());
+    assert!(
+        opener.0.handles().iter().all(|handle| handle
+            .subscribe()
+            .borrow()
+            .connection
+            .is_terminal())
+    );
+    assert_markers_absent(&log_text(), "logs");
 }
 
 #[test]

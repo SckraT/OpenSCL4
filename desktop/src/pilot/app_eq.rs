@@ -54,6 +54,7 @@ use openscq30_lib::client::equalizer::{
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use super::{
+    Dispatch, Event,
     app_session::SessionRef,
     banner::{BannerBinding, CommandToken, RetryAction, tone_of_dispatch_error},
 };
@@ -98,6 +99,13 @@ struct Pending {
     setting: EqualizerSetting,
 }
 
+/// Each whole-curve request replaces both the previous request and its edits.
+/// Only its own completion can release newer edits against the device's read-back.
+struct DeferredEdits {
+    owner: CommandToken,
+    bands: BTreeMap<usize, i16>,
+}
+
 /// The equalizer state of the shown session snapshot; no session handle, so the page logic is testable without a
 /// window or a transport.
 pub(super) struct EqState {
@@ -105,9 +113,7 @@ pub(super) struct EqState {
     connected: bool,
     confirmed: Option<DeviceState>,
     pending: Option<Pending>,
-    /// While a library curve is in flight, keep only the user's later edits.
-    /// Untouched bands must come from the read-back, even on a partial application.
-    deferred: Option<BTreeMap<usize, i16>>,
+    deferred: Option<DeferredEdits>,
     outcome: EqOutcome,
     settle: Option<tokio::task::JoinHandle<()>>,
     /// Whether the page lists every factory preset instead of the first few.
@@ -191,9 +197,12 @@ impl EqState {
     }
 
     fn edited_curve(&self) -> Option<EqualizerSetting> {
-        let edits = self.deferred.as_ref().filter(|edits| !edits.is_empty())?;
+        let edits = self
+            .deferred
+            .as_ref()
+            .filter(|edits| !edits.bands.is_empty())?;
         let mut curve = self.shown_curve()?;
-        for (&band, &gain) in edits {
+        for (&band, &gain) in &edits.bands {
             *curve.volume_adjustments.get_mut(band)? = gain;
         }
         Some(curve)
@@ -331,6 +340,7 @@ fn settle_expiry(state: &mut EqState, generation: u64, setting: EqualizerSetting
 pub(super) struct EqBinding {
     session: SessionRef,
     runtime: tokio::runtime::Handle,
+    dispatch: Dispatch,
     state: Arc<Mutex<EqState>>,
     /// Whether the window's language writes decimals with a comma. Shared, so a language change while the page is
     /// open reaches the publish a later settlement performs, not only the next confirmation.
@@ -345,10 +355,12 @@ impl EqBinding {
         runtime: tokio::runtime::Handle,
         numbers: Numbers,
         banner: BannerBinding,
+        dispatch: Dispatch,
     ) -> Self {
         Self {
             session,
             runtime,
+            dispatch,
             state: Arc::new(Mutex::new(EqState::new())),
             comma: Arc::new(AtomicBool::new(numbers.comma)),
             banner,
@@ -483,7 +495,7 @@ impl EqBinding {
             return;
         };
         if let Some(edits) = &mut state.deferred {
-            edits.insert(band, gain);
+            edits.bands.insert(band, gain);
             drop(state);
             self.republish(window);
         } else {
@@ -492,19 +504,30 @@ impl EqBinding {
         }
     }
 
-    pub(super) fn begin_library_curve(&self, window: &AppWindow) {
+    pub(super) fn begin_curve(&self, window: &AppWindow, token: &CommandToken) {
         let mut state = self.lock();
         state.pending = None;
         state.abort_settle();
-        state.deferred = Some(BTreeMap::new());
+        state.outcome = EqOutcome::None;
+        state.deferred = Some(DeferredEdits {
+            owner: token.clone(),
+            bands: BTreeMap::new(),
+        });
         drop(state);
         self.republish(window);
     }
 
     /// The backend has already applied the latest session snapshot, which may be
     /// newer than the one the command returned.
-    pub(super) fn finish_library_curve(&self, window: &AppWindow) {
+    pub(super) fn finish_curve(&self, window: &AppWindow, token: &CommandToken) {
         let mut state = self.lock();
+        if state
+            .deferred
+            .as_ref()
+            .is_none_or(|edits| edits.owner != *token)
+        {
+            return;
+        }
         let setting = state.edited_curve();
         state.deferred = None;
         drop(state);
@@ -521,7 +544,9 @@ impl EqBinding {
         let flat = equalizer::custom_curve(&vec![0; equalizer.band_hz.len()]);
         let mut state = self.lock();
         if let Some(edits) = &mut state.deferred {
-            edits.extend(flat.volume_adjustments.into_iter().enumerate());
+            edits
+                .bands
+                .extend(flat.volume_adjustments.into_iter().enumerate());
             drop(state);
             self.republish(window);
             return;
@@ -579,25 +604,18 @@ impl EqBinding {
         });
         match dispatch_factory_preset(&handle, generation, setting) {
             Ok(pending) => {
-                {
-                    let mut state = self.lock();
-                    state.pending = None;
-                    state.outcome = EqOutcome::None;
-                }
+                self.begin_curve(window, &token);
                 // A newer preset request supersedes the page's older refusal banner; it confirms nothing.
                 self.banner
                     .clear_area(window, generation, RetryAction::FactoryPreset(setting));
-                let banner = self.banner.clone();
-                let weak = window.as_weak();
+                let dispatch = self.dispatch.clone();
                 self.runtime.spawn(async move {
-                    let (result, _revision) = pending.wait_with_admission_and_revision().await;
-                    let _ = slint::invoke_from_event_loop(move || {
-                        if let Some(window) = weak.upgrade() {
-                            match super::banner::tone_of_outcome(&result) {
-                                None => banner.succeed(&window, token),
-                                Some(tone) => banner.fail(&window, token, tone),
-                            }
-                        }
+                    let (result, snapshot_revision) =
+                        pending.wait_with_admission_and_revision().await;
+                    dispatch(Event::FactoryPresetFinished {
+                        token,
+                        tone: super::banner::tone_of_outcome(&result),
+                        snapshot_revision,
                     });
                 });
             }
@@ -609,7 +627,6 @@ impl EqBinding {
                 tracing::debug!("the pilot refused the factory preset: {error:?}");
             }
         }
-        self.republish(window);
     }
 
     /// Clears the page when a new session attempt starts; the confirmed snapshot republishes it.

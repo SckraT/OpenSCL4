@@ -7,6 +7,9 @@
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
+#[path = "bindings/tests/identifiers.rs"]
+pub mod identifiers;
+
 /// Installs the process-wide log capture once and returns the shared buffer.
 ///
 /// The buffer lets a test check that no control identifier reaches the

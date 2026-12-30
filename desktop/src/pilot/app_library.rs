@@ -878,11 +878,11 @@ impl LibraryBinding {
             }
         };
         self.busy = true;
-        self.pending = Some(token);
         self.waiting = Some(waiting);
         if values.equalizer.is_some() {
-            self.eq.begin_library_curve(window);
+            self.eq.begin_curve(window, &token);
         }
+        self.pending = Some(token);
         // The page names the fields this application leaves out while the session confirms the rest.
         self.skipped = i32::try_from(skipped).unwrap_or(i32::MAX);
         self.partial = false;
@@ -943,6 +943,7 @@ impl LibraryBinding {
             self.partial = partial;
             self.preset_confirmed = confirmed_fields;
         }
+        self.eq.finish_curve(window, &token);
         let tone = tone_of_end(&report.end);
         match tone {
             None => {
@@ -978,7 +979,6 @@ impl LibraryBinding {
                 }
             }
         }
-        self.eq.finish_library_curve(window);
     }
 
     /// Saves the confirmed mode and curve as a quick preset, or replaces the saved values of an existing name.

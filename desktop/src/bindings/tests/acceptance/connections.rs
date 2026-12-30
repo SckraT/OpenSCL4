@@ -44,7 +44,7 @@ fn discovery_timeout_keeps_the_saved_card_and_allows_a_retry() {
     let window = seeded_headless_window();
     let opener = Arc::new(VirtualTestOpener::new());
     let mut setup = test_setup();
-    setup.open_timeout = Duration::from_millis(300);
+    setup.open_timeout = Duration::from_secs(3);
     let events = start_for_test_with(&window, opener.clone(), setup);
     wait_for_connected(&window, &events);
     let gate = opener.hold_next_open();
