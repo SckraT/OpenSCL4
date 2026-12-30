@@ -8,7 +8,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.state.getAppWidgetState
 import androidx.glance.appwidget.state.updateAppWidgetState
-import com.oppzippy.openscq30.features.modular.ModularPilotSurfacePresenter
+import com.oppzippy.openscq30.features.modular.DeviceSurfacePresenter
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -18,7 +18,7 @@ import kotlinx.coroutines.sync.withLock
 @Singleton
 class SettingWidgetInitializer @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val pilotSurfaces: ModularPilotSurfacePresenter,
+    private val deviceSurfaces: DeviceSurfacePresenter,
 ) {
     private val pinnedInitialization = Mutex()
 
@@ -45,7 +45,7 @@ class SettingWidgetInitializer @Inject constructor(
     internal suspend fun initialize(appWidgetId: Int): Boolean {
         val glanceId = GlanceAppWidgetManager(context).getGlanceIdBy(appWidgetId)
         val widget = SettingWidget()
-        return pilotSurfaces.initializeWidget(
+        return deviceSurfaces.initializeWidget(
             publish = { surface, revision ->
                 widget.updateState(context, glanceId, surface, revision)
             },

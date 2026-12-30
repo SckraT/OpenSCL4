@@ -30,11 +30,11 @@ class ModularA3028A3029RobolectricTest {
     @Test
     fun theNotificationShowsConfirmedAutoPowerOffAndOmitsItWhenAbsent() {
         val context = application
-        val revision = ModularPilotSurfaceRevision(7L, ModularSessionToken(3L), 9L)
-        val autoPowerOff = ModularPilotCatalogEntry(
+        val revision = DeviceSurfaceRevision(7L, ModularSessionToken(3L), 9L)
+        val autoPowerOff = SessionCatalogEntry(
             settingId = "autoPowerOff",
             category = "miscellaneous",
-            kind = ModularPilotSettingKind.CONTROL,
+            kind = SessionSettingKind.CONTROL,
             setting = Setting.SelectSetting(
                 Select(
                     listOf("disabled", "30m", "60m", "90m", "120m"),
@@ -42,10 +42,10 @@ class ModularA3028A3029RobolectricTest {
                 ),
                 "60m",
             ),
-            availability = ModularPilotAvailability.Available,
+            availability = SessionAvailability.Available,
         )
         for (model in listOf("A3028", "A3029")) {
-            val confirmed = ModularPilotSurface.Ready(
+            val confirmed = DeviceSurface.Ready(
                 deviceLabel = model,
                 firmware = null,
                 mode = null,

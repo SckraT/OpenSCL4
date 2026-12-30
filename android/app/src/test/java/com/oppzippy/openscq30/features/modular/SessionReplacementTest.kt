@@ -1,5 +1,6 @@
 package com.oppzippy.openscq30.features.modular
 
+import androidx.lifecycle.SavedStateHandle
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.features.phonelink.FakePhoneLinkMonitor
 import com.oppzippy.openscq30.lib.bindings.ModularRejection
@@ -30,7 +31,7 @@ import org.junit.Test
  * the restore must not reach the new device, and a lost session keeps its Retry decision when the screen is
  * reopened instead of silently starting a new attempt.
  */
-class ModularPilotSessionReplacementTest {
+class SessionReplacementTest {
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
 
@@ -158,7 +159,7 @@ class ModularPilotSessionReplacementTest {
         val bridgeB = awaitNewSubscription(expectedBridges = 2)
         bridgeB.emitReady()
         withTimeout(10.seconds) {
-            while (coordinator.pilotState.value.sessionToken == tokenA) {
+            while (coordinator.sessionState.value.sessionToken == tokenA) {
                 delay(5)
             }
         }
@@ -181,7 +182,7 @@ class ModularPilotSessionReplacementTest {
         val bridgeB = awaitNewSubscription(expectedBridges = 2)
         bridgeB.emitReady()
         withTimeout(10.seconds) {
-            while (coordinator.pilotState.value.sequence <= sequenceA) {
+            while (coordinator.sessionState.value.sequence <= sequenceA) {
                 delay(5)
             }
         }
@@ -196,7 +197,7 @@ class ModularPilotSessionReplacementTest {
     fun aDisconnectDuringRecoveryClosesTheSocketTheAttemptOpened() = runBlocking {
         val viewModel = viewModel()
         awaitReady(viewModel)
-        val ready = coordinator.pilotState.value
+        val ready = coordinator.sessionState.value
         val tokenA = requireNotNull(ready.sessionToken)
         val bridgeA = sessions.last()
 
@@ -205,18 +206,18 @@ class ModularPilotSessionReplacementTest {
         sessions.emitFailure()
         val bridgeB = awaitNewSubscription(expectedBridges = 2)
         withTimeout(10.seconds) {
-            coordinator.pilotState.first { it.view.connection is ModularPilotConnection.Reconnecting }
+            coordinator.sessionState.first { it.view.connection is SessionConnection.Reconnecting }
         }
 
         coordinator.disconnectSession(
             expectedSession = tokenA,
-            expectedRevision = coordinator.pilotState.value.sequence,
+            expectedRevision = coordinator.sessionState.value.sequence,
         )
 
         assertFalse("the attempt socket B must be released", service.isOpen)
         assertEquals(1, bridgeB.closeCount)
         assertEquals(1, bridgeA.closeCount)
-        assertTrue(coordinator.pilotState.value.view.connection is ModularPilotConnection.Closed)
+        assertTrue(coordinator.sessionState.value.view.connection is SessionConnection.Closed)
     }
 
     @Test
@@ -240,10 +241,15 @@ class ModularPilotSessionReplacementTest {
         Unit
     }
 
-    private fun viewModel(): ModularPilotViewModel =
-        ModularPilotViewModel(service, coordinator, FakeStoredQuickPresetLibrary(), FakePhoneLinkMonitor())
+    private fun viewModel(): DemoSessionViewModel = DemoSessionViewModel(
+        service,
+        coordinator,
+        FakeStoredQuickPresetLibrary(),
+        FakePhoneLinkMonitor(),
+        SavedStateHandle(),
+    )
 
-    private suspend fun awaitReady(viewModel: ModularPilotViewModel) {
+    private suspend fun awaitReady(viewModel: DemoSessionViewModel) {
         val bridge = awaitNewSubscription(expectedBridges = 1)
         bridge.emitReady()
         withTimeout(10.seconds) {

@@ -148,7 +148,7 @@ class DeviceListPresenterTest {
 
     @Test
     fun aFailedSessionShowsItsCauseAndOffersRetry() {
-        val failure = R.string.modular_pilot_failure_timeout
+        val failure = R.string.session_failure_timeout
         val state = present(
             devices = listOf(liberty, q30),
             control = AppControl.Controlling,

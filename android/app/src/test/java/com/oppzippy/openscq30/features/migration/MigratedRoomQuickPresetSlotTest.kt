@@ -5,8 +5,8 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.oppzippy.openscq30.features.modular.MigratedStoredQuickPresets
 import com.oppzippy.openscq30.features.modular.ModularDeviceService
-import com.oppzippy.openscq30.features.modular.ModularPilotMode
-import com.oppzippy.openscq30.features.modular.ModularPilotWriteOutcome
+import com.oppzippy.openscq30.features.modular.SessionMode
+import com.oppzippy.openscq30.features.modular.SessionWriteOutcome
 import com.oppzippy.openscq30.features.modular.StoredQuickPresetIdentities
 import com.oppzippy.openscq30.features.modular.StoredQuickPresetNames
 import com.oppzippy.openscq30.features.statusnotification.storage.QuickPresetSlot
@@ -34,7 +34,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Update scenario of the Android pilot with the real Room database.
+ * Update scenario of the Android client with the real Room database.
  *
  * The 1.x quick-preset slot is written and read through the real
  * `QuickPresetSlotDao` (an in-memory Room database on the host JVM through
@@ -121,10 +121,10 @@ class MigratedRoomQuickPresetSlotTest {
             )
             assertTrue(
                 "the migrated preset is confirmed: ${applied.outcome}",
-                applied.outcome is ModularPilotWriteOutcome.Applied,
+                applied.outcome is SessionWriteOutcome.Applied,
             )
-            val snapshot = (applied.outcome as ModularPilotWriteOutcome.Applied).snapshot
-            assertEquals(ModularPilotMode.NORMAL, snapshot.mode)
+            val snapshot = (applied.outcome as SessionWriteOutcome.Applied).snapshot
+            assertEquals(SessionMode.NORMAL, snapshot.mode)
             assertEquals(6, snapshot.modePosition)
             assertEquals(fixture.expectedModularGains(), snapshot.equalizer?.gainsTenths)
             assertEquals(

@@ -7,11 +7,11 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import android.widget.Toast
 import com.oppzippy.openscq30.R
+import com.oppzippy.openscq30.features.modular.DeviceActionHandler
+import com.oppzippy.openscq30.features.modular.DeviceSurfacePresenter
+import com.oppzippy.openscq30.features.modular.DeviceTile
 import com.oppzippy.openscq30.features.modular.ModularDeviceService
 import com.oppzippy.openscq30.features.modular.ModularLdacTileState
-import com.oppzippy.openscq30.features.modular.ModularPilotActionHandler
-import com.oppzippy.openscq30.features.modular.ModularPilotSurfacePresenter
-import com.oppzippy.openscq30.features.modular.ModularPilotTile
 import com.oppzippy.openscq30.features.modular.summaryRes
 import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkGateReading
@@ -33,7 +33,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * A gate read that does not finish in time cannot admit a write, so it counts as blocked.
  */
 internal suspend fun phoneLinkGateBlockedWithinBudget(
-    budgetMillis: Long = ModularPilotActionHandler.ACTION_BUDGET_MILLIS,
+    budgetMillis: Long = DeviceActionHandler.ACTION_BUDGET_MILLIS,
     read: suspend () -> Boolean,
 ): Boolean = withTimeoutOrNull(budgetMillis) { read() } ?: true
 
@@ -43,7 +43,7 @@ internal suspend fun phoneLinkGateBlockedWithinBudget(
  * gate that observed a reason to refuse.
  */
 internal suspend fun phoneLinkGateReadingWithinBudget(
-    budgetMillis: Long = ModularPilotActionHandler.ACTION_BUDGET_MILLIS,
+    budgetMillis: Long = DeviceActionHandler.ACTION_BUDGET_MILLIS,
     read: suspend () -> PhoneLinkGateReading,
 ): PhoneLinkGateReading? = withTimeoutOrNull(budgetMillis) { read() }
 
@@ -57,7 +57,7 @@ internal suspend fun phoneLinkGateReadingWithinBudget(
  * unsupported or an unknown radio) do not establish a cause, so they keep the neutral refusal wording.
  */
 internal fun phoneLinkRefusalTextRes(reading: PhoneLinkGateReading?): Int? = when {
-    reading == null -> R.string.modular_pilot_operation_error
+    reading == null -> R.string.session_operation_error
 
     !reading.freshness.blocked -> null
 
@@ -66,7 +66,7 @@ internal fun phoneLinkRefusalTextRes(reading: PhoneLinkGateReading?): Int? = whe
     reading.access == BluetoothAccess.Ready || reading.access == BluetoothAccess.Off ->
         R.string.modular_phone_link_not_linked
 
-    else -> R.string.modular_pilot_operation_error
+    else -> R.string.session_operation_error
 }
 
 /**
@@ -91,7 +91,7 @@ class LdacTileService : TileService() {
 
     /** The shared surface gate: a click asks the same live phone-link gate as the screen and surfaces. */
     @Inject
-    lateinit var presenter: ModularPilotSurfacePresenter
+    lateinit var presenter: DeviceSurfacePresenter
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var listening: Job? = null
@@ -102,7 +102,7 @@ class LdacTileService : TileService() {
         listening?.cancel()
         displayedState = null
         listening = scope.launch {
-            ModularPilotTile.state.collect { update(it) }
+            DeviceTile.state.collect { update(it) }
         }
     }
 
@@ -132,7 +132,7 @@ class LdacTileService : TileService() {
         val sessionToken = modular.sessionToken
         if (sessionToken == null) {
             // No session owns this tile value: a typed refusal, not a write to whatever is open now.
-            Toast.makeText(applicationContext, R.string.modular_pilot_tile_rejected, Toast.LENGTH_SHORT).show()
+            Toast.makeText(applicationContext, R.string.device_action_tile_rejected, Toast.LENGTH_SHORT).show()
             return
         }
         val snapshotRevision = modular.snapshotRevision
@@ -165,7 +165,7 @@ class LdacTileService : TileService() {
                 outcome is ModularWriteResult.AlreadyInState ||
                 outcome is ModularWriteResult.Accepted
             if (!accepted || phoneLinkGateBlockedWithinBudget { presenter.isControlBlocked() }) {
-                Toast.makeText(applicationContext, R.string.modular_pilot_tile_rejected, Toast.LENGTH_SHORT).show()
+                Toast.makeText(applicationContext, R.string.device_action_tile_rejected, Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -183,7 +183,7 @@ class LdacTileService : TileService() {
             tile.subtitle = when {
                 modularState == null -> getString(R.string.sound_ldac_tile_unavailable)
                 modularState.reason != null -> getString(modularState.reason.summaryRes())
-                !modularState.writable -> getString(R.string.modular_pilot_tile_unavailable)
+                !modularState.writable -> getString(R.string.device_action_tile_unavailable)
                 else -> null
             }
         }

@@ -1,12 +1,12 @@
 package com.oppzippy.openscq30.features.autoconnect
 
 import com.oppzippy.openscq30.features.modular.DISCONNECTED_FAILURE
+import com.oppzippy.openscq30.features.modular.DemoSessionUiState
 import com.oppzippy.openscq30.features.modular.FakeModularSessions
 import com.oppzippy.openscq30.features.modular.ModularDeviceService
-import com.oppzippy.openscq30.features.modular.ModularPilotUiState
 import com.oppzippy.openscq30.features.modular.failedView
 import com.oppzippy.openscq30.features.modular.snapshot
-import com.oppzippy.openscq30.features.modular.toPilotView
+import com.oppzippy.openscq30.features.modular.toSessionView
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
 import com.oppzippy.openscq30.lib.bindings.ModularIoStage
 import com.oppzippy.openscq30.lib.bindings.ModularSessionFailure
@@ -26,7 +26,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Deterministic JVM tests of the coordinator's ownership of the modular pilot session.
+ * Deterministic JVM tests of the coordinator's ownership of the device session.
  *
  * The service and the coordinator run on the test scheduler, so virtual time makes the recovery window,
  * the retries and the cancellation exact. The fake bridges stand in for the virtual A3954 session: each
@@ -371,7 +371,7 @@ class AutoConnectCoordinatorRecoveryTest {
             service.sessionView.value.connection is ModularConnection.Ready
 
     private fun isWritable(coordinator: AutoConnectCoordinator): Boolean =
-        ModularPilotUiState(view = coordinator.sessionView.value.toPilotView()).canChangeMode
+        DemoSessionUiState(view = coordinator.sessionView.value.toSessionView()).canChangeMode
 
     private companion object {
         val WINDOW = 30.seconds

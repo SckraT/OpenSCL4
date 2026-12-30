@@ -44,7 +44,7 @@ class NotificationTest : OpenSCQ30RootTestBase() {
 
     private lateinit var uiDevice: UiDevice
 
-    private val notificationTitle get() = By.text(getString(R.string.modular_pilot_notification_connected, "A3954"))
+    private val notificationTitle get() = By.text(getString(R.string.device_action_notification_connected, "A3954"))
     private val notification: UiObject2
         get() {
             return uiDevice.findObject(notificationTitle).parent.parent.parent!!

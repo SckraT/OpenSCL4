@@ -36,9 +36,9 @@ class ModularA3951SubmodesRobolectricTest {
             service.openReal(a3951Target(), connector)
             val view = awaitReady(service)
             val snapshot = (view.connection as ModularConnection.Ready).snapshot
-            val surface = view.toPilotView().toSurface() as ModularPilotSurface.Ready
+            val surface = view.toSessionView().toSurface() as DeviceSurface.Ready
             val ids = listOf("noiseCancelingMode", "transparencyMode", "customNoiseCanceling")
-            val revision = ModularPilotSurfaceRevision(
+            val revision = DeviceSurfaceRevision(
                 view.revision.toLong(),
                 ModularSessionToken(view.sessionToken.toLong()),
                 1L,

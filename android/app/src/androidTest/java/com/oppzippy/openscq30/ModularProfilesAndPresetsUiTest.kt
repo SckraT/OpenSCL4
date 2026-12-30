@@ -24,22 +24,22 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import com.oppzippy.openscq30.features.equalizer.storage.LegacyEqualizerProfile
-import com.oppzippy.openscq30.features.modular.ModularPilotAvailability
-import com.oppzippy.openscq30.features.modular.ModularPilotBattery
-import com.oppzippy.openscq30.features.modular.ModularPilotCatalogEntry
-import com.oppzippy.openscq30.features.modular.ModularPilotCommandFailure
-import com.oppzippy.openscq30.features.modular.ModularPilotConnection
-import com.oppzippy.openscq30.features.modular.ModularPilotEqualizer
-import com.oppzippy.openscq30.features.modular.ModularPilotMode
-import com.oppzippy.openscq30.features.modular.ModularPilotPresetStopReason
-import com.oppzippy.openscq30.features.modular.ModularPilotProfileStoreFailure
-import com.oppzippy.openscq30.features.modular.ModularPilotSettingKind
-import com.oppzippy.openscq30.features.modular.ModularPilotSnapshot
-import com.oppzippy.openscq30.features.modular.ModularPilotState
-import com.oppzippy.openscq30.features.modular.ModularPilotStoredPresetResult
-import com.oppzippy.openscq30.features.modular.ModularPilotView
-import com.oppzippy.openscq30.features.modular.ModularPilotWriteOutcome
+import com.oppzippy.openscq30.features.modular.DeviceSessionState
 import com.oppzippy.openscq30.features.modular.ModularSessionToken
+import com.oppzippy.openscq30.features.modular.SessionAvailability
+import com.oppzippy.openscq30.features.modular.SessionBattery
+import com.oppzippy.openscq30.features.modular.SessionCatalogEntry
+import com.oppzippy.openscq30.features.modular.SessionCommandFailure
+import com.oppzippy.openscq30.features.modular.SessionConnection
+import com.oppzippy.openscq30.features.modular.SessionEqualizer
+import com.oppzippy.openscq30.features.modular.SessionMode
+import com.oppzippy.openscq30.features.modular.SessionPresetStopReason
+import com.oppzippy.openscq30.features.modular.SessionProfileStoreFailure
+import com.oppzippy.openscq30.features.modular.SessionSettingKind
+import com.oppzippy.openscq30.features.modular.SessionSnapshot
+import com.oppzippy.openscq30.features.modular.SessionStoredPresetResult
+import com.oppzippy.openscq30.features.modular.SessionView
+import com.oppzippy.openscq30.features.modular.SessionWriteOutcome
 import com.oppzippy.openscq30.lib.bindings.translateSettingId
 import com.oppzippy.openscq30.lib.wrapper.Equalizer
 import com.oppzippy.openscq30.lib.wrapper.QuickPreset
@@ -79,20 +79,20 @@ class ModularProfilesAndPresetsUiTest : EmptyActivityTestBase() {
         val deleted: MutableList<String> = mutableListOf(),
     )
 
-    private fun profileSnapshot(profileStoreFailure: ModularPilotProfileStoreFailure? = null): ModularPilotSnapshot =
-        ModularPilotSnapshot(
+    private fun profileSnapshot(profileStoreFailure: SessionProfileStoreFailure? = null): SessionSnapshot =
+        SessionSnapshot(
             model = "A3954",
             firmware = "04.29",
-            battery = ModularPilotBattery(device = null, left = 96, right = 98, case = 100),
+            battery = SessionBattery(device = null, left = 96, right = 98, case = 100),
             charging = false,
             mode = null,
             modePosition = null,
             catalog = listOf(
                 select("ambientSoundMode", "soundModes", listOf("Normal", "NoiseCanceling"), "Normal"),
-                ModularPilotCatalogEntry(
+                SessionCatalogEntry(
                     settingId = "volumeAdjustments",
                     category = "equalizer",
-                    kind = ModularPilotSettingKind.CONTROL,
+                    kind = SessionSettingKind.CONTROL,
                     setting = Setting.EqualizerSetting(
                         setting = Equalizer(
                             bandHz = listOf(100, 200, 400, 800, 1600, 3200, 6400, 12800).map { it.toUShort() },
@@ -103,69 +103,69 @@ class ModularProfilesAndPresetsUiTest : EmptyActivityTestBase() {
                         readOnly = false,
                         value = List(8) { 0 },
                     ),
-                    availability = ModularPilotAvailability.Available,
+                    availability = SessionAvailability.Available,
                 ),
-                ModularPilotCatalogEntry(
+                SessionCatalogEntry(
                     settingId = "customEqualizerProfile",
                     category = "equalizerImportExport",
-                    kind = ModularPilotSettingKind.CONTROL,
+                    kind = SessionSettingKind.CONTROL,
                     setting = Setting.ModifiableSelectSetting(
                         setting = Select(listOf("Дом"), listOf("Дом")),
                         value = "Дом",
                     ),
-                    availability = ModularPilotAvailability.Available,
+                    availability = SessionAvailability.Available,
                 ),
-                ModularPilotCatalogEntry(
+                SessionCatalogEntry(
                     settingId = "importCustomEqualizerProfiles",
                     category = "equalizerImportExport",
-                    kind = ModularPilotSettingKind.ACTION,
+                    kind = SessionSettingKind.ACTION,
                     setting = Setting.ImportStringSetting(null),
-                    availability = ModularPilotAvailability.Available,
+                    availability = SessionAvailability.Available,
                 ),
-                ModularPilotCatalogEntry(
+                SessionCatalogEntry(
                     settingId = "exportCustomEqualizerProfiles",
                     category = "equalizerImportExport",
-                    kind = ModularPilotSettingKind.CONTROL,
+                    kind = SessionSettingKind.CONTROL,
                     setting = Setting.MultiSelectSetting(
                         setting = Select(listOf("Дом"), listOf("Дом")),
                         values = listOf("Дом"),
                     ),
-                    availability = ModularPilotAvailability.Available,
+                    availability = SessionAvailability.Available,
                 ),
-                ModularPilotCatalogEntry(
+                SessionCatalogEntry(
                     settingId = "exportCustomEqualizerProfilesOutput",
                     category = "equalizerImportExport",
-                    kind = ModularPilotSettingKind.INFORMATION,
+                    kind = SessionSettingKind.INFORMATION,
                     setting = Setting.InformationSetting(
                         """[{"name":"Дом","volumeAdjustments":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]}]""",
                         "profiles",
                     ),
-                    availability = ModularPilotAvailability.Available,
+                    availability = SessionAvailability.Available,
                 ),
             ),
             profileStoreFailure = profileStoreFailure,
         )
 
-    private fun select(id: String, category: String, options: List<String>, value: String) = ModularPilotCatalogEntry(
+    private fun select(id: String, category: String, options: List<String>, value: String) = SessionCatalogEntry(
         settingId = id,
         category = category,
-        kind = ModularPilotSettingKind.CONTROL,
+        kind = SessionSettingKind.CONTROL,
         setting = Setting.SelectSetting(Select(options, options), value),
-        availability = ModularPilotAvailability.Available,
+        availability = SessionAvailability.Available,
     )
 
-    private fun readyState(snapshot: ModularPilotSnapshot, token: Long = 3) = ModularPilotState(
+    private fun readyState(snapshot: SessionSnapshot, token: Long = 3) = DeviceSessionState(
         sequence = 10,
-        view = ModularPilotView(
+        view = SessionView(
             revision = 3,
             generation = 1,
-            connection = ModularPilotConnection.Ready(snapshot),
+            connection = SessionConnection.Ready(snapshot),
         ),
         sessionToken = ModularSessionToken(token),
     )
 
     private fun show(
-        state: ModularPilotState,
+        state: DeviceSessionState,
         test: TestState = TestState(),
         storedPresets: List<QuickPreset> = emptyList(),
         feedback: ModularStoredPresetFeedback? = null,
@@ -192,7 +192,7 @@ class ModularProfilesAndPresetsUiTest : EmptyActivityTestBase() {
                         LocalDensity provides Density(density.density, if (largeFont) 2f else density.fontScale),
                     ) {
                         ModularDeviceSettingsScreen(
-                            pilotState = state,
+                            sessionState = state,
                             pendingWrites = emptyMap(),
                             writeFeedback = null,
                             onBack = {},
@@ -410,7 +410,7 @@ class ModularProfilesAndPresetsUiTest : EmptyActivityTestBase() {
                     displayed.presets.displayedStoredPresetAction(onApply)
                 SideEffect { composedActions += applyDisplayed }
                 ModularDeviceSettingsScreen(
-                    pilotState = readyState(profileSnapshot()),
+                    sessionState = readyState(profileSnapshot()),
                     pendingWrites = emptyMap(),
                     writeFeedback = null,
                     onBack = {},
@@ -482,7 +482,7 @@ class ModularProfilesAndPresetsUiTest : EmptyActivityTestBase() {
         composeRule.setContent {
             OpenSCQ30Theme(dynamicColor = false) {
                 ModularDeviceSettingsScreen(
-                    pilotState = readyState(profileSnapshot()),
+                    sessionState = readyState(profileSnapshot()),
                     pendingWrites = emptyMap(),
                     writeFeedback = null,
                     onBack = {},
@@ -542,21 +542,21 @@ class ModularProfilesAndPresetsUiTest : EmptyActivityTestBase() {
     @Test
     fun stoppedPresetCardShowsReadBackMismatchReasonConfirmedFieldsAndOmittedCount() {
         val snapshot = profileSnapshot().copy(
-            mode = ModularPilotMode.NORMAL,
+            mode = SessionMode.NORMAL,
             modePosition = 6,
-            equalizer = ModularPilotEqualizer(
+            equalizer = SessionEqualizer(
                 presetId = 5,
                 gainsTenths = listOf(10, 0, -10, 0, 0, 0, 0, 0),
                 minGainTenths = -120,
                 maxGainTenths = 134,
-                availability = ModularPilotAvailability.Available,
+                availability = SessionAvailability.Available,
             ),
         )
-        val result = ModularPilotStoredPresetResult(
-            outcome = ModularPilotWriteOutcome.Failed(
-                ModularPilotCommandFailure.PresetStopped(
+        val result = SessionStoredPresetResult(
+            outcome = SessionWriteOutcome.Failed(
+                SessionCommandFailure.PresetStopped(
                     confirmed = snapshot,
-                    reason = ModularPilotPresetStopReason.ReadBackMismatch,
+                    reason = SessionPresetStopReason.ReadBackMismatch,
                 ),
             ),
             omittedFields = 3,
@@ -573,7 +573,7 @@ class ModularProfilesAndPresetsUiTest : EmptyActivityTestBase() {
         composeRule.onNodeWithText(getString(R.string.modular_preset_stop_read_back_mismatch), substring = true)
             .assertExists()
         composeRule.onNodeWithText(
-            getString(R.string.modular_preset_confirmed_mode, getString(R.string.modular_pilot_mode_normal)),
+            getString(R.string.modular_preset_confirmed_mode, getString(R.string.session_mode_normal)),
             substring = true,
         ).assertExists()
         composeRule.onNodeWithText(
@@ -587,16 +587,16 @@ class ModularProfilesAndPresetsUiTest : EmptyActivityTestBase() {
     @Test
     fun stoppedPresetCardShowsInterruptedReasonAndEmptyConfirmedFields() {
         val snapshot = profileSnapshot().copy(
-            mode = ModularPilotMode.NORMAL,
+            mode = SessionMode.NORMAL,
             modePosition = 6,
         )
-        val interrupted = ModularPilotStoredPresetResult(
-            outcome = ModularPilotWriteOutcome.Failed(
-                ModularPilotCommandFailure.PresetStopped(
+        val interrupted = SessionStoredPresetResult(
+            outcome = SessionWriteOutcome.Failed(
+                SessionCommandFailure.PresetStopped(
                     confirmed = snapshot.copy(mode = null, equalizer = null),
-                    reason = ModularPilotPresetStopReason.ConfirmationInterrupted(
+                    reason = SessionPresetStopReason.ConfirmationInterrupted(
                         mayHaveWritten = true,
-                        failure = com.oppzippy.openscq30.features.modular.ModularPilotFailure.Closed,
+                        failure = com.oppzippy.openscq30.features.modular.SessionFailure.Closed,
                     ),
                 ),
             ),
@@ -619,7 +619,7 @@ class ModularProfilesAndPresetsUiTest : EmptyActivityTestBase() {
 
     @Test
     fun unreadableProfileStoreShowsItsTypedCauseInsteadOfAnEmptyLibrary() {
-        show(readyState(profileSnapshot(profileStoreFailure = ModularPilotProfileStoreFailure.UNREADABLE)))
+        show(readyState(profileSnapshot(profileStoreFailure = SessionProfileStoreFailure.UNREADABLE)))
         composeRule.onNodeWithText(getString(R.string.modular_profile_store_unreadable)).assertExists()
     }
 

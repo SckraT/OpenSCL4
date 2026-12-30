@@ -33,7 +33,7 @@ internal object ModularDeviceNotification {
         SystemNotificationChannels.ensureDevice(context, createIfMissing)
 
     /** Posts the device notification, or clears it when the surface has no active device notification. */
-    fun post(context: Context, surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision, content: Content) {
+    fun post(context: Context, surface: DeviceSurface, revision: DeviceSurfaceRevision, content: Content) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         val notification = build(context, surface, revision, content)
         if (notification == null) {
@@ -47,49 +47,49 @@ internal object ModularDeviceNotification {
     /** Builds the notification for [surface]; null means the shared surfaces have no device notification. */
     fun build(
         context: Context,
-        surface: ModularPilotSurface,
-        revision: ModularPilotSurfaceRevision,
+        surface: DeviceSurface,
+        revision: DeviceSurfaceRevision,
         content: Content = Content(),
     ): Notification? {
-        val label = surface.deviceLabel ?: context.getString(R.string.modular_pilot_surface_unknown_device)
+        val label = surface.deviceLabel ?: context.getString(R.string.device_action_surface_unknown_device)
         val title = when (surface) {
-            is ModularPilotSurface.Inactive -> return null
+            is DeviceSurface.Inactive -> return null
 
-            is ModularPilotSurface.Connecting ->
-                context.getString(R.string.modular_pilot_notification_connecting, label)
+            is DeviceSurface.Connecting ->
+                context.getString(R.string.device_action_notification_connecting, label)
 
-            is ModularPilotSurface.Ready -> context.getString(R.string.modular_pilot_notification_connected, label)
+            is DeviceSurface.Ready -> context.getString(R.string.device_action_notification_connected, label)
 
-            is ModularPilotSurface.Reconnecting ->
-                context.getString(R.string.modular_pilot_notification_reconnecting, label)
+            is DeviceSurface.Reconnecting ->
+                context.getString(R.string.device_action_notification_reconnecting, label)
 
-            is ModularPilotSurface.Lost -> context.getString(R.string.modular_pilot_notification_lost, label)
+            is DeviceSurface.Lost -> context.getString(R.string.device_action_notification_lost, label)
         }
         val confirmedValues = when (surface) {
-            is ModularPilotSurface.Ready ->
+            is DeviceSurface.Ready ->
                 surface.confirmedValueLines(context) + surface.featuredValueLines(context, content.featuredSettingIds)
 
-            is ModularPilotSurface.Reconnecting ->
+            is DeviceSurface.Reconnecting ->
                 surface.confirmedValueLines(context) +
                     surface.featuredValueLines(context, content.featuredSettingIds) +
                     surface.failure.failureLine(context)
 
-            is ModularPilotSurface.Inactive,
-            is ModularPilotSurface.Connecting,
-            is ModularPilotSurface.Lost,
+            is DeviceSurface.Inactive,
+            is DeviceSurface.Connecting,
+            is DeviceSurface.Lost,
             -> emptyList()
         }
         val status = when (surface) {
-            is ModularPilotSurface.Reconnecting -> context.getString(R.string.modular_pilot_status_reconnecting)
+            is DeviceSurface.Reconnecting -> context.getString(R.string.session_status_reconnecting)
 
-            is ModularPilotSurface.Lost -> context.getString(
-                if (surface.canRetry) R.string.modular_pilot_status_failed else R.string.modular_phone_link_not_linked,
+            is DeviceSurface.Lost -> context.getString(
+                if (surface.canRetry) R.string.session_status_failed else R.string.modular_phone_link_not_linked,
             )
 
-            is ModularPilotSurface.Connecting -> context.getString(R.string.modular_pilot_status_connecting)
+            is DeviceSurface.Connecting -> context.getString(R.string.session_status_connecting)
 
-            is ModularPilotSurface.Inactive,
-            is ModularPilotSurface.Ready,
+            is DeviceSurface.Inactive,
+            is DeviceSurface.Ready,
             -> null
         }
         val text = (confirmedValues + listOfNotNull(status)).joinToString("\n").ifBlank { null }
@@ -109,11 +109,11 @@ internal object ModularDeviceNotification {
             .setContentIntent(openApp)
             .addAction(
                 R.drawable.baseline_headset_off_24,
-                context.getString(R.string.modular_pilot_notification_disconnect),
+                context.getString(R.string.device_action_notification_disconnect),
                 PendingIntent.getBroadcast(
                     context,
                     ACTION_REQUEST_DISCONNECT,
-                    ModularPilotActionReceiver.disconnectIntent(
+                    DeviceActionReceiver.disconnectIntent(
                         context,
                         revision.sequence,
                         openId,
@@ -122,14 +122,14 @@ internal object ModularDeviceNotification {
                     PendingIntent.FLAG_IMMUTABLE,
                 ),
             )
-        if (surface is ModularPilotSurface.Lost && surface.canRetry) {
+        if (surface is DeviceSurface.Lost && surface.canRetry) {
             builder.addAction(
                 R.drawable.update_24px,
-                context.getString(R.string.modular_pilot_notification_retry),
+                context.getString(R.string.device_action_notification_retry),
                 PendingIntent.getBroadcast(
                     context,
                     ACTION_REQUEST_RETRY,
-                    ModularPilotActionReceiver.retryIntent(
+                    DeviceActionReceiver.retryIntent(
                         context,
                         revision.sequence,
                         openId,
@@ -148,7 +148,7 @@ internal object ModularDeviceNotification {
                     PendingIntent.getBroadcast(
                         context,
                         ACTION_REQUEST_QUICK_PRESET + slot.slotIndex,
-                        ModularPilotActionReceiver.quickPresetIntent(
+                        DeviceActionReceiver.quickPresetIntent(
                             context,
                             revision.sequence,
                             openId,
@@ -171,36 +171,36 @@ internal object ModularDeviceNotification {
         val quickPresets: List<VersionedQuickPresetNotificationSlot> = emptyList(),
     )
 
-    private fun ModularPilotSurface.modelLabelForPresets(): String? = when (this) {
+    private fun DeviceSurface.modelLabelForPresets(): String? = when (this) {
         // Presets write only on a fresh confirmed snapshot; a recovering or read-only surface offers none.
-        is ModularPilotSurface.Ready -> deviceLabel.takeIf { writable }
+        is DeviceSurface.Ready -> deviceLabel.takeIf { writable }
 
         else -> null
     }
 
-    private fun ModularPilotSurface.Ready.confirmedValueLines(context: Context): List<String> = listOfNotNull(
+    private fun DeviceSurface.Ready.confirmedValueLines(context: Context): List<String> = listOfNotNull(
         mode?.let {
-            context.getString(R.string.modular_pilot_notification_mode, context.getString(it.summaryRes()))
+            context.getString(R.string.device_action_notification_mode, context.getString(it.summaryRes()))
         },
         ldac?.let {
-            context.getString(R.string.modular_pilot_notification_ldac, toggleValueLabel(context, it))
+            context.getString(R.string.device_action_notification_ldac, toggleValueLabel(context, it))
         },
     )
 
-    private fun ModularPilotSurface.Reconnecting.confirmedValueLines(context: Context): List<String> = listOfNotNull(
+    private fun DeviceSurface.Reconnecting.confirmedValueLines(context: Context): List<String> = listOfNotNull(
         mode?.let {
-            context.getString(R.string.modular_pilot_notification_mode, context.getString(it.summaryRes()))
+            context.getString(R.string.device_action_notification_mode, context.getString(it.summaryRes()))
         },
         ldac?.let {
-            context.getString(R.string.modular_pilot_notification_ldac, toggleValueLabel(context, it))
+            context.getString(R.string.device_action_notification_ldac, toggleValueLabel(context, it))
         },
     )
 
     /** The user's configured featured settings, read from the catalog of this same confirmed revision. */
-    private fun ModularPilotSurface.featuredValueLines(context: Context, settingIds: List<String?>): List<String> {
+    private fun DeviceSurface.featuredValueLines(context: Context, settingIds: List<String?>): List<String> {
         val catalog = when (this) {
-            is ModularPilotSurface.Ready -> catalog
-            is ModularPilotSurface.Reconnecting -> catalog
+            is DeviceSurface.Ready -> catalog
+            is DeviceSurface.Reconnecting -> catalog
             else -> return emptyList()
         }
         return settingIds.filterNotNull().mapNotNull { settingId ->
@@ -222,9 +222,9 @@ internal object ModularDeviceNotification {
     }
 
     private fun toggleValueLabel(context: Context, enabled: Boolean): String =
-        context.getString(if (enabled) R.string.modular_pilot_ldac_on else R.string.modular_pilot_ldac_off)
+        context.getString(if (enabled) R.string.session_ldac_on else R.string.session_ldac_off)
 
-    private fun ModularPilotFailure.failureLine(context: Context): String = "\n" + context.getString(summaryRes())
+    private fun SessionFailure.failureLine(context: Context): String = "\n" + context.getString(summaryRes())
 }
 
 /**
@@ -239,12 +239,12 @@ internal object ModularDeviceNotification {
  * values.
  */
 internal fun modularNotificationContent(
-    surface: ModularPilotSurface,
+    surface: DeviceSurface,
     featuredSettingIds: List<String?>,
     slotNames: List<String?>,
     existingPresets: Map<String, Long>?,
 ): ModularDeviceNotification.Content {
-    val presetsAllowed = surface is ModularPilotSurface.Ready && surface.writable
+    val presetsAllowed = surface is DeviceSurface.Ready && surface.writable
     if (!presetsAllowed || existingPresets == null) {
         return ModularDeviceNotification.Content(featuredSettingIds = featuredSettingIds)
     }

@@ -1,12 +1,12 @@
 package com.oppzippy.openscq30.features.autoconnect
 
 import com.oppzippy.openscq30.features.modular.DISCONNECTED_FAILURE
+import com.oppzippy.openscq30.features.modular.DemoSessionUiState
+import com.oppzippy.openscq30.features.modular.DeviceAction
+import com.oppzippy.openscq30.features.modular.DeviceActionRequest
 import com.oppzippy.openscq30.features.modular.FakeModularSessionBridge
 import com.oppzippy.openscq30.features.modular.FakeModularSessions
 import com.oppzippy.openscq30.features.modular.ModularDeviceService
-import com.oppzippy.openscq30.features.modular.ModularPilotAction
-import com.oppzippy.openscq30.features.modular.ModularPilotActionRequest
-import com.oppzippy.openscq30.features.modular.ModularPilotUiState
 import com.oppzippy.openscq30.features.modular.ModularPublishedSession
 import com.oppzippy.openscq30.features.modular.ModularSessionToken
 import com.oppzippy.openscq30.features.modular.closedView
@@ -15,7 +15,7 @@ import com.oppzippy.openscq30.features.modular.disconnectSurfaceSession
 import com.oppzippy.openscq30.features.modular.failedView
 import com.oppzippy.openscq30.features.modular.readyView
 import com.oppzippy.openscq30.features.modular.snapshot
-import com.oppzippy.openscq30.features.modular.toPilotView
+import com.oppzippy.openscq30.features.modular.toSessionView
 import com.oppzippy.openscq30.features.soundcoredevice.ModularTargetResolver
 import com.oppzippy.openscq30.features.soundcoredevice.RfcommServiceDiscovery
 import com.oppzippy.openscq30.features.soundcoredevice.RfcommServiceDiscoverySource
@@ -113,7 +113,7 @@ class AutoConnectCoordinatorHangGuardTest {
             assertEquals(1, bridge.openCount)
 
             // A repeated request is bounded too and cannot start a second overlapping open.
-            coordinator.requestSessionOpen(expectedRevision = coordinator.pilotState.value.sequence)
+            coordinator.requestSessionOpen(expectedRevision = coordinator.sessionState.value.sequence)
             runCurrent()
             assertEquals("the stuck open is not repeated in parallel", 1, bridge.openCount)
             assertTrue(coordinator.sessionView.value.connection is ModularConnection.Connecting)
@@ -234,7 +234,7 @@ class AutoConnectCoordinatorHangGuardTest {
         assertEquals(1, first.closeCount)
         assertTrue(first.destroyed)
 
-        coordinator.requestSessionOpen(expectedRevision = coordinator.pilotState.value.sequence)
+        coordinator.requestSessionOpen(expectedRevision = coordinator.sessionState.value.sequence)
         runCurrent()
         assertEquals(2, bridges.created.size)
         assertEquals(0, first.activeRegistrations)
@@ -256,8 +256,8 @@ class AutoConnectCoordinatorHangGuardTest {
 
         coordinator.requestSessionOpen()
         runCurrent()
-        val sequenceBefore = coordinator.pilotState.value.sequence
-        val targetKeyBefore = coordinator.pilotState.value.targetKey
+        val sequenceBefore = coordinator.sessionState.value.sequence
+        val targetKeyBefore = coordinator.sessionState.value.targetKey
 
         advanceTimeBy(10.seconds)
         runCurrent()
@@ -266,8 +266,8 @@ class AutoConnectCoordinatorHangGuardTest {
         runCurrent()
 
         assertEquals("a repeated Connect never opens a second connection", 1, bridges.created.size)
-        assertTrue(coordinator.pilotState.value.sequence > sequenceBefore)
-        assertTrue(coordinator.pilotState.value.targetKey > targetKeyBefore)
+        assertTrue(coordinator.sessionState.value.sequence > sequenceBefore)
+        assertTrue(coordinator.sessionState.value.targetKey > targetKeyBefore)
         assertTrue(
             "the current attempt stays visible",
             coordinator.sessionView.value.connection is ModularConnection.Connecting,
@@ -318,7 +318,7 @@ class AutoConnectCoordinatorHangGuardTest {
         runCurrent()
         assertTrue(coordinator.sessionView.value.connection is ModularConnection.Failed)
 
-        coordinator.requestSessionOpen(expectedRevision = coordinator.pilotState.value.sequence)
+        coordinator.requestSessionOpen(expectedRevision = coordinator.sessionState.value.sequence)
         runCurrent()
         assertEquals(2, bridges.created.size)
         val second = bridges.last()
@@ -664,7 +664,7 @@ class AutoConnectCoordinatorHangGuardTest {
         runCurrent()
         assertTrue(coordinator.sessionView.value.connection is ModularConnection.Failed)
 
-        coordinator.requestSessionOpen(expectedRevision = coordinator.pilotState.value.sequence)
+        coordinator.requestSessionOpen(expectedRevision = coordinator.sessionState.value.sequence)
         runCurrent()
         assertEquals(2, bridges.created.size)
         val events = bridges.events
@@ -752,10 +752,10 @@ class AutoConnectCoordinatorHangGuardTest {
         )
         coordinator.requestSavedDeviceOpen(ADDRESS)
         runCurrent()
-        val shown = coordinator.pilotState.value
+        val shown = coordinator.sessionState.value
         val tokenA = requireNotNull(shown.sessionToken)
-        val request = ModularPilotActionRequest(
-            action = ModularPilotAction.DISCONNECT,
+        val request = DeviceActionRequest(
+            action = DeviceAction.DISCONNECT,
             sequence = shown.sequence,
             processId = "process",
             openId = tokenA.openId,
@@ -872,7 +872,7 @@ class AutoConnectCoordinatorHangGuardTest {
             service.sessionView.value.connection is ModularConnection.Ready
 
     private fun writable(coordinator: AutoConnectCoordinator): Boolean =
-        ModularPilotUiState(view = coordinator.sessionView.value.toPilotView()).canChangeMode
+        DemoSessionUiState(view = coordinator.sessionView.value.toSessionView()).canChangeMode
 
     private fun realA3954(address: String) = PairedDevice(address, "SoundcoreA3954", false)
 

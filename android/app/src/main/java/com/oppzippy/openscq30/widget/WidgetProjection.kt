@@ -1,6 +1,6 @@
 package com.oppzippy.openscq30.widget
 
-import com.oppzippy.openscq30.features.modular.ModularPilotProcess
+import com.oppzippy.openscq30.features.modular.DeviceActionProcess
 import com.oppzippy.openscq30.lib.bindings.AvailabilityReason
 import com.oppzippy.openscq30.lib.wrapper.Setting
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -17,7 +17,7 @@ internal sealed class SettingWidgetState {
     data class Disconnected(val sequence: Long? = null, val publicationProcess: String? = null) : SettingWidgetState()
 
     /**
-     * The modular pilot's confirmed state.
+     * The session's confirmed state.
      *
      * Only the public model code, firmware-independent values and write admission codes are persisted; the
      * modular boundary carries no MAC address or serial number, so the widget cannot reveal one. A missing
@@ -89,7 +89,7 @@ internal sealed class WidgetSetting {
  * never configuration; they fall back to Disconnected. Per-model selections and compact layout live in
  * separate preference keys. Even a readable new-format snapshot must have been published by this process.
  */
-internal fun decodeWidgetState(json: String?, process: String = ModularPilotProcess.id): SettingWidgetState = try {
+internal fun decodeWidgetState(json: String?, process: String = DeviceActionProcess.id): SettingWidgetState = try {
     when (val decoded = json?.let { Json.decodeFromString<SettingWidgetState>(it) }) {
         is SettingWidgetState.Modular -> if (decoded.isUsableIn(process)) decoded else SettingWidgetState.Disconnected()
 

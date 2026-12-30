@@ -1,7 +1,7 @@
 package com.oppzippy.openscq30.features.phonelink
 
-import com.oppzippy.openscq30.features.modular.ModularPilotConnection
 import com.oppzippy.openscq30.features.modular.ModularSessionToken
+import com.oppzippy.openscq30.features.modular.SessionConnection
 
 /** The phone-link gate result for one published modular state. */
 internal data class PhoneLinkFreshness(val blocked: Boolean, val needsFreshSync: Boolean)
@@ -16,12 +16,12 @@ internal data class PhoneLinkFreshness(val blocked: Boolean, val needsFreshSync:
 internal data class PhoneLinkReopenRequest(val sequence: Long)
 
 internal fun PhoneLinkReopenRequest?.onPhoneLinkReturn(
-    connection: ModularPilotConnection,
+    connection: SessionConnection,
     sequence: Long,
     requestReopen: () -> Unit,
 ): PhoneLinkReopenRequest {
-    val staleReady = connection is ModularPilotConnection.Ready && this?.sequence != sequence
-    val failedBeforeReturn = connection is ModularPilotConnection.Failed && this == null
+    val staleReady = connection is SessionConnection.Ready && this?.sequence != sequence
+    val failedBeforeReturn = connection is SessionConnection.Failed && this == null
     if (staleReady || failedBeforeReturn) {
         requestReopen()
         return PhoneLinkReopenRequest(sequence)
@@ -96,7 +96,7 @@ internal class PhoneLinkFreshnessGate {
 
 /**
  * One phone-link control gate per owner (`DeviceService`, `OpenSCQ30RootViewModel`,
- * `ModularPilotViewModel` and `ModularPilotSurfacePresenter`) for synchronised access to the one
+ * `DemoSessionViewModel` and `DeviceSurfacePresenter`) for synchronised access to the one
  * shared fact: every owner feeds it the same monitor snapshot, the same session token
  * and the same Ready state, so a given snapshot yields the same answer everywhere.
  *

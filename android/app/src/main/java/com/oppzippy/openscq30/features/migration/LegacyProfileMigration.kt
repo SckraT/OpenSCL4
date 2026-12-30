@@ -38,9 +38,9 @@ import kotlinx.serialization.json.Json
  * `openscq30_lib.sqlite` in the application data directory. The database resolver
  * publishes the active copy first. The profile migration keeps its separate
  * retained snapshot beside it and publishes the versioned profile store the
- * modular pilot reads. The marker is written only after the store is published,
- * so an existing store alone is not mistaken for a completed migration when a
- * pilot build stored its own profiles first.
+ * device session reads. The marker is written only after the store is published,
+ * so an existing store alone is not mistaken for a completed migration when an
+ * earlier build stored its own profiles first.
  */
 data class LegacyProfilePaths(val source: String, val backup: String, val destination: String, val marker: String) {
     companion object {
@@ -68,7 +68,7 @@ enum class LegacyProfileMigrationResult {
     ALREADY_ACTIVE,
 }
 
-/** Why the 1.x data could not be migrated; typed so the pilot screen can explain it. */
+/** Why the 1.x data could not be migrated; typed so the demo screen can explain it. */
 enum class LegacyProfileMigrationFailure {
     PATHS_OVERLAP,
     DATABASE_AMBIGUOUS,
@@ -147,10 +147,10 @@ private data class MigrationMarker(
  * source retention, the merge into an existing store, atomic versioned
  * activation and the retry rules. This class adds the Android sequencing: one
  * attempt at a time, an idempotent start, a retry only after a typed failure, a
- * marker written only after the merge published the store and a state the pilot
+ * marker written only after the merge published the store and a state the session
  * screen can render. It never touches the UI thread.
  *
- * An existing `profiles.json` is not by itself a completed migration: a pilot
+ * An existing `profiles.json` is not by itself a completed migration: an earlier
  * build may have saved its own profiles before the 1.x data was imported, and an
  * earlier format of this marker recorded a store that was activated without
  * merging. The current marker is written only after the shared merge finished,
@@ -318,7 +318,7 @@ class LegacyProfileMigration private constructor(
             throw cancellation
         } catch (_: Throwable) {
             // The store may be published, but the import is not recorded as
-            // complete: report the typed cause and keep the retry, so the pilot
+            // complete: report the typed cause and keep the retry, so the session
             // never presents a half-recorded import as the active library.
             return LegacyProfileMigrationState.Failed(
                 LegacyProfileMigrationFailure.MIGRATION_MARKER_IO,
@@ -377,7 +377,7 @@ class LegacyProfileMigration private constructor(
     /**
      * Records a start that found only a published store as the completed state.
      *
-     * The store may hold presets the user saved in a pilot build, and no 1.x data is
+     * The store may hold presets the user saved in an earlier build, and no 1.x data is
      * left to merge into it, so the completed marker says that nothing was imported
      * and the library reads normally without a Retry.
      */

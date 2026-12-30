@@ -11,11 +11,11 @@ import androidx.test.core.app.ApplicationProvider
 import com.oppzippy.openscq30.android.IntentFactory
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.features.equalizer.storage.LegacyEqualizerProfileDao
+import com.oppzippy.openscq30.features.modular.DeviceSurfacePresenter
 import com.oppzippy.openscq30.features.modular.FakeModularSessions
 import com.oppzippy.openscq30.features.modular.FakeStoredQuickPresetLibrary
 import com.oppzippy.openscq30.features.modular.ModularDeviceService
-import com.oppzippy.openscq30.features.modular.ModularPilotConnection
-import com.oppzippy.openscq30.features.modular.ModularPilotSurfacePresenter
+import com.oppzippy.openscq30.features.modular.SessionConnection
 import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
 import com.oppzippy.openscq30.features.phonelink.FakePhoneLinkMonitor
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkSignals
@@ -109,7 +109,7 @@ class DeviceServiceTaskRemovalTest {
         skipHiltInjection(service)
         attachContext(service, ApplicationProvider.getApplicationContext())
         service.modularCoordinator = coordinator
-        service.modularPilotSurfacePresenter = mockk<ModularPilotSurfacePresenter>(relaxed = true)
+        service.deviceSurfacePresenter = mockk<DeviceSurfacePresenter>(relaxed = true)
         service.phoneLinkMonitor = phoneLinkMonitor
         serviceController.create()
         return service
@@ -155,7 +155,7 @@ class DeviceServiceTaskRemovalTest {
         assertTrue("the registration was unsubscribed", bridge.registrationUnsubscribes >= 1)
         assertTrue(
             "the shared session is closed",
-            coordinator.pilotState.value.view.connection is ModularPilotConnection.Closed,
+            coordinator.sessionState.value.view.connection is SessionConnection.Closed,
         )
         assertTrue("the service stops itself", shadowOf(deviceService).isStoppedBySelf)
         assertFalse("the service is no longer running", DeviceService.isRunning.value)
@@ -255,7 +255,7 @@ class DeviceServiceTaskRemovalTest {
             assertEquals(address, first.modularScreenState.value?.address)
             assertTrue(
                 "the first view model controls the ready session",
-                first.modularScreenState.value?.pilotState?.view?.connection is ModularPilotConnection.Ready,
+                first.modularScreenState.value?.sessionState?.view?.connection is SessionConnection.Ready,
             )
 
             deviceService.onTaskRemoved(null)
@@ -289,7 +289,7 @@ class DeviceServiceTaskRemovalTest {
                 assertEquals(address, second.modularScreenState.value?.address)
                 assertTrue(
                     "the new view model controls the reopened session",
-                    second.modularScreenState.value?.pilotState?.view?.connection is ModularPilotConnection.Ready,
+                    second.modularScreenState.value?.sessionState?.view?.connection is SessionConnection.Ready,
                 )
                 // No explicit disconnect or Forget/unpair path ran, yet the new view model controls the device.
                 verify(exactly = 0) { application.stopService(any()) }
@@ -316,7 +316,7 @@ class DeviceServiceTaskRemovalTest {
             phoneLinkMonitor = phoneLinkMonitor,
             modularDeviceService = modularService,
             modularCoordinator = coordinator,
-            modularPilotSurfacePresenter = mockk<ModularPilotSurfacePresenter>(relaxed = true),
+            deviceSurfacePresenter = mockk<DeviceSurfacePresenter>(relaxed = true),
             savedDevices = mockk(relaxed = true),
             storedPresets = FakeStoredQuickPresetLibrary(),
             version2BreakingChangesMessage = mockk<Version2BreakingChangesMessage>(relaxed = true),

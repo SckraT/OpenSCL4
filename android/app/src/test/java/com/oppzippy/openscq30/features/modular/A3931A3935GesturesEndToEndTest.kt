@@ -172,12 +172,12 @@ class A3931A3935GesturesEndToEndTest {
                 }
 
                 // Compose content, notification selection and widget projection of the live catalog.
-                val pilotView = restoredView.toPilotView()
-                val surface = ModularPilotState(sequence = 7L, view = pilotView).view.toSurface()
-                    as ModularPilotSurface.Ready
+                val sessionView = restoredView.toSessionView()
+                val surface = DeviceSessionState(sequence = 7L, view = sessionView).view.toSurface()
+                    as DeviceSurface.Ready
                 assertEquals("$code widget surface label", code, surface.deviceLabel)
-                val pilotSnapshot = restored.snapshot.toPilotSnapshot()
-                val content = pilotSnapshot.toDeviceSettingsContent()
+                val sessionSnapshot = restored.snapshot.toSessionSnapshot()
+                val content = sessionSnapshot.toDeviceSettingsContent()
                 val buttonRows = content.byCategory["buttonConfiguration"]
                     .orEmpty().map { it.first }.toSet()
                 assertEquals(
@@ -282,12 +282,12 @@ class A3931A3935GesturesEndToEndTest {
                     framesBefore,
                     mixedConnector.bodiesOf(0x04, 0x81).size,
                 )
-                val surface = ModularPilotState(
+                val surface = DeviceSessionState(
                     sequence = 9L,
-                    view = ready.toPilotView(),
-                ).view.toSurface() as ModularPilotSurface.Ready
-                val pilotSnapshot = snapshot.toPilotSnapshot()
-                val content = pilotSnapshot.toDeviceSettingsContent()
+                    view = ready.toSessionView(),
+                ).view.toSurface() as DeviceSurface.Ready
+                val sessionSnapshot = snapshot.toSessionSnapshot()
+                val content = sessionSnapshot.toDeviceSettingsContent()
                 val buttonRows = content.byCategory["buttonConfiguration"].orEmpty().map { it.first }.toSet()
                 assertEquals(enabledGestures.toSet(), buttonRows)
                 val widgetIds = (enabledGestures + hiddenGestures)
@@ -403,11 +403,11 @@ class A3931A3935GesturesEndToEndTest {
                     connector.bodiesOf(0x04, 0x81).isEmpty() &&
                         connector.bodiesOf(0x04, 0x83).isEmpty(),
                 )
-                val surface = ModularPilotState(
+                val surface = DeviceSessionState(
                     sequence = 11L,
-                    view = ready.toPilotView(),
-                ).view.toSurface() as ModularPilotSurface.Ready
-                val content = snapshot.toPilotSnapshot().toDeviceSettingsContent()
+                    view = ready.toSessionView(),
+                ).view.toSurface() as DeviceSurface.Ready
+                val content = snapshot.toSessionSnapshot().toDeviceSettingsContent()
                 assertTrue(
                     "$code: no gesture row is offered to Compose",
                     content.byCategory["buttonConfiguration"].orEmpty().none { it.first in GESTURE_IDS },

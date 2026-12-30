@@ -1,5 +1,6 @@
 package com.oppzippy.openscq30.features.modular
 
+import androidx.lifecycle.SavedStateHandle
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.features.autoconnect.DisconnectOutcome
 import com.oppzippy.openscq30.features.phonelink.FakePhoneLinkMonitor
@@ -26,7 +27,7 @@ import org.junit.Test
  * and the request; the coordinator refuses that as stale, and the screen must ask again for the session the
  * user named instead of silently doing nothing.
  */
-class ModularPilotDisconnectRevisionTest {
+class SessionDisconnectRevisionTest {
     private val testDispatcher = StandardTestDispatcher()
 
     @get:Rule
@@ -39,7 +40,7 @@ class ModularPilotDisconnectRevisionTest {
 
     @Test
     fun aDisconnectSupersededByANewerRevisionOfTheSameSessionIsAskedAgain() = runBlocking {
-        every { coordinator.pilotState } returns state
+        every { coordinator.sessionState } returns state
         every { coordinator.activeTargetAddress() } returns null
         var calls = 0
         coEvery { coordinator.disconnectSession(any(), any()) } answers {
@@ -65,7 +66,7 @@ class ModularPilotDisconnectRevisionTest {
 
     @Test
     fun aDisconnectOfAReplacedSessionIsNeverAskedAgain() = runBlocking {
-        every { coordinator.pilotState } returns state
+        every { coordinator.sessionState } returns state
         every { coordinator.activeTargetAddress() } returns null
         val other = ModularSessionToken(2L)
         var calls = 0
@@ -86,12 +87,17 @@ class ModularPilotDisconnectRevisionTest {
         assertEquals("a request of a replaced session is never re-issued", 1, calls)
     }
 
-    private fun viewModel(): ModularPilotViewModel =
-        ModularPilotViewModel(service, coordinator, FakeStoredQuickPresetLibrary(), FakePhoneLinkMonitor())
+    private fun viewModel(): DemoSessionViewModel = DemoSessionViewModel(
+        service,
+        coordinator,
+        FakeStoredQuickPresetLibrary(),
+        FakePhoneLinkMonitor(),
+        SavedStateHandle(),
+    )
 
-    private fun readyState(sequence: Long, token: ModularSessionToken?) = ModularPilotState(
+    private fun readyState(sequence: Long, token: ModularSessionToken?) = DeviceSessionState(
         sequence = sequence,
-        view = readyView(revision = 1uL, generation = 1uL).toPilotView(),
+        view = readyView(revision = 1uL, generation = 1uL).toSessionView(),
         sessionToken = token,
     )
 

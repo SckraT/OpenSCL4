@@ -29,55 +29,55 @@ class ModularDeviceSettingsContentTest {
             entry(
                 "ambientSoundMode",
                 "soundModes",
-                ModularPilotSettingKind.CONTROL,
+                SessionSettingKind.CONTROL,
                 select("Normal", "NoiseCanceling", "Transparency", "Normal"),
             ),
             entry(
                 "noiseCancelingMode",
                 "soundModes",
-                ModularPilotSettingKind.CONTROL,
+                SessionSettingKind.CONTROL,
                 select("Adaptive", "Custom", "Adaptive"),
             ),
             entry(
                 "manualNoiseCanceling",
                 "soundModes",
-                ModularPilotSettingKind.CONTROL,
+                SessionSettingKind.CONTROL,
                 Setting.I32RangeSetting(Range(1, 5, 1), 5),
             ),
             entry(
                 "manualTransparency",
                 "soundModes",
-                ModularPilotSettingKind.CONTROL,
+                SessionSettingKind.CONTROL,
                 Setting.I32RangeSetting(Range(1, 5, 1), 5),
             ),
             entry(
                 "windNoiseSuppression",
                 "soundModes",
-                ModularPilotSettingKind.CONTROL,
+                SessionSettingKind.CONTROL,
                 Setting.ToggleSetting(false),
             ),
             entry(
                 "firmwareVersion",
                 "deviceInformation",
-                ModularPilotSettingKind.INFORMATION,
+                SessionSettingKind.INFORMATION,
                 Setting.InformationSetting("01.20", "01.20"),
             ),
             entry(
                 "importCustomEqualizerProfiles",
                 "equalizerImportExport",
-                ModularPilotSettingKind.ACTION,
+                SessionSettingKind.ACTION,
                 Setting.ImportStringSetting(confirmationMessage = null),
             ),
             entry(
                 "limitHighVolume",
                 "limitHighVolume",
-                ModularPilotSettingKind.CONTROL,
+                SessionSettingKind.CONTROL,
                 Setting.ToggleSetting(false),
             ),
             entry(
                 "limitHighVolumeDbLimit",
                 "limitHighVolume",
-                ModularPilotSettingKind.CONTROL,
+                SessionSettingKind.CONTROL,
                 Setting.I32RangeSetting(Range(60, 100, 1), 85),
             ),
         )
@@ -139,20 +139,20 @@ class ModularDeviceSettingsContentTest {
             entry(
                 "volumeAdjustments",
                 "equalizer",
-                ModularPilotSettingKind.CONTROL,
+                SessionSettingKind.CONTROL,
                 Setting.EqualizerSetting(
                     setting = Equalizer(listOf(100u, 200u), fractionDigits = 1, min = -6, max = 6),
                     readOnly = true,
                     value = listOf(0, 0),
                 ),
-                availability = ModularPilotAvailability.ReadOnly(
-                    ModularPilotAvailabilityReason.MODEL_WITHOUT_WRITE,
+                availability = SessionAvailability.ReadOnly(
+                    SessionAvailabilityReason.MODEL_WITHOUT_WRITE,
                 ),
             ),
             entry(
                 "presetEqualizerProfile",
                 "equalizer",
-                ModularPilotSettingKind.CONTROL,
+                SessionSettingKind.CONTROL,
                 Setting.PresetEqualizerProfileSelect(
                     equalizer = Equalizer(emptyList(), 1, -6, 6),
                     select = Select(listOf("Balanced"), listOf("Balanced")),
@@ -163,19 +163,19 @@ class ModularDeviceSettingsContentTest {
             entry(
                 "gamingMode",
                 "soundModes",
-                ModularPilotSettingKind.CONTROL,
+                SessionSettingKind.CONTROL,
                 Setting.ToggleSetting(false),
             ),
             entry(
                 "firmwareVersionLeft",
                 "deviceInformation",
-                ModularPilotSettingKind.INFORMATION,
+                SessionSettingKind.INFORMATION,
                 Setting.InformationSetting("01.20", "01.20"),
             ),
             entry(
                 "importCustomEqualizerProfiles",
                 "equalizerImportExport",
-                ModularPilotSettingKind.ACTION,
+                SessionSettingKind.ACTION,
                 Setting.ImportStringSetting(confirmationMessage = null),
             ),
         )
@@ -214,7 +214,7 @@ class ModularDeviceSettingsContentTest {
             entry(
                 "autoSwitchOnceAsleep",
                 "miscellaneous",
-                ModularPilotSettingKind.CONTROL,
+                SessionSettingKind.CONTROL,
                 Setting.SelectSetting(
                     Select(
                         listOf("KeepAudio", "PauseAudio", "PlayLocalAudio"),
@@ -226,43 +226,43 @@ class ModularDeviceSettingsContentTest {
             entry(
                 "autoStopTimer",
                 "miscellaneous",
-                ModularPilotSettingKind.CONTROL,
+                SessionSettingKind.CONTROL,
                 Setting.ToggleSetting(false),
             ),
             entry(
                 "autoStopTimerDuration",
                 "miscellaneous",
-                ModularPilotSettingKind.CONTROL,
+                SessionSettingKind.CONTROL,
                 Setting.I32RangeSetting(Range(1, 240, 1), 30),
             ),
             entry(
                 "createAlarm",
                 "alarms",
-                ModularPilotSettingKind.ACTION,
+                SessionSettingKind.ACTION,
                 Setting.Action(),
             ),
             entry(
                 "alarm1Enabled",
                 "alarms",
-                ModularPilotSettingKind.CONTROL,
+                SessionSettingKind.CONTROL,
                 Setting.ToggleSetting(false),
             ),
             entry(
                 "alarm1Time",
                 "alarms",
-                ModularPilotSettingKind.CONTROL,
+                SessionSettingKind.CONTROL,
                 Setting.TimeOfDay(450),
             ),
             entry(
                 "alarm1Repeat",
                 "alarms",
-                ModularPilotSettingKind.CONTROL,
+                SessionSettingKind.CONTROL,
                 Setting.MultiSelectSetting(Select(days, days), listOf("Monday", "Friday")),
             ),
             entry(
                 "alarm1WakeUpTune",
                 "alarms",
-                ModularPilotSettingKind.CONTROL,
+                SessionSettingKind.CONTROL,
                 Setting.SelectSetting(
                     Select(listOf("Nature", "Glow", "Rhythm", "Bloom"), listOf("Nature", "Glow", "Rhythm", "Bloom")),
                     "Glow",
@@ -271,13 +271,13 @@ class ModularDeviceSettingsContentTest {
             entry(
                 "alarm1Volume",
                 "alarms",
-                ModularPilotSettingKind.CONTROL,
+                SessionSettingKind.CONTROL,
                 Setting.I32RangeSetting(Range(0, 100, 1), 65),
             ),
             entry(
                 "alarm1SnoozeDuration",
                 "alarms",
-                ModularPilotSettingKind.CONTROL,
+                SessionSettingKind.CONTROL,
                 Setting.I32RangeSetting(Range(0, 10, 1), 7),
             ),
         )
@@ -342,30 +342,30 @@ class ModularDeviceSettingsContentTest {
     fun sharedAvailabilityReasonsMapBackWithoutLosingTheReason() {
         assertEquals(
             ClientSettingAvailability.Available,
-            ModularPilotAvailability.Available.toClientSettingAvailability(),
+            SessionAvailability.Available.toClientSettingAvailability(),
         )
         assertEquals(
             ClientSettingAvailability.ReadOnly(AvailabilityReason.REQUIRES_BOTH_EARBUDS),
-            ModularPilotAvailability.ReadOnly(
-                ModularPilotAvailabilityReason.REQUIRES_BOTH_EARBUDS,
+            SessionAvailability.ReadOnly(
+                SessionAvailabilityReason.REQUIRES_BOTH_EARBUDS,
             ).toClientSettingAvailability(),
         )
         assertEquals(
             ClientSettingAvailability.Unavailable(AvailabilityReason.NO_READ_BACK),
-            ModularPilotAvailability.Unavailable(
-                ModularPilotAvailabilityReason.NO_READ_BACK,
+            SessionAvailability.Unavailable(
+                SessionAvailabilityReason.NO_READ_BACK,
             ).toClientSettingAvailability(),
         )
         assertEquals(
             ClientSettingAvailability.Unavailable(AvailabilityReason.MODEL_WITHOUT_WRITE),
-            ModularPilotAvailability.Unavailable(
-                ModularPilotAvailabilityReason.MODEL_WITHOUT_WRITE,
+            SessionAvailability.Unavailable(
+                SessionAvailabilityReason.MODEL_WITHOUT_WRITE,
             ).toClientSettingAvailability(),
         )
         assertEquals(
             ClientSettingAvailability.Unavailable(AvailabilityReason.NO_DEVICE_STATE),
-            ModularPilotAvailability.Unavailable(
-                ModularPilotAvailabilityReason.NO_DEVICE_STATE,
+            SessionAvailability.Unavailable(
+                SessionAvailabilityReason.NO_DEVICE_STATE,
             ).toClientSettingAvailability(),
         )
     }
@@ -373,8 +373,8 @@ class ModularDeviceSettingsContentTest {
     @Test
     fun sourcesStayOpaqueListDataAndNeverBecomeCatalogRows() {
         val peers = listOf(
-            ModularPilotPeer(id = 11L, connected = true),
-            ModularPilotPeer(id = 12L, connected = false),
+            SessionPeer(id = 11L, connected = true),
+            SessionPeer(id = 12L, connected = false),
         )
         val content = snapshot(
             model = "A3062",
@@ -398,17 +398,17 @@ class ModularDeviceSettingsContentTest {
             model = "A3954",
             firmware = "04.29",
             catalog = listOf(
-                entry("spatialAudio", "miscellaneous", ModularPilotSettingKind.CONTROL, Setting.ToggleSetting(false)),
+                entry("spatialAudio", "miscellaneous", SessionSettingKind.CONTROL, Setting.ToggleSetting(false)),
                 entry(
                     "spatialAudioMode",
                     "miscellaneous",
-                    ModularPilotSettingKind.CONTROL,
+                    SessionSettingKind.CONTROL,
                     select("Music", "Music", "Podcast", "Movie", "Gaming"),
                 ),
                 entry(
                     "spatialAudioMusicMode",
                     "miscellaneous",
-                    ModularPilotSettingKind.CONTROL,
+                    SessionSettingKind.CONTROL,
                     select("Fixed", "Fixed", "HeadTracking"),
                 ),
             ),
@@ -420,17 +420,17 @@ class ModularDeviceSettingsContentTest {
             model = "A3954",
             firmware = "04.29",
             catalog = listOf(
-                entry("spatialAudio", "miscellaneous", ModularPilotSettingKind.CONTROL, Setting.ToggleSetting(true)),
+                entry("spatialAudio", "miscellaneous", SessionSettingKind.CONTROL, Setting.ToggleSetting(true)),
                 entry(
                     "spatialAudioMode",
                     "miscellaneous",
-                    ModularPilotSettingKind.CONTROL,
+                    SessionSettingKind.CONTROL,
                     select("Podcast", "Music", "Podcast", "Movie", "Gaming"),
                 ),
                 entry(
                     "spatialAudioMusicMode",
                     "miscellaneous",
-                    ModularPilotSettingKind.CONTROL,
+                    SessionSettingKind.CONTROL,
                     select("Fixed", "Fixed", "HeadTracking"),
                 ),
             ),
@@ -455,10 +455,10 @@ class ModularDeviceSettingsContentTest {
     private fun entry(
         settingId: String,
         category: String,
-        kind: ModularPilotSettingKind,
+        kind: SessionSettingKind,
         setting: Setting,
-        availability: ModularPilotAvailability = ModularPilotAvailability.Available,
-    ) = ModularPilotCatalogEntry(
+        availability: SessionAvailability = SessionAvailability.Available,
+    ) = SessionCatalogEntry(
         settingId = settingId,
         category = category,
         kind = kind,
@@ -469,16 +469,16 @@ class ModularDeviceSettingsContentTest {
     private fun snapshot(
         model: String,
         firmware: String?,
-        catalog: List<ModularPilotCatalogEntry>,
-        peers: List<ModularPilotPeer>? = null,
-    ) = ModularPilotSnapshot(
+        catalog: List<SessionCatalogEntry>,
+        peers: List<SessionPeer>? = null,
+    ) = SessionSnapshot(
         model = model,
         firmware = firmware,
-        battery = ModularPilotBattery(device = 80, left = null, right = null, case = null),
+        battery = SessionBattery(device = 80, left = null, right = null, case = null),
         charging = null,
         mode = null,
         modePosition = null,
-        modeAvailability = ModularPilotAvailability.Available,
+        modeAvailability = SessionAvailability.Available,
         modeOptions = emptyList(),
         equalizer = null,
         ldac = null,

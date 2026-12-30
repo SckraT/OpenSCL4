@@ -54,7 +54,7 @@ class ErrorHandlingTest : OpenSCQ30RootTestBase() {
         savedDemo.refuseRead = true
         composeRule.onNode(card).performClick()
 
-        val failure = getString(R.string.modular_pilot_failure_transport)
+        val failure = getString(R.string.session_failure_transport)
         composeRule.waitUntil(uiTimeoutMillis()) {
             composeRule.onAllNodes(hasText(failure)).fetchSemanticsNodes().isNotEmpty()
         }

@@ -11,19 +11,19 @@ import androidx.test.core.app.ApplicationProvider
 import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.features.modular.DISCONNECTED_FAILURE
+import com.oppzippy.openscq30.features.modular.DeviceActionProcess
+import com.oppzippy.openscq30.features.modular.DeviceActionReceiver
+import com.oppzippy.openscq30.features.modular.DeviceSessionState
+import com.oppzippy.openscq30.features.modular.DeviceSurface
+import com.oppzippy.openscq30.features.modular.DeviceSurfacePresenter
+import com.oppzippy.openscq30.features.modular.DeviceSurfaceRevision
 import com.oppzippy.openscq30.features.modular.ModularDeviceNotification
-import com.oppzippy.openscq30.features.modular.ModularPilotActionReceiver
-import com.oppzippy.openscq30.features.modular.ModularPilotProcess
-import com.oppzippy.openscq30.features.modular.ModularPilotState
-import com.oppzippy.openscq30.features.modular.ModularPilotSurface
-import com.oppzippy.openscq30.features.modular.ModularPilotSurfacePresenter
-import com.oppzippy.openscq30.features.modular.ModularPilotSurfaceRevision
 import com.oppzippy.openscq30.features.modular.ModularSessionToken
 import com.oppzippy.openscq30.features.modular.closedView
 import com.oppzippy.openscq30.features.modular.failedView
 import com.oppzippy.openscq30.features.modular.readyView
 import com.oppzippy.openscq30.features.modular.snapshot
-import com.oppzippy.openscq30.features.modular.toPilotView
+import com.oppzippy.openscq30.features.modular.toSessionView
 import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
 import com.oppzippy.openscq30.features.phonelink.FakePhoneLinkMonitor
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkSignals
@@ -53,7 +53,7 @@ import org.robolectric.annotation.Config
  *
  * In the returned-link window (blocked + needsFreshSync) the coordinator can still publish the
  * pre-loss Ready revision; the notification surface must be read-only there like the presenter, the
- * root view model and the pilot screen, even though the raw monitor no longer reports a physical loss.
+ * root view model and the demo screen, even though the raw monitor no longer reports a physical loss.
  * The shared notification builder offers its configured quick-preset slots only on a writable Ready
  * surface, so the read-only surface drops them from the built notification.
  */
@@ -62,9 +62,9 @@ import org.robolectric.annotation.Config
 class DeviceServiceForegroundNotificationTest {
     private val address = "AA:BB:CC:DD:EE:01"
     private val state = MutableStateFlow(
-        ModularPilotState(
+        DeviceSessionState(
             sequence = 7L,
-            view = readyView(revision = 3uL, generation = 1uL).toPilotView(),
+            view = readyView(revision = 3uL, generation = 1uL).toSessionView(),
             sessionToken = ModularSessionToken(1L),
         ),
     )
@@ -81,7 +81,7 @@ class DeviceServiceForegroundNotificationTest {
     @Before
     fun setUp() {
         val coordinator = mockk<AutoConnectCoordinator>(relaxed = true) {
-            every { pilotState } returns state
+            every { sessionState } returns state
             every { activeTargetAddress() } returns address
             every { requestServiceStart(any(), any(), null, null, any()) } answers {
                 lastArg<(Boolean) -> Boolean>()(true)
@@ -92,7 +92,7 @@ class DeviceServiceForegroundNotificationTest {
         skipHiltInjection(deviceService)
         attachContext(deviceService, ApplicationProvider.getApplicationContext())
         deviceService.modularCoordinator = coordinator
-        deviceService.modularPilotSurfacePresenter = mockk<ModularPilotSurfacePresenter>(relaxed = true)
+        deviceService.deviceSurfacePresenter = mockk<DeviceSurfacePresenter>(relaxed = true)
         deviceService.phoneLinkMonitor = phoneLinkMonitor
         serviceController.create()
     }
@@ -117,7 +117,7 @@ class DeviceServiceForegroundNotificationTest {
 
     @Test
     fun aFreshDisconnectedWidgetStartIsAdmittedButAnOldProjectionCannotReplaceIt() {
-        state.value = ModularPilotState(sequence = 4L, view = closedView(1uL).toPilotView())
+        state.value = DeviceSessionState(sequence = 4L, view = closedView(1uL).toSessionView())
         val context = ApplicationProvider.getApplicationContext<Application>()
         every {
             deviceService.modularCoordinator.requestServiceStart(address.lowercase(), false, null, 4L, any())
@@ -127,13 +127,13 @@ class DeviceServiceForegroundNotificationTest {
             }
         val fresh = Intent(context, DeviceService::class.java)
             .putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, address)
-            .also { DeviceService.stampSelectionStart(it, DeviceStartSource.WIDGET, ModularPilotProcess.id, 4L) }
+            .also { DeviceService.stampSelectionStart(it, DeviceStartSource.WIDGET, DeviceActionProcess.id, 4L) }
         deviceService.onStartCommand(fresh, 0, 1)
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(canonicalMacAddress(address), deviceService.modularTargetAddress.value)
-        state.value = ModularPilotState(
+        state.value = DeviceSessionState(
             sequence = 5L,
-            view = readyView(revision = 3uL, generation = 1uL).toPilotView(),
+            view = readyView(revision = 3uL, generation = 1uL).toSessionView(),
             sessionToken = ModularSessionToken(1L),
         )
         val oldAddress = "AA:BB:CC:DD:EE:02"
@@ -144,7 +144,7 @@ class DeviceServiceForegroundNotificationTest {
             .also { DeviceService.stampSelectionStart(it, DeviceStartSource.WIDGET, "previous-process", 5L) }
         val previousProjection = Intent(context, DeviceService::class.java)
             .putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, oldAddress)
-            .also { DeviceService.stampSelectionStart(it, DeviceStartSource.WIDGET, ModularPilotProcess.id, 4L) }
+            .also { DeviceService.stampSelectionStart(it, DeviceStartSource.WIDGET, DeviceActionProcess.id, 4L) }
         listOf(unstamped, previousProcess, previousProjection).forEachIndexed { index, stale ->
             deviceService.onStartCommand(stale, 0, index + 2)
         }
@@ -159,7 +159,7 @@ class DeviceServiceForegroundNotificationTest {
     @Config(qualifiers = "ru")
     fun theForegroundStartupPlaceholderUsesTheAppLanguageBeforeTheFirstRevision() {
         val context = ApplicationProvider.getApplicationContext<Application>()
-        state.value = ModularPilotState(sequence = 1L, view = closedView(1uL).toPilotView())
+        state.value = DeviceSessionState(sequence = 1L, view = closedView(1uL).toSessionView())
         val intent = Intent(context, DeviceService::class.java)
             .putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, address)
             .also { DeviceService.stampSelectionStart(it, DeviceStartSource.APP) }
@@ -177,7 +177,7 @@ class DeviceServiceForegroundNotificationTest {
 
     @Test
     fun aRefusedDuplicateForegroundStartUsesTheLatestStartIdOnMain() {
-        state.value = ModularPilotState(sequence = 1L, view = closedView(1uL).toPilotView())
+        state.value = DeviceSessionState(sequence = 1L, view = closedView(1uL).toSessionView())
         val replies = mutableListOf<(Boolean) -> Boolean>()
         every { deviceService.modularCoordinator.requestServiceStart(any(), any(), null, null, any()) } answers {
             replies += lastArg<(Boolean) -> Boolean>()
@@ -214,8 +214,8 @@ class DeviceServiceForegroundNotificationTest {
         mainLooper.idle()
         val selection = requireNotNull(DeviceService.modularSelectionForSurfaceDisconnect())
 
-        state.value = ModularPilotState(sequence = 8L, view = closedView(4uL).toPilotView())
-        ModularPilotActionReceiver().stopClosedModeService(context, 8L, selection)
+        state.value = DeviceSessionState(sequence = 8L, view = closedView(4uL).toSessionView())
+        DeviceActionReceiver().stopClosedModeService(context, 8L, selection)
         mainLooper.idleFor(Duration.ofSeconds(20))
         assertFalse(DeviceService.isRunning.value)
 
@@ -238,7 +238,7 @@ class DeviceServiceForegroundNotificationTest {
         val linked = deviceService.modularForegroundSurface(state.value)
         assertTrue(
             "a confirmed Ready on a linked phone is a writable notification surface",
-            linked is ModularPilotSurface.Ready && linked.writable,
+            linked is DeviceSurface.Ready && linked.writable,
         )
 
         // The monitor publishes an explicit physical loss, then the returned link. The coordinator
@@ -256,14 +256,14 @@ class DeviceServiceForegroundNotificationTest {
         deviceService.onStartCommand(intent, 0, 1)
         shadowOf(Looper.getMainLooper()).idle()
         val whileWaiting = deviceService.modularForegroundSurface(state.value)
-        assertTrue(whileWaiting is ModularPilotSurface.Ready)
+        assertTrue(whileWaiting is DeviceSurface.Ready)
         assertFalse(
             "the foreground notification surface must not stay writable while a fresh sync is pending",
-            (whileWaiting as ModularPilotSurface.Ready).writable,
+            (whileWaiting as DeviceSurface.Ready).writable,
         )
 
         val context = ApplicationProvider.getApplicationContext<Application>()
-        val revision = ModularPilotSurfaceRevision(
+        val revision = DeviceSurfaceRevision(
             state.value.sequence,
             state.value.sessionToken,
             state.value.view.revision,
@@ -273,7 +273,7 @@ class DeviceServiceForegroundNotificationTest {
                 VersionedQuickPresetNotificationSlot(slotIndex = 0, name = "Quick preset slot", revision = 1L),
             ),
         )
-        val disconnectAction = context.getString(R.string.modular_pilot_notification_disconnect)
+        val disconnectAction = context.getString(R.string.device_action_notification_disconnect)
         assertEquals(
             "a writable surface keeps the configured quick-preset slot in the notification",
             listOf(disconnectAction, "Quick preset slot"),
@@ -285,14 +285,14 @@ class DeviceServiceForegroundNotificationTest {
             notificationActionTitles(ModularDeviceNotification.build(context, whileWaiting, revision, content)),
         )
 
-        state.value = ModularPilotState(
+        state.value = DeviceSessionState(
             sequence = 9L,
-            view = readyView(revision = 1uL, generation = 2uL).toPilotView(),
+            view = readyView(revision = 1uL, generation = 2uL).toSessionView(),
             sessionToken = ModularSessionToken(2L),
         )
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue("a new Ready session restores the connected status", DeviceService.isConnected.value)
-        assertTrue((deviceService.modularForegroundSurface(state.value) as ModularPilotSurface.Ready).writable)
+        assertTrue((deviceService.modularForegroundSurface(state.value) as DeviceSurface.Ready).writable)
     }
 
     @Test
@@ -313,19 +313,19 @@ class DeviceServiceForegroundNotificationTest {
         )
         state.value = state.value.copy(
             sequence = 8L,
-            view = failedView(4uL, DISCONNECTED_FAILURE, snapshot()).toPilotView(),
+            view = failedView(4uL, DISCONNECTED_FAILURE, snapshot()).toSessionView(),
             awaitingAudioProfile = true,
         )
         shadowOf(Looper.getMainLooper()).idle()
 
         val paused = deviceService.modularForegroundSurface(state.value)
-        val revision = ModularPilotSurfaceRevision(
+        val revision = DeviceSurfaceRevision(
             state.value.sequence,
             state.value.sessionToken,
             state.value.view.revision,
         )
         assertEquals(
-            listOf(context.getString(R.string.modular_pilot_notification_disconnect)),
+            listOf(context.getString(R.string.device_action_notification_disconnect)),
             notificationActionTitles(ModularDeviceNotification.build(context, paused, revision)),
         )
 
@@ -335,9 +335,9 @@ class DeviceServiceForegroundNotificationTest {
         assertFalse(DeviceService.isConnected.value)
         verify(exactly = 0) { deviceService.modularCoordinator.requestSessionReopen(any(), any()) }
 
-        state.value = ModularPilotState(
+        state.value = DeviceSessionState(
             sequence = 9L,
-            view = readyView(revision = 1uL, generation = 2uL).toPilotView(),
+            view = readyView(revision = 1uL, generation = 2uL).toSessionView(),
             sessionToken = ModularSessionToken(2L),
         )
         shadowOf(Looper.getMainLooper()).idle()

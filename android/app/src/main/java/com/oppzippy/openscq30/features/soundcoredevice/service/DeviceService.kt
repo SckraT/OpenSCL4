@@ -13,13 +13,13 @@ import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import com.oppzippy.openscq30.BuildConfig
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
+import com.oppzippy.openscq30.features.modular.DeviceActionProcess
+import com.oppzippy.openscq30.features.modular.DeviceSessionState
+import com.oppzippy.openscq30.features.modular.DeviceSurface
+import com.oppzippy.openscq30.features.modular.DeviceSurfacePresenter
+import com.oppzippy.openscq30.features.modular.DeviceSurfaceRevision
 import com.oppzippy.openscq30.features.modular.ModularDeviceNotification
-import com.oppzippy.openscq30.features.modular.ModularPilotConnection
-import com.oppzippy.openscq30.features.modular.ModularPilotProcess
-import com.oppzippy.openscq30.features.modular.ModularPilotState
-import com.oppzippy.openscq30.features.modular.ModularPilotSurface
-import com.oppzippy.openscq30.features.modular.ModularPilotSurfacePresenter
-import com.oppzippy.openscq30.features.modular.ModularPilotSurfaceRevision
+import com.oppzippy.openscq30.features.modular.SessionConnection
 import com.oppzippy.openscq30.features.modular.toSurface
 import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkControlGate
@@ -59,7 +59,7 @@ class DeviceService : LifecycleService() {
         internal fun stampSelectionStart(
             intent: Intent,
             source: DeviceStartSource,
-            process: String = ModularPilotProcess.id,
+            process: String = DeviceActionProcess.id,
             widgetSequence: Long? = null,
         ) {
             intent.putExtra(INTENT_EXTRA_START_PROCESS, process)
@@ -97,13 +97,13 @@ class DeviceService : LifecycleService() {
     lateinit var modularCoordinator: AutoConnectCoordinator
 
     @Inject
-    lateinit var modularPilotSurfacePresenter: ModularPilotSurfacePresenter
+    lateinit var deviceSurfacePresenter: DeviceSurfacePresenter
 
     @Inject
     lateinit var phoneLinkMonitor: PhoneLinkMonitor
 
-    val modularPilotState: StateFlow<ModularPilotState>
-        get() = modularCoordinator.pilotState
+    val sessionState: StateFlow<DeviceSessionState>
+        get() = modularCoordinator.sessionState
 
     /**
      * The saved address of the target this service's modular session owns, for in-process selection checks.
@@ -155,10 +155,10 @@ class DeviceService : LifecycleService() {
         lifecycleScope.launch {
             combine(
                 modularTargetAddress,
-                modularCoordinator.pilotState,
+                modularCoordinator.sessionState,
                 phoneLinkMonitor.snapshot,
             ) { target, state, phoneLink ->
-                val ready = state.view.connection is ModularPilotConnection.Ready
+                val ready = state.view.connection is SessionConnection.Ready
                 val freshness = phoneLinkFreshness(state, phoneLink)
                 val physicallyBlocked = freshness.blocked && !freshness.needsFreshSync &&
                     phoneLink.access != BluetoothAccess.Unknown
@@ -189,11 +189,11 @@ class DeviceService : LifecycleService() {
         lastStartId = startId
 
         startForeground(NOTIFICATION_ID, modularForegroundNotification())
-        modularPilotSurfacePresenter.refresh()
+        deviceSurfacePresenter.refresh()
 
         val macAddress = intent?.getStringExtra(INTENT_EXTRA_MAC_ADDRESS)
         if (macAddress != null) {
-            val state = modularCoordinator.pilotState.value
+            val state = modularCoordinator.sessionState.value
             val process = intent.getStringExtra(INTENT_EXTRA_START_PROCESS)
             val source = DeviceStartSource.entries.firstOrNull {
                 it.name == intent.getStringExtra(INTENT_EXTRA_START_SOURCE)
@@ -207,9 +207,9 @@ class DeviceService : LifecycleService() {
                     process,
                     source,
                     widgetSequence,
-                    ModularPilotProcess.id,
+                    DeviceActionProcess.id,
                     state.sequence,
-                    state.toSurface() is ModularPilotSurface.Inactive,
+                    state.toSurface() is DeviceSurface.Inactive,
                 )
             ) {
                 // startForegroundService has already committed Android to a
@@ -286,12 +286,12 @@ class DeviceService : LifecycleService() {
      * and the foreground notification all read this same answer, including the returned-link window
      * (`blocked` + `needsFreshSync`) where every surface must stay read-only.
      */
-    private fun phoneLinkFreshness(state: ModularPilotState, phoneLink: PhoneLinkSignals): PhoneLinkFreshness {
+    private fun phoneLinkFreshness(state: DeviceSessionState, phoneLink: PhoneLinkSignals): PhoneLinkFreshness {
         if (modularTargetAddress.value == null) {
             phoneLinkGate.reset()
             return PhoneLinkFreshness(blocked = false, needsFreshSync = false)
         }
-        val ready = state.view.connection is ModularPilotConnection.Ready
+        val ready = state.view.connection is SessionConnection.Ready
         return phoneLinkGate.update(
             signals = phoneLink,
             address = modularCoordinator.activeTargetAddress(),
@@ -306,12 +306,12 @@ class DeviceService : LifecycleService() {
      *
      * It asks [phoneLinkFreshness] rather than the raw monitor snapshot, so the surface handed to the
      * notification builder is read-only in the same returned-link window (`blocked` + `needsFreshSync`) as
-     * the presenter, the root view model and the pilot screen until a new session is Ready.
+     * the presenter, the root view model and the demo screen until a new session is Ready.
      * The shared builder offers quick-preset slots only on a writable Ready surface,
      * so they are dropped from the built notification there; the default empty content carries no slots.
      */
-    internal fun modularForegroundSurface(state: ModularPilotState): ModularPilotSurface = state.toSurface().let {
-        if (it is ModularPilotSurface.Ready &&
+    internal fun modularForegroundSurface(state: DeviceSessionState): DeviceSurface = state.toSurface().let {
+        if (it is DeviceSurface.Ready &&
             phoneLinkFreshness(state, phoneLinkMonitor.snapshot.value).blocked
         ) {
             it.copy(writable = false)
@@ -328,13 +328,13 @@ class DeviceService : LifecycleService() {
      * the foreground service contract until the service stops.
      */
     private fun modularForegroundNotification(): Notification {
-        val state = modularCoordinator.pilotState.value
-        val revision = ModularPilotSurfaceRevision(state.sequence, state.sessionToken, state.view.revision)
+        val state = modularCoordinator.sessionState.value
+        val revision = DeviceSurfaceRevision(state.sequence, state.sessionToken, state.view.revision)
         val surface = modularForegroundSurface(state)
         return ModularDeviceNotification.build(applicationContext, surface, revision)
             ?: ModularDeviceNotification.build(
                 applicationContext,
-                ModularPilotSurface.Connecting(null),
+                DeviceSurface.Connecting(null),
                 revision,
             )
             ?: error("the connecting notification is always present")

@@ -5,16 +5,16 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.test.core.app.ApplicationProvider
 import com.oppzippy.openscq30.features.equalizer.storage.LegacyEqualizerProfile
-import com.oppzippy.openscq30.features.modular.ModularPilotAvailability
-import com.oppzippy.openscq30.features.modular.ModularPilotBattery
-import com.oppzippy.openscq30.features.modular.ModularPilotCatalogEntry
-import com.oppzippy.openscq30.features.modular.ModularPilotConnection
-import com.oppzippy.openscq30.features.modular.ModularPilotSettingKind
-import com.oppzippy.openscq30.features.modular.ModularPilotSnapshot
-import com.oppzippy.openscq30.features.modular.ModularPilotState
-import com.oppzippy.openscq30.features.modular.ModularPilotView
+import com.oppzippy.openscq30.features.modular.DeviceSessionState
 import com.oppzippy.openscq30.features.modular.ModularSessionToken
 import com.oppzippy.openscq30.features.modular.ModularSettingWriteFeedback
+import com.oppzippy.openscq30.features.modular.SessionAvailability
+import com.oppzippy.openscq30.features.modular.SessionBattery
+import com.oppzippy.openscq30.features.modular.SessionCatalogEntry
+import com.oppzippy.openscq30.features.modular.SessionConnection
+import com.oppzippy.openscq30.features.modular.SessionSettingKind
+import com.oppzippy.openscq30.features.modular.SessionSnapshot
+import com.oppzippy.openscq30.features.modular.SessionView
 import com.oppzippy.openscq30.features.preferences.DeviceUiPreferencesViewModel
 import com.oppzippy.openscq30.features.preferences.Preferences
 import com.oppzippy.openscq30.lib.wrapper.Setting
@@ -177,7 +177,7 @@ class ModularOverviewSystemBatteryRobolectricTest {
         composeRule.setContent {
             OpenSCQ30Theme(dynamicColor = false) {
                 ModularDeviceSettingsScreen(
-                    pilotState = readyPilotState(),
+                    sessionState = readySessionState(),
                     pendingWrites = emptyMap(),
                     writeFeedback = null,
                     onBack = {},
@@ -202,7 +202,7 @@ class ModularOverviewSystemBatteryRobolectricTest {
         every { provider.percent(ADDRESS) } returns 55
         preferences.systemBatteryMode = SystemBatteryMode.Always
         showDeviceScreen(
-            modularScreen = ModularDeviceScreenState(ADDRESS, readyPilotState()),
+            modularScreen = ModularDeviceScreenState(ADDRESS, readySessionState()),
             requestedMacAddress = null,
         )
 
@@ -216,7 +216,7 @@ class ModularOverviewSystemBatteryRobolectricTest {
         every { provider.percent(ADDRESS) } returns 55
         preferences.systemBatteryMode = SystemBatteryMode.Always
         showDeviceScreen(
-            modularScreen = ModularDeviceScreenState(null, readyPilotState()),
+            modularScreen = ModularDeviceScreenState(null, readySessionState()),
             requestedMacAddress = ADDRESS,
         )
 
@@ -254,44 +254,44 @@ class ModularOverviewSystemBatteryRobolectricTest {
         return viewModel
     }
 
-    private fun readyPilotState(): ModularPilotState = ModularPilotState(
+    private fun readySessionState(): DeviceSessionState = DeviceSessionState(
         sequence = 10,
-        view = ModularPilotView(
+        view = SessionView(
             revision = 3,
             generation = 1,
-            connection = ModularPilotConnection.Ready(modularSnapshot()),
+            connection = SessionConnection.Ready(modularSnapshot()),
         ),
         sessionToken = ModularSessionToken(3),
     )
 
-    private fun modularSnapshot(): ModularPilotSnapshot = ModularPilotSnapshot(
+    private fun modularSnapshot(): SessionSnapshot = SessionSnapshot(
         model = MODEL_WITHOUT_ILLUSTRATION,
         firmware = null,
-        battery = ModularPilotBattery(device = null, left = 80, right = 60, case = null),
+        battery = SessionBattery(device = null, left = 80, right = 60, case = null),
         charging = null,
         mode = null,
         modePosition = null,
         catalog = listOf(
-            ModularPilotCatalogEntry(
+            SessionCatalogEntry(
                 settingId = "twsStatus",
                 category = "deviceInformation",
-                kind = ModularPilotSettingKind.INFORMATION,
+                kind = SessionSettingKind.INFORMATION,
                 setting = Setting.InformationSetting("Connected", "Connected"),
-                availability = ModularPilotAvailability.Available,
+                availability = SessionAvailability.Available,
             ),
-            ModularPilotCatalogEntry(
+            SessionCatalogEntry(
                 settingId = "batteryLevelLeft",
                 category = "deviceInformation",
-                kind = ModularPilotSettingKind.INFORMATION,
+                kind = SessionSettingKind.INFORMATION,
                 setting = Setting.InformationSetting("4/5", "80%"),
-                availability = ModularPilotAvailability.Available,
+                availability = SessionAvailability.Available,
             ),
-            ModularPilotCatalogEntry(
+            SessionCatalogEntry(
                 settingId = "batteryLevelRight",
                 category = "deviceInformation",
-                kind = ModularPilotSettingKind.INFORMATION,
+                kind = SessionSettingKind.INFORMATION,
                 setting = Setting.InformationSetting("3/5", "60%"),
-                availability = ModularPilotAvailability.Available,
+                availability = SessionAvailability.Available,
             ),
         ),
     )

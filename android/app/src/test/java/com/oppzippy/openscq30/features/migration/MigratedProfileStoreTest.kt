@@ -3,8 +3,8 @@ package com.oppzippy.openscq30.features.migration
 import android.util.Log
 import com.oppzippy.openscq30.features.modular.MigratedStoredQuickPresets
 import com.oppzippy.openscq30.features.modular.ModularDeviceService
-import com.oppzippy.openscq30.features.modular.ModularPilotMode
-import com.oppzippy.openscq30.features.modular.ModularPilotWriteOutcome
+import com.oppzippy.openscq30.features.modular.SessionMode
+import com.oppzippy.openscq30.features.modular.SessionWriteOutcome
 import com.oppzippy.openscq30.features.modular.StoredQuickPresetIdentities
 import com.oppzippy.openscq30.features.modular.StoredQuickPresetNames
 import com.oppzippy.openscq30.features.statusnotification.storage.QuickPresetSlot
@@ -38,7 +38,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 /**
- * End-to-end update scenario of the Android pilot on the virtual A3954.
+ * End-to-end update scenario of the Android client on the virtual A3954.
  *
  * A synthetic 1.x database is copied into the app data directory,
  * migrated through the exported UniFFI bridge, resolved by a Room quick-preset
@@ -238,9 +238,9 @@ class MigratedProfileStoreTest {
                 ready.view.revision.toLong(),
             )
             val outcome = applied.outcome
-            assertTrue("the migrated preset is confirmed: $outcome", outcome is ModularPilotWriteOutcome.Applied)
-            val snapshot = (outcome as ModularPilotWriteOutcome.Applied).snapshot
-            assertEquals(ModularPilotMode.NORMAL, snapshot.mode)
+            assertTrue("the migrated preset is confirmed: $outcome", outcome is SessionWriteOutcome.Applied)
+            val snapshot = (outcome as SessionWriteOutcome.Applied).snapshot
+            assertEquals(SessionMode.NORMAL, snapshot.mode)
             assertEquals(6, snapshot.modePosition)
             assertEquals(fixture.expectedModularGains(), snapshot.equalizer?.gainsTenths)
             assertEquals(

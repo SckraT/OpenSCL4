@@ -1,5 +1,6 @@
 package com.oppzippy.openscq30.features.modular
 
+import androidx.lifecycle.SavedStateHandle
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.features.phonelink.FakePhoneLinkMonitor
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
@@ -28,7 +29,7 @@ import org.junit.Test
  * The screen renders the session's own typed result for every write; a result that arrives after the
  * session was replaced is dropped, so a late outcome of the old session cannot change the new one.
  */
-class ModularPilotSettingsTest {
+class SessionSettingsTest {
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
 
@@ -55,11 +56,11 @@ class ModularPilotSettingsTest {
         val viewModel = viewModel()
         awaitReady(viewModel)
 
-        viewModel.setSoundMode(ModularPilotModeOption(ModularPilotMode.NORMAL, 6))
+        viewModel.setSoundMode(SessionModeOption(SessionMode.NORMAL, 6))
         val state = awaitState(viewModel) { it.lastWrite != null }
 
-        val applied = state.lastWrite as ModularPilotWriteOutcome.Applied
-        assertEquals(ModularPilotMode.NORMAL, applied.snapshot.mode)
+        val applied = state.lastWrite as SessionWriteOutcome.Applied
+        assertEquals(SessionMode.NORMAL, applied.snapshot.mode)
         assertEquals(1, bridge.soundModeWrites.size)
     }
 
@@ -69,11 +70,11 @@ class ModularPilotSettingsTest {
         awaitReady(viewModel)
         bridge.nextWriteResult = ModularWriteResult.Rejected(ModularRejection.INVALID_VALUE)
 
-        viewModel.setSoundMode(ModularPilotModeOption(ModularPilotMode.NORMAL, 6))
+        viewModel.setSoundMode(SessionModeOption(SessionMode.NORMAL, 6))
         val state = awaitState(viewModel) { it.lastWrite != null }
 
         assertEquals(
-            ModularPilotWriteOutcome.Rejected(ModularPilotRejection.INVALID_VALUE),
+            SessionWriteOutcome.Rejected(SessionRejection.INVALID_VALUE),
             state.lastWrite,
         )
     }
@@ -86,7 +87,7 @@ class ModularPilotSettingsTest {
         viewModel.toggleLdac()
         val state = awaitState(viewModel) { it.lastWrite != null }
 
-        assertTrue(state.lastWrite is ModularPilotWriteOutcome.Applied)
+        assertTrue(state.lastWrite is SessionWriteOutcome.Applied)
         assertEquals(listOf(true), bridge.ldacWrites)
     }
 
@@ -97,12 +98,12 @@ class ModularPilotSettingsTest {
         viewModel.captureQuickPreset()
         val captured = awaitState(viewModel) { it.quickPreset != null }
 
-        assertEquals(ModularPilotMode.NOISE_CANCELING, captured.quickPreset?.mode?.mode)
+        assertEquals(SessionMode.NOISE_CANCELING, captured.quickPreset?.mode?.mode)
         assertEquals(10, captured.quickPreset?.equalizer?.gainsTenths?.size)
 
         viewModel.applyQuickPreset()
         val state = awaitState(viewModel) { it.quickPresetResult != null }
-        assertTrue(state.quickPresetResult is ModularPilotWriteOutcome.Applied)
+        assertTrue(state.quickPresetResult is SessionWriteOutcome.Applied)
         assertEquals(1, bridge.quickPresetWrites.size)
     }
 
@@ -129,8 +130,8 @@ class ModularPilotSettingsTest {
         val state = awaitState(viewModel) { it.equalizerCycle != null }
 
         val cycle = requireNotNull(state.equalizerCycle)
-        assertTrue(cycle.changed is ModularPilotWriteOutcome.Applied)
-        assertTrue(cycle.restored is ModularPilotWriteOutcome.Applied)
+        assertTrue(cycle.changed is SessionWriteOutcome.Applied)
+        assertTrue(cycle.restored is SessionWriteOutcome.Applied)
         assertEquals(2, bridge.quickPresetWrites.size)
     }
 
@@ -169,7 +170,7 @@ class ModularPilotSettingsTest {
 
         assertNull("a new action clears the previous cycle result", state.cycle)
         assertEquals(
-            ModularPilotWriteOutcome.Rejected(ModularPilotRejection.INVALID_VALUE),
+            SessionWriteOutcome.Rejected(SessionRejection.INVALID_VALUE),
             state.lastWrite,
         )
     }
@@ -191,10 +192,15 @@ class ModularPilotSettingsTest {
         assertNull(closed.equalizerCycle)
     }
 
-    private fun viewModel(): ModularPilotViewModel =
-        ModularPilotViewModel(service, coordinator, FakeStoredQuickPresetLibrary(), FakePhoneLinkMonitor())
+    private fun viewModel(): DemoSessionViewModel = DemoSessionViewModel(
+        service,
+        coordinator,
+        FakeStoredQuickPresetLibrary(),
+        FakePhoneLinkMonitor(),
+        SavedStateHandle(),
+    )
 
-    private suspend fun awaitReady(viewModel: ModularPilotViewModel) {
+    private suspend fun awaitReady(viewModel: DemoSessionViewModel) {
         withTimeout(30.seconds) {
             while (bridge.subscribeCount == 0) {
                 delay(1)
@@ -205,9 +211,9 @@ class ModularPilotSettingsTest {
     }
 
     private suspend fun awaitState(
-        viewModel: ModularPilotViewModel,
-        predicate: (ModularPilotUiState) -> Boolean,
-    ): ModularPilotUiState = withTimeout(30.seconds) {
+        viewModel: DemoSessionViewModel,
+        predicate: (DemoSessionUiState) -> Boolean,
+    ): DemoSessionUiState = withTimeout(30.seconds) {
         viewModel.uiState.first(predicate)
     }
 }

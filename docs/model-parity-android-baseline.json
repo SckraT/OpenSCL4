@@ -9315,7 +9315,7 @@
       "evidence": [
         "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularSystemSurfacesTest.kt::theWidgetConfigurationSourceIsTheModularSnapshotNotALegacyConnection",
         "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularSystemSurfacesTest.kt::aConnectingOrClosedStateHasNoWidgetConfigurationSource",
-        "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularPilotSurfaceTest.kt::widgetConfigurationUsesTheCurrentRevisionWithoutAnotherSessionUpdate"
+        "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/DeviceSurfaceTest.kt::widgetConfigurationUsesTheCurrentRevisionWithoutAnotherSessionUpdate"
       ]
     },
     "ldac-tile.read/ldac-tile": {
@@ -9324,7 +9324,7 @@
       "status": "verified",
       "evidence": [
         "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularSystemSurfacesTest.kt::theTileKeepsTheLastConfirmedValueButNotTheWriteDuringRecovery",
-        "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularPilotSurfaceTest.kt::aReadOnlyLdacFlagKeepsTheTileValueAndItsReason",
+        "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/DeviceSurfaceTest.kt::aReadOnlyLdacFlagKeepsTheTileValueAndItsReason",
         "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularSystemSurfacesInstrumentedTest.kt::ldacTileStateAndWriteUseTheSessionRevisionAndRefuseStaleSnapshots"
       ]
     },
@@ -9450,7 +9450,7 @@
       "status": "verified",
       "evidence": [
         "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularDeviceServiceTest.kt::closingTheServiceStopsAcceptingWritesAndReopeningStartsFresh",
-        "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularPilotSessionReplacementTest.kt::aDisconnectOfAReplacedSessionDoesNotCloseTheNewOne",
+        "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/SessionReplacementTest.kt::aDisconnectOfAReplacedSessionDoesNotCloseTheNewOne",
         "test:android/app/src/test/java/com/oppzippy/openscq30/features/autoconnect/AutoConnectCoordinatorTargetTest.kt::switchingToTheSecondDeviceOfOneModelReleasesTheFirstSessionFirst",
         "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularSystemSurfacesTest.kt::aStaleDisconnectNeverStopsTheServiceAndAFreshOneStopsTheSession"
       ]
@@ -9463,7 +9463,7 @@
         "test:android/app/src/test/java/com/oppzippy/openscq30/features/autoconnect/AutoConnectCoordinatorTargetTest.kt::anActiveRealSessionRecoversWithAutoConnectOffAndExplicitDisconnectCancelsIt",
         "test:android/app/src/test/java/com/oppzippy/openscq30/features/autoconnect/AutoConnectCoordinatorTargetTest.kt::theRecoveryWindowOfARealTargetEndsWithTheConfirmedSnapshotTheCauseAndRetry",
         "test:android/app/src/test/java/com/oppzippy/openscq30/features/autoconnect/AutoConnectCoordinatorTargetTest.kt::recoveryReResolvesTheCurrentRealServiceUuidInsteadOfReusingTheOldOne",
-        "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularPilotSurfaceTest.kt::reconnectingKeepsTheLastConfirmedValuesAndTheTypedCauseForTheWidget"
+        "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/DeviceSurfaceTest.kt::reconnectingKeepsTheLastConfirmedValuesAndTheTypedCauseForTheWidget"
       ]
     },
     "autoconnect.reconcile/autoconnect-service": {

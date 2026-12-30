@@ -55,16 +55,16 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
 import com.oppzippy.openscq30.R
-import com.oppzippy.openscq30.features.modular.ModularPilotActionReceiver
-import com.oppzippy.openscq30.features.modular.ModularPilotCatalogEntry
-import com.oppzippy.openscq30.features.modular.ModularPilotFailure
-import com.oppzippy.openscq30.features.modular.ModularPilotProcess
-import com.oppzippy.openscq30.features.modular.ModularPilotSettingKind
-import com.oppzippy.openscq30.features.modular.ModularPilotSurface
-import com.oppzippy.openscq30.features.modular.ModularPilotSurfaceRevision
-import com.oppzippy.openscq30.features.modular.ModularPilotTransportFailure
+import com.oppzippy.openscq30.features.modular.DeviceActionProcess
+import com.oppzippy.openscq30.features.modular.DeviceActionReceiver
+import com.oppzippy.openscq30.features.modular.DeviceSurface
+import com.oppzippy.openscq30.features.modular.DeviceSurfaceRevision
 import com.oppzippy.openscq30.features.modular.SavedDevicesCatalog
 import com.oppzippy.openscq30.features.modular.SavedDevicesCatalogException
+import com.oppzippy.openscq30.features.modular.SessionCatalogEntry
+import com.oppzippy.openscq30.features.modular.SessionFailure
+import com.oppzippy.openscq30.features.modular.SessionSettingKind
+import com.oppzippy.openscq30.features.modular.SessionTransportFailure
 import com.oppzippy.openscq30.features.modular.deviceLabel
 import com.oppzippy.openscq30.features.modular.formatGainTenths
 import com.oppzippy.openscq30.features.modular.legacyDeviceModelKey
@@ -164,7 +164,7 @@ class SettingWidget : GlanceAppWidget() {
     internal suspend fun initializeDisconnected(context: Context, glanceId: GlanceId, sequence: Long) {
         updateAppWidgetState(context, glanceId) { preferences ->
             preferences[STATE_KEY] = Json.encodeToString<SettingWidgetState>(
-                SettingWidgetState.Disconnected(sequence, ModularPilotProcess.id),
+                SettingWidgetState.Disconnected(sequence, DeviceActionProcess.id),
             )
         }
         update(context, glanceId)
@@ -181,8 +181,8 @@ class SettingWidget : GlanceAppWidget() {
      */
     internal suspend fun updateState(
         context: Context,
-        surface: ModularPilotSurface,
-        revision: ModularPilotSurfaceRevision,
+        surface: DeviceSurface,
+        revision: DeviceSurfaceRevision,
     ): Boolean {
         val manager = GlanceAppWidgetManager(context)
         for (glanceId in manager.getGlanceIds(javaClass)) {
@@ -194,8 +194,8 @@ class SettingWidget : GlanceAppWidget() {
     internal suspend fun updateState(
         context: Context,
         glanceId: GlanceId,
-        surface: ModularPilotSurface,
-        revision: ModularPilotSurfaceRevision,
+        surface: DeviceSurface,
+        revision: DeviceSurfaceRevision,
     ): Boolean {
         val model = surface.deviceLabel
         val selectedIds = if (model != null) {
@@ -204,8 +204,8 @@ class SettingWidget : GlanceAppWidget() {
             emptySet()
         }
         val rows = when (surface) {
-            is ModularPilotSurface.Ready -> modularWidgetRows(selectedIds, surface)
-            is ModularPilotSurface.Reconnecting -> modularWidgetRows(selectedIds, surface)
+            is DeviceSurface.Ready -> modularWidgetRows(selectedIds, surface)
+            is DeviceSurface.Reconnecting -> modularWidgetRows(selectedIds, surface)
             else -> emptyList()
         }
         return updateModularWidgetState(context, glanceId) {
@@ -216,7 +216,7 @@ class SettingWidget : GlanceAppWidget() {
     /** Invalidate old tokens and 1.x cached controls without touching per-model preferences. */
     internal suspend fun resetStaleModularState(context: Context, sequence: Long): Boolean =
         updateModularWidgetState(context) {
-            Json.encodeToString<SettingWidgetState>(SettingWidgetState.Disconnected(sequence, ModularPilotProcess.id))
+            Json.encodeToString<SettingWidgetState>(SettingWidgetState.Disconnected(sequence, DeviceActionProcess.id))
         }
 
     private suspend fun updateModularWidgetState(context: Context, replacement: (String?) -> String?): Boolean {
@@ -253,7 +253,7 @@ private fun Content(
                 val title = when (state) {
                     is SettingWidgetState.Modular ->
                         state.deviceName
-                            ?: context.getString(R.string.modular_pilot_surface_unknown_device)
+                            ?: context.getString(R.string.device_action_surface_unknown_device)
 
                     is SettingWidgetState.Disconnected -> context.getString(R.string.disconnected)
                 }
@@ -277,7 +277,7 @@ private fun Disconnected(context: Context, state: SettingWidgetState.Disconnecte
                 // Only an actual current disconnected publication can mint a start action.
                 val sequence = state.sequence
                 val process = state.publicationProcess
-                val action = if (sequence != null && process == ModularPilotProcess.id) {
+                val action = if (sequence != null && process == DeviceActionProcess.id) {
                     GlanceModifier.clickable(
                         actionConnectToPairedDevice(context, pairedDevice.macAddress, process, sequence),
                     )
@@ -308,8 +308,8 @@ private fun ModularContent(context: Context, state: SettingWidgetState.Modular, 
         modifier = GlanceModifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
         val status = when (state.connection) {
-            MODULAR_CONNECTION_CONNECTING -> context.getString(R.string.modular_pilot_status_connecting)
-            MODULAR_CONNECTION_RECONNECTING -> context.getString(R.string.modular_pilot_status_reconnecting)
+            MODULAR_CONNECTION_CONNECTING -> context.getString(R.string.session_status_connecting)
+            MODULAR_CONNECTION_RECONNECTING -> context.getString(R.string.session_status_reconnecting)
             MODULAR_CONNECTION_LOST -> context.getString(R.string.sound_overview_disconnected)
             else -> null
         }
@@ -321,29 +321,29 @@ private fun ModularContent(context: Context, state: SettingWidgetState.Modular, 
         }
         state.firmware?.let { firmware ->
             Text(
-                context.getString(R.string.modular_pilot_firmware) + ": " + firmware,
+                context.getString(R.string.session_firmware) + ": " + firmware,
                 style = defaultTextStyle(),
             )
         }
         state.mode?.let { mode ->
             modularModeSummaryRes(mode)?.let { modeRes ->
                 Text(
-                    context.getString(R.string.modular_pilot_widget_mode) + ": " + context.getString(modeRes),
+                    context.getString(R.string.device_action_widget_mode) + ": " + context.getString(modeRes),
                     style = defaultTextStyle(),
                 )
             }
         }
         state.equalizerGains?.let { gains ->
             Text(
-                context.getString(R.string.modular_pilot_widget_equalizer) + ": " +
+                context.getString(R.string.device_action_widget_equalizer) + ": " +
                     gains.joinToString(" · ") { formatGainTenths(it) },
                 style = defaultTextStyle(),
             )
         }
         state.ldac?.let { enabled ->
             Text(
-                context.getString(R.string.modular_pilot_widget_ldac) + ": " +
-                    context.getString(if (enabled) R.string.modular_pilot_ldac_on else R.string.modular_pilot_ldac_off),
+                context.getString(R.string.device_action_widget_ldac) + ": " +
+                    context.getString(if (enabled) R.string.session_ldac_on else R.string.session_ldac_off),
                 style = defaultTextStyle(),
             )
         }
@@ -365,7 +365,7 @@ private fun ModularContent(context: Context, state: SettingWidgetState.Modular, 
                 Button(
                     text = context.getString(R.string.sound_overview_retry),
                     onClick = actionSendBroadcast(
-                        ModularPilotActionReceiver.retryIntent(
+                        DeviceActionReceiver.retryIntent(
                             context,
                             state.sequence,
                             state.openId,
@@ -378,7 +378,7 @@ private fun ModularContent(context: Context, state: SettingWidgetState.Modular, 
             Button(
                 text = context.getString(R.string.disconnect),
                 onClick = actionSendBroadcast(
-                    ModularPilotActionReceiver.disconnectIntent(
+                    DeviceActionReceiver.disconnectIntent(
                         context,
                         state.sequence,
                         state.openId,
@@ -398,7 +398,7 @@ private fun modularSetSettingAction(
     settingId: String,
     value: Value,
 ): Action = actionSendBroadcast(
-    ModularPilotActionReceiver.settingIntent(
+    DeviceActionReceiver.settingIntent(
         context,
         state.sequence,
         state.openId,
@@ -434,41 +434,41 @@ internal suspend fun publishModularWidgetState(
 }
 
 /** The persisted widget state of one modular surface revision. */
-internal fun ModularPilotSurface.toWidgetState(
-    revision: ModularPilotSurfaceRevision,
+internal fun DeviceSurface.toWidgetState(
+    revision: DeviceSurfaceRevision,
     rows: List<WidgetSetting> = emptyList(),
 ): SettingWidgetState = when (this) {
-    is ModularPilotSurface.Connecting -> SettingWidgetState.Modular(
+    is DeviceSurface.Connecting -> SettingWidgetState.Modular(
         deviceName = deviceLabel,
         connection = MODULAR_CONNECTION_CONNECTING,
-        publicationProcess = ModularPilotProcess.id,
+        publicationProcess = DeviceActionProcess.id,
         sequence = revision.sequence,
         openId = revision.sessionToken?.openId,
         snapshotRevision = revision.snapshotRevision,
     )
 
-    is ModularPilotSurface.Ready -> SettingWidgetState.Modular(
+    is DeviceSurface.Ready -> SettingWidgetState.Modular(
         deviceName = deviceLabel,
         firmware = firmware,
         mode = mode?.name,
         equalizerGains = equalizerGains,
         ldac = ldac,
         connection = MODULAR_CONNECTION_READY,
-        publicationProcess = ModularPilotProcess.id,
+        publicationProcess = DeviceActionProcess.id,
         sequence = revision.sequence,
         openId = revision.sessionToken?.openId,
         snapshotRevision = revision.snapshotRevision,
         rows = rows,
     )
 
-    is ModularPilotSurface.Reconnecting -> SettingWidgetState.Modular(
+    is DeviceSurface.Reconnecting -> SettingWidgetState.Modular(
         deviceName = deviceLabel,
         firmware = firmware,
         mode = mode?.name,
         equalizerGains = equalizerGains,
         ldac = ldac,
         connection = MODULAR_CONNECTION_RECONNECTING,
-        publicationProcess = ModularPilotProcess.id,
+        publicationProcess = DeviceActionProcess.id,
         sequence = revision.sequence,
         openId = revision.sessionToken?.openId,
         failureCode = failure.failureCode(),
@@ -476,10 +476,10 @@ internal fun ModularPilotSurface.toWidgetState(
         rows = rows,
     )
 
-    is ModularPilotSurface.Lost -> SettingWidgetState.Modular(
+    is DeviceSurface.Lost -> SettingWidgetState.Modular(
         deviceName = deviceLabel,
         connection = MODULAR_CONNECTION_LOST,
-        publicationProcess = ModularPilotProcess.id,
+        publicationProcess = DeviceActionProcess.id,
         sequence = revision.sequence,
         openId = revision.sessionToken?.openId,
         failureCode = failure.failureCode(),
@@ -487,35 +487,35 @@ internal fun ModularPilotSurface.toWidgetState(
         canRetry = canRetry,
     )
 
-    is ModularPilotSurface.Inactive -> SettingWidgetState.Disconnected(revision.sequence, ModularPilotProcess.id)
+    is DeviceSurface.Inactive -> SettingWidgetState.Disconnected(revision.sequence, DeviceActionProcess.id)
 }
 
-/** The stable code of a typed pilot failure, persisted instead of a localized string. */
-internal fun ModularPilotFailure.failureCode(): String = when (this) {
-    is ModularPilotFailure.Transport -> when (failure) {
-        ModularPilotTransportFailure.DISCONNECTED -> "TRANSPORT_DISCONNECTED"
-        ModularPilotTransportFailure.ACCESS_DENIED -> "TRANSPORT_ACCESS_DENIED"
+/** The stable code of a typed session failure, persisted instead of a localized string. */
+internal fun SessionFailure.failureCode(): String = when (this) {
+    is SessionFailure.Transport -> when (failure) {
+        SessionTransportFailure.DISCONNECTED -> "TRANSPORT_DISCONNECTED"
+        SessionTransportFailure.ACCESS_DENIED -> "TRANSPORT_ACCESS_DENIED"
         else -> "TRANSPORT"
     }
 
-    is ModularPilotFailure.Timeout -> "TIMEOUT"
+    is SessionFailure.Timeout -> "TIMEOUT"
 
-    is ModularPilotFailure.Encode -> "ENCODE"
+    is SessionFailure.Encode -> "ENCODE"
 
-    is ModularPilotFailure.Model -> "MODEL"
+    is SessionFailure.Model -> "MODEL"
 
-    is ModularPilotFailure.Closed -> "CLOSED"
+    is SessionFailure.Closed -> "CLOSED"
 }
 
 /** Resource of a persisted failure code used by the widget, or null for an unknown code. */
 internal fun modularFailureSummaryRes(code: String): Int? = when (code) {
-    "TRANSPORT_DISCONNECTED" -> R.string.modular_pilot_failure_disconnected
-    "TRANSPORT_ACCESS_DENIED" -> R.string.modular_pilot_failure_access_denied
-    "TRANSPORT" -> R.string.modular_pilot_failure_transport
-    "TIMEOUT" -> R.string.modular_pilot_failure_timeout
-    "ENCODE" -> R.string.modular_pilot_failure_encode
-    "MODEL" -> R.string.modular_pilot_failure_model
-    "CLOSED" -> R.string.modular_pilot_failure_closed
+    "TRANSPORT_DISCONNECTED" -> R.string.session_failure_disconnected
+    "TRANSPORT_ACCESS_DENIED" -> R.string.session_failure_access_denied
+    "TRANSPORT" -> R.string.session_failure_transport
+    "TIMEOUT" -> R.string.session_failure_timeout
+    "ENCODE" -> R.string.session_failure_encode
+    "MODEL" -> R.string.session_failure_model
+    "CLOSED" -> R.string.session_failure_closed
     else -> null
 }
 
@@ -528,10 +528,8 @@ internal fun modularFailureSummaryRes(code: String): Int? = when (code) {
  * that retained its values) shows values without controls, so a tap can never issue a write before the
  * session admits one again.
  */
-internal fun modularWidgetRows(
-    selectedIds: Collection<String>,
-    surface: ModularPilotSurface.Ready,
-): List<WidgetSetting> = modularWidgetRows(selectedIds, surface.catalog, surface.writable)
+internal fun modularWidgetRows(selectedIds: Collection<String>, surface: DeviceSurface.Ready): List<WidgetSetting> =
+    modularWidgetRows(selectedIds, surface.catalog, surface.writable)
 
 /**
  * The configured rows of a recovering widget: the values of the last confirmed catalog stay visible,
@@ -539,12 +537,12 @@ internal fun modularWidgetRows(
  */
 internal fun modularWidgetRows(
     selectedIds: Collection<String>,
-    surface: ModularPilotSurface.Reconnecting,
+    surface: DeviceSurface.Reconnecting,
 ): List<WidgetSetting> = modularWidgetRows(selectedIds, surface.catalog, writable = false)
 
 internal fun modularWidgetRows(
     selectedIds: Collection<String>,
-    catalog: List<ModularPilotCatalogEntry>,
+    catalog: List<SessionCatalogEntry>,
     writable: Boolean,
 ): List<WidgetSetting> {
     val catalogById = catalog.associateBy { it.settingId }
@@ -562,9 +560,9 @@ internal fun modularWidgetRows(
         val state = settingAvailability(availability, settingId)
         when (entry.kind) {
             // Information is a confirmed value, not a control, whatever its availability says.
-            ModularPilotSettingKind.INFORMATION -> WidgetSetting.Information(settingId, entry.setting)
+            SessionSettingKind.INFORMATION -> WidgetSetting.Information(settingId, entry.setting)
 
-            ModularPilotSettingKind.ACTION -> when (state) {
+            SessionSettingKind.ACTION -> when (state) {
                 is ClientSettingAvailability.Available ->
                     if (writable) {
                         WidgetSetting.Editable(settingId, entry.setting)
@@ -577,7 +575,7 @@ internal fun modularWidgetRows(
                 is ClientSettingAvailability.Unavailable -> WidgetSetting.Blocked(settingId, state.reason)
             }
 
-            ModularPilotSettingKind.CONTROL -> when (state) {
+            SessionSettingKind.CONTROL -> when (state) {
                 is ClientSettingAvailability.Available ->
                     if (writable) {
                         WidgetSetting.Editable(settingId, entry.setting)
