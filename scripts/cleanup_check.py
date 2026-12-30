@@ -94,8 +94,8 @@ def snapshot(files: dict[str, bytes]) -> Snapshot:
                 android_test_or_build = name.suffix == ".kt" and path.startswith(
                     ("android/app/src/test/", "android/app/src/androidTest/", "android/buildSrc/src/")
                 )
-                desktop_test = name.suffix == ".rs" and path.startswith("desktop/tests/")
-                if not (android_test_or_build or desktop_test):
+                client_test = name.suffix == ".rs" and path.startswith(("desktop/tests/", "cli/tests/"))
+                if not (android_test_or_build or client_test):
                     outside.add(path)
     areas = require_coverage({area: count_sources(items) for area, items in sources.items()})
     for area, items in sources.items():

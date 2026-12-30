@@ -7,9 +7,9 @@ mod tests {
     use serde_json::{Value, json};
 
     #[test]
-    fn pilot_reads_the_virtual_a3933_reference_state() {
+    fn scenario_reads_the_virtual_a3933_reference_state() {
         assert_eq!(
-            pilot("A3933", &[]),
+            scenario("A3933", &[]),
             json!({
                 "model": "A3933",
                 "firmware": {"left": "00.00", "right": "00.00"},
@@ -27,9 +27,9 @@ mod tests {
     }
 
     #[test]
-    fn pilot_reads_the_virtual_a3939_reference_state() {
+    fn scenario_reads_the_virtual_a3939_reference_state() {
         assert_eq!(
-            pilot("A3939", &[]),
+            scenario("A3939", &[]),
             json!({
                 "model": "A3939",
                 "firmware": {"left": "00.00", "right": "00.00"},
@@ -47,8 +47,8 @@ mod tests {
     }
 
     #[test]
-    fn pilot_cycles_the_a3933_gaming_mode_and_restores_it() {
-        let snapshot = pilot("A3933", &["--cycle-mode"]);
+    fn scenario_cycles_the_a3933_gaming_mode_and_restores_it() {
+        let snapshot = scenario("A3933", &["--cycle-mode"]);
         assert_eq!(snapshot["gamingMode"], false);
         assert_eq!(
             snapshot["modeCycle"],
@@ -60,12 +60,12 @@ mod tests {
     }
 
     #[test]
-    fn pilot_cycles_the_settings_and_restores_them() {
+    fn scenario_cycles_the_settings_and_restores_them() {
         // The A3933 reports every button enabled, so the cycle writes and
         // restores the touch tone and one button action. Each write is confirmed
         // by a fresh state response; the irreversible reset is not part of the
         // settings cycle.
-        let snapshot = pilot("A3933", &["--cycle-settings"]);
+        let snapshot = scenario("A3933", &["--cycle-settings"]);
         assert_eq!(
             snapshot["settingsCycle"],
             json!({
@@ -100,22 +100,22 @@ mod tests {
         assert_eq!(snapshot["wearingDetection"], false);
     }
 
-    fn pilot(model: &str, args: &[&str]) -> Value {
+    fn scenario(model: &str, args: &[&str]) -> Value {
         let directory = tempfile::tempdir().expect("isolated configuration");
-        let database = directory.path().join("pilot.sqlite");
+        let database = directory.path().join("scenario.sqlite");
         let output = Command::new(env!("CARGO_BIN_EXE_openscl4-cli"))
-            .args(["pilot", "--mock-model", model])
+            .args(["scenario", "--mock-model", model])
             .args(args)
             .env("OPENSCQ30_DATABASE_PATH", &database)
             .output()
-            .expect("run the family pilot");
+            .expect("run the family scenario");
 
         assert!(
             output.status.success(),
-            "pilot failed: {}",
+            "scenario failed: {}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let snapshot: Value = serde_json::from_slice(&output.stdout).expect("pilot JSON");
+        let snapshot: Value = serde_json::from_slice(&output.stdout).expect("scenario JSON");
         assert!(!database.exists());
         snapshot
     }

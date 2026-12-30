@@ -40,14 +40,8 @@ where
 {
     let matches = match cli::build(program_name, has_window).try_get_matches_from(arguments) {
         Ok(matches) => matches,
-        Err(error) => {
-            let exit_code = error.exit_code();
-            let _ = error.print();
-            return ExitCode::from(u8::try_from(exit_code).unwrap_or(1));
-        }
+        Err(error) => return print_argument_error(&error),
     };
-    // Keep the multi-thread runtime the command line had as a binary: the session commands drive transports and
-    // their tasks from it, and the desktop command line shares this entry point.
     // Keep the multi-thread runtime the command line had as a binary: the session commands drive transports and
     // their tasks from it, and the desktop command line shares this entry point.
     let runtime = match tokio::runtime::Builder::new_multi_thread()
@@ -63,6 +57,11 @@ where
     runtime.block_on(run_matches(&matches, program_name, has_window))
 }
 
+fn print_argument_error(error: &clap::Error) -> ExitCode {
+    let _ = error.print();
+    ExitCode::from(u8::try_from(error.exit_code()).unwrap_or(1))
+}
+
 async fn run_matches(
     matches: &ArgMatches,
     program_name: &'static str,
@@ -74,6 +73,11 @@ async fn run_matches(
     }
 
     if let Err(err) = cli::handle(matches, program_name, has_window).await {
+        // A conflict between two individually valid arguments is a usage
+        // error even when it depends on the selected model and scenario.
+        if let Some(error) = err.downcast_ref::<clap::Error>() {
+            return print_argument_error(error);
+        }
         if matches.get_count("verbose") > 0 || matches.get_flag("debug-errors") {
             eprintln!("Error: {err:?}");
         } else {
@@ -122,7 +126,7 @@ fn initialize_logging(matches: &ArgMatches) -> anyhow::Result<()> {
         // The session commands open native Bluetooth transports, and those
         // libraries may trace device addresses and D-Bus paths. Only this
         // repository's own session crates may log in those modes.
-        let session_command = matches!(matches.subcommand_name(), Some("pilot" | "device"));
+        let session_command = protected_session_command(matches.subcommand_name());
         let output = tracing_subscriber::fmt::layer()
             .with_file(true)
             .with_line_number(true)
@@ -130,7 +134,7 @@ fn initialize_logging(matches: &ArgMatches) -> anyhow::Result<()> {
             .with_writer(std::io::stderr)
             .pretty()
             .with_filter(filter_fn(move |metadata| {
-                !session_command || metadata.target().starts_with("openscl4_")
+                log_target_allowed(session_command, metadata.target())
             }));
         tracing_subscriber::registry()
             .with(
@@ -142,4 +146,94 @@ fn initialize_logging(matches: &ArgMatches) -> anyhow::Result<()> {
             .init();
     }
     Ok(())
+}
+
+fn protected_session_command(subcommand: Option<&str>) -> bool {
+    matches!(subcommand, Some("scenario" | "device"))
+}
+
+/// Restrict the session log layer to the known, audited modular crates. Match
+/// only the root target component, not a package-name prefix: a new dependency
+/// called `openscl4_transport_windows_extra` must not inherit permission.
+fn log_target_allowed(session_command: bool, target: &str) -> bool {
+    !session_command
+        || matches!(
+            target.split("::").next(),
+            Some(
+                "openscl4_session"
+                    | "openscl4_models"
+                    | "openscl4_protocol"
+                    | "openscl4_transport"
+                    | "openscl4_transport_mock"
+                    | "openscl4_transport_windows"
+                    | "openscl4_transport_bluez"
+                    | "openscl4_diagnostics"
+                    | "openscl4_profiles"
+            )
+        )
+}
+
+#[cfg(test)]
+mod logging_tests {
+    use std::{
+        io::Write,
+        sync::{Arc, Mutex},
+    };
+    use tracing_subscriber::{filter::filter_fn, prelude::*};
+
+    #[test]
+    fn protected_session_output_rejects_sensitive_third_party_targets() {
+        #[derive(Clone)]
+        struct Buffer(Arc<Mutex<Vec<u8>>>);
+        impl Write for Buffer {
+            fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().expect("log buffer").write(data)
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        for arguments in [
+            &["openscl4-cli", "-vvv", "scenario", "--mock-model", "A3954"][..],
+            &[
+                "openscl4-cli",
+                "-vvv",
+                "device",
+                "--mac-address",
+                "01:23:45:67:89:AB",
+                "list-settings",
+            ][..],
+        ] {
+            let matches = super::cli::build("openscl4-cli", false)
+                .try_get_matches_from(arguments)
+                .expect("session command parses");
+            let protected = super::protected_session_command(matches.subcommand_name());
+            assert!(protected);
+            let output = Buffer(Arc::new(Mutex::new(Vec::new())));
+            let writer = output.clone();
+            let subscriber = tracing_subscriber::registry().with(
+                tracing_subscriber::fmt::layer()
+                    .with_ansi(false)
+                    .with_writer(move || writer.clone())
+                    .with_filter(filter_fn(move |metadata| {
+                        super::log_target_allowed(protected, metadata.target())
+                    })),
+            );
+            tracing::subscriber::with_default(subscriber, || {
+                tracing::debug!(target: "openscl4_transport_windows::rfcomm", "sanitized transport event");
+                tracing::debug!(target: "openscl4_session", "sanitized session event");
+                tracing::debug!(target: "bluer::device", "address=01:23:45:67:89:AB");
+                tracing::debug!(target: "openscl4_transport_windows_extra::rfcomm", "serial=SYNTHETIC-SERIAL-123");
+                tracing::debug!(target: "zbus::proxy", "path=/org/bluez/hci0/dev_01_23_45_67_89_AB");
+            });
+            let bytes = output.0.lock().expect("log buffer");
+            let text = String::from_utf8_lossy(&bytes);
+            assert!(text.contains("sanitized transport event"), "{text}");
+            assert!(text.contains("sanitized session event"), "{text}");
+            assert!(!text.contains("01:23:45:67:89:AB"), "{text}");
+            assert!(!text.contains("SYNTHETIC-SERIAL-123"), "{text}");
+            assert!(!text.contains("/org/bluez/hci0"), "{text}");
+        }
+        assert!(super::log_target_allowed(false, "zbus::proxy"));
+    }
 }

@@ -2,9 +2,8 @@
 //! flags and the TWS host device.
 //!
 //! Each model opens its own virtual responder, so the expected value is the one
-//! `core/data` records for that model. The rows come from the shared catalog the
-//! desktop pilot reads through, so this is the same availability rule both
-//! clients use.
+//! `core/data` records for that model. The CLI and Desktop both use
+//! the shared catalog to determine which settings are available.
 
 #[cfg(test)]
 mod tests {
