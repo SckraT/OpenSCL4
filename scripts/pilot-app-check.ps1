@@ -4206,7 +4206,7 @@ closeToTray = false
     # the scaled action still works. The element tree, like the real UI Automation tree, excludes clipped content, so
     # a card the viewport cuts keeps its measured rectangle while its action is measured where the viewport has it.
     $deviceCardNames = @('Liberty 4 Pro', 'Liberty 4 Pro · test', 'Space One Pro · test', 'P20i / P25i / R50i · test')
-    function Wait-DevicesPilotWindow([System.Diagnostics.Process]$devicesProcess) {
+    function Wait-DevicesWindow([System.Diagnostics.Process]$devicesProcess) {
         $devicesHandle = [IntPtr]::Zero
         for ($attempt = 0; $attempt -lt 120; $attempt++) {
             Start-Sleep -Milliseconds 250
@@ -4311,7 +4311,7 @@ closeToTray = false
 "@ -Encoding utf8
         $env:OPENSCL4_CONFIG_DIR = $devicesConfig
         $devicesProcess = Start-Process -NoNewWindow -FilePath $ExePath -PassThru
-        $devicesHandle = Wait-DevicesPilotWindow $devicesProcess
+        $devicesHandle = Wait-DevicesWindow $devicesProcess
         $deviceDpi = [PilotApp]::GetDpiForWindow($devicesHandle) / 96.0
         $deviceFactor = [double]$run.Scale / 100.0
         $windowProcessId = $devicesProcess.Id

@@ -867,7 +867,7 @@
     "owner": "#585",
     "reason": "Live test references retained during the Desktop column migration.",
     "review": "Refresh with each consumer move and drop after the last old reference.",
-    "sha256": "6a994618845697a8cfe5e6d15ebdbc87cd3237ad9d237daf596bcdd73ce091bd"
+    "sha256": "6fe1f3d1a2ff18aaf918127e97dfedd606da1b43b2d818db07829ad78e0c43a0"
   },
   "lib/src/storage/android_database.rs": {
     "owner": "#571",
@@ -883,9 +883,9 @@
   },
   "scripts/cleanup_exceptions.json": {
     "owner": "#593",
-    "reason": "The registry keys name existing Android source paths for the staged session and package migrations.",
-    "review": "Recompute on each path change and drop this entry with the last affected key in #587 and #591.",
-    "sha256": "ee81d90b3438e63f7b53d732622c0df3cbb68fc3c6f61316e02a135bd13b80ca"
+    "reason": "The registry keys name existing Desktop and Android paths during the staged migrations.",
+    "review": "Recompute when keys change and remove this entry with the last historical path.",
+    "sha256": "bbaf0ad2bfffaac1499bc17c2b1c006c35b72375b07fc3c50b8030e05e4ec390"
   },
   "scripts/dedup_metrics.py": {
     "owner": "#553",
@@ -897,7 +897,7 @@
     "owner": "#585",
     "reason": "The Windows scenarios use the current automation script name and debug responder options.",
     "review": "Rename the script and debug controls together in #585.",
-    "sha256": "3cc2ccf24fa112623d5a87e1a337b8624b5b6532df2a44d08ba2a5032c8b7d3a"
+    "sha256": "481dbb1c7d1a8e354946d3a6ae6ac1ce7b3cca380655fc56b325fa9960e303a8"
   },
   "scripts/tests/test_client_surface_names.py": {
     "owner": "#582",
