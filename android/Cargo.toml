@@ -19,7 +19,7 @@ openscl4-session = { workspace = true }
 openscl4-transport = { workspace = true }
 openscl4-transport-mock = { workspace = true }
 bytes = { workspace = true }
-tracing = { workspace = true, features = ["log-always"] }
+tracing = { workspace = true }
 log = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time"] }
 thiserror = { workspace = true }
@@ -39,3 +39,6 @@ tempfile = { workspace = true }
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.22"
+# Only Android needs every event forwarded to logcat. On the host, Cargo unifies
+# features with Desktop, whose log bridge would turn each event into two.
+tracing = { workspace = true, features = ["log-always"] }
