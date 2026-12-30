@@ -14,12 +14,18 @@ import androidx.lifecycle.viewModelScope
 import com.oppzippy.openscq30.MainActivity
 import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.autoconnect.observeCompanionPresenceForAutoconnect
+import com.oppzippy.openscq30.features.migration.LegacyProfileMigration
 import com.oppzippy.openscq30.features.modular.DeviceSelectionDiscovery
 import com.oppzippy.openscq30.features.modular.SavedDevicesCatalog
 import com.oppzippy.openscq30.features.modular.SavedDevicesCatalogException
+import com.oppzippy.openscq30.features.modular.SavedDevicesFailure
+import com.oppzippy.openscq30.features.modular.toSavedDevicesFailure
 import com.oppzippy.openscq30.features.phonelink.AndroidPhoneLinkMonitor
 import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
 import com.oppzippy.openscq30.features.preferences.Preferences
+import com.oppzippy.openscq30.lib.bindings.AndroidDatabaseMigrationException
+import com.oppzippy.openscq30.lib.bindings.AndroidDatabaseRecoveryCandidate
+import com.oppzippy.openscq30.lib.hilt.AndroidDatabasePath
 import com.oppzippy.openscq30.lib.wrapper.ConnectionDescriptor
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
 import com.oppzippy.openscq30.ui.utils.ToastHandler
@@ -27,6 +33,7 @@ import com.oppzippy.openscq30.widget.SettingWidget
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -35,6 +42,9 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 @HiltViewModel
 class DeviceSelectionViewModel @Inject constructor(
@@ -44,6 +54,8 @@ class DeviceSelectionViewModel @Inject constructor(
     private val toastHandler: ToastHandler,
     private val preferences: Preferences,
     private val phoneLinkMonitor: AndroidPhoneLinkMonitor,
+    private val databasePath: AndroidDatabasePath,
+    private val profileMigration: LegacyProfileMigration,
 ) : AndroidViewModel(application) {
     companion object {
         const val TAG = "DeviceSelectionViewModel"
@@ -51,6 +63,13 @@ class DeviceSelectionViewModel @Inject constructor(
 
     private val _pairedDevices = MutableStateFlow<List<PairedDevice>?>(null)
     val pairedDevices = _pairedDevices.asStateFlow()
+    private val _catalogFailure = MutableStateFlow<SavedDevicesFailure?>(null)
+    val catalogFailure = _catalogFailure.asStateFlow()
+    private val catalogRefreshMutex = Mutex()
+    private val _databaseCandidates = MutableStateFlow<List<AndroidDatabaseRecoveryCandidate>>(emptyList())
+    val databaseCandidates = _databaseCandidates.asStateFlow()
+    private val _databaseRecoveryBusy = MutableStateFlow(false)
+    val databaseRecoveryBusy = _databaseRecoveryBusy.asStateFlow()
 
     private val activeDeviceState = MutableStateFlow<ActiveDevice?>(null)
     private val featuredDevicePinner = FeaturedDevicePinner()
@@ -254,13 +273,52 @@ class DeviceSelectionViewModel @Inject constructor(
 
     fun refreshPairedDevices() {
         viewModelScope.launch {
-            _pairedDevices.value = try {
-                deviceCatalog.list()
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (ex: SavedDevicesCatalogException) {
-                Log.w(TAG, "error reading paired devices: ${ex.failure}")
+            catalogRefreshMutex.withLock { refreshCatalog() }
+        }
+    }
+
+    private suspend fun refreshCatalog() {
+        try {
+            _pairedDevices.value = deviceCatalog.list()
+            _catalogFailure.value = null
+            _databaseCandidates.value = emptyList()
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (ex: SavedDevicesCatalogException) {
+            Log.w(TAG, "error reading paired devices: ${ex.failure}")
+            _catalogFailure.value = ex.failure
+            _databaseCandidates.value = if (ex.failure == SavedDevicesFailure.DATABASE_AMBIGUOUS) {
+                try {
+                    withContext(Dispatchers.IO) { databasePath.candidates() }
+                } catch (failure: AndroidDatabaseMigrationException) {
+                    // A source can change between the first read and listing the choices.
+                    _catalogFailure.value = failure.toSavedDevicesFailure()
+                    emptyList()
+                }
+            } else {
                 emptyList()
+            }
+        }
+    }
+
+    fun recoverDatabase(choice: AndroidDatabaseRecoveryCandidate) {
+        if (_databaseRecoveryBusy.value) return
+        _databaseRecoveryBusy.value = true
+        viewModelScope.launch {
+            try {
+                catalogRefreshMutex.withLock {
+                    try {
+                        withContext(Dispatchers.IO) { databasePath.recover(choice) }
+                        profileMigration.ensureMigrated()
+                        refreshCatalog()
+                    } catch (failure: AndroidDatabaseMigrationException) {
+                        // Never select a different database on a stale or failed explicit choice.
+                        _databaseCandidates.value = emptyList()
+                        _catalogFailure.value = failure.toSavedDevicesFailure()
+                    }
+                }
+            } finally {
+                _databaseRecoveryBusy.value = false
             }
         }
     }

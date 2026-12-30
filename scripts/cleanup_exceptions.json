@@ -65,6 +65,12 @@
     "review": "Review these exact references with the Android name migration in #587 and package migration in #591.",
     "sha256": "901a4ab347608f49c18e08a18e975b7c9978b1cfdb064662612b96889cff1cc4"
   },
+  "android/app/src/androidTest/java/com/oppzippy/openscq30/SavedDatabaseRecoveryUiTest.kt": {
+    "owner": "#571",
+    "reason": "The existing Android namespace and saved-database recovery fixture keep the deployed identifiers until staged migration.",
+    "review": "Recheck the generated bindings and user recovery with #587 and #591.",
+    "sha256": "37fc90216195deb027f0c24442069218a6c76edc254c486f3618905a51340909"
+  },
   "android/app/src/androidTest/java/com/oppzippy/openscq30/SoundNavigationTest.kt": {
     "owner": "#591",
     "reason": "Test coverage. Preset selection and navigation use the current Android namespace.",
@@ -88,6 +94,18 @@
     "reason": "System-surface migration still references the current Kotlin namespace, existing resources, and session types.",
     "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
     "sha256": "ce8bfb4021013108a04f5235bee9f34d8154e20be933185f7751469e1932b455"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/features/migration/LegacyProfileMigration.kt": {
+    "owner": "#591",
+    "reason": "The Android SQLite migration and tests use the current Kotlin namespace, generated bindings, and existing localized resource identifiers.",
+    "review": "Reassess with #587 and #591; keep the exact 1.x filename where required for direct updates.",
+    "sha256": "5c7fd632230848776683ef0fbfe83498184136fb003733353253025faf0497d8"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/features/modular/ModularCatalogModule.kt": {
+    "owner": "#591",
+    "reason": "The Android SQLite migration and tests use the current Kotlin namespace, generated bindings, and existing localized resource identifiers.",
+    "review": "Reassess with #587 and #591; keep the exact 1.x filename where required for direct updates.",
+    "sha256": "9db803510c945058325b25b85623ea118b4181fbdec58c474e5d6c01e1848391"
   },
   "android/app/src/main/java/com/oppzippy/openscq30/features/modular/ModularDeviceNotification.kt": {
     "owner": "#591",
@@ -137,6 +155,12 @@
     "review": "Review these exact references with the Android name migration in #587 and package migration in #591.",
     "sha256": "fc85dcde7b19308be2d707a8e029b687e33b0754f2cbb732f3406bb8dbfb4525"
   },
+  "android/app/src/main/java/com/oppzippy/openscq30/features/modular/SavedDevicesCatalog.kt": {
+    "owner": "#591",
+    "reason": "The Android SQLite migration and tests use the current Kotlin namespace, generated bindings, and existing localized resource identifiers.",
+    "review": "Reassess with #587 and #591; keep the exact 1.x filename where required for direct updates.",
+    "sha256": "2ed70a30751d91bf64ee7c236e50683fcb9295bc6574edabe9de00418986ae8e"
+  },
   "android/app/src/main/java/com/oppzippy/openscq30/features/modular/StoredPresetApplications.kt": {
     "owner": "#587",
     "reason": "The stored preset mark and record checks use existing session, publication and outcome types.",
@@ -167,11 +191,29 @@
     "review": "Retain stable external IDs across #591; #593 verifies this compatibility exception.",
     "sha256": "6a5a1be61c56da09ff2e236bf8627ba794d393ef3ea5e06441f98087888f8d68"
   },
+  "android/app/src/main/java/com/oppzippy/openscq30/lib/hilt/AndroidDatabasePath.kt": {
+    "owner": "#591",
+    "reason": "The Android SQLite migration and tests use the current Kotlin namespace, generated bindings, and existing localized resource identifiers.",
+    "review": "Reassess with #587 and #591; keep the exact 1.x filename where required for direct updates.",
+    "sha256": "6db7b0307366905c2b1afb8ea8907871d7e70dffd2a0b9c0b30c5e2c1f9c02be"
+  },
   "android/app/src/main/java/com/oppzippy/openscq30/ui/OpenSCQ30RootViewModel.kt": {
     "owner": "#587",
     "reason": "The current generated command targets and the authenticated service start use the installed Android namespace.",
     "review": "Remove session references with #587 and reassess package imports for #591.",
     "sha256": "d2507bd4ee2b8b94a1bc7d916cdd897860719068f27c6a3ade9bd3e3012e7f3c"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/ui/deviceselection/DeviceSelectionScreen.kt": {
+    "owner": "#591",
+    "reason": "The Android SQLite migration and tests use the current Kotlin namespace, generated bindings, and existing localized resource identifiers.",
+    "review": "Reassess with #587 and #591; keep the exact 1.x filename where required for direct updates.",
+    "sha256": "a9c6a413857692a596ee0f2d4a2a474bef6d342a6f6e95659d08f7b26a25cbbd"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/ui/deviceselection/DeviceSelectionViewModel.kt": {
+    "owner": "#591",
+    "reason": "The Android SQLite migration and tests use the current Kotlin namespace, generated bindings, and existing localized resource identifiers.",
+    "review": "Reassess with #587 and #591; keep the exact 1.x filename where required for direct updates.",
+    "sha256": "b0773c14a9fd830b1e046caecd8788281aeba024e5b150c7ee03095fe14e07e1"
   },
   "android/app/src/main/java/com/oppzippy/openscq30/widget/PinnedWidgetInitialization.kt": {
     "owner": "#572",
@@ -202,6 +244,24 @@
     "reason": "One shared link credits the project by Kyle Scheuing and contributors in every locale.",
     "review": "Check the attribution and destination when changing the link or moving it.",
     "sha256": "a4adbf337852bb88a794e53763f69ad4b0f401c5378044552db3d66ccba87635"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/migration/LegacyProfileMigrationBridgeTest.kt": {
+    "owner": "#591",
+    "reason": "The Android SQLite migration and tests use the current Kotlin namespace, generated bindings, and existing localized resource identifiers.",
+    "review": "Reassess with #587 and #591; keep the exact 1.x filename where required for direct updates.",
+    "sha256": "4d7afdd670cd27d0c259c2405c1262251e8d1809c0bec836a26e02bac2f607a2"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/migration/LegacyProfileMigrationTest.kt": {
+    "owner": "#591",
+    "reason": "The migration test imports the shared marker state from the current generated Kotlin bindings.",
+    "review": "Reassess the generated package import with #591.",
+    "sha256": "19b5dbecdb2ee5682abd423c74cdc4692ce6ad31d628f350030bc44956b6a9ef"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/migration/MigratedProfileStoreTest.kt": {
+    "owner": "#591",
+    "reason": "The Android SQLite migration and tests use the current Kotlin namespace, generated bindings, and existing localized resource identifiers.",
+    "review": "Reassess with #587 and #591; keep the exact 1.x filename where required for direct updates.",
+    "sha256": "dd508119bcf905434765c7bb016f7e048408f81465f47cfba36ac26f06afc799"
   },
   "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ClosedModeSystemSurfacesRobolectricTest.kt": {
     "owner": "#587",
@@ -262,6 +322,12 @@
     "reason": "System-surface migration still references the current Kotlin namespace, existing resources, and session types.",
     "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
     "sha256": "f9c5fb356276ea50fabc9768de763cc2b2a25817214b9271136ab3d0ee0f4416"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularSavedDevicesCatalogTest.kt": {
+    "owner": "#591",
+    "reason": "The Android SQLite migration and tests use the current Kotlin namespace, generated bindings, and existing localized resource identifiers.",
+    "review": "Reassess with #587 and #591; keep the exact 1.x filename where required for direct updates.",
+    "sha256": "1d776c30b65a51d98594d9256752f14f519bdf9ba336a044429813eb1aa69fea"
   },
   "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularSettingsWriterTest.kt": {
     "owner": "#587",
@@ -340,6 +406,18 @@
     "reason": "The literal worker name and prior cached JSON are required for direct updates that skip the transition release.",
     "review": "Retain worker mapping and legacy fixtures until supported direct upgrades are verified or retired in #591/#593.",
     "sha256": "a4c7edd5c592633b1e0767cb18de690c98392584186a3c4e5dcb10ce65b7fdf9"
+  },
+  "android/src/modular/saved_devices.rs": {
+    "owner": "#589",
+    "reason": "The new Android resolver uses the current shared Rust package.",
+    "review": "Remove the old package name in #589; do not remove legacy storage compatibility.",
+    "sha256": "5adfa78bc1eebbf54eefd1612a6a3ad8ee6dad2cd9506c255b3faca12f39fc6e"
+  },
+  "android/src/modular/saved_devices_tests.rs": {
+    "owner": "#571",
+    "reason": "The existing Android namespace and saved-database recovery fixture keep the deployed identifiers until staged migration.",
+    "review": "Recheck the generated bindings and user recovery with #587 and #591.",
+    "sha256": "ed3d80b5a58df7bda4b514e8235e79f96b26f110c35cf412750a9c36f28252fd"
   },
   "cli/resources/manual/openscl4-cli.1": {
     "owner": "#570",
@@ -467,6 +545,12 @@
     "review": "Refresh with each consumer move and drop after the last old reference.",
     "sha256": "6a994618845697a8cfe5e6d15ebdbc87cd3237ad9d237daf596bcdd73ce091bd"
   },
+  "lib/src/storage/android_database.rs": {
+    "owner": "#571",
+    "reason": "The deployed 1.x SQLite filename is necessary to recognize direct upgrades and recovery.",
+    "review": "Retain while direct upgrades from 1.x are supported; recheck #593.",
+    "sha256": "f730a513d0ec4acc3167565bf60ad1aae4c0184a8272febfc0fb31b26ca434ec"
+  },
   "scripts/cleanup_check.py": {
     "owner": "#593",
     "reason": "Search vocabulary for the two retired names.",
@@ -477,7 +561,7 @@
     "owner": "#593",
     "reason": "The registry keys name existing Android source paths for the staged session and package migrations.",
     "review": "Recompute on each path change and drop this entry with the last affected key in #587 and #591.",
-    "sha256": "92f1e2e1da170a5b9cc6b59dd5647e9bed0edd84584a2ddf2cbb99adce73876a"
+    "sha256": "1a6d6ac68977e562b3ad9c54107215e66729cf3e0d1b871e3cc0a2a22b04b0fc"
   },
   "scripts/dedup_metrics.py": {
     "owner": "#553",

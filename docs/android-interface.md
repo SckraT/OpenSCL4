@@ -130,6 +130,43 @@ has already allocated a newer start ID, the service retains a pending Disconnect
 the coordinator accepts the replacement or refuses it. A refusal retries the stop only
 for the same closed selection and sequence.
 
+Before opening saved devices or importing 1.x profiles, Android resolves the active
+`openscl4.sqlite` in its own application data directory. The shared storage resolver
+checks the required tables, column types, constraints and indexes against the
+supported schema and performs a typed control read of every row. Device keys
+must match the canonical text used for lookup and removal. SQLite can roll
+back interrupted writes in existing app-owned slots before validation. Sources
+from older versions are always opened read-only. The resolver copies a
+legacy SQLite database with its committed WAL through SQLite's backup API,
+verifies the records, and publishes the file with an internal migration marker
+in one atomic rename. The old file is retained; after
+publication only the active database receives saved-device updates. Simultaneous
+catalog and import calls resolve the same file. A single previously restored database
+with the known schema is supported; multiple unconfirmed sources are refused
+until the user explicitly confirms a validated candidate on the My devices
+screen. The dialog offers filenames and counts only, and the shared resolver
+revalidates the chosen content against its fingerprint before publication. If the
+ordinary name is already occupied, a new authoritative `openscl4-recovered.sqlite`
+with its own internal marker is published without overwriting either original.
+Both consumers resolve that same marked file after restart. If a restore brings
+back both published databases, the dialog offers those two copies, excluding
+retained 1.x sources. Confirming one publishes a checked snapshot with an
+explicit choice marker in `openscl4-selected.sqlite` without replacing either
+original. Both consumers use the selected copy on subsequent launches.
+If either publication is damaged, the catalog reports the cause and leaves both
+files in place. Before publishing a new catalog or marking a restored one,
+Android checks the complete set of normalized keys from the profile migration
+source. A retained profile backup takes precedence on retry. For example, two
+equalizer profiles named `Home` under `SoundcoreA3954` and `A3954` would map to
+one key, so migration stops without discarding either record. Preset keys are
+checked separately. The catalog and the profile importer use the same marker
+reader. A completed import with a readable active profile store no longer needs
+the retained backup, even on the first catalog launch. A missing store still
+requires repair, and a store alone cannot prove that the migration completed.
+Other failures offer Retry instead of showing an empty
+list. No source outside the application's own directory is selected; the Room
+database remains untouched.
+
 The 1.x profile import runs at application start through the shared
 `merge_legacy_profiles` function: the source database is read-only, its snapshot
 is retained, the versioned store is published atomically, and the 1.x profiles and
@@ -155,8 +192,8 @@ applies the stored sound mode, its level and the equalizer through the shared
 saved-preset conversions the Desktop pilot uses, and the pilot reports how many
 stored 1.x fields stay outside its projection; a model that writes only the mode
 reports a stored level as such an omitted field instead of applying it. The
-retained 1.x database keeps the saved devices and the manual equalizer-profile
-import, and the widget, tile and preference files are untouched.
+retained 1.x database remains a recovery source; the active copy keeps saved devices
+and legacy import records, and the widget, tile and preference files are untouched.
 
 A quick preset retains the confirmed position of a supported sound mode, including
 an ANC position below the maximum. Adding or reconfiguring a widget seeds it from the

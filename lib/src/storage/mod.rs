@@ -1,3 +1,4 @@
+mod android_database;
 mod database_import;
 mod equalizer_profile;
 mod migration;
@@ -24,6 +25,11 @@ use tracing::info_span;
 
 use crate::{DeviceModel, api::settings::SettingId, macros::impl_from_source_error_with_location};
 
+pub use android_database::{
+    AndroidDatabaseCandidate, AndroidDatabaseError, AndroidDatabaseSelection,
+    LegacyMigrationMarkerState, android_database_candidates, read_android_profile_marker,
+    recover_android_database, select_android_database,
+};
 pub use database_import::{DatabaseImportError, import_cli_database};
 pub use paired_device::PairedDevice;
 pub use profile_migration::{

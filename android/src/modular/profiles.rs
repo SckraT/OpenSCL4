@@ -31,12 +31,27 @@ use openscq30_lib::{
     equalizer_profiles::{self, ProfileConstraints},
     settings::Value,
     storage::{
-        ProfileMergeOutcome, ProfileMigrationError, merge_legacy_profiles,
-        stored_model_code as shared_model_code,
+        LegacyMigrationMarkerState, ProfileMergeOutcome, ProfileMigrationError,
+        merge_legacy_profiles, read_android_profile_marker, stored_model_code as shared_model_code,
     },
 };
 
 use super::catalog::ModularCatalogEntry;
+
+/// Shared with the SQLite resolver, including upgrades from the first marker format.
+#[uniffi::remote(Enum)]
+pub enum LegacyMigrationMarkerState {
+    Absent,
+    Complete { imported: bool },
+    Incomplete,
+    Unsupported { version: i32 },
+    Invalid,
+}
+
+#[uniffi::export]
+pub fn read_legacy_profile_marker(path: String) -> LegacyMigrationMarkerState {
+    read_android_profile_marker(Path::new(&path))
+}
 
 /// How many 1.x records a merge added to the profile store.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]

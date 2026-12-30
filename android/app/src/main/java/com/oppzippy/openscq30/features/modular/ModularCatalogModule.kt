@@ -5,7 +5,7 @@ import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.lib.bindings.ModularDiscovery
 import com.oppzippy.openscq30.lib.bindings.ModularSavedDevices
 import com.oppzippy.openscq30.lib.bindings.modularDemoDescriptor
-import com.oppzippy.openscq30.lib.hilt.openscq30DatabasePath
+import com.oppzippy.openscq30.lib.hilt.AndroidDatabasePath
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -19,8 +19,8 @@ object ModularCatalogModule {
     /** The shared catalog opens the existing SQLite database. */
     @Provides
     @Singleton
-    fun provideSavedDevicesCatalog(@ApplicationContext context: Context): SavedDevicesCatalog =
-        ModularSavedDevicesCatalog(UniFfiSavedDevicesBridge(ModularSavedDevices(openscq30DatabasePath(context))))
+    fun provideSavedDevicesCatalog(database: AndroidDatabasePath): SavedDevicesCatalog =
+        ModularSavedDevicesCatalog(UniFfiSavedDevicesBridge { ModularSavedDevices(database.resolve().path) })
 
     /** Shared discovery over the Android bonded-device source; it creates no session or socket. */
     @Provides

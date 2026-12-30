@@ -311,4 +311,11 @@
     <string name="modular_source_forget">Forget</string>
     <string name="modular_source_forget_title">Forget this source?</string>
     <string name="modular_source_forget_text">It will be removed from the headphones\' remembered sources.</string>
+    <string name="saved_database_failure_title">Saved devices unavailable</string>
+    <string name="saved_database_ambiguous">Several saved-device databases were found. No data was overwritten. Choose the database to use or retry.</string>
+    <string name="saved_database_recovery_explanation">Choose the file you want to use. The selected database supplies your saved devices and any legacy profiles not yet backed up. All original databases, retained profile backups, imported profiles and deletion history stay intact.</string>
+    <string name="saved_database_recovery_counts">Devices: %1$d · Profiles: %2$d · Quick presets: %3$d</string>
+    <string name="saved_database_recovery_use">Use selected database</string>
+    <string name="saved_database_invalid">The saved-device database is invalid or unsupported. The source was retained. Restore a valid database before retrying.</string>
+    <string name="saved_database_io">The saved-device database could not be opened or copied. Check free space and restore access before retrying.</string>
 </resources>
