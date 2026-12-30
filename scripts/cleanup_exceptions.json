@@ -189,12 +189,24 @@
     "owner": "#593",
     "reason": "The registry keys name existing Android source paths for the staged session and package migrations.",
     "review": "Recompute on each path change and drop this entry with the last affected key in #587 and #591.",
-    "sha256": "4595c1886cb4e656e4cfa7aa2dbe64003f0873502d6405d701220dae48910151"
+    "sha256": "58e1ae4ebe67a6d4a6a90ef0d33b6c90f0565df5d8b4eb58c904accc92f62438"
   },
   "scripts/dedup_metrics.py": {
     "owner": "#553",
     "reason": "Reproduce the original four-area measurement on the pinned source snapshot.",
     "review": "Remove the old selection when comparison with the pre-migration snapshot is retired.",
     "sha256": "e9d99903c774ade73dd4613b578773c74b77182fd29ee78031fa40ffb0ba8122"
+  },
+  "desktop/src/pilot/tests/appwindow_parity.rs": {
+    "owner": "#563",
+    "reason": "AppWindow scenario parity tests use the still-existing comparison module paths and fixtures, without new runtime historical-name vocabulary.",
+    "review": "Move test paths to the ordinary Desktop test ownership when #579 removes the stand.",
+    "sha256": "5742fbbb0efea6b59166fcd3cdf28e6c886f7fa3301f0d36c3ebfd2bb202fe31"
+  },
+  "docs/desktop-appwindow-parity-563.md": {
+    "owner": "#563",
+    "reason": "An auditable map must cite exact historical paths and test function names while the comparison stand exists.",
+    "review": "Review after #579 removes the stand; retain only historical audit links as needed.",
+    "sha256": "b7454b3b82070eca48bce2cedffa3069e0ee1f4c8c7e373e65223439dcb76dc6"
   }
 }

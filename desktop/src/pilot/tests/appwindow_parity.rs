@@ -914,3 +914,83 @@ fn comparison_a3062_reordered_rows_forget_the_displayed_peer() {
     assert_eq!(2, opener.opens());
     super::stop();
 }
+
+#[test]
+fn comparison_settings_busy_and_recovery_keep_confirmed_values() {
+    let window = seeded_headless_window();
+    let opener = Arc::new(RecordingOpener::new());
+    let ledger = opener.ledger();
+    let events = start_for_test(&window, opener.clone());
+    wait_for_connected(&window, &events);
+    let actions = window.global::<Actions>();
+    let ldac = setting_row(&window, Page::Effects, "ldac").expect("LDAC row");
+    let atmospheric = setting_row(&window, Page::Case, "atmospheric").expect("case feature");
+    let case_frames = || {
+        ledger
+            .frames()
+            .iter()
+            .filter(|frame| frame.command == openscl4_models::CASE_FEATURES_COMMAND)
+            .count()
+    };
+    let before = case_frames();
+    let release = ledger.hold_next_reply();
+    actions.invoke_set_toggle("ldac".into(), !ldac.checked);
+    assert!(
+        !setting_row(&window, Page::Case, "atmospheric")
+            .expect("case feature")
+            .enabled
+    );
+    actions.invoke_set_toggle("atmospheric".into(), !atmospheric.checked);
+    assert_eq!(before, case_frames());
+    release.send(()).expect("LDAC reply resumes");
+    wait(
+        &window,
+        &events,
+        "LDAC confirmed, input reenabled",
+        |window| {
+            setting_row(window, Page::Effects, "ldac")
+                .is_some_and(|row| row.checked != ldac.checked && row.enabled)
+        },
+    );
+    assert_eq!(
+        before,
+        case_frames(),
+        "the disabled second action was not queued"
+    );
+    actions.invoke_set_toggle("atmospheric".into(), !atmospheric.checked);
+    wait(&window, &events, "case feature confirmed", |window| {
+        setting_row(window, Page::Case, "atmospheric")
+            .is_some_and(|row| row.checked != atmospheric.checked && row.enabled)
+    });
+    assert_eq!(before + 1, case_frames());
+    let generation = tray_generation();
+    ledger.links.lock().expect("recording links")[0].send_replace(true);
+    wait(&window, &events, "the recovering link", |window| {
+        window.global::<AppState>().get_connection() == ConnectionView::Recovering
+    });
+    let retained =
+        setting_row(&window, Page::Case, "atmospheric").expect("confirmed feature remains visible");
+    assert_eq!(!atmospheric.checked, retained.checked);
+    assert!(!retained.enabled);
+    actions.invoke_set_toggle("atmospheric".into(), atmospheric.checked);
+    assert_eq!(before + 1, case_frames());
+    wait(&window, &events, "fresh ready settings", |window| {
+        tray_generation() != generation
+            && window.global::<AppState>().get_connection() == ConnectionView::Connected
+    });
+    let current = setting_row(&window, Page::Case, "atmospheric").expect("fresh confirmation");
+    assert!(current.enabled);
+    actions.invoke_set_toggle("atmospheric".into(), !current.checked);
+    wait(
+        &window,
+        &events,
+        "the fresh connection accepts a new settings write",
+        |window| {
+            setting_row(window, Page::Case, "atmospheric")
+                .is_some_and(|row| row.checked != current.checked && row.enabled)
+        },
+    );
+    assert_eq!(before + 2, case_frames());
+    assert_eq!(1, opener.opens());
+    super::stop();
+}

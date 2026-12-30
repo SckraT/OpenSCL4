@@ -1463,7 +1463,7 @@ fn panels_fingerprint(panels: &[SettingsPanel]) -> String {
         out.push_str(&format!("[{panel_kind:?}]", panel_kind = panel.kind));
         for row in panel.rows.iter() {
             out.push_str(&format!(
-                "|{id}:{kind:?}:{label}:{enabled}:{reason}:{checked}:{options}:{index}:{minimum}:{maximum}:{step}:{value}:{text}",
+                "|{id}:{kind:?}:{label}:{enabled}:{reason}:{checked}:{options}:{handles:?}:{index}:{minimum}:{maximum}:{step}:{value}:{text}",
                 id = row.id,
                 kind = row.kind,
                 label = row.label,
@@ -1476,6 +1476,7 @@ fn panels_fingerprint(panels: &[SettingsPanel]) -> String {
                     .map(|option| option.to_string())
                     .collect::<Vec<_>>()
                     .join(","),
+                handles = row.list_handles.iter().collect::<Vec<_>>(),
                 index = row.index,
                 minimum = row.minimum,
                 maximum = row.maximum,

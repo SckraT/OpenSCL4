@@ -1319,8 +1319,8 @@ impl Backend {
         self.diagnostics.set_note(note);
     }
 
-    /// The Forget button of one remembered source, by its position in the published list.
-    fn remove_item(&mut self, id: &str, index: i32) {
+    /// The Forget button of one remembered source, by its opaque session-local handle.
+    fn remove_item(&mut self, id: &str, handle: i32) {
         let peers: &'static str = SettingId::DualConnectionsDevices.into();
         if id != peers {
             return;
@@ -1328,7 +1328,7 @@ impl Backend {
         let Some(window) = self.window() else {
             return;
         };
-        self.settings.forget_source(&window, index);
+        self.settings.forget_source(&window, handle);
         self.publish_panels();
     }
 

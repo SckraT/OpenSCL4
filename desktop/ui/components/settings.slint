@@ -296,8 +296,11 @@ export component SettingRowView inherits Rectangle {
                     Button {
                         text: @tr("Forget");
                         kind: ButtonKind.ghost;
+                        enabled: root.setting.enabled && i < root.setting.list-handles.length;
                         y: (parent.height - self.height) / 2;
-                        clicked => { Actions.remove-item(root.setting.id, i); }
+                        clicked => {
+                            if self.enabled { Actions.remove-item(root.setting.id, root.setting.list-handles[i]); }
+                        }
                     }
                 }
             }

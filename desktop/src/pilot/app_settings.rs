@@ -463,6 +463,7 @@ impl SettingsBinding {
             &localized,
             SettingId::DualConnectionsDevices,
             sources,
+            self.sources.iter().map(|slot| slot.handle).collect(),
             writable && self.peers_published && capabilities.dual_connections_peer_forget,
             self.sources_reason(&capabilities),
         ));
@@ -546,6 +547,7 @@ impl SettingsBinding {
             reason: "".into(),
             checked: false,
             options: ModelRc::new(VecModel::default()),
+            list_handles: ModelRc::default(),
             index: 0,
             minimum: 0,
             maximum: 0,
@@ -1135,8 +1137,8 @@ impl SettingsBinding {
     }
 
     /// Forgets the remembered source under a session-local ordinal.
-    pub(super) fn forget_source(&mut self, window: &AppWindow, index: i32) {
-        self.submit(window, SettingRequest::ForgetSource(index), None);
+    pub(super) fn forget_source(&mut self, window: &AppWindow, handle: i32) {
+        self.submit(window, SettingRequest::ForgetSource(handle), None);
     }
 
     /// Repeats the exact request the banner belongs to.

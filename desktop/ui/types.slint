@@ -169,6 +169,8 @@ export struct SettingRow {
     checked: bool,
     // a select's options, or a list's items
     options: [string],
+    // Opaque session-local handles for list rows; a row position may change when the device reorders its list.
+    list-handles: [int],
     index: int,
     minimum: int,
     maximum: int,

@@ -710,6 +710,7 @@ fn select_row(setting: SettingId, options: Vec<slint::SharedString>, index: i32)
         reason: slint::SharedString::default(),
         checked: false,
         options: ModelRc::new(slint::VecModel::from(options)),
+        list_handles: ModelRc::default(),
         index,
         minimum: 0,
         maximum: 0,

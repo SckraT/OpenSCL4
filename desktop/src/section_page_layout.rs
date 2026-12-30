@@ -51,6 +51,7 @@ mod tests {
             reason: "".into(),
             checked: false,
             options: ModelRc::default(),
+            list_handles: ModelRc::default(),
             index: 0,
             minimum: 1,
             maximum: 5,
