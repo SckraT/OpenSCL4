@@ -20,7 +20,7 @@ pub use command::{
     AlarmChange, CommandError, CommandId, CommandOutcome, CommandResult, DispatchError,
     PresetFieldMismatch, QuickPresetValues, SessionCommand,
 };
-pub use diagnostics::{DiagnosticExportError, DiagnosticRunError};
+pub use diagnostics::{DiagnosticCaptureError, DiagnosticExportError, DiagnosticRunError};
 pub use machine::{
     ConnectionState, ReconnectPolicy, SessionView, UnidentifiedReason, UnidentifiedState,
 };
@@ -43,7 +43,7 @@ pub use openscl4_models::{
 };
 use openscl4_protocol::{DecodeError, EncodeError};
 use openscl4_transport::TransportError;
-pub use runner::{PendingCommand, SessionHandle, SessionRunner};
+pub use runner::{DiagnosticCapture, PendingCommand, SessionHandle, SessionRunner};
 
 /// Stage at which an I/O operation can fail.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

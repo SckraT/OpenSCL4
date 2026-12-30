@@ -10,14 +10,14 @@ mod tests {
     use openscl4_models::{IDENTITY_COMMAND, ModelDriver, STATE_COMMAND};
     use openscl4_protocol::{Direction, FrameDecoder, encode_frame};
     use openscl4_session::{
-        CommandError, ConnectionState, DiagnosticRunError, DispatchError, ReconnectPolicy,
-        SessionCommand, SessionRunner,
+        CommandError, ConnectionState, DiagnosticCaptureError, DiagnosticRunError, DispatchError,
+        ReconnectPolicy, SessionCommand, SessionRunner,
     };
     use openscl4_transport::{
         ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink,
         TransportProvider,
     };
-    use tokio::sync::mpsc;
+    use tokio::sync::{mpsc, oneshot};
 
     const MAC: [u8; 6] = *b"MAC001";
     const A3027_SERIAL: &[u8; 16] = b"3027TEST00000000";
@@ -371,6 +371,404 @@ mod tests {
         handle.close().await.expect("close");
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn separate_probe_runs_exclude_pre_consent_exchange() {
+        let device = ProbeDevice::new(ProbeReply::body(&[3, 4]), ProbeReply::body(&[1]));
+        let handle = SessionRunner::start(device, target());
+        handle.set_frame_capture_enabled(true);
+        let view = handle.confirmed_view().await.expect("confirmed A3027");
+        let first = handle
+            .start_diagnostic_capture(view.generation)
+            .expect("start first capture")
+            .run_probes()
+            .await
+            .expect("first run");
+        handle.set_frame_capture_enabled(false);
+        handle.set_frame_capture_enabled(true);
+        let second = handle
+            .start_diagnostic_capture(view.generation)
+            .expect("start second capture")
+            .run_probes()
+            .await
+            .expect("second run");
+        assert_eq!(
+            first.frame_count(),
+            6,
+            "first run excludes startup exchange"
+        );
+        assert_eq!(
+            second.frame_count(),
+            6,
+            "second run excludes frames of the first"
+        );
+        for report in [first, second] {
+            assert_eq!(
+                report
+                    .probes()
+                    .iter()
+                    .map(|probe| (probe.id(), probe.status()))
+                    .collect::<Vec<_>>(),
+                vec![
+                    (ProbeId::State, ProbeStatus::Ok),
+                    (ProbeId::Battery, ProbeStatus::Ok),
+                    (ProbeId::Charging, ProbeStatus::Ok),
+                ]
+            );
+        }
+        handle.close().await.expect("close");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn scoped_capture_ring_and_repeated_zip_export_do_not_mix_runs() {
+        let device = ProbeDevice::new(ProbeReply::body(&[3, 4]), ProbeReply::body(&[1]));
+        let injector = device.injector.clone();
+        let handle = SessionRunner::start(device, target());
+        let view = handle.confirmed_view().await.expect("confirmed A3027");
+        injector.send_markers([0x50]).await;
+
+        let mut previous: Option<(openscl4_session::DiagnosticSession, String)> = None;
+        for (marker, count) in [(0x51, 0), (0x52, 1), (0x53, 256), (0x54, 257)] {
+            let capture = handle
+                .start_diagnostic_capture(view.generation)
+                .expect("start capture");
+            // An extra distinct first marker proves the 257th record really
+            // evicts the oldest record instead of dropping a different one.
+            let markers = (0..count).map(|index| {
+                if count == 257 && index == 0 {
+                    0x55
+                } else {
+                    marker
+                }
+            });
+            injector.send_markers(markers).await;
+            let report = capture.finish_capture().expect("finish capture");
+            assert_eq!(report.frame_count(), count.min(256), "ring count {count}");
+            assert!(report.probes().is_empty(), "capture only, no probes");
+            let bytes = report.export_zip().expect("pathless ZIP");
+            let manifest: serde_json::Value =
+                serde_json::from_str(&zip_text(&bytes, "manifest.json")).expect("manifest");
+            assert_eq!(manifest["schema"], 2);
+            assert_eq!(manifest["probeCount"], 0);
+            assert_eq!(manifest["frameCount"], count.min(256));
+            let frames = zip_text(&bytes, "frames.jsonl");
+            for line in frames.lines() {
+                let record: serde_json::Value = serde_json::from_str(line).expect("record");
+                assert_eq!(record["command"], serde_json::json!([0x66, marker]));
+                assert_eq!(record["outcome"], "metadata_only");
+                assert!(record.get("frame_hex").is_none(), "unreviewed bytes hidden");
+            }
+            assert_eq!(frames.lines().count(), count.min(256));
+
+            if let Some((old, original_frames)) = previous.take() {
+                let later_zip = old.export_zip().expect("repeat export");
+                assert_eq!(zip_text(&later_zip, "frames.jsonl"), original_frames);
+            }
+            previous = Some((report, frames));
+        }
+        handle.close().await.expect("close");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn replacement_and_late_cancel_or_finish_leave_new_capture_running() {
+        let device = ProbeDevice::new(ProbeReply::body(&[3, 4]), ProbeReply::body(&[1]));
+        let injector = device.injector.clone();
+        let handle = SessionRunner::start(device, target());
+        let view = handle.confirmed_view().await.expect("confirmed A3027");
+        let first = handle
+            .start_diagnostic_capture(view.generation)
+            .expect("first capture");
+        injector.send_markers([0x51]).await;
+        let second = handle
+            .start_diagnostic_capture(view.generation)
+            .expect("second capture");
+        assert!(matches!(
+            first.finish_capture(),
+            Err(DiagnosticCaptureError::Superseded)
+        ));
+        injector.send_markers([0x52]).await;
+        let third = handle
+            .start_diagnostic_capture(view.generation)
+            .expect("third capture");
+        second.cancel();
+        injector.send_markers([0x53, 0x53]).await;
+        let report = third
+            .finish_capture()
+            .expect("late cancel does not stop third capture");
+        let frames = zip_text(&report.export_zip().expect("zip"), "frames.jsonl");
+        assert_eq!(frames.lines().count(), 2);
+        for line in frames.lines() {
+            let record: serde_json::Value = serde_json::from_str(line).expect("record");
+            assert_eq!(record["command"], serde_json::json!([0x66, 0x53]));
+        }
+
+        let cancelled = handle
+            .start_diagnostic_capture(view.generation)
+            .expect("start");
+        injector.send_markers([0x54]).await;
+        cancelled.cancel();
+        injector.send_markers([0x55]).await;
+        let fresh = handle
+            .start_diagnostic_capture(view.generation)
+            .expect("fresh");
+        assert_eq!(
+            fresh
+                .finish_capture()
+                .expect("empty snapshot")
+                .frame_count(),
+            0
+        );
+        handle.close().await.expect("close");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn scoped_capture_and_desktop_pause_are_independent() {
+        let device = ProbeDevice::new(ProbeReply::body(&[3, 4]), ProbeReply::body(&[1]));
+        let injector = device.injector.clone();
+        let handle = SessionRunner::start(device, target());
+        let view = handle.confirmed_view().await.expect("confirmed A3027");
+        handle.set_frame_capture_enabled(true);
+        injector.send_markers([0x51]).await;
+        let scoped = handle
+            .start_diagnostic_capture(view.generation)
+            .expect("start");
+        handle.set_frame_capture_enabled(false);
+        injector.send_markers([0x52]).await;
+        assert_eq!(
+            scoped
+                .finish_capture()
+                .expect("not disabled by desktop pause")
+                .frames()[0]
+                .metadata
+                .command,
+            Some([0x66, 0x52])
+        );
+
+        handle.set_frame_capture_enabled(true);
+        let scoped = handle
+            .start_diagnostic_capture(view.generation)
+            .expect("start");
+        scoped.cancel();
+        injector.send_markers([0x53]).await;
+        handle.set_frame_capture_enabled(false);
+        let directory = tempfile::tempdir().expect("directory");
+        let path = directory.path().join("desktop.zip");
+        handle
+            .export_diagnostics(&path)
+            .await
+            .expect("desktop export");
+        let frames = zip_text(&std::fs::read(path).expect("archive"), "frames.jsonl");
+        let commands = frames
+            .lines()
+            .map(|line| {
+                serde_json::from_str::<serde_json::Value>(line).expect("record")["command"].clone()
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            commands,
+            vec![
+                serde_json::json!([0x66, 0x51]),
+                serde_json::json!([0x66, 0x53])
+            ]
+        );
+        handle.close().await.expect("close");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn replaced_probe_future_cannot_publish_its_report_or_stop_new_capture() {
+        let device = ProbeDevice::new(ProbeReply::Silent, ProbeReply::body(&[1]));
+        let injector = device.injector.clone();
+        let sent = device.sent();
+        let handle = SessionRunner::start(device, target());
+        let generation = handle.confirmed_view().await.expect("confirmed").generation;
+        let old = handle.start_diagnostic_capture(generation).expect("old");
+        let (progress, mut observed) = mpsc::unbounded_channel();
+        let task = tokio::spawn(old.run_probes_with_progress(move |probe| {
+            progress.send(probe.id()).expect("progress");
+        }));
+        assert_eq!(observed.recv().await, Some(ProbeId::State));
+        // The silent second probe has been admitted but not completed. The
+        // new owner must survive the old command's eventual timeout.
+        for _ in 0..20 {
+            if sent
+                .lock()
+                .expect("sent frames")
+                .iter()
+                .any(|(command, _)| *command == [0x01, 0x03])
+            {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+        assert!(
+            sent.lock()
+                .expect("sent frames")
+                .iter()
+                .any(|(command, _)| *command == [0x01, 0x03])
+        );
+        let replacement = handle
+            .start_diagnostic_capture(generation)
+            .expect("new owner");
+        injector.send_markers([0x54]).await;
+        assert!(matches!(
+            task.await.expect("old task"),
+            Err(DiagnosticCaptureError::Superseded)
+        ));
+        assert_eq!(observed.recv().await, None, "no stale probe progress");
+        assert!(
+            !sent
+                .lock()
+                .expect("sent frames")
+                .iter()
+                .any(|(command, _)| *command == [0x01, 0x04])
+        );
+        injector.send_markers([0x55]).await;
+        let report = replacement
+            .finish_capture()
+            .expect("new owner remains active");
+        assert_eq!(
+            report
+                .frames()
+                .iter()
+                .map(|record| record.metadata.command)
+                .collect::<Vec<_>>(),
+            vec![Some([0x66, 0x54]), Some([0x66, 0x55])]
+        );
+        handle.close().await.expect("close");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_frame_started_before_consent_or_replacement_is_not_in_the_new_run() {
+        let device = ProbeDevice::new(ProbeReply::body(&[3, 4]), ProbeReply::body(&[1]));
+        let injector = device.injector.clone();
+        let handle = SessionRunner::start(device, target());
+        let view = handle.confirmed_view().await.expect("confirmed A3027");
+
+        let old_frame = encode_frame(Inbound, [0x66, 0x51], b"old exchange").expect("frame");
+        injector.send_chunks([old_frame.slice(..5)]).await;
+        let first = handle
+            .start_diagnostic_capture(view.generation)
+            .expect("first capture");
+        injector.send_chunks([old_frame.slice(5..)]).await;
+        assert_eq!(
+            first
+                .finish_capture()
+                .expect("pre-consent frame excluded")
+                .frame_count(),
+            0
+        );
+        let first = handle
+            .start_diagnostic_capture(view.generation)
+            .expect("next capture");
+
+        let partial = encode_frame(Inbound, [0x66, 0x52], b"first run").expect("frame");
+        injector.send_chunks([partial.slice(..6)]).await;
+        let second = handle
+            .start_diagnostic_capture(view.generation)
+            .expect("second capture");
+        first.cancel();
+        // This read completes the old partial and starts a distinct new frame.
+        let new_frame = encode_frame(Inbound, [0x66, 0x53], b"fresh exchange").expect("frame");
+        let mut combined = partial.slice(6..).to_vec();
+        combined.extend_from_slice(&new_frame);
+        injector.send_chunks([Bytes::from(combined)]).await;
+        let snapshot = second.finish_capture().expect("snapshot");
+        assert_eq!(snapshot.frame_count(), 1);
+        assert_eq!(snapshot.frames()[0].metadata.command, Some([0x66, 0x53]));
+        assert!(snapshot.frames()[0].frame_bytes().is_none());
+        handle.close().await.expect("close");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn capture_only_on_an_unidentified_device_exports_without_any_probe() {
+        let device = ProbeDevice::with_state(
+            vec![0; 12],
+            ProbeReply::body(&[3, 4]),
+            ProbeReply::body(&[1]),
+        );
+        let sent = device.sent();
+        let injector = device.injector.clone();
+        let handle = SessionRunner::start(device, target());
+        let view = handle.confirmed_view().await.expect("unidentified view");
+        assert!(matches!(view.connection, ConnectionState::Unidentified(_)));
+        let commands_before = sent.lock().expect("sent frames").len();
+        let capture = handle
+            .start_diagnostic_capture(view.generation)
+            .expect("capture only");
+        injector.send_markers([0x56]).await;
+        let snapshot = capture.finish_capture().expect("snapshot");
+        let zip = snapshot.export_zip().expect("pathless report");
+        let manifest: serde_json::Value =
+            serde_json::from_str(&zip_text(&zip, "manifest.json")).expect("manifest");
+        assert!(manifest["model"].is_null());
+        assert_eq!(manifest["probeCount"], 0);
+        assert_eq!(manifest["frameCount"], 1);
+        assert_eq!(sent.lock().expect("sent frames").len(), commands_before);
+        assert!(matches!(
+            handle
+                .start_diagnostic_capture(view.generation)
+                .expect("owner")
+                .run_probes()
+                .await,
+            Err(DiagnosticCaptureError::Run(
+                DiagnosticRunError::Unidentified
+            ))
+        ));
+        assert_eq!(sent.lock().expect("sent frames").len(), commands_before);
+        handle.close().await.expect("close");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn old_capture_and_stale_start_cannot_claim_a_reconnected_generation() {
+        let device = ProbeDevice::new(ProbeReply::body(&[3, 4]), ProbeReply::body(&[1]))
+            .fail_charging_probe_on_first_connection();
+        let injector = device.injector.clone();
+        let handle = SessionRunner::start_with_policy(device, target(), ReconnectPolicy::Internal);
+        let generation = handle.confirmed_view().await.expect("confirmed").generation;
+        let old = handle
+            .start_diagnostic_capture(generation)
+            .expect("old capture");
+        injector.send_markers([0x51]).await;
+        assert!(matches!(
+            handle
+                .dispatch_in_generation(
+                    SessionCommand::DiagnosticProbe(ProbeId::Charging),
+                    generation
+                )
+                .expect("probe")
+                .wait()
+                .await,
+            Err(CommandError::Disconnected)
+        ));
+        let mut view = handle.subscribe();
+        let recovered = view
+            .wait_for(|view| {
+                matches!(view.connection, ConnectionState::Ready(_)) && view.generation > generation
+            })
+            .await
+            .expect("reconnect")
+            .generation;
+        assert!(matches!(
+            old.finish_capture(),
+            Err(DiagnosticCaptureError::Run(
+                DiagnosticRunError::GenerationChanged
+            ))
+        ));
+        let fresh = handle
+            .start_diagnostic_capture(recovered)
+            .expect("fresh capture");
+        assert!(matches!(
+            handle.start_diagnostic_capture(generation),
+            Err(DiagnosticCaptureError::Run(
+                DiagnosticRunError::GenerationChanged
+            ))
+        ));
+        injector.send_markers([0x52]).await;
+        let report = fresh.finish_capture().expect("fresh capture survived");
+        assert_eq!(report.frame_count(), 1);
+        assert_eq!(report.frames()[0].metadata.command, Some([0x66, 0x52]));
+        handle.close().await.expect("close");
+    }
+
     fn zip_text(bytes: &[u8], name: &str) -> String {
         use std::io::Read;
         let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).expect("zip");
@@ -410,8 +808,44 @@ mod tests {
         }
     }
 
+    enum ProbeInbound {
+        Data(Result<Bytes, TransportError>),
+        Drained(oneshot::Sender<()>),
+    }
+
+    // A barrier is acknowledged only when the link reader asks for another
+    // chunk, after decoding the injected chunks. No wall-clock sleeps.
+    #[derive(Clone, Default)]
+    struct Injector(Arc<Mutex<Option<mpsc::UnboundedSender<ProbeInbound>>>>);
+
+    impl Injector {
+        async fn send_chunks(&self, chunks: impl IntoIterator<Item = Bytes>) {
+            let tx = self
+                .0
+                .lock()
+                .expect("injector")
+                .clone()
+                .expect("connected link");
+            for bytes in chunks {
+                tx.send(ProbeInbound::Data(Ok(bytes)))
+                    .expect("inject frame");
+            }
+            let (drained, received) = oneshot::channel();
+            tx.send(ProbeInbound::Drained(drained)).expect("barrier");
+            received.await.expect("frames drained");
+        }
+
+        async fn send_markers(&self, markers: impl IntoIterator<Item = u8>) {
+            self.send_chunks(markers.into_iter().map(|marker| {
+                encode_frame(Inbound, [0x66, marker], b"unreviewed marker").expect("marker frame")
+            }))
+            .await;
+        }
+    }
+
     struct ProbeDevice {
         state: Vec<u8>,
+        injector: Injector,
         battery: ProbeReply,
         charging: ProbeReply,
         sent: SentFrames,
@@ -429,6 +863,7 @@ mod tests {
         fn with_state(state: Vec<u8>, battery: ProbeReply, charging: ProbeReply) -> Self {
             Self {
                 state,
+                injector: Injector::default(),
                 battery,
                 charging,
                 sent: Arc::new(Mutex::new(Vec::new())),
@@ -463,6 +898,7 @@ mod tests {
                 *connections
             };
             let (replies, incoming) = mpsc::unbounded_channel();
+            *self.injector.0.lock().expect("injector") = Some(replies.clone());
             Ok(Box::new(ProbeLink {
                 tx: ProbeTx {
                     decoder: FrameDecoder::default(),
@@ -491,7 +927,7 @@ mod tests {
 
     struct ProbeTx {
         decoder: FrameDecoder,
-        replies: mpsc::UnboundedSender<Result<Bytes, TransportError>>,
+        replies: mpsc::UnboundedSender<ProbeInbound>,
         state: Vec<u8>,
         battery: ProbeReply,
         charging: ProbeReply,
@@ -519,7 +955,7 @@ mod tests {
                 // also holds the state and battery results of the old link.
                 if self.fail_charging && frame.command == [0x01, 0x04] {
                     self.replies
-                        .send(Err(TransportError::Disconnected))
+                        .send(ProbeInbound::Data(Err(TransportError::Disconnected)))
                         .map_err(|_| TransportError::Closed)?;
                     return Ok(());
                 }
@@ -538,7 +974,7 @@ mod tests {
                 };
                 if let Some(reply) = reply {
                     self.replies
-                        .send(Ok(reply))
+                        .send(ProbeInbound::Data(Ok(reply)))
                         .map_err(|_| TransportError::Closed)?;
                 }
             }
@@ -564,12 +1000,20 @@ mod tests {
         }
     }
 
-    struct ProbeRx(mpsc::UnboundedReceiver<Result<Bytes, TransportError>>);
+    struct ProbeRx(mpsc::UnboundedReceiver<ProbeInbound>);
 
     #[async_trait]
     impl LinkRx for ProbeRx {
         async fn recv(&mut self) -> Result<Bytes, TransportError> {
-            self.0.recv().await.unwrap_or(Err(TransportError::Closed))
+            loop {
+                match self.0.recv().await {
+                    Some(ProbeInbound::Data(data)) => return data,
+                    Some(ProbeInbound::Drained(drained)) => {
+                        let _ = drained.send(());
+                    }
+                    None => return Err(TransportError::Closed),
+                }
+            }
         }
     }
 }
