@@ -100,6 +100,11 @@ pub struct CaptureLease {
 }
 
 impl CaptureLease {
+    /// Stamps a probe at admission, while the lease is still the active run.
+    pub(super) fn owner(&self) -> CaptureOwner {
+        self.owner.clone()
+    }
+
     pub(super) fn with_active<T>(
         &self,
         operation: impl FnOnce() -> Result<T, DiagnosticRunError>,

@@ -637,6 +637,58 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn a_probe_queued_by_a_replaced_capture_is_not_outbound_in_the_new_run() {
+        use std::{
+            future::{Future, poll_fn},
+            task::Poll,
+        };
+
+        let device = ProbeDevice::new(ProbeReply::body(&[3, 4]), ProbeReply::body(&[1]));
+        let injector = device.injector.clone();
+        let sent = device.sent();
+        let handle = SessionRunner::start(device, target());
+        let generation = handle.confirmed_view().await.expect("confirmed").generation;
+        let before = sent.lock().expect("wire").len();
+        let old = handle.start_diagnostic_capture(generation).expect("old");
+        let mut queued = Box::pin(old.run_probes());
+
+        // The current-thread runtime cannot drive the runner until we yield.
+        // On this first poll the old run enqueues State and waits for its result.
+        poll_fn(|cx| {
+            assert!(queued.as_mut().poll(cx).is_pending());
+            Poll::Ready(())
+        })
+        .await;
+        assert_eq!(sent.lock().expect("wire").len(), before);
+        let replacement = handle
+            .start_diagnostic_capture(generation)
+            .expect("replacement");
+        assert!(matches!(
+            queued.await,
+            Err(DiagnosticCaptureError::Superseded)
+        ));
+        assert_eq!(sent.lock().expect("wire")[before].0, STATE_COMMAND);
+
+        injector.send_markers([0x55]).await;
+        let report = replacement
+            .finish_capture()
+            .expect("new owner remains active");
+        // A late incoming response cannot always be attributed on this wire;
+        // the outgoing probe, however, has a known initiating run.
+        assert!(!report.frames().iter().any(|record| {
+            record.metadata.direction == Direction::Outbound
+                && record.metadata.command == Some(STATE_COMMAND)
+        }));
+        assert!(
+            report
+                .frames()
+                .iter()
+                .any(|record| { record.metadata.command == Some([0x66, 0x55]) })
+        );
+        handle.close().await.expect("close");
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn a_frame_started_before_consent_or_replacement_is_not_in_the_new_run() {
         let device = ProbeDevice::new(ProbeReply::body(&[3, 4]), ProbeReply::body(&[1]));
         let injector = device.injector.clone();

@@ -25,7 +25,7 @@ use crate::{
     DiagnosticExportError, DiagnosticRunError, DispatchError, DualConnectionsPeer,
     EqualizerSetting, IoStage, ReconnectPolicy, SessionCommand, SessionError, SessionEvent,
     SessionView,
-    diagnostics::{Capture, CaptureDecoder, CaptureLease, DiagnosticCaptureError},
+    diagnostics::{Capture, CaptureDecoder, CaptureLease, CaptureOwner, DiagnosticCaptureError},
     machine::{CLOSE_TIMEOUT, Effect, Input, QueuedCommand, SessionMachine},
 };
 
@@ -36,6 +36,9 @@ struct PendingReply {
     /// same completion point, so a caller can tell whether its outcome is fresher than a view it already shows.
     result: oneshot::Sender<(CommandResult, u64)>,
     _slot: OwnedSemaphorePermit,
+    // A diagnostic probe belongs to the capture that enqueued it, even if a
+    // different owner starts while it is waiting in the command queue.
+    probe_capture: Option<CaptureOwner>,
 }
 
 struct Dispatch {
@@ -242,9 +245,14 @@ impl SessionHandle {
         &self,
         id: ProbeId,
         expected_generation: u64,
+        owner: Option<CaptureOwner>,
     ) -> Result<PendingCommand, DiagnosticRunError> {
         self.check_diagnostic_generation(expected_generation)?;
-        Ok(self.dispatch_in_generation(SessionCommand::DiagnosticProbe(id), expected_generation)?)
+        Ok(self.dispatch_for_generation(
+            SessionCommand::DiagnosticProbe(id),
+            Some(expected_generation),
+            owner,
+        )?)
     }
 
     async fn await_probe(
@@ -282,7 +290,7 @@ impl SessionHandle {
         let model = self.diagnostic_probe_model(expected_generation)?;
         let mut report = DiagnosticSession::new(model);
         for probe in PROBES {
-            let pending = self.dispatch_probe(probe.id, expected_generation)?;
+            let pending = self.dispatch_probe(probe.id, expected_generation, None)?;
             let result = self.await_probe(pending, expected_generation).await?;
             report.record_probe(result);
         }
@@ -346,7 +354,7 @@ impl SessionHandle {
 
     /// Enqueues a discrete command and returns its independent completion handle.
     pub fn dispatch(&self, command: SessionCommand) -> Result<PendingCommand, DispatchError> {
-        self.dispatch_for_generation(command, None)
+        self.dispatch_for_generation(command, None, None)
     }
 
     /// Enqueues a command based on the ready snapshot of a specific connection generation.
@@ -357,13 +365,14 @@ impl SessionHandle {
         command: SessionCommand,
         expected_generation: u64,
     ) -> Result<PendingCommand, DispatchError> {
-        self.dispatch_for_generation(command, Some(expected_generation))
+        self.dispatch_for_generation(command, Some(expected_generation), None)
     }
 
     fn dispatch_for_generation(
         &self,
         command: SessionCommand,
         expected_generation: Option<u64>,
+        probe_capture: Option<CaptureOwner>,
     ) -> Result<PendingCommand, DispatchError> {
         // Discrete admission and live publication share an order across cloned handles.
         let mut last_command = self.last_command.lock().expect("session submission order");
@@ -410,6 +419,7 @@ impl SessionHandle {
                 reply: PendingReply {
                     result,
                     _slot: slot,
+                    probe_capture,
                 },
             })
             .map_err(|error| match error {
@@ -550,9 +560,10 @@ impl DiagnosticCapture {
         for probe in PROBES {
             // Validate ownership and admit the command atomically; an old
             // owner may not enqueue another probe after replacement.
-            let pending = self
-                .lease
-                .with_active(|| self.session.dispatch_probe(probe.id, self.generation))?;
+            let pending = self.lease.with_active(|| {
+                self.session
+                    .dispatch_probe(probe.id, self.generation, Some(self.lease.owner()))
+            })?;
             let result = self.session.await_probe(pending, self.generation).await?;
             self.lease
                 .with_active(|| self.session.check_diagnostic_generation(self.generation))?;
@@ -764,7 +775,17 @@ impl SessionRunner {
                         let receive_cutoff = link.receive_order.load(Ordering::SeqCst);
                         timeout_at(started + deadline, async {
                             send_started = true;
-                            let owner = self.capture.owner_at(generation);
+                            let owner = if let Some(probe) = &self.machine.active_probe {
+                                // Unlike general session traffic, a probe has a
+                                // known initiating capture. Never reassign it
+                                // to whoever owns the tap at the wire send.
+                                // Legacy/unscoped probes still go to the legacy tap.
+                                self.replies
+                                    .get(&probe.id)
+                                    .and_then(|reply| reply.probe_capture.clone())
+                            } else {
+                                self.capture.owner_at(generation)
+                            };
                             self.capture.record_frame(
                                 connection,
                                 checksum_kind,
@@ -953,6 +974,7 @@ impl SessionRunner {
         let PendingReply {
             result: sender,
             _slot: slot,
+            probe_capture: _,
         } = reply;
         drop(slot);
         // The submitter and the event subscribers each receive the outcome. The submitter also learns the
