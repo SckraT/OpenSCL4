@@ -5,9 +5,8 @@ import { Icons } from "../icons.slint";
 import { AppState, Actions, Page, PresetCard, PresetFieldRow } from "../types.slint";
 import { Strings } from "../strings.slint";
 import { Icon, IconButton, Button, ButtonKind, Note, ProfileCurve, MenuItem, TextField } from "../components/basics.slint";
-import { ScrollArea } from "../components/scrollarea.slint";
 import { PageHeading } from "../shell.slint";
-import { DialogFrame, ConfirmDialog } from "add_device.slint";
+import { DialogFrame, DialogBody, DialogActions, ConfirmDialog, DialogItemFocus } from "../components/dialog.slint";
 
 component FieldTag inherits Rectangle {
     in property <string> text;
@@ -242,48 +241,51 @@ export component CreatePresetDialog inherits DialogFrame {
     description: @tr("We'll save the current settings. Then choose which of them to apply.");
     dialog-width: 520px;
     close => { AppState.creating-preset = false; }
-    Text {
-        text: @tr("Name");
-        color: Theme.muted;
-        font-size: Theme.font-small;
-    }
-    name := TextField {
-        label: @tr("Name");
-        placeholder: @tr("For example, for work");
-        edited => { AppState.preset-create-problem = 0; }
-        accepted => { Actions.preset-create(name.text, AppState.preset-create-problem == 2); }
-        init => { self.focus(); }
-    }
-    if AppState.preset-create-problem == 1: Text {
-        text: @tr("Enter a preset name.");
-        color: Theme.error;
-        font-size: Theme.font-small;
-    }
-    if AppState.preset-create-problem == 2: Text {
-        text: @tr("“{}” already exists. Replace its saved values with the current device settings? Your choice of included settings will be kept.", AppState.preset-existing);
-        color: Theme.error;
-        font-size: Theme.font-small;
-        wrap: word-wrap;
-    }
-    HorizontalLayout {
-        alignment: end;
-        spacing: 8px;
-        padding-top: 8px;
-        Button {
-            text: @tr("Cancel");
-            clicked => { AppState.creating-preset = false; }
+    if root.showing: VerticalLayout {
+        spacing: 10px;
+        DialogBody {
+            Text {
+                text: @tr("Name");
+                color: Theme.muted;
+                font-size: Theme.font-small;
+            }
+            name := TextField {
+                label: @tr("Name");
+                placeholder: @tr("For example, for work");
+                edited => { AppState.preset-create-problem = 0; }
+                accepted => { Actions.preset-create(name.text, AppState.preset-create-problem == 2); }
+                init => { self.focus(); }
+            }
+            if AppState.preset-create-problem == 1: Text {
+                text: @tr("Enter a preset name.");
+                color: Theme.error;
+                font-size: Theme.font-small;
+            }
+            if AppState.preset-create-problem == 2: Text {
+                text: @tr("“{}” already exists. Replace its saved values with the current device settings? Your choice of included settings will be kept.", AppState.preset-existing);
+                color: Theme.error;
+                font-size: Theme.font-small;
+                wrap: word-wrap;
+            }
         }
-        Button {
-            text: AppState.preset-create-problem == 2 ? @tr("Replace") : @tr("Create");
-            kind: ButtonKind.primary;
-            has-icon: true;
-            icon: AppState.preset-create-problem == 2 ? Icons.refresh : Icons.plus;
-            clicked => { Actions.preset-create(name.text, AppState.preset-create-problem == 2); }
+        DialogActions {
+            Button {
+                text: @tr("Cancel");
+                clicked => { AppState.creating-preset = false; }
+            }
+            Button {
+                text: AppState.preset-create-problem == 2 ? @tr("Replace") : @tr("Create");
+                kind: ButtonKind.primary;
+                has-icon: true;
+                icon: AppState.preset-create-problem == 2 ? Icons.refresh : Icons.plus;
+                clicked => { Actions.preset-create(name.text, AppState.preset-create-problem == 2); }
+            }
         }
     }
 }
 
 component FieldRowView inherits Rectangle {
+    in property <length> viewport-height;
     in property <PresetFieldRow> field;
     min-height: 52px;
     border-radius: 14px;
@@ -293,9 +295,10 @@ component FieldRowView inherits Rectangle {
     accessible-checkable: true;
     accessible-checked: field.enabled;
     accessible-action-default => { Actions.preset-toggle(field.target, field.id, !field.enabled); }
+    DialogItemFocus { viewport-height: root.viewport-height; activated => { root.accessible-action-default(); } }
     touch := TouchArea {
         mouse-cursor: pointer;
-        clicked => { Actions.preset-toggle(root.field.target, root.field.id, !root.field.enabled); }
+        clicked => { root.accessible-action-default(); }
     }
     HorizontalLayout {
         padding: 8px;
@@ -347,46 +350,38 @@ export component PresetEditorDialog inherits DialogFrame {
         : @tr("Only selected settings are applied with this preset. Changes to this selection are saved immediately.");
     dialog-width: 600px;
     close => { Actions.preset-edit(""); }
-    if AppState.preset-skipped > 0: Text {
-        text: @tr("Settings not applied: {}.", AppState.preset-skipped);
-        color: Theme.muted;
-        font-size: Theme.font-small;
-        wrap: word-wrap;
-    }
-    if AppState.preset-groups.length == 0: Text {
-        text: @tr("No saved settings yet. Load the current device settings to get started.");
-        color: Theme.muted;
-        font-size: Theme.font-small;
-        wrap: word-wrap;
-    }
-    if AppState.preset-groups.length > 0: scroll := ScrollArea {
-        height: min(list.preferred-height, 420px);
-        list := VerticalLayout {
-            width: scroll.visible-width;
-            spacing: 4px;
-            for group in AppState.preset-groups: VerticalLayout {
-                spacing: 2px;
-                padding-bottom: 8px;
-                Text {
-                    text: Strings.title(group.page);
-                    color: Theme.primary;
-                    font-size: Theme.font-small;
-                    font-weight: 600;
-                }
-                for field in group.fields: FieldRowView { field: field; }
+    body := DialogBody {
+        if AppState.preset-skipped > 0: Text {
+            text: @tr("Settings not applied: {}.", AppState.preset-skipped);
+            color: Theme.muted;
+            font-size: Theme.font-small;
+            wrap: word-wrap;
+        }
+        if AppState.preset-groups.length == 0: Text {
+            text: @tr("No saved settings yet. Load the current device settings to get started.");
+            color: Theme.muted;
+            font-size: Theme.font-small;
+            wrap: word-wrap;
+        }
+        for group in AppState.preset-groups: VerticalLayout {
+            spacing: 2px;
+            padding-bottom: 8px;
+            Text {
+                text: Strings.title(group.page);
+                color: Theme.primary;
+                font-size: Theme.font-small;
+                font-weight: 600;
             }
+            for field in group.fields: FieldRowView { viewport-height: body.visible-height; field: field; }
         }
     }
-    HorizontalLayout {
-        spacing: 8px;
-        padding-top: 8px;
+    DialogActions {
         Button {
             text: @tr("Load current settings");
             has-icon: true;
             icon: Icons.download;
             clicked => { AppState.loading-preset = true; }
         }
-        Rectangle { horizontal-stretch: 1; }
         Button {
             text: @tr("Done");
             kind: ButtonKind.primary;
@@ -400,9 +395,7 @@ export component LoadPresetDialog inherits DialogFrame {
     description: @tr("Replace this preset’s saved values with the current device settings? Your choice of included settings will be kept. This does not change the device.");
     dialog-width: 520px;
     close => { AppState.loading-preset = false; }
-    HorizontalLayout {
-        alignment: end;
-        spacing: 8px;
+    DialogActions {
         Button {
             text: @tr("Cancel");
             clicked => { AppState.loading-preset = false; }

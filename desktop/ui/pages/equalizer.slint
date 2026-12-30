@@ -6,7 +6,7 @@ import { Icons } from "../icons.slint";
 import { AppState, Actions, Page, EqBand, EqProfile, EqOutcome, ImportItem, TransferNote } from "../types.slint";
 import { Icon, IconButton, Button, ButtonKind, Chip, TextLink, Panel, PanelHeading, Note, Banner, Tag, ProfileCurve, MenuItem, CheckRow, TextField } from "../components/basics.slint";
 import { PageHeading } from "../shell.slint";
-import { DialogFrame, ConfirmDialog } from "add_device.slint";
+import { DialogFrame, DialogBody, DialogActions, ConfirmDialog, DialogItemFocus } from "../components/dialog.slint";
 
 export global EqText {
     public pure function frequency(band: EqBand) -> string {
@@ -768,43 +768,45 @@ export component SaveProfileDialog inherits DialogFrame {
     description: @tr("Save the current device equalizer values as a reusable profile.");
     dialog-width: 520px;
     close => { AppState.eq-saving = false; }
-    Text {
-        text: @tr("Name");
-        color: Theme.muted;
-        font-size: Theme.font-small;
-    }
-    name := TextField {
-        label: @tr("Name");
-        placeholder: @tr("My sound");
-        edited => { AppState.eq-save-problem = 0; }
-        accepted => { Actions.eq-save(name.text, AppState.eq-save-problem == 2); }
-        init => { self.focus(); }
-    }
-    if AppState.eq-save-problem == 1: Text {
-        text: @tr("Enter a profile name.");
-        color: Theme.error;
-        font-size: Theme.font-small;
-    }
-    if AppState.eq-save-problem == 2: Text {
-        text: @tr("A profile named “{}” already exists. Replace its saved values?", AppState.eq-save-existing);
-        color: Theme.error;
-        font-size: Theme.font-small;
-        wrap: word-wrap;
-    }
-    HorizontalLayout {
-        alignment: end;
-        spacing: 8px;
-        padding-top: 8px;
-        Button {
-            text: @tr("Cancel");
-            clicked => { AppState.eq-saving = false; }
+    if root.showing: VerticalLayout {
+        spacing: 10px;
+        DialogBody {
+            Text {
+                text: @tr("Name");
+                color: Theme.muted;
+                font-size: Theme.font-small;
+            }
+            name := TextField {
+                label: @tr("Name");
+                placeholder: @tr("My sound");
+                edited => { AppState.eq-save-problem = 0; }
+                accepted => { Actions.eq-save(name.text, AppState.eq-save-problem == 2); }
+                init => { self.focus(); }
+            }
+            if AppState.eq-save-problem == 1: Text {
+                text: @tr("Enter a profile name.");
+                color: Theme.error;
+                font-size: Theme.font-small;
+            }
+            if AppState.eq-save-problem == 2: Text {
+                text: @tr("A profile named “{}” already exists. Replace its saved values?", AppState.eq-save-existing);
+                color: Theme.error;
+                font-size: Theme.font-small;
+                wrap: word-wrap;
+            }
         }
-        Button {
-            text: AppState.eq-save-problem == 2 ? @tr("Replace profile") : @tr("Save");
-            kind: ButtonKind.primary;
-            has-icon: true;
-            icon: Icons.save;
-            clicked => { Actions.eq-save(name.text, AppState.eq-save-problem == 2); }
+        DialogActions {
+            Button {
+                text: @tr("Cancel");
+                clicked => { AppState.eq-saving = false; }
+            }
+            Button {
+                text: AppState.eq-save-problem == 2 ? @tr("Replace profile") : @tr("Save");
+                kind: ButtonKind.primary;
+                has-icon: true;
+                icon: Icons.save;
+                clicked => { Actions.eq-save(name.text, AppState.eq-save-problem == 2); }
+            }
         }
     }
 }
@@ -820,11 +822,12 @@ export component DeleteProfileDialog inherits ConfirmDialog {
     }
 }
 
-export component ImportDialog inherits DialogFrame {
-    title: @tr("Import profiles");
-    dialog-width: 580px;
-    close => { AppState.importing = false; }
-    for item in AppState.import-items: HorizontalLayout {
+component ImportRow inherits Rectangle {
+    in property <length> viewport-height;
+    in property <ImportItem> item;
+    accessible-role: list-item;
+    accessible-label: item.name;
+    HorizontalLayout {
         spacing: 12px;
         padding-top: 4px;
         padding-bottom: 4px;
@@ -849,16 +852,23 @@ export component ImportDialog inherits DialogFrame {
             }
         }
     }
-    if AppState.import-blocked: Text {
-        text: @tr("Profiles marked in red can not be used with this device, so the file can not be imported.");
-        color: Theme.error;
-        font-size: Theme.font-small;
-        wrap: word-wrap;
+    DialogItemFocus { viewport-height: root.viewport-height; }
+}
+
+export component ImportDialog inherits DialogFrame {
+    title: @tr("Import profiles");
+    dialog-width: 580px;
+    close => { AppState.importing = false; }
+    body := DialogBody {
+        for item in AppState.import-items: ImportRow { viewport-height: body.visible-height; item: item; }
+        if AppState.import-blocked: Text {
+            text: @tr("Profiles marked in red can not be used with this device, so the file can not be imported.");
+            color: Theme.error;
+            font-size: Theme.font-small;
+            wrap: word-wrap;
+        }
     }
-    HorizontalLayout {
-        alignment: end;
-        spacing: 8px;
-        padding-top: 8px;
+    DialogActions {
         Button {
             text: @tr("Cancel");
             clicked => { AppState.importing = false; }

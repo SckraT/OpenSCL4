@@ -7,7 +7,7 @@ import { AppState, Actions, Page, Battery, BlockKind, OverviewBlockData, LayoutB
 import { Icon, Button, ButtonKind, Chip, IconButton, TextLink, Toggle, Panel, PanelHeading, Banner, Stack, Row, BodyText, CaptionText } from "../components/basics.slint";
 import { ModeTiles, ModeScale, ModeRow } from "../components/modes.slint";
 import { PageHeading } from "../shell.slint";
-import { DialogFrame } from "add_device.slint";
+import { DialogFrame, DialogBody, DialogActions } from "../components/dialog.slint";
 
 export global BlockText {
     public pure function title(kind: BlockKind) -> string {
@@ -582,6 +582,7 @@ export component OverviewPage inherits VerticalLayout {
 }
 
 component LayoutRow inherits Rectangle {
+    in property <length> viewport-height;
     in property <LayoutBlock> block;
     in property <int> index;
     in property <bool> last;
@@ -619,6 +620,7 @@ component LayoutRow inherits Rectangle {
             clicked => { if !root.last { Actions.layout-move(root.index, 1); } }
         }
         Toggle {
+            viewport-height: root.viewport-height;
             checked: root.block.visible;
             label: BlockText.title(root.block.kind);
             toggled(on) => { Actions.layout-visible(root.index, on); }
@@ -630,32 +632,33 @@ export component LayoutDialog inherits DialogFrame {
     title: @tr("Your device screen.");
     description: @tr("Turn on the blocks you use and move them up or down to change the order.");
     close => { AppState.editing-layout = false; }
-    Text {
-        text: @tr("Ready-made sets");
-        color: Theme.muted;
-        font-size: Theme.font-small;
-    }
-    HorizontalLayout {
-        spacing: Theme.space-2;
-        alignment: start;
-        for name[i] in [@tr("Minimal"), @tr("Standard"), @tr("Full")]: Chip {
-            text: name;
-            selected: AppState.layout-preset == i;
-            clicked => { Actions.layout-use(i); }
+    body := DialogBody {
+        Text {
+            text: @tr("Ready-made sets");
+            color: Theme.muted;
+            font-size: Theme.font-small;
+        }
+        HorizontalLayout {
+            spacing: Theme.space-2;
+            alignment: start;
+            for name[i] in [@tr("Minimal"), @tr("Standard"), @tr("Full")]: Chip {
+                text: name;
+                selected: AppState.layout-preset == i;
+                clicked => { Actions.layout-use(i); }
+            }
+        }
+        Stack {
+            gap: Theme.space-2;
+            padding-top: Theme.space-2;
+            for block[i] in AppState.layout-blocks: LayoutRow {
+                viewport-height: body.visible-height;
+                block: block;
+                index: i;
+                last: i == AppState.layout-blocks.length - 1;
+            }
         }
     }
-    Stack {
-        gap: Theme.space-2;
-        padding-top: Theme.space-2;
-        for block[i] in AppState.layout-blocks: LayoutRow {
-            block: block;
-            index: i;
-            last: i == AppState.layout-blocks.length - 1;
-        }
-    }
-    Row {
-        alignment: end;
-        padding-top: Theme.space-2;
+    DialogActions {
         Button {
             text: @tr("Done");
             kind: ButtonKind.primary;
@@ -669,27 +672,30 @@ export component QuickTogglesDialog inherits DialogFrame {
     description: @tr("Choose the switches on the device card. The settings themselves do not change.");
     dialog-width: 520px;
     close => { AppState.choosing-toggles = false; }
-    Stack {
-        gap: Theme.space-1;
-        for toggle in AppState.all-toggles: Row {
-            gap: Theme.space-3;
-            padding-top: 6px * Theme.content-scale;
-            padding-bottom: 6px * Theme.content-scale;
-            BodyText {
-                text: toggle.label;
-                vertical-alignment: center;
-                horizontal-stretch: 1;
-            }
-            Toggle {
-                checked: toggle.on;
-                label: toggle.label;
-                toggled(on) => { Actions.choose-toggle(toggle.id, on); }
+    body := DialogBody {
+        Stack {
+            gap: Theme.space-1;
+            for toggle in AppState.all-toggles: Row {
+                gap: Theme.space-3;
+                // The switch's focus ring extends 3 px beyond the track.
+                padding-right: Theme.space-1;
+                padding-top: 6px * Theme.content-scale;
+                padding-bottom: 6px * Theme.content-scale;
+                BodyText {
+                    text: toggle.label;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                Toggle {
+                    viewport-height: body.visible-height;
+                    checked: toggle.on;
+                    label: toggle.label;
+                    toggled(on) => { Actions.choose-toggle(toggle.id, on); }
+                }
             }
         }
     }
-    Row {
-        alignment: end;
-        padding-top: Theme.space-2;
+    DialogActions {
         Button {
             text: @tr("Done");
             kind: ButtonKind.primary;

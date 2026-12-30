@@ -26,7 +26,8 @@ equalizer validation, presets and quick-toggle rules live in `lib/src/client/` a
 | Window words       | `strings.slint`                                                                  | page titles, slogans, descriptions, sections, icons and shared words                                                                                                               |
 | Tray panel         | `tray_panel.slint`                                                               | `TrayPanel`: the compact Windows panel root component, its view structures and its own `TrayPanelText` words; compiled as a Slint unit of its own, with no `AppState` or `Actions` |
 | Shell              | `shell.slint`                                                                    | sidebar, page heading, status bar                                                                                                                                                  |
-| Pages and dialogs  | `pages/*.slint`                                                                  | page composition and the dialog frames                                                                                                                                             |
+| Dialogs            | `components/dialog.slint`                                                        | `DialogFrame`, `DialogBody`, `DialogActions`, `DialogItemFocus` and `ConfirmDialog`                                                                                                |
+| Pages and dialogs  | `pages/*.slint`                                                                  | page and dialog composition                                                                                                                                                        |
 | Application window | `app.slint`                                                                      | `AppWindow`: the shell, routes, banners, toast and dialog overlays                                                                                                                 |
 | Behaviour          | `../src/model/`, `../src/controller.rs`, `../src/app/`, `../src/pilot/`          | what the window shows and what it can ask for (Rust)                                                                                                                               |
 
@@ -94,7 +95,7 @@ Rules:
 | `IconButton`  | icon-only action                                                                         | `icon`, `label`, `tint`; `clicked`                                                                                               |
 | `TextLink`    | inline navigation action                                                                 | `text`, `chevron`; `clicked`                                                                                                     |
 | `Chip`        | compact selection or immediate action                                                    | `text`, `selected`, `icon`, `has-icon`, `enabled`, `on-card`; `clicked`                                                          |
-| `Toggle`      | one boolean setting                                                                      | `checked`, `enabled`, `label`; `toggled(bool)`                                                                                   |
+| `Toggle`      | one boolean setting                                                                      | `checked`, `enabled`, `label`, `viewport-height`; `toggled(bool)`                                                                |
 | `CheckRow`    | one checked row in a list                                                                | `text`, `checked`; `toggled(bool)`                                                                                               |
 | `Segmented`   | a choice between options shown side by side; the focused option draws its own focus ring | `options`, `index`, `enabled`, `label`; `chosen(int)`                                                                            |
 | `Select`      | a drop-down choice                                                                       | `model`, `current-index`, `enabled`, `label`; `selected(int)`                                                                    |
@@ -118,7 +119,7 @@ Rules:
 | `SettingRowView`                                  | one `SettingRow` in its control kind                                                                                                 | `setting`, `first`, `copyable`                                                                                 |
 | `SettingsPanelView`                               | a panel of setting rows                                                                                                              | `data` (`SettingsPanel`)                                                                                       |
 | `PageHeading`                                     | breadcrumb, title, slogan, description and the page's actions                                                                        | `page`; child action buttons                                                                                   |
-| `DialogFrame`                                     | the modal card: veil, title, description, close, content                                                                             | `title`, `description`, `dialog-width`; `close`                                                                |
+| `DialogFrame`                                     | the modal card: veil, title, description, close, content                                                                             | `opened`, `title`, `description`, `scroll-description`, `dialog-width`; `close`                                |
 | `ConfirmDialog`                                   | the destructive confirmation: 520 px card, title, description, Close, Cancel and the danger action                                   | `title`, `description`, `action-label`, `action-kind`, `action-icon`; `cancel`, `confirm`                      |
 | `ModesPanel`, `ModeTiles`, `ModeScale`, `ModeRow` | sound mode as tiles or as the 1–11 scale, with the current mode's rows (a `select`, a `range` or a `toggle` from the shared catalog) | see `components/modes.slint`                                                                                   |
 | `Sidebar`, `StatusBar`                            | the window's navigation column and connection status line                                                                            | `compact`                                                                                                      |
@@ -349,7 +350,8 @@ Visible states:
   space/enter. Both the release window and the closed pilot opt in, so the two entries present one keyboard chain;
   the comparison stand (`ui/pilot.slint`) keeps its previous chain. `IconButton`, `TextLink` and `MenuItem` are
   pointer and default-action controls. The tray panel's mode tiles and preset buttons take focus and Enter/Space
-  like `ModeTile`; its connection and footer actions use `Button`. A disabled entry leaves the Tab chain.
+  like `ModeTile`; its connection and footer actions use `Button`. The dialog Close button also takes keyboard
+  focus. A disabled entry leaves the Tab chain.
 
 ## 5. Responsive layout and content scale
 
@@ -392,6 +394,17 @@ Rules:
   the last line of the card is drawn outside the page and cannot be scrolled to (the Sound mode aside, #355). A long
   aside is checked at 100/110/125 %: its card's last line stays inside the card, and the window scrolls it into view
   at the minimum size.
+- `DialogFrame` (`components/dialog.slint`) keeps the title, Close and `DialogActions` inside the card.
+  Actions wrap to a second line when their labels need it. Place variable content in a single `DialogBody`
+  between the header and actions. Its viewport can shrink to the remaining height, and its list takes its
+  natural height at `visible-width`. Use `scroll-description` for confirmations containing user-supplied names.
+  Short confirmations keep their natural height. Tab to an overflowing prompt and use Page Down or Page Up
+  to read it. The model picker keeps search above its scrollable grid.
+- Tab and Shift+Tab stay in the top dialog. Escape follows Close, including when a confirmation covers an
+  editor. Keep the whole focus ring in the viewport and preserve input, selection and the current row on resize.
+  Pass the viewport's `visible-height` to `DialogItemFocus` and `Toggle` as `viewport-height` for resize.
+  Check the first and last rows with the wheel and keyboard, the bounds of each action at 800×600 and the
+  background scroll position at both ends of a list (#619).
 - Use layout alignment (`alignment`, `cross-axis-alignment`) instead of assigning a child's `x`/`y` in a managed
   layout; the layout overrides the coordinates and the compiler warns.
 - Give grid children explicit cell dimensions and derive the column count from the available width. The count is

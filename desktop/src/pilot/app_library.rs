@@ -259,10 +259,9 @@ impl LibraryBinding {
         state.set_import_items(ModelRc::new(VecModel::default()));
         state.set_importing(false);
         state.set_import_blocked(false);
-        state.set_editing_preset("".into());
+        Self::dismiss_editor(window);
         state.set_deleting_preset(PresetTarget::default());
         state.set_preset_selection_expired(false);
-        state.set_preset_groups(ModelRc::new(VecModel::default()));
         state.set_preset_skipped(0);
         state.set_preset_partial(false);
         state.set_preset_confirmed("".into());
@@ -656,24 +655,30 @@ impl LibraryBinding {
         self.publish_editor(window);
     }
 
+    // A session change can dismiss the editor while its Load confirmation is still on top.
+    fn dismiss_editor(window: &AppWindow) {
+        let state = window.global::<AppState>();
+        state.set_loading_preset(false);
+        state.set_editing_preset("".into());
+        state.set_preset_groups(ModelRc::new(VecModel::default()));
+    }
+
     /// Publishes the editor's rows for the preset whose editor is open, and closes it when it cannot be shown.
     fn publish_editor(&mut self, window: &AppWindow) {
         let state = window.global::<AppState>();
         let Some((model, name)) = self.model.zip(self.editing.clone()) else {
-            state.set_editing_preset("".into());
-            state.set_preset_groups(ModelRc::new(VecModel::default()));
+            Self::dismiss_editor(window);
             return;
         };
         let Some(preset) = self.library.preset(model, &name) else {
             // The preset was replaced or removed under the open editor: close it instead of showing stale rows.
             self.editing = None;
-            state.set_editing_preset("".into());
-            state.set_preset_groups(ModelRc::new(VecModel::default()));
+            Self::dismiss_editor(window);
             return;
         };
         let words = window.global::<crate::Strings>();
         let (on, off) = (words.get_on(), words.get_off());
-        let groups = app_transfer::editor_groups(
+        let mut groups = app_transfer::editor_groups(
             preset,
             &self.preset_target(model, &name),
             crate::equalizer::core_equalizer(model).as_ref(),
@@ -685,8 +690,23 @@ impl LibraryBinding {
             self.skipped = i32::try_from(omitted).unwrap_or(i32::MAX);
         }
         state.set_preset_skipped(self.skipped);
+        let current = state.get_preset_groups();
+        let same_preset = state.get_editing_preset() == name;
+        if same_preset {
+            for (group, old) in groups.iter_mut().zip(current.iter()) {
+                if group.page == old.page {
+                    group.fields = super::dialog_rows::refresh(
+                        old.fields,
+                        group.fields.iter().collect(),
+                        |old, new| old.id == new.id,
+                    );
+                }
+            }
+        }
         state.set_editing_preset(name.into());
-        state.set_preset_groups(ModelRc::new(VecModel::from(groups)));
+        state.set_preset_groups(super::dialog_rows::refresh(current, groups, |old, new| {
+            same_preset && old.page == new.page
+        }));
     }
 
     /// Publishes the import and export panels' last note.

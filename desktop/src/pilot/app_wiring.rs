@@ -1550,6 +1550,7 @@ fn overview_fingerprint(
 #[cfg(test)]
 #[path = "../bindings/tests"]
 mod tests {
+    mod dialogs;
     mod sidebar;
 
     use std::sync::Mutex;

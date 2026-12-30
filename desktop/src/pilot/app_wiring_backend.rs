@@ -24,6 +24,7 @@ use crate::pilot::{
     app_transfer,
     banner::{self, CommandToken, RetryAction, tone_of_outcome},
     devices::{self, DeviceEntry},
+    dialog_rows,
 };
 use crate::{
     Actions, AppState, AppWindow, Connection as ConnectionView, ControlSide, LayoutBlock,
@@ -519,9 +520,17 @@ impl Backend {
         self.overview_fingerprint = fingerprint;
         state.set_quick_toggle_note(crate::overview::quick_toggle_note(&quick.0).into());
         state.set_quick_toggles(ModelRc::new(VecModel::from(quick.0)));
-        state.set_all_toggles(ModelRc::new(VecModel::from(quick.1)));
+        state.set_all_toggles(dialog_rows::refresh(
+            state.get_all_toggles(),
+            quick.1,
+            |old, new| old.id == new.id,
+        ));
         state.set_overview_rows(ModelRc::new(VecModel::from(rows)));
-        state.set_layout_blocks(ModelRc::new(VecModel::from(blocks)));
+        state.set_layout_blocks(dialog_rows::refresh(
+            state.get_layout_blocks(),
+            blocks,
+            |old, new| old.kind == new.kind,
+        ));
         state.set_layout_preset(preset);
     }
 
