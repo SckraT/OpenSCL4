@@ -563,21 +563,19 @@ export component OverviewPage inherits VerticalLayout {
         icon: Icons.ear;
         text: @tr("Only one earbud is connected. The equalizer is unavailable, LDAC cannot be switched, and other settings can still be changed.");
     }
-    for row in AppState.overview-rows: Stack {
+    for entry in AppState.overview-rows: Stack {
         gap: Theme.space-4;
-        if !row.shortcuts && root.wide: Row {
-            gap: Theme.space-4;
-            // equal and set widths, so that what a block says does not move the edge between them
-            for block in row.blocks: BlockPanel {
+        if !entry.shortcuts: GridLayout {
+            spacing: Theme.space-4;
+            // The same block keeps its controls when a resize moves it to the next grid row.
+            for block[i] in entry.blocks: BlockPanel {
+                row: root.wide ? 0 : i;
+                col: root.wide ? i : 0;
                 data: block;
-                width: (parent.width - parent.spacing * (row.blocks.length - 1)) / row.blocks.length;
+                width: root.wide ? (parent.width - parent.spacing * (entry.blocks.length - 1)) / entry.blocks.length : parent.width;
             }
         }
-        if !row.shortcuts && !root.wide: Stack {
-            gap: Theme.space-4;
-            for block in row.blocks: BlockPanel { data: block; }
-        }
-        if row.shortcuts: Shortcuts { blocks: row.blocks; }
+        if entry.shortcuts: Shortcuts { blocks: entry.blocks; }
     }
 }
 

@@ -55,6 +55,8 @@ export component ScrollArea inherits Rectangle {
     preferred-width: 100%;
 
     flick := Flickable {
+        // Reserve the entire gutter on the right, instead of centering the narrower viewport.
+        x: 0px;
         width: root.width - root.reserved;
         height: root.height;
         mouse-drag-pan-enabled: false;

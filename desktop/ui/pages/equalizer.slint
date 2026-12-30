@@ -649,16 +649,19 @@ component TransferPanel inherits Panel {
         wrap: word-wrap;
     }
     Rectangle { height: 16px; }
-    if root.wide: HorizontalLayout {
-        spacing: 28px;
-        // set widths, so that the wrapped texts know how tall they are
-        ExportBlock { width: (parent.width - parent.spacing) / 2; }
-        ImportBlock { width: (parent.width - parent.spacing) / 2; }
-    }
-    if !root.wide: VerticalLayout {
-        spacing: 20px;
-        ExportBlock { }
-        ImportBlock { }
+    GridLayout {
+        spacing: root.wide ? 28px : 20px;
+        // Set widths, so wrapped texts know how tall they are, without recreating the controls.
+        ExportBlock {
+            row: 0;
+            col: 0;
+            width: root.wide ? (parent.width - parent.spacing) / 2 : parent.width;
+        }
+        ImportBlock {
+            row: root.wide ? 0 : 1;
+            col: root.wide ? 1 : 0;
+            width: root.wide ? (parent.width - parent.spacing) / 2 : parent.width;
+        }
     }
 }
 
@@ -745,15 +748,18 @@ export component EqualizerPage inherits VerticalLayout {
             text: @tr("Only one earbud is connected. The equalizer is unavailable, LDAC cannot be switched, and other settings can still be changed.");
         }
         // set widths: the chips wrap, and need to know their width to know their height
-        if root.wide: HorizontalLayout {
-            spacing: 20px;
-            MainColumn { width: parent.width - parent.spacing - aside.width; }
-            aside := AsideColumn { width: max(280px, min(380px, parent.width * 0.34)); }
-        }
-        if !root.wide: VerticalLayout {
-            spacing: 16px;
-            MainColumn { width: parent.width; }
-            AsideColumn { width: parent.width; }
+        GridLayout {
+            spacing: root.wide ? 20px : 16px;
+            MainColumn {
+                row: 0;
+                col: 0;
+                width: root.wide ? parent.width - parent.spacing - aside.width : parent.width;
+            }
+            aside := AsideColumn {
+                row: root.wide ? 0 : 1;
+                col: root.wide ? 1 : 0;
+                width: root.wide ? max(280px, min(380px, parent.width * 0.34)) : parent.width;
+            }
         }
         // a set width, so that the wrapped texts in it know how tall they are
         if AppState.has-saved-profiles: TransferPanel {
