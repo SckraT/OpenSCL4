@@ -122,9 +122,8 @@ param(
 #      counts from the measured page width and the content scale, their cards keep the scaled minimum and the
 #      bounded width, the seeded overviewLayout/quickToggles text keeps its format, the seeded document is not
 #      rewritten by the start, no Overview content is clipped horizontally, and the editor opened from the Overview
-#      lists only the blocks this backend fills: moving its row 4 lands the block between the saved positions of the
-#      blocks it lists while the blocks it leaves out keep their places; one screenshot of the grids and one of the
-#      editor per content scale;
+#      lists all nine A3954 blocks, including the hidden ones. Move Sound and effects past Power and prompts and
+#      Connections and verify the full saved order. Capture the grids and the editor at each scale;
 #  10h. the two-column pages and the content scale (#341), six times on a fresh configuration seeded with the requested
 #      language, the application content scale (100/110/125 %) and the light or dark theme: at 100 and 110 % the
 #      appearance panel keeps its two columns, its aside is the right column and the Theme, Content scale and Device
@@ -2034,7 +2033,7 @@ closeToTray = false
             Check "the release confirm run closes with success $confirmCase" ($confirmClosed -and $confirmProcess.ExitCode -eq 0)
         }
         finally {
-            Remove-OwnedPilotResources -Processes @($confirmProcess) -Directories @($confirmConfig)
+            Remove-OwnedAppResources -Processes @($confirmProcess) -Directories @($confirmConfig)
         }
         Start-Sleep -Milliseconds 600
     }
@@ -2088,7 +2087,7 @@ closeToTray = false
         }
     }
     finally {
-        Remove-OwnedPilotResources -Processes @($releasePageProcess) -Directories @($pageConfig)
+        Remove-OwnedAppResources -Processes @($releasePageProcess) -Directories @($pageConfig)
     }
 
     # --- the Segmented focus ring follows the focused option at every content scale and in both themes (#354) ---
@@ -2156,7 +2155,7 @@ closeToTray = false
                         }
                     }
                 } finally {
-                    Remove-OwnedPilotResources -Processes @($ringProcess) -Directories @($ringConfig)
+                    Remove-OwnedAppResources -Processes @($ringProcess) -Directories @($ringConfig)
                     $env:OPENSCL4_CONFIG_DIR = $configDirectory
                 }
             }
@@ -2248,7 +2247,7 @@ closeToTray = false
         Save-Screenshot 'release-sound-mode-800x700'
     }
     finally {
-        Remove-OwnedPilotResources -Processes @($releaseSoundProcess) -Directories @($soundConfig)
+        Remove-OwnedAppResources -Processes @($releaseSoundProcess) -Directories @($soundConfig)
     }
 }
 
@@ -2316,7 +2315,7 @@ function Invoke-FocusRingScenario {
     Check 'Enter on the theme-following Device color option clears the chosen colour during the focus check' $cleared
 }
 
-function Remove-OwnedPilotResources([object[]]$processes, [string[]]$directories) {
+function Remove-OwnedAppResources([object[]]$processes, [string[]]$directories) {
     foreach ($owned in $processes) {
         if ($null -eq $owned) { continue }
         try {
@@ -2400,7 +2399,7 @@ closeToTray = true
         }
     } finally {
         # The tray Quit path is covered by the dedicated tray scenario. This phase owns both launched processes.
-        Remove-OwnedPilotResources -Processes @($second, $trayProcess) -Directories @($trayConfig)
+        Remove-OwnedAppResources -Processes @($second, $trayProcess) -Directories @($trayConfig)
         $env:OPENSCL4_CONFIG_DIR = $previousConfig
     }
 }
@@ -3418,11 +3417,11 @@ $heroSeededToggles
         $heroHandle = [IntPtr]::Zero
         for ($attempt = 0; $attempt -lt 120; $attempt++) {
             Start-Sleep -Milliseconds 250
-            if ($heroProcess.HasExited) { throw "the overview hero pilot at content scale $heroScale % exited before its window opened" }
+            if ($heroProcess.HasExited) { throw "the overview hero check at content scale $heroScale % exited before its window opened" }
             $heroHandle = Find-AppWindow $heroProcess.Id
             if ($heroHandle -ne [IntPtr]::Zero) { break }
         }
-        if ($heroHandle -eq [IntPtr]::Zero) { throw "the overview hero pilot at content scale $heroScale % opened no window" }
+        if ($heroHandle -eq [IntPtr]::Zero) { throw "the overview hero check at content scale $heroScale % opened no window" }
         Start-Sleep -Seconds 6
         $heroDpi = [PilotApp]::GetDpiForWindow($heroHandle) / 96.0
         [PilotApp]::SetWindowPos($heroHandle, [IntPtr]::Zero, 20, 10, [int][Math]::Round(1280 * $heroDpi) + 16, [int][Math]::Round(820 * $heroDpi) + 40, 0x0040) | Out-Null
@@ -3597,11 +3596,11 @@ $gridSeededToggles
         $gridHandle = [IntPtr]::Zero
         for ($attempt = 0; $attempt -lt 120; $attempt++) {
             Start-Sleep -Milliseconds 250
-            if ($gridProcess.HasExited) { throw "the overview grids pilot at content scale $gridScale % exited before its window opened" }
+            if ($gridProcess.HasExited) { throw "the overview grids check at content scale $gridScale % exited before its window opened" }
             $gridHandle = Find-AppWindow $gridProcess.Id
             if ($gridHandle -ne [IntPtr]::Zero) { break }
         }
-        if ($gridHandle -eq [IntPtr]::Zero) { throw "the overview grids pilot at content scale $gridScale % opened no window" }
+        if ($gridHandle -eq [IntPtr]::Zero) { throw "the overview grids check at content scale $gridScale % opened no window" }
         Start-Sleep -Seconds 6
         $gridDpi = [PilotApp]::GetDpiForWindow($gridHandle) / 96.0
         # The grids are measured at a narrower window, where a raised content scale really drops a column.
@@ -3830,11 +3829,11 @@ overviewLayout = "quickPresets,soundMode,equalizer,controls,comfort,spatial,powe
         $scaleHandle = [IntPtr]::Zero
         for ($attempt = 0; $attempt -lt 120; $attempt++) {
             Start-Sleep -Milliseconds 250
-            if ($scaleProcess.HasExited) { throw "the content-scale pilot at $scalePercent % in the $scaleTheme theme exited before its window opened" }
+            if ($scaleProcess.HasExited) { throw "the content-scale check at $scalePercent % in the $scaleTheme theme exited before its window opened" }
             $scaleHandle = Find-AppWindow $scaleProcess.Id
             if ($scaleHandle -ne [IntPtr]::Zero) { break }
         }
-        if ($scaleHandle -eq [IntPtr]::Zero) { throw "the content-scale pilot at $scalePercent % in the $scaleTheme theme opened no window" }
+        if ($scaleHandle -eq [IntPtr]::Zero) { throw "the content-scale check at $scalePercent % in the $scaleTheme theme opened no window" }
         $handle = $scaleHandle
         Start-Sleep -Seconds 6
         $scaleDpi = [PilotApp]::GetDpiForWindow($scaleHandle) / 96.0
@@ -4092,11 +4091,11 @@ closeToTray = false
             $crumbHandle = [IntPtr]::Zero
             for ($attempt = 0; $attempt -lt 120; $attempt++) {
                 Start-Sleep -Milliseconds 250
-                if ($crumbProcess.HasExited) { throw "the breadcrumb pilot at $crumbCase exited before its window opened" }
+                if ($crumbProcess.HasExited) { throw "the breadcrumb check at $crumbCase exited before its window opened" }
                 $crumbHandle = Find-AppWindow $crumbProcess.Id
                 if ($crumbHandle -ne [IntPtr]::Zero) { break }
             }
-            if ($crumbHandle -eq [IntPtr]::Zero) { throw "the breadcrumb pilot at $crumbCase opened no window" }
+            if ($crumbHandle -eq [IntPtr]::Zero) { throw "the breadcrumb check at $crumbCase opened no window" }
             Start-Sleep -Seconds 6
             $crumbDpi = [PilotApp]::GetDpiForWindow($crumbHandle) / 96.0
             # The default window is wide enough for the three breadcrumb elements at every content scale.
@@ -4224,11 +4223,11 @@ closeToTray = false
         $devicesHandle = [IntPtr]::Zero
         for ($attempt = 0; $attempt -lt 120; $attempt++) {
             Start-Sleep -Milliseconds 250
-            if ($devicesProcess.HasExited) { throw 'the devices scale pilot exited before its window opened' }
+            if ($devicesProcess.HasExited) { throw 'the devices scale check exited before its window opened' }
             $devicesHandle = Find-AppWindow $devicesProcess.Id
             if ($devicesHandle -ne [IntPtr]::Zero) { break }
         }
-        if ($devicesHandle -eq [IntPtr]::Zero) { throw 'the devices scale pilot opened no window' }
+        if ($devicesHandle -eq [IntPtr]::Zero) { throw 'the devices scale check opened no window' }
         Start-Sleep -Seconds 8
         return $devicesHandle
     }
@@ -4518,7 +4517,7 @@ closeToTray = false
     $modelsHandle = [IntPtr]::Zero
     for ($attempt = 0; $attempt -lt 120; $attempt++) {
         Start-Sleep -Milliseconds 250
-        if ($modelsProcess.HasExited) { throw 'the model pages pilot exited before its window opened' }
+        if ($modelsProcess.HasExited) { throw 'the model pages check exited before its window opened' }
         $modelsHandle = Find-AppWindow $modelsProcess.Id
         if ($modelsHandle -ne [IntPtr]::Zero) { break }
     }
@@ -4700,7 +4699,7 @@ overviewLayout = "soundMode,equalizer,quickPresets,controls,comfort,spatial,powe
     $libraryHandle = [IntPtr]::Zero
     for ($attempt = 0; $attempt -lt 120; $attempt++) {
         Start-Sleep -Milliseconds 250
-        if ($libraryProcess.HasExited) { throw 'the library pilot exited before its window opened' }
+        if ($libraryProcess.HasExited) { throw 'the library check exited before its window opened' }
         $libraryHandle = Find-AppWindow $libraryProcess.Id
         if ($libraryHandle -ne [IntPtr]::Zero) { break }
     }
@@ -5061,7 +5060,7 @@ overviewLayout = "soundMode,equalizer,quickPresets,controls,comfort,spatial,powe
 }
 finally {
     try {
-        Remove-OwnedPilotResources -Processes @(
+        Remove-OwnedAppResources -Processes @(
             $process, $savedProcess, $modelsProcess, $libraryProcess, $heroProcess, $gridProcess,
             $scaleProcess, $crumbProcess, $devicesProcess
         ) -Directories @(

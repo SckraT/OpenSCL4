@@ -94,9 +94,9 @@ if ($custom -ne (Join-Path $root 'custom output')) { throw 'Lost explicit output
             self.run_ps(source, cwd=Path(directory))
 
     @unittest.skipUnless(PWSH, "PowerShell is required for the Windows UIA script tests")
-    def test_pilot_cleanup_cannot_touch_inherited_processes_or_paths(self):
+    def test_cleanup_cannot_touch_inherited_processes_or_paths(self):
         source = r"""
-Import-ScenarioFunctions $path @('Remove-OwnedPilotResources')
+Import-ScenarioFunctions $path @('Remove-OwnedAppResources')
 $text = Get-Content -LiteralPath $path -Raw
 $tree = [System.Management.Automation.Language.Parser]::ParseFile(
     (Join-Path (Get-Location) $path), [ref]$null, [ref]$null)
@@ -176,7 +176,7 @@ if (($killed -join ',') -ne '45' -or ($removed -join ',') -ne 'scenario-ring') {
     @unittest.skipUnless(PWSH, "PowerShell is required for the Windows UIA script tests")
     def test_tray_restore_requires_a_clean_second_exit_and_rebinds_the_capture(self):
         source = r"""
-Import-ScenarioFunctions $path @('Invoke-TrayRestoreScenario', 'Remove-OwnedPilotResources')
+Import-ScenarioFunctions $path @('Invoke-TrayRestoreScenario', 'Remove-OwnedAppResources')
 Add-Type 'public static class PilotApp { public static bool IsWindowVisible(System.IntPtr hwnd) { return false; } }'
 $Language = 'en'
 $ExePath = 'fixture.exe'
