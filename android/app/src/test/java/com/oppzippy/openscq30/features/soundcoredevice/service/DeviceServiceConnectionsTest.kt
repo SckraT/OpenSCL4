@@ -72,7 +72,12 @@ class DeviceServiceConnectionsTest {
     @Test
     fun aFreshWidgetProjectionOpensExactlyItsSavedTarget() = runTest {
         val fixture = fixture(listOf(realA3954()))
+        // The constructor's sequence zero is only the baseline; let the service
+        // collector publish the actual disconnected revision before drawing it.
+        runCurrent()
         val disconnectedSequence = fixture.coordinator.pilotState.value.sequence
+        assertTrue(disconnectedSequence > 0L)
+        assertEquals(ModularConnection.Closed, fixture.coordinator.sessionView.value.connection)
         fixture.connections.select(ADDRESS, widgetSequence = disconnectedSequence)
         runCurrent()
         assertEquals(1, fixture.bridges.created.size)
@@ -83,7 +88,10 @@ class DeviceServiceConnectionsTest {
     @Test
     fun aWidgetStartWhoseProjectionWasReplacedInTheCoordinatorQueueOpensNoSocketOfItsOwn() = runTest {
         val fixture = fixture(listOf(realA3954(), realA3954(OTHER_ADDRESS)))
+        runCurrent()
         val disconnectedSequence = fixture.coordinator.pilotState.value.sequence
+        assertTrue(disconnectedSequence > 0L)
+        assertEquals(ModularConnection.Closed, fixture.coordinator.sessionView.value.connection)
         // Queue a genuine app selection first; when the widget's request reaches the
         // same coordinator the inactive sequence it was drawn from is no longer current.
         fixture.coordinator.requestSavedDeviceOpen(OTHER_ADDRESS)
