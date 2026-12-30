@@ -198,10 +198,23 @@ fn comparison_a3949_read_only_curve_sends_no_custom_write() {
     // The disabled slider is not present in the ordinary window; the direct callback exercises the guard.
     assert!(!window.global::<AppState>().get_eq_pending());
     let handle = opener.handles().pop().expect("the A3949 session");
-    assert!(
-        handle
-            .set_eq_live(crate::equalizer::custom_curve(&[60; 10]))
-            .is_err()
+    let custom = crate::equalizer::custom_curve(&[60; 10]);
+    assert_eq!(
+        Err(openscl4_session::DispatchError::InvalidEqualizer),
+        handle.set_eq_live(custom)
+    );
+    let pending = handle
+        .dispatch(SessionCommand::ApplyQuickPreset(QuickPresetValues {
+            equalizer: Some(custom),
+            ..QuickPresetValues::default()
+        }))
+        .expect("discrete custom request is validated by the session");
+    let outcome = backend_value(|backend| backend.runtime.block_on(pending.wait()));
+    assert_eq!(
+        Err(CommandError::Model(
+            openscl4_models::ModelError::InvalidEqualizerWrite
+        )),
+        outcome
     );
     settle(&events);
     assert_eq!(writes, write_count());
@@ -263,6 +276,22 @@ fn comparison_a3909_ack_keeps_confirmed_curve() {
         crate::EqOutcome::Unconfirmed,
         window.global::<AppState>().get_eq_outcome()
     );
+    assert_eq!(confirmed, comparison_bands(&window));
+    // The stand had a separate discrete Apply, but the ordinary window uses only live custom editing.
+    // Exercise that part directly through the same active SessionHandle and verify the typed ACK outcome.
+    let setting = crate::equalizer::custom_curve(&[0; 8]);
+    let pending = opener
+        .handles()
+        .pop()
+        .expect("A3909 session")
+        .dispatch(SessionCommand::ApplyQuickPreset(QuickPresetValues {
+            equalizer: Some(setting),
+            ..QuickPresetValues::default()
+        }))
+        .expect("discrete custom request is admitted");
+    let result = backend_value(|backend| backend.runtime.block_on(pending.wait()));
+    assert!(matches!(result, Ok(CommandOutcome::Accepted(_))));
+    settle(&events);
     assert_eq!(confirmed, comparison_bands(&window));
     assert_eq!(2, opener.opens());
     super::stop();
@@ -703,5 +732,185 @@ fn comparison_platform_and_session_open_failure_keep_selected_record() {
         },
     );
     assert_eq!(2, opener.inner.handles().len());
+    super::stop();
+}
+
+#[test]
+fn comparison_quit_during_recovery_releases_transport() {
+    let window = seeded_headless_window();
+    let opener = Arc::new(RecordingOpener::new());
+    let ledger = opener.ledger();
+    let seams = TestSeams::default();
+    let events = start_for_test_with(
+        &window,
+        opener.clone(),
+        seams.setup(
+            TrayBinding::presence(true, true, true),
+            test_config(),
+            test_library(),
+            app_diagnostics::Setup {
+                chooser: Arc::new(|| None),
+            },
+        ),
+    );
+    wait_for_connected(&window, &events);
+    let handle = opener.handles()[0].clone();
+    ledger.drop_after_next_mode_write.store(true, SeqCst);
+    window.global::<Actions>().invoke_set_scale(6);
+    wait(&window, &events, "the recovering connection", |window| {
+        window.global::<AppState>().get_connection() == ConnectionView::Recovering
+    });
+    super::quit_from_tray();
+    assert_eq!(1, seams.end_requests());
+    super::stop();
+    assert!(handle.subscribe().borrow().connection.is_terminal());
+    assert_eq!(1, opener.opens());
+}
+
+#[test]
+fn comparison_late_applied_mode_cannot_replace_the_new_generation() {
+    let window = seeded_headless_window();
+    let opener = Arc::new(RecordingOpener::new());
+    let ledger = opener.ledger();
+    let events = start_for_test(&window, opener.clone());
+    wait_for_connected(&window, &events);
+    let generation = tray_generation();
+    let actions = window.global::<Actions>();
+    actions.invoke_set_scale(6);
+    let held = wait_event(&events, "old applied mode result", |event| {
+        matches!(event, Event::ModeFinished { tone: None, .. })
+    });
+    ledger.links.lock().expect("recording links")[0].send_replace(true);
+    wait(
+        &window,
+        &events,
+        "the new connection's own confirmed mode",
+        |_| {
+            tray_generation() != generation
+                && tray_panel_view().connection == TrayPanelConnection::Ready
+        },
+    );
+    let confirmed = window.global::<AppState>().get_scale_position();
+    assert_ne!(6, confirmed);
+    let release = ledger.hold_next_mode_reply();
+    assert!(choose_tray_mode("Normal"));
+    assert_eq!(Some("Normal"), tray_panel_view().pending_mode.as_deref());
+    dispatch(held);
+    assert_eq!(confirmed, window.global::<AppState>().get_scale_position());
+    assert_eq!(Some("Normal"), tray_panel_view().pending_mode.as_deref());
+    release
+        .send(())
+        .expect("new operation receives its own reply");
+    wait(
+        &window,
+        &events,
+        "the new command confirms independently",
+        |window| {
+            tray_panel_view().pending_mode.is_none()
+                && window.global::<AppState>().get_scale_position() == 6
+        },
+    );
+    assert_eq!(2, ledger.mode_frames().len());
+    assert_eq!(1, opener.opens());
+    super::stop();
+}
+
+#[test]
+fn comparison_late_preset_completion_keeps_newer_snapshot() {
+    let directory = tempfile::tempdir().expect("configuration directory");
+    let library = preset_library(directory.path(), true);
+    let (_directory, window, events, opener, ledger) = recording_tray_window(library);
+    let actions = window.global::<Actions>();
+    actions.invoke_apply_preset(PRESET.into());
+    let held = wait_event(&events, "the preset's delayed completion", |event| {
+        matches!(event, Event::AudioFinished { .. })
+    });
+    actions.invoke_set_scale(1);
+    wait(&window, &events, "the later confirmed mode", |window| {
+        window.global::<AppState>().get_scale_position() == 1
+    });
+    let confirmed = comparison_bands(&window);
+    let before = ledger.frames().len();
+    dispatch(held);
+    assert_eq!(1, window.global::<AppState>().get_scale_position());
+    assert_eq!(confirmed, comparison_bands(&window));
+    assert_eq!(before, ledger.frames().len());
+    assert_eq!(1, opener.opens());
+    super::stop();
+}
+
+#[test]
+fn comparison_a3062_reordered_rows_forget_the_displayed_peer() {
+    element_platform();
+    let window = element_window(true, |_| {});
+    window
+        .window()
+        .set_size(slint::LogicalSize::new(1200., 900.));
+    let opener = Arc::new(RecordingOpener::new());
+    let ledger = opener.ledger();
+    ledger.reorder_a3062.store(true, SeqCst);
+    let events = start_for_test(&window, opener.clone());
+    wait_for_connected(&window, &events);
+    window.global::<Actions>().invoke_connect("2".into());
+    wait(
+        &window,
+        &events,
+        "the A3062's two remembered sources",
+        |window| {
+            window.global::<AppState>().get_device_code().as_str() == "A3062"
+                && setting_row(window, Page::Connections, "dualConnectionsDevices")
+                    .is_some_and(|row| row.options.row_count() == 2 && row.enabled)
+        },
+    );
+    let handle = opener.handles().pop().expect("A3062 session");
+    let initial_peers = handle.dual_connections_peers().expect("two sources");
+    let initial =
+        setting_row(&window, Page::Connections, "dualConnectionsDevices").expect("source row");
+    let first_label = initial.options.row_data(0).expect("first source");
+    let second_label = initial.options.row_data(1).expect("second source");
+    // The ordinary UI has no refresh button. Obtain the actual reordered list via its already open session.
+    let pending = handle
+        .dispatch(SessionCommand::RefreshPeers)
+        .expect("refresh source list");
+    let result = backend_value(|backend| backend.runtime.block_on(pending.wait()));
+    assert!(result.is_ok());
+    wait(
+        &window,
+        &events,
+        "the reversed list retains its stable labels",
+        |window| {
+            setting_row(window, Page::Connections, "dualConnectionsDevices").is_some_and(|row| {
+                row.options.row_data(0) == Some(second_label.clone())
+                    && row.options.row_data(1) == Some(first_label.clone())
+            })
+        },
+    );
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(16));
+    // Use the ordinary accessibility action of the *displayed first* Forget button. Before the fix it passed
+    // position 0 rather than the stable handle belonging to the displayed second remembered source.
+    let button =
+        i_slint_backend_testing::ElementHandle::find_by_accessible_label(&window, "Forget")
+            .next()
+            .expect("the first displayed Forget action");
+    button.invoke_accessible_default_action();
+    wait(
+        &window,
+        &events,
+        "the selected source was forgotten",
+        |window| {
+            setting_row(window, Page::Connections, "dualConnectionsDevices")
+                .is_some_and(|row| row.options.row_count() == 1 && row.enabled)
+        },
+    );
+    let remaining = handle.dual_connections_peers().expect("remaining source");
+    assert_eq!(1, remaining.len());
+    assert!(
+        remaining[0].id == initial_peers[0].id,
+        "the other source was not forgotten"
+    );
+    let row =
+        setting_row(&window, Page::Connections, "dualConnectionsDevices").expect("remaining row");
+    assert_eq!(Some(first_label), row.options.row_data(0));
+    assert_eq!(2, opener.opens());
     super::stop();
 }

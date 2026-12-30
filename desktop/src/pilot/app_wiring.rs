@@ -1552,7 +1552,7 @@ fn overview_fingerprint(
 #[path = "../bindings/tests"]
 mod tests {
     mod sidebar;
-    include!("app_wiring_parity_tests.rs");
+    include!("tests/appwindow_parity.rs");
 
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
@@ -5619,6 +5619,7 @@ mod tests {
         opens: AtomicUsize,
         sent: ProbeFrames,
         fault: ProbeFault,
+        gate: Mutex<Option<tokio::sync::oneshot::Receiver<bool>>>,
         kind: ProbeKind,
     }
 
@@ -5628,12 +5629,19 @@ mod tests {
                 opens: AtomicUsize::new(0),
                 sent: Arc::new(Mutex::new(Vec::new())),
                 fault: Arc::default(),
+                gate: Mutex::new(None),
                 kind,
             }
         }
 
         fn opens(&self) -> usize {
             self.opens.load(SeqCst)
+        }
+
+        fn hold_next_open(&self) -> tokio::sync::oneshot::Sender<bool> {
+            let (release, held) = tokio::sync::oneshot::channel();
+            *self.gate.lock().expect("probe opener gate") = Some(held);
+            release
         }
 
         fn disconnect(&self) {
@@ -5662,7 +5670,13 @@ mod tests {
             }
             let device =
                 ProbeDevice::new(self.kind, Arc::clone(&self.sent), Arc::clone(&self.fault));
+            let gate = self.gate.lock().expect("probe opener gate").take();
             Box::pin(async move {
+                if let Some(gate) = gate
+                    && !matches!(gate.await, Ok(true))
+                {
+                    return Err(OpenError::Transport(TransportError::DeviceNotFound));
+                }
                 Ok(SessionRunner::start_with_policy(
                     device,
                     probe_target(),
@@ -6112,7 +6126,7 @@ mod tests {
         let opener = Arc::new(ProbeOpener::new(ProbeKind::Responding));
         let events = start_for_test_with_catalog(
             &window,
-            opener,
+            opener.clone(),
             probe_catalog(),
             TestSeams::default().setup(
                 TrayBinding::presence(false, false, true),
@@ -6133,8 +6147,12 @@ mod tests {
         actions.invoke_diagnostic_save_zip();
         assert!(window.global::<AppState>().get_diagnostic_busy());
         let second = card(&window, 2).mac.to_string();
+        let opening = opener.hold_next_open();
         actions.invoke_connect(second.into());
-        wait_for_connected(&window, &events);
+        assert_eq!(
+            ConnectionView::Connecting,
+            window.global::<AppState>().get_connection()
+        );
         release.send(()).expect("the chooser waits for the release");
         let stale = loop {
             let event = events
@@ -6152,6 +6170,44 @@ mod tests {
             state.get_diagnostic_step(),
             "the replaced selection's save publishes nothing"
         );
+        assert_eq!("", state.get_diagnostic_saved_name().as_str());
+        assert_eq!(ConnectionView::Connecting, state.get_connection());
+        opening
+            .send(false)
+            .expect("the next selected record fails discovery");
+        assert_eq!(
+            OpenError::Transport(TransportError::DeviceNotFound),
+            wait_for_open_failure(&events)
+        );
+        assert_eq!(ConnectionView::Failed, state.get_connection());
+        assert_eq!(crate::DiagnosticStep::Device, state.get_diagnostic_step());
+        assert_eq!("", state.get_diagnostic_saved_name().as_str());
+        // A second old save actually completes while the new selection is already failed.
+        connect_probe_card(&window, &events, 1);
+        actions.invoke_navigate(Page::Diagnostics);
+        actions.invoke_diagnostic_start();
+        wait(&window, &events, "second reviewed run", |window| {
+            window.global::<AppState>().get_diagnostic_step() == crate::DiagnosticStep::Review
+        });
+        actions.invoke_diagnostic_save_zip();
+        let opening = opener.hold_next_open();
+        actions.invoke_connect(card(&window, 2).mac.to_string().into());
+        opening
+            .send(false)
+            .expect("the next record fails discovery");
+        assert_eq!(
+            OpenError::Transport(TransportError::DeviceNotFound),
+            wait_for_open_failure(&events)
+        );
+        release
+            .send(())
+            .expect("release the old save after the replacement failed");
+        let stale = wait_event(&events, "the second stale save result", |event| {
+            matches!(event, Event::DiagnosticsSaved { .. })
+        });
+        dispatch(stale);
+        assert_eq!(ConnectionView::Failed, state.get_connection());
+        assert_eq!(crate::DiagnosticStep::Device, state.get_diagnostic_step());
         assert_eq!("", state.get_diagnostic_saved_name().as_str());
         super::stop();
     }
@@ -7468,6 +7524,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         opens: AtomicUsize,
         frames: Mutex<Vec<SentFrame>>,
         received: Mutex<Vec<SentFrame>>,
+        reorder_a3062: AtomicBool,
         /// Override selected bytes in each complete virtual state reply, including the read-back.
         state_bytes: Mutex<std::collections::BTreeMap<usize, u8>>,
         links: Mutex<Vec<tokio::sync::watch::Sender<bool>>>,
@@ -7634,6 +7691,9 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         ) -> Result<Box<dyn TransportLink>, TransportError> {
             let inner: Box<dyn TransportProvider> = match self.model {
                 ModelDriver::A3954 => Box::new(VirtualSoundcoreDevice),
+                ModelDriver::A3062 if self.ledger.reorder_a3062.load(SeqCst) => {
+                    Box::new(VirtualA3062::with_reordered_peers())
+                }
                 ModelDriver::A3062 => Box::new(VirtualA3062),
                 ModelDriver::A3945 => Box::new(VirtualA3945),
                 ModelDriver::A3949 => Box::new(VirtualA3949),
