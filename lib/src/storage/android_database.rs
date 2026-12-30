@@ -14,10 +14,14 @@ use rusqlite::{Connection, MAIN_DB, OpenFlags, OptionalExtension};
 use tempfile::NamedTempFile;
 use thiserror::Error;
 
-use super::migration;
+use super::{
+    migration,
+    snapshot::{self, InvalidSnapshot},
+};
 
 const ACTIVE: &str = "openscl4.sqlite";
 const RECOVERED: &str = "openscl4-recovered.sqlite";
+const SELECTED: &str = "openscl4-selected.sqlite";
 const LEGACY: &str = "openscq30_lib.sqlite";
 const PROFILE_BACKUP: &str = "legacy-profiles.sqlite";
 const MARKER: &str = "openscl4_saved_devices_migration";
@@ -30,7 +34,7 @@ pub struct AndroidDatabaseSelection {
     pub legacy_profiles: bool,
 }
 
-/// A validated, still-unconfirmed source. The UI shows only the filename and counts;
+/// A validated source awaiting a decision. The UI shows only the filename and counts;
 /// the opaque fingerprint binds an explicit choice to the checked row contents.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AndroidDatabaseCandidate {
@@ -44,7 +48,7 @@ pub struct AndroidDatabaseCandidate {
 /// Safe, path-free failure causes for the Android recovery UI.
 #[derive(Debug, Error)]
 pub enum AndroidDatabaseError {
-    #[error("multiple unconfirmed saved-device databases")]
+    #[error("multiple saved-device databases require a choice")]
     Ambiguous,
     #[error("invalid saved-device database schema or contents")]
     InvalidDatabase,
@@ -102,127 +106,17 @@ fn read_only(path: &Path) -> rusqlite::Result<Connection> {
     Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
 }
 
-// Equivalent historical schema SQL can differ in casing, comments and spacing.
-fn normalize_schema(sql: &str) -> String {
-    let mut result = String::new();
-    let mut quoted = false;
-    let mut chars = sql.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '\'' {
-            quoted = !quoted;
-            result.push(c);
-        } else if quoted {
-            result.push(c);
-        } else if c == '-' && chars.peek() == Some(&'-') {
-            for next in chars.by_ref() {
-                if next == '\n' {
-                    break;
-                }
-            }
-        } else if !c.is_whitespace() {
-            result.push(c.to_ascii_lowercase());
-        }
-    }
-    result
-}
-
-type SchemaEntry = (String, String, String, Option<String>);
-fn saved_schema(connection: &Connection) -> rusqlite::Result<Vec<SchemaEntry>> {
-    let mut query = connection.prepare("SELECT type, name, tbl_name, sql FROM sqlite_schema WHERE substr(name, 1, 7) != 'sqlite_' AND name != ?1 ORDER BY type, name")?;
-    query
-        .query_map([MARKER], |row| {
-            Ok((
-                row.get(0)?,
-                row.get(1)?,
-                row.get(2)?,
-                row.get::<_, Option<String>>(3)?
-                    .map(|sql| normalize_schema(&sql)),
-            ))
-        })?
-        .collect()
-}
-
-fn has_saved_schema(connection: &Connection) -> rusqlite::Result<bool> {
-    if !migration::is_current_schema(connection)? {
-        return Ok(false);
-    }
-    let mut expected = Connection::open_in_memory()?;
-    migration::initialize(&mut expected)?;
-    // Compare the actual tables, column types, defaults and required constraints/indexes,
-    // including the UNIQUE key on which the catalog's ON CONFLICT relies.
-    Ok(saved_schema(connection)? == saved_schema(&expected)?)
-}
-
 fn checked_counts(connection: &Connection) -> Result<[i64; 3], AndroidDatabaseError> {
-    if !has_saved_schema(connection)? {
+    if !migration::is_current_schema(connection)? {
         return Err(AndroidDatabaseError::InvalidDatabase);
     }
-    let mut statement = connection.prepare("PRAGMA integrity_check")?;
-    let integrity = statement
-        .query_map([], |row| row.get::<_, String>(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    if integrity != ["ok"] {
-        return Err(AndroidDatabaseError::InvalidDatabase);
-    }
-    // Control-read typed rows, rather than a count or a reader which skips malformed rows.
-    // A nonempty model code not registered in this build is still valid persisted data.
-    let mut devices =
-        connection.prepare("SELECT mac_address, model, is_demo, created_at FROM paired_device")?;
-    let mut rows = devices.query([])?;
-    let mut addresses = std::collections::HashSet::new();
-    let mut counts = [0, 0, 0];
-    while let Some(row) = rows.next()? {
-        let address = row
-            .get::<_, String>(0)?
-            .parse::<macaddr::MacAddr6>()
-            .map_err(|_| AndroidDatabaseError::InvalidDatabase)?;
-        if !addresses.insert(address)
-            || row.get::<_, String>(1)?.is_empty()
-            || !matches!(row.get::<_, i64>(2)?, 0 | 1)
-        {
-            return Err(AndroidDatabaseError::InvalidDatabase);
-        }
-        let _: i64 = row.get(3)?;
-        counts[0] += 1;
-    }
-    let mut presets = connection
-        .prepare("SELECT device_model, name, json(fields), created_at FROM quick_preset")?;
-    let mut rows = presets.query([])?;
-    while let Some(row) = rows.next()? {
-        let fields = serde_json::from_str::<Vec<openscl4_profiles::QuickPresetField>>(
-            &row.get::<_, String>(2)?,
-        )
-        .map_err(|_| AndroidDatabaseError::InvalidDatabase)?;
-        let snapshot = openscl4_profiles::ProfileSnapshot {
-            quick_presets: vec![openscl4_profiles::QuickPreset {
-                key: openscl4_profiles::ProfileKey {
-                    model: row.get(0)?,
-                    name: row.get(1)?,
-                },
-                fields,
-            }],
-            ..Default::default()
-        };
-        snapshot
-            .validate()
-            .map_err(|_| AndroidDatabaseError::InvalidDatabase)?;
-        let _: i64 = row.get(3)?;
-        counts[1] += 1;
-    }
-    let mut profiles = connection.prepare(
-        "SELECT device_model, name, volume_adjustments, created_at FROM equalizer_profile",
-    )?;
-    let mut rows = profiles.query([])?;
-    while let Some(row) = rows.next()? {
-        let _: String = row.get(1)?;
-        if row.get::<_, String>(0)?.is_empty()
-            || serde_json::from_str::<Vec<i16>>(&row.get::<_, String>(2)?).is_err()
-        {
-            return Err(AndroidDatabaseError::InvalidDatabase);
-        }
-        let _: i64 = row.get(3)?;
-        counts[2] += 1;
-    }
+    let counts =
+        snapshot::checked_counts(connection, Some(MARKER)).map_err(|error| match error {
+            InvalidSnapshot::Sqlite(error) => AndroidDatabaseError::from(error),
+            InvalidSnapshot::Schema | InvalidSnapshot::Data(_) => {
+                AndroidDatabaseError::InvalidDatabase
+            }
+        })?;
     publication_marker(connection)?;
     Ok(counts)
 }
@@ -379,7 +273,7 @@ fn candidates(directory: &Path) -> Result<Vec<PathBuf>, AndroidDatabaseError> {
         let entry = entry?;
         let path = entry.path();
         if !entry.file_type()?.is_file()
-            || [ACTIVE, RECOVERED, LEGACY, PROFILE_BACKUP]
+            || [ACTIVE, RECOVERED, SELECTED, LEGACY, PROFILE_BACKUP]
                 .iter()
                 .any(|name| entry.file_name() == *name)
             || !matches!(
@@ -399,49 +293,116 @@ fn candidates(directory: &Path) -> Result<Vec<PathBuf>, AndroidDatabaseError> {
     Ok(candidates)
 }
 
-// The recovery slot is written only after explicit choice. It never replaces an existing
-// database by name, and a restored competing publication marker is not silently selected.
-fn recovered_authority(
-    directory: &Path,
-) -> Result<Option<AndroidDatabaseSelection>, AndroidDatabaseError> {
-    let path = directory.join(RECOVERED);
-    if !regular_file(&path)? {
-        return Ok(None);
-    }
-    let connection = read_only(&path)?;
-    checked_counts(&connection)?;
-    let Some(legacy_profiles) = publication_marker(&connection)? else {
-        return Err(AndroidDatabaseError::InvalidDatabase);
-    };
-    let active = directory.join(ACTIVE);
-    if regular_file(&active)? && publication_marker(&read_only(&active)?)?.is_some() {
-        return Err(AndroidDatabaseError::Ambiguous);
-    }
-    Ok(Some(AndroidDatabaseSelection {
-        path,
-        legacy_profiles,
-    }))
+// The same decision drives startup, the list shown to the user and confirmation.
+// Make it again on confirmation, in case another caller has already recovered.
+enum DatabasePlan {
+    Open(AndroidDatabaseSelection),
+    Adopt(PathBuf),
+    Publish {
+        destination: PathBuf,
+        source: Option<PathBuf>,
+    },
+    Choose {
+        destination: PathBuf,
+        sources: Vec<PathBuf>,
+    },
 }
 
-fn unconfirmed_sources(directory: &Path) -> Result<Vec<PathBuf>, AndroidDatabaseError> {
-    if recovered_authority(directory)?.is_some() {
-        return Err(AndroidDatabaseError::Ambiguous);
-    }
-    let mut sources = candidates(directory)?;
+// An interrupted transaction can leave pages that SQLite must roll back before
+// the first read. Only existing app-owned slots may run that recovery. No CREATE.
+fn open_existing(path: &Path) -> rusqlite::Result<Connection> {
+    Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)
+}
+
+fn plan(directory: &Path) -> Result<DatabasePlan, AndroidDatabaseError> {
     let active = directory.join(ACTIVE);
-    if regular_file(&active)? {
-        let connection = read_only(&active)?;
+    let recovered = directory.join(RECOVERED);
+    let selected = directory.join(SELECTED);
+    if regular_file(&selected)? {
+        let connection = open_existing(&selected)?;
         checked_counts(&connection)?;
-        if publication_marker(&connection)?.is_some() {
-            return Err(AndroidDatabaseError::Ambiguous);
+        // An ordinary published database restored under this name is not
+        // evidence of an explicit decision between competing publications.
+        if !has_explicit_choice(&connection)? {
+            return Err(AndroidDatabaseError::InvalidDatabase);
+        }
+        let legacy_profiles =
+            publication_marker(&connection)?.ok_or(AndroidDatabaseError::InvalidDatabase)?;
+        return Ok(DatabasePlan::Open(AndroidDatabaseSelection {
+            path: selected,
+            legacy_profiles,
+        }));
+    }
+
+    let has_active = regular_file(&active)?;
+    if regular_file(&recovered)? {
+        let connection = open_existing(&recovered)?;
+        checked_counts(&connection)?;
+        let legacy_profiles =
+            publication_marker(&connection)?.ok_or(AndroidDatabaseError::InvalidDatabase)?;
+        if has_active && publication_marker(&open_existing(&active)?)?.is_some() {
+            // A restore brought back two authoritative databases. Do not mix
+            // stale 1.x sources into the choice or write over either copy.
+            return Ok(DatabasePlan::Choose {
+                destination: selected,
+                sources: vec![active, recovered],
+            });
+        }
+        return Ok(DatabasePlan::Open(AndroidDatabaseSelection {
+            path: recovered,
+            legacy_profiles,
+        }));
+    }
+
+    if has_active {
+        let connection = open_existing(&active)?;
+        checked_counts(&connection)?;
+        if let Some(legacy_profiles) = publication_marker(&connection)? {
+            return Ok(DatabasePlan::Open(AndroidDatabaseSelection {
+                path: active,
+                legacy_profiles,
+            }));
+        }
+    }
+
+    let mut sources = candidates(directory)?;
+    if has_active {
+        if sources.is_empty() {
+            return Ok(DatabasePlan::Adopt(active));
         }
         sources.push(active);
+    } else if sources.len() <= 1 {
+        return Ok(DatabasePlan::Publish {
+            destination: active,
+            source: sources.pop(),
+        });
     }
     sources.sort();
-    if sources.len() < 2 {
-        return Err(AndroidDatabaseError::Ambiguous);
+    Ok(DatabasePlan::Choose {
+        destination: directory.join(if has_active { RECOVERED } else { ACTIVE }),
+        sources,
+    })
+}
+
+fn has_explicit_choice(connection: &Connection) -> Result<bool, AndroidDatabaseError> {
+    let has_column: bool = connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('openscl4_saved_devices_migration')
+                       WHERE name='explicit_choice')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !has_column {
+        return Ok(false);
     }
-    Ok(sources)
+    let choice: i64 = connection.query_row(
+        "SELECT explicit_choice FROM openscl4_saved_devices_migration WHERE schema_version=1",
+        [],
+        |row| row.get(0),
+    )?;
+    if choice != 1 {
+        return Err(AndroidDatabaseError::InvalidDatabase);
+    }
+    Ok(true)
 }
 
 /// Enumerate only validated ambiguous candidates from the app's own directory.
@@ -451,7 +412,10 @@ pub fn android_database_candidates(
     let _guard = SELECT_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    unconfirmed_sources(directory)?
+    let DatabasePlan::Choose { sources, .. } = plan(directory)? else {
+        return Err(AndroidDatabaseError::Ambiguous);
+    };
+    sources
         .into_iter()
         .map(|path| {
             let connection = read_only(&path)?;
@@ -478,18 +442,19 @@ fn recover(
     choice: &AndroidDatabaseCandidate,
     before_publish: fn() -> io::Result<()>,
 ) -> Result<AndroidDatabaseSelection, AndroidDatabaseError> {
-    let sources = unconfirmed_sources(directory)?;
+    let DatabasePlan::Choose {
+        destination,
+        sources,
+    } = plan(directory)?
+    else {
+        return Err(AndroidDatabaseError::Ambiguous);
+    };
     let source = sources
         .iter()
         .find(|source| {
             source.file_name().and_then(|name| name.to_str()) == Some(choice.name.as_str())
         })
         .ok_or(AndroidDatabaseError::Ambiguous)?;
-    let destination = if regular_file(&directory.join(ACTIVE))? {
-        directory.join(RECOVERED)
-    } else {
-        directory.join(ACTIVE)
-    };
     publish(
         directory,
         &destination,
@@ -503,56 +468,40 @@ fn select(
     directory: &Path,
     before_publish: fn() -> io::Result<()>,
 ) -> Result<AndroidDatabaseSelection, AndroidDatabaseError> {
-    if let Some(selected) = recovered_authority(directory)? {
-        return Ok(selected);
-    }
-    let destination = directory.join(ACTIVE);
-    if regular_file(&destination)? {
-        let connection = read_only(&destination)?;
-        checked_counts(&connection)?;
-        if let Some(legacy_profiles) = publication_marker(&connection)? {
-            return Ok(AndroidDatabaseSelection {
-                path: destination,
+    match plan(directory)? {
+        DatabasePlan::Open(selected) => Ok(selected),
+        DatabasePlan::Choose { .. } => Err(AndroidDatabaseError::Ambiguous),
+        DatabasePlan::Publish {
+            destination,
+            source,
+        } => publish(
+            directory,
+            &destination,
+            source.as_deref(),
+            None,
+            before_publish,
+        ),
+        DatabasePlan::Adopt(path) => {
+            // A single unmarked database may have been restored under the new
+            // filename. Recheck it under the transaction that adds the marker.
+            let mut connection = open_existing(&path)?;
+            let transaction =
+                connection.transaction_with_behavior(rusqlite::TransactionBehavior::Exclusive)?;
+            checked_counts(&transaction)?;
+            let legacy_profiles = match publication_marker(&transaction)? {
+                Some(legacy_profiles) => legacy_profiles,
+                None => {
+                    mark_publication(&transaction, true)?;
+                    true
+                }
+            };
+            transaction.commit()?;
+            Ok(AndroidDatabaseSelection {
+                path,
                 legacy_profiles,
-            });
+            })
         }
-        // No marker proves publication. Do not silently adopt or overwrite two different databases.
-        if !candidates(directory)?.is_empty() {
-            return Err(AndroidDatabaseError::Ambiguous);
-        }
-        // The user may restore a single valid database under the new filename. Mark that
-        // database in a transaction without replacing it, retaining all legacy profiles for
-        // the separate import to decide with its own marker and backup.
-        drop(connection);
-        let mut connection = Connection::open(&destination)?;
-        let transaction =
-            connection.transaction_with_behavior(rusqlite::TransactionBehavior::Exclusive)?;
-        checked_counts(&transaction)?;
-        if let Some(legacy_profiles) = publication_marker(&transaction)? {
-            return Ok(AndroidDatabaseSelection {
-                path: destination,
-                legacy_profiles,
-            });
-        }
-        mark_publication(&transaction, true)?;
-        transaction.commit()?;
-        return Ok(AndroidDatabaseSelection {
-            path: destination,
-            legacy_profiles: true,
-        });
     }
-
-    let sources = candidates(directory)?;
-    if sources.len() > 1 {
-        return Err(AndroidDatabaseError::Ambiguous);
-    }
-    publish(
-        directory,
-        &destination,
-        sources.first().map(PathBuf::as_path),
-        None,
-        before_publish,
-    )
 }
 
 fn publish(
@@ -598,6 +547,14 @@ fn publish(
         connection.pragma_update(None, "journal_mode", "DELETE")?;
         if publication_marker(&connection)?.is_none() {
             mark_publication(&connection, legacy_profiles)?;
+        }
+        if destination == directory.join(SELECTED) && !has_explicit_choice(&connection)? {
+            // Stamp only the staged copy. Both inputs already have a publication
+            // marker, so the ordinary marker alone cannot prove this choice.
+            connection.execute_batch(
+                "ALTER TABLE openscl4_saved_devices_migration
+                 ADD COLUMN explicit_choice INTEGER NOT NULL DEFAULT 1 CHECK(explicit_choice=1)",
+            )?;
         }
         checked_counts(&connection)?;
         if publication_marker(&connection)? != Some(legacy_profiles) {
@@ -706,6 +663,69 @@ mod tests {
     }
 
     #[test]
+    fn published_database_recovers_after_an_interrupted_write() {
+        for name in [ACTIVE, RECOVERED] {
+            let root = tempfile::tempdir().unwrap();
+            let path = root.path().join(name);
+            interrupted_transaction(&path, true);
+            let selected = select_android_database(root.path()).expect("recover the hot journal");
+            assert_eq!(selected.path, path);
+            assert_eq!(model(&selected.path), "SoundcoreA3954");
+            assert_eq!(select_android_database(root.path()).unwrap(), selected);
+        }
+    }
+
+    #[test]
+    fn an_interrupted_legacy_source_is_never_recovered_in_place() {
+        let root = tempfile::tempdir().unwrap();
+        let source = root.path().join(LEGACY);
+        interrupted_transaction(&source, false);
+        let journal = root.path().join(format!("{LEGACY}-journal"));
+        let before = [fs::read(&source).unwrap(), fs::read(&journal).unwrap()];
+        assert!(select_android_database(root.path()).is_err());
+        assert_eq!(
+            [fs::read(&source).unwrap(), fs::read(&journal).unwrap()],
+            before
+        );
+        assert!(!root.path().join(ACTIVE).exists());
+    }
+
+    // Capture the files at a real mid-transaction flush, before SQLite can roll
+    // back on close. The independent copy has the same state as a crashed writer.
+    fn interrupted_transaction(path: &Path, published: bool) {
+        let writer = tempfile::tempdir().unwrap();
+        let db = writer.path().join("live.sqlite");
+        let connection = fixture(&db);
+        connection
+            .pragma_update(None, "journal_mode", "DELETE")
+            .unwrap();
+        if published {
+            mark_publication(&connection, false).unwrap();
+        }
+        insert(&connection, "SoundcoreA3954");
+        connection
+            .execute_batch("BEGIN IMMEDIATE; UPDATE paired_device SET model='SoundcoreA3953'")
+            .unwrap();
+        connection.cache_flush().unwrap();
+        fs::copy(&db, path).unwrap();
+        fs::copy(
+            writer.path().join("live.sqlite-journal"),
+            path.with_extension("sqlite-journal"),
+        )
+        .unwrap();
+        let read =
+            read_only(path)
+                .unwrap()
+                .query_row("SELECT model FROM paired_device", [], |row| {
+                    row.get::<_, String>(0)
+                });
+        assert_eq!(
+            read.unwrap_err().sqlite_error_code(),
+            Some(rusqlite::ErrorCode::ReadOnly)
+        );
+    }
+
+    #[test]
     fn before_publication_failure_leaves_source_and_retry_publishes_once() {
         let root = tempfile::tempdir().unwrap();
         let source = root.path().join(LEGACY);
@@ -785,6 +805,83 @@ mod tests {
         assert!(matches!(
             select_android_database(dir),
             Err(AndroidDatabaseError::Ambiguous)
+        ));
+    }
+
+    #[test]
+    fn conflicting_publications_can_be_resolved_without_changing_either_original() {
+        for (chosen, expected, legacy_profiles) in [
+            (ACTIVE, "SoundcoreA3954", false),
+            (RECOVERED, "SoundcoreD1202C", true),
+        ] {
+            let root = tempfile::tempdir().unwrap();
+            let dir = root.path();
+            let active = dir.join(ACTIVE);
+            let recovered = dir.join(RECOVERED);
+            for (file, model, legacy) in [
+                (&active, "SoundcoreA3954", false),
+                (&recovered, "SoundcoreD1202C", true),
+            ] {
+                let db = fixture(file);
+                insert(&db, model);
+                mark_publication(&db, legacy).unwrap();
+            }
+            // A retained 1.x source must not compete with the two current publications.
+            insert(&fixture(&dir.join(LEGACY)), "SoundcoreA3953");
+            let before = [fs::read(&active).unwrap(), fs::read(&recovered).unwrap()];
+            assert!(matches!(
+                select_android_database(dir),
+                Err(AndroidDatabaseError::Ambiguous)
+            ));
+            let choices =
+                android_database_candidates(dir).expect("choose between published copies");
+            assert_eq!(choices.len(), 2);
+            let choice = choices.iter().find(|item| item.name == chosen).unwrap();
+            assert!(matches!(
+                recover(dir, choice, || Err(io::Error::from(
+                    io::ErrorKind::StorageFull
+                ))),
+                Err(AndroidDatabaseError::Io(_))
+            ));
+            assert!(!dir.join(SELECTED).exists());
+            assert_eq!(android_database_candidates(dir).unwrap(), choices);
+            let selected = recover_android_database(dir, choice).unwrap();
+            assert_eq!(selected.path, dir.join(SELECTED));
+            assert_eq!(model(&selected.path), expected);
+            assert_eq!(selected.legacy_profiles, legacy_profiles);
+            assert_eq!(
+                [fs::read(&active).unwrap(), fs::read(&recovered).unwrap()],
+                before
+            );
+            assert_eq!(select_android_database(dir).unwrap(), selected);
+            assert!(matches!(
+                recover_android_database(dir, choice),
+                Err(AndroidDatabaseError::Ambiguous)
+            ));
+        }
+    }
+
+    #[test]
+    fn an_unconfirmed_copy_in_the_choice_slot_cannot_override_the_active_database() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path();
+        let active = select_android_database(dir).unwrap().path;
+        let selected = dir.join(SELECTED);
+        fs::copy(&active, &selected).unwrap();
+        let db = Connection::open(&selected).unwrap();
+        insert(&db, "SoundcoreA3954");
+        assert!(matches!(
+            select_android_database(dir),
+            Err(AndroidDatabaseError::InvalidDatabase)
+        ));
+        db.execute_batch(
+            "ALTER TABLE openscl4_saved_devices_migration
+                          ADD COLUMN explicit_choice INTEGER NOT NULL DEFAULT 0",
+        )
+        .unwrap();
+        assert!(matches!(
+            select_android_database(dir),
+            Err(AndroidDatabaseError::InvalidDatabase)
         ));
     }
 
@@ -918,6 +1015,7 @@ mod tests {
     fn rejects_malformed_records_but_preserves_unknown_model_codes() {
         for (mac, model, demo) in [
             ("invalid", "SoundcoreA3954", 0),
+            ("02:00:00:00:00:aa", "SoundcoreA3954", 0),
             ("12:34:56:78:90:12", "", 0),
             ("12:34:56:78:90:12", "SoundcoreA3954", 2),
         ] {

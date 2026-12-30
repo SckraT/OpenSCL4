@@ -29,10 +29,9 @@ import org.junit.Test
 /**
  * The saved-device catalog and add-device discovery seams of #492.
  *
- * These JVM checks replace the UniFFI bridge with controlled fakes: they pin the
- * missing/unsupported database behavior, the refusal
- * vocabulary and that no refusal substitutes a virtual demonstration device. The
- * real generated bindings are exercised by ModularCatalogEndToEndTest.
+ * Recovery uses the generated bindings and real temporary SQLite files. Other
+ * checks use controlled fakes to verify missing or unsupported databases,
+ * refusal handling and that no refusal substitutes a virtual device.
  */
 class ModularSavedDevicesCatalogTest {
     private class FakeSavedDevicesBridge(val devices: MutableList<PairedDevice> = mutableListOf()) :
@@ -110,6 +109,36 @@ class ModularSavedDevicesCatalogTest {
             assertEquals(selected.path, resolveAndroidDatabase(root.path).path)
             assertEquals(beforeLegacy, legacy.readBytes().toList())
             assertEquals(beforeActive, active.readBytes().toList())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun catalogOffersBothRestoredPublicationsAndKeepsTheChosenDevicesAfterRestart() = runTest {
+        val root = Files.createTempDirectory("restored-databases").toFile()
+        try {
+            val active = File(resolveAndroidDatabase(root.path).path)
+            val recovered = File(root, "openscl4-recovered.sqlite")
+            active.copyTo(recovered)
+            val expected = PairedDevice(ADDRESS, "SoundcoreD1202C", false)
+            ModularSavedDevices(active.path).use { it.add(PairedDevice(ADDRESS, "SoundcoreA3954", false)) }
+            ModularSavedDevices(recovered.path).use { it.add(expected) }
+            val before = listOf(active, recovered).map { it.readBytes().toList() }
+            fun catalog() = ModularSavedDevicesCatalog(
+                UniFfiSavedDevicesBridge { ModularSavedDevices(resolveAndroidDatabase(root.path).path) },
+                Dispatchers.IO,
+            )
+
+            val current = catalog()
+            val refusal = runCatching { current.list() }.exceptionOrNull() as SavedDevicesCatalogException
+            assertEquals(SavedDevicesFailure.DATABASE_AMBIGUOUS, refusal.failure)
+            val candidates = listAndroidDatabaseCandidates(root.path)
+            assertEquals(setOf(active.name, recovered.name), candidates.map { it.name }.toSet())
+            recoverAndroidDatabase(root.path, candidates.single { it.name == recovered.name })
+            assertEquals(listOf(expected), current.list())
+            assertEquals(listOf(expected), catalog().list())
+            assertEquals(before, listOf(active, recovered).map { it.readBytes().toList() })
         } finally {
             root.deleteRecursively()
         }

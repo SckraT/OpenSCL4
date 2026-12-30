@@ -5,6 +5,7 @@ mod paired_device;
 mod profile_migration;
 mod quick_preset;
 mod saved_devices;
+mod snapshot;
 mod type_conversions;
 
 use std::{

@@ -189,7 +189,7 @@ pub struct AndroidDatabaseLocation {
 
 #[derive(Debug, thiserror::Error, uniffi::Error)]
 pub enum AndroidDatabaseMigrationError {
-    #[error("multiple unconfirmed databases")]
+    #[error("multiple saved-device databases require a choice")]
     Ambiguous,
     #[error("invalid saved-device database")]
     InvalidDatabase,

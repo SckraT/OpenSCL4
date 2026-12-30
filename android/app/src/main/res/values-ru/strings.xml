@@ -200,7 +200,7 @@
     <string name="modular_source_forget_title">Забыть этот источник?</string>
     <string name="modular_source_forget_text">Он будет удалён из сохранённых источников на наушниках.</string>
     <string name="saved_database_failure_title">Сохранённые устройства недоступны</string>
-    <string name="saved_database_ambiguous">Найдено несколько неподтверждённых баз сохранённых устройств. Данные не перезаписаны. Выберите нужную базу, если её удалось проверить, или повторите попытку.</string>
+    <string name="saved_database_ambiguous">Найдено несколько баз сохранённых устройств. Данные не перезаписаны. Выберите нужную базу или повторите попытку.</string>
     <string name="saved_database_recovery_explanation">Выберите файл, который хотите использовать. Выбранная база будет источником сохранённых устройств и прежних профилей, для которых ещё нет резервной копии. Исходные базы, резервные копии профилей, уже перенесённые профили и сведения об удалениях сохранятся.</string>
     <string name="saved_database_recovery_counts">Устройства: %1$d · Профили: %2$d · Быстрые пресеты: %3$d</string>
     <string name="saved_database_recovery_use">Использовать выбранную базу</string>

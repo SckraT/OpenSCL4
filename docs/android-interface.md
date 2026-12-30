@@ -130,7 +130,10 @@ for the same closed selection and sequence.
 Before opening saved devices or importing 1.x profiles, Android resolves the active
 `openscl4.sqlite` in its own application data directory. The shared storage resolver
 checks the required tables, column types, constraints and indexes against the
-supported schema and performs a typed control read of every row. It copies a
+supported schema and performs a typed control read of every row. Device keys
+must match the canonical text used for lookup and removal. SQLite can roll
+back interrupted writes in existing app-owned slots before validation. Sources
+from older versions are always opened read-only. The resolver copies a
 legacy SQLite database with its committed WAL through SQLite's backup API,
 verifies the records, and publishes the file with an internal migration marker
 in one atomic rename. The old file is retained; after
@@ -142,8 +145,12 @@ screen. The dialog offers filenames and counts only, and the shared resolver
 revalidates the chosen content against its fingerprint before publication. If the
 ordinary name is already occupied, a new authoritative `openscl4-recovered.sqlite`
 with its own internal marker is published without overwriting either original.
-Both consumers resolve that same marked file after restart; competing publication
-markers are refused rather than silently selecting one. The profile import reads
+Both consumers resolve that same marked file after restart. If a restore brings
+back both published databases, the dialog offers those two copies, excluding
+retained 1.x sources. Confirming one publishes a checked snapshot with an
+explicit choice marker in `openscl4-selected.sqlite` without replacing either
+original. Both consumers use the selected copy on subsequent launches.
+The profile import reads
 the resolved path, but an existing retained profile backup or completed import
 marker is not replaced. Other failures offer Retry instead of showing an empty
 list. No source outside the application's own directory is selected; the Room
