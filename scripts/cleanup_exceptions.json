@@ -569,6 +569,12 @@
     "review": "Keep historical evidence pinned; review active references again in #592.",
     "sha256": "7163043f75b458d1315a2fc333ca5eb3b339a66a164793f37463ed638c252519"
   },
+  "docs/model-parity-android-baseline.json": {
+    "owner": "#591",
+    "reason": "The quick preset baseline validates live Android paths for its six source references.",
+    "review": "Update the Kotlin paths and references during #591.",
+    "sha256": "d09a994a355aba3053113aac5db205207fe57a8ede35d9caa23bf9aacbef7f94"
+  },
   "docs/model-parity-android.json": {
     "owner": "#591",
     "reason": "The quick preset evidence links point to the current Android namespace and view model.",
