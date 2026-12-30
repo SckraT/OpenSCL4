@@ -111,7 +111,7 @@
     "owner": "#591",
     "reason": "The Android SQLite migration and tests use the current Kotlin namespace, generated bindings, and existing localized resource identifiers.",
     "review": "Reassess with #587 and #591; keep the exact 1.x filename where required for direct updates.",
-    "sha256": "eefff9b6cff22f841bc48c82b655e22b5c72abd93d5f24307729423bc3d48380"
+    "sha256": "b0773c14a9fd830b1e046caecd8788281aeba024e5b150c7ee03095fe14e07e1"
   },
   "android/app/src/main/res/values/strings.xml": {
     "owner": "#555",
@@ -159,7 +159,7 @@
     "owner": "#591",
     "reason": "The Android SQLite migration and tests use the current Kotlin namespace, generated bindings, and existing localized resource identifiers.",
     "review": "Reassess with #587 and #591; keep the exact 1.x filename where required for direct updates.",
-    "sha256": "13e1e028b13ef383d4da53f3b8f83ea2e4ec25f3a5c499edc2f279e8f5c3c1f8"
+    "sha256": "1d776c30b65a51d98594d9256752f14f519bdf9ba336a044429813eb1aa69fea"
   },
   "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularStoredProfileActionsTest.kt": {
     "owner": "#591",
