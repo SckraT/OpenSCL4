@@ -1551,6 +1551,7 @@ fn overview_fingerprint(
 #[path = "../bindings/tests"]
 mod tests {
     mod sidebar;
+    include!("app_wiring_parity_tests.rs");
 
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
@@ -7432,6 +7433,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     struct RecordingLedger {
         opens: AtomicUsize,
         frames: Mutex<Vec<SentFrame>>,
+        received: Mutex<Vec<SentFrame>>,
         /// Override selected bytes in each complete virtual state reply, including the read-back.
         state_bytes: Mutex<std::collections::BTreeMap<usize, u8>>,
         links: Mutex<Vec<tokio::sync::watch::Sender<bool>>>,
@@ -7523,6 +7525,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     struct RecordingOpener {
         ledger: Arc<RecordingLedger>,
         handles: Arc<Mutex<Vec<SessionHandle>>>,
+        gate: Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
     }
 
     impl RecordingOpener {
@@ -7530,7 +7533,14 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             Self {
                 ledger: Arc::default(),
                 handles: Arc::new(Mutex::new(Vec::new())),
+                gate: Mutex::new(None),
             }
+        }
+
+        fn hold_next_open(&self) -> tokio::sync::oneshot::Sender<()> {
+            let (release, held) = tokio::sync::oneshot::channel();
+            *self.gate.lock().expect("the gate is not poisoned") = Some(held);
+            release
         }
 
         fn ledger(&self) -> Arc<RecordingLedger> {
@@ -7555,7 +7565,11 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             let model = entry.model;
             let ledger = Arc::clone(&self.ledger);
             let handles = Arc::clone(&self.handles);
+            let gate = self.gate.lock().expect("the gate is not poisoned").take();
             Box::pin(async move {
+                if let Some(gate) = gate {
+                    let _ = gate.await;
+                }
                 let handle = SessionRunner::start_with_policy(
                     RecordingProvider { model, ledger },
                     ConnectTarget {
@@ -7589,6 +7603,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                 ModelDriver::A3062 => Box::new(VirtualA3062),
                 ModelDriver::A3945 => Box::new(VirtualA3945),
                 ModelDriver::A3949 => Box::new(VirtualA3949),
+                ModelDriver::A3909 => Box::new(VirtualA3909),
                 ModelDriver::A3936 => Box::new(VirtualA3936),
                 _ => return Err(TransportError::DeviceNotFound),
             };
@@ -7708,6 +7723,9 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                 }
             }
             let data = data?;
+            if let Some(frame) = recorded_frame(&data) {
+                self.ledger.received.lock().expect("the reply record is not poisoned").push(frame);
+            }
             let overrides = self
                 .ledger
                 .state_bytes
