@@ -2720,9 +2720,12 @@ try {
         if ($name -eq 'controls') {
             Check 'the Controls page offers the earbud side choice' (($tree -match [regex]::Escape($leftSide)) -and ($tree -match [regex]::Escape($rightSide)))
             Check 'the Controls page lists a gesture action from the shared action table' ($tree -match [regex]::Escape($volumeUp))
-            Check 'the Controls page offers the acknowledged button reset' ($tree -match [regex]::Escape($reset))
             $sideStates = @(Toggle-States @($leftSide, $rightSide))
             Check 'the earbud-side segmented choice announces the selected side' (($sideStates -join ',') -eq 'On,Off')
+            # Longer translations can leave the reset action below the first viewport.
+            $resetButton = [regex]::Escape("Button name='$reset'")
+            if ($tree -notmatch $resetButton) { $tree = Scroll-Tree $resetButton }
+            Check 'the Controls page offers the acknowledged button reset' ($tree -match $resetButton)
         }
         if (@('case', 'effects', 'comfort', 'power') -contains $name) {
             # The row is a flow: its switch stays beside its label inside the window, so a wrapped translation does
