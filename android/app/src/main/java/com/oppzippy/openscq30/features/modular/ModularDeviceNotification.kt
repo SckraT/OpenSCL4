@@ -1,7 +1,6 @@
 package com.oppzippy.openscq30.features.modular
 
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
@@ -12,6 +11,7 @@ import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
 import com.oppzippy.openscq30.features.soundcoredevice.service.VersionedQuickPresetNotificationSlot
 import com.oppzippy.openscq30.features.soundcoredevice.service.versionedQuickPresetNotificationSlots
+import com.oppzippy.openscq30.features.statusnotification.SystemNotificationChannels
 import com.oppzippy.openscq30.lib.bindings.translateCatalogValue
 import com.oppzippy.openscq30.lib.bindings.translateSettingId
 import com.oppzippy.openscq30.lib.wrapper.Setting
@@ -29,26 +29,8 @@ internal object ModularDeviceNotification {
     private const val ACTION_REQUEST_RETRY = 2
     private const val ACTION_REQUEST_QUICK_PRESET = 100
 
-    fun ensureChannel(context: Context, createIfMissing: Boolean = true) {
-        val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        val channelId = DeviceService.NOTIFICATION_CHANNEL_ID
-        val name = context.getString(R.string.modular_pilot_notification_channel)
-        val existing = manager.getNotificationChannel(channelId)
-        if (existing != null) {
-            if (existing.name.toString() != name) {
-                existing.name = name
-                manager.createNotificationChannel(existing)
-            }
-            return
-        }
-        if (!createIfMissing) return
-        val channel = NotificationChannel(channelId, name, NotificationManager.IMPORTANCE_LOW).apply {
-            enableVibration(false)
-            enableLights(false)
-            setSound(null, null)
-        }
-        manager.createNotificationChannel(channel)
-    }
+    fun ensureChannel(context: Context, createIfMissing: Boolean = true) =
+        SystemNotificationChannels.ensureDevice(context, createIfMissing)
 
     /** Posts the device notification, or clears it when the surface has no active device notification. */
     fun post(context: Context, surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision, content: Content) {

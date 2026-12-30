@@ -58,6 +58,7 @@ import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.modular.ModularPilotActionReceiver
 import com.oppzippy.openscq30.features.modular.ModularPilotCatalogEntry
 import com.oppzippy.openscq30.features.modular.ModularPilotFailure
+import com.oppzippy.openscq30.features.modular.ModularPilotProcess
 import com.oppzippy.openscq30.features.modular.ModularPilotSettingKind
 import com.oppzippy.openscq30.features.modular.ModularPilotSurface
 import com.oppzippy.openscq30.features.modular.ModularPilotSurfaceRevision
@@ -92,52 +93,7 @@ import dagger.hilt.components.SingletonComponent
 import java.math.BigDecimal
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
-import kotlinx.serialization.ExperimentalSerializationApi
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonIgnoreUnknownKeys
-
-@Serializable
-internal sealed class SettingWidgetState {
-    @Serializable
-    data object Disconnected : SettingWidgetState()
-
-    /**
-     * The modular pilot's confirmed state.
-     *
-     * Only the public model code, firmware-independent values and write admission codes are persisted; the
-     * modular boundary carries no MAC address or serial number, so the widget cannot reveal one. A missing
-     * [deviceName] renders the localized fallback name instead of any identifier.
-     */
-    @Serializable
-    @OptIn(ExperimentalSerializationApi::class)
-    @JsonIgnoreUnknownKeys
-    data class Modular(
-        val deviceName: String? = null,
-        val firmware: String? = null,
-        val mode: String? = null,
-        val equalizerGains: List<Int>? = null,
-        val ldac: Boolean? = null,
-        val connection: String = MODULAR_CONNECTION_READY,
-        /** The surface revision the actions in this widget state are addressed to. */
-        val sequence: Long = 0L,
-        /** The session that published the revision, so an action of a replaced session is rejected. */
-        val sessionTokenGeneration: Long? = null,
-        /** The typed loss cause code, when the session is lost. */
-        val failureCode: String? = null,
-        /** The session revision of the snapshot, checked again by the service before a widget write. */
-        val viewRevision: Long = 0L,
-        /** The settings configured for this widget, read from the catalog of the same revision. */
-        val rows: List<WidgetSetting> = emptyList(),
-        val canRetry: Boolean = true,
-    ) : SettingWidgetState()
-}
-
-/** Connection codes of [SettingWidgetState.Modular]. */
-internal const val MODULAR_CONNECTION_CONNECTING = "CONNECTING"
-internal const val MODULAR_CONNECTION_READY = "READY"
-internal const val MODULAR_CONNECTION_RECONNECTING = "RECONNECTING"
-internal const val MODULAR_CONNECTION_LOST = "LOST"
 
 class SettingWidget : GlanceAppWidget() {
     companion object {
@@ -276,13 +232,6 @@ class SettingWidget : GlanceAppWidget() {
         render = { update(context, glanceId) },
         replacement = replacement,
     )
-}
-
-/** An unknown or damaged cache is never a source of actionable controls after an upgrade. */
-internal fun decodeWidgetState(json: String?): SettingWidgetState = try {
-    json?.let { Json.decodeFromString<SettingWidgetState>(it) } ?: SettingWidgetState.Disconnected
-} catch (_: IllegalArgumentException) {
-    SettingWidgetState.Disconnected
 }
 
 @Composable
@@ -478,6 +427,7 @@ internal fun ModularPilotSurface.toWidgetState(
     is ModularPilotSurface.Connecting -> SettingWidgetState.Modular(
         deviceName = deviceLabel,
         connection = MODULAR_CONNECTION_CONNECTING,
+        publicationProcess = ModularPilotProcess.id,
         sequence = revision.sequence,
         sessionTokenGeneration = revision.sessionToken?.generation,
         viewRevision = revision.viewRevision,
@@ -490,6 +440,7 @@ internal fun ModularPilotSurface.toWidgetState(
         equalizerGains = equalizerGains,
         ldac = ldac,
         connection = MODULAR_CONNECTION_READY,
+        publicationProcess = ModularPilotProcess.id,
         sequence = revision.sequence,
         sessionTokenGeneration = revision.sessionToken?.generation,
         viewRevision = revision.viewRevision,
@@ -503,6 +454,7 @@ internal fun ModularPilotSurface.toWidgetState(
         equalizerGains = equalizerGains,
         ldac = ldac,
         connection = MODULAR_CONNECTION_RECONNECTING,
+        publicationProcess = ModularPilotProcess.id,
         sequence = revision.sequence,
         sessionTokenGeneration = revision.sessionToken?.generation,
         failureCode = failure.failureCode(),
@@ -513,6 +465,7 @@ internal fun ModularPilotSurface.toWidgetState(
     is ModularPilotSurface.Lost -> SettingWidgetState.Modular(
         deviceName = deviceLabel,
         connection = MODULAR_CONNECTION_LOST,
+        publicationProcess = ModularPilotProcess.id,
         sequence = revision.sequence,
         sessionTokenGeneration = revision.sessionToken?.generation,
         failureCode = failure.failureCode(),
@@ -550,26 +503,6 @@ internal fun modularFailureSummaryRes(code: String): Int? = when (code) {
     "MODEL" -> R.string.modular_pilot_failure_model
     "CLOSED" -> R.string.modular_pilot_failure_closed
     else -> null
-}
-
-/**
- * A selected setting the widget draws: its control, its value when it cannot be changed, or the reason it has no value
- * to draw.
- */
-@Serializable
-internal sealed class WidgetSetting {
-    @Serializable
-    data class Editable(val settingId: String, val setting: Setting) : WidgetSetting()
-
-    /** A confirmed information row: a value the widget can show but never a control. */
-    @Serializable
-    data class Information(val settingId: String, val setting: Setting) : WidgetSetting()
-
-    @Serializable
-    data class ReadOnly(val settingId: String, val setting: Setting, val reason: AvailabilityReason) : WidgetSetting()
-
-    @Serializable
-    data class Blocked(val settingId: String, val reason: AvailabilityReason) : WidgetSetting()
 }
 
 /**

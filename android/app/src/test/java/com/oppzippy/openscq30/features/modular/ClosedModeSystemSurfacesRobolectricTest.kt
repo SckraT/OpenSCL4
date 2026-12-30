@@ -6,6 +6,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -14,6 +15,9 @@ import android.net.Uri
 import android.os.Looper
 import android.os.Parcel
 import androidx.test.core.app.ApplicationProvider
+import androidx.work.ListenableWorker
+import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import com.oppzippy.openscq30.Native
 import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
@@ -31,6 +35,7 @@ import com.oppzippy.openscq30.features.soundcoredevice.RfcommServiceDiscovery
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceServiceConnections
 import com.oppzippy.openscq30.features.soundcoredevice.service.VersionedQuickPresetNotificationSlot
+import com.oppzippy.openscq30.features.statusnotification.SystemNotificationChannels
 import com.oppzippy.openscq30.features.whatsnew.WhatsNewStore
 import com.oppzippy.openscq30.lib.bindings.LanguageIdentifier
 import com.oppzippy.openscq30.lib.bindings.ModularIoStage
@@ -41,6 +46,8 @@ import com.oppzippy.openscq30.lib.wrapper.PairedDevice
 import com.oppzippy.openscq30.lib.wrapper.Select
 import com.oppzippy.openscq30.lib.wrapper.Setting
 import com.oppzippy.openscq30.ui.theme.ThemeType
+import com.oppzippy.openscq30.widget.InitializePinnedSettingWidget
+import com.oppzippy.openscq30.widget.SettingWidgetWorkerFactory
 import com.oppzippy.openscq30.widget.WidgetSetting
 import com.oppzippy.openscq30.widget.modularWidgetRows
 import com.oppzippy.openscq30.widget.toWidgetState
@@ -564,6 +571,64 @@ class ClosedModeSystemSurfacesRobolectricTest {
         assertEquals("Device connection", english.name.toString())
         assertEquals(NotificationManager.IMPORTANCE_NONE, english.importance)
         assertEquals(listOf(channelId), manager.notificationChannels.map { it.id })
+    }
+
+    @Test
+    fun disabledDeviceChannelAndAllowedAutoConnectChannelSurviveComponentRename() {
+        assertPreservedChannels(NotificationManager.IMPORTANCE_NONE, NotificationManager.IMPORTANCE_LOW)
+    }
+
+    @Test
+    fun allowedDeviceChannelAndDisabledAutoConnectChannelSurviveComponentRename() {
+        assertPreservedChannels(NotificationManager.IMPORTANCE_LOW, NotificationManager.IMPORTANCE_NONE)
+    }
+
+    @Test
+    fun restoredPendingWorkerUsesTheCompatibilityFactoryAndSkipsADeletedWidget() = runBlocking {
+        val parameters = mockk<WorkerParameters>(relaxed = true)
+        every { parameters.inputData } returns workDataOf(AppWidgetManager.EXTRA_APPWIDGET_ID to 972)
+        val factory = SettingWidgetWorkerFactory()
+        assertNull(factory.createWorker(context, "unknown.Worker", parameters))
+        val worker = factory.createWorker(
+            context,
+            "com.oppzippy.openscq30.widget.InitializePinnedSettingWidget",
+            parameters,
+        ) as InitializePinnedSettingWidget
+        assertEquals(ListenableWorker.Result.success(), worker.doWork())
+    }
+
+    @Test
+    fun updatingLocalizedNamesDoesNotCreateUnusedChannels() {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        SystemNotificationChannels.ensureDevice(context, createIfMissing = false)
+        SystemNotificationChannels.ensureAutoConnect(context, createIfMissing = false)
+        assertTrue(manager.notificationChannels.isEmpty())
+    }
+
+    private fun assertPreservedChannels(deviceImportance: Int, autoImportance: Int) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        // The channel IDs are opaque platform contracts, not derived from either the old or the new class name.
+        val oldDevice = "com.oppzippy.openscq30.notification.DeviceServiceChannel"
+        val oldAuto = "com.oppzippy.openscq30.notification.AutoConnectChannel"
+        manager.createNotificationChannel(
+            NotificationChannel(oldDevice, "Device", deviceImportance).apply {
+                setShowBadge(false)
+            },
+        )
+        manager.createNotificationChannel(
+            NotificationChannel(oldAuto, "Auto", autoImportance).apply {
+                setShowBadge(false)
+            },
+        )
+        SystemNotificationChannels.ensureDevice(context)
+        SystemNotificationChannels.ensureAutoConnect(context)
+        assertEquals(oldDevice, DeviceService.NOTIFICATION_CHANNEL_ID)
+        assertEquals(oldAuto, AutoConnectService.NOTIFICATION_CHANNEL_ID)
+        assertEquals(setOf(oldDevice, oldAuto), manager.notificationChannels.map { it.id }.toSet())
+        assertEquals(deviceImportance, manager.getNotificationChannel(oldDevice).importance)
+        assertEquals(autoImportance, manager.getNotificationChannel(oldAuto).importance)
+        assertFalse(manager.getNotificationChannel(oldDevice).canShowBadge())
+        assertFalse(manager.getNotificationChannel(oldAuto).canShowBadge())
     }
 
     private fun assertNotification(surface: ModularPilotSurface, title: String, body: String, vararg actions: String) {

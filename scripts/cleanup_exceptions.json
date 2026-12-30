@@ -35,17 +35,41 @@
     "review": "Remove with the Kotlin and namespace migration in #591.",
     "sha256": "5ff03a29b656568c7714219513685a8f10707d461d24c69dccf5d0531db8c2d5"
   },
+  "android/app/src/main/java/com/oppzippy/openscq30/OpenSCQ30Application.kt": {
+    "owner": "#591",
+    "reason": "System-surface migration still references the current Kotlin namespace, existing resources, and session types.",
+    "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
+    "sha256": "8501c4cd55f6fe07665af42210f9004fdade79f0acc1d9b436a521afbd1f6ebe"
+  },
   "android/app/src/main/java/com/oppzippy/openscq30/features/autoconnect/AutoConnectCoordinator.kt": {
     "owner": "#587",
     "reason": "The stored preset mark and record checks use existing session, publication and outcome types.",
     "review": "Remove session references with #587 and reassess package imports for #591.",
     "sha256": "3ca78f815994ab03288bfcb7198f9fea6019ecf3c1e47caf6864327c88d73347"
   },
+  "android/app/src/main/java/com/oppzippy/openscq30/features/autoconnect/AutoConnectService.kt": {
+    "owner": "#591",
+    "reason": "System-surface migration still references the current Kotlin namespace, existing resources, and session types.",
+    "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
+    "sha256": "20451ac9285285f6350ff6560212e46485e832f9bc991337765ebdd19b5d16b8"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/features/modular/ModularDeviceNotification.kt": {
+    "owner": "#591",
+    "reason": "System-surface migration still references the current Kotlin namespace, existing resources, and session types.",
+    "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
+    "sha256": "37e0b0d282895a2ae7b4a32cbe90e67c23e4db74845f09c8ad55b3bb6ee118bf"
+  },
   "android/app/src/main/java/com/oppzippy/openscq30/features/modular/ModularDeviceService.kt": {
     "owner": "#591",
     "reason": "The displayed record and generation use the current generated UniFFI target import.",
     "review": "Remove with the Kotlin and namespace migration in #591.",
     "sha256": "e16d231c2eec3a188ab125378f15e3c7049232cb87ce8cd0927d0cb7522d78aa"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/features/modular/ModularPilotSurfacePresenter.kt": {
+    "owner": "#591",
+    "reason": "System-surface migration still references the current Kotlin namespace, existing resources, and session types.",
+    "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
+    "sha256": "c5ad65877686102db8d404007144ec02cd0241ff9209b846beffdc84c309957e"
   },
   "android/app/src/main/java/com/oppzippy/openscq30/features/modular/ModularPilotViewModel.kt": {
     "owner": "#587",
@@ -71,11 +95,47 @@
     "review": "Remove with the Kotlin and namespace migration in #591.",
     "sha256": "5d96e4929cab46dc134fa089515c05b9683c5ec47e297a7cafc00ff836d752c7"
   },
+  "android/app/src/main/java/com/oppzippy/openscq30/features/soundcoredevice/service/DeviceService.kt": {
+    "owner": "#591",
+    "reason": "System-surface migration still references the current Kotlin namespace, existing resources, and session types.",
+    "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
+    "sha256": "38c88f970bce808d3cdc427cb1f4c9237846bf073c4a1c95ffcdc3a4eb29bf73"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/features/statusnotification/SystemNotificationChannels.kt": {
+    "owner": "#572",
+    "reason": "The two deployed notification channel IDs are platform-persisted user choices; changing IDs would lose a disabled channel.",
+    "review": "Retain stable external IDs across #591; #593 verifies this compatibility exception.",
+    "sha256": "6a5a1be61c56da09ff2e236bf8627ba794d393ef3ea5e06441f98087888f8d68"
+  },
   "android/app/src/main/java/com/oppzippy/openscq30/ui/OpenSCQ30RootViewModel.kt": {
     "owner": "#587",
     "reason": "The displayed record and generation use the current generated UniFFI target import.",
     "review": "Remove session references with #587 and reassess package imports for #591.",
     "sha256": "147c20a9fb020be35a4e3266cb3c935e450f21d47f485c0b20918c4803d46a3a"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/widget/PinnedWidgetInitialization.kt": {
+    "owner": "#572",
+    "reason": "The literal worker name and prior cached JSON are required for direct updates that skip the transition release.",
+    "review": "Retain worker mapping and legacy fixtures until supported direct upgrades are verified or retired in #591/#593.",
+    "sha256": "043d5774851d118ad47d33d0946ed90eee5b7f2f9831dcc8daf0912cc21e9b53"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/widget/SettingWidget.kt": {
+    "owner": "#591",
+    "reason": "System-surface migration still references the current Kotlin namespace, existing resources, and session types.",
+    "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
+    "sha256": "134a740928ad3f20ebc4358693c2d9c244d99b31ac6e7c620795279eae9f4919"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/widget/SettingWidgetWorkerFactory.kt": {
+    "owner": "#591",
+    "reason": "System-surface migration still references the current Kotlin namespace, existing resources, and session types.",
+    "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
+    "sha256": "3f7a9a03ebabcedd2422f2b00d9bfa016a806baec06a667de3449bf027307ba6"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/widget/WidgetProjection.kt": {
+    "owner": "#591",
+    "reason": "System-surface migration still references the current Kotlin namespace, existing resources, and session types.",
+    "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
+    "sha256": "4bdf994cd1779e97bed9c230041bc37470e0066bd59277365c07b8ef22e7dee4"
   },
   "android/app/src/main/res/values/strings.xml": {
     "owner": "#555",
@@ -87,7 +147,7 @@
     "owner": "#587",
     "reason": "Test coverage. The stored preset mark and record checks use existing session, publication and outcome types.",
     "review": "Remove session references with #587 and reassess package imports for #591.",
-    "sha256": "510b45787db9cff59d718748cece639d02f3f9bf101e391233ea76ed6a01468f"
+    "sha256": "e4a3bd6993600d079b870867c4193e350eab8aa3c821aaea0f02794023acab06"
   },
   "android/app/src/test/java/com/oppzippy/openscq30/features/modular/FakeModularSessionBridge.kt": {
     "owner": "#591",
@@ -101,11 +161,23 @@
     "review": "Remove with the Kotlin and namespace migration in #591.",
     "sha256": "19fa2d5430fea1661875138072e4d0c352372227908ab5254f6f22b87168fec3"
   },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularPilotDeviceSwitchTest.kt": {
+    "owner": "#591",
+    "reason": "System-surface migration still references the current Kotlin namespace, existing resources, and session types.",
+    "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
+    "sha256": "009117d64d712e91066cf17dba7f567a9acb4fcc08dfce2194ee2807b0d87442"
+  },
   "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularPilotStoredPresetTargetTest.kt": {
     "owner": "#587",
     "reason": "Test coverage. The stored preset mark and record checks use existing session, publication and outcome types.",
     "review": "Remove session references with #587 and reassess package imports for #591.",
     "sha256": "d57dd1e69ac26645f0a711cda5a9a37e0e63112578c623b110d5733274e2c04a"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularPilotSurfaceTest.kt": {
+    "owner": "#591",
+    "reason": "System-surface migration still references the current Kotlin namespace, existing resources, and session types.",
+    "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
+    "sha256": "2ed9df39d976cf179f5ae4e694ac231d6181cb9acc858aa6ecb0671568ba11ff"
   },
   "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularStoredProfileActionsTest.kt": {
     "owner": "#591",
@@ -125,6 +197,12 @@
     "review": "Remove session references with #587 and reassess package imports for #591.",
     "sha256": "b707d78a16132acb0159610b420e383df04a4333d745cb225f51f0367ee24b19"
   },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/quicksettings/LdacTileServicePhoneLinkTest.kt": {
+    "owner": "#591",
+    "reason": "System-surface migration still references the current Kotlin namespace, existing resources, and session types.",
+    "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
+    "sha256": "820f1afa9b9db57195b50792bb01ec8c8aa30653fff1fb6ad5e79b7816274973"
+  },
   "android/app/src/test/java/com/oppzippy/openscq30/ui/OpenSCQ30RootViewModelTest.kt": {
     "owner": "#587",
     "reason": "Test coverage. The stored preset mark and record checks use existing session, publication and outcome types.",
@@ -136,6 +214,24 @@
     "reason": "Test coverage. Preset selection and navigation use the current Android namespace.",
     "review": "Remove with the Kotlin and namespace migration in #591.",
     "sha256": "90c334cca0a7e61f382ae0f6af49548dcaf6eb1538b87b5902e3d51afb2cd262"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/widget/SettingWidgetStateTest.kt": {
+    "owner": "#591",
+    "reason": "System-surface migration still references the current Kotlin namespace, existing resources, and session types.",
+    "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
+    "sha256": "3167eab2e4eb32e3b8151a69489248bff0db928f75cf674543750777a626ba8c"
+  },
+  "android/app/src/test/resources/widget/legacy-connected.json": {
+    "owner": "#572",
+    "reason": "The literal worker name and prior cached JSON are required for direct updates that skip the transition release.",
+    "review": "Retain worker mapping and legacy fixtures until supported direct upgrades are verified or retired in #591/#593.",
+    "sha256": "1fabfce0d61bebe1cc2d1796330878f1482f4d905b913614446afb45f78d5be8"
+  },
+  "android/app/src/test/resources/widget/legacy-modular.json": {
+    "owner": "#572",
+    "reason": "The literal worker name and prior cached JSON are required for direct updates that skip the transition release.",
+    "review": "Retain worker mapping and legacy fixtures until supported direct upgrades are verified or retired in #591/#593.",
+    "sha256": "a4c7edd5c592633b1e0767cb18de690c98392584186a3c4e5dcb10ce65b7fdf9"
   },
   "desktop/ui/pages/settings.slint": {
     "owner": "#555",
@@ -189,7 +285,7 @@
     "owner": "#593",
     "reason": "The registry keys name existing Android source paths for the staged session and package migrations.",
     "review": "Recompute on each path change and drop this entry with the last affected key in #587 and #591.",
-    "sha256": "4595c1886cb4e656e4cfa7aa2dbe64003f0873502d6405d701220dae48910151"
+    "sha256": "fabcf5f84f029def9d4a47614d02d9695e3889b3ac4914421adcd79dff035423"
   },
   "scripts/dedup_metrics.py": {
     "owner": "#553",

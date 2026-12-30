@@ -27,6 +27,7 @@ import com.oppzippy.openscq30.features.phonelink.PhoneLinkMonitor
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkReopenRequest
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkSignals
 import com.oppzippy.openscq30.features.phonelink.onPhoneLinkReturn
+import com.oppzippy.openscq30.features.statusnotification.SystemNotificationChannels
 import dagger.hilt.android.AndroidEntryPoint
 import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
@@ -52,7 +53,7 @@ class DeviceService : LifecycleService() {
         const val INTENT_EXTRA_FROM_SYSTEM_EVENT = "com.oppzippy.openscq30.fromSystemEvent"
         internal const val INTENT_EXTRA_SYSTEM_OBSERVATION = "com.oppzippy.openscq30.systemObservation"
 
-        const val NOTIFICATION_CHANNEL_ID = "com.oppzippy.openscq30.notification.DeviceServiceChannel"
+        const val NOTIFICATION_CHANNEL_ID = SystemNotificationChannels.DEVICE
         const val NOTIFICATION_ID = 1
 
         const val ACTION_DISCONNECT = BuildConfig.APPLICATION_ID + ".broadcast.Disconnect"

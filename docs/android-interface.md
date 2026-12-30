@@ -118,6 +118,9 @@ The widget reads configuration from the active catalog. Its existing per-model
 `settingIdsKey`, compact layout and notification slots survive updates. When disconnected
 it reads saved devices from the catalog, without storing addresses in the display cache.
 Incompatible 1.x cache entries open as disconnected. They do not change configuration.
+Widget projection and row discriminators are package-independent; even a new-format cache is not
+confirmed until it belongs to the current process. The system notification channel IDs remain stable
+across component renames. See [the upgrade contract and phone acceptance scenario](android-system-surfaces-update.md).
 A Disconnect action closes only its own session. The service rechecks the selection and
 closed sequence before stopping, so a delayed result cannot stop a newer selection.
 The screen releases its binding when the service reports it has stopped.
