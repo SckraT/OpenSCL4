@@ -204,9 +204,11 @@ public class TrayNative {
         }
         System.Threading.Thread.Sleep(settleMilliseconds);
         POINT point;
-        if (!GetCursorPos(out point) || point.X != x || point.Y != y ||
-            GetAncestor(WindowFromPoint(point), 2).ToInt64() != hwnd) {
-            throw new InvalidOperationException("Input stopped because the pointer is outside the selected test window.");
+        if (!GetCursorPos(out point) || point.X != x || point.Y != y) {
+            throw new InvalidOperationException("Input stopped because the pointer moved before the click.");
+        }
+        if (GetAncestor(WindowFromPoint(point), 2).ToInt64() != hwnd) {
+            throw new InvalidOperationException("Input stopped because the selected test window is no longer under the pointer.");
         }
     }
 
@@ -616,8 +618,8 @@ function Get-TrayIcon {
                 $insideY = $rect.Top -ge ($overflow.Top - 4) -and $rect.Bottom -le ($overflow.Bottom + 4)
                 if (-not ($insideX -and $insideY)) { continue }
                 # Explorer exposes the overflow icon before the flyout is ready for input.
-                # Let the pointer settle, then recheck the target before the single real click.
-                [TrayNative]::Move([int](($rect.Left + $rect.Right) / 2), [int](($rect.Top + $rect.Bottom) / 2))
+                # Wait for stable bounds without hovering over the icon and starting Explorer's
+                # tooltip timer. Click moves the pointer once and checks the window under it.
                 Start-Sleep -Milliseconds 600
                 if ([TrayNative]::OverflowWindow() -ne $overflowHwnd -or
                     $element.Current.Name -notlike 'OpenSCL4*' -or
