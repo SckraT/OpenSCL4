@@ -68,7 +68,6 @@ import com.oppzippy.openscq30.lib.wrapper.Setting
 import com.oppzippy.openscq30.lib.wrapper.Value
 import com.oppzippy.openscq30.lib.wrapper.toValue
 import com.oppzippy.openscq30.ui.devicesettings.composables.ReadOnlyEqualizer
-import java.io.ByteArrayOutputStream
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlinx.coroutines.Dispatchers
@@ -78,7 +77,6 @@ import kotlinx.coroutines.withContext
 private const val EXPORT_SELECTION = "exportCustomEqualizerProfiles"
 private const val EXPORT_OUTPUT = "exportCustomEqualizerProfilesOutput"
 private const val EXPORT_FILE_NAME = "openscl4-equalizer-profiles.json"
-private const val MAX_IMPORT_BYTES = 1024 * 1024
 
 /**
  * The saved profiles with their values. The library only gives the values of the profiles selected for export, so
@@ -268,6 +266,7 @@ internal fun ProfileTransferSection(
     fun preview(text: String?) {
         val profiles = text?.let(::parseProfiles)
         if (profiles.isNullOrEmpty()) {
+            previewText = null
             importMessage = TransferMessage(context.getString(R.string.sound_profile_not_profiles), isError = true)
         } else {
             importMessage = null
@@ -291,13 +290,15 @@ internal fun ProfileTransferSection(
         if (uri != null) {
             scope.launch {
                 when (val read = withContext(Dispatchers.IO) { readText(context, uri) }) {
-                    is ReadResult.Text -> preview(read.text)
+                    is ProfileDocumentRead.Text -> preview(read.text)
 
-                    ReadResult.TooLarge ->
+                    ProfileDocumentRead.InvalidEncoding -> preview(null)
+
+                    ProfileDocumentRead.TooLarge ->
                         importMessage =
                             TransferMessage(context.getString(R.string.sound_profile_file_too_large), isError = true)
 
-                    ReadResult.Failed ->
+                    ProfileDocumentRead.Failed ->
                         importMessage =
                             TransferMessage(context.getString(R.string.sound_profile_file_read_failed), isError = true)
                 }
@@ -556,32 +557,12 @@ private fun MessageText(message: TransferMessage) {
     )
 }
 
-private sealed interface ReadResult {
-    data class Text(val text: String) : ReadResult
-    data object TooLarge : ReadResult
-    data object Failed : ReadResult
-}
-
-private fun readText(context: Context, uri: Uri): ReadResult = try {
-    context.contentResolver.openInputStream(uri)?.use { stream ->
-        val out = ByteArrayOutputStream()
-        val buffer = ByteArray(8192)
-        var tooLarge = false
-        while (true) {
-            val read = stream.read(buffer)
-            if (read < 0) break
-            if (out.size() + read > MAX_IMPORT_BYTES) {
-                tooLarge = true
-                break
-            }
-            out.write(buffer, 0, read)
-        }
-        if (tooLarge) ReadResult.TooLarge else ReadResult.Text(out.toString(Charsets.UTF_8.name()))
-    } ?: ReadResult.Failed
+private fun readText(context: Context, uri: Uri): ProfileDocumentRead = try {
+    context.contentResolver.openInputStream(uri)?.use(::readProfileDocument) ?: ProfileDocumentRead.Failed
 } catch (_: java.io.IOException) {
-    ReadResult.Failed
+    ProfileDocumentRead.Failed
 } catch (_: SecurityException) {
-    ReadResult.Failed
+    ProfileDocumentRead.Failed
 }
 
 private fun writeText(context: Context, uri: Uri, text: String): Boolean = try {

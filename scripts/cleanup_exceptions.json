@@ -77,6 +77,12 @@
     "review": "Remove session references with #587 and reassess package imports for #591.",
     "sha256": "147c20a9fb020be35a4e3266cb3c935e450f21d47f485c0b20918c4803d46a3a"
   },
+  "android/app/src/main/java/com/oppzippy/openscq30/ui/sound/ProfileDocumentRead.kt": {
+    "owner": "#591",
+    "reason": "The Android document reader and regression test share the existing application package until the staged package migration.",
+    "review": "Remove this exception when the package and directory are migrated in #591.",
+    "sha256": "a5d15c1b0155f6b21fb471b7a86202a7de91d18f036da809a278ffd86635fafb"
+  },
   "android/app/src/main/res/values/strings.xml": {
     "owner": "#555",
     "reason": "One shared link credits the project by Kyle Scheuing and contributors in every locale.",
@@ -137,6 +143,12 @@
     "review": "Remove with the Kotlin and namespace migration in #591.",
     "sha256": "90c334cca0a7e61f382ae0f6af49548dcaf6eb1538b87b5902e3d51afb2cd262"
   },
+  "android/app/src/test/java/com/oppzippy/openscq30/ui/sound/ProfileDocumentTest.kt": {
+    "owner": "#591",
+    "reason": "The Android document reader and regression test share the existing application package until the staged package migration.",
+    "review": "Remove this exception when the package and directory are migrated in #591.",
+    "sha256": "7efb01a0c5d020b0beeb23c0922cb69af035074c94d32223598b98ea3fee430e"
+  },
   "desktop/src/pilot/app_transfer.rs": {
     "owner": "#582",
     "reason": "An explicit historical filename in the regression test proves legacy files remain accepted.",
@@ -195,7 +207,7 @@
     "owner": "#593",
     "reason": "The registry keys name existing Android source paths for the staged session and package migrations.",
     "review": "Recompute on each path change and drop this entry with the last affected key in #587 and #591.",
-    "sha256": "075a0b8b840ae895648a11f4e33fd8bd79ac6e2cc07061fa689019e047ca490a"
+    "sha256": "fb8199617676011c7cec1a1216cdb7df4945012e17ef88dfb1640769b6a5437f"
   },
   "scripts/dedup_metrics.py": {
     "owner": "#553",
