@@ -31,8 +31,7 @@ component DeviceCardView inherits Rectangle {
                 vertical-alignment: center;
                 horizontal-stretch: 1;
             }
-            // Only a saved record is in the app's catalog: the pilot's virtual entry is not, so removing it has
-            // nothing to forget (#301).
+            // Only saved records offer Forget. The virtual device has no saved record (#301).
             if root.card.forgettable: IconButton {
                 icon: Icons.trash;
                 label: @tr("Forget device");
