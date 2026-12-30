@@ -45,7 +45,7 @@ const PUBLIC_MODEL_CODES: [&str; 40] = [
 
 const FORBIDDEN_LEGACY_REFERENCES: &[&str] = &[
     "OpenSCQ30Session",
-    "OpenSCQ30Database",
+    "SqliteDatabase",
     "OpenSCQ30Device",
     "device_registry",
     "demo_device_registry",

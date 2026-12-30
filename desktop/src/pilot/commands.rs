@@ -65,7 +65,7 @@ pub(super) struct Finished {
     pub(super) generation: u64,
     /// The confirmed snapshot revision the session had when the command completed. A view newer than this one
     /// carries a fresher confirmed state than the snapshot the command's outcome carries.
-    pub(super) revision: u64,
+    pub(super) snapshot_revision: u64,
     pub(super) end: End,
 }
 
@@ -86,13 +86,14 @@ pub(super) fn submit(
     let pending = handle.dispatch_in_generation(command, generation)?;
     let dispatch = Arc::clone(dispatch);
     Ok(runtime.spawn(async move {
-        let (end, revision) = match pending.wait_with_admission_and_revision().await {
-            (Ok(outcome), revision) => (End::Outcome(Box::new(outcome)), revision),
-            (Err(error), revision) => (End::Command(error), revision),
+        let (result, snapshot_revision) = pending.wait_with_admission_and_revision().await;
+        let end = match result {
+            Ok(outcome) => End::Outcome(Box::new(outcome)),
+            Err(error) => End::Command(error),
         };
         dispatch(finished(Finished {
             generation,
-            revision,
+            snapshot_revision,
             end,
         }));
     }))

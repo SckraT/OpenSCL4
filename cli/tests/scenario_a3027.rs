@@ -7,9 +7,9 @@ mod tests {
     use serde_json::{Value, json};
 
     #[test]
-    fn pilot_reads_the_virtual_a3027_reference_state() {
+    fn scenario_reads_the_virtual_a3027_reference_state() {
         assert_eq!(
-            pilot("A3027", &[]),
+            scenario("A3027", &[]),
             json!({
                 "model": "A3027",
                 "firmware": {"device": "01.20"},
@@ -22,9 +22,9 @@ mod tests {
     }
 
     #[test]
-    fn pilot_reads_the_virtual_a3030_reference_state() {
+    fn scenario_reads_the_virtual_a3030_reference_state() {
         assert_eq!(
-            pilot("A3030", &[]),
+            scenario("A3030", &[]),
             json!({
                 "model": "A3030",
                 "firmware": {"device": "01.20"},
@@ -37,9 +37,9 @@ mod tests {
     }
 
     #[test]
-    fn pilot_reads_the_virtual_a3031_identity_and_state() {
+    fn scenario_reads_the_virtual_a3031_identity_and_state() {
         assert_eq!(
-            pilot("A3031", &[]),
+            scenario("A3031", &[]),
             json!({
                 "model": "A3031",
                 "firmware": {"left": "01.10", "right": "01.20"},
@@ -55,8 +55,8 @@ mod tests {
     }
 
     #[test]
-    fn pilot_cycles_the_a3027_noise_canceling_submode_and_restores_it() {
-        let snapshot = pilot("A3027", &["--cycle-settings"]);
+    fn scenario_cycles_the_a3027_noise_canceling_submode_and_restores_it() {
+        let snapshot = scenario("A3027", &["--cycle-settings"]);
         assert_eq!(snapshot["soundMode"], "Normal");
         assert_eq!(snapshot["noiseCancelingSubmode"], "Transport");
         assert_eq!(
@@ -69,8 +69,8 @@ mod tests {
     }
 
     #[test]
-    fn pilot_cycles_the_a3030_noise_canceling_submode_and_restores_it() {
-        let snapshot = pilot("A3030", &["--cycle-settings"]);
+    fn scenario_cycles_the_a3030_noise_canceling_submode_and_restores_it() {
+        let snapshot = scenario("A3030", &["--cycle-settings"]);
         assert_eq!(snapshot["soundMode"], "Normal");
         assert_eq!(snapshot["noiseCancelingSubmode"], "Transport");
         assert_eq!(
@@ -83,8 +83,8 @@ mod tests {
     }
 
     #[test]
-    fn pilot_cycles_and_restores_the_a3031_touch_tone() {
-        let snapshot = pilot("A3031", &["--cycle-settings"]);
+    fn scenario_cycles_and_restores_the_a3031_touch_tone() {
+        let snapshot = scenario("A3031", &["--cycle-settings"]);
         assert_eq!(snapshot["hostDevice"], "Left");
         let cycle = &snapshot["settingsCycle"];
         assert_eq!(
@@ -113,8 +113,8 @@ mod tests {
     }
 
     #[test]
-    fn pilot_cycles_the_a3027_modes_and_restores_them() {
-        let snapshot = pilot("A3027", &["--cycle-mode"]);
+    fn scenario_cycles_the_a3027_modes_and_restores_them() {
+        let snapshot = scenario("A3027", &["--cycle-mode"]);
         assert_eq!(snapshot["soundMode"], "Normal");
         assert_eq!(
             snapshot["modeCycle"],
@@ -126,8 +126,8 @@ mod tests {
     }
 
     #[test]
-    fn pilot_cycles_the_a3031_modes_and_restores_them() {
-        let snapshot = pilot("A3031", &["--cycle-mode"]);
+    fn scenario_cycles_the_a3031_modes_and_restores_them() {
+        let snapshot = scenario("A3031", &["--cycle-mode"]);
         assert_eq!(snapshot["soundMode"], "Normal");
         assert_eq!(
             snapshot["firmware"],
@@ -142,22 +142,22 @@ mod tests {
         );
     }
 
-    fn pilot(model: &str, args: &[&str]) -> Value {
+    fn scenario(model: &str, args: &[&str]) -> Value {
         let directory = tempfile::tempdir().expect("isolated configuration");
-        let database = directory.path().join("pilot.sqlite");
+        let database = directory.path().join("scenario.sqlite");
         let output = Command::new(env!("CARGO_BIN_EXE_openscl4-cli"))
-            .args(["pilot", "--mock-model", model])
+            .args(["scenario", "--mock-model", model])
             .args(args)
-            .env("OPENSCQ30_DATABASE_PATH", &database)
+            .env("OPENSCL4_DATABASE_PATH", &database)
             .output()
-            .expect("run the family pilot");
+            .expect("run the family scenario");
 
         assert!(
             output.status.success(),
-            "pilot failed: {}",
+            "scenario failed: {}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let snapshot: Value = serde_json::from_slice(&output.stdout).expect("pilot JSON");
+        let snapshot: Value = serde_json::from_slice(&output.stdout).expect("scenario JSON");
         assert!(!database.exists());
         snapshot
     }

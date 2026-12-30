@@ -269,7 +269,7 @@ confirmed: session timed out during Receive"`, `restoreError: "the confirmed pee
 Причина прежнего таймаута остаётся неизвестной. Тесты сессии проверяют перестановку, вставку и замену
 записи и поведение при неподтверждённом списке. Тесты пилота проверяют отчёт о восстановлении
 и отказ от отправки кадра по неподтверждённому списку.
-[Тесты сессии](../core/crates/session/tests/a3062_parity.rs) · [Тесты пилота](../cli/src/cli/pilot.rs)
+[Тесты сессии](../core/crates/session/tests/a3062_parity.rs) · [Тесты пилота](https://github.com/SckraT/OpenSCL4/blob/6d26ea5779d0dc0c9eedd1e672374b78d6911e63/cli/src/cli/pilot.rs)
 
 ## 7. Воспроизведение
 

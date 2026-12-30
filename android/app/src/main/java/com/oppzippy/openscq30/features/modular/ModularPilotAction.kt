@@ -25,9 +25,10 @@ data class ModularPilotActionRequest(
     val action: ModularPilotAction,
     val sequence: Long,
     val processId: String,
-    val sessionGeneration: Long? = null,
+    /** The Kotlin session token identifier, independent of the connection generation. */
+    val openId: Long? = null,
     /** The session revision the surface displayed; a write or preset action is bound to exactly it. */
-    val viewRevision: Long? = null,
+    val snapshotRevision: Long? = null,
     /** The setting and value of a widget write action. */
     val settingId: String? = null,
     val value: Value? = null,
@@ -44,7 +45,7 @@ data class ModularPilotActionRequest(
      */
     fun identityKey(): String = buildString {
         append("openscl4://modular-pilot/action/${action.name}/$sequence/$processId/")
-        append("${sessionGeneration ?: "none"}/${viewRevision ?: "none"}")
+        append("${openId ?: "none"}/${snapshotRevision ?: "none"}")
         if (settingId != null) {
             append("/setting/${URLEncoder.encode(settingId, "UTF-8")}/${value?.hashCode() ?: 0}")
         }
@@ -58,11 +59,11 @@ data class ModularPilotActionRequest(
     /** A request missing the fields its action needs cannot be executed. */
     fun isComplete(): Boolean = when (action) {
         ModularPilotAction.QUICK_PRESET ->
-            sessionGeneration != null && viewRevision != null && presetModel != null &&
+            openId != null && snapshotRevision != null && presetModel != null &&
                 presetName != null && presetRevision != null
 
         ModularPilotAction.SET_SETTING ->
-            sessionGeneration != null && viewRevision != null && settingId != null && value != null
+            openId != null && snapshotRevision != null && settingId != null && value != null
 
         ModularPilotAction.DISCONNECT,
         ModularPilotAction.RETRY,
@@ -73,8 +74,8 @@ data class ModularPilotActionRequest(
         const val EXTRA_ACTION = "com.oppzippy.openscq30.modular.extra.ACTION"
         const val EXTRA_SEQUENCE = "com.oppzippy.openscq30.modular.extra.SEQUENCE"
         const val EXTRA_PROCESS_ID = "com.oppzippy.openscq30.modular.extra.PROCESS_ID"
-        const val EXTRA_SESSION_GENERATION = "com.oppzippy.openscq30.modular.extra.SESSION_GENERATION"
-        const val EXTRA_VIEW_REVISION = "com.oppzippy.openscq30.modular.extra.VIEW_REVISION"
+        const val EXTRA_OPEN_ID = "com.oppzippy.openscq30.modular.extra.SESSION_GENERATION"
+        const val EXTRA_SNAPSHOT_REVISION = "com.oppzippy.openscq30.modular.extra.VIEW_REVISION"
         const val EXTRA_SETTING_ID = "com.oppzippy.openscq30.modular.extra.SETTING_ID"
         const val EXTRA_SETTING_VALUE = "com.oppzippy.openscq30.modular.extra.SETTING_VALUE"
         const val EXTRA_PRESET_MODEL = "com.oppzippy.openscq30.modular.extra.PRESET_MODEL"
@@ -86,16 +87,16 @@ data class ModularPilotActionRequest(
         const val ACTION_QUICK_PRESET_NAME = "QUICK_PRESET"
         const val ACTION_SET_SETTING_NAME = "SET_SETTING"
 
-        /** The sentinel for a request without a session (a lost session retry). */
-        const val NO_SESSION_GENERATION = Long.MIN_VALUE
+        /** Sentinel for absent numeric extras, including a retry without a session. */
+        const val MISSING_LONG_EXTRA = Long.MIN_VALUE
 
         /** Parses the intent contract; an unknown action or a missing identity is not a request. */
         fun fromExtras(
             action: String?,
             sequence: Long?,
             processId: String?,
-            sessionGeneration: Long? = null,
-            viewRevision: Long? = null,
+            openId: Long? = null,
+            snapshotRevision: Long? = null,
             settingId: String? = null,
             value: Value? = null,
             presetModel: String? = null,
@@ -113,13 +114,13 @@ data class ModularPilotActionRequest(
                 action = parsed,
                 sequence = sequence ?: return null,
                 processId = processId ?: return null,
-                sessionGeneration = sessionGeneration?.takeUnless { it == NO_SESSION_GENERATION },
-                viewRevision = viewRevision,
+                openId = openId?.takeUnless { it == MISSING_LONG_EXTRA },
+                snapshotRevision = snapshotRevision,
                 settingId = settingId,
                 value = value,
                 presetModel = presetModel,
                 presetName = presetName,
-                presetRevision = presetRevision?.takeUnless { it == NO_SESSION_GENERATION },
+                presetRevision = presetRevision?.takeUnless { it == MISSING_LONG_EXTRA },
             )
             return request.takeIf { it.isComplete() }
         }
@@ -147,9 +148,9 @@ internal class ModularPilotActionHandler(
     private val quickPreset: suspend (ModularPilotActionRequest) -> Unit = {},
     private val setSetting: suspend (ModularPilotActionRequest) -> Unit = {},
     /** The revision of the displayed snapshot, when the caller has one to compare. */
-    private val currentViewRevision: (() -> Long)? = null,
-    /** The generation of the session that currently owns the displayed state, when known. */
-    private val currentSessionGeneration: (() -> Long?)? = null,
+    private val currentSnapshotRevision: (() -> Long)? = null,
+    /** The ID of the session that currently owns the displayed state, when known. */
+    private val currentOpenId: (() -> Long?)? = null,
     /** Whether the phone-link gate of the displayed surfaces forbids write and preset actions now. */
     private val writesBlocked: (suspend () -> Boolean)? = null,
     private val timeoutMillis: Long = ACTION_BUDGET_MILLIS,
@@ -169,7 +170,7 @@ internal class ModularPilotActionHandler(
         /** A newer or replaced session published after the request was built. */
         STALE_REVISION,
 
-        /** The request names another session generation than the one that owns the state. */
+        /** A different open owns the displayed state. */
         STALE_SESSION,
 
         /** The phone link is gone or needs a fresh synchronization before a write may run. */
@@ -183,13 +184,13 @@ internal class ModularPilotActionHandler(
         if (request.sequence != currentSequence()) {
             return Result.Ignored(Reason.STALE_REVISION)
         }
-        if (request.viewRevision != null && currentViewRevision != null &&
-            request.viewRevision != currentViewRevision()
+        if (request.snapshotRevision != null && currentSnapshotRevision != null &&
+            request.snapshotRevision != currentSnapshotRevision()
         ) {
             return Result.Ignored(Reason.STALE_REVISION)
         }
-        if (request.sessionGeneration != null && currentSessionGeneration != null &&
-            request.sessionGeneration != currentSessionGeneration()
+        if (request.openId != null && currentOpenId != null &&
+            request.openId != currentOpenId()
         ) {
             return Result.Ignored(Reason.STALE_SESSION)
         }

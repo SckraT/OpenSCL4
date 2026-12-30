@@ -38,7 +38,7 @@ class AndroidModularPilotSurfaceSink @Inject constructor(
     override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision): Boolean {
         val widget = SettingWidget()
         val widgetPublished = if (surface is ModularPilotSurface.Inactive) {
-            widget.resetStaleModularState(context)
+            widget.resetStaleModularState(context, revision.sequence)
         } else {
             widget.updateState(context, surface, revision)
         }
@@ -55,7 +55,7 @@ class AndroidModularPilotSurfaceSink @Inject constructor(
 
     override suspend fun resetStaleSurfaces() {
         ModularPilotTile.update(ModularPilotSurface.Inactive, null)
-        SettingWidget().resetStaleModularState(context)
+        SettingWidget().resetStaleModularState(context, 0L)
         LdacTileService.requestUpdate(context)
     }
 

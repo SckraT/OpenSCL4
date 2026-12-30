@@ -527,7 +527,9 @@ pub fn client_preset_summary(
     values: HashMap<String, serializable::Setting>,
     last_applied: Option<String>,
 ) -> ClientPresetSummary {
-    let summary = presets::preset_summary(&preset.0, &settings(values), last_applied.as_deref());
+    // The coordinator already checked the connection and the saved record's revision.
+    let owns_mark = last_applied.as_deref() == Some(preset.0.name.as_str());
+    let summary = presets::preset_summary(&preset.0, &settings(values), owns_mark);
     ClientPresetSummary {
         status: format!("{:?}", summary.status),
         fields: summary

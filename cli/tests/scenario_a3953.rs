@@ -38,13 +38,13 @@ mod tests {
     }
 
     #[test]
-    fn pilot_reads_the_virtual_a3953_state() {
-        assert_eq!(pilot("A3953", &[]), snapshot_state());
+    fn scenario_reads_the_virtual_a3953_state() {
+        assert_eq!(scenario("A3953", &[]), snapshot_state());
     }
 
     #[test]
-    fn pilot_cycles_the_a3953_ambient_mode_and_restores_it() {
-        let snapshot = pilot("A3953", &["--cycle-mode"]);
+    fn scenario_cycles_the_a3953_ambient_mode_and_restores_it() {
+        let snapshot = scenario("A3953", &["--cycle-mode"]);
         assert_eq!(snapshot["soundMode"], "Normal");
         assert_eq!(
             snapshot["modeCycle"],
@@ -56,8 +56,8 @@ mod tests {
     }
 
     #[test]
-    fn pilot_applies_and_restores_every_a3953_setting() {
-        let mut snapshot = pilot("A3953", &["--cycle-settings"]);
+    fn scenario_applies_and_restores_every_a3953_setting() {
+        let mut snapshot = scenario("A3953", &["--cycle-settings"]);
         let cycle = snapshot["settingsCycle"]
             .as_object()
             .expect("one result per setting")
@@ -94,8 +94,8 @@ mod tests {
     }
 
     #[test]
-    fn pilot_connects_and_disconnects_back_the_explicit_a3953_peer() {
-        let snapshot = pilot(
+    fn scenario_connects_and_disconnects_back_the_explicit_a3953_peer() {
+        let snapshot = scenario(
             "A3953",
             &[
                 "--mock-scenario",
@@ -123,7 +123,7 @@ mod tests {
 
     #[test]
     fn multipoint_scenario_rejects_an_unrelated_model() {
-        let output = pilot_output(
+        let output = scenario_output(
             "A3954",
             &[
                 "--mock-scenario",
@@ -167,25 +167,25 @@ mod tests {
         handle.close().await.expect("release the virtual link");
     }
 
-    fn pilot(model: &str, args: &[&str]) -> Value {
-        let output = pilot_output(model, args);
+    fn scenario(model: &str, args: &[&str]) -> Value {
+        let output = scenario_output(model, args);
         assert!(
             output.status.success(),
-            "pilot failed: {}",
+            "scenario failed: {}",
             String::from_utf8_lossy(&output.stderr)
         );
-        serde_json::from_slice(&output.stdout).expect("pilot JSON")
+        serde_json::from_slice(&output.stdout).expect("scenario JSON")
     }
 
-    fn pilot_output(model: &str, args: &[&str]) -> Output {
+    fn scenario_output(model: &str, args: &[&str]) -> Output {
         let directory = tempfile::tempdir().expect("isolated configuration");
-        let database = directory.path().join("pilot.sqlite");
+        let database = directory.path().join("scenario.sqlite");
         let output = Command::new(env!("CARGO_BIN_EXE_openscl4-cli"))
-            .args(["pilot", "--mock-model", model])
+            .args(["scenario", "--mock-model", model])
             .args(args)
-            .env("OPENSCQ30_DATABASE_PATH", &database)
+            .env("OPENSCL4_DATABASE_PATH", &database)
             .output()
-            .expect("run the Liberty 4 pilot");
+            .expect("run the Liberty 4 scenario");
         assert!(!database.exists());
         output
     }

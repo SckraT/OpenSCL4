@@ -112,6 +112,18 @@ pub enum PresetStatus {
     NotApplied,
 }
 
+impl PresetStatus {
+    /// Connection and record identity belong to the caller. A confirmed application
+    /// can distinguish two matching records, but never overrides a field mismatch.
+    fn from_match(matches: bool, owns_mark: bool) -> Self {
+        match (matches, owns_mark) {
+            (false, _) => Self::NotApplied,
+            (true, false) => Self::MatchesCurrent,
+            (true, true) => Self::Applied,
+        }
+    }
+}
+
 pub struct PresetSummary<'a> {
     pub fields: Vec<&'a QuickPresetField>,
     pub status: PresetStatus,
@@ -121,16 +133,10 @@ pub struct PresetSummary<'a> {
 pub fn preset_summary<'a>(
     preset: &'a QuickPreset,
     settings: &SettingMap,
-    last_applied: Option<&str>,
+    owns_mark: bool,
 ) -> PresetSummary<'a> {
     let fields = effective_fields(preset, settings);
-    let status = if !matches_fields(&fields, settings) {
-        PresetStatus::NotApplied
-    } else if last_applied == Some(preset.name.as_str()) {
-        PresetStatus::Applied
-    } else {
-        PresetStatus::MatchesCurrent
-    };
+    let status = PresetStatus::from_match(matches_fields(&fields, settings), owns_mark);
     PresetSummary { fields, status }
 }
 
@@ -141,7 +147,7 @@ mod tests {
     use super::*;
 
     fn matches_current(preset: &QuickPreset, settings: &SettingMap) -> bool {
-        preset_summary(preset, settings, None).status == PresetStatus::MatchesCurrent
+        preset_summary(preset, settings, false).status == PresetStatus::MatchesCurrent
     }
 
     const WEAR: SettingId = SettingId::WearingDetection;
@@ -274,15 +280,15 @@ mod tests {
     fn only_the_last_applied_preset_is_applied_when_several_match() {
         assert_eq!(
             PresetStatus::Applied,
-            preset_summary(&anc(), &matching_both(), Some("ANC")).status
+            preset_summary(&anc(), &matching_both(), true).status
         );
         assert_eq!(
             PresetStatus::MatchesCurrent,
-            preset_summary(&equalizer(), &matching_both(), Some("ANC")).status
+            preset_summary(&equalizer(), &matching_both(), false).status
         );
         assert_eq!(
             PresetStatus::MatchesCurrent,
-            preset_summary(&anc(), &matching_both(), None).status
+            preset_summary(&anc(), &matching_both(), false).status
         );
     }
 
@@ -291,17 +297,17 @@ mod tests {
         let changed = toggles(&[(WEAR, false), (VOLUME, false)]);
         assert_eq!(
             PresetStatus::NotApplied,
-            preset_summary(&anc(), &changed, Some("ANC")).status
+            preset_summary(&anc(), &changed, true).status
         );
         assert_eq!(
             PresetStatus::MatchesCurrent,
-            preset_summary(&equalizer(), &changed, Some("ANC")).status
+            preset_summary(&equalizer(), &changed, false).status
         );
         // changing a setting the preset does not use keeps it applied
         let other = toggles(&[(WEAR, true), (VOLUME, true)]);
         assert_eq!(
             PresetStatus::Applied,
-            preset_summary(&anc(), &other, Some("ANC")).status
+            preset_summary(&anc(), &other, true).status
         );
     }
 

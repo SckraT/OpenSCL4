@@ -270,7 +270,7 @@ sub-modes; `A3955` `immersiveExperience`; `A3909` `batteryLevelLeft`). Эти
   `CompanionPresenceService` (присутствие, Android 12+),
   `AutoConnectPresence` / `AutoConnectStart` (загрузка и обновление).
 - **Хранилища**: `OpenSCQ30SessionModule` открывает
-  `dataDir/openscq30_lib.sqlite` (`OpenSCQ30Database`: `paired_device`,
+  `dataDir/openscq30_lib.sqlite` (`SqliteDatabase`: `paired_device`,
   `quick_preset`, `equalizer_profile` — эти три таблицы создаёт
   `lib/src/storage/migrations/0.sql`); Room `AppDatabase` версии 13
   (`custom_equalizer_profile` — отдельно от sqlite `equalizer_profile` — и
@@ -394,7 +394,7 @@ sub-modes; `A3955` `immersiveExperience`; `A3909` `batteryLevelLeft`). Эти
   команду `ModularSessionService.writeSetting`; штатный Android его пока не читает.
   `docs/model-parity-1.2.json` (`demoSettings`, `coreCoverage`) и
   `docs/model-parity-surfaces.json` — вход и источник полноты матрицы.
-- **Хранилища**: `OpenSCQ30Database` (`lib/src/storage/`, sqlite
+- **Хранилища**: `SqliteDatabase` (`lib/src/storage/`, sqlite
   `paired_device`, `quick_preset`, `equalizer_profile`; ровно эти три таблицы
   создаёт `lib/src/storage/migrations/0.sql`, а `profile_migration` — не
   таблица, а Rust-модуль миграции) разделяется с Desktop/CLI по формату; Room

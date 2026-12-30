@@ -1,4 +1,34 @@
 {
+  ".agents/skills/device-protocol/SKILL.md": {
+    "owner": "#589",
+    "reason": "The new CLI storage entry and runnable command still use the current Cargo package name.",
+    "review": "Remove the old package name during #589.",
+    "sha256": "bf4aefaec6e5b06345dee54f76d93d53a4ff2e5a9bf17f4b4b4436cfd0a3f1c9"
+  },
+  ".agents/skills/openscl4-checks/SKILL.md": {
+    "owner": "#589",
+    "reason": "The scenario test targets changed, but the current Cargo package names have not been migrated.",
+    "review": "Update the Cargo package names and exact test commands in #589; review any remaining Desktop references in their own tasks.",
+    "sha256": "40002955fb98ad629d3bd84b2d04d6260a47df79442feeaadaab02a49caa7ad3"
+  },
+  ".github/workflows/test-windows.yml": {
+    "owner": "#589",
+    "reason": "The scenario test targets changed, but the current Cargo package names have not been migrated.",
+    "review": "Update the Cargo package names and exact test commands in #589; review any remaining Desktop references in their own tasks.",
+    "sha256": "fd29febb69e8a1e70ff71575b1b25995c0627903e3290ba6fe3daaef49baaf01"
+  },
+  ".github/workflows/test.yml": {
+    "owner": "#589",
+    "reason": "The scenario test targets changed, but the current Cargo package names have not been migrated.",
+    "review": "Update the Cargo package names and exact test commands in #589; review any remaining Desktop references in their own tasks.",
+    "sha256": "c634a9996df0db46b9c3c6ffeb93e6848b8d568e2d502d43318b04066f56e0b7"
+  },
+  "CHANGELOG.md": {
+    "owner": "#570",
+    "reason": "Release notes identify the removed CLI command and database override so users can update scripts.",
+    "review": "Retain the release migration notice and recheck other active commands in #592.",
+    "sha256": "e1d03e73ab342019a63e8e8f1aa140559ad9483a1eb07e61a8cdf01986a94c73"
+  },
   "README.md": {
     "owner": "#555",
     "reason": "Original project attribution and link to Kyle Scheuing and contributors.",
@@ -29,17 +59,41 @@
     "review": "Remove with the Kotlin and namespace migration in #591.",
     "sha256": "50957217593a66d2f83066bac325549d3b1ea7d719f920bfec67d3a389b89be4"
   },
+  "android/app/src/androidTest/java/com/oppzippy/openscq30/ModularSystemSurfacesInstrumentedTest.kt": {
+    "owner": "#587",
+    "reason": "Tile checks address the current snapshot through the existing tile singleton.",
+    "review": "Review these exact references with the Android name migration in #587 and package migration in #591.",
+    "sha256": "901a4ab347608f49c18e08a18e975b7c9978b1cfdb064662612b96889cff1cc4"
+  },
+  "android/app/src/androidTest/java/com/oppzippy/openscq30/SavedDatabaseRecoveryUiTest.kt": {
+    "owner": "#571",
+    "reason": "The existing Android namespace and saved-database recovery fixture keep the deployed identifiers until staged migration.",
+    "review": "Recheck the generated bindings and user recovery with #587 and #591.",
+    "sha256": "37fc90216195deb027f0c24442069218a6c76edc254c486f3618905a51340909"
+  },
   "android/app/src/androidTest/java/com/oppzippy/openscq30/SoundNavigationTest.kt": {
     "owner": "#591",
     "reason": "Test coverage. Preset selection and navigation use the current Android namespace.",
     "review": "Remove with the Kotlin and namespace migration in #591.",
     "sha256": "5ff03a29b656568c7714219513685a8f10707d461d24c69dccf5d0531db8c2d5"
   },
+  "android/app/src/main/java/com/oppzippy/openscq30/OpenSCQ30Application.kt": {
+    "owner": "#591",
+    "reason": "System-surface migration still references the current Kotlin namespace, existing resources, and session types.",
+    "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
+    "sha256": "8501c4cd55f6fe07665af42210f9004fdade79f0acc1d9b436a521afbd1f6ebe"
+  },
   "android/app/src/main/java/com/oppzippy/openscq30/features/autoconnect/AutoConnectCoordinator.kt": {
     "owner": "#587",
     "reason": "The stored preset mark and record checks use existing session, publication and outcome types.",
     "review": "Remove session references with #587 and reassess package imports for #591.",
     "sha256": "3ca78f815994ab03288bfcb7198f9fea6019ecf3c1e47caf6864327c88d73347"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/features/autoconnect/AutoConnectService.kt": {
+    "owner": "#591",
+    "reason": "System-surface migration still references the current Kotlin namespace, existing resources, and session types.",
+    "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
+    "sha256": "ce8bfb4021013108a04f5235bee9f34d8154e20be933185f7751469e1932b455"
   },
   "android/app/src/main/java/com/oppzippy/openscq30/features/migration/LegacyProfileMigration.kt": {
     "owner": "#591",
@@ -53,23 +107,53 @@
     "review": "Reassess with #587 and #591; keep the exact 1.x filename where required for direct updates.",
     "sha256": "9db803510c945058325b25b85623ea118b4181fbdec58c474e5d6c01e1848391"
   },
+  "android/app/src/main/java/com/oppzippy/openscq30/features/modular/ModularDeviceNotification.kt": {
+    "owner": "#591",
+    "reason": "System-surface migration still references the current Kotlin namespace, existing resources, and session types.",
+    "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
+    "sha256": "37e0b0d282895a2ae7b4a32cbe90e67c23e4db74845f09c8ad55b3bb6ee118bf"
+  },
   "android/app/src/main/java/com/oppzippy/openscq30/features/modular/ModularDeviceService.kt": {
     "owner": "#591",
     "reason": "The displayed record and generation use the current generated UniFFI target import.",
     "review": "Remove with the Kotlin and namespace migration in #591.",
     "sha256": "e16d231c2eec3a188ab125378f15e3c7049232cb87ce8cd0927d0cb7522d78aa"
   },
+  "android/app/src/main/java/com/oppzippy/openscq30/features/modular/ModularPilotAction.kt": {
+    "owner": "#587",
+    "reason": "Keep the exact two Intent extra keys used by installed notifications and widgets.",
+    "review": "Review these exact references with the Android name migration in #587 and package migration in #591.",
+    "sha256": "98bc44ffda1ca1266ac090f128706591c462998e42642b73c2d6821b24f44c28"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/features/modular/ModularPilotActionReceiver.kt": {
+    "owner": "#587",
+    "reason": "The existing action receiver reads the same extra keys and validates the displayed snapshot and open ID.",
+    "review": "Review these exact references with the Android name migration in #587 and package migration in #591.",
+    "sha256": "6337179fa9c260c79bae77fb95b73a2b1bbff97655e2157543b313d91c2fa78a"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/features/modular/ModularPilotSurfacePresenter.kt": {
+    "owner": "#591",
+    "reason": "System-surface migration still references the current Kotlin namespace, existing resources, and session types.",
+    "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
+    "sha256": "c5ad65877686102db8d404007144ec02cd0241ff9209b846beffdc84c309957e"
+  },
   "android/app/src/main/java/com/oppzippy/openscq30/features/modular/ModularPilotViewModel.kt": {
     "owner": "#587",
-    "reason": "The stored preset mark and record checks use existing session, publication and outcome types.",
-    "review": "Remove session references with #587 and reassess package imports for #591.",
-    "sha256": "b6a059417e61f3d729e817d645ea4b59968da87f2d5bf6905172f4cf3927b267"
+    "reason": "The view model uses existing typed mode options and result conversions for renamed command calls.",
+    "review": "Review these exact references with the Android name migration in #587 and package migration in #591.",
+    "sha256": "92e2fc0f234ea25ad27b593e7945f272f873e3408e861bbedd070a67aa7a3a1e"
   },
   "android/app/src/main/java/com/oppzippy/openscq30/features/modular/ModularSessionBridge.kt": {
     "owner": "#591",
     "reason": "The displayed record and generation use the current generated UniFFI target import.",
     "review": "Remove with the Kotlin and namespace migration in #591.",
     "sha256": "9a90133dac2bc4eab17cd5045fb5c2e11a3d6f20b1ce1fe4cb3a4d244fd68a0d"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/features/modular/ModularSettingsWriter.kt": {
+    "owner": "#587",
+    "reason": "The setting queue and peer refresh callbacks still use the current screen state and outcome types.",
+    "review": "Review these exact references with the Android name migration in #587 and package migration in #591.",
+    "sha256": "fc85dcde7b19308be2d707a8e029b687e33b0754f2cbb732f3406bb8dbfb4525"
   },
   "android/app/src/main/java/com/oppzippy/openscq30/features/modular/SavedDevicesCatalog.kt": {
     "owner": "#591",
@@ -89,6 +173,24 @@
     "review": "Remove with the Kotlin and namespace migration in #591.",
     "sha256": "5d96e4929cab46dc134fa089515c05b9683c5ec47e297a7cafc00ff836d752c7"
   },
+  "android/app/src/main/java/com/oppzippy/openscq30/features/soundcoredevice/service/DeviceService.kt": {
+    "owner": "#591",
+    "reason": "System-surface migration still references the current Kotlin namespace, existing resources, and session types.",
+    "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
+    "sha256": "aa42d9e8b1f03178ed8b93d120f8e2403075cebb8e4ada9d0d25ca6a4773bbca"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/features/soundcoredevice/service/DeviceStartAdmission.kt": {
+    "owner": "#591",
+    "reason": "The device start admission and its regression test share the existing Android application package until the staged rename.",
+    "review": "Remove this exception when the package and directory are migrated in #591.",
+    "sha256": "4571d26f2c08722c4ec988f23b2fc0d51c5eecfa54ecb47c3dde62c29795a7f3"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/features/statusnotification/SystemNotificationChannels.kt": {
+    "owner": "#572",
+    "reason": "The two deployed notification channel IDs are platform-persisted user choices; changing IDs would lose a disabled channel.",
+    "review": "Retain stable external IDs across #591; #593 verifies this compatibility exception.",
+    "sha256": "6a5a1be61c56da09ff2e236bf8627ba794d393ef3ea5e06441f98087888f8d68"
+  },
   "android/app/src/main/java/com/oppzippy/openscq30/lib/hilt/AndroidDatabasePath.kt": {
     "owner": "#591",
     "reason": "The Android SQLite migration and tests use the current Kotlin namespace, generated bindings, and existing localized resource identifiers.",
@@ -97,9 +199,9 @@
   },
   "android/app/src/main/java/com/oppzippy/openscq30/ui/OpenSCQ30RootViewModel.kt": {
     "owner": "#587",
-    "reason": "The displayed record and generation use the current generated UniFFI target import.",
+    "reason": "The current generated command targets and the authenticated service start use the installed Android namespace.",
     "review": "Remove session references with #587 and reassess package imports for #591.",
-    "sha256": "147c20a9fb020be35a4e3266cb3c935e450f21d47f485c0b20918c4803d46a3a"
+    "sha256": "d2507bd4ee2b8b94a1bc7d916cdd897860719068f27c6a3ade9bd3e3012e7f3c"
   },
   "android/app/src/main/java/com/oppzippy/openscq30/ui/deviceselection/DeviceSelectionScreen.kt": {
     "owner": "#591",
@@ -112,6 +214,30 @@
     "reason": "The Android SQLite migration and tests use the current Kotlin namespace, generated bindings, and existing localized resource identifiers.",
     "review": "Reassess with #587 and #591; keep the exact 1.x filename where required for direct updates.",
     "sha256": "b0773c14a9fd830b1e046caecd8788281aeba024e5b150c7ee03095fe14e07e1"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/widget/PinnedWidgetInitialization.kt": {
+    "owner": "#572",
+    "reason": "The literal worker name and prior cached JSON are required for direct updates that skip the transition release.",
+    "review": "Retain worker mapping and legacy fixtures until supported direct upgrades are verified or retired in #591/#593.",
+    "sha256": "043d5774851d118ad47d33d0946ed90eee5b7f2f9831dcc8daf0912cc21e9b53"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/widget/SettingWidget.kt": {
+    "owner": "#591",
+    "reason": "System-surface migration still references the current Kotlin namespace, existing resources, and session types.",
+    "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
+    "sha256": "bce4ba126c16153d7e922f24ab4a613fe503ecea64906dca39e2ccb8d3ada16d"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/widget/SettingWidgetWorkerFactory.kt": {
+    "owner": "#591",
+    "reason": "System-surface migration still references the current Kotlin namespace, existing resources, and session types.",
+    "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
+    "sha256": "3f7a9a03ebabcedd2422f2b00d9bfa016a806baec06a667de3449bf027307ba6"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/widget/WidgetProjection.kt": {
+    "owner": "#591",
+    "reason": "System-surface migration still references the current Kotlin namespace, existing resources, and session types.",
+    "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
+    "sha256": "4bdf994cd1779e97bed9c230041bc37470e0066bd59277365c07b8ef22e7dee4"
   },
   "android/app/src/main/res/values/strings.xml": {
     "owner": "#555",
@@ -139,9 +265,9 @@
   },
   "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ClosedModeSystemSurfacesRobolectricTest.kt": {
     "owner": "#587",
-    "reason": "Test coverage. The stored preset mark and record checks use existing session, publication and outcome types.",
+    "reason": "Test coverage of session revisions, old worker names and installed notification channels.",
     "review": "Remove session references with #587 and reassess package imports for #591.",
-    "sha256": "510b45787db9cff59d718748cece639d02f3f9bf101e391233ea76ed6a01468f"
+    "sha256": "4c429659d02f19d944e04f5d6860b7849fa4e6dacbf7c35e2a60377e74866ae8"
   },
   "android/app/src/test/java/com/oppzippy/openscq30/features/modular/FakeModularSessionBridge.kt": {
     "owner": "#591",
@@ -155,17 +281,59 @@
     "review": "Remove with the Kotlin and namespace migration in #591.",
     "sha256": "19fa2d5430fea1661875138072e4d0c352372227908ab5254f6f22b87168fec3"
   },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularPilotActionTest.kt": {
+    "owner": "#587",
+    "reason": "Assert the exact existing URI and Intent extra keys before any platform identifier migration.",
+    "review": "Review these exact references with the Android name migration in #587 and package migration in #591.",
+    "sha256": "09856487274ad045f4c4e247c87e8448f0f85a5d5232c684e8d6694b6d08a87a"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularPilotDeviceSwitchTest.kt": {
+    "owner": "#591",
+    "reason": "System-surface migration still references the current Kotlin namespace, existing resources, and session types.",
+    "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
+    "sha256": "009117d64d712e91066cf17dba7f567a9acb4fcc08dfce2194ee2807b0d87442"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularPilotMappingTest.kt": {
+    "owner": "#587",
+    "reason": "The existing message resource is shared by two distinct failure variants that must remain typed.",
+    "review": "Review these exact references with the Android name migration in #587 and package migration in #591.",
+    "sha256": "f9ffbe470013d4795005fb302ac1c38931e46682d79573f6e7d2a73b0ff57200"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularPilotPhoneLinkTest.kt": {
+    "owner": "#587",
+    "reason": "The existing screen projection checks a replaced token even when the new connection restarts at generation one.",
+    "review": "Review these exact references with the Android name migration in #587 and package migration in #591.",
+    "sha256": "8fca03e24122157fc9184a3a913ee12abd70b94e61343bc7f1d2b33f2017b02a"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularPilotSettingsTest.kt": {
+    "owner": "#587",
+    "reason": "The renamed mode command still consumes the current screen mode type.",
+    "review": "Review these exact references with the Android name migration in #587 and package migration in #591.",
+    "sha256": "d7479d057e9c5db13a0ca3541a4da9eaa38d902a08db04d4debcdac4f8b8a41f"
+  },
   "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularPilotStoredPresetTargetTest.kt": {
     "owner": "#587",
     "reason": "Test coverage. The stored preset mark and record checks use existing session, publication and outcome types.",
     "review": "Remove session references with #587 and reassess package imports for #591.",
     "sha256": "d57dd1e69ac26645f0a711cda5a9a37e0e63112578c623b110d5733274e2c04a"
   },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularPilotSurfaceTest.kt": {
+    "owner": "#591",
+    "reason": "System-surface migration still references the current Kotlin namespace, existing resources, and session types.",
+    "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
+    "sha256": "f9c5fb356276ea50fabc9768de763cc2b2a25817214b9271136ab3d0ee0f4416"
+  },
   "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularSavedDevicesCatalogTest.kt": {
     "owner": "#591",
     "reason": "The Android SQLite migration and tests use the current Kotlin namespace, generated bindings, and existing localized resource identifiers.",
     "review": "Reassess with #587 and #591; keep the exact 1.x filename where required for direct updates.",
     "sha256": "1d776c30b65a51d98594d9256752f14f519bdf9ba336a044429813eb1aa69fea"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularSettingsWriterTest.kt": {
+    "owner": "#587",
+    "reason": "The writer uses the existing accepted outcome independently of confirmation by fresh state.",
+    "review": "Review these exact references with the Android name migration in #587 and package migration in #591.",
+    "sha256": "8f909ef951d9cff090350027e72c294ffc6ddb2fa0ff850c5f388dc7fdca313a"
   },
   "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularStoredProfileActionsTest.kt": {
     "owner": "#591",
@@ -175,15 +343,39 @@
   },
   "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularSystemSurfacesTest.kt": {
     "owner": "#587",
-    "reason": "Test coverage. The stored preset mark and record checks use existing session, publication and outcome types.",
-    "review": "Remove session references with #587 and reassess package imports for #591.",
-    "sha256": "9c53424a56f439b0997d8c15aef2ef46522d13243f9f169c333ef2d56136d7eb"
+    "reason": "The displayed action and its submission checks use the current session handler and outcome types.",
+    "review": "Review these exact references with the Android name migration in #587 and package migration in #591.",
+    "sha256": "05c80abddf4066210e6659b192b763f8d5d2a14ac375828e50c3abd2a37bdad2"
   },
   "android/app/src/test/java/com/oppzippy/openscq30/features/modular/StoredPresetPublicationTest.kt": {
     "owner": "#587",
     "reason": "Test coverage. The stored preset mark and record checks use existing session, publication and outcome types.",
     "review": "Remove session references with #587 and reassess package imports for #591.",
     "sha256": "b707d78a16132acb0159610b420e383df04a4333d745cb225f51f0367ee24b19"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/quicksettings/LdacTileServicePhoneLinkTest.kt": {
+    "owner": "#591",
+    "reason": "The tile tests exercise both phone link state and displayed revisions of the current service.",
+    "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
+    "sha256": "ecd125b8fdab184405a23a0e2e99df7f2172f418de58865fc50b172be51983dc"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/soundcoredevice/service/DeviceServiceConnectionsTest.kt": {
+    "owner": "#572",
+    "reason": "Tests read the current service projection to verify stale delivery and manual selection priority.",
+    "review": "Reassess coordinator/session symbol references in #587 and package references in #591.",
+    "sha256": "cd0b053951c911b2d34a99a0094da69c78017c23fb2fbfd9e2e639edf577b817"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/soundcoredevice/service/DeviceServiceForegroundNotificationTest.kt": {
+    "owner": "#572",
+    "reason": "The stale widget start regressions exercise the existing coordinator and process identity under their staged technical names.",
+    "review": "Reassess coordinator/session symbol references in #587 and package references in #591.",
+    "sha256": "7e6229552f5a60c49c6b65baaf782c6fc843809b0c39cb6b8e52478ff4400f30"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/soundcoredevice/service/DeviceStartAdmissionTest.kt": {
+    "owner": "#591",
+    "reason": "The device start admission and its regression test share the existing Android application package until the staged rename.",
+    "review": "Remove this exception when the package and directory are migrated in #591.",
+    "sha256": "0ddd3606a8276355610e978b77b710158fe81e9f56d6a5a29232227827c60d24"
   },
   "android/app/src/test/java/com/oppzippy/openscq30/ui/OpenSCQ30RootViewModelTest.kt": {
     "owner": "#587",
@@ -197,17 +389,107 @@
     "review": "Remove with the Kotlin and namespace migration in #591.",
     "sha256": "90c334cca0a7e61f382ae0f6af49548dcaf6eb1538b87b5902e3d51afb2cd262"
   },
+  "android/app/src/test/java/com/oppzippy/openscq30/widget/SettingWidgetStateTest.kt": {
+    "owner": "#591",
+    "reason": "System-surface migration still references the current Kotlin namespace, existing resources, and session types.",
+    "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
+    "sha256": "3167eab2e4eb32e3b8151a69489248bff0db928f75cf674543750777a626ba8c"
+  },
+  "android/app/src/test/resources/widget/legacy-connected.json": {
+    "owner": "#572",
+    "reason": "The literal worker name and prior cached JSON are required for direct updates that skip the transition release.",
+    "review": "Retain worker mapping and legacy fixtures until supported direct upgrades are verified or retired in #591/#593.",
+    "sha256": "1fabfce0d61bebe1cc2d1796330878f1482f4d905b913614446afb45f78d5be8"
+  },
+  "android/app/src/test/resources/widget/legacy-modular.json": {
+    "owner": "#572",
+    "reason": "The literal worker name and prior cached JSON are required for direct updates that skip the transition release.",
+    "review": "Retain worker mapping and legacy fixtures until supported direct upgrades are verified or retired in #591/#593.",
+    "sha256": "a4c7edd5c592633b1e0767cb18de690c98392584186a3c4e5dcb10ce65b7fdf9"
+  },
   "android/src/modular/saved_devices.rs": {
     "owner": "#589",
     "reason": "The new Android resolver uses the current shared Rust package.",
     "review": "Remove the old package name in #589; do not remove legacy storage compatibility.",
     "sha256": "5adfa78bc1eebbf54eefd1612a6a3ad8ee6dad2cd9506c255b3faca12f39fc6e"
   },
+  "android/src/modular/saved_devices_tests.rs": {
+    "owner": "#571",
+    "reason": "The existing Android namespace and saved-database recovery fixture keep the deployed identifiers until staged migration.",
+    "review": "Recheck the generated bindings and user recovery with #587 and #591.",
+    "sha256": "ed3d80b5a58df7bda4b514e8235e79f96b26f110c35cf412750a9c36f28252fd"
+  },
+  "cli/resources/manual/openscl4-cli.1": {
+    "owner": "#570",
+    "reason": "The transition instructions identify the removed database override and distinguish the original-client path from the new CLI path.",
+    "review": "Retain the release migration notice and recheck other active commands in #592.",
+    "sha256": "82438471eb617826c03fde1509c54782e97d8f9105998141428eb68ce9339c3f"
+  },
+  "cli/src/cli.rs": {
+    "owner": "#589",
+    "reason": "The explicit CLI import and session commands use the current shared library crate until its coordinated rename.",
+    "review": "Remove the old package name during #589.",
+    "sha256": "ee07e746a2a95925e9c5fb7fbf48004ee68dcf3bcfbdfab48327a2fbd5ffda01"
+  },
+  "cli/tests/command_name.rs": {
+    "owner": "#569",
+    "reason": "Negative compatibility test invokes or checks absence of the removed subcommand; existing Desktop aliases have separate scope.",
+    "review": "Retain the negative test to prevent reintroduction of the removed subcommand; update remaining Desktop aliases in #579.",
+    "sha256": "b7048f6e6edcb31b693c8a68a079dfa07452933c4dda54eeef046d6aa03c432b"
+  },
+  "cli/tests/saved_devices.rs": {
+    "owner": "#570",
+    "reason": "Negative environment and directory tests prove the former override and original-client database are never selected.",
+    "review": "Retain the negative isolation tests; review deliberate remaining references in #593.",
+    "sha256": "2bed47cff9a6e046af06a535a1bcf05afdf0486b4972b54821abb639ee71f9a6"
+  },
+  "desktop/src/pilot/app_wiring.rs": {
+    "owner": "#585",
+    "reason": "The existing Desktop bindings use their current path and crate names; only the SQLite storage type changes.",
+    "review": "Reconcile path and crate references in #585 and #589 without changing the existing Desktop migration.",
+    "sha256": "4acc7fab3208c102439f493f54f42ab7a5c5fcfeb940872f06031c0ecb5110a9"
+  },
+  "desktop/src/pilot/devices.rs": {
+    "owner": "#585",
+    "reason": "The existing Desktop bindings use their current path and crate names; only the SQLite storage type changes.",
+    "review": "Reconcile path and crate references in #585 and #589 without changing the existing Desktop migration.",
+    "sha256": "80a6ebef6294e99772426db1c5d9d8c2a5d82ba3b7767e62dd62883fe95abc85"
+  },
+  "desktop/src/pilot/migration.rs": {
+    "owner": "#585",
+    "reason": "The existing Desktop bindings use their current path and crate names; only the SQLite storage type changes.",
+    "review": "Reconcile path and crate references in #585 and #589 without changing the existing Desktop migration.",
+    "sha256": "76237d5aa1209387a4ef6e419d981af6410a38e1e53a338308234d2a0d6cda91"
+  },
+  "desktop/tests/entrypoint.rs": {
+    "owner": "#569",
+    "reason": "Public executable regression tests explicitly reject the retired command and use the current shared crate for a temporary SQLite import.",
+    "review": "Retain the negative test to prevent reintroduction of the removed subcommand; update remaining Desktop aliases in #579.",
+    "sha256": "cdec65a0c2add25a70747e5b8cee4b120d628b5e1f800170b49621b140536a34"
+  },
+  "desktop/tests/windows_console.rs": {
+    "owner": "#569",
+    "reason": "Negative compatibility test invokes or checks absence of the removed subcommand; existing Desktop aliases have separate scope.",
+    "review": "Retain the negative test to prevent reintroduction of the removed subcommand; update remaining Desktop aliases in #579.",
+    "sha256": "f5f1075fa1f0c2fd91185704e8aae83199fbc5b4af8e8e19e380c650bdae70dd"
+  },
   "desktop/ui/pages/settings.slint": {
     "owner": "#555",
     "reason": "Original project attribution and link to Kyle Scheuing and contributors.",
     "review": "Recheck the credit and link whenever the text or location changes.",
     "sha256": "015efe9c4697f1ed79997d7043b8a5402502bdf324bec347c7b1f8326e75a6ca"
+  },
+  "docs/build-release.md": {
+    "owner": "#570",
+    "reason": "The transition instructions identify the removed database override and distinguish the original-client path from the new CLI path.",
+    "review": "Retain the release migration notice and recheck other active commands in #592.",
+    "sha256": "1f50bdcabfd37384ec15e4a1985f61ed1562b211d2bbda01a34706665480ba1e"
+  },
+  "docs/development.md": {
+    "owner": "#570",
+    "reason": "Runnable examples use the current Cargo package names. Migration instructions identify the retired database override and distinguish the original-client path from the new CLI path.",
+    "review": "Retain the release migration notice and recheck other active commands in #592.",
+    "sha256": "4465315526925d04affc0a78194804584d00805fd0467772a04e04b30d655651"
   },
   "docs/evidence/431-android-a6-acceptance.md": {
     "owner": "#591",
@@ -226,6 +508,24 @@
     "reason": "Original image paths pinned to their historical Git objects.",
     "review": "Revalidate the archive links and checksums if the index changes.",
     "sha256": "698d73cfad6b82125885ce0f127190f163ec47609dcbee96818beb82ab746447"
+  },
+  "docs/model-parity-1.2-acceptance.md": {
+    "owner": "#592",
+    "reason": "The historical capture references stay on their original revisions while current scenario command and test links are corrected.",
+    "review": "Keep historical evidence pinned; review active references again in #592.",
+    "sha256": "3a254270b1cf52afdde413fc5350642380c1d13939674ddf45b192f47beb78f8"
+  },
+  "docs/model-parity-1.2.json": {
+    "owner": "#592",
+    "reason": "The historical capture references stay on their original revisions while current scenario command and test links are corrected.",
+    "review": "Keep historical evidence pinned; review active references again in #592.",
+    "sha256": "7163043f75b458d1315a2fc333ca5eb3b339a66a164793f37463ed638c252519"
+  },
+  "docs/model-parity-android.md": {
+    "owner": "#571",
+    "reason": "The Android SQLite path remains unchanged while its native storage type reference is updated.",
+    "review": "Update the Android database path in #571; preserve the schema evidence.",
+    "sha256": "5e22c217017e00ab9d9602784cac7dae5ffc95441322d33cada7f86403887f1e"
   },
   "docs/model-parity-exceptions.md": {
     "owner": "#585",
@@ -261,7 +561,7 @@
     "owner": "#593",
     "reason": "The registry keys name existing Android source paths for the staged session and package migrations.",
     "review": "Recompute on each path change and drop this entry with the last affected key in #587 and #591.",
-    "sha256": "3336eb7c72dfce15f1fa5d70946abd699b6dce9a69ffa2fcd0942a24b477ad55"
+    "sha256": "1a6d6ac68977e562b3ad9c54107215e66729cf3e0d1b871e3cc0a2a22b04b0fc"
   },
   "scripts/dedup_metrics.py": {
     "owner": "#553",
@@ -269,16 +569,10 @@
     "review": "Remove the old selection when comparison with the pre-migration snapshot is retired.",
     "sha256": "e9d99903c774ade73dd4613b578773c74b77182fd29ee78031fa40ffb0ba8122"
   },
-  "android/app/src/androidTest/java/com/oppzippy/openscq30/SavedDatabaseRecoveryUiTest.kt": {
-    "owner": "#571",
-    "reason": "The existing Android namespace and saved-database recovery fixture keep the deployed identifiers until staged migration.",
-    "review": "Recheck the generated bindings and user recovery with #587 and #591.",
-    "sha256": "37fc90216195deb027f0c24442069218a6c76edc254c486f3618905a51340909"
-  },
-  "android/src/modular/saved_devices_tests.rs": {
-    "owner": "#571",
-    "reason": "The existing Android namespace and saved-database recovery fixture keep the deployed identifiers until staged migration.",
-    "review": "Recheck the generated bindings and user recovery with #587 and #591.",
-    "sha256": "ed3d80b5a58df7bda4b514e8235e79f96b26f110c35cf412750a9c36f28252fd"
+  "scripts/tests/test_public_command.py": {
+    "owner": "#593",
+    "reason": "The check must recognize and reject invocations of the former command as well as the new scenario name used with the former executable.",
+    "review": "Retain the negative former-name command check in #593.",
+    "sha256": "4b140c8d0179fe653534cadf0b631d6619008ead3966dc54b4ea7a87d2230021"
   }
 }

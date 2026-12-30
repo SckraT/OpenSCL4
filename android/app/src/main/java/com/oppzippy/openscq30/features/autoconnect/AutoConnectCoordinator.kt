@@ -142,9 +142,11 @@ class AutoConnectCoordinator internal constructor(
         macAddress: String,
         fromSystemEvent: Boolean,
         systemObservation: Long?,
+        expectedRevision: Long?,
         confirm: (Boolean) -> Boolean,
     ) = pilot.requestSavedOpen(
         canonicalMacAddress(macAddress),
+        expectedRevision = expectedRevision,
         fromSystemEvent = fromSystemEvent,
         confirm = confirm,
         systemObservation = systemObservation,
@@ -334,6 +336,9 @@ class AutoConnectCoordinator internal constructor(
 
                 is Event.SavedDeviceOpen -> {
                     if (event.expectedRevision != null && event.expectedRevision != pilotSequence()) {
+                        // A widget's old disconnected projection may be replaced
+                        // after service admission but before this serialized queue.
+                        event.confirm?.invoke(false)
                         return
                     }
                     onSavedDeviceOpen(event)
@@ -894,6 +899,13 @@ class AutoConnectCoordinator internal constructor(
             // The final revision of a released session carries no token: it is the closing revision of a
             // session this queue already ended, not a new state to publish or recover from.
             if (published.token == null && view.connection !is ModularConnection.Closed) {
+                return
+            }
+            // The opening attempt can publish Ready before its collector event reaches this queue.
+            // Publishing the same revision twice would invalidate actions on the just-displayed view.
+            if (phase == Phase.Active && view.connection is ModularConnection.Ready &&
+                published.token == currentToken && view == _view.value
+            ) {
                 return
             }
             when (phase) {

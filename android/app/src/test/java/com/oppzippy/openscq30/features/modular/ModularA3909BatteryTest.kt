@@ -194,6 +194,51 @@ class ModularA3909BatteryTest {
         }
     }
 
+    @Test(timeout = 60_000)
+    fun writeSettingConfirmsAnA3909FactoryPresetButOnlyAcknowledgesCustomGains() = runBlocking {
+        val service = ModularSessionService()
+        val connector = A3909ScriptedConnector(StateVariant(twsConnected = true, left = 5, right = 5))
+        val storeDirectory = configureProfileStore(service)
+        try {
+            service.openReal(ModularRfcommTarget(ADDRESS, TEST_SERVICE_UUID, false), connector)
+            val ready = awaitReady(service)
+            val factory = service.writeSetting(
+                sessionToken = ready.sessionToken,
+                snapshotRevision = ready.revision,
+                settingId = "presetEqualizerProfile",
+                valueJson = """{"type":"string","value":"Acoustic"}""",
+            ) as ModularWriteResult.Applied
+            assertEquals(1, requireNotNull(factory.snapshot.equalizer).presetId.toInt())
+            val current = awaitDirectView(service) {
+                it.revision > ready.revision &&
+                    it.connection is ModularConnection.Ready
+            }
+            assertEquals("01 01", connector.commands.last())
+            val custom = service.writeSetting(
+                sessionToken = current.sessionToken,
+                snapshotRevision = current.revision,
+                settingId = "volumeAdjustments",
+                valueJson = """{"type":"i16Vec","value":[-6,-3,0,3,6,-1,1,2]}""",
+            ) as ModularWriteResult.Accepted
+            assertTrue(
+                "an ACK cannot supply the requested gains as a fresh reading",
+                custom.snapshot.equalizer?.gainsTenths != listOf(-60, -30, 0, 30, 60, -10, 10, 20),
+            )
+
+            // Each 02 81 body contains the preset id and two eight-band channels in whole dB + 12.
+            val acoustic = listOf(16, 13, 14, 14, 16, 16, 16, 14)
+            val gains = listOf(6, 9, 12, 15, 18, 11, 13, 14)
+            assertEquals(
+                listOf(listOf(1, 0) + acoustic + acoustic, listOf(0xfe, 0xfe) + gains + gains),
+                connector.presetWriteBodies.map { body -> body.map { it.toInt() and 0xff } },
+            )
+        } finally {
+            runCatching { service.closeSession() }
+            runCatching { service.destroy() }
+            storeDirectory.toFile().deleteRecursively()
+        }
+    }
+
     private suspend fun runVariant(context: String, variant: StateVariant, expectNoWrites: Boolean) {
         val service = ModularSessionService()
         val connector = A3909ScriptedConnector(variant)

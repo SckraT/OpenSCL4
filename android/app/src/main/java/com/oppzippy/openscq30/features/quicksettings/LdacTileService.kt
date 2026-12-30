@@ -95,10 +95,12 @@ class LdacTileService : TileService() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var listening: Job? = null
+    private var displayedState: ModularLdacTileState? = null
 
     override fun onStartListening() {
         super.onStartListening()
         listening?.cancel()
+        displayedState = null
         listening = scope.launch {
             ModularPilotTile.state.collect { update(it) }
         }
@@ -110,6 +112,11 @@ class LdacTileService : TileService() {
         super.onStopListening()
     }
 
+    override fun onTileRemoved() {
+        displayedState = null
+        super.onTileRemoved()
+    }
+
     override fun onDestroy() {
         // calls onStopListening when the tile is still listening
         super.onDestroy()
@@ -118,7 +125,9 @@ class LdacTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        val modular = ModularPilotTile.state.value ?: return
+        // The launcher may show a tile from before a process update. A new service has not rendered
+        // that state; never reinterpret an old click as a toggle on the current session.
+        val modular = displayedState ?: return
         if (!modular.writable) return
         val sessionToken = modular.sessionToken
         if (sessionToken == null) {
@@ -126,7 +135,7 @@ class LdacTileService : TileService() {
             Toast.makeText(applicationContext, R.string.modular_pilot_tile_rejected, Toast.LENGTH_SHORT).show()
             return
         }
-        val revision = modular.viewRevision
+        val snapshotRevision = modular.snapshotRevision
         scope.launch {
             // The published tile state can lag the monitor: ask the same live phone-link gate as the
             // screen and the system surfaces before writing, and again before calling the result applied.
@@ -146,8 +155,8 @@ class LdacTileService : TileService() {
                 modularService.writeSetting(
                     settingId = "ldac",
                     value = (!modular.enabled).toValue(),
-                    expectedRevision = revision,
-                    expectedSession = sessionToken,
+                    snapshotRevision = snapshotRevision,
+                    sessionToken = sessionToken,
                 )
             } catch (_: Exception) {
                 null
@@ -161,8 +170,9 @@ class LdacTileService : TileService() {
         }
     }
 
-    private fun update(modularState: ModularLdacTileState?) {
-        val tile = qsTile ?: return
+    internal fun update(modularState: ModularLdacTileState?, tile: Tile? = qsTile) {
+        displayedState = null
+        if (tile == null) return
         tile.label = getString(R.string.sound_ldac_tile)
         tile.state = when (modularState?.enabled) {
             null -> Tile.STATE_UNAVAILABLE
@@ -178,5 +188,6 @@ class LdacTileService : TileService() {
             }
         }
         tile.updateTile()
+        displayedState = modularState
     }
 }

@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
 #[cfg(test)]
-#[path = "pilot_a3954/disconnect.rs"]
+#[path = "scenario_a3954/disconnect.rs"]
 mod disconnect;
 
 #[cfg(test)]
@@ -65,41 +65,43 @@ mod tests {
     }
 
     #[test]
-    fn pilot_reads_virtual_a3954() {
+    fn scenario_reads_virtual_a3954() {
         let directory = tempfile::tempdir().expect("create isolated configuration directory");
-        let database = directory.path().join("pilot.sqlite");
+        let database = directory.path().join("scenario.sqlite");
         let output = Command::new(env!("CARGO_BIN_EXE_openscl4-cli"))
-            .arg("pilot")
-            .env("OPENSCQ30_DATABASE_PATH", &database)
+            .arg("scenario")
+            .env("OPENSCL4_DATABASE_PATH", &database)
             .output()
-            .expect("run the CLI pilot");
+            .expect("run the CLI scenario");
 
         assert!(
             output.status.success(),
-            "pilot failed: {}",
+            "scenario failed: {}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let snapshot: Value = serde_json::from_slice(&output.stdout).expect("pilot snapshot JSON");
+        let snapshot: Value =
+            serde_json::from_slice(&output.stdout).expect("scenario snapshot JSON");
         assert_eq!(snapshot, snapshot_state());
         assert!(
             !database.exists(),
-            "pilot should leave the legacy database untouched"
+            "scenario should leave the legacy database untouched"
         );
     }
 
     #[test]
-    fn pilot_applies_and_restores_the_sound_mode() {
+    fn scenario_applies_and_restores_the_sound_mode() {
         let output = Command::new(env!("CARGO_BIN_EXE_openscl4-cli"))
-            .args(["pilot", "--cycle-mode"])
+            .args(["scenario", "--cycle-mode"])
             .output()
             .expect("run the CLI mode cycle");
 
         assert!(
             output.status.success(),
-            "pilot mode cycle failed: {}",
+            "scenario mode cycle failed: {}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let snapshot: Value = serde_json::from_slice(&output.stdout).expect("pilot snapshot JSON");
+        let snapshot: Value =
+            serde_json::from_slice(&output.stdout).expect("scenario snapshot JSON");
         assert_eq!(snapshot["soundMode"], "NoiseCanceling");
         assert_eq!(
             snapshot["modeCycle"],
@@ -111,18 +113,19 @@ mod tests {
     }
 
     #[test]
-    fn pilot_applies_and_restores_the_parity_settings() {
+    fn scenario_applies_and_restores_the_parity_settings() {
         let output = Command::new(env!("CARGO_BIN_EXE_openscl4-cli"))
-            .args(["pilot", "--cycle-settings"])
+            .args(["scenario", "--cycle-settings"])
             .output()
             .expect("run the CLI settings cycle");
 
         assert!(
             output.status.success(),
-            "pilot settings cycle failed: {}",
+            "scenario settings cycle failed: {}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let snapshot: Value = serde_json::from_slice(&output.stdout).expect("pilot snapshot JSON");
+        let snapshot: Value =
+            serde_json::from_slice(&output.stdout).expect("scenario snapshot JSON");
         let cycle = snapshot["settingsCycle"]
             .as_object()
             .expect("the settings cycle reports one entry per setting");
@@ -161,9 +164,9 @@ mod tests {
     }
 
     #[test]
-    fn pilot_requires_separate_invocations_for_peer_and_settings_cycles() {
+    fn scenario_requires_separate_invocations_for_peer_and_settings_cycles() {
         let output = run(&[
-            "pilot",
+            "scenario",
             "--cycle-settings",
             "--cycle-peers",
             "--peer-index",
@@ -174,9 +177,9 @@ mod tests {
     }
 
     #[test]
-    fn pilot_connects_and_disconnects_back_the_explicitly_selected_a3954_peer() {
+    fn scenario_connects_and_disconnects_back_the_explicitly_selected_a3954_peer() {
         let output = run(&[
-            "pilot",
+            "scenario",
             "--mock-scenario",
             "one-connected-peer",
             "--cycle-peers",
@@ -186,10 +189,10 @@ mod tests {
 
         assert!(
             output.status.success(),
-            "pilot peer cycle failed: {}",
+            "scenario peer cycle failed: {}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let snapshot: Value = serde_json::from_slice(&output.stdout).expect("pilot JSON");
+        let snapshot: Value = serde_json::from_slice(&output.stdout).expect("scenario JSON");
         assert_eq!(
             snapshot["dualConnectionsPeers"],
             json!([true, false, false, false])
@@ -207,14 +210,15 @@ mod tests {
     }
 
     #[test]
-    fn pilot_reports_an_unknown_identity_as_read_only_without_payloads() {
-        let output = run(&["pilot", "--mock-scenario", "unknown-identity"]);
+    fn scenario_reports_an_unknown_identity_as_read_only_without_payloads() {
+        let output = run(&["scenario", "--mock-scenario", "unknown-identity"]);
         assert!(
             output.status.success(),
-            "read-only pilot failed: {}",
+            "read-only scenario failed: {}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let snapshot: Value = serde_json::from_slice(&output.stdout).expect("pilot snapshot JSON");
+        let snapshot: Value =
+            serde_json::from_slice(&output.stdout).expect("scenario snapshot JSON");
         assert_eq!(
             snapshot,
             json!({"model": null, "readOnly": true, "reason": "unknownIdentity"})
@@ -225,14 +229,15 @@ mod tests {
     }
 
     #[test]
-    fn pilot_reports_incompatible_firmware_as_read_only() {
-        let output = run(&["pilot", "--mock-scenario", "incompatible-state"]);
+    fn scenario_reports_incompatible_firmware_as_read_only() {
+        let output = run(&["scenario", "--mock-scenario", "incompatible-state"]);
         assert!(
             output.status.success(),
-            "read-only pilot failed: {}",
+            "read-only scenario failed: {}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let snapshot: Value = serde_json::from_slice(&output.stdout).expect("pilot snapshot JSON");
+        let snapshot: Value =
+            serde_json::from_slice(&output.stdout).expect("scenario snapshot JSON");
         assert_eq!(
             snapshot,
             json!({
@@ -244,9 +249,9 @@ mod tests {
     }
 
     #[test]
-    fn pilot_cycle_mode_is_rejected_before_writing_for_a_read_only_device() {
+    fn scenario_cycle_mode_is_rejected_before_writing_for_a_read_only_device() {
         let output = run(&[
-            "pilot",
+            "scenario",
             "--mock-scenario",
             "unknown-identity",
             "--cycle-mode",
@@ -261,8 +266,8 @@ mod tests {
     }
 
     #[test]
-    fn pilot_settings_cycle_is_rejected_for_a_model_without_the_settings() {
-        let output = run(&["pilot", "--mock-model", "A3004", "--cycle-settings"]);
+    fn scenario_settings_cycle_is_rejected_for_a_model_without_the_settings() {
+        let output = run(&["scenario", "--mock-model", "A3004", "--cycle-settings"]);
         assert!(!output.status.success());
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(
@@ -274,16 +279,16 @@ mod tests {
 
     fn run(args: &[&str]) -> std::process::Output {
         let directory = tempfile::tempdir().expect("isolated configuration");
-        let database = directory.path().join("pilot.sqlite");
+        let database = directory.path().join("scenario.sqlite");
         Command::new(env!("CARGO_BIN_EXE_openscl4-cli"))
             .args(args)
-            .env("OPENSCQ30_DATABASE_PATH", &database)
+            .env("OPENSCL4_DATABASE_PATH", &database)
             .output()
-            .expect("run the CLI pilot")
+            .expect("run the CLI scenario")
     }
 
     #[tokio::test]
-    async fn pilot_closes_the_session_and_notifies_other_handles() {
+    async fn scenario_closes_the_session_and_notifies_other_handles() {
         let target = ConnectTarget {
             mac: RedactedMac::from_octets([0; 6]),
             service: None,

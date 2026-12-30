@@ -7,9 +7,9 @@ mod tests {
     use serde_json::{Value, json};
 
     #[test]
-    fn pilot_reads_the_virtual_space_a40_state() {
+    fn scenario_reads_the_virtual_space_a40_state() {
         assert_eq!(
-            pilot("A3936", &[]),
+            scenario("A3936", &[]),
             json!({
                 "model": "A3936",
                 "firmware": {"left": "04.19", "right": "04.19"},
@@ -32,9 +32,9 @@ mod tests {
     }
 
     #[test]
-    fn pilot_reads_the_virtual_liberty_3_pro_state() {
+    fn scenario_reads_the_virtual_liberty_3_pro_state() {
         assert_eq!(
-            pilot("A3952", &[]),
+            scenario("A3952", &[]),
             json!({
                 "model": "A3952",
                 "firmware": {"left": "04.96", "right": "04.96"},
@@ -53,9 +53,9 @@ mod tests {
     }
 
     #[test]
-    fn pilot_reads_the_virtual_sport_x20_state() {
+    fn scenario_reads_the_virtual_sport_x20_state() {
         assert_eq!(
-            pilot("A3968", &[]),
+            scenario("A3968", &[]),
             json!({
                 "model": "A3968",
                 "firmware": {"left": "01.65", "right": "01.65"},
@@ -84,8 +84,8 @@ mod tests {
     }
 
     #[test]
-    fn pilot_cycles_the_virtual_space_a40_gaming_mode_and_restores_it() {
-        let snapshot = pilot("A3936", &["--cycle-mode"]);
+    fn scenario_cycles_the_virtual_space_a40_gaming_mode_and_restores_it() {
+        let snapshot = scenario("A3936", &["--cycle-mode"]);
         assert_eq!(snapshot["gamingMode"], false);
         assert_eq!(
             snapshot["modeCycle"],
@@ -97,8 +97,8 @@ mod tests {
     }
 
     #[test]
-    fn pilot_cycles_the_virtual_liberty_3_pro_sound_mode_and_restores_it() {
-        let snapshot = pilot("A3952", &["--cycle-mode"]);
+    fn scenario_cycles_the_virtual_liberty_3_pro_sound_mode_and_restores_it() {
+        let snapshot = scenario("A3952", &["--cycle-mode"]);
         assert_eq!(snapshot["soundMode"], "Normal");
         assert_eq!(
             snapshot["modeCycle"],
@@ -110,8 +110,8 @@ mod tests {
     }
 
     #[test]
-    fn pilot_cycles_the_virtual_sport_x20_sound_mode_and_restores_it() {
-        let snapshot = pilot("A3968", &["--cycle-mode"]);
+    fn scenario_cycles_the_virtual_sport_x20_sound_mode_and_restores_it() {
+        let snapshot = scenario("A3968", &["--cycle-mode"]);
         assert_eq!(snapshot["soundMode"], "NoiseCanceling");
         assert_eq!(
             snapshot["modeCycle"],
@@ -122,22 +122,22 @@ mod tests {
         );
     }
 
-    fn pilot(model: &str, args: &[&str]) -> Value {
+    fn scenario(model: &str, args: &[&str]) -> Value {
         let directory = tempfile::tempdir().expect("isolated configuration");
-        let database = directory.path().join("pilot.sqlite");
+        let database = directory.path().join("scenario.sqlite");
         let output = Command::new(env!("CARGO_BIN_EXE_openscl4-cli"))
-            .args(["pilot", "--mock-model", model])
+            .args(["scenario", "--mock-model", model])
             .args(args)
-            .env("OPENSCQ30_DATABASE_PATH", &database)
+            .env("OPENSCL4_DATABASE_PATH", &database)
             .output()
-            .expect("run the dual-battery pilot");
+            .expect("run the dual-battery scenario");
 
         assert!(
             output.status.success(),
-            "pilot failed: {}",
+            "scenario failed: {}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let snapshot: Value = serde_json::from_slice(&output.stdout).expect("pilot JSON");
+        let snapshot: Value = serde_json::from_slice(&output.stdout).expect("scenario JSON");
         assert!(!database.exists());
         snapshot
     }

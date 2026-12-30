@@ -7,6 +7,9 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import androidx.datastore.preferences.core.Preferences
+import androidx.glance.appwidget.GlanceAppWidgetManager
+import androidx.glance.appwidget.state.getAppWidgetState
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
@@ -46,12 +49,7 @@ class SettingWidgetPinReceiver : BroadcastReceiver() {
         val appContext = context.applicationContext
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val request = OneTimeWorkRequestBuilder<InitializePinnedSettingWidget>()
-                    .setInputData(workDataOf(AppWidgetManager.EXTRA_APPWIDGET_ID to id))
-                    .build()
-                WorkManager.getInstance(appContext)
-                    .enqueueUniqueWork("setting-widget-initialization-$id", ExistingWorkPolicy.KEEP, request)
-                    .await()
+                enqueueWidgetInitialization(appContext, id)
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (failure: Exception) {
@@ -59,6 +57,47 @@ class SettingWidgetPinReceiver : BroadcastReceiver() {
             } finally {
                 pendingResult.finish()
             }
+        }
+    }
+}
+
+/** Identical unique name for old persisted requests, launcher callbacks, and direct-update recovery. */
+private suspend fun enqueueWidgetInitialization(context: Context, id: Int) {
+    val request = OneTimeWorkRequestBuilder<InitializePinnedSettingWidget>()
+        .setInputData(workDataOf(AppWidgetManager.EXTRA_APPWIDGET_ID to id))
+        .build()
+    WorkManager.getInstance(context)
+        .enqueueUniqueWork("setting-widget-initialization-$id", ExistingWorkPolicy.KEEP, request)
+        .await()
+}
+
+/** A package may have been replaced before its pin callback was delivered. Restore only still-bound IDs. */
+internal fun recoverWidgetInitializations(context: Context) {
+    val appContext = context.applicationContext
+    CoroutineScope(Dispatchers.IO).launch {
+        try {
+            val manager = AppWidgetManager.getInstance(appContext)
+            val provider = ComponentName(appContext, SettingWidgetReceiver::class.java)
+            val glance = GlanceAppWidgetManager(appContext)
+            val widget = SettingWidget()
+            for (id in manager.getAppWidgetIds(provider)) {
+                try {
+                    if (manager.getAppWidgetInfo(id)?.provider != provider) continue
+                    val glanceId = glance.getGlanceIdBy(id)
+                    val preferences = widget.getAppWidgetState<Preferences>(appContext, glanceId)
+                    if (preferences[pinnedInitializationComplete] != true) {
+                        enqueueWidgetInitialization(appContext, id)
+                    }
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (failure: Exception) {
+                    Log.w(SettingWidget.TAG, "could not recover widget initialization: " + failure.javaClass.simpleName)
+                }
+            }
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (failure: Exception) {
+            Log.w(SettingWidget.TAG, "could not enumerate widget initializations: " + failure.javaClass.simpleName)
         }
     }
 }
@@ -81,7 +120,7 @@ class InitializePinnedSettingWidget(context: Context, params: WorkerParameters) 
         return try {
             val initializer = EntryPointAccessors.fromApplication(context, Dependencies::class.java)
                 .settingWidgetInitializer()
-            if (initializer.initialize(id)) Result.success() else Result.retry()
+            if (initializer.initializePinned(id)) Result.success() else Result.retry()
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (failure: Exception) {

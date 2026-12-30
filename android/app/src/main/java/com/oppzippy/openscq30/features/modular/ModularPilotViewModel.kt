@@ -110,8 +110,8 @@ data class ModularPilotUiState(
         get() {
             val model = snapshot?.model ?: return emptyList()
             return storedPresets.mapNotNull { name ->
-                storedPresetRevisions[name]?.let { revision ->
-                    StoredQuickPresetTarget(model, name, revision, sessionToken, view.generation)
+                storedPresetRevisions[name]?.let { presetRevision ->
+                    StoredQuickPresetTarget(model, name, presetRevision, sessionToken, view.generation)
                 }
             }
         }
@@ -278,12 +278,12 @@ class ModularPilotViewModel @Inject constructor(
     }
 
     /** Changes the mode to one of the options the confirmed projection offered. */
-    fun changeMode(option: ModularPilotModeOption) {
+    fun setSoundMode(option: ModularPilotModeOption) {
         runAction(
             perform = { session ->
                 service.setSoundMode(
                     ModularSoundModeSetting(mode = option.mode.toBindingMode(), position = option.position),
-                    expectedSession = session,
+                    sessionToken = session,
                 ).toPilotWriteOutcome()
             },
             store = { state, outcome -> state.copy(lastWrite = guardOutcome(outcome)) },
@@ -293,7 +293,7 @@ class ModularPilotViewModel @Inject constructor(
     /** Runs the reversible mode write and keeps both typed results for the screen. */
     fun changeModeAndRestore() {
         runAction(
-            perform = { session -> service.cycleSoundMode(expectedSession = session).toPilotCycle() },
+            perform = { session -> service.cycleSoundMode(sessionToken = session).toPilotCycle() },
             store = { state, cycle -> state.copy(cycle = guardCycle(cycle)) },
         )
     }
@@ -315,7 +315,7 @@ class ModularPilotViewModel @Inject constructor(
             perform = { session ->
                 val changed = service.applyQuickPreset(
                     ModularPilotQuickPreset(mode = null, equalizer = changedCurve).toBinding(),
-                    expectedSession = session,
+                    sessionToken = session,
                 ).toPilotWriteOutcome()
                 // The restore is decided for the same device: when the session was replaced the service
                 // refuses it instead of writing the old curve to the new device.
@@ -327,7 +327,7 @@ class ModularPilotViewModel @Inject constructor(
                             gainsTenths = original.gainsTenths,
                         ),
                     ).toBinding(),
-                    expectedSession = session,
+                    sessionToken = session,
                 ).toPilotWriteOutcome()
                 ModularPilotCycle(changed = changed, restored = restored)
             },
@@ -357,7 +357,7 @@ class ModularPilotViewModel @Inject constructor(
         val preset = _uiState.value.quickPreset ?: return
         runAction(
             perform = { session ->
-                service.applyQuickPreset(preset.toBinding(), expectedSession = session).toPilotWriteOutcome()
+                service.applyQuickPreset(preset.toBinding(), sessionToken = session).toPilotWriteOutcome()
             },
             store = { state, outcome -> state.copy(quickPresetResult = guardOutcome(outcome)) },
         )
@@ -452,7 +452,7 @@ class ModularPilotViewModel @Inject constructor(
             return
         }
         runAction(
-            perform = { session -> service.setLdac(!ldac.enabled, expectedSession = session).toPilotWriteOutcome() },
+            perform = { session -> service.setLdac(!ldac.enabled, sessionToken = session).toPilotWriteOutcome() },
             store = { state, outcome -> state.copy(lastWrite = guardOutcome(outcome)) },
         )
     }

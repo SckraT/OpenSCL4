@@ -39,7 +39,7 @@ internal class FakeStoredQuickPresetLibrary(
     var writeHandler: (suspend () -> ModularWriteResult)? = null
 
     /** The expected revision of every application, in order. */
-    val appliedRevisions = mutableListOf<Long>()
+    val appliedSnapshotRevisions = mutableListOf<Long>()
 
     /** The failure `names` throws instead of returning [namesResult]. */
     var namesFailure: Exception? = null
@@ -88,11 +88,11 @@ internal class FakeStoredQuickPresetLibrary(
         model: String,
         name: String,
         presetRevision: Long,
-        expectedSession: ModularSessionToken?,
-        expectedRevision: Long,
+        sessionToken: ModularSessionToken?,
+        snapshotRevision: Long,
     ): ModularPilotStoredPresetResult {
         applied += model to name
-        appliedRevisions += expectedRevision
+        appliedSnapshotRevisions += snapshotRevision
         appliedPresetRevisions += presetRevision
         return applyHandler?.invoke(model, name, presetRevision) ?: result
     }
@@ -100,8 +100,8 @@ internal class FakeStoredQuickPresetLibrary(
     override suspend fun save(
         service: ModularDeviceService,
         name: String,
-        expectedRevision: Long,
-        expectedSession: ModularSessionToken,
+        snapshotRevision: Long,
+        sessionToken: ModularSessionToken,
     ): ModularWriteResult {
         writeFailure?.let { throw it }
         saved += name
@@ -114,8 +114,8 @@ internal class FakeStoredQuickPresetLibrary(
         target: ModularStoredPresetTarget,
         settingId: String,
         enabled: Boolean,
-        expectedRevision: Long,
-        expectedSession: ModularSessionToken,
+        snapshotRevision: Long,
+        sessionToken: ModularSessionToken,
     ): ModularWriteResult {
         writeFailure?.let { throw it }
         toggled += Triple(target.name, settingId, enabled)
@@ -126,8 +126,8 @@ internal class FakeStoredQuickPresetLibrary(
     override suspend fun delete(
         service: ModularDeviceService,
         target: ModularStoredPresetTarget,
-        expectedRevision: Long,
-        expectedSession: ModularSessionToken,
+        snapshotRevision: Long,
+        sessionToken: ModularSessionToken,
     ): ModularWriteResult {
         writeFailure?.let { throw it }
         deleted += target.name

@@ -42,13 +42,13 @@ mod tests {
     }
 
     #[test]
-    fn pilot_reads_the_virtual_a3957_state() {
-        assert_eq!(pilot(&[]), snapshot_state());
+    fn scenario_reads_the_virtual_a3957_state() {
+        assert_eq!(scenario(&[]), snapshot_state());
     }
 
     #[test]
-    fn pilot_cycles_the_a3957_gaming_mode_and_restores_it() {
-        let snapshot = pilot(&["--cycle-mode"]);
+    fn scenario_cycles_the_a3957_gaming_mode_and_restores_it() {
+        let snapshot = scenario(&["--cycle-mode"]);
         assert_eq!(snapshot["gamingMode"], false);
         assert_eq!(
             snapshot["modeCycle"],
@@ -60,8 +60,8 @@ mod tests {
     }
 
     #[test]
-    fn pilot_applies_and_restores_every_a3957_setting() {
-        let mut snapshot = pilot(&["--cycle-settings"]);
+    fn scenario_applies_and_restores_every_a3957_setting() {
+        let mut snapshot = scenario(&["--cycle-settings"]);
         let cycle = snapshot["settingsCycle"]
             .as_object()
             .expect("one result per setting")
@@ -98,8 +98,8 @@ mod tests {
     }
 
     #[test]
-    fn pilot_connects_and_disconnects_back_the_explicit_a3957_peer() {
-        let snapshot = pilot(&[
+    fn scenario_connects_and_disconnects_back_the_explicit_a3957_peer() {
+        let snapshot = scenario(&[
             "--mock-scenario",
             "multipoint",
             "--cycle-peers",
@@ -180,14 +180,14 @@ mod tests {
     fn a_fixed_model_mock_scenario_rejects_an_explicit_model() {
         let output = Command::new(env!("CARGO_BIN_EXE_openscl4-cli"))
             .args([
-                "pilot",
+                "scenario",
                 "--mock-model",
                 "A3062",
                 "--mock-scenario",
                 "one-connected-peer",
             ])
             .output()
-            .expect("run the pilot with incompatible mock arguments");
+            .expect("run the scenario with incompatible mock arguments");
 
         assert!(!output.status.success());
         assert!(output.stdout.is_empty());
@@ -198,22 +198,22 @@ mod tests {
         );
     }
 
-    fn pilot(args: &[&str]) -> Value {
+    fn scenario(args: &[&str]) -> Value {
         let directory = tempfile::tempdir().expect("isolated configuration");
-        let database = directory.path().join("pilot.sqlite");
+        let database = directory.path().join("scenario.sqlite");
         let output = Command::new(env!("CARGO_BIN_EXE_openscl4-cli"))
-            .args(["pilot", "--mock-model", "A3957"])
+            .args(["scenario", "--mock-model", "A3957"])
             .args(args)
-            .env("OPENSCQ30_DATABASE_PATH", &database)
+            .env("OPENSCL4_DATABASE_PATH", &database)
             .output()
-            .expect("run the Liberty 5 pilot");
+            .expect("run the Liberty 5 scenario");
 
         assert!(
             output.status.success(),
-            "pilot failed: {}",
+            "scenario failed: {}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let snapshot: Value = serde_json::from_slice(&output.stdout).expect("pilot JSON");
+        let snapshot: Value = serde_json::from_slice(&output.stdout).expect("scenario JSON");
         assert!(!database.exists());
         snapshot
     }

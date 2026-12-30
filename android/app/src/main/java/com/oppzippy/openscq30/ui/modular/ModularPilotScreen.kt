@@ -127,7 +127,7 @@ fun ModularPilotScreen(
             item {
                 ModeCard(
                     state = state,
-                    onChangeMode = viewModel::changeMode,
+                    onChangeMode = viewModel::setSoundMode,
                     onChangeAndRestore = viewModel::changeModeAndRestore,
                 )
             }

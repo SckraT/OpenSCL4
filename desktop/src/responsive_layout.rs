@@ -188,4 +188,290 @@ mod tests {
             );
         }
     }
+
+    fn scrolling_presets(count: usize) -> ModelRc<PresetCard> {
+        ModelRc::new(VecModel::from(
+            (0..count)
+                .map(|index| PresetCard {
+                    target: crate::PresetTarget {
+                        name: preset_name(index).into(),
+                        token: format!("token-{index}").into(),
+                    },
+                    status: (index % 3) as i32,
+                    fields: ModelRc::new(VecModel::from(vec![
+                        SharedString::from("Noise canceling"),
+                        SharedString::from("Equalizer"),
+                        SharedString::from("Automatic power off"),
+                    ])),
+                    more: 2,
+                    enabled_count: 5,
+                    curve: if index % 2 == 0 {
+                        "M 0 0 L 10 10".into()
+                    } else {
+                        "".into()
+                    },
+                })
+                .collect::<Vec<_>>(),
+        ))
+    }
+
+    fn bounds(element: &ElementHandle) -> (f32, f32, f32, f32) {
+        let position = element.absolute_position();
+        let size = element.size();
+        (
+            position.x,
+            position.y,
+            position.x + size.width,
+            position.y + size.height,
+        )
+    }
+
+    fn viewport(window: &AppWindow) -> (f32, f32, f32, f32) {
+        bounds(
+            &ElementHandle::find_by_element_id(window, "AppWindow::scroll")
+                .next()
+                .expect("main page scroll area"),
+        )
+    }
+
+    fn scroll_to_end(window: &AppWindow) {
+        let (left, top, right, bottom) = viewport(window);
+        for _ in 0..20 {
+            window
+                .window()
+                .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
+                    position: slint::LogicalPosition::new(
+                        (left + right) / 2.0,
+                        (top + bottom) / 2.0,
+                    ),
+                    delta_x: 0.0,
+                    delta_y: -400.0,
+                });
+            i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(200));
+        }
+    }
+
+    fn preset_name(index: usize) -> String {
+        format!("Preset {index}: {}", "long name ".repeat(index % 3))
+    }
+
+    fn find_preset_card(window: &AppWindow, index: usize) -> Option<ElementHandle> {
+        let name = preset_name(index);
+        ElementHandle::find_by_element_type_name(window, "PresetCardView").find(|card| {
+            card.query_descendants()
+                .match_predicate({
+                    let name = name.clone();
+                    move |child| {
+                        child
+                            .accessible_label()
+                            .is_some_and(|label| label.trim_end() == name.trim_end())
+                    }
+                })
+                .find_first()
+                .is_some()
+        })
+    }
+
+    fn last_preset_card(window: &AppWindow, count: usize) -> ElementHandle {
+        find_preset_card(window, count - 1).unwrap_or_else(|| {
+            let visible = ElementHandle::find_by_element_type_name(window, "PresetCardView")
+                .map(|card| bounds(&card))
+                .collect::<Vec<_>>();
+            panic!(
+                "the final preset {:?} is reachable by scrolling; visible card bounds: {visible:?}",
+                preset_name(count - 1)
+            )
+        })
+    }
+
+    fn set_window_size(window: &AppWindow, width: f32, height: f32) {
+        window.window().set_size(LogicalSize::new(width, height));
+        i_slint_backend_testing::mock_elapsed_time(LAYOUT_PASS);
+    }
+
+    fn assert_inside(rect: (f32, f32, f32, f32), view: (f32, f32, f32, f32), context: &str) {
+        assert!(
+            rect.0 >= view.0 - 0.5
+                && rect.1 >= view.1 - 0.5
+                && rect.2 <= view.2 + 0.5
+                && rect.3 <= view.3 + 0.5,
+            "{context}: bounds {rect:?}, viewport {view:?}"
+        );
+    }
+
+    fn edit_button(card: &ElementHandle, locale: &str) -> ElementHandle {
+        let label = if locale == "ru" {
+            "Изменить"
+        } else {
+            "Edit"
+        };
+        card.query_descendants()
+            .match_accessible_role(i_slint_backend_testing::AccessibleRole::Button)
+            .match_predicate(move |child| child.accessible_label().as_deref() == Some(label))
+            .find_first()
+            .expect("the final card exposes Edit")
+    }
+
+    fn assert_scroll_end(window: &AppWindow, count: usize, locale: &str, context: &str) {
+        let view = viewport(window);
+        let before = find_preset_card(window, count - 1).map(|card| bounds(&card));
+        scroll_to_end(window);
+        let card = last_preset_card(window, count);
+        let rect = bounds(&card);
+        assert_inside(rect, view, context);
+        // If scrolling was needed, the last row ends immediately above the page padding,
+        // rather than leaving a blank screen at the end. Short pages need not fill the viewport.
+        if before.is_none_or(|before| (before.3 - rect.3).abs() > 0.5) {
+            assert!(
+                view.3 - rect.3 <= 36.0,
+                "{context}: the end of the page has only its bottom padding: card {rect:?}, viewport {view:?}"
+            );
+        }
+        let edit = edit_button(&card, locale);
+        assert_inside(bounds(&edit), view, context);
+        let clicked = std::rc::Rc::new(std::cell::RefCell::new(None));
+        window.global::<crate::Actions>().on_preset_edit({
+            let clicked = clicked.clone();
+            move |name| {
+                *clicked.borrow_mut() = Some(name.to_string());
+            }
+        });
+        edit.invoke_accessible_default_action();
+        assert_eq!(
+            clicked.borrow().as_deref(),
+            Some(preset_name(count - 1).as_str()),
+            "{context}"
+        );
+    }
+
+    #[test]
+    fn scrolling_reaches_the_last_preset_card_in_both_arrangements() {
+        platform();
+        for (width, scale, count) in [(800.0, 1.25, 4), (1500.0, 1.25, 8)] {
+            let window = shown_window(width, scale, Page::Presets, |state| {
+                state.set_preset_cards(scrolling_presets(count));
+            });
+            set_window_size(&window, width, 600.0);
+            assert_scroll_end(
+                &window,
+                count,
+                "en",
+                &format!("{width} x 600, {scale}, {count} cards"),
+            );
+        }
+    }
+
+    #[test]
+    fn preset_scroll_range_tracks_the_card_model_and_window_layout() {
+        platform();
+        for locale in ["en", "ru"] {
+            for scale in [1.0, 1.25] {
+                let window = shown_window(800.0, scale, Page::Presets, |_| {});
+                slint::select_bundled_translation(locale).expect("the language is bundled");
+                set_window_size(&window, 800.0, 600.0);
+                let state = window.global::<AppState>();
+                for count in [0, 1, 2, 4, 5, 8, 2, 0] {
+                    state.set_preset_cards(scrolling_presets(count));
+                    i_slint_backend_testing::mock_elapsed_time(LAYOUT_PASS);
+                    if count == 0 {
+                        scroll_to_end(&window);
+                        let empty =
+                            ElementHandle::find_by_element_type_name(&window, "EmptyPresets")
+                                .next()
+                                .expect("the empty state is reachable at the end of the page");
+                        assert_inside(bounds(&empty), viewport(&window), "empty presets");
+                        continue;
+                    }
+                    for width in [800.0, 1500.0] {
+                        set_window_size(&window, width, 600.0);
+                        assert_scroll_end(
+                            &window,
+                            count,
+                            locale,
+                            &format!("{locale}: {width} x 600, {scale}, {count} cards"),
+                        );
+                    }
+                    // Switch back to one column while already scrolled, keeping the same model.
+                    set_window_size(&window, 800.0, 600.0);
+                    assert_scroll_end(
+                        &window,
+                        count,
+                        locale,
+                        "return to a single column while scrolled",
+                    );
+                }
+            }
+        }
+    }
+
+    fn focused_edit(window: &AppWindow, index: usize) -> Option<ElementHandle> {
+        let card = find_preset_card(window, index)?;
+        let edit = card
+            .query_descendants()
+            .match_accessible_role(i_slint_backend_testing::AccessibleRole::Button)
+            .match_predicate(|child| child.accessible_label().as_deref() == Some("Edit"))
+            .find_first()?;
+        let size = edit.size();
+        edit.query_descendants()
+            .match_type_name("Rectangle")
+            .find_all()
+            .into_iter()
+            .find(|ring| {
+                // The shared Button's focus ring is the rectangle that extends three pixels
+                // past its own bounds; the hover background is precisely the button's size.
+                let ring_size = ring.size();
+                (ring_size.width - size.width - 6.0).abs() <= 0.5
+                    && (ring_size.height - size.height - 6.0).abs() <= 0.5
+            })
+    }
+
+    fn press_key(window: &AppWindow, text: SharedString) {
+        window
+            .window()
+            .dispatch_event(slint::platform::WindowEvent::KeyPressed { text: text.clone() });
+        window
+            .window()
+            .dispatch_event(slint::platform::WindowEvent::KeyReleased { text });
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(300));
+        window.show().expect("the window relayouts after a key");
+    }
+
+    #[test]
+    fn keyboard_reaches_the_last_preset_editor_and_keeps_its_identity_when_columns_change() {
+        platform();
+        let window = shown_window(800.0, 1.25, Page::Presets, |state| {
+            state.set_preset_cards(scrolling_presets(4));
+        });
+        set_window_size(&window, 800.0, 600.0);
+        for _ in 0..64 {
+            if focused_edit(&window, 3).is_some() {
+                break;
+            }
+            press_key(&window, slint::platform::Key::Tab.into());
+        }
+        let ring = focused_edit(&window, 3).expect("Tab reaches the final preset's Edit action");
+        assert_inside(
+            bounds(&ring),
+            viewport(&window),
+            "keyboard scrolling to final editor",
+        );
+        // Changing the number of columns does not rebuild a different model of the cards.
+        set_window_size(&window, 1500.0, 600.0);
+        let ring = focused_edit(&window, 3)
+            .expect("the final editor retains keyboard focus in two columns");
+        assert_inside(
+            bounds(&ring),
+            viewport(&window),
+            "same editor after changing columns",
+        );
+        let clicked = std::rc::Rc::new(std::cell::RefCell::new(None));
+        window.global::<crate::Actions>().on_preset_edit({
+            let clicked = clicked.clone();
+            move |name| {
+                *clicked.borrow_mut() = Some(name.to_string());
+            }
+        });
+        press_key(&window, " ".into());
+        assert_eq!(clicked.borrow().as_deref(), Some(preset_name(3).as_str()));
+    }
 }

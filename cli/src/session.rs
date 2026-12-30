@@ -1,7 +1,7 @@
 //! Saving, selecting and opening a device through the modular session.
 //!
 //! The connection, state read and every confirmed write run through
-//! [`openscl4_session::SessionHandle`], the same session the pilot uses. The
+//! [`openscl4_session::SessionHandle`], the same session the scenario uses. The
 //! legacy sqlite database keeps only the choice of a saved device: its model
 //! and whether it is a demonstration device. Nothing on the session path reads
 //! settings through the former protocol layer.

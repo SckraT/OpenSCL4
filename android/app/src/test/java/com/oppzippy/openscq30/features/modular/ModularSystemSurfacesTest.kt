@@ -235,19 +235,24 @@ class ModularSystemSurfacesTest {
         val revision = ModularPilotSurfaceRevision(
             sequence = 12L,
             sessionToken = ModularSessionToken(3L),
-            viewRevision = 9L,
+            snapshotRevision = 9L,
         )
 
         val state = readySurface().toWidgetState(revision, rows) as SettingWidgetState.Modular
 
         assertEquals(MODULAR_CONNECTION_READY, state.connection)
         assertEquals(12L, state.sequence)
-        assertEquals(3L, state.sessionTokenGeneration)
-        assertEquals(9L, state.viewRevision)
+        assertEquals(3L, state.openId)
+        assertEquals(9L, state.snapshotRevision)
         assertEquals(rows, state.rows)
 
         val json = Json.encodeToString<SettingWidgetState>(state)
         assertEquals(state, Json.decodeFromString<SettingWidgetState>(json))
+
+        val persisted = """{"sessionTokenGeneration":3,"viewRevision":9}"""
+        val restored = Json.decodeFromString<SettingWidgetState.Modular>(persisted)
+        assertEquals(SettingWidgetState.Modular(openId = 3L, snapshotRevision = 9L), restored)
+        assertEquals(Json.parseToJsonElement(persisted), Json.parseToJsonElement(Json.encodeToString(restored)))
         assertFalse(json.contains("AA:BB:CC:DD:EE:FF"))
         assertFalse(json.contains("DEMO0000000"))
     }
@@ -263,15 +268,15 @@ class ModularSystemSurfacesTest {
             retry = {},
             quickPreset = { presets += 1 },
             setSetting = { writes += 1 },
-            currentViewRevision = { 9L },
+            currentSnapshotRevision = { 9L },
             timeoutMillis = 1_000L,
         )
         val preset = ModularPilotActionRequest(
             action = ModularPilotAction.QUICK_PRESET,
             sequence = 5L,
             processId = "process",
-            sessionGeneration = 3L,
-            viewRevision = 8L,
+            openId = 3L,
+            snapshotRevision = 8L,
             presetModel = "A3954",
             presetName = "travel",
             presetRevision = 3L,
@@ -280,8 +285,8 @@ class ModularSystemSurfacesTest {
             action = ModularPilotAction.SET_SETTING,
             sequence = 5L,
             processId = "process",
-            sessionGeneration = 3L,
-            viewRevision = 8L,
+            openId = 3L,
+            snapshotRevision = 8L,
             settingId = "ldac",
             value = com.oppzippy.openscq30.lib.wrapper.Value.BoolValue(false),
         )
@@ -297,28 +302,28 @@ class ModularSystemSurfacesTest {
         assertEquals(0, presets)
         assertEquals(0, writes)
 
-        assertEquals(ModularPilotActionHandler.Result.Accepted, handler.handle(preset.copy(viewRevision = 9L)))
-        assertEquals(ModularPilotActionHandler.Result.Accepted, handler.handle(write.copy(viewRevision = 9L)))
+        assertEquals(ModularPilotActionHandler.Result.Accepted, handler.handle(preset.copy(snapshotRevision = 9L)))
+        assertEquals(ModularPilotActionHandler.Result.Accepted, handler.handle(write.copy(snapshotRevision = 9L)))
         assertEquals(1, presets)
         assertEquals(1, writes)
     }
 
     @Test
-    fun anActionOfAnotherSessionGenerationNeverRuns() = runTest {
+    fun anActionFromAnotherOpenNeverRuns() = runTest {
         var disconnects = 0
         val handler = ModularPilotActionHandler(
             currentSequence = { 5L },
             processId = "process",
             disconnect = { disconnects += 1 },
             retry = {},
-            currentSessionGeneration = { 3L },
+            currentOpenId = { 3L },
             timeoutMillis = 1_000L,
         )
         val wrong = ModularPilotActionRequest(
             action = ModularPilotAction.DISCONNECT,
             sequence = 5L,
             processId = "process",
-            sessionGeneration = 2L,
+            openId = 2L,
         )
 
         assertEquals(
@@ -328,7 +333,7 @@ class ModularSystemSurfacesTest {
         assertEquals("a token of another session must not close this one", 0, disconnects)
         assertEquals(
             ModularPilotActionHandler.Result.Accepted,
-            handler.handle(wrong.copy(sessionGeneration = 3L)),
+            handler.handle(wrong.copy(openId = 3L)),
         )
         assertEquals(1, disconnects)
     }
@@ -354,8 +359,8 @@ class ModularSystemSurfacesTest {
             action = ModularPilotAction.DISCONNECT,
             sequence = shown.sequence - 1,
             processId = "process",
-            sessionGeneration = token.generation,
-            viewRevision = shown.view.revision,
+            openId = token.openId,
+            snapshotRevision = shown.view.revision,
         )
         assertEquals(
             DisconnectOutcome.STALE_REVISION,
@@ -365,7 +370,7 @@ class ModularSystemSurfacesTest {
         assertTrue("a stale revision must not close the session", service.isOpen)
         assertTrue(coordinator.pilotState.value.view.connection is ModularPilotConnection.Ready)
 
-        val otherSession = staleRevision.copy(sequence = shown.sequence, sessionGeneration = token.generation + 1)
+        val otherSession = staleRevision.copy(sequence = shown.sequence, openId = token.openId + 1)
         assertEquals(
             DisconnectOutcome.STALE_SESSION,
             disconnectSurfaceSession(coordinator, otherSession) { stops += 1 },
@@ -390,8 +395,8 @@ class ModularSystemSurfacesTest {
             action = ModularPilotAction.DISCONNECT,
             sequence = current.sequence,
             processId = "process",
-            sessionGeneration = requireNotNull(current.sessionToken).generation,
-            viewRevision = current.view.revision,
+            openId = requireNotNull(current.sessionToken).openId,
+            snapshotRevision = current.view.revision,
         )
         assertEquals(DisconnectOutcome.DISCONNECTED, disconnectSurfaceSession(coordinator, fresh) { stops += 1 })
         assertEquals("a confirmed disconnect stops the service once", 1, stops)
@@ -407,8 +412,8 @@ class ModularSystemSurfacesTest {
             action = ModularPilotAction.SET_SETTING,
             sequence = 5L,
             processId = "process",
-            sessionGeneration = 3L,
-            viewRevision = 2L,
+            openId = 3L,
+            snapshotRevision = 2L,
             settingId = "ldac",
             value = com.oppzippy.openscq30.lib.wrapper.Value.BoolValue(true),
         )
@@ -442,8 +447,8 @@ class ModularSystemSurfacesTest {
             action = ModularPilotAction.QUICK_PRESET,
             sequence = 5L,
             processId = "process",
-            sessionGeneration = 3L,
-            viewRevision = 2L,
+            openId = 3L,
+            snapshotRevision = 2L,
             presetModel = "A3954",
             presetName = "travel",
             presetRevision = 7L,
@@ -469,8 +474,8 @@ class ModularSystemSurfacesTest {
                 action = ModularPilotActionRequest.ACTION_QUICK_PRESET_NAME,
                 sequence = 1L,
                 processId = "p",
-                sessionGeneration = 3L,
-                viewRevision = 2L,
+                openId = 3L,
+                snapshotRevision = 2L,
                 presetModel = "A3954",
             ),
         )
@@ -479,8 +484,8 @@ class ModularSystemSurfacesTest {
                 action = ModularPilotActionRequest.ACTION_SET_SETTING_NAME,
                 sequence = 1L,
                 processId = "p",
-                sessionGeneration = 3L,
-                viewRevision = 2L,
+                openId = 3L,
+                snapshotRevision = 2L,
                 settingId = "ldac",
             ),
         )
@@ -489,8 +494,8 @@ class ModularSystemSurfacesTest {
                 action = ModularPilotActionRequest.ACTION_QUICK_PRESET_NAME,
                 sequence = 1L,
                 processId = "p",
-                sessionGeneration = 3L,
-                viewRevision = 2L,
+                openId = 3L,
+                snapshotRevision = 2L,
                 presetModel = "A3954",
                 presetName = "travel",
             ),
@@ -499,15 +504,15 @@ class ModularSystemSurfacesTest {
             action = ModularPilotActionRequest.ACTION_QUICK_PRESET_NAME,
             sequence = 1L,
             processId = "p",
-            sessionGeneration = 3L,
-            viewRevision = 2L,
+            openId = 3L,
+            snapshotRevision = 2L,
             presetModel = "A3954",
             presetName = "travel",
             presetRevision = 4L,
         )
         assertNotNull(preset)
         assertEquals(ModularPilotAction.QUICK_PRESET, preset?.action)
-        assertEquals(2L, preset?.viewRevision)
+        assertEquals(2L, preset?.snapshotRevision)
         assertEquals(4L, preset?.presetRevision)
 
         val base = preset!!
@@ -523,8 +528,8 @@ class ModularSystemSurfacesTest {
             action = ModularPilotAction.SET_SETTING,
             sequence = 1L,
             processId = "p",
-            sessionGeneration = 3L,
-            viewRevision = 2L,
+            openId = 3L,
+            snapshotRevision = 2L,
             settingId = "ldac",
             value = com.oppzippy.openscq30.lib.wrapper.Value.BoolValue(true),
         )
@@ -561,8 +566,8 @@ class ModularSystemSurfacesTest {
         runCurrent()
 
         assertEquals(listOf(4L, 4L), sink.sequences)
-        assertEquals(sink.revisions.last().viewRevision, sink.revisions.first().viewRevision)
-        assertEquals(9L, sink.revisions.last().viewRevision)
+        assertEquals(sink.revisions.last().snapshotRevision, sink.revisions.first().snapshotRevision)
+        assertEquals(9L, sink.revisions.last().snapshotRevision)
 
         states.value = state(sequence = 5L)
         runCurrent()
@@ -640,7 +645,7 @@ class ModularSystemSurfacesTest {
         assertEquals(1, bridges.last().subscribeCount)
         assertEquals(1, service.subscriptionCount)
         assertEquals(current.sequence, sink.revisions.last().sequence)
-        assertEquals(current.view.revision, sink.revisions.last().viewRevision)
+        assertEquals(current.view.revision, sink.revisions.last().snapshotRevision)
         assertEquals(current.sequence, observed.last().sequence)
         assertEquals(current.view.revision, ready.revision)
         assertEquals("A3954", ready.deviceLabel)
@@ -691,8 +696,8 @@ class ModularSystemSurfacesTest {
         val tile = ModularPilotTile.state.value
         assertEquals(true, tile?.enabled)
         assertEquals(false, tile?.writable)
-        assertEquals(3L, tile?.sessionToken?.generation)
-        assertEquals(9L, tile?.viewRevision)
+        assertEquals(3L, tile?.sessionToken?.openId)
+        assertEquals(9L, tile?.snapshotRevision)
     }
 
     @Test
@@ -817,7 +822,7 @@ class ModularSystemSurfacesTest {
         ) as SettingWidgetState.Modular
         assertEquals(MODULAR_CONNECTION_RECONNECTING, state.connection)
         assertEquals(rows, state.rows)
-        assertEquals(9L, state.viewRevision)
+        assertEquals(9L, state.snapshotRevision)
     }
 
     @Test
@@ -847,8 +852,8 @@ class ModularSystemSurfacesTest {
             model = "A3954",
             name = "travel",
             presetRevision = 42L,
-            expectedRevision = shownRevision,
-            expectedSession = token,
+            snapshotRevision = shownRevision,
+            sessionToken = token,
         ).toPilotStoredPresetResult()
         assertEquals(
             ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_REVISION),
@@ -858,7 +863,7 @@ class ModularSystemSurfacesTest {
         assertEquals(0L, stale.presetRevision)
         assertTrue("a stale stored preset sends no frame", bridge.storedPresetApplies.isEmpty())
         assertEquals(1, bridge.storedPresetApplyCalls.size)
-        assertEquals(shownRevision.toULong(), bridge.storedPresetApplyCalls.single().revision)
+        assertEquals(shownRevision.toULong(), bridge.storedPresetApplyCalls.single().snapshotRevision)
 
         val fresh = coordinator.pilotState.value
         val applied = service.applyStoredQuickPreset(
@@ -866,8 +871,8 @@ class ModularSystemSurfacesTest {
             model = "A3954",
             name = "travel",
             presetRevision = 42L,
-            expectedRevision = fresh.view.revision,
-            expectedSession = requireNotNull(fresh.sessionToken),
+            snapshotRevision = fresh.view.revision,
+            sessionToken = requireNotNull(fresh.sessionToken),
         ).toPilotStoredPresetResult()
         assertTrue(applied.outcome is ModularPilotWriteOutcome.Applied)
         assertEquals(42L, applied.presetRevision)
@@ -896,8 +901,8 @@ class ModularSystemSurfacesTest {
             model = "A3954",
             name = "travel",
             presetRevision = 1L,
-            expectedRevision = shown.view.revision,
-            expectedSession = requireNotNull(shown.sessionToken),
+            snapshotRevision = shown.view.revision,
+            sessionToken = requireNotNull(shown.sessionToken),
         ).toPilotStoredPresetResult()
 
         assertEquals(
@@ -913,8 +918,8 @@ class ModularSystemSurfacesTest {
             model = "A3954",
             name = "travel",
             presetRevision = 2L,
-            expectedRevision = shown.view.revision,
-            expectedSession = requireNotNull(shown.sessionToken),
+            snapshotRevision = shown.view.revision,
+            sessionToken = requireNotNull(shown.sessionToken),
         ).toPilotStoredPresetResult()
         assertTrue(applied.outcome is ModularPilotWriteOutcome.Applied)
         assertEquals(2L, applied.presetRevision)

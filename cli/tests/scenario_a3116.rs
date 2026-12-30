@@ -7,8 +7,8 @@ mod tests {
     use serde_json::{Value, json};
 
     #[test]
-    fn pilot_reads_the_virtual_a3116_state() {
-        let snapshot = pilot(&[]);
+    fn scenario_reads_the_virtual_a3116_state() {
+        let snapshot = scenario(&[]);
         assert_eq!(
             snapshot,
             json!({
@@ -26,22 +26,22 @@ mod tests {
         );
     }
 
-    fn pilot(args: &[&str]) -> Value {
+    fn scenario(args: &[&str]) -> Value {
         let directory = tempfile::tempdir().expect("isolated configuration");
-        let database = directory.path().join("pilot.sqlite");
+        let database = directory.path().join("scenario.sqlite");
         let output = Command::new(env!("CARGO_BIN_EXE_openscl4-cli"))
-            .args(["pilot", "--mock-model", "A3116"])
+            .args(["scenario", "--mock-model", "A3116"])
             .args(args)
-            .env("OPENSCQ30_DATABASE_PATH", &database)
+            .env("OPENSCL4_DATABASE_PATH", &database)
             .output()
-            .expect("run the A3116 pilot");
+            .expect("run the A3116 scenario");
 
         assert!(
             output.status.success(),
-            "pilot failed: {}",
+            "scenario failed: {}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let snapshot: Value = serde_json::from_slice(&output.stdout).expect("pilot JSON");
+        let snapshot: Value = serde_json::from_slice(&output.stdout).expect("scenario JSON");
         assert!(!database.exists());
         snapshot
     }

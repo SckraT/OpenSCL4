@@ -7,9 +7,9 @@ mod tests {
     use serde_json::{Value, json};
 
     #[test]
-    fn pilot_reads_virtual_a3949_from_its_state_frame() {
+    fn scenario_reads_virtual_a3949_from_its_state_frame() {
         assert_eq!(
-            pilot(&[]),
+            scenario(&[]),
             json!({
                 "model": "A3949",
                 "firmware": {"left": "14.43", "right": "14.43"},
@@ -34,8 +34,8 @@ mod tests {
     }
 
     #[test]
-    fn pilot_confirms_the_a3949_gaming_mode_change_and_restores_it() {
-        let snapshot = pilot(&["--cycle-mode"]);
+    fn scenario_confirms_the_a3949_gaming_mode_change_and_restores_it() {
+        let snapshot = scenario(&["--cycle-mode"]);
         assert_eq!(snapshot["gamingMode"], false);
         assert_eq!(
             snapshot["modeCycle"],
@@ -47,8 +47,8 @@ mod tests {
     }
 
     #[test]
-    fn pilot_confirms_and_restores_the_a3949_settings_without_resetting_buttons() {
-        let snapshot = pilot(&["--cycle-settings"]);
+    fn scenario_confirms_and_restores_the_a3949_settings_without_resetting_buttons() {
+        let snapshot = scenario(&["--cycle-settings"]);
         assert_eq!(snapshot["gamingMode"], false);
         let cycle = &snapshot["settingsCycle"];
         assert_eq!(cycle["equalizer"]["changed"]["result"], "Applied");
@@ -64,24 +64,24 @@ mod tests {
     }
 
     #[test]
-    fn pilot_runs_the_button_reset_only_by_explicit_request() {
-        let snapshot = pilot(&["--reset-buttons"]);
+    fn scenario_runs_the_button_reset_only_by_explicit_request() {
+        let snapshot = scenario(&["--reset-buttons"]);
         assert_eq!(snapshot["resetButtons"]["result"], "Accepted");
         assert_eq!(snapshot.get("settingsCycle"), None);
     }
 
     #[test]
-    fn pilot_requires_a_separate_invocation_for_the_button_reset() {
+    fn scenario_requires_a_separate_invocation_for_the_button_reset() {
         for cycle in [
             &["--cycle-settings"][..],
             &["--cycle-mode"][..],
             &["--cycle-peers", "--peer-index", "0"][..],
         ] {
             let output = Command::new(env!("CARGO_BIN_EXE_openscl4-cli"))
-                .args(["pilot", "--mock-model", "A3949", "--reset-buttons"])
+                .args(["scenario", "--mock-model", "A3949", "--reset-buttons"])
                 .args(cycle)
                 .output()
-                .expect("run the conflicting pilot options");
+                .expect("run the conflicting scenario options");
             assert_eq!(output.status.code(), Some(2));
             assert!(
                 String::from_utf8_lossy(&output.stderr).contains("cannot be used with"),
@@ -91,22 +91,22 @@ mod tests {
         }
     }
 
-    fn pilot(args: &[&str]) -> Value {
+    fn scenario(args: &[&str]) -> Value {
         let directory = tempfile::tempdir().expect("isolated configuration");
-        let database = directory.path().join("pilot.sqlite");
+        let database = directory.path().join("scenario.sqlite");
         let output = Command::new(env!("CARGO_BIN_EXE_openscl4-cli"))
-            .args(["pilot", "--mock-model", "A3949"])
+            .args(["scenario", "--mock-model", "A3949"])
             .args(args)
-            .env("OPENSCQ30_DATABASE_PATH", &database)
+            .env("OPENSCL4_DATABASE_PATH", &database)
             .output()
-            .expect("run the A3949 pilot");
+            .expect("run the A3949 scenario");
 
         assert!(
             output.status.success(),
-            "pilot failed: {}",
+            "scenario failed: {}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let snapshot: Value = serde_json::from_slice(&output.stdout).expect("pilot JSON");
+        let snapshot: Value = serde_json::from_slice(&output.stdout).expect("scenario JSON");
         assert!(!database.exists());
         snapshot
     }
