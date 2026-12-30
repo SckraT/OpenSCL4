@@ -833,7 +833,7 @@ CREATE UNIQUE INDEX idx_equalizer_profile_volume_adjustments ON equalizer_profil
             )
             .expect("committed WAL device");
         connection.execute("INSERT INTO equalizer_profile(device_model,name,volume_adjustments) VALUES (?1,'Personal','[1,2,3]')", [A3954]).expect("committed WAL profile");
-        let fields = r#"[{"settingId":"wearingDetection","value":{"type":"bool","value":true},"isEnabled":true}]"#;
+        let fields = r#"[{"settingId":"wearingDetection","value":{"type":"bool","value":true},"isEnabled":true},{"settingId":"futureSetting","value":{"type":"bool","value":false},"isEnabled":false},{"settingId":"futureSetting","value":{"type":"bool","value":true},"isEnabled":true}]"#;
         connection
             .execute(
                 "INSERT INTO quick_preset(device_model,name,fields) VALUES (?1,'Daily',jsonb(?2))",
@@ -929,6 +929,31 @@ CREATE UNIQUE INDEX idx_equalizer_profile_volume_adjustments ON equalizer_profil
             fs::read(&desktop).expect("desktop unchanged"),
             desktop_before
         );
+    }
+
+    #[test]
+    fn explicit_import_rejects_an_empty_setting_id_before_publication() {
+        let isolated = Isolated::new();
+        let source = isolated.config.join("invalid-preset.sqlite");
+        let destination = isolated.config.join("fresh/target.sqlite");
+        let connection = create_1x_db(&source, DEMO_MAC);
+        let fields = r#"[{"settingId":"","value":{"type":"bool","value":true},"isEnabled":true}]"#;
+        connection
+            .execute(
+                "INSERT INTO quick_preset(device_model,name,fields) VALUES (?1,'Broken',jsonb(?2))",
+                params![A3954, fields],
+            )
+            .expect("a JSONB field that is structurally valid but semantically invalid");
+        drop(connection);
+        let before = fs::read(&source).expect("source bytes before import");
+        let refusal = import(&isolated, &source, &destination);
+        assert_eq!(refusal.status.code(), Some(1), "{}", stderr(&refusal));
+        assert!(stderr(&refusal).contains("invalid quick preset"));
+        assert!(
+            !destination.exists(),
+            "invalid data must never be published"
+        );
+        assert_eq!(fs::read(&source).expect("source unchanged"), before);
     }
 
     #[test]

@@ -200,19 +200,30 @@ fn validate_records(connection: &Connection) -> Result<(), DatabaseImportError> 
             return Err(DatabaseImportError::InvalidData("equalizer profile"));
         }
     }
-    let mut presets = connection.prepare("SELECT device_model, json(fields) FROM quick_preset")?;
+    let mut presets =
+        connection.prepare("SELECT device_model, name, json(fields) FROM quick_preset")?;
     let mut rows = presets.query([])?;
     while let Some(row) = rows.next()? {
-        // 1.x preset fields can include unknown setting IDs, but must have the
-        // common field/value structure. Do not lose or deduplicate any field.
-        if row.get::<_, String>(0)?.is_empty()
-            || serde_json::from_str::<Vec<openscl4_profiles::QuickPresetField>>(
-                &row.get::<_, String>(1)?,
-            )
-            .is_err()
-        {
-            return Err(DatabaseImportError::InvalidData("quick preset"));
-        }
+        // Validate the same semantic rules as the shared profile store. The SQLite
+        // primary key already guarantees uniqueness; unknown nonempty setting IDs
+        // and duplicate fields are intentionally retained without reserialization.
+        let fields = serde_json::from_str::<Vec<openscl4_profiles::QuickPresetField>>(
+            &row.get::<_, String>(2)?,
+        )
+        .map_err(|_| DatabaseImportError::InvalidData("quick preset"))?;
+        let snapshot = openscl4_profiles::ProfileSnapshot {
+            quick_presets: vec![openscl4_profiles::QuickPreset {
+                key: openscl4_profiles::ProfileKey {
+                    model: row.get(0)?,
+                    name: row.get(1)?,
+                },
+                fields,
+            }],
+            ..Default::default()
+        };
+        snapshot
+            .validate()
+            .map_err(|_| DatabaseImportError::InvalidData("quick preset"))?;
     }
     Ok(())
 }
