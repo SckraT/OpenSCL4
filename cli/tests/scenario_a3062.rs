@@ -7,21 +7,21 @@ mod tests {
     use serde_json::{Value, json};
 
     #[test]
-    fn pilot_reads_virtual_a3062_from_the_single_battery_state() {
+    fn scenario_reads_virtual_a3062_from_the_single_battery_state() {
         let directory = tempfile::tempdir().expect("isolated configuration");
-        let database = directory.path().join("pilot.sqlite");
+        let database = directory.path().join("scenario.sqlite");
         let output = Command::new(env!("CARGO_BIN_EXE_openscl4-cli"))
-            .args(["pilot", "--mock-model", "A3062"])
+            .args(["scenario", "--mock-model", "A3062"])
             .env("OPENSCQ30_DATABASE_PATH", &database)
             .output()
-            .expect("run the A3062 pilot");
+            .expect("run the A3062 scenario");
 
         assert!(
             output.status.success(),
-            "pilot failed: {}",
+            "scenario failed: {}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let snapshot: Value = serde_json::from_slice(&output.stdout).expect("pilot JSON");
+        let snapshot: Value = serde_json::from_slice(&output.stdout).expect("scenario JSON");
         assert_eq!(
             snapshot,
             json!({
@@ -29,7 +29,7 @@ mod tests {
                 "firmware": {"device": "04.39"},
                 "battery": {"devicePercent": 30, "charging": false},
                 "soundMode": "Normal",
-                // The measured state enables multipoint, so the pilot publishes
+                // The measured state enables multipoint, so the scenario publishes
                 // the masked peer list of the captured `0B 01` pages.
                 "dualConnectionsPeers": [true, false],
             })
@@ -38,18 +38,18 @@ mod tests {
     }
 
     #[test]
-    fn pilot_confirms_the_a3062_mode_change_and_restores_the_original() {
+    fn scenario_confirms_the_a3062_mode_change_and_restores_the_original() {
         let output = Command::new(env!("CARGO_BIN_EXE_openscl4-cli"))
-            .args(["pilot", "--mock-model", "A3062", "--cycle-mode"])
+            .args(["scenario", "--mock-model", "A3062", "--cycle-mode"])
             .output()
             .expect("run the A3062 mode cycle");
 
         assert!(
             output.status.success(),
-            "pilot cycle failed: {}",
+            "scenario cycle failed: {}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let snapshot: Value = serde_json::from_slice(&output.stdout).expect("pilot JSON");
+        let snapshot: Value = serde_json::from_slice(&output.stdout).expect("scenario JSON");
         assert_eq!(snapshot["soundMode"], "Normal");
         assert_eq!(
             snapshot["modeCycle"],
@@ -61,10 +61,10 @@ mod tests {
     }
 
     #[test]
-    fn pilot_connects_and_disconnects_back_the_explicitly_selected_a3062_peer() {
+    fn scenario_connects_and_disconnects_back_the_explicitly_selected_a3062_peer() {
         let output = Command::new(env!("CARGO_BIN_EXE_openscl4-cli"))
             .args([
-                "pilot",
+                "scenario",
                 "--mock-model",
                 "A3062",
                 "--cycle-peers",
@@ -76,10 +76,10 @@ mod tests {
 
         assert!(
             output.status.success(),
-            "pilot peer cycle failed: {}",
+            "scenario peer cycle failed: {}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let snapshot: Value = serde_json::from_slice(&output.stdout).expect("pilot JSON");
+        let snapshot: Value = serde_json::from_slice(&output.stdout).expect("scenario JSON");
         // The captured list remembers its second peer without a connection.
         assert_eq!(snapshot["dualConnectionsPeers"], json!([true, false]));
         assert_eq!(
@@ -95,9 +95,9 @@ mod tests {
     }
 
     #[test]
-    fn pilot_requires_an_unambiguous_disconnected_peer() {
+    fn scenario_requires_an_unambiguous_disconnected_peer() {
         let missing = Command::new(env!("CARGO_BIN_EXE_openscl4-cli"))
-            .args(["pilot", "--mock-model", "A3062", "--cycle-peers"])
+            .args(["scenario", "--mock-model", "A3062", "--cycle-peers"])
             .output()
             .expect("run the peer cycle without an index");
         assert!(!missing.status.success());
@@ -105,7 +105,7 @@ mod tests {
 
         let connected = Command::new(env!("CARGO_BIN_EXE_openscl4-cli"))
             .args([
-                "pilot",
+                "scenario",
                 "--mock-model",
                 "A3062",
                 "--cycle-peers",
@@ -123,13 +123,13 @@ mod tests {
     }
 
     #[test]
-    fn pilot_rejects_the_peer_cycle_for_a_model_without_the_contract() {
+    fn scenario_rejects_the_peer_cycle_for_a_model_without_the_contract() {
         // Every peer-list model now registers the shared dual-connections
         // module, so the cycle is refused for a model that publishes no
         // peer-list read and therefore has no confirmation contract at all.
         let output = Command::new(env!("CARGO_BIN_EXE_openscl4-cli"))
             .args([
-                "pilot",
+                "scenario",
                 "--mock-model",
                 "A3947",
                 "--cycle-peers",

@@ -7,9 +7,9 @@ mod tests {
     use serde_json::{Value, json};
 
     #[test]
-    fn pilot_reads_the_virtual_a3004_reference_state() {
+    fn scenario_reads_the_virtual_a3004_reference_state() {
         assert_eq!(
-            pilot("A3004", &[]),
+            scenario("A3004", &[]),
             json!({
                 "model": "A3004",
                 "firmware": {"device": "00.26"},
@@ -20,9 +20,9 @@ mod tests {
     }
 
     #[test]
-    fn pilot_reads_the_virtual_a3005_reference_state() {
+    fn scenario_reads_the_virtual_a3005_reference_state() {
         assert_eq!(
-            pilot("A3005", &[]),
+            scenario("A3005", &[]),
             json!({
                 "model": "A3005",
                 "firmware": {"device": "01.21"},
@@ -36,9 +36,9 @@ mod tests {
     }
 
     #[test]
-    fn pilot_reads_the_virtual_a3033_reference_state() {
+    fn scenario_reads_the_virtual_a3033_reference_state() {
         assert_eq!(
-            pilot("A3033", &[]),
+            scenario("A3033", &[]),
             json!({
                 "model": "A3033",
                 "firmware": {"device": "01.21"},
@@ -49,8 +49,8 @@ mod tests {
     }
 
     #[test]
-    fn pilot_cycles_the_a3004_reference_mode_and_restores_it() {
-        let snapshot = pilot("A3004", &["--cycle-mode"]);
+    fn scenario_cycles_the_a3004_reference_mode_and_restores_it() {
+        let snapshot = scenario("A3004", &["--cycle-mode"]);
         assert_eq!(snapshot["soundMode"], "NoiseCanceling");
         assert_eq!(
             snapshot["modeCycle"],
@@ -61,22 +61,22 @@ mod tests {
         );
     }
 
-    fn pilot(model: &str, args: &[&str]) -> Value {
+    fn scenario(model: &str, args: &[&str]) -> Value {
         let directory = tempfile::tempdir().expect("isolated configuration");
-        let database = directory.path().join("pilot.sqlite");
+        let database = directory.path().join("scenario.sqlite");
         let output = Command::new(env!("CARGO_BIN_EXE_openscl4-cli"))
-            .args(["pilot", "--mock-model", model])
+            .args(["scenario", "--mock-model", model])
             .args(args)
             .env("OPENSCQ30_DATABASE_PATH", &database)
             .output()
-            .expect("run the family pilot");
+            .expect("run the family scenario");
 
         assert!(
             output.status.success(),
-            "pilot failed: {}",
+            "scenario failed: {}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let snapshot: Value = serde_json::from_slice(&output.stdout).expect("pilot JSON");
+        let snapshot: Value = serde_json::from_slice(&output.stdout).expect("scenario JSON");
         assert!(!database.exists());
         snapshot
     }

@@ -42,6 +42,10 @@ Add Bluetooth devices to openscl4-cli. The device needs to be paired using your 
 List all supported device models and their names
 
 .TP
+.B scenario
+Read a virtual or connected device through the shared session and output the confirmed JSON state.
+
+.TP
 .B completions
 Generate shell completions
 
@@ -56,6 +60,22 @@ Show the help message
 
 .SH
 .B Options and their relative commands
+.SS
+.B scenario
+Read-only by default. For example:
+.RS
+.nf
+$ openscl4-cli scenario --mock-model A3954
+$ openscl4-cli scenario --mock-model A3954 --cycle-mode
+.fi
+.RE
+Use --bluetooth DEVICE_NAME for a connected physical device instead of the virtual options.
+Use --mock-scenario to select a virtual fault or Multipoint scenario.
+--cycle-mode, --cycle-settings, --cycle-peers and --reset-buttons are mutually exclusive; --cycle-peers requires --peer-index.
+Resetting buttons is irreversible and only happens when --reset-buttons is supplied.
+A cycle reports both change and restoration, and returns a nonzero exit code when either fails.
+See "openscl4-cli scenario --help" for the complete argument list.
+
 .SS
 .B device
 This option allows you to view or edit Soundcore device options. The device needs to be added to openscl4-cli with the "paired-devices" option first.

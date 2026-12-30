@@ -187,6 +187,21 @@ mod tests {
         assert_eq!(Some(2), console.status(&["definitely-not-a-command"]));
         assert_eq!(Some(2), console.status(&["list-models", "--desktop-pilot"]));
 
+        assert_eq!(
+            Some(0),
+            console.status(&["scenario", "--mock-model", "A3954"])
+        );
+        assert_eq!(
+            Some(1),
+            console.status(&[
+                "scenario",
+                "--mock-scenario",
+                "unknown-identity",
+                "--cycle-mode"
+            ])
+        );
+        assert_eq!(Some(2), console.status(&["pilot", "--mock-model", "A3954"]));
+
         // A window start must detach from the console, not hide a console window the shell owns. The test's own
         // console is the parent console here, so a window mode that hid it would clear the visibility below.
         let console_window = unsafe { GetConsoleWindow() };

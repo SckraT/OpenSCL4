@@ -80,22 +80,33 @@ jobs:
           test -s "$prefix/share/bash-completions/completions/openscl4-cli"
           just uninstall "$prefix"
           test -z "$(find "$prefix" -type f -print -quit)"
-      - name: Test the virtual CLI pilots
-        run: cargo test --locked -p openscq30-cli --test pilot_a3954 --test pilot_a3062 --test pilot_a3949 --test pilot_a3028 --test pilot_a3947_a3955 --test pilot_a3953 --test pilot_a3957 --test pilot_a3027 --test pilot_a3116 --test pilot_separate_identity --test pilot_a3035 --test pilot_a3004_a3005_a3033 --test pilot_dual_battery --test pilot_a3944_family --test pilot_dual_with_peers --test pilot_a3931 --test pilot_a3933 --test pilot_d1301 --test pilot_d1202
+      - name: Test the virtual CLI scenarios
+        run: cargo test --locked -p openscq30-cli --test command_name --test scenario_a3954 --test scenario_a3062 --test scenario_a3949 --test scenario_a3028 --test scenario_a3947_a3955 --test scenario_a3953 --test scenario_a3957 --test scenario_a3027 --test scenario_a3116 --test scenario_separate_identity --test scenario_a3035 --test scenario_a3004_a3005_a3033 --test scenario_dual_battery --test scenario_a3944_family --test scenario_dual_with_peers --test scenario_a3931 --test scenario_a3933 --test scenario_d1301 --test scenario_d1202
       - name: Test the session-backed device commands
         run: cargo test --locked -p openscq30-cli --test device
-      - name: Package the Linux headless command line for the A3954 pilot
+      - name: Package the Linux headless command line for the A3954 scenario
         run: |
-          mkdir -p "$RUNNER_TEMP/openscl4-pilot"
-          strip --strip-unneeded -o "$RUNNER_TEMP/openscl4-pilot/openscl4-cli" target/debug/openscl4-cli
-          tar -C "$RUNNER_TEMP/openscl4-pilot" -czf "$RUNNER_TEMP/openscl4-cli-a3954-pilot-linux-x86_64.tar.gz" openscl4-cli
-      - name: Upload the Linux A3954 pilot CLI
+          mkdir -p "$RUNNER_TEMP/openscl4-scenario"
+          strip --strip-unneeded -o "$RUNNER_TEMP/openscl4-scenario/openscl4-cli" target/debug/openscl4-cli
+          tar -C "$RUNNER_TEMP/openscl4-scenario" -czf "$RUNNER_TEMP/openscl4-cli-a3954-scenario-linux-x86_64.tar.gz" openscl4-cli
+      - name: Upload the Linux A3954 scenario CLI
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: openscl4-cli-a3954-pilot-linux-x86_64
-          path: ${{ runner.temp }}/openscl4-cli-a3954-pilot-linux-x86_64.tar.gz
+          name: openscl4-cli-a3954-scenario-linux-x86_64
+          path: ${{ runner.temp }}/openscl4-cli-a3954-scenario-linux-x86_64.tar.gz
           retention-days: 7
           if-no-files-found: error
+      - name: Download the Linux A3954 scenario CLI
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: openscl4-cli-a3954-scenario-linux-x86_64
+          path: ${{ runner.temp }}/scenario-download
+      - name: Verify the downloaded scenario CLI
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/scenario-extracted"
+          tar -xzf "$RUNNER_TEMP/scenario-download/openscl4-cli-a3954-scenario-linux-x86_64.tar.gz" -C "$RUNNER_TEMP/scenario-extracted"
+          "$RUNNER_TEMP/scenario-extracted/openscl4-cli" scenario --mock-model A3954 | python3 -c 'import json, sys; assert json.load(sys.stdin)["model"] == "A3954"'
       - name: Upload coverage report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -793,9 +793,9 @@ class NegativeExamples(Fixture):
 
     def test_cli_integration_test_super_depth_uses_target_crate_root(self):
         cases = (
-            ("cli/tests/pilot_a3954.rs", "use super::X;\n"),
-            ("cli/tests/pilot_a3954/main.rs", "use super::X;\n"),
-            ("cli/tests/pilot_a3954/disconnect.rs", "use super::super::X;\n"),
+            ("cli/tests/scenario_a3954.rs", "use super::X;\n"),
+            ("cli/tests/scenario_a3954/main.rs", "use super::X;\n"),
+            ("cli/tests/scenario_a3954/disconnect.rs", "use super::super::X;\n"),
         )
         for relative, text in cases:
             with self.subTest(path=relative):
@@ -1174,7 +1174,7 @@ class PositiveExamples(Fixture):
 
     def test_cli_integration_test_child_module_relative_path_is_allowed(self):
         violations = self.violations(
-            "cli/tests/pilot_a3954/disconnect.rs",
+            "cli/tests/scenario_a3954/disconnect.rs",
             "use super::support::Helper;\n",
         )
         self.assertEqual([], violations)

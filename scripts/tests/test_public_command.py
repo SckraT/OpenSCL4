@@ -19,7 +19,7 @@ STALE_COMMAND_PATTERNS = [
     re.compile(r"target/debug/openscq30\b"),
     re.compile(r"build-output/openscq30\b"),
     re.compile(r"\bopenscq30\.1\b"),
-    re.compile(r"(?<![/\w-])openscq30 (?:list-models|pilot|device|paired-devices|completions)\b"),
+    re.compile(r"(?<![/\w-])openscq30 (?:list-models|pilot|scenario|device|paired-devices|completions)\b"),
 ]
 
 
@@ -77,6 +77,31 @@ class PublicCommandTest(unittest.TestCase):
         lint = (ROOT / ".github/workflows/lint.yml").read_text(encoding="utf-8")
         self.assertIn("cargo clippy --locked -p openscq30-cli --all-targets", lint)
         self.assertNotIn("--bin openscq30", lint)
+
+    def test_scenario_targets_match_both_platforms_and_the_manual(self):
+        expected = {p.stem for p in (ROOT / "cli/tests").glob("scenario_*.rs")}
+        self.assertEqual(19, len(expected))
+        self.assertTrue((ROOT / "cli/tests/scenario_a3954/disconnect.rs").is_file())
+        for path in ("test.yml", "test-windows.yml"):
+            with self.subTest(workflow=path):
+                content = (ROOT / ".github/workflows" / path).read_text(encoding="utf-8")
+                self.assertEqual(expected, set(re.findall(r"--test (scenario_\w+)", content)))
+                self.assertIn("--test command_name", content)
+        manual = (ROOT / "cli/resources/manual/openscl4-cli.1").read_text(encoding="utf-8")
+        self.assertIn("openscl4-cli scenario --mock-model A3954", manual)
+        linux = (ROOT / ".github/workflows/test.yml").read_text(encoding="utf-8")
+        artifact = "openscl4-cli-a3954-scenario-linux-x86_64"
+        self.assertEqual(2, linux.count(f"name: {artifact}\n"))
+        self.assertIn(f"{artifact}.tar.gz", linux)
+        self.assertIn('scenario --mock-model A3954 | python3', linux)
+
+    def test_current_scenario_examples_do_not_use_the_removed_subcommand(self):
+        paths = ("docs/development.md", "cli/resources/manual/openscl4-cli.1",
+                 ".github/workflows/test.yml", ".github/workflows/test-windows.yml")
+        stale = re.compile(r"(?:openscl4(?:-cli)?(?:\.exe)?|openscq30-cli\s+--)\s+pilot\b|--test pilot_\w+")
+        for path in paths:
+            with self.subTest(path=path):
+                self.assertIsNone(stale.search((ROOT / path).read_text(encoding="utf-8")))
 
     def test_documentation_and_scripts_do_not_run_the_former_command(self):
         offenders = []

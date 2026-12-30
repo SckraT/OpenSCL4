@@ -15,7 +15,7 @@ use openscl4_transport_mock::{
 use serde_json::{Value, json};
 
 #[derive(Clone, Copy)]
-pub(super) enum PilotAction {
+pub(super) enum ScenarioAction {
     Read,
     CycleMode,
     CycleSettings,
@@ -24,7 +24,7 @@ pub(super) enum PilotAction {
 }
 
 pub(super) async fn handle(
-    action: PilotAction,
+    action: ScenarioAction,
     device: Option<&str>,
     mock_model: ModelDriver,
     scenario: Option<&str>,
@@ -52,15 +52,15 @@ pub(super) async fn handle(
             _ => crate::virtual_device::start(mock_model, target),
         },
     };
-    let output = read_pilot(&handle, action).await;
+    let output = read_scenario(&handle, action).await;
     let closed = handle.close().await;
-    write_pilot_report(std::io::stdout(), output, closed)
+    write_scenario_report(std::io::stdout(), output, closed)
 }
 
-/// Prints a completed pilot report before returning a close or validation
+/// Prints a completed scenario report before returning a close or validation
 /// failure. In particular, a close timeout cannot hide whether a peer restore
 /// succeeded or failed.
-fn write_pilot_report(
+fn write_scenario_report(
     mut writer: impl std::io::Write,
     output: anyhow::Result<Value>,
     closed: Result<(), SessionError>,
@@ -102,43 +102,43 @@ async fn start_bluetooth(name: &str) -> anyhow::Result<SessionHandle> {
 
 #[cfg(not(any(windows, target_os = "linux")))]
 async fn start_bluetooth(_name: &str) -> anyhow::Result<SessionHandle> {
-    anyhow::bail!("the Bluetooth pilot is available on Windows and Linux")
+    anyhow::bail!("the Bluetooth scenario is available on Windows and Linux")
 }
 
-async fn read_pilot(handle: &SessionHandle, action: PilotAction) -> anyhow::Result<Value> {
+async fn read_scenario(handle: &SessionHandle, action: ScenarioAction) -> anyhow::Result<Value> {
     let snapshot = handle.confirmed_view().await?;
     let ConnectionState::Ready(initial) = snapshot.connection else {
         return match snapshot.connection {
-            ConnectionState::Unidentified(_) if !matches!(action, PilotAction::Read) => {
-                anyhow::bail!("device is read-only: the pilot cannot change settings")
+            ConnectionState::Unidentified(_) if !matches!(action, ScenarioAction::Read) => {
+                anyhow::bail!("device is read-only: the scenario cannot change settings")
             }
             ConnectionState::Unidentified(state) => Ok(unidentified_json(state)),
             _ => Err(SessionError::Closed.into()),
         };
     };
 
-    let mut output = pilot_snapshot(handle, initial);
+    let mut output = scenario_snapshot(handle, initial);
     match action {
-        PilotAction::Read => {}
-        PilotAction::CycleMode => {
+        ScenarioAction::Read => {}
+        ScenarioAction::CycleMode => {
             let (change, restore) = mode_cycle_commands(initial)?;
             let (cycle, _) = run_cycle_step(handle, change, restore, applied_json).await;
             if let Some(after) = handle.subscribe().borrow().last_confirmed {
-                output = pilot_snapshot(handle, after);
+                output = scenario_snapshot(handle, after);
             }
             output["modeCycle"] = cycle;
         }
-        PilotAction::CycleSettings => {
+        ScenarioAction::CycleSettings => {
             let cycle = settings_cycle(handle).await?;
             if let Some(after) = handle.subscribe().borrow().last_confirmed {
-                output = pilot_snapshot(handle, after);
+                output = scenario_snapshot(handle, after);
             }
             output["settingsCycle"] = cycle;
         }
-        PilotAction::CyclePeers(slot) => {
+        ScenarioAction::CyclePeers(slot) => {
             output["peerCycle"] = peer_cycle(handle, initial.model, slot).await?;
         }
-        PilotAction::ResetButtons => {
+        ScenarioAction::ResetButtons => {
             output["resetButtons"] = reset_buttons(handle, initial).await?;
         }
     }
@@ -166,13 +166,13 @@ async fn apply_peer_action(
 
 /// Connects and disconnects back the explicitly selected remembered peer.
 ///
-/// The zero-based position comes from `--peer-index`; the pilot never silently
+/// The zero-based position comes from `--peer-index`; the scenario never silently
 /// chooses whichever disconnected source happens to be first. The cycle is
 /// reversible only for a peer that starts disconnected: the controlling source
 /// is not implicitly addressed and the chosen source returns to its remembered
 /// state. The report contains only connection flags. The restore runs even
 /// after a failed connect because an unconfirmed connect may have connected
-/// the source. If the source connected independently, the pilot skips the
+/// the source. If the source connected independently, the scenario skips the
 /// disconnect and reports an incomplete test.
 async fn peer_cycle(
     handle: &SessionHandle,
@@ -212,7 +212,9 @@ async fn peer_cycle(
         Ok(false) => {
             cycle.insert(
                 "connectError".into(),
-                json!("the source already connected before the pilot could send its connect frame"),
+                json!(
+                    "the source already connected before the scenario could send its connect frame"
+                ),
             );
             cycle.insert("restored".into(), Value::Null);
             return Ok(Value::Object(cycle));
@@ -376,38 +378,20 @@ async fn settings_cycle(handle: &SessionHandle) -> anyhow::Result<Value> {
     if matches!(state.model, ModelDriver::D1202 | ModelDriver::D1202C) {
         let commands = d1202_settings_cycle_commands(state)?;
         let tws_connected = state.tws_connected == Some(true);
-        let mut cycle = run_settings_cycle(handle, commands, |setting, confirmed| {
+        return Ok(run_settings_cycle(handle, commands, |setting, confirmed| {
             applied_json_named(setting, confirmed, tws_connected)
         })
-        .await;
-        // The reset has no readable result: only a matching acknowledgement
-        // accepts it, so it is reported separately from the read-back steps.
-        match handle
-            .dispatch(SessionCommand::ResetButtons)?
-            .wait()
-            .await?
-        {
-            CommandOutcome::Accepted(_) => {
-                if let Value::Object(cycle) = &mut cycle {
-                    cycle.insert("resetButtons".into(), json!({"result": "Accepted"}));
-                }
-            }
-            CommandOutcome::Applied(_) => {
-                anyhow::bail!("the reset action must not be confirmed by a state read-back");
-            }
-            other => anyhow::bail!("the reset action returned an unexpected outcome: {other:?}"),
-        }
-        return Ok(cycle);
+        .await);
     }
     // The six-button dual-battery models address their buttons with the
     // TWS-aware `04 81` half-byte write, which the generic cycle below cannot
-    // express; the pilot keeps the clean refusal instead of a partial write.
+    // express; the scenario keeps the clean refusal instead of a partial write.
     if matches!(
         state.model,
         ModelDriver::A3936 | ModelDriver::A3952 | ModelDriver::A3968
     ) {
         anyhow::bail!(
-            "the pilot settings cycle is not implemented for the six-button dual-battery models"
+            "the scenario settings cycle is not implemented for the six-button dual-battery models"
         );
     }
     if !state.model.capabilities().touch_tone_write
@@ -417,7 +401,7 @@ async fn settings_cycle(handle: &SessionHandle) -> anyhow::Result<Value> {
             .capabilities()
             .ambient_noise_canceling_mode_write
     {
-        anyhow::bail!("the pilot model has no touch-tone, button or A3954 settings");
+        anyhow::bail!("the scenario model has no touch-tone, button or A3954 settings");
     }
     let mut cycle = serde_json::Map::new();
 
@@ -628,7 +612,7 @@ async fn apply_setting(
     }
 }
 
-/// The measured SoundcoreSignature preset the A3949 pilot capture reports.
+/// The measured SoundcoreSignature preset the A3949 scenario capture reports.
 const SIGNATURE_PRESET: EqualizerSetting = EqualizerSetting {
     preset_id: 0,
     volume_adjustments: [0, 0, 0, 0, 0, 0, 0, 0, 0, -120],
@@ -1013,8 +997,8 @@ fn a3954_settings_cycle_commands(initial: DeviceState) -> anyhow::Result<Vec<Set
 /// Every reversible D1202 family setting, using only values its state reports.
 ///
 /// The button write is the family's `04 81` frame for the fresh TWS half; the
-/// reset is the acknowledgement-only action reported separately by
-/// [`settings_cycle`]. A spatial-audio mode change while the setting is off is
+/// reset is the acknowledgement-only action available only through the explicit
+/// `--reset-buttons` flag. A spatial-audio mode change while the setting is off is
 /// the family's two confirmed writes: the enabling `10 81` frame and the
 /// equalizer reset.
 fn d1202_settings_cycle_commands(initial: DeviceState) -> anyhow::Result<Vec<SettingsCycleStep>> {
@@ -1564,9 +1548,9 @@ fn spatial_audio_json(controls: openscl4_session::SpatialAudioState) -> Value {
 /// The device snapshot plus the masked peer list when the model publishes one.
 ///
 /// Every peer entry keeps its connection state and the opaque `PeerId` that
-/// addresses it; the pilot publishes the connection flags in device order and
+/// addresses it; the scenario publishes the connection flags in device order and
 /// never an address or a name.
-fn pilot_snapshot(handle: &SessionHandle, device: DeviceState) -> Value {
+fn scenario_snapshot(handle: &SessionHandle, device: DeviceState) -> Value {
     let mut snapshot = snapshot_json(device);
     if let Some(peers) = handle.dual_connections_peers() {
         snapshot["dualConnectionsPeers"] =
@@ -1579,9 +1563,9 @@ fn mode_cycle_commands(initial: DeviceState) -> anyhow::Result<(SessionCommand, 
     if initial.model == ModelDriver::D1301 {
         let sleep_audio = initial
             .sleep_audio
-            .ok_or_else(|| anyhow::anyhow!("device model is read-only in the pilot"))?;
+            .ok_or_else(|| anyhow::anyhow!("device model is read-only in the scenario"))?;
         // The action is retained while the switch is off, so a disabled device
-        // cycles the switch instead of a value the pilot could not observe.
+        // cycles the switch instead of a value the scenario could not observe.
         let enabled = sleep_audio
             .enabled
             .ok_or_else(|| anyhow::anyhow!("the device did not report a confirmed sleep switch"))?;
@@ -1610,13 +1594,13 @@ fn mode_cycle_commands(initial: DeviceState) -> anyhow::Result<(SessionCommand, 
         ));
     }
     let Some(original_mode) = initial.sound_mode else {
-        anyhow::bail!("device model is read-only in the pilot");
+        anyhow::bail!("device model is read-only in the scenario");
     };
     if let Some(original) = initial.sound_mode_setting() {
         let target = match original_mode {
             SoundMode::NoiseCanceling | SoundMode::Transparency => SoundModeSetting::NORMAL,
             SoundMode::Normal => SoundModeSetting::NOISE_CANCELING,
-            _ => anyhow::bail!("the pilot cycles normal and noise canceling modes"),
+            _ => anyhow::bail!("the scenario cycles normal and noise canceling modes"),
         };
         initial.sound_mode_write(original)?;
         return Ok((
@@ -1628,7 +1612,7 @@ fn mode_cycle_commands(initial: DeviceState) -> anyhow::Result<(SessionCommand, 
     // the normal and transparency ambient modes.
     if !initial.model.supports_ambient_mode(original_mode) {
         anyhow::bail!(
-            "the pilot cannot restore the reported ambient mode of {}",
+            "the scenario cannot restore the reported ambient mode of {}",
             initial.model.code()
         );
     }
@@ -1644,7 +1628,7 @@ fn mode_cycle_commands(initial: DeviceState) -> anyhow::Result<(SessionCommand, 
             }
         }
         SoundMode::NoiseCanceling | SoundMode::Transparency => SoundMode::Normal,
-        _ => anyhow::bail!("the pilot cycles the supported ambient modes"),
+        _ => anyhow::bail!("the scenario cycles the supported ambient modes"),
     };
     Ok((
         SessionCommand::SetAmbientSoundMode(target),
@@ -2209,6 +2193,101 @@ mod tests {
         ));
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn d1202_family_never_sends_the_reset_frame_without_the_explicit_action() {
+        use async_trait::async_trait;
+        use bytes::Bytes;
+        use openscl4_transport::{
+            LinkRx, LinkTx, TransportError, TransportLink, TransportProvider,
+        };
+        use openscl4_transport_mock::{VirtualD1202, VirtualD1202C};
+        use std::sync::{Arc, Mutex};
+
+        // Record the real outgoing command pairs from the session; preserve the
+        // opened service UUID, which distinguishes the D1202 family models.
+        type Sent = Arc<Mutex<Vec<[u8; 2]>>>;
+        struct Recording<P>(P, Sent);
+        struct RecordedLink(Box<dyn TransportLink>, Sent);
+        struct RecordedTx(Box<dyn LinkTx>, Sent);
+        #[async_trait]
+        impl<P: TransportProvider> TransportProvider for Recording<P> {
+            async fn connect(
+                &self,
+                target: &ConnectTarget,
+            ) -> Result<Box<dyn TransportLink>, TransportError> {
+                Ok(Box::new(RecordedLink(
+                    self.0.connect(target).await?,
+                    self.1.clone(),
+                )))
+            }
+        }
+        impl TransportLink for RecordedLink {
+            fn service_uuid(&self) -> Option<[u8; 16]> {
+                self.0.service_uuid()
+            }
+            fn split(self: Box<Self>) -> (Box<dyn LinkTx>, Box<dyn LinkRx>) {
+                let (tx, rx) = self.0.split();
+                (Box::new(RecordedTx(tx, self.1)), rx)
+            }
+        }
+        #[async_trait]
+        impl LinkTx for RecordedTx {
+            async fn send(&mut self, data: Bytes) -> Result<(), TransportError> {
+                let command = data
+                    .get(5..7)
+                    .expect("command pair")
+                    .try_into()
+                    .expect("two command bytes");
+                self.1.lock().expect("sent frames").push(command);
+                self.0.send(data).await
+            }
+            async fn close(&mut self) {
+                self.0.close().await;
+            }
+        }
+        async fn check(provider: impl TransportProvider) {
+            let sent = Sent::default();
+            let handle = SessionRunner::start(
+                Recording(provider, sent.clone()),
+                ConnectTarget::from_mac(RedactedMac::from_octets([0; 6])),
+            );
+            let read = read_scenario(&handle, ScenarioAction::Read)
+                .await
+                .expect("read-only scenario");
+            assert!(read.get("resetButtons").is_none());
+            let cycle = read_scenario(&handle, ScenarioAction::CycleSettings)
+                .await
+                .expect("settings cycle");
+            assert!(cycle["settingsCycle"].get("resetButtons").is_none());
+            {
+                let commands = sent.lock().expect("sent frames");
+                assert!(
+                    commands.contains(&[0x04, 0x81]),
+                    "the gesture was actually written"
+                );
+                assert!(
+                    !commands.contains(&[0x04, 0x82]),
+                    "the settings cycle must never reset buttons"
+                );
+            }
+            let reset = read_scenario(&handle, ScenarioAction::ResetButtons)
+                .await
+                .expect("explicit reset");
+            assert_eq!(reset["resetButtons"]["result"], "Accepted");
+            handle.close().await.expect("close the virtual link");
+            assert_eq!(
+                sent.lock()
+                    .expect("sent frames")
+                    .iter()
+                    .filter(|command| **command == [0x04, 0x82])
+                    .count(),
+                1
+            );
+        }
+        check(VirtualD1202).await;
+        check(VirtualD1202C).await;
+    }
+
     #[tokio::test]
     async fn a3949_mode_cycle_restores_when_the_change_read_back_fails() {
         const OFF: &[u8] = include_bytes!("../../../core/data/a3949-gaming-off.bin");
@@ -2233,10 +2312,11 @@ mod tests {
         ]));
         let target = ConnectTarget::from_mac(RedactedMac::from_octets([0; 6]));
         let handle = SessionRunner::start(replay, target);
-        let report = read_pilot(&handle, PilotAction::CycleMode).await;
+        let report = read_scenario(&handle, ScenarioAction::CycleMode).await;
         let closed = handle.close().await;
         let mut printed = Vec::new();
-        write_pilot_report(&mut printed, report, closed).expect_err("the change was unconfirmed");
+        write_scenario_report(&mut printed, report, closed)
+            .expect_err("the change was unconfirmed");
         let report: Value = serde_json::from_slice(&printed).expect("printed mode report");
         assert!(report["modeCycle"]["changeError"].is_string());
         assert_eq!(
@@ -2415,10 +2495,10 @@ mod tests {
     async fn a_close_error_preserves_the_acknowledged_button_reset() {
         let target = ConnectTarget::from_mac(RedactedMac::from_octets([0; 6]));
         let handle = SessionRunner::start(VirtualA3949, target);
-        let report = read_pilot(&handle, PilotAction::ResetButtons).await;
+        let report = read_scenario(&handle, ScenarioAction::ResetButtons).await;
         handle.close().await.expect("close virtual link");
         let mut printed = Vec::new();
-        let failure = write_pilot_report(
+        let failure = write_scenario_report(
             &mut printed,
             report,
             Err(SessionError::Timeout(IoStage::Close)),
@@ -2434,10 +2514,11 @@ mod tests {
         // registers the reset action accepts it outside the settings cycle.
         let target = ConnectTarget::from_mac(RedactedMac::from_octets([0; 6]));
         let handle = SessionRunner::start(VirtualA3330, target);
-        let report = read_pilot(&handle, PilotAction::ResetButtons).await;
+        let report = read_scenario(&handle, ScenarioAction::ResetButtons).await;
         let closed = handle.close().await;
         let mut printed = Vec::new();
-        write_pilot_report(&mut printed, report, closed).expect("the acknowledged reset completes");
+        write_scenario_report(&mut printed, report, closed)
+            .expect("the acknowledged reset completes");
         let json: Value = serde_json::from_slice(&printed).expect("reset report");
         assert_eq!(json["resetButtons"]["result"], "Accepted");
     }
@@ -2492,7 +2573,7 @@ mod tests {
     }
 
     #[test]
-    fn liberty_5_pilot_restores_the_original_action_in_the_selected_tws_half() {
+    fn liberty_5_scenario_restores_the_original_action_in_the_selected_tws_half() {
         let captured = include_bytes!("../../../core/data/a3957-state.bin");
         let mut body = captured[9..captured.len() - 1].to_vec();
         assert_eq!(body[112], 0x32);
@@ -2522,18 +2603,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_source_connected_outside_the_pilot_does_not_pass_the_cycle() {
+    async fn a_source_connected_outside_the_scenario_does_not_pass_the_cycle() {
         let target = ConnectTarget::from_mac(RedactedMac::from_octets([0; 6]));
         let handle = SessionRunner::start(VirtualA3062, target);
         handle.confirmed_view().await.expect("confirmed startup");
         let peers = handle.dual_connections_peers().expect("startup peer list");
         assert!(!peers[1].connected);
-        // A separate command connects the source just before the pilot pre-read.
-        // On this single-thread runtime the pilot starts with the startup list.
+        // A separate command connects the source just before the scenario pre-read.
+        // On this single-thread runtime the scenario starts with the startup list.
         let other_connect = handle
             .dispatch(SessionCommand::ConnectPeer { id: peers[1].id })
             .expect("queued external connect");
-        let output = read_pilot(&handle, PilotAction::CyclePeers(1)).await;
+        let output = read_scenario(&handle, ScenarioAction::CyclePeers(1)).await;
         other_connect
             .wait()
             .await
@@ -2541,8 +2622,8 @@ mod tests {
         assert_eq!(peer_flags(&handle), Some(vec![true, true]));
         let closed = handle.close().await;
         let mut printed = Vec::new();
-        let error = write_pilot_report(&mut printed, output, closed)
-            .expect_err("the pilot skipped its connect frame");
+        let error = write_scenario_report(&mut printed, output, closed)
+            .expect_err("the scenario skipped its connect frame");
         assert!(error.to_string().contains("already connected"));
         let report: Value = serde_json::from_slice(&printed).expect("printed failure JSON");
         assert_eq!(report["peerCycle"]["restored"], Value::Null);
@@ -2555,8 +2636,8 @@ mod tests {
         let handle = SessionRunner::start(VirtualA3062, target);
         handle.confirmed_view().await.expect("confirmed startup");
         let mut state = handle.subscribe();
-        let pilot = read_pilot(&handle, PilotAction::CyclePeers(1));
-        tokio::pin!(pilot);
+        let scenario = read_scenario(&handle, ScenarioAction::CyclePeers(1));
+        tokio::pin!(scenario);
         // Pause the caller as soon as the session confirms the connect.
         tokio::select! {
             biased;
@@ -2565,11 +2646,11 @@ mod tests {
             }) => {
                 let _ = confirmed.expect("published connected peer");
             }
-            _ = &mut pilot => panic!("the pilot finished before its connect was observed"),
+            _ = &mut scenario => panic!("the scenario finished before its connect was observed"),
         }
         let closed = handle.close().await;
         let mut printed = Vec::new();
-        let result = write_pilot_report(&mut printed, pilot.await, closed);
+        let result = write_scenario_report(&mut printed, scenario.await, closed);
 
         assert!(result.is_err());
         let report: Value = serde_json::from_slice(&printed).expect("printed failure JSON");
@@ -2581,16 +2662,16 @@ mod tests {
     async fn a_reordered_confirmed_list_cycles_the_selected_peer_identity() {
         // The hardware run reported the same flags at the same positions while
         // the device reorders its remembered sources between connections. The
-        // pilot binds `--peer-index` to the opaque identity once, so the cycle
+        // scenario binds `--peer-index` to the opaque identity once, so the cycle
         // must still select, connect and restore that peer after the move.
         let target = ConnectTarget::from_mac(RedactedMac::from_octets([0; 6]));
         let handle = SessionRunner::start(VirtualA3062::with_reordered_peers(), target);
-        let report = read_pilot(&handle, PilotAction::CyclePeers(1)).await;
+        let report = read_scenario(&handle, ScenarioAction::CyclePeers(1)).await;
         let closed = handle.close().await;
         let mut printed = Vec::new();
-        write_pilot_report(&mut printed, report, closed)
+        write_scenario_report(&mut printed, report, closed)
             .expect("the reordered list still restores the selected source");
-        let report: Value = serde_json::from_slice(&printed).expect("pilot JSON");
+        let report: Value = serde_json::from_slice(&printed).expect("scenario JSON");
         assert_eq!(
             report["peerCycle"],
             json!({
@@ -2608,16 +2689,16 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_replaced_peer_identity_is_reported_instead_of_cycling_the_peer_at_its_position() {
         // The record at the selected position is another remembered device by
-        // the time the action resolves. The pilot must report the identity
+        // the time the action resolves. The scenario must report the identity
         // change and the unconfirmed restore, never connect the peer that took
         // the position (the strict mock would confirm such a frame and the
         // cycle would look successful).
         let target = ConnectTarget::from_mac(RedactedMac::from_octets([0; 6]));
         let handle = SessionRunner::start(VirtualA3062::replacing_the_selected_peer(), target);
-        let report = read_pilot(&handle, PilotAction::CyclePeers(1)).await;
+        let report = read_scenario(&handle, ScenarioAction::CyclePeers(1)).await;
         let closed = handle.close().await;
         let mut printed = Vec::new();
-        let error = write_pilot_report(&mut printed, report, closed)
+        let error = write_scenario_report(&mut printed, report, closed)
             .expect_err("a replaced identity must not pass the cycle");
         assert!(
             error
@@ -2647,10 +2728,10 @@ mod tests {
         // the restore is rejected before any frame rather than guessed.
         let target = ConnectTarget::from_mac(RedactedMac::from_octets([0; 6]));
         let handle = SessionRunner::start(VirtualA3062::without_peer_list_confirmation(), target);
-        let report = read_pilot(&handle, PilotAction::CyclePeers(1)).await;
+        let report = read_scenario(&handle, ScenarioAction::CyclePeers(1)).await;
         let closed = handle.close().await;
         let mut printed = Vec::new();
-        let error = write_pilot_report(&mut printed, report, closed)
+        let error = write_scenario_report(&mut printed, report, closed)
             .expect_err("an unconfirmed confirmation must fail the cycle");
         assert_eq!(
             error.to_string(),
@@ -2707,7 +2788,7 @@ mod tests {
             }
         });
         let mut printed = Vec::new();
-        let result = write_pilot_report(
+        let result = write_scenario_report(
             &mut printed,
             Ok(report.clone()),
             Err(SessionError::Timeout(IoStage::Close)),
@@ -2715,7 +2796,7 @@ mod tests {
 
         assert!(result.is_err());
         assert_eq!(
-            serde_json::from_slice::<Value>(&printed).expect("printed pilot JSON"),
+            serde_json::from_slice::<Value>(&printed).expect("printed scenario JSON"),
             report
         );
     }
@@ -2730,7 +2811,7 @@ mod tests {
             }
         });
         let mut printed = Vec::new();
-        let result = write_pilot_report(&mut printed, Ok(report.clone()), Ok(()));
+        let result = write_scenario_report(&mut printed, Ok(report.clone()), Ok(()));
 
         assert!(result.is_err());
         assert_eq!(
@@ -2750,9 +2831,9 @@ mod tests {
             }
         });
         let mut printed = Vec::new();
-        let result = write_pilot_report(&mut printed, Ok(report.clone()), Ok(()));
+        let result = write_scenario_report(&mut printed, Ok(report.clone()), Ok(()));
 
-        let error = result.expect_err("an unrestored setting must fail the pilot");
+        let error = result.expect_err("an unrestored setting must fail the scenario");
         assert!(error.to_string().contains("did not restore ldac"));
         assert_eq!(
             serde_json::from_slice::<Value>(&printed).expect("printed failure JSON"),

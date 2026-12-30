@@ -56,19 +56,19 @@ async fn check_disconnect(fault: Fault, policy: ReconnectPolicy) {
         mac: RedactedMac::from_octets([0; 6]),
         service: None,
     };
-    let pilot = SessionRunner::start_with_policy(device.clone(), target(), policy);
-    let initial = pilot.confirmed_view().await.expect("read initial state");
+    let scenario = SessionRunner::start_with_policy(device.clone(), target(), policy);
+    let initial = scenario.confirmed_view().await.expect("read initial state");
     let ConnectionState::Ready(state) = initial.connection else {
-        panic!("expected a confirmed pilot state");
+        panic!("expected a confirmed scenario state");
     };
     assert_eq!(
         state.sound_mode_setting(),
         Some(SoundModeSetting::NOISE_CANCELING)
     );
-    let changed = pilot
+    let changed = scenario
         .dispatch(SessionCommand::SetSoundMode(SoundModeSetting::NORMAL))
         .expect("queue the change");
-    let queued = pilot
+    let queued = scenario
         .dispatch(SessionCommand::SetSoundMode(
             SoundModeSetting::NOISE_CANCELING,
         ))
@@ -83,7 +83,7 @@ async fn check_disconnect(fault: Fault, policy: ReconnectPolicy) {
                 Fault::AfterSend => IoStage::Receive,
             };
             assert_eq!(
-                pilot.close().await,
+                scenario.close().await,
                 Err(SessionError::Transport {
                     stage,
                     error: TransportError::Disconnected,
@@ -93,7 +93,7 @@ async fn check_disconnect(fault: Fault, policy: ReconnectPolicy) {
             assert_eq!(device.0.closes.load(Relaxed), 1);
             SessionRunner::start(device.clone(), target())
         }
-        ReconnectPolicy::Internal => pilot,
+        ReconnectPolicy::Internal => scenario,
     };
     let recovered = reconnected.confirmed_view().await.expect("fresh state");
     if policy == ReconnectPolicy::Internal {
@@ -143,21 +143,21 @@ impl Drop for OpenLink {
     }
 }
 
-struct PilotLink {
+struct ScenarioLink {
     link: Box<dyn TransportLink>,
     disconnect: MockDisconnect,
     index: usize,
     lifetime: Arc<OpenLink>,
 }
 
-struct PilotTx {
+struct ScenarioTx {
     inner: Box<dyn LinkTx>,
     disconnect: MockDisconnect,
     index: usize,
     lifetime: Arc<OpenLink>,
 }
 
-struct PilotRx {
+struct ScenarioRx {
     inner: Box<dyn LinkRx>,
     _lifetime: Arc<OpenLink>,
 }
@@ -174,7 +174,7 @@ impl TransportProvider for TestDevice {
             "RFCOMM sockets overlapped"
         );
         let (link, disconnect) = self.0.radio.connect_with_fault_injection();
-        Ok(Box::new(PilotLink {
+        Ok(Box::new(ScenarioLink {
             link,
             disconnect,
             index: self.0.opens.fetch_add(1, Relaxed),
@@ -183,17 +183,17 @@ impl TransportProvider for TestDevice {
     }
 }
 
-impl TransportLink for PilotLink {
+impl TransportLink for ScenarioLink {
     fn split(self: Box<Self>) -> (Box<dyn LinkTx>, Box<dyn LinkRx>) {
         let (tx, rx) = self.link.split();
         (
-            Box::new(PilotTx {
+            Box::new(ScenarioTx {
                 inner: tx,
                 disconnect: self.disconnect,
                 index: self.index,
                 lifetime: Arc::clone(&self.lifetime),
             }),
-            Box::new(PilotRx {
+            Box::new(ScenarioRx {
                 inner: rx,
                 _lifetime: self.lifetime,
             }),
@@ -202,7 +202,7 @@ impl TransportLink for PilotLink {
 }
 
 #[async_trait]
-impl LinkTx for PilotTx {
+impl LinkTx for ScenarioTx {
     async fn send(&mut self, data: Bytes) -> Result<(), TransportError> {
         let mut decoder = FrameDecoder::default();
         decoder.push(&data);
@@ -239,7 +239,7 @@ impl LinkTx for PilotTx {
 }
 
 #[async_trait]
-impl LinkRx for PilotRx {
+impl LinkRx for ScenarioRx {
     async fn recv(&mut self) -> Result<Bytes, TransportError> {
         self.inner.recv().await
     }
