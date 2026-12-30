@@ -722,6 +722,14 @@ CREATE UNIQUE INDEX idx_equalizer_profile_volume_adjustments ON equalizer_profil
         command
             .env_remove("OPENSCL4_DATABASE_PATH")
             .env_remove("OPENSCQ30_DATABASE_PATH");
+        // Linux honors XDG_CONFIG_HOME. Windows known folders ignore APPDATA,
+        // so never start a database command there without an explicit sandbox.
+        // The resolver unit test covers the default path on every platform.
+        #[cfg(not(target_os = "linux"))]
+        command.env(
+            "OPENSCL4_DATABASE_PATH",
+            config.join("openscl4/cli/database.sqlite"),
+        );
         command
     }
 
@@ -767,7 +775,7 @@ CREATE UNIQUE INDEX idx_equalizer_profile_volume_adjustments ON equalizer_profil
     }
 
     #[test]
-    fn default_cli_database_never_uses_the_desktop_or_original_client() {
+    fn cli_database_selection_never_uses_the_desktop_or_original_client() {
         let isolated = Isolated::new();
         let prior = isolated.config.join("openscq30/database.sqlite");
         let desktop = isolated.config.join("openscl4/database.sqlite");
@@ -775,17 +783,17 @@ CREATE UNIQUE INDEX idx_equalizer_profile_volume_adjustments ON equalizer_profil
         drop(create_1x_db(&desktop, UNKNOWN_MAC));
         let prior_before = fs::read(&prior).expect("source bytes");
         let desktop_before = fs::read(&desktop).expect("desktop bytes");
-        let default_path = isolated.config.join("openscl4/cli/database.sqlite");
+        let cli_path = isolated.config.join("openscl4/cli/database.sqlite");
         let list = isolated_command(&isolated.config)
             .args(["paired-devices", "list", "--json"])
             .output()
-            .expect("list without override");
+            .expect("list in the isolated CLI directory");
         assert_eq!(list.status.code(), Some(0), "{}", stderr(&list));
         assert_eq!(stdout(&list), "[]\n", "no implicit import");
-        assert!(!default_path.exists());
+        assert!(!cli_path.exists());
         let add = add_at(&isolated.config, None, Some(&prior));
         assert_eq!(add.status.code(), Some(0), "{}", stderr(&add));
-        assert!(default_path.exists(), "even the former override is ignored");
+        assert!(cli_path.exists(), "even the former override is ignored");
         let selected = isolated.config.join("selected/storage.sqlite");
         let add = add_at(&isolated.config, Some(&selected), Some(&prior));
         assert_eq!(add.status.code(), Some(0), "{}", stderr(&add));
@@ -929,6 +937,57 @@ CREATE UNIQUE INDEX idx_equalizer_profile_volume_adjustments ON equalizer_profil
             fs::read(&desktop).expect("desktop unchanged"),
             desktop_before
         );
+    }
+
+    #[test]
+    fn explicit_import_rejects_an_unreadable_profile_name_and_allows_retry() {
+        let isolated = Isolated::new();
+        let source = isolated.config.join("profiles.sqlite");
+        let destination = isolated.config.join("cli/target.sqlite");
+        let connection = create_1x_db(&source, DEMO_MAC);
+        // SQLite accepts non-UTF-8 bytes in a STRICT TEXT column. CLI settings read the key as a string.
+        connection
+            .execute(
+                "INSERT INTO equalizer_profile(device_model,name,volume_adjustments)
+                 VALUES (?1,CAST(X'FF' AS TEXT),'[1,2,3]')",
+                [A3954],
+            )
+            .expect("insert an unreadable profile name");
+        let before = fs::read(&source).expect("source bytes");
+        let refusal = import(&isolated, &source, &destination);
+        assert_eq!(refusal.status.code(), Some(1), "{}", stderr(&refusal));
+        assert!(stderr(&refusal).contains("invalid equalizer profile"));
+        assert!(!destination.exists());
+        assert_eq!(fs::read(&source).expect("source unchanged"), before);
+
+        connection
+            .execute("UPDATE equalizer_profile SET name='Дом'", [])
+            .expect("correct the name");
+        let retry = import(&isolated, &source, &destination);
+        assert_eq!(retry.status.code(), Some(0), "{}", stderr(&retry));
+    }
+
+    #[test]
+    fn explicit_import_refuses_a_device_key_that_lookup_cannot_match() {
+        let isolated = Isolated::new();
+        let source = isolated.config.join("devices.sqlite");
+        let destination = isolated.config.join("cli/target.sqlite");
+        let connection = create_1x_db(&source, "02:00:00:00:00:aa");
+        let before = fs::read(&source).expect("source bytes");
+        let refusal = import(&isolated, &source, &destination);
+        assert_eq!(refusal.status.code(), Some(1), "{}", stderr(&refusal));
+        assert!(stderr(&refusal).contains("invalid saved device record"));
+        assert!(!destination.exists());
+        assert_eq!(fs::read(&source).expect("source unchanged"), before);
+
+        connection
+            .execute(
+                "UPDATE paired_device SET mac_address='02:00:00:00:00:AA'",
+                [],
+            )
+            .expect("correct the key");
+        let retry = import(&isolated, &source, &destination);
+        assert_eq!(retry.status.code(), Some(0), "{}", stderr(&retry));
     }
 
     #[test]

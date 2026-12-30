@@ -6,12 +6,14 @@
 
 use std::{fs, io, path::Path};
 
-use macaddr::MacAddr6;
 use rusqlite::{Connection, MAIN_DB, OpenFlags};
 use tempfile::NamedTempFile;
 use thiserror::Error;
 
-use super::migration;
+use super::{
+    migration,
+    snapshot::{self, InvalidSnapshot},
+};
 
 #[derive(Debug, Error)]
 pub enum DatabaseImportError {
@@ -95,8 +97,7 @@ fn prepare_snapshot(source: &Path, directory: &Path) -> Result<NamedTempFile, Da
         if version != migration::current_schema_version() {
             return Err(DatabaseImportError::UnsupportedSchema(version));
         }
-        validate_schema(&connection)?;
-        validate_records(&connection)?;
+        snapshot::checked_counts(&connection, None)?;
         let mode: String =
             connection.query_row("PRAGMA journal_mode=DELETE", [], |row| row.get(0))?;
         if mode != "delete" {
@@ -120,112 +121,14 @@ fn publish_snapshot(staged: NamedTempFile, destination: &Path) -> Result<(), Dat
     }
 }
 
-/// Stored schema SQL differs in insignificant whitespace and comments between
-/// equivalent 1.x builds. Keep SQL literal bytes, but ignore casing, whitespace
-/// and line comments outside them.
-fn normalize_schema(sql: &str) -> String {
-    let mut result = String::new();
-    let mut quoted = false;
-    let mut chars = sql.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '\'' {
-            quoted = !quoted;
-            result.push(c);
-        } else if quoted {
-            result.push(c);
-        } else if c == '-' && chars.peek() == Some(&'-') {
-            for next in chars.by_ref() {
-                if next == '\n' {
-                    break;
-                }
-            }
-        } else if !c.is_whitespace() {
-            result.push(c.to_ascii_lowercase());
+impl From<InvalidSnapshot> for DatabaseImportError {
+    fn from(error: InvalidSnapshot) -> Self {
+        match error {
+            InvalidSnapshot::Schema => Self::InvalidSchema,
+            InvalidSnapshot::Data(record) => Self::InvalidData(record),
+            InvalidSnapshot::Sqlite(error) => Self::Sqlite(error),
         }
     }
-    result
-}
-
-type SchemaEntry = (String, String, String, Option<String>);
-
-fn schema(connection: &Connection) -> rusqlite::Result<Vec<SchemaEntry>> {
-    let mut query = connection.prepare("SELECT type, name, tbl_name, sql FROM sqlite_schema WHERE substr(name, 1, 7) != 'sqlite_' ORDER BY type, name")?;
-    query
-        .query_map([], |row| {
-            Ok((
-                row.get(0)?,
-                row.get(1)?,
-                row.get(2)?,
-                row.get::<_, Option<String>>(3)?
-                    .map(|sql| normalize_schema(&sql)),
-            ))
-        })?
-        .collect()
-}
-
-fn validate_schema(connection: &Connection) -> Result<(), DatabaseImportError> {
-    let mut expected = Connection::open_in_memory()?;
-    migration::initialize(&mut expected)?;
-    if schema(connection)? != schema(&expected)? {
-        return Err(DatabaseImportError::InvalidSchema);
-    }
-    let integrity: String = connection.query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
-    if integrity != "ok" {
-        return Err(DatabaseImportError::InvalidData("SQLite integrity"));
-    }
-    Ok(())
-}
-
-fn validate_records(connection: &Connection) -> Result<(), DatabaseImportError> {
-    // Preserve raw model codes and profile keys, even if a model is no longer
-    // registered. The data is not reserialized or rewritten during import.
-    let mut devices =
-        connection.prepare("SELECT mac_address, model, is_demo FROM paired_device")?;
-    let mut rows = devices.query([])?;
-    while let Some(row) = rows.next()? {
-        if row.get::<_, String>(0)?.parse::<MacAddr6>().is_err()
-            || row.get::<_, String>(1)?.is_empty()
-            || !matches!(row.get::<_, i64>(2)?, 0 | 1)
-        {
-            return Err(DatabaseImportError::InvalidData("saved device record"));
-        }
-    }
-    let mut profiles =
-        connection.prepare("SELECT device_model, volume_adjustments FROM equalizer_profile")?;
-    let mut rows = profiles.query([])?;
-    while let Some(row) = rows.next()? {
-        if row.get::<_, String>(0)?.is_empty()
-            || serde_json::from_str::<Vec<i16>>(&row.get::<_, String>(1)?).is_err()
-        {
-            return Err(DatabaseImportError::InvalidData("equalizer profile"));
-        }
-    }
-    let mut presets =
-        connection.prepare("SELECT device_model, name, json(fields) FROM quick_preset")?;
-    let mut rows = presets.query([])?;
-    while let Some(row) = rows.next()? {
-        // Validate the same semantic rules as the shared profile store. The SQLite
-        // primary key already guarantees uniqueness; unknown nonempty setting IDs
-        // and duplicate fields are intentionally retained without reserialization.
-        let fields = serde_json::from_str::<Vec<openscl4_profiles::QuickPresetField>>(
-            &row.get::<_, String>(2)?,
-        )
-        .map_err(|_| DatabaseImportError::InvalidData("quick preset"))?;
-        let snapshot = openscl4_profiles::ProfileSnapshot {
-            quick_presets: vec![openscl4_profiles::QuickPreset {
-                key: openscl4_profiles::ProfileKey {
-                    model: row.get(0)?,
-                    name: row.get(1)?,
-                },
-                fields,
-            }],
-            ..Default::default()
-        };
-        snapshot
-            .validate()
-            .map_err(|_| DatabaseImportError::InvalidData("quick preset"))?;
-    }
-    Ok(())
 }
 
 #[cfg(test)]
