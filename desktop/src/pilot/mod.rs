@@ -106,6 +106,12 @@ enum Event {
         /// than this revision is stale and must not roll back the confirmed display.
         snapshot_revision: u64,
     },
+    /// A factory chip finished. Its token identifies which edits can now use the confirmed curve.
+    FactoryPresetFinished {
+        token: banner::CommandToken,
+        tone: Option<banner::FailureTone>,
+        snapshot_revision: u64,
+    },
     /// A tray-panel sound-mode command reached its typed end: the session confirmed it, refused it or did not
     /// confirm it. An unconfirmed write can leave the connection `Ready` without publishing a new snapshot, so
     /// this event is what tells W7 to re-read `tray_panel_view()` and republish the panel.
@@ -805,6 +811,7 @@ impl Pilot {
             | Event::Cancelled
             | Event::ForgottenForCatalog
             | Event::ModeFinished { .. }
+            | Event::FactoryPresetFinished { .. }
             | Event::TrayModeFinished { .. }
             | Event::RecordRemoved { .. } => {}
             Event::TrayStatus(status) => {

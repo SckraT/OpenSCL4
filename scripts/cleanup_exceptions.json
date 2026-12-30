@@ -515,6 +515,12 @@
     "review": "Retain the release migration notice and recheck other active commands in #592.",
     "sha256": "1f50bdcabfd37384ec15e4a1985f61ed1562b211d2bbda01a34706665480ba1e"
   },
+  "docs/desktop-window-scenarios.md": {
+    "owner": "#563",
+    "reason": "The temporary comparison matrix names the exact existing Rust tests on both sides for verification against one test log.",
+    "review": "Retire this matrix and its exception when the comparison window is removed.",
+    "sha256": "b0cae7a59af63015199f8caaa7da6514407b6229fca791f7279961c480c0fe08"
+  },
   "docs/development.md": {
     "owner": "#570",
     "reason": "Runnable examples use the current Cargo package names. Migration instructions identify the retired database override and distinguish the original-client path from the new CLI path.",
