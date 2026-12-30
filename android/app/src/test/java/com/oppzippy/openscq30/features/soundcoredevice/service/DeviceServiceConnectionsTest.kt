@@ -719,6 +719,66 @@ class DeviceServiceConnectionsTest {
     }
 
     @Test
+    fun aWidgetTapForTheSamePendingSystemTargetDoesNotRequireAutoConnect() = runTest {
+        val fixture = fixture(listOf(realA3954()), autoConnect = { false })
+        runCurrent()
+        val sequence = fixture.coordinator.pilotState.value.sequence
+        fixture.connections.select(ADDRESS, fromSystemEvent = true, systemObservation = sequence)
+        fixture.connections.select(ADDRESS, widgetSequence = sequence)
+        runCurrent()
+
+        assertEquals(1, fixture.bridges.created.size)
+        assertEquals(ADDRESS.lowercase(), fixture.bridges.last().openRealTargets.single().macAddress)
+    }
+
+    @Test
+    fun aWidgetDeliveryCannotDisplaceAPendingAppSelection() = runTest {
+        val fixture = fixture(listOf(realA3954(), realA3954(OTHER_ADDRESS)))
+        runCurrent()
+        val sequence = fixture.coordinator.pilotState.value.sequence
+        fixture.connections.select(ADDRESS)
+        fixture.connections.select(OTHER_ADDRESS, widgetSequence = sequence)
+        runCurrent()
+
+        assertEquals(1, fixture.bridges.created.size)
+        assertEquals(ADDRESS.lowercase(), fixture.bridges.last().openRealTargets.single().macAddress)
+    }
+
+    @Test
+    fun aSystemStartCannotReplaceAQueuedWidgetSelection() = runTest {
+        checkWidgetPriority(systemFirst = false)
+    }
+
+    @Test
+    fun aFreshWidgetSelectionSupersedesAPendingSystemStart() = runTest {
+        checkWidgetPriority(systemFirst = true)
+    }
+
+    private fun TestScope.checkWidgetPriority(systemFirst: Boolean) {
+        val serviceScope = CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler))
+        val fixture = fixture(listOf(realA3954(), realA3954(OTHER_ADDRESS)), serviceScope = serviceScope)
+        runCurrent()
+        val sequence = fixture.coordinator.pilotState.value.sequence
+        assertTrue(sequence > 0L)
+        assertEquals(ModularConnection.Closed, fixture.coordinator.sessionView.value.connection)
+
+        fun systemStart() = fixture.connections.select(
+            OTHER_ADDRESS,
+            fromSystemEvent = true,
+            systemObservation = sequence,
+        )
+
+        if (systemFirst) systemStart()
+        fixture.connections.select(ADDRESS, widgetSequence = sequence)
+        if (!systemFirst) systemStart()
+        runCurrent()
+
+        assertEquals(1, fixture.bridges.created.size)
+        assertEquals(ADDRESS.lowercase(), fixture.bridges.last().openRealTargets.single().macAddress)
+        assertEquals(ADDRESS.lowercase(), fixture.connections.modularTargetAddress.value)
+    }
+
+    @Test
     fun aSystemStartCannotTakeOverAQueuedManualSelection() = runTest {
         val serviceScope = CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler))
         val fixture = fixture(listOf(realA3954(), realA3954(OTHER_ADDRESS)), serviceScope = serviceScope)

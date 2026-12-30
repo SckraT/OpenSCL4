@@ -45,30 +45,22 @@ internal class DeviceServiceConnections(
             if (stopped) return false
             val previous = pending
             if (previous != null) {
-                // An old disconnected projection cannot displace an already pending
-                // selection while that selection has not published Connecting yet.
-                if (widgetSequence != null) {
-                    previous.stopIfRefused = stopIfRefused
-                    return true
-                }
                 val sameTarget = previous.address == address
-                val joinsManual =
-                    !previous.fromSystemEvent && previous.widgetSequence == null && (fromSystemEvent || sameTarget)
-                val joinsSystem = fromSystemEvent && sameTarget &&
+                // An admitted widget tap is a manual choice. Keep its revision when replacing a
+                // pending system start, even for the same address. A second widget delivery must
+                // not displace a manual selection before Connecting is published.
+                val joinsManual = !previous.fromSystemEvent &&
+                    (fromSystemEvent || widgetSequence != null || (previous.widgetSequence == null && sameTarget))
+                val joinsSystem = fromSystemEvent && previous.fromSystemEvent && sameTarget &&
                     (systemObservation ?: 0L) <= (previous.systemObservation ?: 0L)
-                val promotesToManual =
-                    !fromSystemEvent && previous.widgetSequence == null && sameTarget && !previous.submitted
                 // A duplicate report for the owner can arrive before its queued Disconnect publishes Closed.
                 val duplicatesOwner = fromSystemEvent && !sameTarget && address == _modularTargetAddress.value &&
                     modular.pilotState.value.view.connection !is ModularPilotConnection.Closed
                 val staleSystemStart = fromSystemEvent && systemObservation != null &&
                     modular.systemOpenBlocked(address, systemObservation)
-                if (joinsManual || joinsSystem || promotesToManual || duplicatesOwner || staleSystemStart) {
+                if (joinsManual || joinsSystem || duplicatesOwner || staleSystemStart) {
                     // Android delivered another start ID even though both starts share the attempt.
                     previous.stopIfRefused = stopIfRefused
-                    if (!fromSystemEvent) {
-                        previous.fromSystemEvent = false
-                    }
                     return true
                 }
             }
@@ -85,14 +77,10 @@ internal class DeviceServiceConnections(
             submission
         }
         scope.launch {
-            val systemStart = synchronized(lock) {
-                if (pending !== request) return@launch
-                request.submitted = true
-                request.fromSystemEvent
-            }
+            if (synchronized(lock) { pending !== request }) return@launch
             modular.requestServiceStart(
                 address,
-                systemStart,
+                request.fromSystemEvent,
                 request.systemObservation,
                 request.widgetSequence,
             ) { allowed ->
@@ -191,13 +179,11 @@ internal class DeviceServiceConnections(
     private class Selection(
         val id: Long,
         val address: String,
-        var fromSystemEvent: Boolean,
+        val fromSystemEvent: Boolean,
         val systemObservation: Long?,
         val widgetSequence: Long?,
         var stopIfRefused: () -> Boolean,
-    ) {
-        var submitted = false
-    }
+    )
 
     private class SurfaceStop(val selection: Long, val sequence: Long, val stopService: () -> Boolean)
 
