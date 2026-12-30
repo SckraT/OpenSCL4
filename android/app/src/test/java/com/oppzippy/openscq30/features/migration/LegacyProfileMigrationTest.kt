@@ -1,5 +1,6 @@
 package com.oppzippy.openscq30.features.migration
 
+import com.oppzippy.openscq30.lib.bindings.LegacyMigrationMarkerState
 import com.oppzippy.openscq30.lib.bindings.ModularLegacyMigrationException
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger

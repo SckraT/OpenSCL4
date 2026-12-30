@@ -3,6 +3,7 @@ package com.oppzippy.openscq30.features.migration
 import com.oppzippy.openscq30.features.modular.MigratedStoredQuickPresets
 import com.oppzippy.openscq30.features.modular.StoredQuickPresetFailure
 import com.oppzippy.openscq30.features.modular.StoredQuickPresetNames
+import com.oppzippy.openscq30.lib.bindings.LegacyMigrationMarkerState
 import com.oppzippy.openscq30.lib.bindings.ModularSavedDevices
 import com.oppzippy.openscq30.lib.bindings.resolveAndroidDatabase
 import java.io.File
@@ -111,6 +112,8 @@ class LegacyProfileMigrationBridgeTest {
             readMarkerFile(paths),
         )
         File(paths.marker).writeText("{not json")
+        assertEquals(LegacyMigrationMarkerState.Invalid, readMarkerFile(paths))
+        File(paths.marker).writeText("[2,true]")
         assertEquals(LegacyMigrationMarkerState.Invalid, readMarkerFile(paths))
     }
 
@@ -221,9 +224,10 @@ class LegacyProfileMigrationBridgeTest {
 
         // A partial restore lost the store but kept the marker and the snapshot.
         File(paths.destination).delete()
+        val selected = resolveAndroidDatabase(root.path)
         assertEquals(
             LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.ALREADY_ACTIVE),
-            manager(paths).ensureMigrated(),
+            manager(paths.copy(source = selected.path)).ensureMigrated(),
         )
         assertTrue("the repair publishes the store again", File(paths.destination).exists())
         assertEquals(

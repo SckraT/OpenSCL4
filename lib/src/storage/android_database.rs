@@ -25,6 +25,8 @@ const RECOVERED: &str = "openscl4-recovered.sqlite";
 const SELECTED: &str = "openscl4-selected.sqlite";
 const LEGACY: &str = "openscq30_lib.sqlite";
 const PROFILE_BACKUP: &str = "legacy-profiles.sqlite";
+const PROFILE_STORE: &str = "profiles.json";
+const PROFILE_MARKER: &str = "profiles-migration.json";
 const MARKER: &str = "openscl4_saved_devices_migration";
 static SELECT_LOCK: Mutex<()> = Mutex::new(());
 
@@ -122,6 +124,55 @@ fn checked_counts(connection: &Connection) -> Result<[i64; 3], AndroidDatabaseEr
     Ok(counts)
 }
 
+/// The profile coordinator and catalog must agree which imports are complete.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LegacyMigrationMarkerState {
+    Absent,
+    Complete { imported: bool },
+    Incomplete,
+    Unsupported { version: i32 },
+    Invalid,
+}
+
+/// Read the marker written by Android. The first format could activate an
+/// existing store without merging it. In version 2 a merge adding zero records
+/// is also complete, and the Kotlin writer omits the default false flag.
+pub fn read_android_profile_marker(path: &Path) -> LegacyMigrationMarkerState {
+    use LegacyMigrationMarkerState as State;
+
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct Marker {
+        schema_version: i32,
+        #[serde(default)]
+        imported: bool,
+    }
+
+    match regular_file(path) {
+        Ok(false) => return State::Absent,
+        Err(_) => return State::Invalid,
+        Ok(true) => {}
+    }
+    let Ok(bytes) = fs::read(path) else {
+        return State::Invalid;
+    };
+    // Serde also accepts positional arrays for structs. Only the object
+    // format written by Android is evidence of a completed import.
+    if !bytes.trim_ascii_start().starts_with(b"{") {
+        return State::Invalid;
+    }
+    let Ok(marker) = serde_json::from_slice::<Marker>(&bytes) else {
+        return State::Invalid;
+    };
+    match marker.schema_version {
+        1 if !marker.imported => State::Incomplete,
+        1 | 2 => State::Complete {
+            imported: marker.imported,
+        },
+        version => State::Unsupported { version },
+    }
+}
+
 /// Before making a new catalog authoritative, check the exact profile input
 /// the Android merge will use. A retained 1.x snapshot takes priority on retry.
 /// Reopening an existing publication does not restart a completed profile merge.
@@ -130,6 +181,17 @@ fn check_profile_input(
     catalog: &Connection,
     legacy_profiles: bool,
 ) -> Result<(), AndroidDatabaseError> {
+    // A missing store still needs the retained snapshot to repair a completed
+    // import. A store on its own can predate the first 1.x merge.
+    if matches!(
+        read_android_profile_marker(&directory.join(PROFILE_MARKER)),
+        LegacyMigrationMarkerState::Complete { .. }
+    ) && matches!(
+        openscl4_profiles::ProfileStore::new(directory.join(PROFILE_STORE)).load(),
+        Ok(Some(_))
+    ) {
+        return Ok(());
+    }
     let backup = directory.join(PROFILE_BACKUP);
     let retained;
     let source = if regular_file(&backup)? {
@@ -1190,6 +1252,80 @@ mod tests {
         // published catalog. Android decides when a profile retry is needed.
         fs::write(&backup, b"interrupted restore").unwrap();
         assert_eq!(select_android_database(dir).unwrap(), selected);
+    }
+
+    #[test]
+    fn a_completed_profile_import_does_not_depend_on_the_backup_on_first_catalog_use() {
+        for marker in [
+            r#"{"schemaVersion":1,"imported":true}"#,
+            r#"{"schemaVersion":2,"imported":true}"#,
+            r#"{"schemaVersion":2}"#,
+        ] {
+            for name in [LEGACY, ACTIVE] {
+                let root = tempfile::tempdir().unwrap();
+                let dir = root.path();
+                let source = dir.join(name);
+                let backup = dir.join(PROFILE_BACKUP);
+                let store = dir.join("profiles.json");
+                let status = dir.join("profiles-migration.json");
+                insert(&fixture(&source), "SoundcoreA3954");
+                crate::storage::merge_legacy_profiles(&source, &backup, &store).unwrap();
+                fs::write(&status, marker).unwrap();
+                fs::write(&backup, b"truncated backup").unwrap();
+                let profile_files =
+                    || [&store, &status, &backup].map(|file| fs::read(file).unwrap());
+                let before = profile_files();
+                let selected = select_android_database(dir).expect("completed profile import");
+                assert_eq!(model(&selected.path), "SoundcoreA3954");
+                assert_eq!(select_android_database(dir).unwrap(), selected);
+                assert_eq!(profile_files(), before);
+            }
+        }
+    }
+
+    #[test]
+    fn profile_import_requires_a_complete_marker_and_a_readable_store_to_skip_validation() {
+        let complete = Some(r#"{"schemaVersion":2,"imported":true}"#);
+        for (marker, store_state) in [
+            (None, "valid"),
+            (Some("not json"), "valid"),
+            (Some("[2,true]"), "valid"),
+            (Some(r#"{"schemaVersion":2,"imported":null}"#), "valid"),
+            (Some(r#"{"schemaVersion":1,"schemaVersion":2}"#), "valid"),
+            (Some(r#"{"schemaVersion":1,"imported":false}"#), "valid"),
+            (Some(r#"{"schemaVersion":3,"imported":true}"#), "valid"),
+            (Some(r#"{"schemaVersion":2,"unknown":true}"#), "valid"),
+            (complete, "missing"),
+            (complete, "damaged"),
+        ] {
+            let root = tempfile::tempdir().unwrap();
+            let dir = root.path();
+            let source = dir.join(LEGACY);
+            let original = fixture(&source);
+            original.execute(PRESET_COLLISION, []).unwrap();
+            drop(original);
+            let before = fs::read(&source).unwrap();
+            if let Some(marker) = marker {
+                fs::write(dir.join("profiles-migration.json"), marker).unwrap();
+            }
+            let store = dir.join("profiles.json");
+            if store_state == "valid" {
+                openscl4_profiles::ProfileStore::new(&store)
+                    .replace(&openscl4_profiles::ProfileSnapshot::default())
+                    .unwrap();
+            } else if store_state == "damaged" {
+                fs::write(&store, b"{}").unwrap();
+            }
+            assert!(
+                matches!(
+                    select_android_database(dir),
+                    Err(AndroidDatabaseError::InvalidDatabase)
+                ),
+                "{marker:?} {store_state}"
+            );
+            assert_eq!(fs::read(&source).unwrap(), before);
+            assert!(!dir.join(ACTIVE).exists());
+        }
     }
 
     #[test]

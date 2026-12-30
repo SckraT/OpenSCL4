@@ -156,8 +156,11 @@ Android checks the complete set of normalized keys from the profile migration
 source. A retained profile backup takes precedence on retry. For example, two
 equalizer profiles named `Home` under `SoundcoreA3954` and `A3954` would map to
 one key, so migration stops without discarding either record. Preset keys are
-checked separately. An existing retained backup or completed import marker is
-not replaced. Other failures offer Retry instead of showing an empty
+checked separately. The catalog and the profile importer use the same marker
+reader. A completed import with a readable active profile store no longer needs
+the retained backup, even on the first catalog launch. A missing store still
+requires repair, and a store alone cannot prove that the migration completed.
+Other failures offer Retry instead of showing an empty
 list. No source outside the application's own directory is selected; the Room
 database remains untouched.
 

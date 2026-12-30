@@ -26,7 +26,8 @@ use crate::{DeviceModel, api::settings::SettingId, macros::impl_from_source_erro
 
 pub use android_database::{
     AndroidDatabaseCandidate, AndroidDatabaseError, AndroidDatabaseSelection,
-    android_database_candidates, recover_android_database, select_android_database,
+    LegacyMigrationMarkerState, android_database_candidates, read_android_profile_marker,
+    recover_android_database, select_android_database,
 };
 pub use paired_device::PairedDevice;
 pub use profile_migration::{

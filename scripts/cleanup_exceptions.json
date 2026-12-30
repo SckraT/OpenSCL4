@@ -45,7 +45,7 @@
     "owner": "#591",
     "reason": "The Android SQLite migration and tests use the current Kotlin namespace, generated bindings, and existing localized resource identifiers.",
     "review": "Reassess with #587 and #591; keep the exact 1.x filename where required for direct updates.",
-    "sha256": "644d6c82d3dcf5d251febd4fa2f40bcefde5618b5f0fbd33bdce6a389321770f"
+    "sha256": "5c7fd632230848776683ef0fbfe83498184136fb003733353253025faf0497d8"
   },
   "android/app/src/main/java/com/oppzippy/openscq30/features/modular/ModularCatalogModule.kt": {
     "owner": "#591",
@@ -123,7 +123,13 @@
     "owner": "#591",
     "reason": "The Android SQLite migration and tests use the current Kotlin namespace, generated bindings, and existing localized resource identifiers.",
     "review": "Reassess with #587 and #591; keep the exact 1.x filename where required for direct updates.",
-    "sha256": "11f53cd79dd853576c0005f8efe0ec344691192f60ce72962ec4b4f60e2e07f5"
+    "sha256": "4d7afdd670cd27d0c259c2405c1262251e8d1809c0bec836a26e02bac2f607a2"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/migration/LegacyProfileMigrationTest.kt": {
+    "owner": "#591",
+    "reason": "The migration test imports the shared marker state from the current generated Kotlin bindings.",
+    "review": "Reassess the generated package import with #591.",
+    "sha256": "19b5dbecdb2ee5682abd423c74cdc4692ce6ad31d628f350030bc44956b6a9ef"
   },
   "android/app/src/test/java/com/oppzippy/openscq30/features/migration/MigratedProfileStoreTest.kt": {
     "owner": "#591",

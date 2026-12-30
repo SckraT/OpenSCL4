@@ -63,6 +63,44 @@ class MigratedProfileStoreTest {
     }
 
     @Test
+    fun completedImportSurvivesFirstCatalogPublicationWithADamagedBackup() = runBlocking {
+        for (catalogFirst in listOf(false, true)) {
+            val root = temporaryFolder.newFolder("completed-import-$catalogFirst")
+            val paths = legacyPaths(root)
+            val fixture = LegacyProfileFixture.create(paths.source)
+            mergeLegacyProfileStore(paths.source, paths.backup, paths.destination)
+            writeMarkerFile(paths, imported = true)
+            File(paths.backup).writeText("truncated backup")
+            val before = directorySnapshot(root)
+            val migration = LegacyProfileMigration.forTest(
+                paths = paths,
+                dispatcher = Dispatchers.IO,
+                migrate = ::mergeThroughBridge,
+                sourceExists = { File(it.source).exists() },
+                storeExists = { File(it.destination).exists() },
+                backupExists = { File(it.backup).exists() },
+                storeState = ::readStoreState,
+                readMarker = ::readMarkerFile,
+                prepareDatabase = { resolveAndroidDatabase(root.path) },
+            )
+            fun checkCatalog() {
+                ModularSavedDevices(resolveAndroidDatabase(root.path).path).use {
+                    assertEquals(listOf(fixture.device), it.list())
+                }
+            }
+
+            if (catalogFirst) checkCatalog()
+            assertEquals(
+                LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.IMPORTED),
+                migration.ensureMigrated(),
+            )
+            checkCatalog()
+            val after = directorySnapshot(root)
+            before.forEach { (name, bytes) -> assertArrayEquals(bytes, after[name]) }
+        }
+    }
+
+    @Test
     fun explicitRecoverySuppliesTheSameDatabaseToCatalogAndProfileMigration() {
         val root = temporaryFolder.newFolder("ambiguous-update")
         val paths = legacyPaths(root)

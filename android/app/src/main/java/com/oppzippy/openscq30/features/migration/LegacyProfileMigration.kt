@@ -2,15 +2,16 @@ package com.oppzippy.openscq30.features.migration
 
 import android.content.Context
 import com.oppzippy.openscq30.lib.bindings.AndroidDatabaseMigrationException
+import com.oppzippy.openscq30.lib.bindings.LegacyMigrationMarkerState
 import com.oppzippy.openscq30.lib.bindings.ModularLegacyMergeOutcome
 import com.oppzippy.openscq30.lib.bindings.ModularLegacyMigrationException
 import com.oppzippy.openscq30.lib.bindings.ModularProfileStoreException
 import com.oppzippy.openscq30.lib.bindings.mergeLegacyProfileStore
+import com.oppzippy.openscq30.lib.bindings.readLegacyProfileMarker
 import com.oppzippy.openscq30.lib.bindings.storedProfileStoreSummary
 import com.oppzippy.openscq30.lib.hilt.AndroidDatabasePath
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
-import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import javax.inject.Inject
@@ -115,34 +116,6 @@ sealed interface LegacyProfileMigrationState {
     data class Failed(val failure: LegacyProfileMigrationFailure) : LegacyProfileMigrationState
 }
 
-/** What the completed-migration marker says. */
-internal sealed interface LegacyMigrationMarkerState {
-    /** No completed migration was marked yet. */
-    data object Absent : LegacyMigrationMarkerState
-
-    /**
-     * The store was published by a completed migration.
-     *
-     * [imported] records whether the merge actually added 1.x records or only left
-     * a store that already held every pair.
-     */
-    data class Complete(val imported: Boolean) : LegacyMigrationMarkerState
-
-    /**
-     * A marker of the first marker format whose migration only activated an
-     * existing store and never merged the 1.x records: it is not a completed
-     * import, so the shared merge still has to run (and the marker is rewritten
-     * in the current format).
-     */
-    data object Incomplete : LegacyMigrationMarkerState
-
-    /** The marker carries a version this client does not know. */
-    data class Unsupported(val version: Int) : LegacyMigrationMarkerState
-
-    /** The marker file is damaged. */
-    data object Invalid : LegacyMigrationMarkerState
-}
-
 /** The state of the store a completed migration claims it published. */
 internal sealed interface LegacyStoreState {
     /** The store exists and is readable. */
@@ -157,9 +130,6 @@ internal sealed interface LegacyStoreState {
 
 /** The version of the migration marker this client writes. */
 internal const val LEGACY_MIGRATION_MARKER_VERSION = 2
-
-/** The first marker format: its completed state did not record a merge. */
-internal const val LEGACY_MIGRATION_MARKER_VERSION_WITHOUT_MERGE = 1
 
 @Serializable
 private data class MigrationMarker(
@@ -494,35 +464,9 @@ internal fun mergeThroughBridge(paths: LegacyProfilePaths): Result<LegacyProfile
     Result.failure(legacyProfileMigrationFailure(LegacyProfileMigrationFailure.UNEXPECTED))
 }
 
-/** Reads the completed-migration marker written after the shared merge. */
-internal fun readMarkerFile(paths: LegacyProfilePaths): LegacyMigrationMarkerState {
-    val file = File(paths.marker)
-    if (!file.exists()) return LegacyMigrationMarkerState.Absent
-    return try {
-        val marker = Json.decodeFromString<MigrationMarker>(file.readText())
-        when {
-            marker.schemaVersion > LEGACY_MIGRATION_MARKER_VERSION ->
-                LegacyMigrationMarkerState.Unsupported(marker.schemaVersion)
-
-            // The first format only recorded whether the shared activation created
-            // the store; `imported = false` meant the 1.x records were never
-            // merged. That is not a completed import.
-            marker.schemaVersion == LEGACY_MIGRATION_MARKER_VERSION_WITHOUT_MERGE &&
-                !marker.imported -> LegacyMigrationMarkerState.Incomplete
-
-            marker.schemaVersion == LEGACY_MIGRATION_MARKER_VERSION_WITHOUT_MERGE ||
-                marker.schemaVersion == LEGACY_MIGRATION_MARKER_VERSION ->
-                LegacyMigrationMarkerState.Complete(imported = marker.imported)
-
-            else -> LegacyMigrationMarkerState.Unsupported(marker.schemaVersion)
-        }
-    } catch (_: IOException) {
-        LegacyMigrationMarkerState.Invalid
-    } catch (_: IllegalArgumentException) {
-        // kotlinx.serialization raises IllegalArgumentException for malformed JSON.
-        LegacyMigrationMarkerState.Invalid
-    }
-}
+/** Interpret both marker versions through the same reader as the SQLite resolver. */
+internal fun readMarkerFile(paths: LegacyProfilePaths): LegacyMigrationMarkerState =
+    readLegacyProfileMarker(paths.marker)
 
 /** Publishes the completed-migration marker with one atomic rename. */
 internal fun writeMarkerFile(paths: LegacyProfilePaths, imported: Boolean) {
