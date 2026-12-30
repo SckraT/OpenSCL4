@@ -71,11 +71,9 @@
     <string name="connect_to_a_device_to_configure_the_widget">위젯을 설정하려면 기기에 연결하세요</string>
     <string name="configure_later">나중에 설정</string>
     <string name="custom">사용자 설정</string>
-    <string name="theme">테마</string>
     <string name="system_theme">시스템 테마</string>
     <string name="light">밝게</string>
     <string name="dark">어둡게</string>
-    <string name="dynamic_color">동적 색상</string>
     <string name="in_effect">적용 중</string>
     <string name="copy_logs_to_clipboard_unfiltered">전체 로그를 클립보드에 복사</string>
 </resources>

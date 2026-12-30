@@ -57,11 +57,9 @@
     <string name="connect_to_a_device_to_configure_the_widget">Conéctate a un dispositivo para configurar el widget</string>
     <string name="configure_later">Configurar más tarde</string>
     <string name="custom">Personalizado</string>
-    <string name="theme">Tema</string>
     <string name="system_theme">Del sistema</string>
     <string name="light">Claro</string>
     <string name="dark">Oscuro</string>
-    <string name="dynamic_color">Color dinámico</string>
     <string name="in_effect">En vigor</string>
     <string name="copy_logs_to_clipboard_unfiltered">Copiar registros al portapapeles (sin filtrar)</string>
     <string name="visible_settings">Parámetros visibles</string>
