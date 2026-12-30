@@ -897,7 +897,7 @@
     "owner": "#585",
     "reason": "The Windows scenarios use the current automation script name and debug responder options.",
     "review": "Rename the script and debug controls together in #585.",
-    "sha256": "481dbb1c7d1a8e354946d3a6ae6ac1ce7b3cca380655fc56b325fa9960e303a8"
+    "sha256": "9f38db7e5c6f5a3f951b75b5931ef82f0dcd89d764872bf1d605f40b3eb23f30"
   },
   "scripts/tests/test_client_surface_names.py": {
     "owner": "#582",

@@ -26,7 +26,7 @@ param(
 # records into the app's saved-device store and answer every entry with the virtual responder of the entry's own model (the
 # saved Liberty 4 Pro record answers as the Liberty 4 Pro). A release build ignores it. The Add dialog's platform discovery is
 # substituted the same way by `OPENSCL4_PILOT_TEST_DISCOVERY` (one synthetic paired device for the chosen model),
-# so the existing dialog writes a real record through the release client's catalog path without Bluetooth; a value
+# so the existing dialog writes a real record through the catalog without Bluetooth; a value
 # that names a model code (here `A3005`) makes that model's discovery answer the typed not-found failure, so the
 # dialog's translated failure message is driven too (#319).
 #
@@ -46,7 +46,7 @@ param(
 #      reports 6 (Normal) and the Overview names that mode - a request alone never changes it; press Right five
 #      times: the scale returns to 11 and names the noise-canceling strength;
 #   7. focus the sidebar's Equalizer entry and press Space: the existing Equalizer page opens in the same window;
-#   7a. read the sidebar's SOUND and DEVICE order and compare it with the release window's canon (#358): SOUND holds
+#   7a. read the sidebar's SOUND and DEVICE order and check the sidebar groups (#358): SOUND holds
 #      Sound mode, Equalizer, Sound and effects and Quick presets, and DEVICE holds Controls, Comfort, Power and
 #      prompts, Connections, Case and About the device; then open Quick presets from the sidebar itself, so the
 #      entry that used to be reachable only through the Overview is a real sidebar navigation;
@@ -145,14 +145,14 @@ param(
 #      card row does not meet it, and the 125 % run clicks the saved Liberty 4 Pro card's Connect action to prove the
 #      scaled action still works and the demo state is drawn; the dark theme repeats the 125 % cards at both window
 #      sizes, and the screenshots name the scale, size and theme in the committed set; the empty state is the devices
-#      page with no cards, which this window's pilot never reaches because its virtual entry is always offered, so the
+#      page with no cards, which this scenario never reaches because its virtual entry is always offered, so the
 #      headless component test covers it instead;
 #  10k. the Sound mode aside (#355), in the same six seeded runs as 10h: the aside card draws its title, its
 #      explanation and the three mode tips from its own text, every line is inside the window, the card is the right
 #      column in the two-column arrangement and follows the one-column page at 125 %, and the window's own scroll
 #      reaches the card's last line. The 800 x 700 minimum window repeats the scroll at every content scale and
 #      checks every line is reached there too; one screenshot per run at each window size;
-#  11. close the window with WM_CLOSE; the pilot exits with success, and the app's own log file
+#  11. close the window with WM_CLOSE; the app exits successfully, and the app's own log file
 #      (`<config>/logs/openscl4.log`) shows exactly one session opened at a time and the last session closed before
 #      the process left. The UIA tree alone cannot show session ownership, so that part of the evidence is the log
 #      file, not a screenshot;
@@ -284,10 +284,8 @@ $ExePath = (Resolve-Path -LiteralPath $ExePath).Path
 $OutDir = New-WindowsUiaResultsDirectory $repoRoot $OutDir
 $configDirectory = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-pilot-app-" + [guid]::NewGuid().ToString('n'))
 New-Item -ItemType Directory -Force $configDirectory | Out-Null
-# The main scenario ends by closing the window, so this configuration keeps the app out of the notification area
-# (`tray = false`); the tray phase below runs it with the icon on and proves hide-to-tray and restore. The release
-# window starts with the icon on (`tray = true`), because that is what makes its Settings page draw the CheckRows;
-# the release scenario never turns the icon off and ends its own process.
+# Keep the tray off when closing the window should end the process. The layout check needs the tray
+# choices visible in Settings. The tray-restore check supplies its own configuration.
 $traySetting = if ($WindowLayout) { 'true' } else { 'false' }
 Set-Content -Path (Join-Path $configDirectory 'openscl4-config.toml') -Value @"
 language = "$Language"
@@ -314,8 +312,7 @@ $log = New-Object System.Collections.Generic.List[string]
 # "saved ..." lines inside the UIA log and the files beside it agree. Without -EvidenceSet the language-first names
 # the other branches committed stay unchanged.
 function Evidence-Name([string]$kind) {
-    # The release-window scenario writes its own logs under the same set name, with the scenario segment the pilot
-    # logs do not carry, so a set can hold both runs: <EvidenceSet>-release-app-check-<language>-<kind>.txt.
+    # The layout report uses a separate suffix so it can share an evidence set with the full run.
     $scenario = if ($WindowLayout) { '-layout' } else { '' }
     if ($EvidenceSet) { return "$EvidenceSet$scenario-app-check-$Language-$kind.txt" }
     return "$Language$scenario-$kind.txt"
@@ -338,7 +335,7 @@ $keyboardFocusCheckNames = @(
     'Space on an accent swatch saves the accent',
     'Tab reaches the notification area choice',
     'Space turns the notification area icon on and saves it',
-    # The release-window scenario's checks that read the window's keyboard focus delivery (#346).
+    # Keyboard checks in the layout scenario (#346).
     'Tab reaches the next theme option again',
     'Space on a Theme option saves the light theme',
     'Enter on the next Theme option saves the dark theme',
@@ -368,19 +365,18 @@ $keyboardFocusCheckNames = @(
     'Tab reaches a shared Toggle on a device page',
     'Space acts on a device page Toggle'
 )
-# A check whose name carries its own case still reads the window's keyboard focus delivery: the release window's
-# possible-failures list is fixed, and the per-scale and per-theme geometry runs (#354) name their case in the check.
+# Match keyboard checks whose names include the current content scale, theme or focus scenario (#354).
 $keyboardFocusCheckPatterns = @(
     '^Focus reaches the first .* option at content scale ',
     '^Tab reaches the .* option at content scale ',
     '^Tab moves the focus ring to the next .* option at content scale ',
     '^the focused .* option is one option inside its group at content scale ',
-    # The pilot window's Settings focus-ring pass (#354) names its entry path in every keyboard check.
-    '^Focus reaches the first .* option in the pilot window$',
-    '^Tab moves the focus ring to the next .* option in the pilot window$',
-    '^the focused .* option is one option inside its group in the pilot window$',
-    '^(Space|Enter) on a (Theme|Content scale|Device color) option .* in the pilot window$',
-    '^Enter on the theme-following Device color option .* in the pilot window$'
+    # The standalone keyboard scenario groups its results by this suffix (#354).
+    '^Focus reaches the first .* option during the focus check$',
+    '^Tab moves the focus ring to the next .* option during the focus check$',
+    '^the focused .* option is one option inside its group during the focus check$',
+    '^(Space|Enter) on a (Theme|Content scale|Device color) option .* during the focus check$',
+    '^Enter on the theme-following Device color option .* during the focus check$'
 )
 # The committed evidence must not name this machine: absolute worktree, configuration, output and temporary paths
 # become placeholders, and the diagnostics archive is already named by its file name only.
@@ -713,6 +709,46 @@ function Saved-Layout([string]$Path) {
     if (-not $match.Success) { return @() }
     return @($match.Groups[1].Value.Split(','))
 }
+# The A3954 editor lists all nine cards. At larger content scales UIA omits clipped rows.
+# Collect the switches in dialog order from both ends, keeping the lower rows visible for editing.
+function Read-LayoutRows([string[]]$names) {
+    $rows = [System.Collections.Generic.List[string]]::new()
+    foreach ($notches in @(0, 10)) {
+        Scroll-Window $notches
+        $tree = Read-Tree
+        $start = $tree.IndexOf("name='$layoutTitle'")
+        if ($start -lt 0) { return @() }
+        foreach ($line in $tree.Substring($start).Split("`n")) {
+            if ($line -match "name='([^']+)' toggle=(On|Off)$") {
+                $name = $Matches[1]
+                if ($name -in $names -and -not $rows.Contains($name)) { $rows.Add($name) }
+            }
+        }
+    }
+    return $rows
+}
+
+# Each visible row has the same Move down action. Use its named switch to find the action on that row.
+function Move-LayoutCardDown([string]$name, [int]$steps = 1) {
+    $invoke = [System.Windows.Automation.InvokePattern]::Pattern
+    for ($step = 0; $step -lt $steps; $step++) {
+        Ensure-Foreground
+        if (-not (Read-Tree).Contains("name='$layoutTitle'")) { return $false }
+        $toggle = Find-Pattern-Element (Name-Pattern $name) ([System.Windows.Automation.TogglePattern]::Pattern)
+        if ($null -eq $toggle) { return $false }
+        $bounds = $toggle.Current.BoundingRectangle
+        $middle = $bounds.Top + $bounds.Height / 2
+        $actions = @(Find-Pattern-Elements (Name-Pattern $moveDownName) $invoke | Where-Object {
+            $rect = $_.Current.BoundingRectangle
+            $rect.Top -le $middle -and $middle -lt $rect.Bottom
+        })
+        if ($actions.Count -ne 1) { return $false }
+        $actions[0].GetCurrentPattern($invoke).Invoke()
+        Start-Sleep -Milliseconds 500
+    }
+    return $true
+}
+
 function Toggle-Named([string]$namePattern) {
     Ensure-Foreground
     $element = Find-Pattern-Element $namePattern ([System.Windows.Automation.TogglePattern]::Pattern)
@@ -1506,7 +1542,7 @@ function Invoke-WindowLayoutScenario {
     Check 'the release window opens the Settings page of the demo device' ($tree -match [regex]::Escape($appearance))
     # The tray-item rows continue below the first viewport. Read the whole Settings page, from Appearance to the
     # Quit button beneath the rows, so an LDAC row cannot pass just by being off screen (#442 review).
-    $null = Wait-Tree ([regex]::Escape($trayTitle)) 10
+    $null = Wait-Tree ([regex]::Escape($notificationTitle)) 10
     $releaseSettingsScan = Read-FullPageTree -TopPattern ([regex]::Escape($appearance)) -BottomPattern ([regex]::Escape($quitLabel))
     Check 'the release Settings page scrolls from Appearance to the tray Quit button' ($releaseSettingsScan.Complete)
     Check 'the Windows tray settings offer battery, sound modes, the optional airplane mode and presets without LDAC' (
@@ -1640,7 +1676,7 @@ function Invoke-WindowLayoutScenario {
     Check 'the close-to-notification-area Toggle is enabled in the accessibility tree' (
         $null -ne (Find-Pattern-Element (Name-Pattern $closeTrayTitle) ([System.Windows.Automation.TogglePattern]::Pattern)))
 
-    # --- #358: the release window's SOUND and DEVICE layout is the same canon the pilot publishes ---
+    # --- #358: check the SOUND and DEVICE order from Settings ---
     $releaseSoundGroup = if ($Language -eq 'ru') { 'ЗВУК' } else { 'SOUND' }
     $releaseDeviceGroup = if ($Language -eq 'ru') { 'УСТРОЙСТВО' } else { 'DEVICE' }
     $releaseSoundModeName = if ($Language -eq 'ru') { 'Режим звука' } else { 'Sound mode' }
@@ -2127,11 +2163,9 @@ closeToTray = false
         }
     }
 
-    # --- the Sound mode page in the release window (#355) ---
-    # The section pages are shared by both windows: the release controller publishes the same device pages, so the
-    # Sound mode aside is checked here as the pilot run checks it in its content-scale phase. The page opens from the
-    # debug-only start-page seam; every line of the aside card has to be inside the window, and at the minimum
-    # 800 x 700 window the window's own scroll has to reach the card's last line.
+    # --- Sound mode page (#355) ---
+    # Open the page through the debug start-page setting. Check that the entire aside fits and that scrolling
+    # at the minimum size (800 x 700) reaches the last line.
     if ($null -ne $releaseProcess -and -not $releaseProcess.HasExited) {
         $releaseProcess.Kill()
         $releaseProcess.WaitForExit(5000) | Out-Null
@@ -2218,11 +2252,8 @@ closeToTray = false
     }
 }
 
-# The pilot window's Settings page and its segmented focus rings (#354). The pilot is the other entry path into the
-# same window: it renders the same shared Settings page through the modular backend (#358), so the ring is measured on
-# it as well — Theme, Content scale and Device color — including Space/Enter on each choice and one screenshot of each
-# focused option. The app's own appearance settings need no device session, so this run starts the window on a fresh
-# configuration without one.
+# The focus check (#354) uses a fresh configuration without saved devices. Capture the focus ring on each
+# Theme, Content scale and Device color choice, then check the action taken with Space or Enter.
 function Invoke-FocusRingScenario {
     $appearance = if ($Language -eq 'ru') { 'Внешний вид' } else { 'Appearance' }
     $settingsName = if ($Language -eq 'ru') { 'Настройки' } else { 'Settings' }
@@ -2236,19 +2267,19 @@ function Invoke-FocusRingScenario {
     $silverName = if ($Language -eq 'ru') { 'Серебристый' } else { 'Silver' }
     $blackName = if ($Language -eq 'ru') { 'Чёрный' } else { 'Black' }
     $settingsConfig = Join-Path $configDirectory 'openscl4-config.toml'
-    $pilotCase = 'in the pilot window'
+    $pilotCase = 'during the focus check'
 
     $tree = Wait-Tree ([regex]::Escape("TabItem name='$settingsName'")) 30
-    $null = Dump-Tree 'Pilot window: the first page'
-    Check 'the pilot window offers the Settings page' ($tree -match [regex]::Escape("TabItem name='$settingsName'"))
-    Check 'the pilot Settings entry can be focused with the keyboard' (Focus-Named (Name-Pattern $settingsName))
+    $null = Dump-Tree 'Keyboard focus: the first page'
+    Check 'the window offers the Settings page' ($tree -match [regex]::Escape("TabItem name='$settingsName'"))
+    Check 'the Settings entry can be focused with the keyboard' (Focus-Named (Name-Pattern $settingsName))
     Press-Key 0x20
     $null = Wait-Tree ([regex]::Escape($appearance)) 20
     # The navigation's layout swap can drop a focus set with it: let the page settle before the ring walk.
     Start-Sleep -Milliseconds 1200
     $null = Scroll-Top
-    $pilotTree = Dump-Tree 'Pilot window: Settings page'
-    Check 'the pilot Settings page shows the appearance panel' (
+    $pilotTree = Dump-Tree 'Keyboard focus: Settings page'
+    Check 'the Settings page shows the appearance panel' (
         ($pilotTree -match [regex]::Escape($appearance)) -and ($pilotTree -match [regex]::Escape($themeTitle)) -and
         ($pilotTree -match [regex]::Escape($scaleTitle)) -and ($pilotTree -match [regex]::Escape($deviceColorTitle)))
     $pilotDpi = [PilotApp]::GetDpiForWindow($handle) / 96.0
@@ -2260,21 +2291,21 @@ function Invoke-FocusRingScenario {
     # other phases expect (dark theme, 125 %, the theme-following colour).
     $null = Focus-Named (Name-Pattern $lightName)
     Press-Key 0x20
-    Check 'Space on a Theme option saves the light theme in the pilot window' (Wait-Config 'theme = "light"')
+    Check 'Space on a Theme option saves the light theme during the focus check' (Wait-Config 'theme = "light"')
     $null = Focus-Named (Name-Pattern $darkName)
     Press-Key 0x0D
-    Check 'Enter on a Theme option saves the dark theme in the pilot window' (Wait-Config 'theme = "dark"')
+    Check 'Enter on a Theme option saves the dark theme during the focus check' (Wait-Config 'theme = "dark"')
     $null = Focus-Named '^100%$'
     Press-Key 0x20
-    Check 'Space on a Content scale option saves 100% in the pilot window' (Wait-Config 'contentScale = "100"')
+    Check 'Space on a Content scale option saves 100% during the focus check' (Wait-Config 'contentScale = "100"')
     Start-Sleep -Milliseconds 800
     $null = Focus-Named '^125%$'
     Press-Key 0x0D
-    Check 'Enter on a Content scale option saves 125% in the pilot window' (Wait-Config 'contentScale = "125"')
+    Check 'Enter on a Content scale option saves 125% during the focus check' (Wait-Config 'contentScale = "125"')
     Start-Sleep -Milliseconds 800
     $null = Focus-Named (Name-Pattern $silverName)
     Press-Key 0x20
-    Check 'Space on a Device color option saves the silver colour in the pilot window' (Wait-Config 'earbudsColor = "silver"')
+    Check 'Space on a Device color option saves the silver colour during the focus check' (Wait-Config 'earbudsColor = "silver"')
     $null = Focus-Named (Name-Pattern $asThemeName)
     Press-Key 0x0D
     $cleared = $false
@@ -2282,7 +2313,7 @@ function Invoke-FocusRingScenario {
         if (-not ((Get-Content -LiteralPath $settingsConfig -Raw) -match 'earbudsColor')) { $cleared = $true; break }
         Start-Sleep -Milliseconds 250
     }
-    Check 'Enter on the theme-following Device color option clears the chosen colour in the pilot window' $cleared
+    Check 'Enter on the theme-following Device color option clears the chosen colour during the focus check' $cleared
 }
 
 function Remove-OwnedPilotResources([object[]]$processes, [string[]]$directories) {
@@ -2406,7 +2437,7 @@ try {
     }
     if (-not ($WindowLayout -or $FocusOnly)) {
         # The Add dialog's platform discovery: one synthetic paired device for the chosen model, so the existing dialog
-        # writes a real record through the release client's catalog path without Bluetooth. The value names one model
+        # writes a real record through the catalog without Bluetooth. The value names one model
         # code whose discovery answers the typed not-found failure instead, so the dialog's translated failure state is
         # driven too; every other model still gets the synthetic paired device.
         $env:OPENSCL4_PILOT_TEST_DISCOVERY = 'A3005'
@@ -2468,13 +2499,13 @@ try {
     Check 'the connected Liberty 4 Pro card offers Open' (($devices -match "Button name='$openName'") -and ($devices -match 'Liberty 4 Pro'))
     Check 'the card shows the confirmed firmware' ($devices -match $firmware)
     Check 'the saved record from the existing catalog is offered next to the virtual device' ($devices -match [regex]::Escape($savedNotConnected))
-    Check 'the saved record offers the Connect action the pilot installs' ($devices -match [regex]::Escape("Button name='$connectName'"))
+    Check 'the saved record offers Connect' ($devices -match [regex]::Escape("Button name='$connectName'"))
     # #301: the device page's Add and Forget actions are installed. Only a saved record is in the app's catalog, so
     # the virtual demo entry's card offers no Forget; the saved record's card does.
     $forgetButtons = @(Find-Pattern-Elements "^$forgetName$" ([System.Windows.Automation.InvokePattern]::Pattern))
     Check 'the Add device action is offered on My devices' (($devices -match "Button name='$addName'") -and ($devices -match [regex]::Escape($addName)))
     Check 'only saved records offer the Forget action, not the virtual demo entry' ($forgetButtons.Count -eq 3)
-    Check 'the pilot offers no Cancel action while nothing is being opened' (-not ($devices -match [regex]::Escape("Button name='$cancelName'")))
+    Check 'the catalog offers no Cancel action while nothing is being opened' (-not ($devices -match [regex]::Escape("Button name='$cancelName'")))
     # The saved record opens through the existing card and the test opener: the same window shows the saved card as
     # the live one with its confirmed firmware, the previous virtual session is gone, and one process stays.
     Check 'Connect can be focused with the keyboard' (Focus-Named "^$connectName$")
@@ -2616,7 +2647,7 @@ try {
         Save-Screenshot 'equalizer-restored'
     }
 
-    # --- #358: the sidebar's SOUND and DEVICE layout is the release window's ---
+    # --- #358: the sidebar's SOUND and DEVICE order ---
     $soundGroup = if ($Language -eq 'ru') { 'ЗВУК' } else { 'SOUND' }
     $deviceGroup = if ($Language -eq 'ru') { 'УСТРОЙСТВО' } else { 'DEVICE' }
     $soundModeName = if ($Language -eq 'ru') { 'Режим звука' } else { 'Sound mode' }
@@ -2629,7 +2660,7 @@ try {
     $caseName = if ($Language -eq 'ru') { 'Кейс' } else { 'Case' }
     $aboutName = if ($Language -eq 'ru') { 'Об устройстве' } else { 'About the device' }
     $sidebarTree = Read-Tree
-    Check 'the pilot sidebar groups Sound mode, Equalizer, Sound and effects and Quick presets under SOUND (#358)' (
+    Check 'the sidebar groups Sound mode, Equalizer, Sound and effects and Quick presets under SOUND (#358)' (
         Sidebar-In-Order $sidebarTree @(
             "Text name='$soundGroup'",
             "TabItem name='$soundModeName'",
@@ -2638,7 +2669,7 @@ try {
             "TabItem name='$presetsName'",
             "Text name='$deviceGroup'"
         ))
-    Check 'the pilot sidebar groups Controls, Comfort, Power and prompts, Connections, Case and About under DEVICE (#358)' (
+    Check 'the sidebar groups Controls, Comfort, Power and prompts, Connections, Case and About under DEVICE (#358)' (
         Sidebar-In-Order $sidebarTree @(
             "Text name='$deviceGroup'",
             "TabItem name='$controlsName'",
@@ -2648,7 +2679,7 @@ try {
             "TabItem name='$caseName'",
             "TabItem name='$aboutName'"
         ))
-    Check 'the pilot sidebar offers Quick presets in SOUND' ($null -ne (Find-Element "^$([regex]::Escape($presetsName))$"))
+    Check 'the sidebar offers Quick presets in SOUND' ($null -ne (Find-Element "^$([regex]::Escape($presetsName))$"))
     Check 'the Quick presets entry is a sidebar navigation' (Focus-Named "^$([regex]::Escape($presetsName))$")
     Press-Key 0x20
     $createPresetName = if ($Language -eq 'ru') { 'Создать пресет' } else { 'Create preset' }
@@ -2940,9 +2971,6 @@ try {
     $moveDownName = if ($Language -eq 'ru') { 'Переместить ниже' } else { 'Move down' }
     $readySets = if ($Language -eq 'ru') { 'Готовые наборы' } else { 'Ready-made sets' }
     # The layout editor's row names, the card titles: the same words the sidebar's device entries use.
-    $layoutEffects = if ($Language -eq 'ru') { 'Звук и эффекты' } else { 'Sound and effects' }
-    $layoutConnections = if ($Language -eq 'ru') { 'Подключения' } else { 'Connections' }
-    $layoutCase = if ($Language -eq 'ru') { 'Кейс' } else { 'Case' }
     $tilesName = if ($Language -eq 'ru') { 'Плитки' } else { 'Tiles' }
     $batteryItem = if ($Language -eq 'ru') { 'Заряд' } else { 'Battery' }
     $quickPresetItem = if ($Language -eq 'ru') { 'Быстрые пресеты' } else { 'Quick presets' }
@@ -2975,7 +3003,10 @@ try {
     Check 'the segmented theme choice announces the selected option' (($themeStates -join ',') -eq 'On,Off,Off')
     $paletteStates = @(Toggle-States @($purpleName, $sageName, $roseName))
     Check 'the accent swatches announce the selected palette' (($paletteStates -join ',') -eq 'On,Off,Off')
-    Check 'the pilot offers no tiles/scale choice it does not answer' (-not ($settingsTree -match [regex]::Escape("Button name='$tilesName'")))
+    # A3954 has a confirmed 1–11 position. Both choices apply, and a fresh configuration selects Scale.
+    $modeScaleName = if ($Language -eq 'ru') { 'Шкала 1–11' } else { 'Scale 1–11' }
+    $modeChoices = @(Toggle-States @($tilesName, $modeScaleName))
+    Check 'A3954 offers both sound-mode views with Scale selected' (($modeChoices -join ',') -eq 'Off,On')
 
     # Tab from the sidebar's Settings entry into the page: the first control is the Theme choice.
     Press-Key 0x09
@@ -3005,18 +3036,16 @@ try {
     Press-Key 0x09 3
     Press-Key 0x20
     Check 'Space on an accent swatch saves the accent' (Wait-Config 'accent = "rose"')
-    # the notification area icon follows the accent and the device colour choices
-    Press-Key 0x09 6
-    $focusedTray = Focused-Element
-    Check 'Tab reaches the notification area choice' ($null -ne $focusedTray -and $focusedTray.Current.Name -eq $trayTitle)
-    Press-Key 0x20
+    # Device-dependent controls, including the A3954 sound-mode choices, precede the tray icon.
+    $focusedTray = Tab-Until (Name-Pattern $trayTitle) 12
+    Check 'Tab reaches the notification area choice' $focusedTray
+    if ($focusedTray) { Press-Key 0x20 }
     Check 'Space turns the notification area icon on and saves it' (Wait-Config 'tray = true')
     $null = Wait-Tree-Condition { param($tree) $tree -match [regex]::Escape("Button name='$trayTitle' toggle=On") } 10
     $trayOnTree = Read-Tree
     Check 'the notification area icon Toggle publishes the enabled state with the icon on' ($trayOnTree -match [regex]::Escape("Button name='$trayTitle' toggle=On"))
-    # With the icon on the pilot now owns the same native tray menu and tray-item settings as the release window
-    # (#445): battery, sound mode and quick presets appear without restart, while LDAC stays hidden on Windows. The
-    # rows sit below the Toggle and may need a few wheel notches at 125 %, so collect the viewport trees downward.
+    # Enabling the Windows tray icon shows choices for battery, sound mode and quick presets without a restart.
+    # LDAC stays hidden. At 125 % the viewport can clip rows below the toggle, so scan as the page scrolls.
     $trayObservedTree = $trayOnTree
     for ($trayScroll = 0; $trayScroll -lt 6; $trayScroll++) {
         if (($trayObservedTree -match "CheckBox name='$batteryItem'") -and
@@ -3027,14 +3056,14 @@ try {
         $trayObservedTree += "`n" + (Read-Tree)
     }
     $trayOnTree = $trayObservedTree
-    Check 'the pilot with the icon on offers the tray-item choices its native menu uses' (
+    Check 'turning on the tray icon shows the choices used by the native menu' (
         ($trayOnTree -match "CheckBox name='$batteryItem'") -and
         ($trayOnTree -match "CheckBox name='$traySoundModeItem'") -and
         ($trayOnTree -match "CheckBox name='$airplaneItem'") -and
         ($trayOnTree -match "CheckBox name='$quickPresetItem'"))
     $null = Scroll-Tree ([regex]::Escape($airplaneItem)) 16
-    Check 'the pilot tray settings publish the optional Airplane Mode choice checked by default' ((Toggle-State (Name-Pattern $airplaneItem)) -eq 'On')
-    Check 'the Windows pilot with the icon on offers no LDAC tray choice' (-not ($trayOnTree -match "CheckBox name='LDAC'"))
+    Check 'the tray settings publish the optional Airplane Mode choice checked by default' ((Toggle-State (Name-Pattern $airplaneItem)) -eq 'On')
+    Check 'Windows offers no LDAC tray choice with the icon on' (-not ($trayOnTree -match "CheckBox name='LDAC'"))
     # Bring the Toggle back into view and focus before turning the icon off; scrolling never changed the setting.
     $null = Scroll-Tree ([regex]::Escape($trayTitle)) 16
     $null = Focus-Named (Name-Pattern $trayTitle)
@@ -3058,19 +3087,18 @@ try {
     Save-Screenshot 'settings-layout'
     Check 'the home-screen editor opens from the Settings page' ($layoutTree -match [regex]::Escape($layoutTitle))
     Check 'the editor offers the ready-made sets' ($layoutTree -match [regex]::Escape($readySets))
-    $moved = Invoke-Named "^$moveDownName$"
+    $shortcutNames = @($controlsName, $comfortName, $effectsName, $powerName, $connectionsName, $caseName)
+    $layoutNames = @($soundModeName, $eqName, $presetsName) + $shortcutNames
+    $moved = Move-LayoutCardDown $soundModeName
     Start-Sleep -Seconds 1
     $layoutAfter = Get-Content -LiteralPath $settingsConfig -Raw
     Check 'moving a card saves the new order' ($moved -and ($layoutAfter -ne $layoutBefore) -and ($layoutAfter -match 'overviewLayout = "equalizer'))
-    # The editor lists only the cards the device has. After the move its rows are the equalizer, the sound mode, the
-    # quick presets, the controls, Sound and effects (4), Connections (5) and Case (6); the saved order also carries
-    # Comfort and Power, which this backend does not fill, so from row 4 on a row index is not a saved position.
     $null = Dump-Tree 'Home-screen editor'
-    Check 'the editor lists Sound and effects, Connections and Case' (
-        ($layoutTree -match [regex]::Escape("name='$layoutEffects'")) -and
-        ($layoutTree -match [regex]::Escape("name='$layoutConnections'")) -and
-        ($layoutTree -match [regex]::Escape("name='$layoutCase'")))
-    $connectionsToggled = Toggle-Named "^$layoutConnections$"
+    $listed = @(Read-LayoutRows $layoutNames)
+    $afterFirstMove = @($eqName, $soundModeName, $presetsName) + $shortcutNames
+    Check 'the editor lists all nine A3954 cards after moving Sound mode below Equalizer' (
+        ($listed -join ',') -eq ($afterFirstMove -join ','))
+    $connectionsToggled = Toggle-Named (Name-Pattern $connectionsName)
     Start-Sleep -Seconds 1
     $connectionsTree = Dump-Tree 'Home-screen editor after hiding Connections'
     $layoutTokens = @(Saved-Layout $settingsConfig)
@@ -3078,30 +3106,31 @@ try {
         $connectionsToggled -and ($layoutTokens -contains '!connections') -and
         ($layoutTokens -contains 'spatial') -and ($layoutTokens -notcontains '!spatial'))
     Check 'the editor shows the Connections card hidden and Sound and effects visible' (
-        ($connectionsTree -match [regex]::Escape("name='$layoutConnections' toggle=Off")) -and
-        ($connectionsTree -match [regex]::Escape("name='$layoutEffects' toggle=On")))
-    $caseToggled = Toggle-Named "^$layoutCase$"
+        ($connectionsTree -match [regex]::Escape("name='$connectionsName' toggle=Off")) -and
+        ($connectionsTree -match [regex]::Escape("name='$effectsName' toggle=On")))
+    $caseToggled = Toggle-Named (Name-Pattern $caseName)
     Start-Sleep -Seconds 1
     $layoutTokens = @(Saved-Layout $settingsConfig)
     Check 'the Case row hides Case, not the Power card the saved order keeps hidden' (
         $caseToggled -and ($layoutTokens -contains '!case') -and ($layoutTokens -contains '!power') -and
         ($layoutTokens -contains '!connections'))
-    # Row 4 moves Sound and effects past the next listed card, Connections, and the blocks the device does not have
-    # keep their saved places: Comfort and the hidden Power card stay before both.
+    # Sound and effects now moves past Power and prompts, then Connections.
     $layoutBeforeMove = @(Saved-Layout $settingsConfig)
     $effectsBefore = [array]::IndexOf($layoutBeforeMove, 'spatial')
-    $movedEffects = Invoke-Named-At "^$moveDownName$" 4
+    $movedEffects = Move-LayoutCardDown $effectsName 2
     Start-Sleep -Seconds 1
     $layoutAfterMove = @(Saved-Layout $settingsConfig)
     $effectsAfter = [array]::IndexOf($layoutAfterMove, 'spatial')
     $movedTree = Dump-Tree 'Home-screen editor after moving Sound and effects'
-    $dialogTree = $movedTree.Substring($movedTree.IndexOf($layoutTitle))
-    Check 'moving row 4 moves the Sound and effects card in the saved full order' (
+    $dialogAt = $movedTree.IndexOf("name='$layoutTitle'")
+    $dialogTree = if ($dialogAt -ge 0) { $movedTree.Substring($dialogAt) } else { '' }
+    Check 'the two moves of Sound and effects are saved' (
         $movedEffects -and ($effectsBefore -eq 5) -and ($effectsAfter -eq 7))
-    Check 'the Sound and effects card moves past the next listed card, Connections' (
+    Check 'the editor shows Sound and effects after Connections' (
         ($layoutAfterMove[6] -eq '!connections') -and ($layoutAfterMove[7] -eq 'spatial') -and
-        ($dialogTree.IndexOf("name='$layoutConnections'") -lt $dialogTree.IndexOf("name='$layoutEffects'")))
-    Check 'the moved card keeps the cards the device does not have where the saved order put them' (
+        ($dialogTree.IndexOf("name='$connectionsName' toggle=Off") -ge 0) -and
+        ($dialogTree.IndexOf("name='$connectionsName' toggle=Off") -lt $dialogTree.IndexOf("name='$effectsName' toggle=On")))
+    Check 'the saved order retains Comfort and every hidden marker' (
         ($layoutAfterMove -join ',') -eq 'equalizer,soundMode,!quickPresets,controls,comfort,!power,!connections,spatial,!case')
     Check 'the editor closes with Done' (Invoke-Named "^$doneName$")
     $sessionEventsAfter = @(Get-Content -LiteralPath $settingsLog | Where-Object { $_ -match 'the pilot session (opened|closed)' })
@@ -3144,7 +3173,7 @@ try {
         ($otherLanguageRows.Count -ge 1))
     Check 'the app language drop-down collapses again' (Collapse-Select $languageCombo)
 
-    # --- the app's catalog (#301): the existing Add dialog writes through the release client's path; Forget
+    # --- the app's catalog (#301): the Add dialog saves a paired device; Forget
     # releases the record's session and transport before the record leaves the catalog ---
     Check 'the sidebar My devices entry can be focused for the catalog phase' (Focus-Named "^$myDevices$")
     Press-Key 0x20
@@ -3328,14 +3357,14 @@ try {
     Save-Screenshot 'settings-disconnected'
 
     Check 'the window stayed open through the scenario' ([PilotApp]::IsWindowVisible($handle))
-    Check 'the pilot is still the same single process' (-not $process.HasExited)
+    Check 'the original process is still running' (-not $process.HasExited)
 
-    # Closing the window ends the pilot: the event loop returns, the backend closes its one session and waits for the
+    # Closing the window ends the process: the event loop returns, the backend closes its one session and waits for the
     # transport release, and the process exits with success.
     Close-AppWindow $handle $process.Id
     $closed = $process.WaitForExit(20000)
-    Check 'closing the window ends the pilot process' $closed
-    Check 'the pilot exits with success after its window closes' ($closed -and $process.ExitCode -eq 0)
+    Check 'closing the window ends the process' $closed
+    Check 'the app exits successfully after its window closes' ($closed -and $process.ExitCode -eq 0)
 
     # The session log is the observable proof of ownership and release; the UIA tree alone cannot show it. Every open
     # and clean close the worker performs writes one info line to <config>/logs/openscl4.log before the process leaves.
@@ -3529,7 +3558,7 @@ $heroSeededToggles
             if ($heroProcess.HasExited) { break }
             Start-Sleep -Milliseconds 250
         }
-        Check "the window at content scale $heroScale % closes and the pilot exits" ($heroProcess.HasExited)
+        Check "the window at content scale $heroScale % closes and the app exits" ($heroProcess.HasExited)
         if (-not $heroProcess.HasExited) { $heroProcess.Kill(); $heroProcess.WaitForExit(5000) | Out-Null }
         Remove-Item -Recurse -Force $heroConfig -ErrorAction SilentlyContinue
     }
@@ -3540,14 +3569,9 @@ $heroSeededToggles
     # choice under the release client's model spelling. The seeded order hides the large panels, so the shortcut
     # grid and the quick-toggle grid are on screen together. The grids' column counts are computed from the measured
     # page width and the content scale, not from the window's nominal size. The editor then opens from the Overview
-    # itself and moves its row 4: the moved block lands between the saved positions of the blocks the editor lists,
-    # while the blocks this backend does not fill keep the places the saved order gave them.
+    # and moves Sound and effects down past Power and prompts and Connections.
     $gridPanelName = $heroPanelName
     $gridAddName = $heroAddName
-    $gridControlsName = if ($Language -eq 'ru') { 'Управление' } else { 'Controls' }
-    $gridComfortName = if ($Language -eq 'ru') { 'Комфорт' } else { 'Comfort' }
-    $gridPowerName = if ($Language -eq 'ru') { 'Питание и подсказки' } else { 'Power and prompts' }
-    $gridShortcutNames = @($gridControlsName, $layoutEffects, $layoutConnections, $layoutCase)
     $gridSeededLayout = '!soundMode,!equalizer,!quickPresets,controls,comfort,spatial,power,connections,case'
     $gridMovedLayout = '!soundMode,!equalizer,!quickPresets,controls,comfort,power,connections,spatial,case'
     $gridToggleOrder = @('ldac', 'wearingDetection', 'soundLeakCompensation', 'lowBatteryPrompt', 'dualConnections')
@@ -3648,15 +3672,15 @@ $gridSeededToggles
         $gridShortcutButtons = @($window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) |
             Where-Object {
                 $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and
-                $gridShortcutNames -contains $_.Current.Name
+                $shortcutNames -contains $_.Current.Name
             })
         $gridShortcutRects = @($gridShortcutButtons | ForEach-Object { & $gridRectOf $_ })
-        Check "the Overview draws the four shortcut cards at content scale $gridScale %" ($gridShortcutRects.Count -eq 4)
-        if ($null -ne $gridHero -and $gridShortcutRects.Count -eq 4) {
+        Check "the Overview draws all six shortcut cards at content scale $gridScale %" ($gridShortcutRects.Count -eq $shortcutNames.Count)
+        if ($null -ne $gridHero -and $gridShortcutRects.Count -eq $shortcutNames.Count) {
             $gridContentWidth = (& $gridRectOf $gridHero).Width
             $gridShortcutGap = 10.0 * $gridFactor
-            $gridShortcutColumns = [Math]::Max(1, [Math]::Min(4, [Math]::Floor((($gridContentWidth + $gridShortcutGap) / (170.0 * $gridFactor)))))
-            $gridExpectedShortcutRows = & $gridExpectedRows 4 $gridShortcutColumns
+            $gridShortcutColumns = [Math]::Max(1, [Math]::Min($shortcutNames.Count, [Math]::Floor((($gridContentWidth + $gridShortcutGap) / (170.0 * $gridFactor)))))
+            $gridExpectedShortcutRows = & $gridExpectedRows $shortcutNames.Count $gridShortcutColumns
             $gridShortcutRows = & $gridRowCounts $gridShortcutRects
             Check "the shortcut grid at content scale $gridScale % takes the width-and-scale column count ($($gridShortcutRows -join ',') cards per row, expected $($gridExpectedShortcutRows -join ','))" (($gridShortcutRows -join ',') -eq ($gridExpectedShortcutRows -join ','))
             $gridNarrowShortcut = @($gridShortcutRects | Where-Object { $_.Width -lt 170.0 * $gridFactor - $gridShortcutGap - 2 } | ForEach-Object { "{0:0.#}" -f $_.Width })
@@ -3726,8 +3750,7 @@ $gridSeededToggles
         Check "the saved layout at content scale $gridScale % keeps the ids in order and the hidden marker" ($gridBefore -match [regex]::Escape("overviewLayout = `"$gridSeededLayout`""))
         Check "the quick-toggle choice at content scale $gridScale % is stored under the model name" ($gridBefore -match [regex]::Escape($gridSeededToggles))
 
-        # 5. the layout editor from the Overview: only the blocks this backend fills are listed, and a moved row
-        # lands between their saved positions while the blocks it leaves out keep theirs.
+        # 5. The Overview opens the same editor with all nine A3954 rows, including hidden cards.
         Check "the Overview offers the layout editor at content scale $gridScale %" ($null -ne (Find-Element "^$([regex]::Escape($editName))$"))
         Check "the layout editor opens from the Overview at content scale $gridScale %" (Invoke-Named "^$([regex]::Escape($editName))$")
         $gridLayoutTree = Wait-Tree ([regex]::Escape($layoutTitle)) 15
@@ -3735,26 +3758,17 @@ $gridSeededToggles
         $null = Dump-Tree "Home-screen editor at content scale $gridScale %"
         Save-Screenshot "layout-$gridScale" $gridHandle
         Check "the home-screen editor opens from the Overview at content scale $gridScale %" ($gridLayoutTree -match [regex]::Escape($layoutTitle))
-        $gridLayoutAt = $gridLayoutTree.IndexOf($layoutTitle)
-        $gridEditorTree = if ($gridLayoutAt -ge 0) { $gridLayoutTree.Substring($gridLayoutAt) } else { '' }
-        Check "the editor at content scale $gridScale % lists the blocks this backend fills" (
-            ($gridEditorTree -match [regex]::Escape("name='$gridControlsName'")) -and
-            ($gridEditorTree -match [regex]::Escape("name='$layoutEffects'")) -and
-            ($gridEditorTree -match [regex]::Escape("name='$layoutConnections'")) -and
-            ($gridEditorTree -match [regex]::Escape("name='$layoutCase'")))
-        Check "the editor at content scale $gridScale % leaves out the blocks this backend does not fill" (
-            -not (($gridEditorTree -match [regex]::Escape("name='$gridComfortName'")) -or
-                ($gridEditorTree -match [regex]::Escape("name='$gridPowerName'"))))
-        $gridMoveButtons = @(Find-Pattern-Elements "^$moveDownName$" ([System.Windows.Automation.InvokePattern]::Pattern))
-        Check "the editor at content scale $gridScale % lists the seven supported blocks ($($gridMoveButtons.Count) rows)" ($gridMoveButtons.Count -eq 7)
-        $gridMoved = Invoke-Named-At "^$moveDownName$" 4
+        $gridRows = @(Read-LayoutRows $layoutNames)
+        Check "the editor at content scale $gridScale % lists the nine supported blocks in order ($($gridRows.Count) rows)" (
+            ($gridRows -join ',') -eq ($layoutNames -join ','))
+        $gridMoved = Move-LayoutCardDown $effectsName 2
         Start-Sleep -Seconds 1
         $gridAfter = Get-Content -LiteralPath $gridConfigPath -Raw
-        Check "moving row 4 at content scale $gridScale % saves the moved order" ($gridMoved -and ($gridAfter -match [regex]::Escape("overviewLayout = `"$gridMovedLayout`"")))
+        Check "moving Sound and effects twice at content scale $gridScale % saves the full order" ($gridMoved -and ($gridAfter -match [regex]::Escape("overviewLayout = `"$gridMovedLayout`"")))
         $gridTokens = @(Saved-Layout $gridConfigPath)
-        Check "the moved card at content scale $gridScale % lands between the saved positions of the listed blocks" (
+        Check "Sound and effects follows Connections at content scale $gridScale %" (
             ([array]::IndexOf($gridTokens, 'connections') -eq 6) -and ([array]::IndexOf($gridTokens, 'spatial') -eq 7))
-        Check "the blocks the editor leaves out keep their saved positions at content scale $gridScale %" (
+        Check "Comfort and Power stay in order at content scale $gridScale %" (
             ([array]::IndexOf($gridTokens, 'comfort') -eq 4) -and ([array]::IndexOf($gridTokens, 'power') -eq 5))
         # The saved document may put the array's elements on their own lines, so the format is checked by the entry's
         # ids in the chosen order, not by the seeded file's exact whitespace.
@@ -3768,7 +3782,7 @@ $gridSeededToggles
             if ($gridProcess.HasExited) { break }
             Start-Sleep -Milliseconds 250
         }
-        Check "the window at content scale $gridScale % closes and the pilot exits" ($gridProcess.HasExited)
+        Check "the window at content scale $gridScale % closes and the app exits" ($gridProcess.HasExited)
         if (-not $gridProcess.HasExited) { $gridProcess.Kill(); $gridProcess.WaitForExit(5000) | Out-Null }
         Remove-Item -Recurse -Force $gridConfig -ErrorAction SilentlyContinue
     }
@@ -4044,7 +4058,7 @@ overviewLayout = "quickPresets,soundMode,equalizer,controls,comfort,spatial,powe
             if ($scaleProcess.HasExited) { break }
             Start-Sleep -Milliseconds 250
         }
-        Check "the window at $scalePercent % in the $scaleTheme theme closes and the pilot exits" ($scaleProcess.HasExited)
+        Check "the window at $scalePercent % in the $scaleTheme theme closes and the app exits" ($scaleProcess.HasExited)
         if (-not $scaleProcess.HasExited) { $scaleProcess.Kill(); $scaleProcess.WaitForExit(5000) | Out-Null }
         Remove-Item -Recurse -Force $scaleConfig -ErrorAction SilentlyContinue
     }
@@ -4187,7 +4201,7 @@ closeToTray = false
                 if ($crumbProcess.HasExited) { break }
                 Start-Sleep -Milliseconds 250
             }
-            Check "the window at $crumbCase closes and the pilot exits" ($crumbProcess.HasExited)
+            Check "the window at $crumbCase closes and the app exits" ($crumbProcess.HasExited)
             if (-not $crumbProcess.HasExited) { $crumbProcess.Kill(); $crumbProcess.WaitForExit(5000) | Out-Null }
             Remove-Item -Recurse -Force $crumbConfig -ErrorAction SilentlyContinue
         }
@@ -4429,7 +4443,7 @@ closeToTray = false
         }
         Close-AppWindow $devicesHandle $devicesProcess.Id
         $devicesClosed = $devicesProcess.WaitForExit(20000)
-        Check "the devices run at content scale $($run.Scale) % closes the pilot with success" ($devicesClosed -and $devicesProcess.ExitCode -eq 0)
+        Check "the devices run at content scale $($run.Scale) % closes the app successfully" ($devicesClosed -and $devicesProcess.ExitCode -eq 0)
         if (-not $devicesProcess.HasExited) { $devicesProcess.Kill(); $devicesProcess.WaitForExit(5000) | Out-Null }
         Remove-Item -Recurse -Force $devicesConfig -ErrorAction SilentlyContinue
     }
@@ -4455,7 +4469,7 @@ closeToTray = false
     $savedHandle = [IntPtr]::Zero
     for ($attempt = 0; $attempt -lt 120; $attempt++) {
         Start-Sleep -Milliseconds 250
-        if ($savedProcess.HasExited) { throw 'the pilot on a saved configuration exited before its window opened' }
+        if ($savedProcess.HasExited) { throw 'the app exited before opening the saved configuration' }
         $savedHandle = Find-AppWindow $savedProcess.Id
         if ($savedHandle -ne [IntPtr]::Zero) { break }
     }
@@ -4472,7 +4486,7 @@ closeToTray = false
         Press-Key 0x20
         $savedOverview = Wait-Tree 'Your sound|Ваше звучание'
         $equalizerBlock = if ($Language -eq 'ru') { 'Ваше звучание' } else { 'Your sound' }
-        # The Overview block keeps the release window's own title (`BlockText.title(BlockKind.sound-mode)`), which is
+        # The Overview block uses its own title (`BlockText.title(BlockKind.sound-mode)`), which is
         # "Sound mode"/"Режим звука". The sidebar also names the Sound mode page, so the block is searched after the
         # equalizer block: the sidebar entry comes before the page content in the automation tree.
         $soundModeBlock = if ($Language -eq 'ru') { 'Режим звука' } else { 'Sound mode' }
@@ -4653,7 +4667,7 @@ closeToTray = false
         Check 'the model pages phase kept the one window and process' (((Find-AppWindow $modelsProcess.Id) -eq $modelsHandle) -and (-not $modelsProcess.HasExited))
         Close-AppWindow $modelsHandle $modelsProcess.Id
         $modelsClosed = $modelsProcess.WaitForExit(20000)
-        Check 'the model pages phase closes the pilot with success' ($modelsClosed -and $modelsProcess.ExitCode -eq 0)
+        Check 'the model pages phase closes the app successfully' ($modelsClosed -and $modelsProcess.ExitCode -eq 0)
     }
     if (-not $modelsProcess.HasExited) { $modelsProcess.Kill(); $modelsProcess.WaitForExit(5000) | Out-Null }
     Remove-Item -Recurse -Force $modelsConfig -ErrorAction SilentlyContinue
@@ -5022,7 +5036,7 @@ overviewLayout = "soundMode,equalizer,quickPresets,controls,comfort,spatial,powe
         Check 'the library phase kept the one window and process' ([PilotApp]::IsWindowVisible($libraryHandle) -and (-not $libraryProcess.HasExited))
         Close-AppWindow $libraryHandle $libraryProcess.Id
         $libraryClosed = $libraryProcess.WaitForExit(20000)
-        Check 'the library phase closes the pilot with success' ($libraryClosed -and $libraryProcess.ExitCode -eq 0)
+        Check 'the library phase closes the app successfully' ($libraryClosed -and $libraryProcess.ExitCode -eq 0)
         $libraryLog = Join-Path $libraryConfig 'logs/openscl4.log'
         $libraryEvents = @()
         if (Test-Path $libraryLog) {
@@ -5042,9 +5056,7 @@ overviewLayout = "soundMode,equalizer,quickPresets,controls,comfort,spatial,powe
 
     Invoke-TrayRestoreScenario
 
-    # The run's own verdict: the keyboard-focus failures are separated from everything the app can control, and a
-    # run whose only failures are those checks is a blocked environment rather than a passing build (it still exits
-    # 1). Both the pilot phases above and the release-window scenario end through this one function.
+    # Report keyboard-focus failures separately. A run blocked by focus still returns 1.
     Complete-Run
 }
 finally {
