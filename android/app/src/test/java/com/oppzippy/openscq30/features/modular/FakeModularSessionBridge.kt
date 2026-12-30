@@ -33,6 +33,7 @@ import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 /** One catalog write submitted to the fake bridge. */
 internal data class SettingWriteCall(
@@ -721,6 +722,16 @@ internal class FakeModularSessions(
             createdLock.unlock()
         }
         return true
+    }
+
+    /** Wait for this bridge's listener, even if another session replaces it before the test resumes. */
+    fun awaitNewSubscription(expectedBridges: Int, timeoutMillis: Long = 10_000): FakeModularSessionBridge {
+        val started = System.nanoTime()
+        check(awaitCreated(expectedBridges, timeoutMillis)) { "Session $expectedBridges was not created" }
+        val bridge = createdLock.withLock { created[expectedBridges - 1] }
+        val elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
+        check(bridge.awaitSubscribed(timeoutMillis - elapsed)) { "Session $expectedBridges did not subscribe" }
+        return bridge
     }
 
     fun last(): FakeModularSessionBridge = created.last()

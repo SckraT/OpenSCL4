@@ -68,7 +68,7 @@ class SessionReplacementTest {
         // The device is replaced while the change write is still inside the first session.
         coordinator.disconnectSession()
         coordinator.requestSessionOpen()
-        val secondBridge = awaitNewSubscription(expectedBridges = 2)
+        val secondBridge = sessions.awaitNewSubscription(expectedBridges = 2)
         secondBridge.emitReady()
 
         firstBridge.releaseWrites(1)
@@ -107,7 +107,7 @@ class SessionReplacementTest {
         )
 
         secondScreen.retrySession()
-        awaitNewSubscription(expectedBridges = bridgesBeforeReopen + 1)
+        sessions.awaitNewSubscription(expectedBridges = bridgesBeforeReopen + 1)
         Unit
     }
 
@@ -156,7 +156,7 @@ class SessionReplacementTest {
 
         coordinator.disconnectSession()
         coordinator.requestSessionOpen()
-        val bridgeB = awaitNewSubscription(expectedBridges = 2)
+        val bridgeB = sessions.awaitNewSubscription(expectedBridges = 2)
         bridgeB.emitReady()
         withTimeout(10.seconds) {
             while (coordinator.sessionState.value.sessionToken == tokenA) {
@@ -179,7 +179,7 @@ class SessionReplacementTest {
 
         coordinator.disconnectSession()
         coordinator.requestSessionOpen()
-        val bridgeB = awaitNewSubscription(expectedBridges = 2)
+        val bridgeB = sessions.awaitNewSubscription(expectedBridges = 2)
         bridgeB.emitReady()
         withTimeout(10.seconds) {
             while (coordinator.sessionState.value.sequence <= sequenceA) {
@@ -204,7 +204,7 @@ class SessionReplacementTest {
         // The recovery attempt releases A and opens B, but B never settles: the screen still shows the
         // Reconnecting state and the token of A.
         sessions.emitFailure()
-        val bridgeB = awaitNewSubscription(expectedBridges = 2)
+        val bridgeB = sessions.awaitNewSubscription(expectedBridges = 2)
         withTimeout(10.seconds) {
             coordinator.sessionState.first { it.view.connection is SessionConnection.Reconnecting }
         }
@@ -237,7 +237,7 @@ class SessionReplacementTest {
         assertTrue(secondScreen.uiState.value.isClosed)
 
         secondScreen.openSession()
-        awaitNewSubscription(expectedBridges = sessionsBeforeRecreation + 1)
+        sessions.awaitNewSubscription(expectedBridges = sessionsBeforeRecreation + 1)
         Unit
     }
 
@@ -250,24 +250,10 @@ class SessionReplacementTest {
     )
 
     private suspend fun awaitReady(viewModel: DemoSessionViewModel) {
-        val bridge = awaitNewSubscription(expectedBridges = 1)
+        val bridge = sessions.awaitNewSubscription(expectedBridges = 1)
         bridge.emitReady()
         withTimeout(10.seconds) {
             viewModel.uiState.first { it.canChangeMode }
         }
-    }
-
-    private suspend fun awaitNewSubscription(expectedBridges: Int): FakeModularSessionBridge {
-        val bridge = withTimeout(10.seconds) {
-            while (true) {
-                val latest = sessions.created.lastOrNull()
-                if (sessions.created.size >= expectedBridges && latest != null && latest.subscribeCount > 0) {
-                    return@withTimeout latest
-                }
-                delay(5)
-            }
-            error("unreachable")
-        }
-        return bridge
     }
 }

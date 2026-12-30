@@ -12,7 +12,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -201,11 +200,7 @@ class SessionSettingsTest {
     )
 
     private suspend fun awaitReady(viewModel: DemoSessionViewModel) {
-        withTimeout(30.seconds) {
-            while (bridge.subscribeCount == 0) {
-                delay(1)
-            }
-        }
+        assertTrue("the session listener is registered", bridge.awaitSubscribed(30_000))
         bridge.emitReady()
         awaitState(viewModel) { it.canChangeMode }
     }

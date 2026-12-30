@@ -12,7 +12,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -45,7 +44,7 @@ class SessionLifecycleTest {
         val firstStore = ViewModelStore()
         val first = viewModel(firstStore, service, coordinator)
         try {
-            awaitSubscription(bridge)
+            assertTrue("the session listener is registered", bridge.awaitSubscribed(30_000))
             bridge.emitReady()
             awaitState(first) { state -> state.canChangeMode }
 
@@ -108,12 +107,6 @@ class SessionLifecycleTest {
             ) as T
         }
         return ViewModelProvider(store, factory).get(DemoSessionViewModel::class.java)
-    }
-
-    private suspend fun awaitSubscription(bridge: FakeModularSessionBridge) = withTimeout(30.seconds) {
-        while (bridge.subscribeCount == 0) {
-            delay(1)
-        }
     }
 
     private suspend fun awaitState(
