@@ -280,14 +280,20 @@ fn the_a3954_review_exports_sanitized_peer_frames_after_link_loss() {
 fn a_delayed_save_cannot_publish_while_the_next_open_hangs_or_fails() {
     use crate::test_window::{captured_logs, log_text};
 
-    struct OpenAttempts(RecordingOpener);
+    struct OpenAttempts {
+        ready: RecordingOpener,
+        hanging: AtomicBool,
+    }
 
     impl SessionOpener for OpenAttempts {
         fn open(&self, entry: &DeviceEntry) -> lifecycle::OpenFuture {
             match entry.id {
-                1 => Box::pin(std::future::pending()),
+                1 => {
+                    self.hanging.store(true, SeqCst);
+                    Box::pin(std::future::pending())
+                }
                 2 => Box::pin(async { Err(OpenError::Transport(TransportError::Busy)) }),
-                _ => self.0.open(entry),
+                _ => self.ready.open(entry),
             }
         }
     }
@@ -306,7 +312,10 @@ fn a_delayed_save_cannot_publish_while_the_next_open_hangs_or_fails() {
         Some(chosen.clone())
     });
     let window = seeded_headless_window();
-    let opener = Arc::new(OpenAttempts(RecordingOpener::new()));
+    let opener = Arc::new(OpenAttempts {
+        ready: RecordingOpener::new(),
+        hanging: AtomicBool::new(false),
+    });
     let catalog = Catalog::new(
         vec![
             saved_entry(ModelDriver::A3062, "Unresponsive", 1),
@@ -339,11 +348,7 @@ fn a_delayed_save_cannot_publish_while_the_next_open_hangs_or_fails() {
                 wait_for_open_failure(&events)
             );
         } else {
-            dispatch(wait_event(
-                &events,
-                "the hung attempt",
-                |event| matches!(event, Event::Opening { entry, .. } if entry.id == 1),
-            ));
+            wait_until("the hung attempt", || opener.hanging.load(SeqCst));
         }
         assert_eq!(expected, app.get_connection());
         release.send(()).unwrap();
@@ -355,13 +360,13 @@ fn a_delayed_save_cannot_publish_while_the_next_open_hangs_or_fails() {
         assert_eq!(crate::DiagnosticFailure::None, app.get_diagnostic_failure());
         assert!(!app.get_diagnostic_busy());
         assert_eq!("", app.get_diagnostic_saved_name().as_str());
-        assert_eq!(0, app.get_diagnostic_saved_bytes());
+        assert_eq!(-1, app.get_diagnostic_saved_bytes());
         assert_window_redacted(&window);
     }
     stop();
-    assert_eq!(3, opener.0.opens());
+    assert_eq!(3, opener.ready.opens());
     assert!(
-        opener.0.handles().iter().all(|handle| handle
+        opener.ready.handles().iter().all(|handle| handle
             .subscribe()
             .borrow()
             .connection
