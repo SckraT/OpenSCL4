@@ -867,7 +867,7 @@
     "owner": "#593",
     "reason": "The registry keys name existing Android source paths and Desktop binding paths during the staged migrations.",
     "review": "Recompute on each path change and drop this entry after the affected paths move in #585 and #591.",
-    "sha256": "1cb8da21b916e1f82037f9fae1b4ed5f5acafd5e8f94c2bcc44a83ea477c4eeb"
+    "sha256": "851f343a126c0cba9b198909a4239eec9da15400ef3c30b15d636587d086b5f4"
   },
   "scripts/dedup_metrics.py": {
     "owner": "#553",
