@@ -706,7 +706,7 @@ fn comparison_platform_and_session_open_failure_keep_selected_record() {
             .is_terminal()
     );
     opener.failure.store(2, SeqCst);
-    actions.invoke_connect("2".into());
+    super::reconnect_from_tray();
     wait(
         &window,
         &events,
@@ -1138,4 +1138,52 @@ fn comparison_partial_curve_preset_keeps_reported_bands_before_deferred_write() 
     assert_eq!(writes + 2, ledger.equalizer_frames());
     assert_eq!(1, opener.opens());
     super::stop();
+}
+
+#[test]
+fn comparison_hand_minimized_window_is_not_restored_on_host_loss() {
+    let window = seeded_headless_window();
+    let opener = Arc::new(VirtualTestOpener::new());
+    let seams = TestSeams::default();
+    let events = start_for_test_with(
+        &window,
+        opener.clone(),
+        seams.setup(
+            TrayBinding::presence(true, true, true),
+            test_config(),
+            test_library(),
+            app_diagnostics::Setup {
+                chooser: Arc::new(|| None),
+            },
+        ),
+    );
+    wait_for_connected(&window, &events);
+    window.show().expect("the window is visible");
+    window.window().set_minimized(true);
+    assert!(window.window().is_minimized());
+    with_backend(|backend| {
+        backend.on_event(Event::TrayStatus(crate::app::tray::TrayStatus {
+            host: false,
+            registered: false,
+        }))
+    });
+    assert!(window.window().is_minimized());
+    assert_eq!(0, seams.presentations());
+    assert_eq!(0, seams.end_requests());
+    assert_eq!(1, opener.opens());
+    assert!(
+        !opener.handles()[0]
+            .subscribe()
+            .borrow()
+            .connection
+            .is_terminal()
+    );
+    super::stop();
+    assert!(
+        opener.handles()[0]
+            .subscribe()
+            .borrow()
+            .connection
+            .is_terminal()
+    );
 }
