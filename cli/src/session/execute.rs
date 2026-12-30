@@ -170,129 +170,129 @@ pub struct Execution {
 pub async fn execute(
     handle: &SessionHandle,
     initial: DeviceState,
-    mut readout: Readout,
+    readout: Readout,
     commands: Vec<ExecCommand>,
     local_profiles: Option<&LocalProfiles>,
 ) -> Execution {
-    let mut state = initial;
-    // Only the current connection's confirmed snapshot may feed the run: a
-    // caller-supplied state is replaced by what the session publishes now.
-    refresh_state(handle, &mut state);
-    // The legacy handler remembers the sound-mode strengths of the states it
-    // reads and restores them when the mode is selected again. The run keeps the
-    // same memory across its operations, seeded from the first confirmed state;
-    // every command refreshes the snapshot from the session, so the memory and
-    // the later translations follow what the device actually reports, not the
-    // value a write requested.
-    let mut strengths = catalog::RememberedStrengths::from_state(&state);
-    let mut table_items = Vec::new();
-    let mut reports = Vec::new();
-    let mut error = None;
+    let mut execution = Execution {
+        table_items: Vec::new(),
+        reports: Vec::new(),
+        error: None,
+        state: initial,
+        readout,
+    };
+    // Only the current connection's confirmed snapshot may feed the run.
+    refresh_state(handle, &mut execution.state);
+    let mut strengths = catalog::RememberedStrengths::from_state(&execution.state);
     for command in commands {
         match command {
             ExecCommand::Get(setting_id) => {
-                if let Some(setting) = catalog::setting(&state, &readout, setting_id) {
-                    table_items.push((setting_id, setting));
-                    continue;
-                }
-                error = Some(anyhow!(
-                    "{}",
-                    unavailable_read_message(&state, &readout, setting_id)
-                ));
-                break;
-            }
-            ExecCommand::Set(setting_id, unparsed_value) => {
-                let Some(setting) = catalog::setting(&state, &readout, setting_id) else {
-                    let message = unavailable_write_message(&state, setting_id);
-                    reports.push(WriteReport {
-                        setting_id,
-                        outcome: WriteOutcome::Unsupported {
-                            model: state.model.code(),
-                        },
-                    });
-                    error = Some(anyhow!("{message}"));
+                let Some(setting) =
+                    catalog::setting(&execution.state, &execution.readout, setting_id)
+                else {
+                    execution.error = Some(anyhow!(
+                        "{}",
+                        unavailable_read_message(&execution.state, &execution.readout, setting_id)
+                    ));
                     break;
                 };
-                let value = match parse::setting_value(&setting, unparsed_value) {
-                    Ok(value) => value,
-                    Err(parse_error) => {
-                        error = Some(parse_error.context(setting_id));
-                        break;
-                    }
-                };
-                let command =
-                    match catalog::command(&state, &readout, setting_id, &value, &strengths) {
-                        Ok(command) => command,
-                        Err(_) => {
-                            let message = unavailable_write_message(&state, setting_id);
-                            reports.push(WriteReport {
-                                setting_id,
-                                outcome: WriteOutcome::Unsupported {
-                                    model: state.model.code(),
-                                },
-                            });
-                            error = Some(anyhow!("{message}"));
-                            break;
-                        }
-                    };
-                let outcome = match command {
-                    Command::Session(command) => {
-                        dispatch(handle, command).await.map_err(WriteOutcome::from)
-                    }
-                    Command::SleepAudio(action) => {
-                        write_sleep_audio(handle, &mut state, action).await
-                    }
-                    Command::Local(local) => {
-                        let Some(profiles) = local_profiles else {
-                            reports.push(WriteReport {
-                                setting_id,
-                                outcome: WriteOutcome::Unsupported {
-                                    model: state.model.code(),
-                                },
-                            });
-                            error = Some(anyhow!(
-                                "{}: the saved equalizer profiles are unavailable",
-                                setting_id
-                            ));
-                            break;
-                        };
-                        match run_local(&state, &mut readout, profiles, local).await {
-                            Ok(outcome) => {
-                                reports.push(WriteReport {
-                                    setting_id,
-                                    outcome,
-                                });
-                                refresh_state(handle, &mut state);
-                                strengths.remember_state(&state);
-                            }
-                            Err(local_error) => {
-                                error = Some(local_error.context(setting_id));
-                                break;
-                            }
-                        }
-                        continue;
-                    }
-                };
-                reports.push(match outcome {
-                    Ok(outcome) => apply_outcome(&mut state, &mut readout, setting_id, outcome),
-                    Err(outcome) => WriteReport {
+                execution.table_items.push((setting_id, setting));
+            }
+            ExecCommand::Set(setting_id, unparsed_value) => {
+                if let Err(error) = execution
+                    .write_setting(
+                        handle,
                         setting_id,
-                        outcome,
-                    },
-                });
-                refresh_state(handle, &mut state);
-                strengths.remember_state(&state);
+                        unparsed_value,
+                        &strengths,
+                        local_profiles,
+                    )
+                    .await
+                {
+                    execution.error = Some(error);
+                    break;
+                }
+                // Follow the device's last confirmed strengths, even after an interrupted write.
+                refresh_state(handle, &mut execution.state);
+                strengths.remember_state(&execution.state);
             }
         }
     }
-    Execution {
-        table_items,
-        reports,
-        error,
-        state,
-        readout,
+    execution
+}
+
+impl Execution {
+    /// Translate one CLI setting before dispatch. A typed session failure is a report,
+    /// while an unavailable operation, parse error or failed local edit stops the run.
+    async fn write_setting(
+        &mut self,
+        handle: &SessionHandle,
+        setting_id: SettingId,
+        unparsed_value: Option<String>,
+        strengths: &catalog::RememberedStrengths,
+        local_profiles: Option<&LocalProfiles>,
+    ) -> anyhow::Result<()> {
+        let Some(setting) = catalog::setting(&self.state, &self.readout, setting_id) else {
+            return Err(self.unsupported_write(setting_id));
+        };
+        let value = parse::setting_value(&setting, unparsed_value)
+            .map_err(|error| error.context(setting_id))?;
+        let Ok(command) =
+            catalog::command(&self.state, &self.readout, setting_id, &value, strengths)
+        else {
+            return Err(self.unsupported_write(setting_id));
+        };
+        let result = match command {
+            Command::Session(command) => {
+                dispatch(handle, command).await.map_err(WriteOutcome::from)
+            }
+            Command::SleepAudio(action) => write_sleep_audio(handle, &mut self.state, action).await,
+            Command::Local(local) => {
+                let Some(profiles) = local_profiles else {
+                    self.reports.push(WriteReport {
+                        setting_id,
+                        outcome: WriteOutcome::Unsupported {
+                            model: self.state.model.code(),
+                        },
+                    });
+                    return Err(anyhow!(
+                        "{}: the saved equalizer profiles are unavailable",
+                        setting_id
+                    ));
+                };
+                let outcome = run_local(&self.state, &mut self.readout, profiles, local)
+                    .await
+                    .map_err(|error| error.context(setting_id))?;
+                self.reports.push(WriteReport {
+                    setting_id,
+                    outcome,
+                });
+                return Ok(());
+            }
+        };
+        self.reports.push(match result {
+            Ok(outcome) => apply_outcome(&mut self.state, &mut self.readout, setting_id, outcome),
+            Err(outcome) => WriteReport {
+                setting_id,
+                outcome,
+            },
+        });
+        Ok(())
+    }
+
+    fn unsupported_write(&mut self, setting_id: SettingId) -> anyhow::Error {
+        let report = WriteReport {
+            setting_id,
+            outcome: WriteOutcome::Unsupported {
+                model: self.state.model.code(),
+            },
+        };
+        let error = anyhow!("{report}");
+        self.reports.push(report);
+        error
     }
 }
+
 /// Replaces the run's snapshot with the current connection's confirmed one.
 ///
 /// CLI opens one connection per handle. Its last confirmed snapshot survives
@@ -348,13 +348,6 @@ fn unavailable_read_message(
             state.model.code()
         ),
     }
-}
-
-fn unavailable_write_message(state: &DeviceState, setting_id: SettingId) -> String {
-    format!(
-        "{setting_id}: unsupported setting for {} (no session command exposes it)",
-        state.model.code()
-    )
 }
 
 fn apply_outcome(
@@ -672,7 +665,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_unsupported_setting_stops_the_following_write() {
+    async fn write_setting_stops_at_an_unsupported_setting_before_the_next_write() {
         let (provider, frames) = recording(VirtualSoundcoreDevice);
         let (handle, state) = ready_state(provider).await;
         let before = frames.lock().expect("frame log").len();
@@ -692,6 +685,10 @@ mod tests {
             execution.reports[0].outcome,
             WriteOutcome::Unsupported { .. }
         ));
+        assert_eq!(
+            execution.reports[0].to_string(),
+            "serialNumber: unsupported setting for A3954 (no session command exposes it)"
+        );
         let error = ensure_applied(&execution).expect_err("unsupported setting must fail");
         assert!(error.to_string().contains("unsupported setting"));
         assert!(!error.to_string().contains("unconfirmed"));
@@ -1027,7 +1024,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a3909_custom_curve_is_reported_as_an_acknowledgement_only() {
+    async fn write_setting_reports_an_a3909_custom_curve_as_accepted() {
         let (provider, _frames) = recording(VirtualA3909);
         let (handle, state) = ready_state(provider).await;
         let execution = execute(
@@ -1047,7 +1044,7 @@ mod tests {
             execution.reports[0]
         );
         let line = execution.reports[0].to_string();
-        assert!(line.contains("accepted (acknowledged)"), "{line}");
+        assert_eq!(line, "volumeAdjustments: accepted (acknowledged)");
         assert!(!line.contains("applied"), "{line}");
         // The old curve is not echoed as the result of the acknowledgement.
         assert!(!line.contains("I16Vec"), "{line}");
@@ -1075,7 +1072,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a3909_factory_preset_is_confirmed_by_a_fresh_read() {
+    async fn write_setting_reports_an_a3909_factory_preset_from_the_fresh_read() {
         let (provider, _frames) = recording(VirtualA3909);
         let (handle, state) = ready_state(provider).await;
         let execution = execute(
@@ -1124,7 +1121,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a3954_reselecting_the_reported_mode_keeps_the_intensity_position() {
+    async fn write_setting_preserves_the_intensity_when_reselecting_the_a3954_sound_mode() {
         let (provider, frames) = recording(VirtualSoundcoreDevice);
         let (handle, _) = ready_state(provider).await;
         // Put the virtual Liberty 4 Pro at noise canceling position 8 first.

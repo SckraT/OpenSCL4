@@ -81,7 +81,7 @@ data class ModularLdacTileState(
     /** The session that published the value; a toggle is bound to it. */
     val sessionToken: ModularSessionToken? = null,
     /** The session revision of the displayed snapshot; the tile writes against exactly it. */
-    val viewRevision: Long = 0L,
+    val snapshotRevision: Long = 0L,
 )
 
 /**
@@ -104,7 +104,7 @@ object ModularPilotTile {
                     writable = false,
                     reason = null,
                     sessionToken = sessionToken,
-                    viewRevision = surface.revision,
+                    snapshotRevision = surface.revision,
                 )
             }
 
@@ -176,7 +176,7 @@ private fun ModularPilotSurface.Ready.ldacTileState(sessionToken: ModularSession
                 writable = writable,
                 reason = null,
                 sessionToken = sessionToken,
-                viewRevision = revision,
+                snapshotRevision = revision,
             )
 
         is ModularPilotAvailability.ReadOnly ->
@@ -185,7 +185,7 @@ private fun ModularPilotSurface.Ready.ldacTileState(sessionToken: ModularSession
                 writable = false,
                 reason = availability.reason,
                 sessionToken = sessionToken,
-                viewRevision = revision,
+                snapshotRevision = revision,
             )
 
         is ModularPilotAvailability.Unavailable -> null

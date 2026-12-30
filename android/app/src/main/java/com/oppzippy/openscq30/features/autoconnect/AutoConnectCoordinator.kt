@@ -901,6 +901,13 @@ class AutoConnectCoordinator internal constructor(
             if (published.token == null && view.connection !is ModularConnection.Closed) {
                 return
             }
+            // The opening attempt can publish Ready before its collector event reaches this queue.
+            // Publishing the same revision twice would invalidate actions on the just-displayed view.
+            if (phase == Phase.Active && view.connection is ModularConnection.Ready &&
+                published.token == currentToken && view == _view.value
+            ) {
+                return
+            }
             when (phase) {
                 // While an attempt runs, the attempt observes the settled revision itself. Revisions of the
                 // closing previous session would otherwise start a second recovery.

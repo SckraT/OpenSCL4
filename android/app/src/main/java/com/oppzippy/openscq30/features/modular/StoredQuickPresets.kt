@@ -132,16 +132,16 @@ interface StoredQuickPresetLibrary {
         model: String,
         name: String,
         presetRevision: Long,
-        expectedSession: ModularSessionToken?,
-        expectedRevision: Long,
+        sessionToken: ModularSessionToken?,
+        snapshotRevision: Long,
     ): ModularPilotStoredPresetResult
 
     /** Saves the confirmed catalog fields as a stored preset of [name]. */
     suspend fun save(
         service: ModularDeviceService,
         name: String,
-        expectedRevision: Long,
-        expectedSession: ModularSessionToken,
+        snapshotRevision: Long,
+        sessionToken: ModularSessionToken,
     ): ModularWriteResult
 
     /** Toggles one field of the displayed [target]. */
@@ -150,16 +150,16 @@ interface StoredQuickPresetLibrary {
         target: ModularStoredPresetTarget,
         settingId: String,
         enabled: Boolean,
-        expectedRevision: Long,
-        expectedSession: ModularSessionToken,
+        snapshotRevision: Long,
+        sessionToken: ModularSessionToken,
     ): ModularWriteResult
 
     /** Deletes the displayed version of [target]. */
     suspend fun delete(
         service: ModularDeviceService,
         target: ModularStoredPresetTarget,
-        expectedRevision: Long,
-        expectedSession: ModularSessionToken,
+        snapshotRevision: Long,
+        sessionToken: ModularSessionToken,
     ): ModularWriteResult
 }
 
@@ -250,16 +250,16 @@ class MigratedStoredQuickPresets internal constructor(
         model: String,
         name: String,
         presetRevision: Long,
-        expectedSession: ModularSessionToken?,
-        expectedRevision: Long,
+        sessionToken: ModularSessionToken?,
+        snapshotRevision: Long,
     ): ModularPilotStoredPresetResult = withContext(dispatcher) {
         service.applyStoredQuickPreset(
             store = storePath,
             model = model,
             name = name,
             presetRevision = presetRevision,
-            expectedRevision = expectedRevision,
-            expectedSession = expectedSession,
+            snapshotRevision = snapshotRevision,
+            sessionToken = sessionToken,
         )
             .toPilotStoredPresetResult()
     }
@@ -267,10 +267,10 @@ class MigratedStoredQuickPresets internal constructor(
     override suspend fun save(
         service: ModularDeviceService,
         name: String,
-        expectedRevision: Long,
-        expectedSession: ModularSessionToken,
+        snapshotRevision: Long,
+        sessionToken: ModularSessionToken,
     ): ModularWriteResult = withContext(dispatcher) {
-        service.saveStoredQuickPreset(storePath, name, expectedRevision, expectedSession)
+        service.saveStoredQuickPreset(storePath, name, snapshotRevision, sessionToken)
     }
 
     override suspend fun toggleField(
@@ -278,26 +278,26 @@ class MigratedStoredQuickPresets internal constructor(
         target: ModularStoredPresetTarget,
         settingId: String,
         enabled: Boolean,
-        expectedRevision: Long,
-        expectedSession: ModularSessionToken,
+        snapshotRevision: Long,
+        sessionToken: ModularSessionToken,
     ): ModularWriteResult = withContext(dispatcher) {
         service.toggleStoredQuickPresetField(
             store = storePath,
             target = target,
             settingId = settingId,
             enabled = enabled,
-            expectedRevision = expectedRevision,
-            expectedSession = expectedSession,
+            snapshotRevision = snapshotRevision,
+            sessionToken = sessionToken,
         )
     }
 
     override suspend fun delete(
         service: ModularDeviceService,
         target: ModularStoredPresetTarget,
-        expectedRevision: Long,
-        expectedSession: ModularSessionToken,
+        snapshotRevision: Long,
+        sessionToken: ModularSessionToken,
     ): ModularWriteResult = withContext(dispatcher) {
-        service.deleteStoredQuickPreset(storePath, target, expectedRevision, expectedSession)
+        service.deleteStoredQuickPreset(storePath, target, snapshotRevision, sessionToken)
     }
 }
 

@@ -214,7 +214,7 @@ pub(super) struct ModesState {
     generation: u64,
     /// The revision of the last snapshot whose values are in `confirmed` (or of the newer outcome applied in
     /// its place). A later snapshot replaces it; an older outcome never overwrites it.
-    view_revision: u64,
+    snapshot_revision: u64,
     /// Whether the last applied snapshot's connection was Ready.
     ready: bool,
     confirmed: Option<DeviceState>,
@@ -401,7 +401,7 @@ impl ModesState {
         &mut self,
         pending: &TrayPendingMode,
         result: &CommandResult,
-        revision: u64,
+        snapshot_revision: u64,
     ) -> TrayCompletion {
         if !self.matches_tray_pending(pending) {
             return TrayCompletion::Ignored;
@@ -411,10 +411,10 @@ impl ModesState {
             self.tray_retry = None;
             self.set_tray_notice(TrayPanelNotice::None);
             let mut state_applied = false;
-            if revision > self.view_revision
+            if snapshot_revision > self.snapshot_revision
                 && let Some(confirmed) = confirmed_outcome_state(result).copied()
             {
-                self.view_revision = revision;
+                self.snapshot_revision = snapshot_revision;
                 self.confirmed = Some(confirmed);
                 if self.ready {
                     self.strengths.remember_state(&confirmed);
@@ -433,12 +433,12 @@ impl ModesState {
 
     /// Takes the confirmed values of a new session snapshot. A lost link keeps the last confirmed ones on the page.
     fn apply_view(&mut self, view: &SessionView) -> bool {
-        if view.revision < self.view_revision {
+        if view.revision < self.snapshot_revision {
             // A snapshot older than the confirmed state already shown (for example a snapshot the watcher
             // queued before delivering the newer outcome) never replaces newer values.
             return false;
         }
-        self.view_revision = view.revision;
+        self.snapshot_revision = view.revision;
         self.applied_outcome = None;
         let new_generation = view.generation != self.generation;
         self.generation = view.generation;
@@ -489,7 +489,7 @@ impl ModesState {
         self.retry_in_flight = None;
         self.strengths = RememberedStrengths::default();
         self.generation = 0;
-        self.view_revision = 0;
+        self.snapshot_revision = 0;
         self.ready = false;
         self.applied_outcome = None;
     }
@@ -853,10 +853,29 @@ impl ModesBinding {
         publish_modes(window, &self.lock());
     }
 
-    /// The window's `set-option` action for the page's tiles and sub-mode rows.
-    ///
-    /// Returns whether the id belongs to this page, so the caller can leave the device-setting rows alone.
-    pub(super) fn set_option(&self, window: &AppWindow, id: &str, index: i32) -> bool {
+    /// Selects one of the current tiles, never a hidden tile while the scale is active.
+    pub(super) fn set_sound_mode(&self, window: &AppWindow, index: i32) {
+        let app = window.global::<AppState>();
+        if app.get_mode_scale() {
+            return;
+        }
+        let Ok(index) = usize::try_from(index) else {
+            return;
+        };
+        let request = {
+            let state = self.lock();
+            app.get_modes()
+                .row_data(index)
+                .filter(|option| state.mode_offered(option.value.as_str()))
+                .and_then(|option| state.mode_request(option.value.as_str()))
+        };
+        if let Some(request) = request {
+            self.submit(window, request, None);
+        }
+    }
+
+    /// Returns whether the modes page owns the selected sub-mode row.
+    pub(super) fn try_set_submode(&self, window: &AppWindow, id: &str, index: i32) -> bool {
         let Ok(index) = usize::try_from(index) else {
             return false;
         };
@@ -866,16 +885,6 @@ impl ModesBinding {
                 return false;
             };
             match id {
-                "ambientSoundMode" => {
-                    let app = window.global::<AppState>();
-                    if app.get_mode_scale() {
-                        return true;
-                    }
-                    app.get_modes()
-                        .row_data(index)
-                        .filter(|option| state.mode_offered(option.value.as_str()))
-                        .and_then(|option| state.mode_request(option.value.as_str()))
-                }
                 // Only the shared four-byte ambient family's rows belong to the
                 // page's own typed requests; the other families' rows are catalog
                 // settings the settings binding answers.
@@ -1342,7 +1351,8 @@ impl ModesBinding {
                 let dispatch = Arc::clone(&self.dispatch);
                 let tray_state = tray_submission.map(|pending| (Arc::clone(&self.state), pending));
                 self.runtime.spawn(async move {
-                    let (result, revision) = pending.wait_with_admission_and_revision().await;
+                    let (result, snapshot_revision) =
+                        pending.wait_with_admission_and_revision().await;
                     let tone = super::banner::tone_of_outcome(&result);
                     let epoch = token.epoch();
                     let mut finished = tray_state.is_none();
@@ -1352,7 +1362,8 @@ impl ModesBinding {
                         // shared state is the tray view's source, so it is updated even when the write ended
                         // without a new snapshot. A stale result of another request changes nothing.
                         let mut state = state.lock().unwrap_or_else(|poison| poison.into_inner());
-                        let completion = state.finish_tray_command(tray_pending, &result, revision);
+                        let completion =
+                            state.finish_tray_command(tray_pending, &result, snapshot_revision);
                         match completion {
                             TrayCompletion::Confirmed { .. } | TrayCompletion::Failed => {
                                 finished = true;
@@ -1369,7 +1380,7 @@ impl ModesBinding {
                             epoch: tray_pending.epoch,
                             generation: tray_pending.generation,
                             key: tray_pending.key.clone(),
-                            revision,
+                            snapshot_revision,
                         });
                     }
                     if !stale_for_newer {
@@ -1377,7 +1388,7 @@ impl ModesBinding {
                             epoch,
                             token,
                             tone,
-                            revision,
+                            snapshot_revision,
                         });
                     }
                 });
@@ -3204,26 +3215,26 @@ mod tests {
             1,
         );
         modes.tray_pending = Some(pending.clone());
-        let (result, revision) = dispatched.wait_with_admission_and_revision().await;
+        let (result, snapshot_revision) = dispatched.wait_with_admission_and_revision().await;
         assert!(
             matches!(&result, Ok(CommandOutcome::Applied(state)) if state.sound_mode == Some(SoundMode::Normal))
         );
-        assert!(revision > r1.revision);
+        assert!(snapshot_revision > r1.revision);
         // The snapshot has not been delivered yet: the outcome alone settles and updates the shown state.
         assert_eq!(
             TrayCompletion::Confirmed {
                 state_applied: true
             },
-            modes.finish_tray_command(&pending, &result, revision)
+            modes.finish_tray_command(&pending, &result, snapshot_revision)
         );
         assert!(modes.tray_pending.is_none());
         assert_eq!(TrayPanelNotice::None, modes.tray_notice);
         assert_eq!(None, modes.tray_retry);
         assert_eq!(Some("Normal".to_owned()), modes.confirmed_mode_key());
-        assert_eq!(modes.view_revision, revision);
+        assert_eq!(modes.snapshot_revision, snapshot_revision);
         assert!(modes.applied_outcome.is_some());
         let snapshot = Arc::clone(&handle.subscribe().borrow());
-        assert_eq!(revision, snapshot.revision);
+        assert_eq!(snapshot_revision, snapshot.revision);
         modes.apply_view(&snapshot);
         assert_eq!(Some("Normal".to_owned()), modes.confirmed_mode_key());
         assert!(modes.tray_pending.is_none());
@@ -3314,7 +3325,7 @@ mod tests {
         assert_eq!(TrayPanelNotice::None, modes.tray_notice);
         assert_eq!(None, modes.tray_retry);
         assert_eq!(Some("Transparency".to_owned()), modes.confirmed_mode_key());
-        assert_eq!(modes.view_revision, r3.revision);
+        assert_eq!(modes.snapshot_revision, r3.revision);
         // A snapshot older than the confirmed state never overwrites it.
         let r2 = {
             let mut state = (*r3).clone();
@@ -3324,7 +3335,7 @@ mod tests {
         };
         modes.apply_view(&r2);
         assert_eq!(Some("Transparency".to_owned()), modes.confirmed_mode_key());
-        assert_eq!(modes.view_revision, r3.revision);
+        assert_eq!(modes.snapshot_revision, r3.revision);
         handle.close().await.expect("close the virtual link");
     }
 
@@ -3492,7 +3503,7 @@ mod tests {
         assert_eq!(None, modes.tray_retry);
         assert_eq!(Some("Normal".to_owned()), modes.confirmed_mode_key());
         assert_eq!(
-            modes.view_revision, 3,
+            modes.snapshot_revision, 3,
             "the newer R3 snapshot keeps its revision"
         );
     }
@@ -3538,7 +3549,7 @@ mod tests {
             modes.tray_retry.as_ref().and_then(ModeRequest::tray_key)
         );
         assert_eq!(Some("Normal".to_owned()), modes.confirmed_mode_key());
-        assert_eq!(modes.view_revision, 3);
+        assert_eq!(modes.snapshot_revision, 3);
     }
 
     /// T7 availability rules: a hidden or unsupported mode cannot be retried; a generation change or an

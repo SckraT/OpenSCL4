@@ -717,7 +717,7 @@ impl ModularSessionService {
     pub fn apply_stored_quick_preset(
         &self,
         session_token: u64,
-        revision: u64,
+        snapshot_revision: u64,
         store: String,
         model: String,
         name: String,
@@ -728,7 +728,7 @@ impl ModularSessionService {
             .existing_runtime()
             .ok_or(ModularServiceError::NotOpen)?;
         let _write = lock(&self.inner.writes);
-        let selected = match self.action_state(session_token, revision)? {
+        let selected = match self.action_state(session_token, snapshot_revision)? {
             Ok(state) => state,
             // Stored presets have always exposed every non-ready connection
             // as a service error, while stale selections are typed refusals.
@@ -801,7 +801,7 @@ impl ModularSessionService {
     pub fn write_peer(
         &self,
         session_token: u64,
-        revision: u64,
+        snapshot_revision: u64,
         peer_id: u64,
         action: ModularPeerAction,
     ) -> Result<ModularWriteResult, ModularServiceError> {
@@ -810,7 +810,7 @@ impl ModularSessionService {
             .existing_runtime()
             .ok_or(ModularServiceError::NotOpen)?;
         let _write = lock(&self.inner.writes);
-        let selected = match self.action_state(session_token, revision)? {
+        let selected = match self.action_state(session_token, snapshot_revision)? {
             Ok(state) => state,
             Err(reason) => return Ok(ModularWriteResult::Rejected { reason }),
         };
@@ -838,14 +838,14 @@ impl ModularSessionService {
     pub fn refresh_peers(
         &self,
         session_token: u64,
-        revision: u64,
+        snapshot_revision: u64,
     ) -> Result<ModularWriteResult, ModularServiceError> {
         let runtime = self
             .inner
             .existing_runtime()
             .ok_or(ModularServiceError::NotOpen)?;
         let _write = lock(&self.inner.writes);
-        let selected = match self.action_state(session_token, revision)? {
+        let selected = match self.action_state(session_token, snapshot_revision)? {
             Ok(state) => state,
             Err(reason) => return Ok(ModularWriteResult::Rejected { reason }),
         };
@@ -890,7 +890,7 @@ impl ModularSessionService {
     pub fn write_setting(
         &self,
         session_token: u64,
-        revision: u64,
+        snapshot_revision: u64,
         setting_id: String,
         value_json: String,
     ) -> Result<ModularWriteResult, ModularServiceError> {
@@ -905,7 +905,7 @@ impl ModularSessionService {
             mut readout,
             profile_failure,
             ..
-        } = match self.action_state(session_token, revision)? {
+        } = match self.action_state(session_token, snapshot_revision)? {
             Ok(state) => state,
             Err(reason) => return Ok(ModularWriteResult::Rejected { reason }),
         };
@@ -1044,7 +1044,7 @@ impl ModularSessionService {
     pub fn set_equalizer_live(
         &self,
         session_token: u64,
-        revision: u64,
+        snapshot_revision: u64,
         value_json: String,
     ) -> Result<ModularLiveEqualizerOutcome, ModularServiceError> {
         let _write = lock(&self.inner.writes);
@@ -1054,7 +1054,7 @@ impl ModularSessionService {
             generation,
             readout,
             ..
-        } = match self.action_state(session_token, revision)? {
+        } = match self.action_state(session_token, snapshot_revision)? {
             Ok(state) => state,
             Err(reason) => return Ok(ModularLiveEqualizerOutcome::Rejected { reason }),
         };
@@ -1222,7 +1222,7 @@ impl ModularSessionService {
     fn action_state(
         &self,
         session_token: u64,
-        revision: u64,
+        snapshot_revision: u64,
     ) -> Result<Result<ActionState, ModularRejection>, ModularServiceError> {
         let (handle, presented_revision, based_on_raw_revision, readout, profile_failure) = {
             let state = lock(&self.inner.state);
@@ -1240,7 +1240,7 @@ impl ModularSessionService {
         };
         let raw_view = handle.subscribe();
         let raw = raw_view.borrow();
-        if revision != presented_revision || raw.revision != based_on_raw_revision {
+        if snapshot_revision != presented_revision || raw.revision != based_on_raw_revision {
             return Ok(Err(ModularRejection::StaleRevision));
         }
         let device = match &raw.connection {
@@ -1483,11 +1483,11 @@ impl ModularSessionService {
         &self,
         store: String,
         session_token: u64,
-        revision: u64,
+        snapshot_revision: u64,
         name: String,
     ) -> Result<ModularWriteResult, ModularServiceError> {
         let _write = lock(&self.inner.writes);
-        let selected = match self.action_state(session_token, revision)? {
+        let selected = match self.action_state(session_token, snapshot_revision)? {
             Ok(state) => state,
             Err(reason) => return Ok(ModularWriteResult::Rejected { reason }),
         };
@@ -1506,12 +1506,12 @@ impl ModularSessionService {
         &self,
         store: String,
         session_token: u64,
-        revision: u64,
+        snapshot_revision: u64,
         target: ModularStoredPresetTarget,
         setting_id: String,
         is_enabled: bool,
     ) -> Result<ModularWriteResult, ModularServiceError> {
-        self.edit_stored_preset(session_token, revision, &target, |connected| {
+        self.edit_stored_preset(session_token, snapshot_revision, &target, |connected| {
             profiles::toggle_quick_preset_field(&store, &target, &setting_id, is_enabled, connected)
         })
     }
@@ -1521,10 +1521,10 @@ impl ModularSessionService {
         &self,
         store: String,
         session_token: u64,
-        revision: u64,
+        snapshot_revision: u64,
         target: ModularStoredPresetTarget,
     ) -> Result<ModularWriteResult, ModularServiceError> {
-        self.edit_stored_preset(session_token, revision, &target, |connected| {
+        self.edit_stored_preset(session_token, snapshot_revision, &target, |connected| {
             profiles::delete_quick_preset(&store, &target, connected)
         })
     }
@@ -1534,12 +1534,12 @@ impl ModularSessionService {
     fn edit_stored_preset(
         &self,
         session_token: u64,
-        revision: u64,
+        snapshot_revision: u64,
         target: &ModularStoredPresetTarget,
         edit: impl FnOnce(&dyn Fn() -> bool) -> Result<(), ProfileWriteError>,
     ) -> Result<ModularWriteResult, ModularServiceError> {
         let _write = lock(&self.inner.writes);
-        let selected = match self.action_state(session_token, revision)? {
+        let selected = match self.action_state(session_token, snapshot_revision)? {
             Ok(state) => state,
             Err(reason) => return Ok(ModularWriteResult::Rejected { reason }),
         };

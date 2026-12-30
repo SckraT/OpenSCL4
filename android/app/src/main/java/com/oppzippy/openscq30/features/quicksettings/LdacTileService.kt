@@ -135,7 +135,7 @@ class LdacTileService : TileService() {
             Toast.makeText(applicationContext, R.string.modular_pilot_tile_rejected, Toast.LENGTH_SHORT).show()
             return
         }
-        val revision = modular.viewRevision
+        val snapshotRevision = modular.snapshotRevision
         scope.launch {
             // The published tile state can lag the monitor: ask the same live phone-link gate as the
             // screen and the system surfaces before writing, and again before calling the result applied.
@@ -155,8 +155,8 @@ class LdacTileService : TileService() {
                 modularService.writeSetting(
                     settingId = "ldac",
                     value = (!modular.enabled).toValue(),
-                    expectedRevision = revision,
-                    expectedSession = sessionToken,
+                    snapshotRevision = snapshotRevision,
+                    sessionToken = sessionToken,
                 )
             } catch (_: Exception) {
                 null

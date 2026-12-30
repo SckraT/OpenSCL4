@@ -37,7 +37,7 @@ import java.util.concurrent.locks.ReentrantLock
 /** One catalog write submitted to the fake bridge. */
 internal data class SettingWriteCall(
     val sessionToken: ULong,
-    val revision: ULong,
+    val snapshotRevision: ULong,
     val settingId: String,
     val valueJson: String,
 )
@@ -45,7 +45,7 @@ internal data class SettingWriteCall(
 /** One remembered-source action submitted through the fake bridge. */
 internal data class PeerWriteCall(
     val sessionToken: ULong,
-    val revision: ULong,
+    val snapshotRevision: ULong,
     val peerId: ULong,
     val action: ModularPeerAction,
 )
@@ -53,7 +53,7 @@ internal data class PeerWriteCall(
 /** One stored quick preset submitted to the fake bridge with its revision contract. */
 internal data class StoredPresetApplyCall(
     val sessionToken: ULong,
-    val revision: ULong,
+    val snapshotRevision: ULong,
     val store: String,
     val model: String,
     val name: String,
@@ -356,7 +356,7 @@ internal class FakeModularSessionBridge(
 
     override fun applyStoredQuickPreset(
         sessionToken: ULong,
-        revision: ULong,
+        snapshotRevision: ULong,
         store: String,
         model: String,
         name: String,
@@ -364,13 +364,13 @@ internal class FakeModularSessionBridge(
     ): ModularStoredPresetApply {
         storedPresetApplyCalls += StoredPresetApplyCall(
             sessionToken,
-            revision,
+            snapshotRevision,
             store,
             model,
             name,
             presetRevision,
         )
-        if (revision != current.revision) {
+        if (snapshotRevision != current.revision) {
             return ModularStoredPresetApply(
                 result = ModularWriteResult.Rejected(ModularRejection.STALE_REVISION),
                 omittedFields = 0u,
@@ -404,10 +404,10 @@ internal class FakeModularSessionBridge(
     override fun saveStoredQuickPreset(
         store: String,
         sessionToken: ULong,
-        revision: ULong,
+        snapshotRevision: ULong,
         name: String,
     ): ModularWriteResult {
-        storedPresetSaves += revision to name
+        storedPresetSaves += snapshotRevision to name
         awaitWriteGate()
         return nextWriteResult
             ?: ModularWriteResult.Applied(snapshot(readyMode(), readyPosition(), model = model))
@@ -416,7 +416,7 @@ internal class FakeModularSessionBridge(
     override fun toggleStoredQuickPresetField(
         store: String,
         sessionToken: ULong,
-        revision: ULong,
+        snapshotRevision: ULong,
         target: ModularStoredPresetTarget,
         settingId: String,
         isEnabled: Boolean,
@@ -430,7 +430,7 @@ internal class FakeModularSessionBridge(
     override fun deleteStoredQuickPreset(
         store: String,
         sessionToken: ULong,
-        revision: ULong,
+        snapshotRevision: ULong,
         target: ModularStoredPresetTarget,
     ): ModularWriteResult {
         storedPresetDeletes += target.model to target.name
@@ -447,37 +447,37 @@ internal class FakeModularSessionBridge(
 
     override fun writeSetting(
         sessionToken: ULong,
-        revision: ULong,
+        snapshotRevision: ULong,
         settingId: String,
         valueJson: String,
     ): ModularWriteResult {
-        settingWrites += SettingWriteCall(sessionToken, revision, settingId, valueJson)
+        settingWrites += SettingWriteCall(sessionToken, snapshotRevision, settingId, valueJson)
         awaitWriteGate()
         return nextWriteResult ?: ModularWriteResult.Rejected(ModularRejection.STALE_REVISION)
     }
 
     override fun setEqualizerLive(
         sessionToken: ULong,
-        revision: ULong,
+        snapshotRevision: ULong,
         valueJson: String,
     ): ModularLiveEqualizerOutcome {
-        liveEqualizerWrites += SettingWriteCall(sessionToken, revision, "volumeAdjustments", valueJson)
+        liveEqualizerWrites += SettingWriteCall(sessionToken, snapshotRevision, "volumeAdjustments", valueJson)
         return nextLiveEqualizerResult
     }
 
     override fun writePeer(
         sessionToken: ULong,
-        revision: ULong,
+        snapshotRevision: ULong,
         peerId: ULong,
         action: ModularPeerAction,
     ): ModularWriteResult {
-        peerWrites += PeerWriteCall(sessionToken, revision, peerId, action)
+        peerWrites += PeerWriteCall(sessionToken, snapshotRevision, peerId, action)
         awaitWriteGate()
         return nextWriteResult ?: ModularWriteResult.Rejected(ModularRejection.STALE_REVISION)
     }
 
-    override fun refreshPeers(sessionToken: ULong, revision: ULong): ModularWriteResult {
-        peerRefreshes += sessionToken to revision
+    override fun refreshPeers(sessionToken: ULong, snapshotRevision: ULong): ModularWriteResult {
+        peerRefreshes += sessionToken to snapshotRevision
         awaitWriteGate()
         return nextWriteResult ?: ModularWriteResult.Rejected(ModularRejection.STALE_REVISION)
     }

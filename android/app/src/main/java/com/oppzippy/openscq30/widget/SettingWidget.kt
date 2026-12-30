@@ -368,8 +368,8 @@ private fun ModularContent(context: Context, state: SettingWidgetState.Modular, 
                         ModularPilotActionReceiver.retryIntent(
                             context,
                             state.sequence,
-                            state.sessionTokenGeneration,
-                            state.viewRevision,
+                            state.openId,
+                            state.snapshotRevision,
                         ),
                     ),
                     modifier = GlanceModifier.defaultWeight(),
@@ -381,8 +381,8 @@ private fun ModularContent(context: Context, state: SettingWidgetState.Modular, 
                     ModularPilotActionReceiver.disconnectIntent(
                         context,
                         state.sequence,
-                        state.sessionTokenGeneration,
-                        state.viewRevision,
+                        state.openId,
+                        state.snapshotRevision,
                     ),
                 ),
                 modifier = GlanceModifier.defaultWeight(),
@@ -401,8 +401,8 @@ private fun modularSetSettingAction(
     ModularPilotActionReceiver.settingIntent(
         context,
         state.sequence,
-        state.sessionTokenGeneration,
-        state.viewRevision,
+        state.openId,
+        state.snapshotRevision,
         settingId,
         value,
     ),
@@ -443,8 +443,8 @@ internal fun ModularPilotSurface.toWidgetState(
         connection = MODULAR_CONNECTION_CONNECTING,
         publicationProcess = ModularPilotProcess.id,
         sequence = revision.sequence,
-        sessionTokenGeneration = revision.sessionToken?.generation,
-        viewRevision = revision.viewRevision,
+        openId = revision.sessionToken?.openId,
+        snapshotRevision = revision.snapshotRevision,
     )
 
     is ModularPilotSurface.Ready -> SettingWidgetState.Modular(
@@ -456,8 +456,8 @@ internal fun ModularPilotSurface.toWidgetState(
         connection = MODULAR_CONNECTION_READY,
         publicationProcess = ModularPilotProcess.id,
         sequence = revision.sequence,
-        sessionTokenGeneration = revision.sessionToken?.generation,
-        viewRevision = revision.viewRevision,
+        openId = revision.sessionToken?.openId,
+        snapshotRevision = revision.snapshotRevision,
         rows = rows,
     )
 
@@ -470,9 +470,9 @@ internal fun ModularPilotSurface.toWidgetState(
         connection = MODULAR_CONNECTION_RECONNECTING,
         publicationProcess = ModularPilotProcess.id,
         sequence = revision.sequence,
-        sessionTokenGeneration = revision.sessionToken?.generation,
+        openId = revision.sessionToken?.openId,
         failureCode = failure.failureCode(),
-        viewRevision = revision.viewRevision,
+        snapshotRevision = revision.snapshotRevision,
         rows = rows,
     )
 
@@ -481,9 +481,9 @@ internal fun ModularPilotSurface.toWidgetState(
         connection = MODULAR_CONNECTION_LOST,
         publicationProcess = ModularPilotProcess.id,
         sequence = revision.sequence,
-        sessionTokenGeneration = revision.sessionToken?.generation,
+        openId = revision.sessionToken?.openId,
         failureCode = failure.failureCode(),
-        viewRevision = revision.viewRevision,
+        snapshotRevision = revision.snapshotRevision,
         canRetry = canRetry,
     )
 

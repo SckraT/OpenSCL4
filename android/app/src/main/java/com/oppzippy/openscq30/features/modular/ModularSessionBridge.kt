@@ -45,19 +45,24 @@ internal interface ModularSessionBridge {
 
     fun applyStoredQuickPreset(
         sessionToken: ULong,
-        revision: ULong,
+        snapshotRevision: ULong,
         store: String,
         model: String,
         name: String,
         presetRevision: ULong,
     ): ModularStoredPresetApply
 
-    fun saveStoredQuickPreset(store: String, sessionToken: ULong, revision: ULong, name: String): ModularWriteResult
+    fun saveStoredQuickPreset(
+        store: String,
+        sessionToken: ULong,
+        snapshotRevision: ULong,
+        name: String,
+    ): ModularWriteResult
 
     fun toggleStoredQuickPresetField(
         store: String,
         sessionToken: ULong,
-        revision: ULong,
+        snapshotRevision: ULong,
         target: ModularStoredPresetTarget,
         settingId: String,
         isEnabled: Boolean,
@@ -66,19 +71,29 @@ internal interface ModularSessionBridge {
     fun deleteStoredQuickPreset(
         store: String,
         sessionToken: ULong,
-        revision: ULong,
+        snapshotRevision: ULong,
         target: ModularStoredPresetTarget,
     ): ModularWriteResult
 
     fun setLdac(enabled: Boolean): ModularWriteResult
 
-    fun writeSetting(sessionToken: ULong, revision: ULong, settingId: String, valueJson: String): ModularWriteResult
+    fun writeSetting(
+        sessionToken: ULong,
+        snapshotRevision: ULong,
+        settingId: String,
+        valueJson: String,
+    ): ModularWriteResult
 
-    fun setEqualizerLive(sessionToken: ULong, revision: ULong, valueJson: String): ModularLiveEqualizerOutcome
+    fun setEqualizerLive(sessionToken: ULong, snapshotRevision: ULong, valueJson: String): ModularLiveEqualizerOutcome
 
-    fun writePeer(sessionToken: ULong, revision: ULong, peerId: ULong, action: ModularPeerAction): ModularWriteResult
+    fun writePeer(
+        sessionToken: ULong,
+        snapshotRevision: ULong,
+        peerId: ULong,
+        action: ModularPeerAction,
+    ): ModularWriteResult
 
-    fun refreshPeers(sessionToken: ULong, revision: ULong): ModularWriteResult
+    fun refreshPeers(sessionToken: ULong, snapshotRevision: ULong): ModularWriteResult
 
     fun closeSession()
 
@@ -114,62 +129,62 @@ internal class UniFfiModularSessionBridge(private val service: ModularSessionSer
 
     override fun applyStoredQuickPreset(
         sessionToken: ULong,
-        revision: ULong,
+        snapshotRevision: ULong,
         store: String,
         model: String,
         name: String,
         presetRevision: ULong,
     ): ModularStoredPresetApply =
-        service.applyStoredQuickPreset(sessionToken, revision, store, model, name, presetRevision)
+        service.applyStoredQuickPreset(sessionToken, snapshotRevision, store, model, name, presetRevision)
 
     override fun saveStoredQuickPreset(
         store: String,
         sessionToken: ULong,
-        revision: ULong,
+        snapshotRevision: ULong,
         name: String,
-    ): ModularWriteResult = service.saveStoredQuickPreset(store, sessionToken, revision, name)
+    ): ModularWriteResult = service.saveStoredQuickPreset(store, sessionToken, snapshotRevision, name)
 
     override fun toggleStoredQuickPresetField(
         store: String,
         sessionToken: ULong,
-        revision: ULong,
+        snapshotRevision: ULong,
         target: ModularStoredPresetTarget,
         settingId: String,
         isEnabled: Boolean,
     ): ModularWriteResult =
-        service.toggleStoredQuickPresetField(store, sessionToken, revision, target, settingId, isEnabled)
+        service.toggleStoredQuickPresetField(store, sessionToken, snapshotRevision, target, settingId, isEnabled)
 
     override fun deleteStoredQuickPreset(
         store: String,
         sessionToken: ULong,
-        revision: ULong,
+        snapshotRevision: ULong,
         target: ModularStoredPresetTarget,
-    ): ModularWriteResult = service.deleteStoredQuickPreset(store, sessionToken, revision, target)
+    ): ModularWriteResult = service.deleteStoredQuickPreset(store, sessionToken, snapshotRevision, target)
 
     override fun setLdac(enabled: Boolean): ModularWriteResult = service.setLdac(enabled)
 
     override fun writeSetting(
         sessionToken: ULong,
-        revision: ULong,
+        snapshotRevision: ULong,
         settingId: String,
         valueJson: String,
-    ): ModularWriteResult = service.writeSetting(sessionToken, revision, settingId, valueJson)
+    ): ModularWriteResult = service.writeSetting(sessionToken, snapshotRevision, settingId, valueJson)
 
     override fun setEqualizerLive(
         sessionToken: ULong,
-        revision: ULong,
+        snapshotRevision: ULong,
         valueJson: String,
-    ): ModularLiveEqualizerOutcome = service.setEqualizerLive(sessionToken, revision, valueJson)
+    ): ModularLiveEqualizerOutcome = service.setEqualizerLive(sessionToken, snapshotRevision, valueJson)
 
     override fun writePeer(
         sessionToken: ULong,
-        revision: ULong,
+        snapshotRevision: ULong,
         peerId: ULong,
         action: ModularPeerAction,
-    ): ModularWriteResult = service.writePeer(sessionToken, revision, peerId, action)
+    ): ModularWriteResult = service.writePeer(sessionToken, snapshotRevision, peerId, action)
 
-    override fun refreshPeers(sessionToken: ULong, revision: ULong): ModularWriteResult =
-        service.refreshPeers(sessionToken, revision)
+    override fun refreshPeers(sessionToken: ULong, snapshotRevision: ULong): ModularWriteResult =
+        service.refreshPeers(sessionToken, snapshotRevision)
 
     override fun closeSession() = service.closeSession()
 

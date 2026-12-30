@@ -37,11 +37,13 @@ internal sealed class SettingWidgetState {
         /** The surface revision the actions in this widget state are addressed to. */
         val sequence: Long = 0L,
         /** The session that published the revision, so an action of a replaced session is rejected. */
-        val sessionTokenGeneration: Long? = null,
+        @SerialName("sessionTokenGeneration")
+        val openId: Long? = null,
         /** The typed loss cause code, when the session is lost. */
         val failureCode: String? = null,
         /** The session revision of the snapshot, checked again by the service before a widget write. */
-        val viewRevision: Long = 0L,
+        @SerialName("viewRevision")
+        val snapshotRevision: Long = 0L,
         /** The settings configured for this widget, read from the catalog of the same revision. */
         val rows: List<WidgetSetting> = emptyList(),
         val canRetry: Boolean = true,
@@ -108,7 +110,7 @@ private fun SettingWidgetState.Modular.isUsableIn(process: String): Boolean {
     if (publicationProcess != process || sequence <= 0) return false
     val hasEditable = rows.any { it is WidgetSetting.Editable }
     return when (connection) {
-        MODULAR_CONNECTION_READY -> !hasEditable || (sessionTokenGeneration != null && viewRevision >= 0)
+        MODULAR_CONNECTION_READY -> !hasEditable || (openId != null && snapshotRevision >= 0)
         MODULAR_CONNECTION_CONNECTING, MODULAR_CONNECTION_RECONNECTING, MODULAR_CONNECTION_LOST -> !hasEditable
         else -> false
     }

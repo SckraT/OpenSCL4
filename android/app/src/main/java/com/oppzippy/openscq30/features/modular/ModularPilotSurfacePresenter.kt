@@ -33,7 +33,7 @@ data class ModularPilotSurfaceRevision(
     val sequence: Long,
     val sessionToken: ModularSessionToken?,
     /** The session revision of the snapshot; a system-surface write is bound to it as well as the token. */
-    val viewRevision: Long = 0L,
+    val snapshotRevision: Long = 0L,
 )
 
 /** Receives the surface projection of the one shared pilot state flow with its published revision. */

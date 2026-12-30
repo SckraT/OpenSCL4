@@ -205,6 +205,16 @@ fn shared_client_contract() {
         );
     }
     for case in fixtures["presets"].as_array().unwrap() {
+        let (setting_id, setting) = if case["action"] == true {
+            (SettingId::ResetButtonsToDefault, Setting::Action)
+        } else {
+            (
+                SettingId::SpatialAudio,
+                Setting::Toggle {
+                    value: case["current"].as_bool().unwrap(),
+                },
+            )
+        };
         let preset = QuickPreset {
             name: "p".into(),
             fields: case["enabled"]
@@ -213,24 +223,22 @@ fn shared_client_contract() {
                 .iter()
                 .zip(case["values"].as_array().unwrap())
                 .map(|(enabled, value)| QuickPresetField {
-                    setting_id: SettingId::SpatialAudio,
+                    setting_id,
                     is_enabled: enabled.as_bool().unwrap(),
                     value: Value::Bool(value.as_bool().unwrap()),
                 })
                 .collect(),
         };
-        let values = SettingMap::from([(
-            SettingId::SpatialAudio,
-            Setting::Toggle {
-                value: case["current"].as_bool().unwrap(),
-            },
-        )]);
+        let values = SettingMap::from([(setting_id, setting)]);
+        let owns_mark = case["lastApplied"].as_str() == Some(preset.name.as_str());
         assert_eq!(
             case["status"].as_str().unwrap(),
             format!(
                 "{:?}",
-                presets::preset_summary(&preset, &values, case["lastApplied"].as_str()).status
-            )
+                presets::preset_summary(&preset, &values, owns_mark).status
+            ),
+            "{}",
+            case["case"]
         );
     }
     let mode_values = |case: &serde_json::Value| -> SettingMap {

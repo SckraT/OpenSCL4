@@ -129,14 +129,18 @@ class ModularDeviceServiceTest {
     }
 
     @Test
-    fun typedSettingWritesReturnTheSessionsOwnResults() = runBlocking {
+    fun setSoundModeAndSetLdacReturnTheSessionsOwnResults() = runBlocking {
         service.openSession()
         val ready = awaitReady()
         val snapshot = (ready.connection as ModularConnection.Ready).snapshot
         val normal = requireNotNull(snapshot.modeOptions.firstOrNull { it.mode == ModularSoundMode.NORMAL })
 
-        val changed = service.setSoundMode(ModularSoundModeSetting(mode = normal.mode, position = normal.position))
+        val setting = ModularSoundModeSetting(mode = normal.mode, position = normal.position)
+        val changed = service.setSoundMode(setting)
         assertEquals(ModularSoundMode.NORMAL, (changed as ModularWriteResult.Applied).snapshot.mode)
+        // This direct mode command writes again and requires another confirmed reading.
+        val repeated = service.setSoundMode(setting)
+        assertEquals(ModularSoundMode.NORMAL, (repeated as ModularWriteResult.Applied).snapshot.mode)
 
         val reportedLdac = requireNotNull(snapshot.ldac).enabled
         val ldac = service.setLdac(!reportedLdac)

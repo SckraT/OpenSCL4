@@ -92,7 +92,7 @@ class ModularPilotSurfaceTest {
 
         ModularPilotTile.update(surface, sessionToken = null)
         assertEquals(
-            ModularLdacTileState(enabled = true, writable = true, reason = null, viewRevision = 4L),
+            ModularLdacTileState(enabled = true, writable = true, reason = null, snapshotRevision = 4L),
             ModularPilotTile.state.value,
         )
     }
@@ -199,7 +199,7 @@ class ModularPilotSurfaceTest {
                 enabled = false,
                 writable = false,
                 reason = ModularPilotAvailabilityReason.WRITE_NOT_ADMITTED,
-                viewRevision = 2L,
+                snapshotRevision = 2L,
             ),
             ModularPilotTile.state.value,
         )
@@ -875,8 +875,8 @@ class ModularPilotSurfaceTest {
         var retries = 0
         val handler = ModularPilotActionHandler(
             currentSequence = { ready.value.sequence },
-            currentViewRevision = { ready.value.view.revision },
-            currentSessionGeneration = { ready.value.sessionToken?.generation },
+            currentSnapshotRevision = { ready.value.view.revision },
+            currentOpenId = { ready.value.sessionToken?.openId },
             processId = ModularPilotProcess.id,
             disconnect = { disconnects += 1 },
             retry = { retries += 1 },
@@ -945,7 +945,7 @@ class ModularPilotSurfaceTest {
 
     private fun phoneLinkReady(sequence: Long, token: Long) = ModularPilotState(
         sequence = sequence,
-        view = view(revision = sequence, generation = token),
+        view = view(revision = sequence, generation = 1L),
         sessionToken = ModularSessionToken(token),
     )
 
