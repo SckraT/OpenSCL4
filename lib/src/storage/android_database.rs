@@ -682,7 +682,10 @@ mod tests {
         interrupted_transaction(&source, false);
         let journal = root.path().join(format!("{LEGACY}-journal"));
         let before = [fs::read(&source).unwrap(), fs::read(&journal).unwrap()];
-        assert!(select_android_database(root.path()).is_err());
+        assert!(matches!(
+            select_android_database(root.path()),
+            Err(AndroidDatabaseError::Io(_))
+        ));
         assert_eq!(
             [fs::read(&source).unwrap(), fs::read(&journal).unwrap()],
             before
