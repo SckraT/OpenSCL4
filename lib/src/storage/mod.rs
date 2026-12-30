@@ -1,3 +1,4 @@
+mod android_database;
 mod equalizer_profile;
 mod migration;
 mod paired_device;
@@ -22,6 +23,9 @@ use tracing::info_span;
 
 use crate::{DeviceModel, api::settings::SettingId, macros::impl_from_source_error_with_location};
 
+pub use android_database::{
+    AndroidDatabaseError, AndroidDatabaseSelection, select_android_database,
+};
 pub use paired_device::PairedDevice;
 pub use profile_migration::{
     ProfileMergeOutcome, ProfileMigrationError, ProfileMigrationOutcome, merge_legacy_profiles,

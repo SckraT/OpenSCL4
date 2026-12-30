@@ -127,6 +127,18 @@ has already allocated a newer start ID, the service retains a pending Disconnect
 the coordinator accepts the replacement or refuses it. A refusal retries the stop only
 for the same closed selection and sequence.
 
+Before opening saved devices or importing 1.x profiles, Android resolves the active
+`openscl4.sqlite` in its own application data directory. The shared storage resolver
+checks the schema and integrity, copies a legacy SQLite database with its committed
+WAL through SQLite's backup API, verifies the records, and publishes the file with
+an internal migration marker in one atomic rename. The old file is retained; after
+publication only the active database receives saved-device updates. Simultaneous
+catalog and import calls resolve the same file. A single previously restored database
+with the known schema is supported; multiple unconfirmed sources are refused. The
+My devices screen reports a storage error and offers Retry instead of showing an
+empty list. No source outside the application's own directory or Room database is
+selected. The profile backup and import marker remain separate.
+
 The 1.x profile import runs at application start through the shared
 `merge_legacy_profiles` function: the source database is read-only, its snapshot
 is retained, the versioned store is published atomically, and the 1.x profiles and
@@ -152,8 +164,8 @@ applies the stored sound mode, its level and the equalizer through the shared
 saved-preset conversions the Desktop pilot uses, and the pilot reports how many
 stored 1.x fields stay outside its projection; a model that writes only the mode
 reports a stored level as such an omitted field instead of applying it. The
-retained 1.x database keeps the saved devices and the manual equalizer-profile
-import, and the widget, tile and preference files are untouched.
+retained 1.x database remains a recovery source; the active copy keeps saved devices
+and legacy import records, and the widget, tile and preference files are untouched.
 
 A quick preset retains the confirmed position of a supported sound mode, including
 an ANC position below the maximum. Adding or reconfiguring a widget seeds it from the

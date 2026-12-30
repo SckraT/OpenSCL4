@@ -1,11 +1,13 @@
 package com.oppzippy.openscq30.features.migration
 
 import android.content.Context
+import com.oppzippy.openscq30.lib.bindings.AndroidDatabaseMigrationException
 import com.oppzippy.openscq30.lib.bindings.ModularLegacyMergeOutcome
 import com.oppzippy.openscq30.lib.bindings.ModularLegacyMigrationException
 import com.oppzippy.openscq30.lib.bindings.ModularProfileStoreException
 import com.oppzippy.openscq30.lib.bindings.mergeLegacyProfileStore
 import com.oppzippy.openscq30.lib.bindings.storedProfileStoreSummary
+import com.oppzippy.openscq30.lib.hilt.AndroidDatabasePath
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.IOException
@@ -32,7 +34,8 @@ import kotlinx.serialization.json.Json
  * Paths of the 1.x data the Android client migrates.
  *
  * The 1.x client kept its profiles, quick presets and saved devices in
- * `openscq30_lib.sqlite` in the application data directory. The migration keeps a
+ * `openscq30_lib.sqlite` in the application data directory. The database resolver
+ * publishes the active copy first. The profile migration keeps its separate
  * retained snapshot beside it and publishes the versioned profile store the
  * modular pilot reads. The marker is written only after the store is published,
  * so an existing store alone is not mistaken for a completed migration when a
@@ -40,7 +43,7 @@ import kotlinx.serialization.json.Json
  */
 data class LegacyProfilePaths(val source: String, val backup: String, val destination: String, val marker: String) {
     companion object {
-        private const val SOURCE = "openscq30_lib.sqlite"
+        private const val SOURCE = "openscl4.sqlite"
         private const val BACKUP = "legacy-profiles.sqlite"
         private const val DESTINATION = "profiles.json"
         private const val MARKER = "profiles-migration.json"
@@ -67,6 +70,9 @@ enum class LegacyProfileMigrationResult {
 /** Why the 1.x data could not be migrated; typed so the pilot screen can explain it. */
 enum class LegacyProfileMigrationFailure {
     PATHS_OVERLAP,
+    DATABASE_AMBIGUOUS,
+    DATABASE_INVALID,
+    DATABASE_IO,
     IO,
     LEGACY_DATABASE,
     INVALID_LEGACY_RECORD,
@@ -195,18 +201,27 @@ class LegacyProfileMigration private constructor(
     private val storeState: (LegacyProfilePaths) -> LegacyStoreState,
     private val readMarker: (LegacyProfilePaths) -> LegacyMigrationMarkerState,
     private val writeMarker: (LegacyProfilePaths, Boolean) -> Unit,
+    private val prepareDatabase: () -> Unit = {},
 ) {
     @Inject
-    constructor(@ApplicationContext context: Context) : this(
+    constructor(@ApplicationContext context: Context, database: AndroidDatabasePath) : this(
         paths = LegacyProfilePaths.forAppDataDir(File(context.applicationInfo.dataDir)),
         dispatcher = Dispatchers.IO,
-        migrate = ::mergeThroughBridge,
-        sourceExists = { File(it.source).exists() },
+        migrate = {
+            val selected = database.resolve()
+            if (selected.legacyProfiles || File(it.backup).exists()) {
+                mergeThroughBridge(it.copy(source = selected.path))
+            } else {
+                Result.failure(legacyProfileMigrationFailure(LegacyProfileMigrationFailure.LEGACY_DATABASE))
+            }
+        },
+        sourceExists = { database.resolve().legacyProfiles },
         storeExists = { File(it.destination).exists() },
         backupExists = { File(it.backup).exists() },
         storeState = ::readStoreState,
         readMarker = ::readMarkerFile,
         writeMarker = ::writeMarkerFile,
+        prepareDatabase = { database.resolve() },
     )
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
@@ -266,6 +281,7 @@ class LegacyProfileMigration private constructor(
     private suspend fun runMigration(): LegacyProfileMigrationState = withContext(dispatcher) {
         _state.value = LegacyProfileMigrationState.Running
         val state = try {
+            prepareDatabase()
             when (val marker = readMarker(paths)) {
                 is LegacyMigrationMarkerState.Complete -> markerCompleted(marker)
 
@@ -422,6 +438,7 @@ class LegacyProfileMigration private constructor(
                 LegacyMigrationMarkerState.Absent
             },
             writeMarker: (LegacyProfilePaths, Boolean) -> Unit = { _, _ -> },
+            prepareDatabase: () -> Unit = {},
         ): LegacyProfileMigration = LegacyProfileMigration(
             paths = paths,
             dispatcher = dispatcher,
@@ -432,6 +449,7 @@ class LegacyProfileMigration private constructor(
             storeState = storeState,
             readMarker = readMarker,
             writeMarker = writeMarker,
+            prepareDatabase = prepareDatabase,
         )
     }
 }
@@ -444,8 +462,13 @@ internal fun legacyProfileMigrationFailure(failure: LegacyProfileMigrationFailur
     LegacyProfileMigrationException(failure)
 
 /** The typed cause of a migration attempt, keeping a cause outside the vocabulary unexpected. */
-internal fun Throwable.asMigrationFailure(): LegacyProfileMigrationFailure =
-    (this as? LegacyProfileMigrationException)?.failure ?: LegacyProfileMigrationFailure.UNEXPECTED
+internal fun Throwable.asMigrationFailure(): LegacyProfileMigrationFailure = when (this) {
+    is LegacyProfileMigrationException -> failure
+    is AndroidDatabaseMigrationException.Ambiguous -> LegacyProfileMigrationFailure.DATABASE_AMBIGUOUS
+    is AndroidDatabaseMigrationException.InvalidDatabase -> LegacyProfileMigrationFailure.DATABASE_INVALID
+    is AndroidDatabaseMigrationException.Io -> LegacyProfileMigrationFailure.DATABASE_IO
+    else -> LegacyProfileMigrationFailure.UNEXPECTED
+}
 
 /** Runs the exported merge and maps its typed result onto the client vocabulary. */
 internal fun mergeThroughBridge(paths: LegacyProfilePaths): Result<LegacyProfileMigrationResult> = try {

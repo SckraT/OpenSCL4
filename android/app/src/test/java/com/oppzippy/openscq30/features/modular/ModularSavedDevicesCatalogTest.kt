@@ -9,10 +9,14 @@ import com.oppzippy.openscq30.features.soundcoredevice.RfcommServiceDiscoverySou
 import com.oppzippy.openscq30.lib.bindings.ModularConnectionVariant
 import com.oppzippy.openscq30.lib.bindings.ModularDiscovery
 import com.oppzippy.openscq30.lib.bindings.ModularDiscoverySnapshot
+import com.oppzippy.openscq30.lib.bindings.ModularSavedDevices
+import com.oppzippy.openscq30.lib.bindings.resolveAndroidDatabase
 import com.oppzippy.openscq30.lib.wrapper.ConnectionDescriptor
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
 import io.mockk.every
 import io.mockk.mockk
+import java.io.File
+import java.nio.file.Files
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
@@ -76,6 +80,27 @@ class ModularSavedDevicesCatalogTest {
 
         override fun cancel() {
             cancels++
+        }
+    }
+
+    @Test
+    fun catalog_refuses_ambiguous_database_and_retries_after_restoring_one() = runTest {
+        val root = Files.createTempDirectory("saved-database").toFile()
+        try {
+            val legacy = File(root, "openscq30_lib.sqlite")
+            val active = File(root, "openscl4.sqlite")
+            ModularSavedDevices(legacy.path).use { it.add(PairedDevice(ADDRESS, "SoundcoreA3954", false)) }
+            ModularSavedDevices(active.path).use { it.add(PairedDevice(ADDRESS, "SoundcoreD1202C", false)) }
+            val catalog = ModularSavedDevicesCatalog(
+                UniFfiSavedDevicesBridge { ModularSavedDevices(resolveAndroidDatabase(root.path).path) },
+                Dispatchers.IO,
+            )
+            val refusal = runCatching { catalog.list() }.exceptionOrNull() as SavedDevicesCatalogException
+            assertEquals(SavedDevicesFailure.DATABASE_AMBIGUOUS, refusal.failure)
+            assertTrue(active.renameTo(File(root, "unconfirmed.backup")))
+            assertEquals(listOf(PairedDevice(ADDRESS, "SoundcoreA3954", false)), catalog.list())
+        } finally {
+            root.deleteRecursively()
         }
     }
 

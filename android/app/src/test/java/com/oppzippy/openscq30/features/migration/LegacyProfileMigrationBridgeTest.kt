@@ -4,6 +4,7 @@ import com.oppzippy.openscq30.features.modular.MigratedStoredQuickPresets
 import com.oppzippy.openscq30.features.modular.StoredQuickPresetFailure
 import com.oppzippy.openscq30.features.modular.StoredQuickPresetNames
 import com.oppzippy.openscq30.lib.bindings.ModularSavedDevices
+import com.oppzippy.openscq30.lib.bindings.resolveAndroidDatabase
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +37,27 @@ class LegacyProfileMigrationBridgeTest {
     private fun createLegacyDatabase(paths: LegacyProfilePaths) {
         check(File(paths.source).createNewFile())
         ModularSavedDevices(paths.source).use { it.initialize() }
+    }
+
+    @Test(timeout = 30_000)
+    fun the_direct_update_resolves_the_database_before_the_profile_import() = runBlocking {
+        val root = temporaryFolder.newFolder("direct-update")
+        val legacy = paths(root)
+        val fixture = LegacyProfileFixture.create(legacy.source)
+        val resolved = resolveAndroidDatabase(root.path)
+        assertTrue(resolved.legacyProfiles)
+        assertEquals(File(root, "openscl4.sqlite").path, resolved.path)
+        val active = legacy.copy(source = resolved.path)
+        assertEquals(
+            LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.IMPORTED),
+            manager(active).ensureMigrated(),
+        )
+        ModularSavedDevices(active.source).use { assertEquals(listOf(fixture.device), it.list()) }
+        assertTrue(File(legacy.source).exists())
+        assertEquals(
+            LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.IMPORTED),
+            manager(active).ensureMigrated(),
+        )
     }
 
     @Test(timeout = 30_000)

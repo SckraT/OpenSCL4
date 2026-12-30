@@ -17,6 +17,7 @@ import com.oppzippy.openscq30.features.autoconnect.observeCompanionPresenceForAu
 import com.oppzippy.openscq30.features.modular.DeviceSelectionDiscovery
 import com.oppzippy.openscq30.features.modular.SavedDevicesCatalog
 import com.oppzippy.openscq30.features.modular.SavedDevicesCatalogException
+import com.oppzippy.openscq30.features.modular.SavedDevicesFailure
 import com.oppzippy.openscq30.features.phonelink.AndroidPhoneLinkMonitor
 import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
 import com.oppzippy.openscq30.features.preferences.Preferences
@@ -35,6 +36,8 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 @HiltViewModel
 class DeviceSelectionViewModel @Inject constructor(
@@ -51,6 +54,9 @@ class DeviceSelectionViewModel @Inject constructor(
 
     private val _pairedDevices = MutableStateFlow<List<PairedDevice>?>(null)
     val pairedDevices = _pairedDevices.asStateFlow()
+    private val _catalogFailure = MutableStateFlow<SavedDevicesFailure?>(null)
+    val catalogFailure = _catalogFailure.asStateFlow()
+    private val catalogRefreshMutex = Mutex()
 
     private val activeDeviceState = MutableStateFlow<ActiveDevice?>(null)
     private val featuredDevicePinner = FeaturedDevicePinner()
@@ -254,13 +260,16 @@ class DeviceSelectionViewModel @Inject constructor(
 
     fun refreshPairedDevices() {
         viewModelScope.launch {
-            _pairedDevices.value = try {
-                deviceCatalog.list()
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (ex: SavedDevicesCatalogException) {
-                Log.w(TAG, "error reading paired devices: ${ex.failure}")
-                emptyList()
+            catalogRefreshMutex.withLock {
+                try {
+                    _pairedDevices.value = deviceCatalog.list()
+                    _catalogFailure.value = null
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (ex: SavedDevicesCatalogException) {
+                    Log.w(TAG, "error reading paired devices: ${ex.failure}")
+                    _catalogFailure.value = ex.failure
+                }
             }
         }
     }

@@ -311,4 +311,8 @@
     <string name="modular_source_forget">Forget</string>
     <string name="modular_source_forget_title">Forget this source?</string>
     <string name="modular_source_forget_text">It will be removed from the headphones\' remembered sources.</string>
+    <string name="saved_database_failure_title">Saved devices unavailable</string>
+    <string name="saved_database_ambiguous">Multiple unconfirmed saved-device databases were found. No data was overwritten. Restore a single intended database before retrying.</string>
+    <string name="saved_database_invalid">The saved-device database is invalid or unsupported. The source was retained. Restore a valid database before retrying.</string>
+    <string name="saved_database_io">The saved-device database could not be opened or copied. Check free space and restore access before retrying.</string>
 </resources>

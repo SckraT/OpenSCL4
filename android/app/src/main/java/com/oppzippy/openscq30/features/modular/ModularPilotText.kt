@@ -262,6 +262,12 @@ internal fun StoredQuickPresetFailure.summaryRes(): Int = when (this) {
 /** Resource of the typed cause of a failed 1.x profile migration. */
 @StringRes
 internal fun LegacyProfileMigrationFailure.summaryRes(): Int = when (this) {
+    LegacyProfileMigrationFailure.DATABASE_AMBIGUOUS -> R.string.saved_database_ambiguous
+
+    LegacyProfileMigrationFailure.DATABASE_INVALID -> R.string.saved_database_invalid
+
+    LegacyProfileMigrationFailure.DATABASE_IO -> R.string.saved_database_io
+
     LegacyProfileMigrationFailure.PATHS_OVERLAP -> R.string.modular_pilot_migration_failure_paths_overlap
 
     LegacyProfileMigrationFailure.IO -> R.string.modular_pilot_migration_failure_io

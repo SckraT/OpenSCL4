@@ -10,7 +10,10 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.LocalActivity
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -35,6 +38,7 @@ import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberPermissionState
 import com.oppzippy.openscq30.R
+import com.oppzippy.openscq30.features.modular.SavedDevicesFailure
 import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
 import com.oppzippy.openscq30.lib.wrapper.ConnectionDescriptor
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
@@ -69,6 +73,29 @@ fun DeviceSelectionScreen(
     val bluetoothPermissionState = rememberPermissionState(bluetoothPermission)
     val pairedDevices = viewModel.pairedDevices.collectAsState().value
     val hasSavedDevices = !pairedDevices.isNullOrEmpty()
+    val catalogFailure by viewModel.catalogFailure.collectAsState()
+    if (catalogFailure != null) {
+        val message = when (catalogFailure) {
+            SavedDevicesFailure.DATABASE_AMBIGUOUS -> R.string.saved_database_ambiguous
+
+            SavedDevicesFailure.DATABASE_INVALID,
+            SavedDevicesFailure.UNMIGRATED_SCHEMA,
+            -> R.string.saved_database_invalid
+
+            else -> R.string.saved_database_io
+        }
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text(stringResource(R.string.saved_database_failure_title)) },
+            text = { Text(stringResource(message)) },
+            confirmButton = {
+                Button(onClick = viewModel::refreshPairedDevices) {
+                    Text(stringResource(R.string.modular_pilot_notification_retry))
+                }
+            },
+        )
+        return
+    }
 
     val navController = rememberNavController()
     val context = LocalContext.current

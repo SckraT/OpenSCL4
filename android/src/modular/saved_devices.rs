@@ -1,8 +1,8 @@
 //! UniFFI bridge over the shared saved-device catalog.
 //!
-//! The catalog opens the existing Android database (`openscq30_lib.sqlite`).
-//! Reads never create or migrate the database. The first `add` or `initialize`
-//! of an existing older database migrates it.
+//! Android resolves the active database before constructing the catalog. Direct
+//! path-based reads never create or migrate a database; the first `add` or
+//! `initialize` migrates an older database.
 //! Errors carry no address, serialized record or raw message, so Kotlin may
 //! map and log them.
 //!
@@ -178,4 +178,45 @@ impl ModularSavedDevices {
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The one active SQLite path; a migrated file also supplies the legacy profile import.
+#[derive(uniffi::Record)]
+pub struct AndroidDatabaseLocation {
+    pub path: String,
+    pub legacy_profiles: bool,
+}
+
+#[derive(Debug, thiserror::Error, uniffi::Error)]
+pub enum AndroidDatabaseMigrationError {
+    #[error("multiple unconfirmed databases")]
+    Ambiguous,
+    #[error("invalid saved-device database")]
+    InvalidDatabase,
+    #[error("saved-device database I/O failed")]
+    Io,
+}
+
+/// Runs before the catalog or profile import opens SQLite, off the UI thread.
+#[uniffi::export]
+pub fn resolve_android_database(
+    data_dir: String,
+) -> Result<AndroidDatabaseLocation, AndroidDatabaseMigrationError> {
+    use openscq30_lib::storage::{AndroidDatabaseError, select_android_database};
+    let selected =
+        select_android_database(std::path::Path::new(&data_dir)).map_err(|error| match error {
+            AndroidDatabaseError::Ambiguous => AndroidDatabaseMigrationError::Ambiguous,
+            AndroidDatabaseError::InvalidDatabase | AndroidDatabaseError::Sqlite(_) => {
+                AndroidDatabaseMigrationError::InvalidDatabase
+            }
+            AndroidDatabaseError::Io(_) => AndroidDatabaseMigrationError::Io,
+        })?;
+    Ok(AndroidDatabaseLocation {
+        path: selected
+            .path
+            .into_os_string()
+            .into_string()
+            .map_err(|_| AndroidDatabaseMigrationError::Io)?,
+        legacy_profiles: selected.legacy_profiles,
+    })
 }

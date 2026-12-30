@@ -71,6 +71,37 @@ class LegacyProfileMigrationTest {
     )
 
     @Test
+    fun catalog_selection_precedes_even_a_completed_profile_import_marker() = runBlocking {
+        var fail = true
+        var markerReads = 0
+        val migration = LegacyProfileMigration.forTest(
+            paths = paths,
+            dispatcher = Dispatchers.IO,
+            prepareDatabase = {
+                if (fail) throw legacyProfileMigrationFailure(LegacyProfileMigrationFailure.DATABASE_AMBIGUOUS)
+            },
+            migrate = { error("completed profile import must never run again") },
+            sourceExists = { true },
+            storeExists = { true },
+            readMarker = {
+                markerReads++
+                LegacyMigrationMarkerState.Complete(imported = true)
+            },
+        )
+        assertEquals(
+            LegacyProfileMigrationState.Failed(LegacyProfileMigrationFailure.DATABASE_AMBIGUOUS),
+            migration.ensureMigrated(),
+        )
+        assertEquals(0, markerReads)
+        fail = false
+        assertEquals(
+            LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.IMPORTED),
+            migration.ensureMigrated(),
+        )
+        assertEquals(1, markerReads)
+    }
+
+    @Test
     fun aFreshInstallDoesNotRunTheMigration() = runBlocking {
         val migration = migration(sourceExists = false, storeExists = false, backupExists = false)
 
@@ -530,7 +561,7 @@ class LegacyProfileMigrationTest {
         val dataDir = File("/data/user/0/io.github.sckrat.openscl4")
         val paths = LegacyProfilePaths.forAppDataDir(dataDir)
 
-        assertEquals(File(dataDir, "openscq30_lib.sqlite").path, paths.source)
+        assertEquals(File(dataDir, "openscl4.sqlite").path, paths.source)
         assertEquals(File(dataDir, "legacy-profiles.sqlite").path, paths.backup)
         assertEquals(File(dataDir, "profiles.json").path, paths.destination)
         assertEquals(File(dataDir, "profiles-migration.json").path, paths.marker)
