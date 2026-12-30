@@ -36,6 +36,7 @@
 //! offer an editor that cannot reach the device.
 
 use std::{
+    collections::BTreeMap,
     sync::{
         Arc, Mutex, MutexGuard,
         atomic::{AtomicBool, Ordering},
@@ -104,6 +105,9 @@ pub(super) struct EqState {
     connected: bool,
     confirmed: Option<DeviceState>,
     pending: Option<Pending>,
+    /// While a library curve is in flight, keep only the user's later edits.
+    /// Untouched bands must come from the read-back, even on a partial application.
+    deferred: Option<BTreeMap<usize, i16>>,
     outcome: EqOutcome,
     settle: Option<tokio::task::JoinHandle<()>>,
     /// Whether the page lists every factory preset instead of the first few.
@@ -117,6 +121,7 @@ impl EqState {
             connected: false,
             confirmed: None,
             pending: None,
+            deferred: None,
             outcome: EqOutcome::None,
             settle: None,
             presets_expanded: false,
@@ -133,6 +138,9 @@ impl EqState {
         self.generation = view.generation;
         self.connected = matches!(view.connection, ConnectionState::Ready(_));
         self.confirmed = view.last_confirmed;
+        if !self.connected || new_generation {
+            self.deferred = None;
+        }
         if new_generation {
             self.outcome = EqOutcome::None;
         }
@@ -180,6 +188,15 @@ impl EqState {
     /// curve until a fresh snapshot reports it or the settle deadline drops it.
     fn pending_curve(&self) -> Option<EqualizerSetting> {
         self.pending.map(|pending| pending.setting)
+    }
+
+    fn edited_curve(&self) -> Option<EqualizerSetting> {
+        let edits = self.deferred.as_ref().filter(|edits| !edits.is_empty())?;
+        let mut curve = self.shown_curve()?;
+        for (&band, &gain) in edits {
+            *curve.volume_adjustments.get_mut(band)? = gain;
+        }
+        Some(curve)
     }
 
     /// The next live curve with one band moved.
@@ -440,10 +457,7 @@ impl EqBinding {
         let Ok(gain) = i16::try_from(gain) else {
             return;
         };
-        let Some(setting) = self.lock().curve_with(band, gain) else {
-            return;
-        };
-        self.submit(window, setting, None);
+        self.edit_band(window, band, gain);
     }
 
     /// Reads a typed value as the shared client rule parses it, then submits it.
@@ -460,10 +474,43 @@ impl EqBinding {
             self.set_outcome(window, EqOutcome::Invalid);
             return;
         };
-        let Some(setting) = self.lock().curve_with(band, gain) else {
+        self.edit_band(window, band, gain);
+    }
+
+    fn edit_band(&self, window: &AppWindow, band: usize, gain: i16) {
+        let mut state = self.lock();
+        let Some(setting) = state.curve_with(band, gain) else {
             return;
         };
-        self.submit(window, setting, None);
+        if let Some(edits) = &mut state.deferred {
+            edits.insert(band, gain);
+            drop(state);
+            self.republish(window);
+        } else {
+            drop(state);
+            self.submit(window, setting, None);
+        }
+    }
+
+    pub(super) fn begin_library_curve(&self, window: &AppWindow) {
+        let mut state = self.lock();
+        state.pending = None;
+        state.abort_settle();
+        state.deferred = Some(BTreeMap::new());
+        drop(state);
+        self.republish(window);
+    }
+
+    /// The backend has already applied the latest session snapshot, which may be
+    /// newer than the one the command returned.
+    pub(super) fn finish_library_curve(&self, window: &AppWindow) {
+        let mut state = self.lock();
+        let setting = state.edited_curve();
+        state.deferred = None;
+        drop(state);
+        if let Some(setting) = setting {
+            self.submit(window, setting, None);
+        }
     }
 
     /// Writes a flat user-defined curve through the same live equalizer value.
@@ -471,8 +518,16 @@ impl EqBinding {
         let Some(equalizer) = self.lock().model().and_then(equalizer::core_equalizer) else {
             return;
         };
-        let flat = vec![0; equalizer.band_hz.len()];
-        self.submit(window, equalizer::custom_curve(&flat), None);
+        let flat = equalizer::custom_curve(&vec![0; equalizer.band_hz.len()]);
+        let mut state = self.lock();
+        if let Some(edits) = &mut state.deferred {
+            edits.extend(flat.volume_adjustments.into_iter().enumerate());
+            drop(state);
+            self.republish(window);
+            return;
+        }
+        drop(state);
+        self.submit(window, flat, None);
     }
 
     /// Submits the equalizer value the shown banner's Retry belongs to, keeping its command identity.
@@ -738,7 +793,10 @@ fn publish_eq(window: &AppWindow, state: &EqState, numbers: Numbers) {
     }
     // The accepted live position is a separate field: the page can show it as the position being confirmed, and it
     // never enters the confirmed bands, chart or curve above.
-    let pending = state.pending_curve().filter(|_| state.available());
+    let pending = state
+        .pending_curve()
+        .or_else(|| state.edited_curve())
+        .filter(|_| state.available());
     let pending_bands = match (equalizer.as_ref(), pending.as_ref()) {
         (Some(equalizer), Some(curve)) => {
             let values = equalizer::visible_values(curve, equalizer);

@@ -528,12 +528,15 @@ fn start(
     );
     let clipboard = transfer.set_clipboard_text.clone();
     let library = LibraryBinding::new(
-        library,
+        app_library::Setup {
+            store: library,
+            transfer,
+        },
         session.clone(),
         runtime.handle().clone(),
         dispatch.clone(),
         banner.clone(),
-        transfer,
+        eq.clone(),
         notice_clock,
     );
     let diagnostics = DiagnosticsBinding::new(
@@ -1550,6 +1553,7 @@ fn overview_fingerprint(
 #[cfg(test)]
 #[path = "../bindings/tests"]
 mod tests {
+    mod acceptance;
     mod dialogs;
     mod sidebar;
 
@@ -7450,6 +7454,8 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         /// Drops the next sound-mode write before it reaches the device, so no acknowledgement or read-back of
         /// the requested mode can arrive while the link stays up.
         swallow_next_mode_write: AtomicBool,
+        swallow_next_curve: AtomicBool,
+        reorder_sources: AtomicBool,
         /// Holds the next inbound chunk after a mode write until the test releases its gate, so a command's
         /// completion can be ordered explicitly against another command and its snapshots.
         arm_next_mode_reply: AtomicBool,
@@ -7597,9 +7603,13 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         ) -> Result<Box<dyn TransportLink>, TransportError> {
             let inner: Box<dyn TransportProvider> = match self.model {
                 ModelDriver::A3954 => Box::new(VirtualSoundcoreDevice),
+                ModelDriver::A3062 if self.ledger.reorder_sources.load(SeqCst) => {
+                    Box::new(VirtualA3062::with_reordered_peers())
+                }
                 ModelDriver::A3062 => Box::new(VirtualA3062),
                 ModelDriver::A3945 => Box::new(VirtualA3945),
                 ModelDriver::A3949 => Box::new(VirtualA3949),
+                ModelDriver::A3909 => Box::new(VirtualA3909),
                 ModelDriver::A3936 => Box::new(VirtualA3936),
                 _ => return Err(TransportError::DeviceNotFound),
             };
@@ -7657,6 +7667,9 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             let mut drop_after = false;
             let mut swallow = false;
             if let Some(frame) = recorded_frame(&data) {
+                if frame.command == EQUALIZER_COMMAND {
+                    swallow = self.ledger.swallow_next_curve.swap(false, SeqCst);
+                }
                 if frame.command == SOUND_MODE_COMMAND {
                     if self.ledger.arm_next_mode_reply.swap(false, SeqCst) {
                         self.ledger.gate_next_mode_reply.store(true, SeqCst);

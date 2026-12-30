@@ -5,7 +5,49 @@
 //! the first one selected. Every test that starts a window takes this lock for its own test thread and keeps it
 //! until the thread ends, so a window test never observes another test's language.
 
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+/// Installs the process-wide log capture once and returns the shared buffer.
+///
+/// The buffer lets a test check that no control identifier reaches the
+/// logs. Other tests may write to the same buffer, so a test only checks for its own unique markers.
+pub(crate) fn captured_logs() -> Arc<Mutex<Vec<u8>>> {
+    use std::sync::OnceLock;
+    static LOGS: OnceLock<Arc<Mutex<Vec<u8>>>> = OnceLock::new();
+    struct Buffer(Arc<Mutex<Vec<u8>>>);
+    impl std::io::Write for Buffer {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0
+                .lock()
+                .expect("the log buffer is not poisoned")
+                .extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    LOGS.get_or_init(|| {
+        let buffer = Arc::new(Mutex::new(Vec::new()));
+        let writer = buffer.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(move || Buffer(Arc::clone(&writer)))
+            .with_max_level(tracing::Level::TRACE)
+            .finish();
+        let _ = tracing::subscriber::set_global_default(subscriber);
+        buffer
+    })
+    .clone()
+}
+
+/// The captured log text, so a test can check what the window wrote.
+pub(crate) fn log_text() -> String {
+    let bytes = captured_logs()
+        .lock()
+        .expect("the log buffer is not poisoned")
+        .clone();
+    String::from_utf8_lossy(&bytes).into_owned()
+}
 
 static WINDOW: Mutex<()> = Mutex::new(());
 

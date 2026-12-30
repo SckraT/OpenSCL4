@@ -1,0 +1,331 @@
+use super::*;
+
+#[test]
+fn a_one_earbud_record_refuses_ldac_before_a_frame() {
+    let window = seeded_headless_window();
+    let opener = Arc::new(RecordingOpener::new());
+    let ledger = opener.ledger();
+    ledger.override_state_byte(1, 0);
+    let events = start_for_test(&window, opener);
+    wait_for_connected(&window, &events);
+    assert!(window.global::<AppState>().get_one_earbud());
+    let before = setting_row(&window, Page::Effects, "ldac").unwrap();
+    assert!(!before.enabled);
+    window
+        .global::<Actions>()
+        .invoke_set_toggle("ldac".into(), !before.checked);
+    settle(&events);
+    assert_eq!(
+        before.checked,
+        setting_row(&window, Page::Effects, "ldac").unwrap().checked
+    );
+    assert!(
+        !ledger
+            .frames()
+            .iter()
+            .any(|frame| frame.command == openscl4_models::LDAC_COMMAND)
+    );
+    stop();
+}
+
+#[test]
+fn the_a3062_forget_action_tracks_a_source_across_reordering() {
+    let window = seeded_headless_window();
+    let opener = Arc::new(RecordingOpener::new());
+    let ledger = opener.ledger();
+    ledger.reorder_sources.store(true, SeqCst);
+    let events = start_for_test(&window, opener.clone());
+    wait_for_connected(&window, &events);
+    let actions = window.global::<Actions>();
+    actions.invoke_connect("2".into());
+    wait_for_connected(&window, &events);
+    assert_eq!(
+        "A3062",
+        window.global::<AppState>().get_device_code().as_str()
+    );
+    assert!(setting_row(&window, Page::Case, "caseLanguage").is_none());
+    actions.invoke_set_option("caseLanguage".into(), 1);
+    settle(&events);
+    let press = setting_row(&window, Page::Controls, "doublePress").unwrap();
+    let next = (press.index + 1).rem_euclid(press.options.row_count() as i32);
+    actions.invoke_set_option(press.id, next);
+    wait(&window, &events, "the A3062 button", |w| {
+        setting_row(w, Page::Controls, "doublePress")
+            .is_some_and(|row| row.index == next && row.enabled)
+    });
+    let ldac = setting_row(&window, Page::Effects, "ldac").unwrap();
+    actions.invoke_set_toggle("ldac".into(), !ldac.checked);
+    wait(&window, &events, "confirmed LDAC", |w| {
+        setting_row(w, Page::Effects, "ldac").is_some_and(|row| row.checked != ldac.checked)
+    });
+    assert!(
+        !ledger
+            .frames()
+            .iter()
+            .any(|frame| frame.command == openscl4_models::CASE_LANGUAGE_COMMAND)
+    );
+    let handle = &opener.handles()[1];
+    let ids = handle.dual_connections_peers().unwrap();
+    let first = ids.iter().find(|peer| peer.connected).unwrap().id;
+    let second = ids.iter().find(|peer| !peer.connected).unwrap().id;
+    // The regular list offers Forget. Exercise Connect and Disconnect through
+    // this same session while the virtual device reorders its replies.
+    session_command(handle, SessionCommand::DisconnectPeer { id: first }).unwrap();
+    session_command(handle, SessionCommand::ConnectPeer { id: first }).unwrap();
+    for command in [
+        openscl4_models::DUAL_CONNECTIONS_DISCONNECT_COMMAND,
+        openscl4_models::DUAL_CONNECTIONS_CONNECT_COMMAND,
+    ] {
+        assert_eq!(
+            [2, 0, 0, 0, 0, 1],
+            ledger
+                .frames()
+                .into_iter()
+                .find(|frame| frame.command == command)
+                .unwrap()
+                .body
+                .as_slice()
+        );
+    }
+    settle(&events);
+    let sources = setting_row(&window, Page::Connections, "dualConnectionsDevices").unwrap();
+    assert_eq!(2, sources.options.row_count());
+    actions.invoke_remove_item("dualConnectionsDevices".into(), 1);
+    wait(&window, &events, "the remembered source removed", |w| {
+        setting_row(w, Page::Connections, "dualConnectionsDevices")
+            .is_some_and(|row| row.options.row_count() == 1)
+    });
+    let peers = handle.dual_connections_peers().unwrap();
+    assert_eq!(first, peers[0].id);
+    assert_ne!(second, peers[0].id);
+    stop();
+}
+
+#[test]
+fn the_a3954_review_exports_sanitized_peer_frames_after_link_loss() {
+    use crate::test_window::{captured_logs, log_text};
+    let _logs = captured_logs();
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("review.zip");
+    let chosen = path.clone();
+    let mut setup = test_setup();
+    setup.diagnostics.chooser = Arc::new(move || Some(chosen.clone()));
+    let window = seeded_headless_window();
+    let opener = Arc::new(RecordingOpener::new());
+    let ledger = opener.ledger();
+    for (offset, marker) in [(16, "3954TESTREVIEW01"), (38, "ZCASE9")] {
+        for (index, byte) in marker.bytes().enumerate() {
+            ledger.override_state_byte(offset + index, byte);
+        }
+    }
+    let events = start_for_test_with(&window, opener.clone(), setup);
+    wait_for_connected(&window, &events);
+    let actions = window.global::<Actions>();
+    actions.invoke_connect("1".into());
+    wait_for_connected(&window, &events);
+    let handle = &opener.handles()[1];
+    let app = window.global::<AppState>();
+    let connected = |enabled| {
+        actions.invoke_set_toggle("dualConnections".into(), enabled);
+        wait(&window, &events, "the confirmed multipoint setting", |w| {
+            setting_row(w, Page::Connections, "dualConnections")
+                .is_some_and(|row| row.checked == enabled && row.enabled)
+        });
+    };
+    connected(false);
+    connected(true);
+    wait(&window, &events, "the source list", |w| {
+        setting_row(w, Page::Connections, "dualConnectionsDevices")
+            .is_some_and(|row| row.options.row_count() == 4)
+    });
+    actions.invoke_navigate(Page::Diagnostics);
+    let peers = handle.dual_connections_peers().unwrap();
+    let id = peers.iter().find(|peer| peer.connected).unwrap().id;
+    let other = peers.iter().find(|peer| !peer.connected).unwrap().id;
+    let command = openscl4_models::DUAL_CONNECTIONS_CONNECT_COMMAND;
+    assert!(matches!(
+        session_command(handle, SessionCommand::ConnectPeer { id: other }),
+        Err(CommandError::TooManyConnectedPeers)
+    ));
+    assert!(!ledger.frames().iter().any(|frame| frame.command == command));
+    session_command(handle, SessionCommand::DisconnectPeer { id }).unwrap();
+    session_command(handle, SessionCommand::ConnectPeer { id: other }).unwrap();
+    actions.invoke_diagnostic_start();
+    wait(&window, &events, "the completed review", |_| {
+        app.get_diagnostic_step() == crate::DiagnosticStep::Review
+    });
+    assert!(app.get_diagnostic_report());
+    assert!(app.get_diagnostic_frame_count() > 0);
+    disconnect(&ledger);
+    wait(&window, &events, "the dropped link", |_| {
+        app.get_connection() == ConnectionView::Recovering
+    });
+    actions.invoke_diagnostic_save_zip();
+    wait(&window, &events, "the review saved", |_| {
+        !app.get_diagnostic_busy()
+    });
+    assert_eq!(crate::DiagnosticStep::Done, app.get_diagnostic_step());
+    assert_eq!("review.zip", app.get_diagnostic_saved_name().as_str());
+    let (names, contents) = archive_text(&path);
+    let records: Vec<serde_json::Value> = archive_entry(&path, "frames.jsonl")
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let peer_list = records
+        .iter()
+        .find(|frame| {
+            frame["direction"] == "inbound" && frame["command"] == serde_json::json!([11, 1])
+        })
+        .unwrap();
+    assert_eq!("metadata_only", peer_list["outcome"]);
+    assert!(peer_list.get("frame_hex").is_none());
+    for command in [
+        command,
+        openscl4_models::DUAL_CONNECTIONS_DISCONNECT_COMMAND,
+    ] {
+        let wire = ledger
+            .frames()
+            .into_iter()
+            .find(|frame| frame.command == command)
+            .unwrap();
+        assert_ne!([0; 6], wire.body.as_slice());
+        let published = records
+            .iter()
+            .find(|frame| {
+                frame["direction"] == "outbound" && frame["command"] == serde_json::json!(command)
+            })
+            .unwrap();
+        assert_eq!("sanitized", published["outcome"]);
+        let hex = published["frame_hex"].as_str().unwrap();
+        let data = (0..hex.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!([0; 6], recorded_frame(&data).unwrap().body.as_slice());
+    }
+    let surfaces = format!(
+        "{names:?}{contents}{}{}{}{}",
+        app.get_device_name(),
+        app.get_device_firmware(),
+        app.get_diagnostic_saved_name(),
+        log_text()
+    )
+    .to_ascii_uppercase();
+    for marker in ["3954TESTREVIEW01", "ZCASE9"] {
+        assert!(!surfaces.contains(marker) && !surfaces.contains(&hex_text(marker)));
+    }
+    assert!(contents.contains("A3954"));
+    stop();
+    assert!(handle.subscribe().borrow().connection.is_terminal());
+    assert!(
+        ledger
+            .links
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|link| link.is_closed())
+    );
+}
+
+#[test]
+fn a3954_serializes_settings_and_retains_confirmed_rows_on_a_dropped_write() {
+    use openscl4_models::{BUTTON_RESET_COMMAND, CASE_FEATURES_COMMAND, LDAC_COMMAND};
+    let opener = Arc::new(RecordingOpener::new());
+    let window = seeded_headless_window();
+    let events = start_for_test(&window, opener.clone());
+    wait_for_connected(&window, &events);
+    let ledger = opener.ledger();
+    let actions = window.global::<Actions>();
+    let setting = || {
+        wait_event(&events, "setting completion", |event| {
+            matches!(event, Event::SettingsFinished { .. })
+        })
+    };
+    actions.invoke_set_toggle("ldac".into(), false);
+    actions.invoke_set_toggle("atmospheric".into(), true);
+    dispatch(setting());
+    assert!(
+        !ledger
+            .frames()
+            .iter()
+            .any(|frame| frame.command == CASE_FEATURES_COMMAND)
+    );
+    assert_eq!(
+        [0],
+        ledger
+            .frames()
+            .into_iter()
+            .find(|frame| frame.command == LDAC_COMMAND)
+            .unwrap()
+            .body
+            .as_slice()
+    );
+    actions.invoke_set_toggle("atmospheric".into(), true);
+    dispatch(setting());
+    assert_eq!(
+        [0, 1, 0, 1],
+        ledger
+            .frames()
+            .into_iter()
+            .find(|frame| frame.command == CASE_FEATURES_COMMAND)
+            .unwrap()
+            .body
+            .as_slice()
+    );
+    let first = setting_row(&window, Page::Controls, "leftSinglePress").unwrap();
+    let next = (first.index + 1).rem_euclid(first.options.row_count() as i32);
+    actions.invoke_set_option(first.id, next);
+    dispatch(setting());
+    wait(&window, &events, "button configuration", |w| {
+        setting_row(w, Page::Controls, "leftSinglePress").is_some_and(|row| row.index == next)
+    });
+    assert_eq!(1, ledger.button_frames().len());
+    actions.invoke_press("resetButtonsToDefault".into());
+    let reset = setting();
+    let Event::SettingsFinished { report, .. } = &reset else {
+        unreachable!()
+    };
+    let End::Outcome(result) = &report.end else {
+        panic!("the button reset was rejected")
+    };
+    assert!(matches!(result.as_ref(), CommandOutcome::Accepted(_)));
+    dispatch(reset);
+    assert!(
+        ledger
+            .frames()
+            .iter()
+            .any(|frame| frame.command == BUTTON_RESET_COMMAND)
+    );
+    ledger.drop_after_next_mode_write.store(true, SeqCst);
+    actions.invoke_set_scale(SCALE_NORMAL);
+    wait(&window, &events, "loss before confirmation", |w| {
+        w.global::<AppState>().get_connection() == ConnectionView::Recovering
+    });
+    let atmospheric = setting_row(&window, Page::Case, "atmospheric").unwrap();
+    assert!(atmospheric.checked && !atmospheric.enabled);
+    assert!(
+        !setting_row(&window, Page::Case, "caseLanguage")
+            .unwrap()
+            .enabled
+    );
+    assert!(
+        !setting_row(&window, Page::Controls, "leftSinglePress")
+            .unwrap()
+            .enabled
+    );
+    assert!(
+        !setting_row(&window, Page::Connections, "dualConnections")
+            .unwrap()
+            .enabled
+    );
+    assert_eq!(11, window.global::<AppState>().get_scale_position());
+    wait_for_connected(&window, &events);
+    assert!(
+        setting_row(&window, Page::Case, "atmospheric")
+            .unwrap()
+            .enabled
+    );
+    assert_eq!(1, ledger.mode_frames().len());
+    assert_eq!(1, opener.opens());
+    stop();
+}

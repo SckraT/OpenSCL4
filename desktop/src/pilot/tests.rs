@@ -59,6 +59,7 @@ use slint::{ComponentHandle, Model};
 
 use crate::app::tray::{TrayBinding, TrayHandlers, TraySession, TrayStatus};
 use crate::config::Settings;
+use crate::test_window::{captured_logs, log_text};
 
 use super::{
     Event, WindowSetup,
@@ -1548,48 +1549,6 @@ fn published_frame_body(text: &str) -> Vec<u8> {
         .expect("the published frame decodes")
         .expect("the published frame is complete");
     frame.body.to_vec()
-}
-
-/// Installs the process-wide log capture once and returns the shared buffer.
-///
-/// The pilot logs through `tracing`; the buffer lets a test check that no control identifier reaches the
-/// logs. Other tests may write to the same buffer, so a test only checks for its own unique markers.
-fn captured_logs() -> Arc<Mutex<Vec<u8>>> {
-    use std::sync::OnceLock;
-    static LOGS: OnceLock<Arc<Mutex<Vec<u8>>>> = OnceLock::new();
-    struct Buffer(Arc<Mutex<Vec<u8>>>);
-    impl std::io::Write for Buffer {
-        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            self.0
-                .lock()
-                .expect("the log buffer is not poisoned")
-                .extend_from_slice(bytes);
-            Ok(bytes.len())
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-    LOGS.get_or_init(|| {
-        let buffer = Arc::new(Mutex::new(Vec::new()));
-        let writer = buffer.clone();
-        let subscriber = tracing_subscriber::fmt()
-            .with_writer(move || Buffer(Arc::clone(&writer)))
-            .with_max_level(tracing::Level::TRACE)
-            .finish();
-        let _ = tracing::subscriber::set_global_default(subscriber);
-        buffer
-    })
-    .clone()
-}
-
-/// The captured log text, so a test can check what the pilot wrote.
-fn log_text() -> String {
-    let bytes = captured_logs()
-        .lock()
-        .expect("the log buffer is not poisoned")
-        .clone();
-    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 /// No task is left dispatching the window's events once the pilot is left.
