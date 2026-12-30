@@ -117,16 +117,6 @@ fn resolve_database_path(
     }
 }
 
-#[test]
-fn database_path_keeps_the_default_separate_and_honors_an_explicit_file_without_a_config_dir() {
-    let root = PathBuf::from("isolated-config");
-    let default = resolve_database_path(None, || Some(root.clone())).expect("default CLI path");
-    assert_eq!(default, root.join("openscl4/cli/database.sqlite"));
-    let selected = resolve_database_path(Some("selected.sqlite".into()), || None)
-        .expect("explicit path without a platform config directory");
-    assert_eq!(selected, PathBuf::from("selected.sqlite"));
-}
-
 fn initialize_logging(matches: &ArgMatches) -> anyhow::Result<()> {
     let log_level_filter = match matches.get_count("verbose") {
         0 => None,
@@ -160,4 +150,23 @@ fn initialize_logging(matches: &ArgMatches) -> anyhow::Result<()> {
             .init();
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod database_path_tests {
+    use super::*;
+
+    #[test]
+    fn the_cli_has_its_own_default_directory() {
+        let root = PathBuf::from("isolated-config");
+        let default = resolve_database_path(None, || Some(root.clone())).expect("default CLI path");
+        assert_eq!(default, root.join("openscl4/cli/database.sqlite"));
+    }
+
+    #[test]
+    fn an_explicit_file_does_not_require_a_config_dir() {
+        let selected = resolve_database_path(Some("selected.sqlite".into()), || None)
+            .expect("explicit path without a platform config directory");
+        assert_eq!(selected, PathBuf::from("selected.sqlite"));
+    }
 }
