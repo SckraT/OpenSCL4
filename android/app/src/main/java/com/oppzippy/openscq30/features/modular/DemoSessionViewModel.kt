@@ -145,7 +145,7 @@ class DemoSessionViewModel @Inject constructor(
     private val coordinator: AutoConnectCoordinator,
     private val storedPresets: StoredQuickPresetLibrary,
     private val phoneLinkMonitor: PhoneLinkMonitor,
-    savedState: SavedStateHandle = SavedStateHandle(),
+    savedState: SavedStateHandle,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(DemoSessionUiState())
     val uiState: StateFlow<DemoSessionUiState> = _uiState.asStateFlow()
@@ -532,7 +532,6 @@ class DemoSessionViewModel @Inject constructor(
 
     override fun onCleared() {
         phoneLinkMonitor.stop()
-        super.onCleared()
     }
 
     /**

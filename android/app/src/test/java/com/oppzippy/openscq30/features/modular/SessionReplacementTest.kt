@@ -1,5 +1,6 @@
 package com.oppzippy.openscq30.features.modular
 
+import androidx.lifecycle.SavedStateHandle
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.features.phonelink.FakePhoneLinkMonitor
 import com.oppzippy.openscq30.lib.bindings.ModularRejection
@@ -240,8 +241,13 @@ class SessionReplacementTest {
         Unit
     }
 
-    private fun viewModel(): DemoSessionViewModel =
-        DemoSessionViewModel(service, coordinator, FakeStoredQuickPresetLibrary(), FakePhoneLinkMonitor())
+    private fun viewModel(): DemoSessionViewModel = DemoSessionViewModel(
+        service,
+        coordinator,
+        FakeStoredQuickPresetLibrary(),
+        FakePhoneLinkMonitor(),
+        SavedStateHandle(),
+    )
 
     private suspend fun awaitReady(viewModel: DemoSessionViewModel) {
         val bridge = awaitNewSubscription(expectedBridges = 1)

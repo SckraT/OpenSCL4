@@ -1,5 +1,6 @@
 package com.oppzippy.openscq30.features.modular
 
+import androidx.lifecycle.SavedStateHandle
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.features.autoconnect.DisconnectOutcome
 import com.oppzippy.openscq30.features.phonelink.FakePhoneLinkMonitor
@@ -86,8 +87,13 @@ class SessionDisconnectRevisionTest {
         assertEquals("a request of a replaced session is never re-issued", 1, calls)
     }
 
-    private fun viewModel(): DemoSessionViewModel =
-        DemoSessionViewModel(service, coordinator, FakeStoredQuickPresetLibrary(), FakePhoneLinkMonitor())
+    private fun viewModel(): DemoSessionViewModel = DemoSessionViewModel(
+        service,
+        coordinator,
+        FakeStoredQuickPresetLibrary(),
+        FakePhoneLinkMonitor(),
+        SavedStateHandle(),
+    )
 
     private fun readyState(sequence: Long, token: ModularSessionToken?) = DeviceSessionState(
         sequence = sequence,

@@ -1,5 +1,6 @@
 package com.oppzippy.openscq30.features.modular
 
+import androidx.lifecycle.SavedStateHandle
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
 import com.oppzippy.openscq30.features.phonelink.FakePhoneLinkMonitor
@@ -400,8 +401,13 @@ class SessionPhoneLinkTest {
         assertFalse(viewModel.uiState.value.isWritable)
     }
 
-    private fun viewModel(monitor: FakePhoneLinkMonitor): DemoSessionViewModel =
-        DemoSessionViewModel(service, coordinator, FakeStoredQuickPresetLibrary(), monitor)
+    private fun viewModel(monitor: FakePhoneLinkMonitor): DemoSessionViewModel = DemoSessionViewModel(
+        service,
+        coordinator,
+        FakeStoredQuickPresetLibrary(),
+        monitor,
+        SavedStateHandle(),
+    )
 
     private fun readyState(sequence: Long, token: ModularSessionToken) = DeviceSessionState(
         sequence = sequence,

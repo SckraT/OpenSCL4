@@ -1,5 +1,6 @@
 package com.oppzippy.openscq30.features.modular
 
+import androidx.lifecycle.SavedStateHandle
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.features.phonelink.FakePhoneLinkMonitor
 import com.oppzippy.openscq30.test.MainDispatcherRule
@@ -255,8 +256,13 @@ class SessionStoredPresetsTest {
             "the screen does not list $name"
         }
 
-    private fun viewModel(storedPresets: StoredQuickPresetLibrary): DemoSessionViewModel =
-        DemoSessionViewModel(service, coordinator, storedPresets, FakePhoneLinkMonitor())
+    private fun viewModel(storedPresets: StoredQuickPresetLibrary): DemoSessionViewModel = DemoSessionViewModel(
+        service,
+        coordinator,
+        storedPresets,
+        FakePhoneLinkMonitor(),
+        SavedStateHandle(),
+    )
 
     private suspend fun awaitReady(viewModel: DemoSessionViewModel) {
         withTimeout(30.seconds) {

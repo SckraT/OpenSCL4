@@ -3,10 +3,10 @@ package com.oppzippy.openscq30.features.modular
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.util.Log
 import android.widget.Toast
 import androidx.core.content.IntentCompat
+import androidx.core.net.toUri
 import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.features.autoconnect.DisconnectOutcome
@@ -134,7 +134,7 @@ class DeviceActionReceiver : BroadcastReceiver() {
             Intent(context, DeviceActionReceiver::class.java).apply {
                 // PendingIntent equality ignores extras: the data URI makes every revision's action a
                 // distinct intent, so an old notification keeps the request it was built for.
-                data = Uri.parse(request.identityKey())
+                data = request.identityKey().toUri()
                 putExtra(DeviceActionRequest.EXTRA_ACTION, request.action.name)
                 putExtra(DeviceActionRequest.EXTRA_SEQUENCE, request.sequence)
                 putExtra(DeviceActionRequest.EXTRA_PROCESS_ID, request.processId)

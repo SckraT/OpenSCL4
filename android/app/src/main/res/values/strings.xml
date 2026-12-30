@@ -202,7 +202,7 @@
     <string name="session_availability_write_not_admitted">The current device state does not admit this change</string>
     <string name="session_mode_section">Sound mode</string>
     <string name="session_equalizer_section">Equalizer</string>
-    <string name="session_equalizer_summary">%1$d bands, preset %2$d</string>
+    <string name="session_equalizer_summary">Bands %1$d · Preset %2$d</string>
     <string name="session_equalizer_gains">Gains (dB): %1$s</string>
     <string name="session_equalizer_absent">The device does not report an equalizer curve</string>
     <string name="session_ldac_section">LDAC</string>
@@ -260,7 +260,7 @@
     <string name="demo_stored_presets_section">Migrated quick presets</string>
     <string name="demo_stored_preset_apply">Apply</string>
     <string name="demo_stored_preset_result">Migrated preset</string>
-    <string name="demo_stored_preset_omitted">%1$d more settings from 1.x remain saved but are not supported here</string>
+    <string name="demo_stored_preset_omitted">Other saved settings from 1.x are unavailable here (%1$d)</string>
     <string name="demo_stored_presets_failure">Migrated presets are unavailable: %1$s</string>
     <string name="session_presets_failure_missing">the profile store does not exist</string>
     <string name="session_presets_failure_unreadable">the profile store cannot be read</string>

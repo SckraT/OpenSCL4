@@ -1,5 +1,6 @@
 package com.oppzippy.openscq30.features.modular
 
+import androidx.lifecycle.SavedStateHandle
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.features.phonelink.FakePhoneLinkMonitor
 import com.oppzippy.openscq30.test.MainDispatcherRule
@@ -380,8 +381,13 @@ private class StoredPresetRig(models: List<String>) {
         scope = scope,
     )
 
-    fun viewModel(storedPresets: StoredQuickPresetLibrary): DemoSessionViewModel =
-        DemoSessionViewModel(service, coordinator, storedPresets, FakePhoneLinkMonitor())
+    fun viewModel(storedPresets: StoredQuickPresetLibrary): DemoSessionViewModel = DemoSessionViewModel(
+        service,
+        coordinator,
+        storedPresets,
+        FakePhoneLinkMonitor(),
+        SavedStateHandle(),
+    )
 
     suspend fun awaitReady(viewModel: DemoSessionViewModel) {
         awaitNewSubscription(expectedBridges = 1).emitReady()

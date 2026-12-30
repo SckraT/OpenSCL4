@@ -1,5 +1,6 @@
 package com.oppzippy.openscq30.features.modular
 
+import androidx.lifecycle.SavedStateHandle
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.features.phonelink.FakePhoneLinkMonitor
 import com.oppzippy.openscq30.lib.bindings.ModularSoundMode
@@ -66,7 +67,13 @@ class SessionStaleSnapshotTest {
         val delayedCoordinator = mockk<AutoConnectCoordinator>(relaxed = true)
         every { delayedCoordinator.sessionState } returns display
         val viewModel =
-            DemoSessionViewModel(service, delayedCoordinator, FakeStoredQuickPresetLibrary(), FakePhoneLinkMonitor())
+            DemoSessionViewModel(
+                service,
+                delayedCoordinator,
+                FakeStoredQuickPresetLibrary(),
+                FakePhoneLinkMonitor(),
+                SavedStateHandle(),
+            )
         pumpUntil { viewModel.uiState.value.canChangeMode }
         val displayedA = viewModel.uiState.value
         val tokenA = requireNotNull(displayedA.sessionToken)
@@ -111,7 +118,13 @@ class SessionStaleSnapshotTest {
             DeviceSessionState(sequence = 5L, view = readyView, sessionToken = null),
         )
         val viewModel =
-            DemoSessionViewModel(service, mockedCoordinator, FakeStoredQuickPresetLibrary(), FakePhoneLinkMonitor())
+            DemoSessionViewModel(
+                service,
+                mockedCoordinator,
+                FakeStoredQuickPresetLibrary(),
+                FakePhoneLinkMonitor(),
+                SavedStateHandle(),
+            )
         pumpUntil { viewModel.uiState.value.canChangeMode }
         val option = requireNotNull(viewModel.uiState.value.snapshot?.modeOptions?.firstOrNull())
 
