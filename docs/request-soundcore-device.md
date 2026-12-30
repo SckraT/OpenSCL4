@@ -12,7 +12,7 @@ Add the device using the development-information model and grant the required Bl
 
 ## CLI
 
-The public `openscl4` command runs the command line for every argument list; the `openscl4-cli` build of the same command line is the headless variant used by CI. Set `OPENSCQ30_DATABASE_PATH` to an isolated database if you do not want to use its legacy default data directory. These commands use a system-paired device:
+The public `openscl4` command runs the command line for every argument list; the `openscl4-cli` build of the same command line is the headless variant used by CI. Set `OPENSCL4_DATABASE_PATH` to an isolated database to select an isolated database instead of the default `<config>/openscl4/cli/database.sqlite`. These commands use a system-paired device:
 
 ```bash
 openscl4 paired-devices add --mac-address YOUR_SOUNDCORE_DEVICE_MAC_ADDRESS --model SoundcoreDevelopment

@@ -37,6 +37,7 @@ mod tests {
         assert!(help.contains("Usage: openscl4-cli"), "{help}");
         // The subcommands are the same as the public command's.
         assert!(help.contains("list-models"), "{help}");
+        assert!(help.contains("import-database"), "{help}");
         assert!(help.contains("scenario"), "{help}");
         assert!(
             !help.split_whitespace().any(|word| word == "pilot"),

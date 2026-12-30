@@ -1,9 +1,11 @@
+mod database_import;
 mod equalizer_profile;
 mod migration;
 mod paired_device;
 mod profile_migration;
 mod quick_preset;
 mod saved_devices;
+mod snapshot;
 mod type_conversions;
 
 use std::{
@@ -22,6 +24,7 @@ use tracing::info_span;
 
 use crate::{DeviceModel, api::settings::SettingId, macros::impl_from_source_error_with_location};
 
+pub use database_import::{DatabaseImportError, import_cli_database};
 pub use paired_device::PairedDevice;
 pub use profile_migration::{
     ProfileMergeOutcome, ProfileMigrationError, ProfileMigrationOutcome, merge_legacy_profiles,
@@ -33,7 +36,7 @@ pub use saved_devices::{SavedDevicesError, SavedDevicesStore};
 // This needs to be Send + Sync, and rusqlite::Connection is not, so we have to spawn a new thread
 // that owns the connection and communicate with it over a channel.
 #[derive(Debug)]
-pub struct OpenSCQ30Database {
+pub struct SqliteDatabase {
     command_sender: mpsc::Sender<Command>,
     closed: Arc<Semaphore>,
 }
@@ -94,7 +97,7 @@ impl From<rusqlite::Error> for Error {
     }
 }
 
-impl OpenSCQ30Database {
+impl SqliteDatabase {
     pub async fn new_file(path: PathBuf) -> Result<Self> {
         if let Some(parent_dir) = path.parent() {
             std::fs::create_dir_all(parent_dir)?;
@@ -116,7 +119,7 @@ impl OpenSCQ30Database {
         {
             let closed = closed.clone();
             thread::spawn(move || {
-                let span = info_span!("OpenSCQ30Database");
+                let span = info_span!("SqliteDatabase");
                 let _guard = span.enter();
                 let mut connection = match open_connection() {
                     Ok(connection) => connection,
@@ -151,16 +154,16 @@ impl OpenSCQ30Database {
     }
 }
 
-impl Drop for OpenSCQ30Database {
+impl Drop for SqliteDatabase {
     fn drop(&mut self) {
         // in order to drop the sender, we need something to replace it with
         let (temp_sender, _) = mpsc::channel();
         self.command_sender = temp_sender;
 
         // wait for semaphore to close
-        tracing::trace!("OpenSCQ30Database: waiting for closed semaphore to drop");
+        tracing::trace!("SqliteDatabase: waiting for closed semaphore to drop");
         let _ = futures::executor::block_on(self.closed.acquire());
-        tracing::trace!("OpenSCQ30Database: dropping");
+        tracing::trace!("SqliteDatabase: dropping");
     }
 }
 
@@ -180,7 +183,7 @@ macro_rules! commands {
 
         // Send errors are ignored since it's fine if the caller closes the receive channel, since that means
         // they are no longer .awaiting
-        impl OpenSCQ30Database {
+        impl SqliteDatabase {
             fn handle_command(connection: &mut ::rusqlite::Connection, command: Command) {
                 match command {
                     $(

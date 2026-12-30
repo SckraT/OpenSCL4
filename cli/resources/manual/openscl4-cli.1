@@ -40,6 +40,10 @@ Add Bluetooth devices to openscl4-cli. The device needs to be paired using your 
 List all supported device models and their names
 
 .TP
+.B import-database
+Explicitly copy a selected legacy SQLite database into a new CLI database file.
+
+.TP
 .B scenario
 Read a virtual or connected device through the shared session and output the confirmed JSON state.
 
@@ -58,6 +62,22 @@ Show the help message
 
 .SH
 .B Options and their relative commands
+.SS
+.B import-database SOURCE
+The default database is <config>/openscl4/cli/database.sqlite, separate from the Desktop database.
+Set OPENSCL4_DATABASE_PATH to select a different destination.
+The former OPENSCQ30_DATABASE_PATH variable is ignored.
+No database from another installation is selected automatically.
+For example:
+.RS
+.nf
+$ openscl4-cli import-database /path/to/old/database.sqlite
+.fi
+.RE
+The source file is opened read-only and its complete SQLite snapshot includes committed WAL records.
+Import refuses an existing destination, invalid data or unsupported schema without replacing any database.
+Repeating a successful import also refuses, preserving later changes to the destination.
+
 .SS
 .B scenario
 Read-only by default. For example:

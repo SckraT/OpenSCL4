@@ -44,10 +44,10 @@ For CLI changes, set `TEMP_DB` to a fresh temporary database path in your shell 
 
 ```sh
 cargo run --locked -p openscq30-cli --bin openscl4-cli -- list-models
-OPENSCQ30_DATABASE_PATH="$TEMP_DB" cargo run --locked -p openscq30-cli --bin openscl4-cli -- paired-devices list
+OPENSCL4_DATABASE_PATH="$TEMP_DB" cargo run --locked -p openscq30-cli --bin openscl4-cli -- paired-devices list
 ```
 
-The CLI's default database is the legacy `openscq30` directory; set `OPENSCQ30_DATABASE_PATH` whenever you test so current desktop data is untouched. Also verify the requested client against the [testing standards](../../../docs/agents/testing-standards.md).
+The CLI's default database is `<config>/openscl4/cli/database.sqlite`; historical databases require an explicit import, never automatic selection; set `OPENSCL4_DATABASE_PATH` whenever you test so current desktop data is untouched. Also verify the requested client against the [testing standards](../../../docs/agents/testing-standards.md).
 
 ## Invariants
 

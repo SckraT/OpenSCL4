@@ -1,6 +1,6 @@
 //! Shared access to the saved devices kept in the legacy SQLite database.
 //!
-//! The store and `OpenSCQ30Database` share the `paired_device` schema and migrations in the same database file.
+//! The store and `SqliteDatabase` share the `paired_device` schema and migrations in the same database file.
 //! Both observe each other's committed changes. Reads never create or migrate a database: a missing
 //! file reads as empty, and an existing file without the current schema returns `UnmigratedSchema` and is left
 //! untouched. Only the first `add` creates the directory, database and schema, while `initialize` can migrate
@@ -463,8 +463,8 @@ mod tests {
     use crate::{
         DeviceModel,
         storage::{
-            OpenSCQ30Database, PairedDevice, ProfileMigrationOutcome, SavedDevicesError,
-            SavedDevicesStore, migrate_legacy_profiles,
+            PairedDevice, ProfileMigrationOutcome, SavedDevicesError, SavedDevicesStore,
+            SqliteDatabase, migrate_legacy_profiles,
         },
     };
 
@@ -647,7 +647,7 @@ mod tests {
         assert!(listed.contains(&real_record()));
         assert!(listed.contains(&demo_record()));
         assert!(listed.contains(&neighbor_record()));
-        let legacy = OpenSCQ30Database::new_file(isolated.clone())
+        let legacy = SqliteDatabase::new_file(isolated.clone())
             .await
             .expect("open the legacy API over the same isolated copy");
         assert_eq!(
@@ -749,7 +749,7 @@ mod tests {
         let second = demo_record();
 
         store.add(first).await.expect("add through the new store");
-        let legacy = OpenSCQ30Database::new_file(path.clone())
+        let legacy = SqliteDatabase::new_file(path.clone())
             .await
             .expect("open the legacy database over the same file");
         assert_eq!(
@@ -1854,7 +1854,7 @@ mod tests {
             .await
             .expect("add a synthetic record");
         assert_eq!(store.get(marker).await.unwrap(), Some(marker_record));
-        let legacy = OpenSCQ30Database::new_file(path.clone()).await.unwrap();
+        let legacy = SqliteDatabase::new_file(path.clone()).await.unwrap();
         assert_eq!(
             legacy.fetch_paired_device(marker).await.unwrap(),
             Some(marker_record),

@@ -10,6 +10,8 @@ This file records changes to OpenSCL4. See [OpenSCL4 Releases](https://github.co
 
 - Breaking CLI change: use `scenario` in both executable files instead of the former `pilot` subcommand. There is no alias: the old command returns usage error 2. Scenario arguments and JSON field names remain unchanged, except that the D1202/D1202C settings cycle no longer performs or reports the irreversible button reset; use the explicit `--reset-buttons` action separately.
 
+- Keep CLI data separate in `<config>/openscl4/cli/database.sqlite`. Set `OPENSCL4_DATABASE_PATH` instead of `OPENSCQ30_DATABASE_PATH`; migrate a chosen former database with `openscl4-cli import-database <source>`. The command validates a consistent SQLite snapshot, including committed WAL records, and never overwrites an existing destination or automatically imports another installation.
+
 ### Shared behavior
 
 - Keep the dual-connections list when a remembered device's name is cut in the middle of a UTF-8 character. The headphones pad names to 32 bytes; the parser now keeps the valid prefix instead of discarding the whole response, so the connected devices stay visible.

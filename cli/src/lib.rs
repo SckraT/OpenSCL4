@@ -104,11 +104,19 @@ pub(crate) async fn prepare_saved_devices(store: &SavedDevicesStore) -> anyhow::
 
 /// The sqlite database the command line keeps its saved devices and profiles in.
 pub(crate) fn database_path() -> anyhow::Result<PathBuf> {
-    match std::env::var_os("OPENSCQ30_DATABASE_PATH") {
+    resolve_database_path(std::env::var_os("OPENSCL4_DATABASE_PATH"), config_dir)
+}
+
+fn resolve_database_path(
+    explicit: Option<OsString>,
+    config_directory: impl FnOnce() -> Option<PathBuf>,
+) -> anyhow::Result<PathBuf> {
+    match explicit {
         Some(path) => Ok(PathBuf::from(path)),
-        None => Ok(config_dir()
+        None => Ok(config_directory()
             .ok_or_else(|| anyhow!("failed to find config dir"))?
-            .join("openscq30")
+            .join("openscl4")
+            .join("cli")
             .join("database.sqlite")),
     }
 }
@@ -235,5 +243,24 @@ mod logging_tests {
             assert!(!text.contains("/org/bluez/hci0"), "{text}");
         }
         assert!(super::log_target_allowed(false, "zbus::proxy"));
+    }
+}
+
+#[cfg(test)]
+mod database_path_tests {
+    use super::*;
+
+    #[test]
+    fn the_cli_has_its_own_default_directory() {
+        let root = PathBuf::from("isolated-config");
+        let default = resolve_database_path(None, || Some(root.clone())).expect("default CLI path");
+        assert_eq!(default, root.join("openscl4/cli/database.sqlite"));
+    }
+
+    #[test]
+    fn an_explicit_file_does_not_require_a_config_dir() {
+        let selected = resolve_database_path(Some("selected.sqlite".into()), || None)
+            .expect("explicit path without a platform config directory");
+        assert_eq!(selected, PathBuf::from("selected.sqlite"));
     }
 }

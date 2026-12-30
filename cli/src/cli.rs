@@ -238,6 +238,12 @@ Equalizers: All bands must be specified, and numbers should be separated with ',
                 .group(clap::ArgGroup::new("scenario-write").args(["cycle-mode", "cycle-settings", "cycle-peers", "reset-buttons"])),
         )
         .subcommand(
+            Command::new("import-database")
+                .about("Explicitly import a legacy SQLite database into an empty CLI database path")
+                .after_help("Copies a consistent SQLite snapshot (including committed WAL changes). The source is read-only and an existing destination is never replaced. Set OPENSCL4_DATABASE_PATH to select the destination.")
+                .arg(arg!(<SOURCE> "Legacy SQLite database file to import").value_parser(value_parser!(std::path::PathBuf))),
+        )
+        .subcommand(
             Command::new("completions")
                 .about("Generate shell completions")
                 .arg(
@@ -275,6 +281,18 @@ pub async fn handle(
         ("device", matches) => device::handle(matches).await?,
         ("completions", matches) => completions::handle(matches, program_name, has_window)?,
         ("list-models", matches) => list_models::handle(matches)?,
+        ("import-database", matches) => {
+            let source = matches
+                .get_one::<std::path::PathBuf>("SOURCE")
+                .expect("source path is required")
+                .clone();
+            let destination = crate::database_path()?;
+            tokio::task::spawn_blocking(move || {
+                openscq30_lib::storage::import_cli_database(&source, &destination)
+            })
+            .await??;
+            println!("Imported database");
+        }
         ("scenario", options) => {
             let device = options.get_one::<String>("bluetooth").map(String::as_str);
             let mock_model = options

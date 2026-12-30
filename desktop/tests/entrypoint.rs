@@ -18,7 +18,7 @@ mod tests {
         command.env("APPDATA", directory);
         command.env("LOCALAPPDATA", directory);
         command.env("OPENSCL4_CONFIG_DIR", directory.join("openscl4"));
-        command.env("OPENSCQ30_DATABASE_PATH", directory.join("database.sqlite"));
+        command.env("OPENSCL4_DATABASE_PATH", directory.join("database.sqlite"));
         command
     }
 
@@ -56,6 +56,7 @@ mod tests {
             "list-models",
             "scenario",
             "completions",
+            "import-database",
         ] {
             assert!(
                 help.contains(subcommand),
@@ -314,6 +315,53 @@ mod tests {
             }
             std::thread::sleep(Duration::from_millis(50));
         }
+    }
+
+    #[test]
+    fn public_command_imports_an_explicit_cli_database_without_touching_desktop() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let source = directory.path().join("source.sqlite");
+        let desktop = directory.path().join("openscl4/database.sqlite");
+        std::fs::create_dir_all(desktop.parent().expect("desktop folder"))
+            .expect("create desktop folder");
+        std::fs::write(&desktop, b"desktop data").expect("desktop control file");
+        let add = command(directory.path())
+            .env("OPENSCL4_DATABASE_PATH", &source)
+            .args([
+                "paired-devices",
+                "add",
+                "--mac-address",
+                "02:00:00:00:00:01",
+                "--model",
+                "SoundcoreA3954",
+                "--demo",
+            ])
+            .output()
+            .expect("populate source via public command");
+        assert_eq!(add.status.code(), Some(0), "{}", stderr(&add));
+        let previous = std::fs::read(&source).expect("source bytes");
+        let destination = directory.path().join("openscl4/cli/database.sqlite");
+        let output = command(directory.path())
+            .env("OPENSCL4_DATABASE_PATH", &destination)
+            .arg("import-database")
+            .arg(&source)
+            .output()
+            .expect("import by public command");
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        let list = command(directory.path())
+            .env("OPENSCL4_DATABASE_PATH", &destination)
+            .args(["paired-devices", "list", "--json"])
+            .output()
+            .expect("imported records");
+        assert_eq!(list.status.code(), Some(0), "{}", stderr(&list));
+        let records: serde_json::Value =
+            serde_json::from_slice(&list.stdout).expect("saved-device JSON");
+        assert_eq!(records[0]["model"], "SoundcoreA3954");
+        assert_eq!(std::fs::read(&source).expect("source unchanged"), previous);
+        assert_eq!(
+            std::fs::read(&desktop).expect("desktop unchanged"),
+            b"desktop data"
+        );
     }
 
     #[test]

@@ -65,7 +65,7 @@ mod tests {
         // `dirs` ignores XDG_CONFIG_HOME on Windows, so isolate the Windows dirs too.
         cmd.env("APPDATA", dir);
         cmd.env("LOCALAPPDATA", dir);
-        cmd.env("OPENSCQ30_DATABASE_PATH", dir.join("database.sqlite"));
+        cmd.env("OPENSCL4_DATABASE_PATH", dir.join("database.sqlite"));
         cmd
     }
 
@@ -7311,6 +7311,89 @@ mod tests {
                 String::from_utf8_lossy(&output.stdout)
             );
         }
+    }
+
+    #[test]
+    fn imported_equalizer_profile_is_available_through_the_device_session() {
+        let source = tempdir().expect("source directory");
+        let destination = tempdir().expect("destination directory");
+        let mac = add_demo(source.path(), A3954);
+        let saved = run(
+            source.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "customEqualizerProfile=+OldProfile",
+            ],
+        );
+        assert_eq!(
+            saved.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&saved.stderr)
+        );
+        let source_db = source.path().join("database.sqlite");
+        let before = std::fs::read(&source_db).expect("source bytes");
+        let imported = cli(destination.path())
+            .arg("import-database")
+            .arg(&source_db)
+            .output()
+            .expect("import chosen database");
+        assert_eq!(
+            imported.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&imported.stderr)
+        );
+        let applied = run(
+            destination.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "customEqualizerProfile=OldProfile",
+            ],
+        );
+        assert_eq!(
+            applied.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&applied.stderr)
+        );
+        assert!(
+            String::from_utf8_lossy(&applied.stdout).contains("customEqualizerProfile: applied")
+        );
+        let removed = run(
+            destination.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "customEqualizerProfile=-OldProfile",
+            ],
+        );
+        assert_eq!(
+            removed.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&removed.stderr)
+        );
+        assert_eq!(std::fs::read(&source_db).expect("source unchanged"), before);
+        assert_eq!(
+            rusqlite::Connection::open(destination.path().join("database.sqlite"))
+                .expect("destination")
+                .query_row("SELECT count(*) FROM equalizer_profile", [], |row| row
+                    .get::<_, i64>(0))
+                .expect("remaining profiles"),
+            0
+        );
     }
 
     #[test]

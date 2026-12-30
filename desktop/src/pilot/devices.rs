@@ -639,7 +639,7 @@ pub(super) const REGISTERED_DRIVERS: usize = 40;
 mod tests {
     use macaddr::MacAddr6;
     use openscl4_models::registry;
-    use openscq30_lib::{DeviceModel, storage::OpenSCQ30Database};
+    use openscq30_lib::{DeviceModel, storage::SqliteDatabase};
 
     use super::*;
 
@@ -898,7 +898,7 @@ mod tests {
         let directory = tempfile::tempdir().expect("temporary directory");
         let path = directory.path().join(DATABASE_FILE);
         {
-            let database = OpenSCQ30Database::new_file(path.clone())
+            let database = SqliteDatabase::new_file(path.clone())
                 .await
                 .expect("open the saved device database");
             for (octet, model) in [

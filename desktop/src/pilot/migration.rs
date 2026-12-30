@@ -303,7 +303,7 @@ mod tests {
     use openscl4_profiles::{PresetValue, ProfileStore, ProfileStoreError};
     use openscq30_lib::{
         DeviceModel,
-        storage::{OpenSCQ30Database, ProfileMigrationError, merge_legacy_profiles},
+        storage::{ProfileMigrationError, SqliteDatabase, merge_legacy_profiles},
     };
 
     use super::fixture::{PRESET, PRESET_GAINS, PROFILE, PROFILE_GAINS, legacy_database};
@@ -444,7 +444,7 @@ mod tests {
             .build()
             .expect("a current-thread test runtime");
         let records = runtime.block_on(async {
-            let database = OpenSCQ30Database::new_file(source.clone())
+            let database = SqliteDatabase::new_file(source.clone())
                 .await
                 .expect("open the 1.x database after the import");
             database
@@ -1207,7 +1207,7 @@ pub(super) mod fixture {
     use openscq30_lib::{
         DeviceModel,
         settings::{SettingId, Value},
-        storage::{OpenSCQ30Database, PairedDevice, QuickPreset, QuickPresetField},
+        storage::{PairedDevice, QuickPreset, QuickPresetField, SqliteDatabase},
     };
 
     pub(in crate::pilot) const PROFILE: &str = "В дороге";
@@ -1217,13 +1217,13 @@ pub(super) mod fixture {
     pub(in crate::pilot) const PRESET_GAINS: [i16; 10] = [60, 0, -30, 15, 0, 45, -60, 30, 0, -15];
 
     /// Creates the 1.x database at `path` as the release client of the previous version left it.
-    pub(in crate::pilot) fn legacy_database(path: &Path) -> OpenSCQ30Database {
+    pub(in crate::pilot) fn legacy_database(path: &Path) -> SqliteDatabase {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .expect("a current-thread test runtime");
         let database = runtime
-            .block_on(OpenSCQ30Database::new_file(path.to_path_buf()))
+            .block_on(SqliteDatabase::new_file(path.to_path_buf()))
             .expect("create the 1.x database");
         runtime.block_on(async {
             database

@@ -1,4 +1,10 @@
 {
+  ".agents/skills/device-protocol/SKILL.md": {
+    "owner": "#589",
+    "reason": "The new CLI storage entry and runnable command still use the current Cargo package name.",
+    "review": "Remove the old package name during #589.",
+    "sha256": "bf4aefaec6e5b06345dee54f76d93d53a4ff2e5a9bf17f4b4b4436cfd0a3f1c9"
+  },
   ".agents/skills/openscl4-checks/SKILL.md": {
     "owner": "#589",
     "reason": "The scenario test targets changed, but the current Cargo package names have not been migrated.",
@@ -18,10 +24,10 @@
     "sha256": "c634a9996df0db46b9c3c6ffeb93e6848b8d568e2d502d43318b04066f56e0b7"
   },
   "CHANGELOG.md": {
-    "owner": "#569",
-    "reason": "The migration notice names the removed command so users can update existing scripts.",
-    "review": "Preserve the historical migration notice in the release changelog.",
-    "sha256": "28d4ddf217f6a1e4c65654a1958bd803a03b1c764e2ded7c03a980a2dcf08028"
+    "owner": "#570",
+    "reason": "Release notes identify the removed CLI command and database override so users can update scripts.",
+    "review": "Retain the release migration notice and recheck other active commands in #592.",
+    "sha256": "e1d03e73ab342019a63e8e8f1aa140559ad9483a1eb07e61a8cdf01986a94c73"
   },
   "README.md": {
     "owner": "#555",
@@ -335,131 +341,53 @@
     "review": "Retain worker mapping and legacy fixtures until supported direct upgrades are verified or retired in #591/#593.",
     "sha256": "a4c7edd5c592633b1e0767cb18de690c98392584186a3c4e5dcb10ce65b7fdf9"
   },
+  "cli/resources/manual/openscl4-cli.1": {
+    "owner": "#570",
+    "reason": "The transition instructions identify the removed database override and distinguish the original-client path from the new CLI path.",
+    "review": "Retain the release migration notice and recheck other active commands in #592.",
+    "sha256": "82438471eb617826c03fde1509c54782e97d8f9105998141428eb68ce9339c3f"
+  },
+  "cli/src/cli.rs": {
+    "owner": "#589",
+    "reason": "The explicit CLI import and session commands use the current shared library crate until its coordinated rename.",
+    "review": "Remove the old package name during #589.",
+    "sha256": "ee07e746a2a95925e9c5fb7fbf48004ee68dcf3bcfbdfab48327a2fbd5ffda01"
+  },
   "cli/tests/command_name.rs": {
     "owner": "#569",
     "reason": "Negative compatibility test invokes or checks absence of the removed subcommand; existing Desktop aliases have separate scope.",
     "review": "Retain the negative test to prevent reintroduction of the removed subcommand; update remaining Desktop aliases in #579.",
     "sha256": "b7048f6e6edcb31b693c8a68a079dfa07452933c4dda54eeef046d6aa03c432b"
   },
-  "cli/tests/scenario_a3004_a3005_a3033.rs": {
+  "cli/tests/saved_devices.rs": {
     "owner": "#570",
-    "reason": "The relocated integration tests still isolate the current OPENSCQ30_DATABASE_PATH override.",
-    "review": "Remove or update the test override after the CLI database migration in #570.",
-    "sha256": "c28f8f917e0c86f1aa6e8e0edd7618569bb3711ba718a173457c0187e525e7b7"
+    "reason": "Negative environment and directory tests prove the former override and original-client database are never selected.",
+    "review": "Retain the negative isolation tests; review deliberate remaining references in #593.",
+    "sha256": "2bed47cff9a6e046af06a535a1bcf05afdf0486b4972b54821abb639ee71f9a6"
   },
-  "cli/tests/scenario_a3027.rs": {
-    "owner": "#570",
-    "reason": "The relocated integration tests still isolate the current OPENSCQ30_DATABASE_PATH override.",
-    "review": "Remove or update the test override after the CLI database migration in #570.",
-    "sha256": "c28f8f917e0c86f1aa6e8e0edd7618569bb3711ba718a173457c0187e525e7b7"
+  "desktop/src/pilot/app_wiring.rs": {
+    "owner": "#585",
+    "reason": "The existing Desktop bindings use their current path and crate names; only the SQLite storage type changes.",
+    "review": "Reconcile path and crate references in #585 and #589 without changing the existing Desktop migration.",
+    "sha256": "4acc7fab3208c102439f493f54f42ab7a5c5fcfeb940872f06031c0ecb5110a9"
   },
-  "cli/tests/scenario_a3028.rs": {
-    "owner": "#570",
-    "reason": "The relocated integration tests still isolate the current OPENSCQ30_DATABASE_PATH override.",
-    "review": "Remove or update the test override after the CLI database migration in #570.",
-    "sha256": "c28f8f917e0c86f1aa6e8e0edd7618569bb3711ba718a173457c0187e525e7b7"
+  "desktop/src/pilot/devices.rs": {
+    "owner": "#585",
+    "reason": "The existing Desktop bindings use their current path and crate names; only the SQLite storage type changes.",
+    "review": "Reconcile path and crate references in #585 and #589 without changing the existing Desktop migration.",
+    "sha256": "80a6ebef6294e99772426db1c5d9d8c2a5d82ba3b7767e62dd62883fe95abc85"
   },
-  "cli/tests/scenario_a3035.rs": {
-    "owner": "#570",
-    "reason": "The relocated integration tests still isolate the current OPENSCQ30_DATABASE_PATH override.",
-    "review": "Remove or update the test override after the CLI database migration in #570.",
-    "sha256": "c28f8f917e0c86f1aa6e8e0edd7618569bb3711ba718a173457c0187e525e7b7"
-  },
-  "cli/tests/scenario_a3062.rs": {
-    "owner": "#570",
-    "reason": "The relocated integration tests still isolate the current OPENSCQ30_DATABASE_PATH override.",
-    "review": "Remove or update the test override after the CLI database migration in #570.",
-    "sha256": "c28f8f917e0c86f1aa6e8e0edd7618569bb3711ba718a173457c0187e525e7b7"
-  },
-  "cli/tests/scenario_a3116.rs": {
-    "owner": "#570",
-    "reason": "The relocated integration tests still isolate the current OPENSCQ30_DATABASE_PATH override.",
-    "review": "Remove or update the test override after the CLI database migration in #570.",
-    "sha256": "c28f8f917e0c86f1aa6e8e0edd7618569bb3711ba718a173457c0187e525e7b7"
-  },
-  "cli/tests/scenario_a3931.rs": {
-    "owner": "#570",
-    "reason": "The relocated integration tests still isolate the current OPENSCQ30_DATABASE_PATH override.",
-    "review": "Remove or update the test override after the CLI database migration in #570.",
-    "sha256": "c28f8f917e0c86f1aa6e8e0edd7618569bb3711ba718a173457c0187e525e7b7"
-  },
-  "cli/tests/scenario_a3933.rs": {
-    "owner": "#570",
-    "reason": "The relocated integration tests still isolate the current OPENSCQ30_DATABASE_PATH override.",
-    "review": "Remove or update the test override after the CLI database migration in #570.",
-    "sha256": "c28f8f917e0c86f1aa6e8e0edd7618569bb3711ba718a173457c0187e525e7b7"
-  },
-  "cli/tests/scenario_a3944_family.rs": {
-    "owner": "#570",
-    "reason": "The relocated integration tests still isolate the current OPENSCQ30_DATABASE_PATH override.",
-    "review": "Remove or update the test override after the CLI database migration in #570.",
-    "sha256": "c28f8f917e0c86f1aa6e8e0edd7618569bb3711ba718a173457c0187e525e7b7"
-  },
-  "cli/tests/scenario_a3947_a3955.rs": {
-    "owner": "#570",
-    "reason": "The relocated integration tests still isolate the current OPENSCQ30_DATABASE_PATH override.",
-    "review": "Remove or update the test override after the CLI database migration in #570.",
-    "sha256": "c28f8f917e0c86f1aa6e8e0edd7618569bb3711ba718a173457c0187e525e7b7"
-  },
-  "cli/tests/scenario_a3949.rs": {
-    "owner": "#570",
-    "reason": "The relocated integration tests still isolate the current OPENSCQ30_DATABASE_PATH override.",
-    "review": "Remove or update the test override after the CLI database migration in #570.",
-    "sha256": "c28f8f917e0c86f1aa6e8e0edd7618569bb3711ba718a173457c0187e525e7b7"
-  },
-  "cli/tests/scenario_a3953.rs": {
-    "owner": "#570",
-    "reason": "The relocated integration tests still isolate the current OPENSCQ30_DATABASE_PATH override.",
-    "review": "Remove or update the test override after the CLI database migration in #570.",
-    "sha256": "c28f8f917e0c86f1aa6e8e0edd7618569bb3711ba718a173457c0187e525e7b7"
-  },
-  "cli/tests/scenario_a3954.rs": {
-    "owner": "#570",
-    "reason": "The relocated integration tests still isolate the current OPENSCQ30_DATABASE_PATH override.",
-    "review": "Remove or update the test override after the CLI database migration in #570.",
-    "sha256": "6a65586514cbfade6f7371ecbdd68c123415da52b17f0cff5671c680a701b35a"
-  },
-  "cli/tests/scenario_a3957.rs": {
-    "owner": "#570",
-    "reason": "The relocated integration tests still isolate the current OPENSCQ30_DATABASE_PATH override.",
-    "review": "Remove or update the test override after the CLI database migration in #570.",
-    "sha256": "c28f8f917e0c86f1aa6e8e0edd7618569bb3711ba718a173457c0187e525e7b7"
-  },
-  "cli/tests/scenario_d1202.rs": {
-    "owner": "#570",
-    "reason": "The relocated integration tests still isolate the current OPENSCQ30_DATABASE_PATH override.",
-    "review": "Remove or update the test override after the CLI database migration in #570.",
-    "sha256": "c28f8f917e0c86f1aa6e8e0edd7618569bb3711ba718a173457c0187e525e7b7"
-  },
-  "cli/tests/scenario_d1301.rs": {
-    "owner": "#570",
-    "reason": "The relocated integration tests still isolate the current OPENSCQ30_DATABASE_PATH override.",
-    "review": "Remove or update the test override after the CLI database migration in #570.",
-    "sha256": "c28f8f917e0c86f1aa6e8e0edd7618569bb3711ba718a173457c0187e525e7b7"
-  },
-  "cli/tests/scenario_dual_battery.rs": {
-    "owner": "#570",
-    "reason": "The relocated integration tests still isolate the current OPENSCQ30_DATABASE_PATH override.",
-    "review": "Remove or update the test override after the CLI database migration in #570.",
-    "sha256": "c28f8f917e0c86f1aa6e8e0edd7618569bb3711ba718a173457c0187e525e7b7"
-  },
-  "cli/tests/scenario_dual_with_peers.rs": {
-    "owner": "#570",
-    "reason": "The relocated integration tests still isolate the current OPENSCQ30_DATABASE_PATH override.",
-    "review": "Remove or update the test override after the CLI database migration in #570.",
-    "sha256": "c28f8f917e0c86f1aa6e8e0edd7618569bb3711ba718a173457c0187e525e7b7"
-  },
-  "cli/tests/scenario_separate_identity.rs": {
-    "owner": "#570",
-    "reason": "The relocated integration tests still isolate the current OPENSCQ30_DATABASE_PATH override.",
-    "review": "Remove or update the test override after the CLI database migration in #570.",
-    "sha256": "c28f8f917e0c86f1aa6e8e0edd7618569bb3711ba718a173457c0187e525e7b7"
+  "desktop/src/pilot/migration.rs": {
+    "owner": "#585",
+    "reason": "The existing Desktop bindings use their current path and crate names; only the SQLite storage type changes.",
+    "review": "Reconcile path and crate references in #585 and #589 without changing the existing Desktop migration.",
+    "sha256": "76237d5aa1209387a4ef6e419d981af6410a38e1e53a338308234d2a0d6cda91"
   },
   "desktop/tests/entrypoint.rs": {
     "owner": "#569",
-    "reason": "Negative compatibility test invokes or checks absence of the removed subcommand; existing Desktop aliases have separate scope.",
+    "reason": "Public executable regression tests explicitly reject the retired command and use the current shared crate for a temporary SQLite import.",
     "review": "Retain the negative test to prevent reintroduction of the removed subcommand; update remaining Desktop aliases in #579.",
-    "sha256": "e0c9fb2ce3e1695b50d35a6f59469048be757c0b4042d102dd519ddefb5ec973"
+    "sha256": "cdec65a0c2add25a70747e5b8cee4b120d628b5e1f800170b49621b140536a34"
   },
   "desktop/tests/windows_console.rs": {
     "owner": "#569",
@@ -473,11 +401,17 @@
     "review": "Recheck the credit and link whenever the text or location changes.",
     "sha256": "015efe9c4697f1ed79997d7043b8a5402502bdf324bec347c7b1f8326e75a6ca"
   },
+  "docs/build-release.md": {
+    "owner": "#570",
+    "reason": "The transition instructions identify the removed database override and distinguish the original-client path from the new CLI path.",
+    "review": "Retain the release migration notice and recheck other active commands in #592.",
+    "sha256": "1f50bdcabfd37384ec15e4a1985f61ed1562b211d2bbda01a34706665480ba1e"
+  },
   "docs/development.md": {
-    "owner": "#592",
-    "reason": "Runnable CLI scenario examples still use current Cargo names; independent Desktop/Android paths and installed-data names remain in their current contracts.",
-    "review": "Reconcile the current names after #570, #585, #587 and #589 in #592.",
-    "sha256": "980d7d36a5d7d56c4ce149e5fea6e458883ac3fe07c8b953460e88aba309a5cb"
+    "owner": "#570",
+    "reason": "Runnable examples use the current Cargo package names. Migration instructions identify the retired database override and distinguish the original-client path from the new CLI path.",
+    "review": "Retain the release migration notice and recheck other active commands in #592.",
+    "sha256": "4465315526925d04affc0a78194804584d00805fd0467772a04e04b30d655651"
   },
   "docs/evidence/431-android-a6-acceptance.md": {
     "owner": "#591",
@@ -509,6 +443,12 @@
     "review": "Keep historical evidence pinned; review active references again in #592.",
     "sha256": "7163043f75b458d1315a2fc333ca5eb3b339a66a164793f37463ed638c252519"
   },
+  "docs/model-parity-android.md": {
+    "owner": "#571",
+    "reason": "The Android SQLite path remains unchanged while its native storage type reference is updated.",
+    "review": "Update the Android database path in #571; preserve the schema evidence.",
+    "sha256": "5e22c217017e00ab9d9602784cac7dae5ffc95441322d33cada7f86403887f1e"
+  },
   "docs/model-parity-exceptions.md": {
     "owner": "#585",
     "reason": "Exception rows still point to current Desktop bindings.",
@@ -537,7 +477,7 @@
     "owner": "#593",
     "reason": "The registry keys name existing Android source paths for the staged session and package migrations.",
     "review": "Recompute on each path change and drop this entry with the last affected key in #587 and #591.",
-    "sha256": "19d8a7be69b4c8ed5e1a13890a2db0db0602ea232c6a8b4a21721972347b036e"
+    "sha256": "92f1e2e1da170a5b9cc6b59dd5647e9bed0edd84584a2ddf2cbb99adce73876a"
   },
   "scripts/dedup_metrics.py": {
     "owner": "#553",

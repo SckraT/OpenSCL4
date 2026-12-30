@@ -14,7 +14,7 @@ OPENSCL4_TEST_TRAY_WATCHER="$script_dir/test-linux-tray-watcher.py"
 check_cli() {
     local binary="$1" label="$2" config
     config="$(mktemp -d)"
-    local env=(env "OPENSCL4_CONFIG_DIR=$config" "OPENSCQ30_DATABASE_PATH=$config/database.sqlite")
+    local env=(env "OPENSCL4_CONFIG_DIR=$config" "OPENSCL4_DATABASE_PATH=$config/cli/database.sqlite")
 
     echo "Checking the command line of the $label"
     "$binary" --version | grep -Eq '^openscl4 [0-9]+\.[0-9]+\.[0-9]+$'
