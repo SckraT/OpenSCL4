@@ -36,6 +36,7 @@
 //! offer an editor that cannot reach the device.
 
 use std::{
+    collections::BTreeMap,
     sync::{
         Arc, Mutex, MutexGuard,
         atomic::{AtomicBool, Ordering},
@@ -104,6 +105,9 @@ pub(super) struct EqState {
     connected: bool,
     confirmed: Option<DeviceState>,
     pending: Option<Pending>,
+    /// A library write with an equalizer is already admitted; retain only positions changed after it.
+    library_generation: Option<u64>,
+    deferred_bands: BTreeMap<usize, i16>,
     outcome: EqOutcome,
     settle: Option<tokio::task::JoinHandle<()>>,
     /// Whether the page lists every factory preset instead of the first few.
@@ -117,6 +121,8 @@ impl EqState {
             connected: false,
             confirmed: None,
             pending: None,
+            library_generation: None,
+            deferred_bands: BTreeMap::new(),
             outcome: EqOutcome::None,
             settle: None,
             presets_expanded: false,
@@ -133,6 +139,10 @@ impl EqState {
         self.generation = view.generation;
         self.connected = matches!(view.connection, ConnectionState::Ready(_));
         self.confirmed = view.last_confirmed;
+        if new_generation || !self.connected {
+            self.library_generation = None;
+            self.deferred_bands.clear();
+        }
         if new_generation {
             self.outcome = EqOutcome::None;
         }
@@ -179,6 +189,13 @@ impl EqState {
     /// The accepted live position the confirmed state has not reported yet, shown separately from the confirmed
     /// curve until a fresh snapshot reports it or the settle deadline drops it.
     fn pending_curve(&self) -> Option<EqualizerSetting> {
+        if !self.deferred_bands.is_empty() {
+            let mut curve = self.shown_curve()?;
+            for (&band, &gain) in &self.deferred_bands {
+                *curve.volume_adjustments.get_mut(band)? = gain;
+            }
+            return Some(curve);
+        }
         self.pending.map(|pending| pending.setting)
     }
 
@@ -440,17 +457,88 @@ impl EqBinding {
         let Ok(gain) = i16::try_from(gain) else {
             return;
         };
+        if self.defer_positions(window, &[(band, gain)]) {
+            return;
+        }
         let Some(setting) = self.lock().curve_with(band, gain) else {
             return;
         };
         self.submit(window, setting, None);
     }
 
+    /// Keeps only the moved positions while a library curve is in flight. A whole curve constructed before the
+    /// preset completed would overwrite its other bands even though the session correctly orders the writes.
+    fn defer_positions(&self, window: &AppWindow, positions: &[(usize, i16)]) -> bool {
+        let mut state = self.lock();
+        if !state.connected
+            || state.library_generation != Some(state.generation)
+            || state.read_only()
+        {
+            return false;
+        }
+        let Some(mut curve) = state.pending_curve().or_else(|| state.shown_curve()) else {
+            return false;
+        };
+        for &(band, gain) in positions {
+            let Some(value) = curve.volume_adjustments.get_mut(band) else {
+                return false;
+            };
+            *value = gain;
+        }
+        curve.preset_id = equalizer::CUSTOM_PRESET_ID;
+        if !state
+            .model()
+            .is_some_and(|model| model.equalizer_is_writable(curve))
+        {
+            return false;
+        }
+        state.deferred_bands.extend(positions.iter().copied());
+        state.outcome = EqOutcome::None;
+        publish_eq(window, &state, self.numbers());
+        true
+    }
+
+    /// Starts an admitted saved-curve application. The session supersedes any older unsent live value; its
+    /// pending UI position must also be retired. New slider moves wait for this operation's confirmed curve.
+    pub(super) fn begin_library_curve(&self, window: &AppWindow, generation: u64) {
+        let mut state = self.lock();
+        state.pending = None;
+        state.abort_settle();
+        state.deferred_bands.clear();
+        state.library_generation = Some(generation);
+        state.outcome = EqOutcome::None;
+        publish_eq(window, &state, self.numbers());
+    }
+
+    /// Rebase only the positions changed during a library command on its latest confirmed snapshot. An old
+    /// completion or a lost/replaced generation cannot send them into the next connection.
+    pub(super) fn finish_library_curve(&self, window: &AppWindow, generation: u64) {
+        let curve = {
+            let mut state = self.lock();
+            if state.library_generation != Some(generation) || state.generation != generation {
+                return;
+            }
+            let curve = if state.connected && !state.deferred_bands.is_empty() {
+                state.pending_curve()
+            } else {
+                None
+            };
+            state.library_generation = None;
+            state.deferred_bands.clear();
+            curve
+        };
+        if let Some(curve) = curve {
+            self.submit(window, curve, None);
+        } else {
+            self.republish(window);
+        }
+    }
+
     /// Reads a typed value as the shared client rule parses it, then submits it.
     fn type_value(&self, window: &AppWindow, index: i32, text: &str) {
-        let Ok(band) = usize::try_from(index) else {
+        if index < 0 {
             return;
-        };
+        }
         let Some(equalizer) = self.lock().model().and_then(equalizer::core_equalizer) else {
             return;
         };
@@ -460,10 +548,7 @@ impl EqBinding {
             self.set_outcome(window, EqOutcome::Invalid);
             return;
         };
-        let Some(setting) = self.lock().curve_with(band, gain) else {
-            return;
-        };
-        self.submit(window, setting, None);
+        self.move_band(window, index, i32::from(gain));
     }
 
     /// Writes a flat user-defined curve through the same live equalizer value.
@@ -472,6 +557,10 @@ impl EqBinding {
             return;
         };
         let flat = vec![0; equalizer.band_hz.len()];
+        let positions = flat.iter().copied().enumerate().collect::<Vec<_>>();
+        if self.defer_positions(window, &positions) {
+            return;
+        }
         self.submit(window, equalizer::custom_curve(&flat), None);
     }
 
@@ -572,6 +661,8 @@ impl EqBinding {
         let mut state = self.lock();
         state.abort_settle();
         state.pending = None;
+        state.library_generation = None;
+        state.deferred_bands.clear();
     }
 
     fn set_outcome(&self, window: &AppWindow, outcome: EqOutcome) {

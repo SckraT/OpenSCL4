@@ -533,6 +533,7 @@ fn start(
         runtime.handle().clone(),
         dispatch.clone(),
         banner.clone(),
+        eq.clone(),
         transfer,
         notice_clock,
     );
@@ -5412,6 +5413,8 @@ mod tests {
 
     /// Every outbound frame a probe device received, with its command and body.
     type ProbeFrames = Arc<Mutex<Vec<([u8; 2], Vec<u8>)>>>;
+    type ProbeFault =
+        Arc<Mutex<Option<tokio::sync::mpsc::UnboundedSender<Result<Bytes, TransportError>>>>>;
 
     /// What the probe device answers to one read-only probe.
     #[derive(Clone, Copy)]
@@ -5429,6 +5432,7 @@ mod tests {
         battery: ProbeAnswer,
         charging: ProbeAnswer,
         sent: ProbeFrames,
+        fault: ProbeFault,
         /// Unrequested state frames the device pushes while the page's capture is on: a real device sends state
         /// notifications, and the unidentified page's capture export needs an exchange recorded after the page
         /// opened it.
@@ -5436,7 +5440,7 @@ mod tests {
     }
 
     impl ProbeDevice {
-        fn new(kind: ProbeKind, sent: ProbeFrames) -> Self {
+        fn new(kind: ProbeKind, sent: ProbeFrames, fault: ProbeFault) -> Self {
             let (state, battery) = match kind {
                 ProbeKind::Responding => (probe_state_body(), ProbeAnswer::Reply(&[3, 4])),
                 ProbeKind::Slow => (probe_state_body(), ProbeAnswer::Slow(&[3, 4], 600)),
@@ -5453,6 +5457,7 @@ mod tests {
                 battery,
                 charging: ProbeAnswer::Reply(&[1]),
                 sent,
+                fault,
                 announce,
             }
         }
@@ -5480,6 +5485,7 @@ mod tests {
             _: &ConnectTarget,
         ) -> Result<Box<dyn TransportLink>, TransportError> {
             let (replies, incoming) = tokio::sync::mpsc::unbounded_channel();
+            *self.fault.lock().expect("probe fault seam") = Some(replies.clone());
             // Unrequested state frames the session decodes while the capture is on: the unidentified page's export
             // has an exchange to carry even though the run itself was refused before any probe frame. They repeat
             // slowly, so the test does not depend on a single delay racing the page entry or the save.
@@ -5612,6 +5618,7 @@ mod tests {
     struct ProbeOpener {
         opens: AtomicUsize,
         sent: ProbeFrames,
+        fault: ProbeFault,
         kind: ProbeKind,
     }
 
@@ -5620,12 +5627,23 @@ mod tests {
             Self {
                 opens: AtomicUsize::new(0),
                 sent: Arc::new(Mutex::new(Vec::new())),
+                fault: Arc::default(),
                 kind,
             }
         }
 
         fn opens(&self) -> usize {
             self.opens.load(SeqCst)
+        }
+
+        fn disconnect(&self) {
+            self.fault
+                .lock()
+                .expect("probe fault seam")
+                .take()
+                .expect("probe device is connected")
+                .send(Err(TransportError::Disconnected))
+                .expect("the session receives the lost link");
         }
 
         fn sent(&self) -> Vec<([u8; 2], Vec<u8>)> {
@@ -5642,7 +5660,8 @@ mod tests {
                 let model = entry.model;
                 return Box::pin(async move { lifecycle::start_virtual_session(model) });
             }
-            let device = ProbeDevice::new(self.kind, Arc::clone(&self.sent));
+            let device =
+                ProbeDevice::new(self.kind, Arc::clone(&self.sent), Arc::clone(&self.fault));
             Box::pin(async move {
                 Ok(SessionRunner::start_with_policy(
                     device,
@@ -5807,6 +5826,17 @@ mod tests {
             }
         }
 
+        // A completed review is still exportable after the link fails. The archive owns the captured
+        // exchange rather than requiring a second connection to reconstruct it.
+        opener.disconnect();
+        wait(&window, &events, "the lost probe connection", |window| {
+            window.global::<AppState>().get_connection() != ConnectionView::Connected
+        });
+        assert_eq!(
+            crate::DiagnosticStep::Review,
+            window.global::<AppState>().get_diagnostic_step()
+        );
+
         // The note is user text: it reaches the local manifest and is never derived from the device.
         actions.invoke_diagnostic_note("left earbud pops".into());
         actions.invoke_diagnostic_save_zip();
@@ -5857,6 +5887,10 @@ mod tests {
         assert!(
             !text.contains(&hex_text(PROBE_SERIAL)),
             "the serial's hexadecimal form never reaches the archive"
+        );
+        assert!(
+            !text.contains("PRB001") && !text.contains(&hex_text("PRB001")),
+            "the target identifier is absent after link loss"
         );
         // The run writes nothing to the device: every frame the probe device received is a read command.
         let sent = opener.sent();
@@ -7724,7 +7758,11 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             }
             let data = data?;
             if let Some(frame) = recorded_frame(&data) {
-                self.ledger.received.lock().expect("the reply record is not poisoned").push(frame);
+                self.ledger
+                    .received
+                    .lock()
+                    .expect("the reply record is not poisoned")
+                    .push(frame);
             }
             let overrides = self
                 .ledger

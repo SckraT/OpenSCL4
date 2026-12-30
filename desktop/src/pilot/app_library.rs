@@ -79,6 +79,7 @@ pub(super) struct LibraryBinding {
     runtime: tokio::runtime::Handle,
     dispatch: Dispatch,
     banner: BannerBinding,
+    eq: super::app_eq::EqBinding,
     /// The platform dialogs and clipboard of the transfer panels.
     transfer: app_transfer::Setup,
     epoch: u64,
@@ -137,12 +138,17 @@ pub(super) struct LibraryBinding {
 }
 
 impl LibraryBinding {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the bindings share one session and one equalizer queue"
+    )]
     pub(super) fn new(
         store: profiles::Store,
         session: SessionRef,
         runtime: tokio::runtime::Handle,
         dispatch: Dispatch,
         banner: BannerBinding,
+        eq: super::app_eq::EqBinding,
         transfer: app_transfer::Setup,
         notice_clock: TrayNoticeClock,
     ) -> Self {
@@ -156,6 +162,7 @@ impl LibraryBinding {
             runtime,
             dispatch,
             banner,
+            eq,
             transfer,
             epoch: 0,
             generation: 0,
@@ -808,6 +815,9 @@ impl LibraryBinding {
                 return false;
             }
         };
+        if values.equalizer.is_some() {
+            self.eq.begin_library_curve(window, generation);
+        }
         self.busy = true;
         self.pending = Some(token);
         self.waiting = Some(waiting);
@@ -825,9 +835,18 @@ impl LibraryBinding {
 
     /// Publishes the typed end of one library command.
     pub(super) fn apply_report(&mut self, window: &AppWindow, report: audio::Report) {
+        // An older generation's completion cannot clear a new library command or release its waiting bands.
+        if self
+            .pending
+            .as_ref()
+            .is_none_or(|token| token.generation() != report.generation)
+        {
+            return;
+        }
         let Some(token) = self.pending.take() else {
             return;
         };
+        let generation = report.generation;
         let requested = self.pending_values.take();
         let requested_revision = self.pending_preset_revision.take();
         self.busy = false;
@@ -902,6 +921,7 @@ impl LibraryBinding {
                 }
             }
         }
+        self.eq.finish_library_curve(window, generation);
     }
 
     /// Saves the confirmed mode and curve as a quick preset, or replaces the saved values of an existing name.
