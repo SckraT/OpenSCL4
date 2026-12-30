@@ -225,11 +225,15 @@ export component PresetsPage inherits VerticalLayout {
             text: @tr("The device confirmed these settings before the application stopped: {}.", AppState.preset-confirmed);
         }
         if AppState.preset-cards.length == 0: EmptyPresets { }
-        // set widths: the cards wrap, and need to know their width to know their height
-        if AppState.preset-cards.length > 0: cards := FlexboxLayout {
+        // Unlike a wrapping flex, a grid measures each row at the assigned column width. Its
+        // height includes every row, including an incomplete final row, so the window's scroll
+        // can reach the last card. Keep a single repeater when the number of columns changes.
+        if AppState.preset-cards.length > 0: cards := GridLayout {
             spacing: 16px;
-            for card in AppState.preset-cards: PresetCardView {
+            for card[index] in AppState.preset-cards: PresetCardView {
                 card: card;
+                row: root.wide ? floor(index / 2) : index;
+                col: root.wide ? mod(index, 2) : 0;
                 width: root.wide ? (cards.width - 16px) / 2 : cards.width;
             }
         }
