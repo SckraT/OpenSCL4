@@ -1,7 +1,6 @@
 package com.oppzippy.openscq30.features.autoconnect
 
 import com.oppzippy.openscq30.features.modular.DISCONNECTED_FAILURE
-import com.oppzippy.openscq30.features.modular.FakeModularSessionBridge
 import com.oppzippy.openscq30.features.modular.FakeModularSessions
 import com.oppzippy.openscq30.features.modular.ModularDeviceService
 import com.oppzippy.openscq30.features.modular.ModularPilotUiState
@@ -40,27 +39,29 @@ import org.junit.Test
 class AutoConnectCoordinatorOrderingTest {
     @Test
     fun aDelayedReadyNotificationDoesNotInvalidateTheDisplayedSession() = runTest {
-        withQueuedReady { coordinator, manual, first ->
+        withQueuedReady { coordinator, manual, bridges ->
             assertTrue(manual.runLast())
-            val shown = coordinator.pilotState.value
+            val applications = coordinator.presetApplications
+            val shown = applications.current
             assertTrue(coordinator.sessionView.value.connection is ModularConnection.Ready)
             assertTrue(shown.sessionToken != null)
             manual.runAll()
-            assertEquals(shown.sequence, coordinator.pilotState.value.sequence)
+            assertEquals(shown.sequence, applications.current.sequence)
 
             // A genuinely newer revision still advances the surface exactly once.
-            first.emitReady()
+            bridges.last().emitReady()
             manual.runAll()
-            assertEquals(shown.sequence + 1, coordinator.pilotState.value.sequence)
+            assertEquals(shown.sequence + 1, applications.current.sequence)
         }
     }
 
     @Test
     fun aFastDisconnectIsNotHiddenByTheStaleReadyTheAttemptCaptured() = runTest {
-        withQueuedReady { coordinator, manual, first ->
+        withQueuedReady { coordinator, manual, bridges ->
             // The link drops immediately after the first Ready. The service's latest revision is now Failed
             // while the attempt's captured Ready is still waiting in the queue; its collector event is
             // delayed until after the outcome.
+            val first = bridges.last()
             first.emit(failedView(first.current.revision + 1uL, DISCONNECTED_FAILURE, snapshot()))
             manual.runLast()
 
@@ -73,7 +74,7 @@ class AutoConnectCoordinatorOrderingTest {
     }
 
     private fun TestScope.withQueuedReady(
-        check: (AutoConnectCoordinator, ManualDispatcher, FakeModularSessionBridge) -> Unit,
+        check: (AutoConnectCoordinator, ManualDispatcher, FakeModularSessions) -> Unit,
     ) {
         val manual = ManualDispatcher()
         val scope = CoroutineScope(SupervisorJob() + manual)
@@ -96,7 +97,7 @@ class AutoConnectCoordinatorOrderingTest {
             // The forwarding collector and the attempt share the dispatcher: run the attempt first so it
             // captures the Ready revision and queues its outcome.
             assertTrue(manual.runLast())
-            check(coordinator, manual, first)
+            check(coordinator, manual, bridges)
         } finally {
             scope.cancel()
         }
