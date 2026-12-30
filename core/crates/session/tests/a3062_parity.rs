@@ -30,14 +30,14 @@ mod tests {
     use openscl4_protocol::{Direction, encode_frame};
     use openscl4_session::{
         CommandError, CommandOutcome, ConnectionState, DeviceState, DispatchError, IoStage, PeerId,
-        ReconnectPolicy, SessionCommand, SessionError, SessionHandle, SessionRunner,
+        ReconnectPolicy, SessionCommand, SessionError, SessionEvent, SessionHandle, SessionRunner,
     };
     use openscl4_transport::{
         ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink,
         TransportProvider,
     };
     use openscl4_transport_mock::VirtualA3062;
-    use tokio::sync::{mpsc, watch};
+    use tokio::sync::{broadcast::error::RecvError, mpsc, watch};
 
     use super::capture_replay::{Exchange, Replay};
 
@@ -1087,6 +1087,7 @@ mod tests {
             .await
             .expect("first link")
             .generation;
+        let mut events = handle.events();
         let pending = handle
             .dispatch_in_generation(
                 SessionCommand::ForgetPeer {
@@ -1095,6 +1096,7 @@ mod tests {
                 old,
             )
             .expect("queue the forget");
+        let forget_id = pending.id();
         assert_eq!(pending.wait().await, Err(CommandError::Disconnected));
 
         let current = handle
@@ -1120,6 +1122,20 @@ mod tests {
             vec![FORGET_COMMAND]
         );
         handle.close().await.expect("release the link");
+
+        // A subscriber must see exactly one completion, even across recovery and shutdown.
+        let mut completions = Vec::new();
+        loop {
+            match events.recv().await {
+                Ok(SessionEvent::CommandCompleted { id, result }) if id == forget_id => {
+                    completions.push(result);
+                }
+                Ok(_) => {}
+                Err(RecvError::Closed) => break,
+                Err(RecvError::Lagged(count)) => panic!("missed {count} session events"),
+            }
+        }
+        assert_eq!(completions, [Err(CommandError::Disconnected)]);
     }
 
     #[derive(Clone, Copy)]
