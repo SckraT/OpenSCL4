@@ -968,6 +968,11 @@ impl LibraryBinding {
                 state.set_preset_selection_expired(false);
                 self.publish(window);
             }
+            Err(profiles::LibraryError::UnknownPreset) => {
+                state.set_creating_preset(false);
+                state.set_preset_create_problem(0);
+                self.reject_preset_selection(window);
+            }
             Err(error) => self.show_store_error(window, &error),
         }
     }
@@ -1245,9 +1250,13 @@ impl LibraryBinding {
             library.reload_preset(model, name, current)
         }) {
             Ok(()) => {
+                window
+                    .global::<AppState>()
+                    .set_preset_selection_expired(false);
                 toast(window, ToastKind::PresetLoaded);
                 self.publish(window);
             }
+            Err(profiles::LibraryError::UnknownPreset) => self.reject_preset_selection(window),
             Err(error) => self.show_store_error(window, &error),
         }
     }

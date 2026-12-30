@@ -10876,7 +10876,10 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         shown
     }
 
-    fn recreate_preset_externally(store: &openscl4_profiles::ProfileStore, name: &str) {
+    fn remove_preset_externally(
+        store: &openscl4_profiles::ProfileStore,
+        name: &str,
+    ) -> openscl4_profiles::ProfileLibrary {
         let saved = store.load_versioned_library().unwrap().unwrap().library;
         let mut removed = saved.clone();
         removed
@@ -10884,7 +10887,55 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             .quick_presets
             .retain(|p| p.key.model != "A3954" || p.key.name != name);
         store.replace_library(&removed).unwrap();
+        saved
+    }
+
+    fn recreate_preset_externally(store: &openscl4_profiles::ProfileStore, name: &str) {
+        let saved = remove_preset_externally(store, name);
         store.replace_library(&saved).unwrap();
+    }
+
+    #[test]
+    fn a_recreated_preset_cannot_be_overwritten_by_the_old_replace_dialog() {
+        let (directory, window, _events, _opener) = migrated_window();
+        let actions = window.global::<Actions>();
+        let state = window.global::<AppState>();
+        let store = openscl4_profiles::ProfileStore::new(super::super::migration::destination(
+            directory.path(),
+        ));
+        let shown = displayed_preset(&window, PRESET);
+        state.set_creating_preset(true);
+        actions.invoke_preset_create(PRESET.into(), false);
+        assert_eq!(state.get_preset_create_problem(), 2);
+        recreate_preset_externally(&store, PRESET);
+        let before = store.load_versioned_library().unwrap();
+        actions.invoke_preset_create(PRESET.into(), true);
+        assert!(state.get_preset_selection_expired());
+        assert!(!state.get_creating_preset());
+        assert_eq!(state.get_preset_create_problem(), 0);
+        assert_ne!(shown, displayed_preset(&window, PRESET));
+        assert_eq!(store.load_versioned_library().unwrap(), before);
+        super::stop();
+    }
+
+    #[test]
+    fn loading_a_deleted_preset_closes_the_expired_editor() {
+        let (directory, window, _events, _opener) = migrated_window();
+        let actions = window.global::<Actions>();
+        let state = window.global::<AppState>();
+        let store = openscl4_profiles::ProfileStore::new(super::super::migration::destination(
+            directory.path(),
+        ));
+        actions.invoke_preset_edit(PRESET.into());
+        assert_eq!(state.get_editing_preset(), PRESET);
+        remove_preset_externally(&store, PRESET);
+        let before = store.load_versioned_library().unwrap();
+        actions.invoke_preset_load(PRESET.into());
+        assert!(state.get_preset_selection_expired());
+        assert!(state.get_editing_preset().is_empty());
+        assert_eq!(preset_card_status(&window, PRESET), None);
+        assert_eq!(store.load_versioned_library().unwrap(), before);
+        super::stop();
     }
 
     #[test]
