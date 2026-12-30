@@ -419,6 +419,8 @@ pub(super) enum ProfileWriteError {
     PresetNotFound,
     /// The displayed record was replaced before confirmation.
     StaleStoredPreset,
+    /// The saved curve or its resolved name changed after the catalog was published.
+    StaleProfile,
     /// The session moved on while waiting for the store.
     StaleSession,
 }
@@ -475,20 +477,47 @@ fn clear_preset_deletion(library: &mut ProfileLibrary, model: &str, name: &str) 
         .retain(|key| !(models_match(&key.model, model) && key.name == name));
 }
 
-/// Resolve every name under the store lock. An ambiguous key aborts the
-/// entire batch, including any pending changes to deletion markers.
+/// A background legacy merge can change the store without changing a session revision.
+/// Compare just the affected model and key, using the same model aliases as the catalog.
+fn profile_matches(
+    shown: &[(String, Vec<i16>)],
+    current: &ProfileSnapshot,
+    model: &str,
+    name: &str,
+) -> bool {
+    let displayed = shown
+        .iter()
+        .filter(|(key, _)| key == name)
+        .map(|(_, curve)| curve);
+    let stored = current
+        .equalizer_profiles
+        .iter()
+        .filter(|profile| models_match(&profile.key.model, model) && profile.key.name == name)
+        .map(|profile| &profile.volume_adjustments);
+    displayed.eq(stored)
+}
+
+/// Resolve every name under the store lock. An ambiguous or changed key aborts
+/// the entire batch, including any pending changes to deletion markers.
 fn write_equalizer_profiles<'a>(
     store: &str,
     model: &str,
+    shown: &[(String, Vec<i16>)],
     updates: impl IntoIterator<Item = (&'a str, Vec<i16>)>,
 ) -> Result<(), ProfileWriteError> {
-    let mut result = Err(ProfileWriteError::InvalidValue);
+    let mut result = Err(ProfileWriteError::StaleProfile);
     update_library(store, |current| {
         let mut library = current
             .map(|versioned| versioned.library.clone())
             .unwrap_or_default();
         for (requested, values) in updates {
-            let name = profile_write_name(
+            let Some(name) =
+                profile_write_name(requested, shown.iter().map(|(key, _)| key.as_str()))
+            else {
+                result = Err(ProfileWriteError::InvalidValue);
+                return None;
+            };
+            let current = profile_write_name(
                 requested,
                 library
                     .snapshot
@@ -496,9 +525,11 @@ fn write_equalizer_profiles<'a>(
                     .iter()
                     .filter(|profile| models_match(&profile.key.model, model))
                     .map(|profile| profile.key.name.as_str()),
-            )?
-            .to_owned();
-            clear_profile_deletion(&mut library, model, &name);
+            );
+            if current != Some(name) || !profile_matches(shown, &library.snapshot, model, name) {
+                return None;
+            }
+            clear_profile_deletion(&mut library, model, name);
             let profiles = &mut library.snapshot.equalizer_profiles;
             if let Some(existing) = profiles
                 .iter_mut()
@@ -509,7 +540,7 @@ fn write_equalizer_profiles<'a>(
                 profiles.push(EqualizerProfile {
                     key: ProfileKey {
                         model: stored_model_code(model).to_owned(),
-                        name,
+                        name: name.to_owned(),
                     },
                     volume_adjustments: values,
                 });
@@ -525,6 +556,7 @@ fn write_equalizer_profiles<'a>(
 pub(super) fn save_equalizer_profile(
     store: &str,
     state: &DeviceState,
+    shown: &[(String, Vec<i16>)],
     name: &str,
 ) -> Result<(), ProfileWriteError> {
     if name.trim().is_empty() {
@@ -534,7 +566,7 @@ pub(super) fn save_equalizer_profile(
     if curve.is_empty() {
         return Err(ProfileWriteError::InvalidValue);
     }
-    write_equalizer_profiles(store, state.model.code(), [(name, curve)])
+    write_equalizer_profiles(store, state.model.code(), shown, [(name, curve)])
 }
 
 /// Deletes the named saved profile of one model and records its key as deleted.
@@ -544,12 +576,20 @@ pub(super) fn save_equalizer_profile(
 pub(super) fn delete_equalizer_profile(
     store: &str,
     model: &str,
+    shown: &[(String, Vec<i16>)],
     name: &str,
 ) -> Result<(), ProfileWriteError> {
     // Older versions accepted even whitespace-only names. A delete targets
     // the precise stored key, never the canonical spelling of another record.
+    let mut result = Ok(());
     update_library(store, |current| {
-        let mut library = current?.library.clone();
+        let mut library = current
+            .map(|versioned| versioned.library.clone())
+            .unwrap_or_default();
+        if !profile_matches(shown, &library.snapshot, model, name) {
+            result = Err(ProfileWriteError::StaleProfile);
+            return None;
+        }
         let mut removed = Vec::new();
         library.snapshot.equalizer_profiles.retain(|profile| {
             let matches = models_match(&profile.key.model, model) && profile.key.name == name;
@@ -564,7 +604,8 @@ pub(super) fn delete_equalizer_profile(
         clear_profile_deletion(&mut library, model, name);
         library.deleted_equalizer_profiles.extend(removed);
         Some(library)
-    })
+    })?;
+    result
 }
 
 /// Validates and imports a JSON profile document into the model's library.
@@ -574,6 +615,7 @@ pub(super) fn delete_equalizer_profile(
 pub(super) fn import_equalizer_profiles(
     store: &str,
     state: &DeviceState,
+    shown: &[(String, Vec<i16>)],
     document: &str,
 ) -> Result<(), ProfileWriteError> {
     let (band_count, fraction_digits, min, max) =
@@ -587,7 +629,7 @@ pub(super) fn import_equalizer_profiles(
     };
     let validated =
         validated_import(&parsed, &constraints).ok_or(ProfileWriteError::InvalidValue)?;
-    write_equalizer_profiles(store, state.model.code(), validated)
+    write_equalizer_profiles(store, state.model.code(), shown, validated)
 }
 
 /// Reads every stored quick preset of one model as JSON for the profile editor.

@@ -1023,7 +1023,9 @@ impl ModularSessionService {
                     },
                 }
             }
-            Command::Local(local) => self.apply_local_write(session_token, &state, local)?,
+            Command::Local(local) => {
+                self.apply_local_write(session_token, &state, &readout, local)?
+            }
         };
         remember_confirmed_strengths(&self.inner, session_token, &handle);
         Ok(result)
@@ -1261,39 +1263,33 @@ impl ModularSessionService {
     /// Executes one local profile command against the migrated versioned store.
     ///
     /// The caller holds the write execution right and has already validated the
-    /// session token, revision and catalog value. A successful change updates the
-    /// read-out and publishes one new boundary revision carrying the refreshed
-    /// catalog, so the screen reloads saved profiles, export choices and output.
+    /// session token, revision and catalog value. Both a successful edit and a
+    /// conflict with an independent store writer publish the current catalog.
     fn apply_local_write(
         &self,
         current_token: u64,
         state: &DeviceState,
+        readout: &Readout,
         local: openscq30_lib::client::catalog::LocalWrite,
     ) -> Result<ModularWriteResult, ModularServiceError> {
         use openscq30_lib::client::catalog::LocalWrite;
         let epoch = lock(&self.inner.state)
             .accepted_epoch
             .unwrap_or(current_token);
-        match local {
+        let shown = readout
+            .profiles
+            .as_deref()
+            .ok_or(ModularServiceError::ProfileStoreUnavailable)?;
+        let store = self.profile_store_path()?;
+        let result = match local {
             LocalWrite::SaveProfile(name) => {
-                let store = self.profile_store_path()?;
-                if let Err(error) = profiles::save_equalizer_profile(&store, state, &name) {
-                    return local_write_error(error);
-                }
+                profiles::save_equalizer_profile(&store, state, shown, &name)
             }
             LocalWrite::DeleteProfile(name) => {
-                let store = self.profile_store_path()?;
-                if let Err(error) =
-                    profiles::delete_equalizer_profile(&store, state.model.code(), &name)
-                {
-                    return local_write_error(error);
-                }
+                profiles::delete_equalizer_profile(&store, state.model.code(), shown, &name)
             }
             LocalWrite::ImportProfiles(document) => {
-                let store = self.profile_store_path()?;
-                if let Err(error) = profiles::import_equalizer_profiles(&store, state, &document) {
-                    return local_write_error(error);
-                }
+                profiles::import_equalizer_profiles(&store, state, shown, &document)
             }
             LocalWrite::SelectExportProfiles(names) => {
                 let mut service_state = lock(&self.inner.state);
@@ -1309,7 +1305,12 @@ impl ModularSessionService {
                     });
                 }
                 service_state.readout.export_selection = names;
+                Ok(())
             }
+        };
+        match result {
+            Ok(()) | Err(ProfileWriteError::StaleProfile) => {}
+            Err(error) => return local_write_error(error),
         }
         {
             let mut service_state = lock(&self.inner.state);
@@ -1317,7 +1318,10 @@ impl ModularSessionService {
         }
         let snapshot =
             publish_local_revision(&self.inner, epoch).ok_or(ModularServiceError::NotReady)?;
-        Ok(ModularWriteResult::Applied { snapshot })
+        match result {
+            Ok(()) => Ok(ModularWriteResult::Applied { snapshot }),
+            Err(error) => local_write_error(error),
+        }
     }
 
     fn profile_store_path(&self) -> Result<String, ModularServiceError> {
@@ -1585,6 +1589,9 @@ fn local_write_error(error: ProfileWriteError) -> Result<ModularWriteResult, Mod
         ProfileWriteError::PresetNotFound => Err(ModularServiceError::StoredPresetNotFound),
         ProfileWriteError::StaleStoredPreset => Ok(ModularWriteResult::Rejected {
             reason: ModularRejection::StaleStoredPreset,
+        }),
+        ProfileWriteError::StaleProfile => Ok(ModularWriteResult::Rejected {
+            reason: ModularRejection::StaleRevision,
         }),
         ProfileWriteError::StaleSession => Ok(ModularWriteResult::Rejected {
             reason: ModularRejection::StaleSession,
