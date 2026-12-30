@@ -111,6 +111,8 @@ pub(super) struct LibraryBinding {
     export_unchecked: Vec<String>,
     /// The preset the editor is open for.
     editing: Option<String>,
+    /// Keep the version offered for replacement even if another action refreshes the library.
+    replacing: Option<PresetTarget>,
     /// How many enabled fields of the edited or last applied preset are outside the pilot's write.
     skipped: i32,
     /// The last preset application stopped before confirming every field.
@@ -175,6 +177,7 @@ impl LibraryBinding {
             note: None,
             export_unchecked: Vec::new(),
             editing: None,
+            replacing: None,
             skipped: 0,
             partial: false,
             preset_confirmed: Vec::new(),
@@ -218,6 +221,7 @@ impl LibraryBinding {
         self.note = None;
         self.export_unchecked.clear();
         self.editing = None;
+        self.replacing = None;
         self.skipped = 0;
         self.partial = false;
         self.preset_confirmed.clear();
@@ -939,36 +943,40 @@ impl LibraryBinding {
             window.global::<AppState>().set_preset_create_problem(1);
             return;
         };
-        let Some(existing) = self.existing_preset(model, name) else {
-            return;
-        };
         let state = window.global::<AppState>();
-        if existing && !replace {
-            state.set_preset_existing(name.into());
-            state.set_preset_create_problem(2);
-            return;
-        }
-
         let current = self.current();
+        let expired = replace
+            && state.get_preset_create_problem() == 2
+            && self.replacing.as_ref() != Some(&self.preset_target(model, name));
         let result = self.update_library(model, Some(name), |library| {
-            if existing {
+            if expired {
+                Err(profiles::LibraryError::UnknownPreset)
+            } else if replace {
                 library.reload_preset(model, name, current)
             } else {
-                library.save_preset(model, name, current)
+                library.insert_preset(model, name, current)
             }
         });
         match result {
             Ok(()) => {
                 // Open the new preset's editor so the user can adjust the fields included by default.
-                if !existing {
+                if !replace {
                     self.editing = Some(name.to_owned());
                 }
+                self.replacing = None;
                 state.set_creating_preset(false);
                 state.set_preset_create_problem(0);
                 state.set_preset_selection_expired(false);
                 self.publish(window);
             }
+            Err(profiles::LibraryError::PresetExists) => {
+                self.replacing = Some(self.preset_target(model, name));
+                state.set_preset_existing(name.into());
+                state.set_preset_create_problem(2);
+                self.publish(window);
+            }
             Err(profiles::LibraryError::UnknownPreset) => {
+                self.replacing = None;
                 state.set_creating_preset(false);
                 state.set_preset_create_problem(0);
                 self.reject_preset_selection(window);
@@ -1376,17 +1384,6 @@ impl LibraryBinding {
     fn set_note(&mut self, window: &AppWindow, note: TransferNote, count: i32) {
         self.note = Some((note, count));
         self.publish_transfer(window);
-    }
-
-    /// Whether a preset of `name` is already saved for the confirmed model, or `None` when no model is confirmed.
-    fn existing_preset(&self, model: ModelDriver, name: &str) -> Option<bool> {
-        self.model?;
-        Some(
-            self.library
-                .presets(model)
-                .iter()
-                .any(|preset| preset.key.name == name),
-        )
     }
 
     /// Shows a store failure as a localized transfer note.

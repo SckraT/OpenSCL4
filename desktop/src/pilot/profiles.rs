@@ -67,6 +67,8 @@ pub(super) enum LibraryError {
     EmptyName,
     /// The confirmed state has neither a sound mode nor a curve to save.
     EmptyPreset,
+    /// Creating a preset found a saved record that needs explicit replacement.
+    PresetExists,
     /// A profile in an imported file is not usable with the confirmed model.
     InvalidProfile,
     /// The preset an editor action names is not stored.
@@ -84,6 +86,7 @@ impl LibraryError {
             Self::Migration(code) => (*code).to_string(),
             Self::EmptyName => "ProfileStore(EmptyName)".to_string(),
             Self::EmptyPreset => "ProfileStore(EmptyPreset)".to_string(),
+            Self::PresetExists => "ProfileStore(PresetExists)".to_string(),
             Self::InvalidProfile => "ProfileStore(InvalidProfile)".to_string(),
             Self::UnknownPreset => "ProfileStore(UnknownPreset)".to_string(),
             Self::NoEqualizer => "ProfileStore(NoEqualizer)".to_string(),
@@ -292,22 +295,53 @@ impl Library {
         Ok(changed)
     }
 
-    /// Saves the current sound mode and curve as a quick preset, or replaces an existing name's values.
+    fn capture_preset(
+        model: ModelDriver,
+        name: &str,
+        current: Current,
+    ) -> Result<QuickPreset, LibraryError> {
+        let name = checked_name(name)?;
+        let fields = fields_of(current);
+        if fields.is_empty() {
+            return Err(LibraryError::EmptyPreset);
+        }
+        Ok(QuickPreset {
+            key: key(model, name),
+            fields,
+        })
+    }
+
+    /// Only the record present under the store lock can decide whether Create
+    /// must offer Replace. A conflict refreshes the window's saved revision.
+    pub(super) fn insert_preset(
+        &mut self,
+        model: ModelDriver,
+        name: &str,
+        current: Current,
+    ) -> Result<(), LibraryError> {
+        let preset = Self::capture_preset(model, name, current)?;
+        self.update_snapshot(None, |snapshot| {
+            if snapshot
+                .quick_preset(&preset.key.model, &preset.key.name)
+                .is_some()
+            {
+                return false;
+            }
+            snapshot.quick_presets.push(preset);
+            true
+        })?
+        .then_some(())
+        .ok_or(LibraryError::PresetExists)
+    }
+
+    /// The comparison window saves or replaces the full preset in one step.
     pub(super) fn save_preset(
         &mut self,
         model: ModelDriver,
         name: &str,
         current: Current,
     ) -> Result<(), LibraryError> {
-        let name = checked_name(name)?;
-        let fields = fields_of(current);
-        if fields.is_empty() {
-            return Err(LibraryError::EmptyPreset);
-        }
-        let preset = QuickPreset {
-            key: key(model, name),
-            fields,
-        };
+        let preset = Self::capture_preset(model, name, current)?;
         self.update_snapshot(None, |snapshot| {
             let saved = &mut snapshot.quick_presets;
             match saved.iter_mut().find(|entry| entry.key == preset.key) {

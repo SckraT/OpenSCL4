@@ -10896,7 +10896,86 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     }
 
     #[test]
+    fn a_preset_created_elsewhere_requires_confirmation_before_replacement() {
+        let (directory, window, events, _opener) = migrated_window();
+        let actions = window.global::<Actions>();
+        let state = window.global::<AppState>();
+        let store = openscl4_profiles::ProfileStore::new(super::super::migration::destination(
+            directory.path(),
+        ));
+        let read = || store.load_versioned_library().unwrap().unwrap();
+        actions.invoke_apply_preset(PRESET.into());
+        wait(&window, &events, "the applied record", |w| {
+            preset_card_status(w, PRESET) == Some(2)
+        });
+        let applied = displayed_preset(&window, PRESET);
+        state.set_creating_preset(true);
+
+        // The name was free when the dialog opened. A second writer takes it first.
+        let mut latest = read().library;
+        let mut other = latest
+            .snapshot
+            .quick_preset("A3954", PRESET)
+            .unwrap()
+            .clone();
+        other.key.name = "Дома".into();
+        let curve = other
+            .fields
+            .iter_mut()
+            .find(|f| f.setting_id == "volumeAdjustments")
+            .unwrap();
+        curve.is_enabled = false;
+        curve.value = openscl4_profiles::PresetValue::I16Vec(vec![25; 10]);
+        latest.snapshot.quick_presets.push(other);
+        store.replace_library(&latest).unwrap();
+        let before = read();
+        assert_eq!(preset_card_status(&window, "Дома"), None);
+
+        actions.invoke_preset_create(" Дома ".into(), false);
+        assert_eq!(state.get_preset_create_problem(), 2);
+        assert_eq!(state.get_preset_existing(), "Дома");
+        assert!(state.get_creating_preset());
+        assert!(state.get_editing_preset().is_empty());
+        assert_eq!(read(), before);
+        assert_eq!(displayed_preset(&window, PRESET), applied);
+        assert_preset_mark(&window, Some(TrayPresetState::AppliedLast));
+        let shown = displayed_preset(&window, "Дома");
+
+        actions.invoke_preset_create(" Дома ".into(), true);
+        assert!(!state.get_creating_preset());
+        assert!(!state.get_preset_selection_expired());
+        assert_ne!(displayed_preset(&window, "Дома"), shown);
+        let after = read();
+        let replaced = after
+            .library
+            .snapshot
+            .quick_preset("A3954", "Дома")
+            .unwrap();
+        let curve = replaced
+            .fields
+            .iter()
+            .find(|f| f.setting_id == "volumeAdjustments")
+            .unwrap();
+        assert!(!curve.is_enabled);
+        assert_ne!(
+            curve.value,
+            openscl4_profiles::PresetValue::I16Vec(vec![25; 10])
+        );
+        assert_preset_mark(&window, Some(TrayPresetState::AppliedLast));
+        super::stop();
+    }
+
+    #[test]
     fn a_recreated_preset_cannot_be_overwritten_by_the_old_replace_dialog() {
+        assert_old_replace_dialog_refused(false);
+    }
+
+    #[test]
+    fn a_profile_refresh_cannot_retarget_an_open_preset_replace_dialog() {
+        assert_old_replace_dialog_refused(true);
+    }
+
+    fn assert_old_replace_dialog_refused(refresh: bool) {
         let (directory, window, _events, _opener) = migrated_window();
         let actions = window.global::<Actions>();
         let state = window.global::<AppState>();
@@ -10908,6 +10987,10 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         actions.invoke_preset_create(PRESET.into(), false);
         assert_eq!(state.get_preset_create_problem(), 2);
         recreate_preset_externally(&store, PRESET);
+        if refresh {
+            actions.invoke_eq_save("Saved curve".into(), false);
+            assert_ne!(shown, displayed_preset(&window, PRESET));
+        }
         let before = store.load_versioned_library().unwrap();
         actions.invoke_preset_create(PRESET.into(), true);
         assert!(state.get_preset_selection_expired());
