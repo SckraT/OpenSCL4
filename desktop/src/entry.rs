@@ -41,7 +41,7 @@ pub fn main_entry() -> ExitCode {
 fn window() -> ExitCode {
     #[cfg(all(windows, not(debug_assertions)))]
     release_console();
-    match start_logging().and_then(|_| crate::run()) {
+    match start_logging().and_then(|()| crate::run()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("Error: {error:?}");

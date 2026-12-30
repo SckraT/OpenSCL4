@@ -598,18 +598,23 @@ function Get-TrayIcon {
         Start-Sleep -Milliseconds 300
         $overflowHwnd = [TrayNative]::OverflowWindow()
     }
-    $overflow = [TrayNative]::Rect($overflowHwnd)
-    $root = [System.Windows.Automation.AutomationElement]::RootElement
-    $condition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'NotifyItemIcon')
-    $items = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)
-    foreach ($element in $items) {
+    # Restrict the search to this Explorer flyout. Its UIA tree can be populated
+    # after the native window becomes visible, or rebuilt during the animation.
+    $condition = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'NotifyItemIcon')
+    $until = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($overflowHwnd -ne 0 -and [TrayNative]::OverflowWindow() -eq $overflowHwnd -and $until.ElapsedMilliseconds -lt 4000) {
         try {
-            if ($element.Current.Name -notlike 'OpenSCL4*') { continue }
-            $rect = $element.Current.BoundingRectangle
-            if ($rect.Width -le 0 -or $rect.Height -le 0) { continue }
-            $insideX = $rect.Left -ge ($overflow.Left - 4) -and $rect.Right -le ($overflow.Right + 4)
-            $insideY = $rect.Top -ge ($overflow.Top - 4) -and $rect.Bottom -le ($overflow.Bottom + 4)
-            if ($insideX -and $insideY) {
+            $overflow = [TrayNative]::Rect($overflowHwnd)
+            $root = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$overflowHwnd)
+            $items = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)
+            foreach ($element in $items) {
+                if ($element.Current.Name -notlike 'OpenSCL4*') { continue }
+                $rect = $element.Current.BoundingRectangle
+                if ($rect.Width -le 0 -or $rect.Height -le 0) { continue }
+                $insideX = $rect.Left -ge ($overflow.Left - 4) -and $rect.Right -le ($overflow.Right + 4)
+                $insideY = $rect.Top -ge ($overflow.Top - 4) -and $rect.Bottom -le ($overflow.Bottom + 4)
+                if (-not ($insideX -and $insideY)) { continue }
                 # Explorer exposes the overflow icon before the flyout is ready for input.
                 # Let the pointer settle, then recheck the target before the single real click.
                 [TrayNative]::Move([int](($rect.Left + $rect.Right) / 2), [int](($rect.Top + $rect.Bottom) / 2))
@@ -619,7 +624,10 @@ function Get-TrayIcon {
                     -not $element.Current.BoundingRectangle.Equals($rect)) { continue }
                 return [pscustomobject]@{ Left = [int]$rect.Left; Top = [int]$rect.Top; Right = [int]$rect.Right; Bottom = [int]$rect.Bottom; Place = 'overflow'; TrayRect = $taskbar; Hwnd = $overflowHwnd }
             }
-        } catch {}
+        } catch [System.Windows.Automation.ElementNotAvailableException] {
+            # Reacquire the fragment only while this flyout remains visible.
+        }
+        Start-Sleep -Milliseconds 100
     }
     Stop-TrayIconCheck 'The OpenSCL4 notification-area icon was not found in the taskbar or overflow flyout.'
 }
@@ -2010,7 +2018,7 @@ try {
     Check 'the pilot log records one session at a time, each opened session closed before the explicit exit' (($events -join ',') -eq $expectedEvents -and $alternates)
     Check 'the pilot log shows the transport session was closed after the last user action' ($events.Count -ge 2 -and $events[-1] -eq 'closed')
     Check 'the pilot log carries no MAC-like device address' (-not (($logLines -join "`n") -match '(?i)\b([0-9A-F]{2}[:-]){5}[0-9A-F]{2}\b'))
-        Check 'the release log records the app version and no error' (($logLines.Count -ge 1) -and (($logLines -join "`n") -match 'OpenSCL4 2\.') -and -not (($logLines -join "`n") -match '(?im)^\S+Z\s+ERROR\b'))
+    Check 'the release log records the app version and no error' (($logLines.Count -ge 1) -and (($logLines -join "`n") -match 'OpenSCL4 2\.') -and -not (($logLines -join "`n") -match '(?im)^\S+Z\s+ERROR\b'))
     Add-Log "recovered from clipped first show: $($script:recoveredFromClippedFirstShow)"
 } catch {
     Add-Log "SCENARIO ERROR: $($_.Exception.Message)"
