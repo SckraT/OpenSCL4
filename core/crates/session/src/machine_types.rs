@@ -150,7 +150,10 @@ pub enum Input {
         first_read: u64,
     },
     /// The frame decoder rejected an inbound frame.
-    FrameRejected(DecodeError),
+    FrameRejected {
+        error: DecodeError,
+        first_read: u64,
+    },
     TimerElapsed,
     Command(QueuedCommand),
     /// A live value replaced the pending equalizer curve.

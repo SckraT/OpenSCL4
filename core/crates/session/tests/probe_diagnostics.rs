@@ -689,6 +689,76 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn a_bad_checksum_from_a_replaced_capture_cannot_fail_the_new_state_probe() {
+        let device = ProbeDevice::new(ProbeReply::body(&[3, 4]), ProbeReply::body(&[1]));
+        let injector = device.injector.clone();
+        let tail = Arc::clone(&device.before_next_state_reply);
+        let handle = SessionRunner::start(device, target());
+        let generation = handle.confirmed_view().await.expect("A3027").generation;
+        let old = handle
+            .start_diagnostic_capture(generation)
+            .expect("old run");
+
+        // The link reader consumes the marker before replacement. Only its
+        // corrupted checksum arrives after the new run sends its state read.
+        let mut marker = encode_frame(Inbound, [0x66, 0x51], b"old")
+            .expect("marker")
+            .to_vec();
+        let checksum = marker.pop().expect("checksum") ^ 1;
+        injector.send_chunks([Bytes::from(marker)]).await;
+        *tail.lock().expect("tail") = Some(Bytes::from(vec![checksum]));
+        let fresh = handle
+            .start_diagnostic_capture(generation)
+            .expect("new run");
+        old.cancel();
+
+        let report = fresh.run_probes().await.expect("diagnostic run");
+        assert!(tail.lock().expect("tail").is_none());
+        assert_eq!(
+            report
+                .probes()
+                .iter()
+                .map(|p| p.status())
+                .collect::<Vec<_>>(),
+            [ProbeStatus::Ok; 3]
+        );
+        assert_eq!(report.frame_count(), 6);
+        assert_eq!(report.frames()[1].metadata.direction, Inbound);
+        assert_eq!(report.frames()[1].metadata.command, Some(STATE_COMMAND));
+        handle.close().await.expect("close");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_checksum_error_in_the_same_capture_belongs_only_to_its_own_reply_window() {
+        // The battery reply shares its read with the start of a corrupt
+        // marker. The next read ends the marker and carries the charging reply.
+        let mut battery = encode_frame(Inbound, [1, 3], &[3, 4])
+            .expect("battery")
+            .to_vec();
+        let mut marker = encode_frame(Inbound, [0x66, 0x51], b"old")
+            .expect("marker")
+            .to_vec();
+        let checksum = marker.pop().expect("checksum") ^ 1;
+        battery.extend(marker);
+        let mut charging = vec![checksum];
+        charging.extend(encode_frame(Inbound, [1, 4], &[1]).expect("charging"));
+        let device = ProbeDevice::new(ProbeReply::raw(battery), ProbeReply::raw(charging));
+        let handle = SessionRunner::start(device, target());
+        let generation = handle.confirmed_view().await.expect("A3027").generation;
+        let capture = handle
+            .start_diagnostic_capture(generation)
+            .expect("capture");
+        let report = capture.run_probes().await.expect("diagnostic run");
+        assert_eq!(
+            report.frame_count(),
+            7,
+            "the current run keeps the rejected marker"
+        );
+        assert_eq!(report.probes()[2].status(), ProbeStatus::Ok);
+        handle.close().await.expect("close");
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn a_frame_started_before_consent_or_replacement_is_not_in_the_new_run() {
         let device = ProbeDevice::new(ProbeReply::body(&[3, 4]), ProbeReply::body(&[1]));
         let injector = device.injector.clone();
@@ -896,6 +966,7 @@ mod tests {
     }
 
     struct ProbeDevice {
+        before_next_state_reply: Arc<Mutex<Option<Bytes>>>,
         state: Vec<u8>,
         injector: Injector,
         battery: ProbeReply,
@@ -914,6 +985,7 @@ mod tests {
 
         fn with_state(state: Vec<u8>, battery: ProbeReply, charging: ProbeReply) -> Self {
             Self {
+                before_next_state_reply: Arc::default(),
                 state,
                 injector: Injector::default(),
                 battery,
@@ -953,6 +1025,7 @@ mod tests {
             *self.injector.0.lock().expect("injector") = Some(replies.clone());
             Ok(Box::new(ProbeLink {
                 tx: ProbeTx {
+                    before_next_state_reply: Arc::clone(&self.before_next_state_reply),
                     decoder: FrameDecoder::default(),
                     replies,
                     state: self.state.clone(),
@@ -978,6 +1051,7 @@ mod tests {
     }
 
     struct ProbeTx {
+        before_next_state_reply: Arc<Mutex<Option<Bytes>>>,
         decoder: FrameDecoder,
         replies: mpsc::UnboundedSender<ProbeInbound>,
         state: Vec<u8>,
@@ -1010,6 +1084,13 @@ mod tests {
                         .send(ProbeInbound::Data(Err(TransportError::Disconnected)))
                         .map_err(|_| TransportError::Closed)?;
                     return Ok(());
+                }
+                if frame.command == STATE_COMMAND
+                    && let Some(tail) = self.before_next_state_reply.lock().expect("tail").take()
+                {
+                    self.replies
+                        .send(ProbeInbound::Data(Ok(tail)))
+                        .map_err(|_| TransportError::Closed)?;
                 }
                 let reply = match frame.command {
                     // The A3027 has no recorded identity response: the session

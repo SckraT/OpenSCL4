@@ -1057,19 +1057,16 @@ async fn until_close<T>(
     }
 }
 
-struct ReceivedFrame {
-    frame: Frame,
-    first_read: u64,
-}
-
 /// One event of the ordered inbound stream of a link.
 ///
 /// Frames, rejected frames and the terminal transport error share one channel
 /// so their order is preserved; a diagnostic probe can attribute a checksum
 /// rejection inside its own reply window.
 enum Received {
-    Frame(ReceivedFrame),
-    Rejected(DecodeError),
+    Decoded {
+        result: Result<Frame, DecodeError>,
+        first_read: u64,
+    },
     Failed(TransportError),
 }
 
@@ -1092,31 +1089,22 @@ async fn read_link(
         let current_read = receive_order.fetch_add(1, Ordering::SeqCst) + 1;
         let mut first_read = partial_start.take().unwrap_or(current_read);
         decoder.push(&chunk);
-        loop {
-            match decoder.next_frame() {
-                Ok(Some(frame)) => {
-                    if frames
-                        .send(Received::Frame(ReceivedFrame { frame, first_read }))
-                        .await
-                        .is_err()
-                    {
-                        return;
-                    }
-                }
-                Ok(None) => {
-                    // A frame that spans reads keeps the order of its first bytes.
-                    partial_start = decoder.has_pending_bytes().then_some(first_read);
-                    break;
-                }
-                Err(error) => {
-                    let _ = events.send(SessionEvent::FrameRejected(error));
-                    if frames.send(Received::Rejected(error)).await.is_err() {
-                        return;
-                    }
-                }
+        while let Some(result) = decoder.next_frame().transpose() {
+            if let Err(error) = &result {
+                let _ = events.send(SessionEvent::FrameRejected(*error));
+            }
+            if frames
+                .send(Received::Decoded { result, first_read })
+                .await
+                .is_err()
+            {
+                return;
             }
             first_read = current_read;
         }
+        // A frame that spans reads keeps the order of its first bytes,
+        // including when the final chunk reveals a checksum failure.
+        partial_start = decoder.has_pending_bytes().then_some(first_read);
     }
 }
 
@@ -1142,10 +1130,10 @@ async fn receive_input(
             .await
             .unwrap_or(Received::Failed(TransportError::Closed));
         match received {
-            Received::Frame(ReceivedFrame { frame, first_read }) => {
-                Ok(Input::Frame { frame, first_read })
-            }
-            Received::Rejected(error) => Ok(Input::FrameRejected(error)),
+            Received::Decoded { result, first_read } => Ok(match result {
+                Ok(frame) => Input::Frame { frame, first_read },
+                Err(error) => Input::FrameRejected { error, first_read },
+            }),
             Received::Failed(error) => Err(transport_error(IoStage::Receive, error)),
         }
     };
