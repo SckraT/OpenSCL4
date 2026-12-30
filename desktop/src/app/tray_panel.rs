@@ -20,6 +20,7 @@ use openscq30_lib::{
     client::{
         battery::{BatteryLabel, DeviceBattery, with_missing_earbud},
         catalog::{self, Readout},
+        presets::PresetStatus,
         sound_mode::ambient_mode_label,
     },
     settings::{Setting, SettingId},
@@ -83,6 +84,16 @@ pub enum TrayPresetState {
     MatchesCurrent,
     /// The preset was applied last on this connection and its enabled values still match.
     AppliedLast,
+}
+
+impl From<PresetStatus> for TrayPresetState {
+    fn from(status: PresetStatus) -> Self {
+        match status {
+            PresetStatus::NotApplied => Self::NotApplied,
+            PresetStatus::MatchesCurrent => Self::MatchesCurrent,
+            PresetStatus::Applied => Self::AppliedLast,
+        }
+    }
 }
 
 /// One saved quick preset. `key` names the record (not an index); `name` is the user's saved name.
