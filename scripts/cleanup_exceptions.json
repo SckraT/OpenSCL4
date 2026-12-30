@@ -1,28 +1,4 @@
 {
-  ".agents/skills/openscl4-checks/SKILL.md": {
-    "owner": "#590",
-    "reason": "Android host checks still select the native bridge by its current Cargo package name.",
-    "review": "Update the bridge selectors in #590 and recheck any remaining Desktop options in #579.",
-    "sha256": "a6109b5c35a77827d6c3bbab585b8b70250dded8f6b6ec363e8f6506348643c5"
-  },
-  ".github/workflows/build.yml": {
-    "owner": "#590",
-    "reason": "Android host checks still select the native bridge by its current Cargo package name.",
-    "review": "Update the bridge selectors in #590 and recheck any remaining Desktop options in #579.",
-    "sha256": "c272c54e3500e8b1991740afc4915ad700311f9ea5d2fec74951b49e2d688fb6"
-  },
-  ".github/workflows/lint.yml": {
-    "owner": "#590",
-    "reason": "Android host checks still select the native bridge by its current Cargo package name.",
-    "review": "Update the bridge selectors in #590 and recheck any remaining Desktop options in #579.",
-    "sha256": "2fb41546b2c7a7acc136a072bf2cc8221994fa84b268909fd8054bbab71c7646"
-  },
-  ".github/workflows/test.yml": {
-    "owner": "#590",
-    "reason": "Android host checks still select the native bridge by its current Cargo package name.",
-    "review": "Update the bridge selectors in #590 and recheck any remaining Desktop options in #579.",
-    "sha256": "2fb41546b2c7a7acc136a072bf2cc8221994fa84b268909fd8054bbab71c7646"
-  },
   "CHANGELOG.md": {
     "owner": "#570",
     "reason": "Release notes identify the removed CLI command and database override so users can update scripts.",
@@ -753,7 +729,7 @@
     "owner": "#570",
     "reason": "The transition instructions identify the removed database override and distinguish the original-client path from the new CLI path.",
     "review": "Retain the release migration notice and recheck other active commands in #592.",
-    "sha256": "070e99446ac0e8f14f9cbc2feb78757680bb809f52552c5dd8dfa5f6871f90c1"
+    "sha256": "2950c2ed04c8c34a34ddfc1aab6b215f49b9cb4ce11e6799797132cc03945447"
   },
   "docs/desktop-window-scenarios.md": {
     "owner": "#563",
@@ -765,7 +741,7 @@
     "owner": "#570",
     "reason": "Migration instructions identify the retired database override and the original-client path. Commands still select the current Android bridge.",
     "review": "Retain the release migration notice and recheck other active commands in #592.",
-    "sha256": "eb1c50d5f859186019d26eb17711f4407e0c38683fe86ce57a34839333bb557c"
+    "sha256": "8c0b274fbcec9ce00022afbd65dba725bead1e76123da993331f79abdf63fe07"
   },
   "docs/evidence/431-android-a6-acceptance.md": {
     "owner": "#591",
@@ -843,7 +819,7 @@
     "owner": "#593",
     "reason": "The guard and its negative tests identify retired packages and symbols, including dependencies hidden by Cargo aliases.",
     "review": "Keep the forbidden identifiers for regression coverage and recheck the separate Android root with #590.",
-    "sha256": "5a90a1b305863879184702b8b46b08e2a04373ae39c8d13aec7c6b4d33b398b8"
+    "sha256": "c598c7ca2835f69fed204c695c80cf78cc02308ce23aaacef6f71de96bd56f9a"
   },
   "scripts/cleanup_check.py": {
     "owner": "#593",
@@ -879,7 +855,7 @@
     "owner": "#593",
     "reason": "The guard and its negative tests identify retired packages and symbols, including dependencies hidden by Cargo aliases.",
     "review": "Keep the forbidden identifiers for regression coverage and recheck the separate Android root with #590.",
-    "sha256": "274c0f0da5329ff63c1a517acf37e4a9619787c67a92f36cd475fbcf90eac340"
+    "sha256": "8d544fec1fd0f15e1b46e5759e830514132dd4df979c19ccc8d9afd66203f0c8"
   },
   "scripts/tests/test_public_command.py": {
     "owner": "#593",

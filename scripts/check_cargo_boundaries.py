@@ -10,7 +10,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CLIENT_ROOTS = ("openscl4-lib", "openscl4-cli", "openscl4-desktop", "openscq30-android")
+CLIENT_ROOTS = ("openscl4-lib", "openscl4-cli", "openscl4-desktop", "openscl4-android")
 RETIRED_FEATURE = "legacy-protocol"
 RETIRED_PACKAGES = {
     "libcosmic": "legacy-gui",
@@ -20,6 +20,7 @@ RETIRED_PACKAGES = {
     "openscq30-lib": "legacy-package",
     "openscq30-cli": "legacy-package",
     "openscq30-desktop": "legacy-package",
+    "openscq30-android": "legacy-package",
     "openscq30-i18n": "legacy-package",
     "openscq30-i18n-macros": "legacy-package",
 }
