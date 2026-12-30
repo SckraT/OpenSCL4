@@ -269,6 +269,12 @@ class AutoConnectCoordinator internal constructor(
         private var disconnectInProgress = false
 
         init {
+            // Widgets require a published (positive) sequence. Make Closed actionable before any
+            // screen can read it, without exposing a pre-existing live session before adoption.
+            val initial = service.publishedSession.value
+            if (initial.token == null && initial.view.connection is ModularConnection.Closed) {
+                publishServiceView(initial.view, null)
+            }
             scope.launch {
                 service.publishedSession.collect { events.send(Event.SessionChanged) }
             }
@@ -931,7 +937,7 @@ class AutoConnectCoordinator internal constructor(
                     if (disconnectInProgress) return
                     // StateFlow replays the Closed view already shown at startup. Advancing its sequence
                     // here would reject a demo request made from that very view.
-                    if (surfaceSequence() == 0L && published.token == null &&
+                    if (epoch == 0L && published.token == null &&
                         view.connection is ModularConnection.Closed && view == _view.value
                     ) {
                         return

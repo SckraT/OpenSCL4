@@ -59,8 +59,10 @@ class AutoConnectCoordinatorTargetTest {
     fun theInitialClosedReplayDoesNotInvalidateTheFirstDemoRequest() = runTest {
         val fixture = fixture(emptyList())
         val displayed = fixture.coordinator.sessionState.value
+        assertTrue("the first widget action needs a published sequence", displayed.sequence > 0L)
         // The service replays Closed between the screen reading the revision and the queue handling its request.
         runCurrent()
+        assertEquals(displayed.sequence, fixture.coordinator.sessionState.value.sequence)
         fixture.coordinator.requestDemoSessionOpen(displayed.sequence)
         runCurrent()
 
