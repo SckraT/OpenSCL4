@@ -10484,6 +10484,106 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     }
 
     #[test]
+    fn ambiguous_export_leaves_the_file_and_clipboard_untouched_until_selection_changes() {
+        use openscl4_profiles::{EqualizerProfile, ProfileKey, ProfileSnapshot, ProfileStore};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        element_platform();
+        let directory = tempfile::tempdir().unwrap();
+        let store = ProfileStore::new(directory.path().join("profiles.json"));
+        store
+            .replace(&ProfileSnapshot {
+                equalizer_profiles: ["Дом", " Дом ", "Офис"]
+                    .into_iter()
+                    .map(|name| EqualizerProfile {
+                        key: ProfileKey {
+                            model: "A3954".into(),
+                            name: name.into(),
+                        },
+                        volume_adjustments: vec![0; 8],
+                    })
+                    .collect(),
+                quick_presets: Vec::new(),
+            })
+            .unwrap();
+        let seams = TransferSeams::new(directory.path());
+        std::fs::write(seams.export_path(), "original").unwrap();
+        *seams.clipboard.lock().unwrap() = Some("original".into());
+        let mut transfer = seams.setup();
+        let chooser = transfer.save;
+        let calls = Arc::new(AtomicUsize::new(0));
+        let observed = Arc::clone(&calls);
+        transfer.save = Arc::new(move || {
+            observed.fetch_add(1, Ordering::SeqCst);
+            chooser()
+        });
+        let window = element_window(true, |_| {});
+        let events = start_for_test_with(
+            &window,
+            Arc::new(VirtualTestOpener::new()),
+            TestSeams::default().setup_with_transfer(
+                TrayBinding::presence(false, false, true),
+                test_config(),
+                super::super::profiles::Store::open(store),
+                transfer,
+                app_diagnostics::Setup {
+                    chooser: Arc::new(|| None),
+                },
+            ),
+        );
+        wait_for_connected(&window, &events);
+        window
+            .window()
+            .set_size(slint::LogicalSize::new(1680., 5000.));
+        let state = window.global::<AppState>();
+        state.set_page(Page::Equalizer);
+        let actions = window.global::<Actions>();
+        assert_eq!(state.get_eq_export_count(), 3);
+        assert!(state.get_eq_export_conflict());
+        actions.invoke_eq_export_copy();
+        assert_eq!(seams.clipboard.lock().unwrap().as_deref(), Some("original"));
+        actions.invoke_eq_export_file();
+        for (locale, warning) in [
+            (
+                "en",
+                "If names differ only by surrounding spaces, select one profile at a time. Skip unnamed profiles.",
+            ),
+            (
+                "ru",
+                "Если имена отличаются только пробелами по краям, выбирайте по одному профилю. Пропустите профили без имени.",
+            ),
+        ] {
+            slint::select_bundled_translation(locale).unwrap();
+            i_slint_backend_testing::mock_elapsed_time(Duration::from_secs(1));
+            assert!(has_label(&window, warning), "missing warning {warning}");
+        }
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        assert_eq!(
+            std::fs::read_to_string(seams.export_path()).unwrap(),
+            "original"
+        );
+
+        actions.invoke_eq_export_choose("Дом".into(), false);
+        assert!(!state.get_eq_export_conflict());
+        actions.invoke_eq_export_copy();
+        let copied = seams.clipboard.lock().unwrap().clone().unwrap();
+        let preview = app_transfer::import_preview(&copied, None, &[]).unwrap();
+        assert_eq!(preview.profiles.len(), 2);
+        assert_eq!(preview.profiles[0].name, " Дом ");
+        actions.invoke_eq_export_choose("Офис".into(), false);
+        actions.invoke_eq_export_file();
+        wait(&window, &events, "single export", |window| {
+            window.global::<AppState>().get_transfer_note() == TransferNote::FileSaved
+        });
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        let saved = std::fs::read_to_string(seams.export_path()).unwrap();
+        let preview = app_transfer::import_preview(&saved, None, &[]).unwrap();
+        assert_eq!(preview.profiles.len(), 1);
+        assert_eq!(preview.profiles[0].name, " Дом ");
+        super::stop();
+    }
+
+    #[test]
     fn source_panel_heading_and_sound_mode_action_match_the_window_language() {
         element_platform();
         let files = tempfile::tempdir().unwrap();

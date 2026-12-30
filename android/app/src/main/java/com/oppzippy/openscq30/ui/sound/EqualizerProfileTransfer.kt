@@ -15,6 +15,12 @@ internal fun parseProfiles(text: String): List<TransferProfile>? = clientParsePr
 
 internal fun profilesJson(profiles: List<TransferProfile>): String = clientProfilesJson(profiles)
 
+/** Validate names as a recipient with an empty library would, while keeping the original spellings. */
+internal fun exportDocument(profiles: List<TransferProfile>): String? {
+    if (profiles.isEmpty() || clientPreviewImport(profiles, emptyList(), null).isEmpty()) return null
+    return profilesJson(profiles)
+}
+
 internal enum class ImportStatus { New, Replaces, WrongBandCount, OutOfRange }
 
 internal data class ImportPreviewItem(val profile: TransferProfile, val status: ImportStatus) {

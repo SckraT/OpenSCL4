@@ -544,6 +544,14 @@ impl LibraryBinding {
         let selected = profiles.iter().filter(|profile| profile.export).count();
         state.set_eq_export_count(i32::try_from(selected).unwrap_or(i32::MAX));
         if profiles_fingerprint != self.profiles_fingerprint {
+            // Recheck the selection only when the profile rows change. The
+            // callbacks also validate their own snapshot before any side effect.
+            state.set_eq_export_conflict(
+                selected > 0
+                    && !app_transfer::can_export(
+                        &self.export_profiles(model, &self.export_selection(model)),
+                    ),
+            );
             self.profiles_fingerprint = profiles_fingerprint;
             state.set_eq_profiles(ModelRc::new(VecModel::from(profiles)));
         }
@@ -1163,7 +1171,7 @@ impl LibraryBinding {
             return;
         };
         let profiles = self.export_profiles(model, &self.export_selection(model));
-        if profiles.is_empty() {
+        if !app_transfer::can_export(&profiles) {
             return;
         }
         app_transfer::copy(
@@ -1263,7 +1271,7 @@ impl LibraryBinding {
 
     /// Asks where to save the profiles and writes them off the window's thread.
     fn save_export(&mut self, profiles: Vec<openscq30_lib::client::equalizer::TransferProfile>) {
-        if profiles.is_empty() {
+        if !app_transfer::can_export(&profiles) {
             return;
         }
         let chooser = Arc::clone(&self.transfer.save);

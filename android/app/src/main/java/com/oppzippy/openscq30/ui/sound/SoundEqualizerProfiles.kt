@@ -233,10 +233,10 @@ internal fun SavedProfileRow(
     }
 }
 
-internal fun shareProfiles(context: Context, profiles: List<TransferProfile>) {
+private fun shareProfiles(context: Context, document: String) {
     val send = Intent(Intent.ACTION_SEND)
         .setType("text/plain")
-        .putExtra(Intent.EXTRA_TEXT, profilesJson(profiles))
+        .putExtra(Intent.EXTRA_TEXT, document)
         .putExtra(Intent.EXTRA_TITLE, EXPORT_FILE_NAME)
     context.startActivity(Intent.createChooser(send, context.getString(R.string.sound_profile_share)))
 }
@@ -261,7 +261,10 @@ internal fun ProfileTransferSection(
     var importMessage by remember { mutableStateOf<TransferMessage?>(null) }
     var previewText by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingFile by rememberSaveable { mutableStateOf<String?>(null) }
-    val selected = profileNames.filter { it in chosen }.mapNotNull { savedProfiles[it] }
+    val selectedNames = profileNames.filter { it in chosen }
+    val selected = selectedNames.mapNotNull { savedProfiles[it] }
+    val document = remember(selected) { exportDocument(selected) }
+    val canExport = enabled && document != null && selected.size == selectedNames.size
 
     fun preview(text: String?) {
         val profiles = text?.let(::parseProfiles)
@@ -365,24 +368,25 @@ internal fun ProfileTransferSection(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Button(enabled = enabled && selected.isNotEmpty(), onClick = {
-                            shareProfiles(context, selected)
+                        Button(enabled = canExport, onClick = {
+                            document?.let { shareProfiles(context, it) }
                         }) {
                             ActionLabel(R.drawable.share_24px, R.string.sound_profile_share)
                         }
                         OutlinedButton(
-                            enabled = enabled && selected.isNotEmpty(),
+                            enabled = canExport,
                             onClick = {
-                                pendingFile = profilesJson(selected)
+                                pendingFile = document ?: return@OutlinedButton
                                 saveLauncher.launch(EXPORT_FILE_NAME)
                             },
                         ) { ActionLabel(R.drawable.file_download_24px, R.string.sound_profile_save_file) }
                         OutlinedButton(
-                            enabled = enabled && selected.isNotEmpty(),
+                            enabled = canExport,
                             onClick = {
+                                val text = document ?: return@OutlinedButton
                                 val label = context.getString(R.string.sound_profile_transfer_title)
                                 context.getSystemService<ClipboardManager>()
-                                    ?.setPrimaryClip(ClipData.newPlainText(label, profilesJson(selected)))
+                                    ?.setPrimaryClip(ClipData.newPlainText(label, text))
                                 // Android 13 and later show what was copied themselves
                                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
                                     val copied = context.getString(R.string.sound_profile_copied)
@@ -391,7 +395,11 @@ internal fun ProfileTransferSection(
                             },
                         ) { ActionLabel(R.drawable.content_copy_24px, R.string.sound_profile_copy) }
                     }
-                    exportMessage?.let { MessageText(it) }
+                    if (selected.isNotEmpty() && document == null) {
+                        MessageText(TransferMessage(stringResource(R.string.sound_profile_export_conflict), true))
+                    } else {
+                        exportMessage?.let { MessageText(it) }
+                    }
                 }
 
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
@@ -655,7 +663,7 @@ internal fun ModularProfilesPage(
                                 setSettings(listOf(MODULAR_CUSTOM_PROFILE to option.toValue()))
                             },
                             onShare = saved?.let { profile ->
-                                { shareProfiles(context, listOf(profile)) }
+                                { exportDocument(listOf(profile))?.let { shareProfiles(context, it) } }
                             },
                             onDelete = {
                                 setSettings(

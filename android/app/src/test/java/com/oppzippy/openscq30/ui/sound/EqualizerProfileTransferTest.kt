@@ -22,6 +22,19 @@ class EqualizerProfileTransferTest {
     }
 
     @Test
+    fun exportRejectsUnreadableSelectionsAndPreservesAValidLegacySpelling() {
+        val padded = profile(" Дом ", *flat)
+        val plain = profile("Дом", *flat)
+        val other = profile("Офис", *flat)
+        assertNull(exportDocument(emptyList()))
+        assertNull(exportDocument(listOf(plain, padded)))
+        assertNull(exportDocument(listOf(plain, plain)))
+        assertNull(exportDocument(listOf(other, profile("\u0085", *flat))))
+        assertEquals(profilesJson(listOf(padded)), exportDocument(listOf(padded)))
+        assertEquals(profilesJson(listOf(padded, other)), exportDocument(listOf(padded, other)))
+    }
+
+    @Test
     fun writtenProfilesReadBackTheSame() {
         val profiles = listOf(profile("a", *flat), profile("b", -12.0, 13.4, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0))
         assertEquals(profiles, parseProfiles(profilesJson(profiles)))

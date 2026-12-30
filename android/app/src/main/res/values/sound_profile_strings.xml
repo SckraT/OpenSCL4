@@ -62,5 +62,6 @@
     <string name="sound_profile_legacy_show">Show</string>
     <string name="sound_profile_legacy_hide">Hide</string>
     <string name="sound_profile_more_named">More for %1$s</string>
+    <string name="sound_profile_export_conflict">If names differ only by surrounding spaces, select one profile at a time. Skip unnamed profiles.</string>
     <string name="sound_profile_export_empty">Save a profile to export it.</string>
 </resources>

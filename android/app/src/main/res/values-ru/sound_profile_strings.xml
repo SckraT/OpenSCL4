@@ -68,5 +68,6 @@
     <string name="sound_profile_legacy_show">Показать</string>
     <string name="sound_profile_legacy_hide">Скрыть</string>
     <string name="sound_profile_more_named">Ещё для «%1$s»</string>
+    <string name="sound_profile_export_conflict">Если имена отличаются только пробелами по краям, выбирайте по одному профилю. Пропустите профили без имени.</string>
     <string name="sound_profile_export_empty">Сохраните профиль, чтобы его экспортировать.</string>
 </resources>

@@ -155,6 +155,12 @@
     "review": "Remove this exception when the package and directory are migrated in #591.",
     "sha256": "7efb01a0c5d020b0beeb23c0922cb69af035074c94d32223598b98ea3fee430e"
   },
+  "android/app/src/test/java/com/oppzippy/openscq30/ui/sound/ProfileExportRobolectricTest.kt": {
+    "owner": "#591",
+    "reason": "The profile export UI regression uses the current Android test package and generated resources.",
+    "review": "Remove with the Kotlin and namespace migration in #591.",
+    "sha256": "be687280c2dd5b671a09a978268e6b36f4f1310db295e5ff3825f3c718a9b546"
+  },
   "desktop/src/pilot/app_transfer.rs": {
     "owner": "#582",
     "reason": "An explicit historical filename in the regression test proves legacy files remain accepted.",
@@ -213,7 +219,7 @@
     "owner": "#593",
     "reason": "The registry keys name existing Android source paths for the staged session and package migrations.",
     "review": "Recompute on each path change and drop this entry with the last affected key in #587 and #591.",
-    "sha256": "c979a48e6a8778978f75189c5cb1f0ace508cf0707dc07324e7eb63d8799a1da"
+    "sha256": "d776c4a8719954bc06b69844694211e70c53becda473f8690e82258efde398ea"
   },
   "scripts/dedup_metrics.py": {
     "owner": "#553",

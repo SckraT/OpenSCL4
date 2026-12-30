@@ -243,6 +243,12 @@ pub(super) fn exported_profiles(
         .collect()
 }
 
+/// Check names as a recipient with an empty library would, without
+/// changing the stored spelling or imposing this device's curve limits.
+pub(super) fn can_export(profiles: &[TransferProfile]) -> bool {
+    !preview_import(profiles, &[], None).is_empty()
+}
+
 /// The full JSON text the window copies to the clipboard.
 pub(super) fn export_text(profiles: &[TransferProfile]) -> String {
     profiles_json(profiles)

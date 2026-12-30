@@ -577,6 +577,14 @@ component ExportBlock inherits VerticalLayout {
             toggled(checked) => { Actions.eq-export-choose(profile.name, checked); }
         }
     }
+    if AppState.eq-profiles.length > 0 && AppState.eq-export-conflict: Text {
+        text: @tr("If names differ only by surrounding spaces, select one profile at a time. Skip unnamed profiles.");
+        accessible-role: text;
+        accessible-label: self.text;
+        color: Theme.error;
+        font-size: Theme.font-small;
+        wrap: word-wrap;
+    }
     if AppState.eq-profiles.length > 0: HorizontalLayout {
         spacing: 8px;
         alignment: start;
@@ -585,14 +593,14 @@ component ExportBlock inherits VerticalLayout {
             kind: ButtonKind.soft;
             has-icon: true;
             icon: Icons.download;
-            enabled: AppState.eq-export-count > 0;
+            enabled: AppState.eq-export-count > 0 && !AppState.eq-export-conflict;
             clicked => { Actions.eq-export-file(); }
         }
         Button {
             text: @tr("Copy");
             has-icon: true;
             icon: Icons.copy;
-            enabled: AppState.eq-export-count > 0;
+            enabled: AppState.eq-export-count > 0 && !AppState.eq-export-conflict;
             clicked => { Actions.eq-export-copy(); }
         }
     }

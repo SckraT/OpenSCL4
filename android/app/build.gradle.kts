@@ -275,6 +275,7 @@ val robolectricClasses = listOf(
     "*DeviceServiceForegroundNotificationTest",
     "*ModularOverviewSystemBatteryRobolectricTest",
     "*StoredPresetSelectionRobolectricTest",
+    "*ProfileExportRobolectricTest",
 )
 
 val robolectricTest = tasks.register<Test>("testX86_64DebugUnitTestRobolectric") {

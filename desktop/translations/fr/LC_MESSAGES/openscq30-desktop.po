@@ -825,6 +825,9 @@ msgstr "Tout sélectionner"
 msgid "Save a profile to export it."
 msgstr "Enregistrez un profil pour l’exporter."
 
+msgid "If names differ only by surrounding spaces, select one profile at a time. Skip unnamed profiles."
+msgstr "Si les noms ne diffèrent que par des espaces au début ou à la fin, sélectionnez un seul profil à la fois. Ignorez les profils sans nom."
+
 msgid "Save to file"
 msgstr "Enregistrer dans un fichier"
 
