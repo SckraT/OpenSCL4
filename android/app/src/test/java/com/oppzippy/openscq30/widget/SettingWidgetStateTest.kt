@@ -8,6 +8,8 @@ import com.oppzippy.openscq30.widget.MODULAR_CONNECTION_LOST
 import com.oppzippy.openscq30.widget.MODULAR_CONNECTION_READY
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -26,9 +28,16 @@ class SettingWidgetStateTest {
         )
         assertEquals(SettingWidgetState.Disconnected(), decodeWidgetState(fixture("legacy-modular"), "current-process"))
         val current = decodeWidgetState(fixture("stable-modular"), "current-process") as SettingWidgetState.Modular
+        assertEquals(1L, current.openId)
+        assertEquals(4L, current.snapshotRevision)
         assertEquals(listOf(WidgetSetting.Editable("ldac", Setting.ToggleSetting(true))), current.rows)
         assertEquals(SettingWidgetState.Disconnected(), decodeWidgetState(fixture("stable-modular"), "next-process"))
         val encoded = Json.encodeToString<SettingWidgetState>(current)
+        val fields = Json.parseToJsonElement(encoded).jsonObject
+        assertEquals(JsonPrimitive(1), fields["sessionTokenGeneration"])
+        assertEquals(JsonPrimitive(4), fields["viewRevision"])
+        assertFalse("openId" in fields)
+        assertFalse("snapshotRevision" in fields)
         assertFalse(encoded.contains("com.oppzippy"))
         assertFalse(encoded.contains("SettingWidgetState"))
         assertFalse(encoded.contains("WidgetSetting"))
