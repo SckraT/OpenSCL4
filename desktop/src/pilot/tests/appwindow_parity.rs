@@ -1187,3 +1187,42 @@ fn comparison_hand_minimized_window_is_not_restored_on_host_loss() {
             .is_terminal()
     );
 }
+
+#[test]
+fn comparison_virtual_a3954_reports_confirmed_snapshot_and_saved_card() {
+    let window = seeded_headless_window();
+    let opener = Arc::new(VirtualTestOpener::new());
+    let events = start_for_test(&window, opener.clone());
+    wait_for_connected(&window, &events);
+    let app = window.global::<AppState>();
+    assert_eq!("A3954", app.get_device_code().as_str());
+    assert_eq!(
+        firmware_text(&a3954_state()),
+        app.get_device_firmware().to_string()
+    );
+    assert_eq!(
+        vec!["96%", "98%", "100%"],
+        app.get_batteries()
+            .iter()
+            .map(|battery| battery.value.to_string())
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        confirmed_scale_position(&a3954_state()),
+        app.get_scale_position()
+    );
+    assert_eq!(10, comparison_bands(&window).len());
+    assert!(active_is(Some(0)));
+    assert!(card(&window, 0).demo);
+    assert!(!card(&window, 1).demo);
+    assert_eq!("A3954", card(&window, 1).code.as_str());
+    assert_eq!(1, opener.opens());
+    super::stop();
+    assert!(
+        opener.handles()[0]
+            .subscribe()
+            .borrow()
+            .connection
+            .is_terminal()
+    );
+}
