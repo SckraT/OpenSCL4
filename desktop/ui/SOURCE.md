@@ -50,7 +50,7 @@ The donor revision below is the same `c1bf3e6` for every entry unless stated oth
 | Tray footer button options (#441)                                           | `desktop/ui/components/basics.slint`                                                                           | OpenSCL4's own additive `Button` properties `quiet` (a muted foreground for a secondary action) and `text-weight` (default 500) let the tray panel draw its accent Open action at 600 and the muted Quit action at 400. Every earlier consumer keeps the existing defaults; no donor text is copied for this.                                                                                                                                                                                                                                                                                                 |
 
 The monotonic page-width and single-instance responsive layouts (#621) in the shell, ScrollArea and page
-components are OpenSCL4's own changes. They use Slint 1.18's runtime grid positions; no further donor source was copied.
+components are OpenSCL4's own changes. They use Slint's runtime layout positions and direction; no further donor source was copied.
 
 ## What did not cross
 

@@ -301,22 +301,21 @@ export component SectionPage inherits VerticalLayout {
     PageHeading { page: root.page; }
     // Keep the same controls when the aside moves below the main column: rebuilding either column
     // on a resize would discard keyboard focus and the control's local input state.
-    GridLayout {
+    // There are only two columns: change the axis without wrapping or recreating them. Each column's
+    // natural cross height comes from its own content, so a short grid-row estimate cannot clip an aside (#355).
+    FlexboxLayout {
+        flex-direction: root.wide ? row : column;
+        flex-wrap: no-wrap;
         spacing: root.wide ? 20px : 16px;
+        alignment: start;
+        cross-axis-alignment: start;
         MainColumn {
-            row: 0;
-            col: 0;
             page: root.page;
             width: root.wide ? parent.width - parent.spacing - aside.width : parent.width;
-            height: self.preferred-height;
         }
         aside := AsideColumn {
-            row: root.wide ? 0 : 1;
-            col: root.wide ? 1 : 0;
             page: root.page;
             width: root.wide ? max(280px, min(420px, parent.width * 0.36)) : parent.width;
-            // Measure at the actual width; a shorter grid row would clip the aside's final line (#355).
-            height: self.preferred-height;
         }
     }
 }
