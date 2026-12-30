@@ -158,13 +158,13 @@ mod tests {
 
     use macaddr::MacAddr6;
 
-    use crate::storage::{OpenSCQ30Database, PairedDevice};
+    use crate::storage::{PairedDevice, SqliteDatabase};
 
     use super::*;
 
     #[tokio::test]
     async fn fetch_all_through_database() {
-        let db = OpenSCQ30Database::new_in_memory().await.unwrap();
+        let db = SqliteDatabase::new_in_memory().await.unwrap();
         let paired_devices = [
             PairedDevice {
                 mac_address: MacAddr6::new(0, 0, 0, 0, 0, 1),
@@ -195,7 +195,7 @@ mod tests {
 
     #[tokio::test]
     async fn fetch_through_database() {
-        let db = OpenSCQ30Database::new_in_memory().await.unwrap();
+        let db = SqliteDatabase::new_in_memory().await.unwrap();
         let paired_devices = [
             PairedDevice {
                 mac_address: MacAddr6::new(0, 0, 0, 0, 0, 1),
@@ -225,7 +225,7 @@ mod tests {
 
     #[tokio::test]
     async fn upsert_through_database() {
-        let db = OpenSCQ30Database::new_in_memory().await.unwrap();
+        let db = SqliteDatabase::new_in_memory().await.unwrap();
         let paired_devices = [
             PairedDevice {
                 mac_address: MacAddr6::new(0, 0, 0, 0, 0, 1),
@@ -260,7 +260,7 @@ mod tests {
 
     #[tokio::test]
     async fn delete_through_database() {
-        let db = OpenSCQ30Database::new_in_memory().await.unwrap();
+        let db = SqliteDatabase::new_in_memory().await.unwrap();
         let paired_devices = [
             PairedDevice {
                 mac_address: MacAddr6::new(0, 0, 0, 0, 0, 1),

@@ -217,7 +217,7 @@ fn seed_test_records(
         "the test opener requires a readable saved-device catalog"
     );
     let store = runtime
-        .block_on(openscq30_lib::storage::OpenSCQ30Database::new_file(
+        .block_on(openscq30_lib::storage::SqliteDatabase::new_file(
             database.into(),
         ))
         .context("the test opener could not open the isolated device database")?;
@@ -9936,7 +9936,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     #[test]
     fn duplicate_saved_records_are_distinguishable_cards_without_identifiers() {
         use macaddr::MacAddr6;
-        use openscq30_lib::storage::{OpenSCQ30Database, PairedDevice};
+        use openscq30_lib::storage::{PairedDevice, SqliteDatabase};
 
         use crate::pilot::migration::DATABASE_FILE;
 
@@ -9946,7 +9946,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let path = directory.path().join(DATABASE_FILE);
         let runtime = build_runtime().expect("the test runtime starts");
         runtime.block_on(async {
-            let database = OpenSCQ30Database::new_file(path)
+            let database = SqliteDatabase::new_file(path)
                 .await
                 .expect("open the saved device database");
             for octet in [1u8, 2] {
@@ -11866,7 +11866,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             .build()
             .expect("a current-thread test runtime");
         runtime.block_on(async {
-            let database = openscq30_lib::storage::OpenSCQ30Database::new_file(path.to_path_buf())
+            let database = openscq30_lib::storage::SqliteDatabase::new_file(path.to_path_buf())
                 .await
                 .expect("the isolated catalog database opens");
             database
@@ -11926,7 +11926,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             .build()
             .expect("a current-thread test runtime");
         runtime.block_on(async {
-            let database = openscq30_lib::storage::OpenSCQ30Database::new_file(path.to_path_buf())
+            let database = openscq30_lib::storage::SqliteDatabase::new_file(path.to_path_buf())
                 .await
                 .expect("the isolated catalog database opens");
             database

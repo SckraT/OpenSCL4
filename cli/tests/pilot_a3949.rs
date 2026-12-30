@@ -97,7 +97,7 @@ mod tests {
         let output = Command::new(env!("CARGO_BIN_EXE_openscl4-cli"))
             .args(["pilot", "--mock-model", "A3949"])
             .args(args)
-            .env("OPENSCQ30_DATABASE_PATH", &database)
+            .env("OPENSCL4_DATABASE_PATH", &database)
             .output()
             .expect("run the A3949 pilot");
 

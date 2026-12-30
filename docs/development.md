@@ -44,7 +44,15 @@ The backend publishes an overview shortcut only for a page it fills: the device 
 
 Use the epic decisions to identify the intended migration stage and required evidence. [Migration roadmap](https://github.com/SckraT/OpenSCL4/issues/134) · [Session contract](https://github.com/SckraT/OpenSCL4/issues/137#issuecomment-7133425212) · [Model parity criteria](https://github.com/SckraT/OpenSCL4/issues/141#issuecomment-7134509776)
 
-The command line still stores its saved devices in the legacy `openscq30` sqlite database; set `OPENSCQ30_DATABASE_PATH` to an isolated database when testing. The device-selection and settings commands no longer read settings through the former protocol layer: a saved model is mapped to its modular driver, and the session reports an unrecognized identity or state as a read-only error instead of falling back. The desktop client keeps its own data directory.
+The command line stores saved devices, equalizer profiles and quick presets in `<config>/openscl4/cli/database.sqlite`, separate from the desktop window and the upstream installation. Set `OPENSCL4_DATABASE_PATH` to an explicit destination (including an isolated test database). The former `OPENSCQ30_DATABASE_PATH` is no longer read; update scripts to the new name. An existing legacy database is never selected or imported automatically. The device-selection and settings commands no longer read settings through the former protocol layer: a saved model is mapped to its modular driver, and the session reports an unrecognized identity or state as a read-only error instead of falling back. The desktop client keeps its own data directory.
+
+To move data deliberately, choose the source SQLite file and run:
+
+```sh
+openscl4-cli import-database /path/to/old/database.sqlite
+```
+
+The command copies a consistent SQLite snapshot, including committed WAL changes, then validates the schema and records before publishing a new database. The source and Desktop database stay untouched; the destination must not already exist. Repeating the command after success refuses to overwrite the database, including later edits. A failed or interrupted import before publication does not activate a partially filled database. There is no implicit fallback to an old path.
 
 The public `openscl4` command runs this command line for every argument list: without arguments it opens the desktop window, and a subcommand such as `openscl4 pilot` or `openscl4 device` runs the same code as the headless `openscl4-cli` binary, which names itself `openscl4-cli` in its help and version. The `cargo run --locked -p openscq30-cli -- ...` commands below build and run that headless binary, so CI exercises the command line without a graphics dependency.
 

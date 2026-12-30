@@ -79,7 +79,7 @@ CREATE UNIQUE INDEX idx_equalizer_profile_volume_adjustments ON equalizer_profil
             command.env("XDG_CONFIG_HOME", &self.config);
             command.env("APPDATA", &self.config);
             command.env("LOCALAPPDATA", &self.config);
-            command.env("OPENSCQ30_DATABASE_PATH", &self.database);
+            command.env("OPENSCL4_DATABASE_PATH", &self.database);
             command.args(args).output().expect("run openscl4-cli")
         }
 
@@ -711,5 +711,294 @@ CREATE UNIQUE INDEX idx_equalizer_profile_volume_adjustments ON equalizer_profil
                 );
             }
         }
+    }
+
+    fn isolated_command(config: &Path) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_openscl4-cli"));
+        command
+            .env("XDG_CONFIG_HOME", config)
+            .env("APPDATA", config)
+            .env("LOCALAPPDATA", config);
+        command
+            .env_remove("OPENSCL4_DATABASE_PATH")
+            .env_remove("OPENSCQ30_DATABASE_PATH");
+        command
+    }
+
+    fn create_1x_db(path: &Path, mac: &str) -> Connection {
+        fs::create_dir_all(path.parent().expect("database parent"))
+            .expect("create database directory");
+        let connection = Connection::open(path).expect("open fixture");
+        connection
+            .execute_batch(LEGACY_1X_SCHEMA)
+            .expect("create 1.x schema");
+        connection
+            .execute_batch("PRAGMA user_version=1")
+            .expect("schema version");
+        connection
+            .execute(
+                "INSERT INTO paired_device(mac_address,model,is_demo) VALUES (?1,?2,1)",
+                params![mac, A3954],
+            )
+            .expect("insert device");
+        connection
+    }
+
+    fn add_at(config: &Path, new: Option<&Path>, old: Option<&Path>) -> Output {
+        let mut command = isolated_command(config);
+        if let Some(path) = new {
+            command.env("OPENSCL4_DATABASE_PATH", path);
+        }
+        if let Some(path) = old {
+            command.env("OPENSCQ30_DATABASE_PATH", path);
+        }
+        command
+            .args([
+                "paired-devices",
+                "add",
+                "--mac-address",
+                NEIGHBOR_MAC,
+                "--model",
+                A3953,
+                "--demo",
+            ])
+            .output()
+            .expect("add device")
+    }
+
+    #[test]
+    fn default_cli_database_never_uses_the_desktop_or_original_client() {
+        let isolated = Isolated::new();
+        let prior = isolated.config.join("openscq30/database.sqlite");
+        let desktop = isolated.config.join("openscl4/database.sqlite");
+        drop(create_1x_db(&prior, DEMO_MAC));
+        drop(create_1x_db(&desktop, UNKNOWN_MAC));
+        let prior_before = fs::read(&prior).expect("source bytes");
+        let desktop_before = fs::read(&desktop).expect("desktop bytes");
+        let default_path = isolated.config.join("openscl4/cli/database.sqlite");
+        let list = isolated_command(&isolated.config)
+            .args(["paired-devices", "list", "--json"])
+            .output()
+            .expect("list without override");
+        assert_eq!(list.status.code(), Some(0), "{}", stderr(&list));
+        assert_eq!(stdout(&list), "[]\n", "no implicit import");
+        assert!(!default_path.exists());
+        let add = add_at(&isolated.config, None, Some(&prior));
+        assert_eq!(add.status.code(), Some(0), "{}", stderr(&add));
+        assert!(default_path.exists(), "even the former override is ignored");
+        let selected = isolated.config.join("selected/storage.sqlite");
+        let add = add_at(&isolated.config, Some(&selected), Some(&prior));
+        assert_eq!(add.status.code(), Some(0), "{}", stderr(&add));
+        assert!(selected.exists(), "the new override takes precedence");
+        let invalid = isolated.config.join("not-a-directory");
+        fs::write(&invalid, b"blocked").expect("block chosen path");
+        let add = add_at(
+            &isolated.config,
+            Some(&invalid.join("db.sqlite")),
+            Some(&prior),
+        );
+        assert_eq!(add.status.code(), Some(1), "{}", stderr(&add));
+        assert_eq!(fs::read(&prior).expect("source unchanged"), prior_before);
+        assert_eq!(
+            fs::read(&desktop).expect("desktop unchanged"),
+            desktop_before
+        );
+    }
+
+    fn import(isolated: &Isolated, source: &Path, destination: &Path) -> Output {
+        isolated_command(&isolated.config)
+            .env("OPENSCL4_DATABASE_PATH", destination)
+            .arg("import-database")
+            .arg(source)
+            .output()
+            .expect("run explicit import")
+    }
+
+    #[test]
+    fn explicit_import_includes_committed_wal_and_preserves_every_database() {
+        let isolated = Isolated::new();
+        let source = isolated.config.join("openscq30/database.sqlite");
+        let desktop = isolated.config.join("openscl4/database.sqlite");
+        let dest = isolated.config.join("openscl4/cli/database.sqlite");
+        drop(create_1x_db(&desktop, UNKNOWN_MAC));
+        let desktop_before = fs::read(&desktop).expect("desktop bytes");
+        let connection = create_1x_db(&source, DEMO_MAC);
+        connection
+            .execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0")
+            .expect("WAL mode");
+        connection
+            .execute(
+                "INSERT INTO paired_device(mac_address,model,is_demo) VALUES (?1,?2,0)",
+                params![NEIGHBOR_MAC, A3953],
+            )
+            .expect("committed WAL device");
+        connection.execute("INSERT INTO equalizer_profile(device_model,name,volume_adjustments) VALUES (?1,'Personal','[1,2,3]')", [A3954]).expect("committed WAL profile");
+        let fields = r#"[{"settingId":"wearingDetection","value":{"type":"bool","value":true},"isEnabled":true}]"#;
+        connection
+            .execute(
+                "INSERT INTO quick_preset(device_model,name,fields) VALUES (?1,'Daily',jsonb(?2))",
+                params![A3954, fields],
+            )
+            .expect("committed WAL preset");
+        let source_bytes = fs::read(&source).expect("source before import");
+        let wal = source.with_file_name("database.sqlite-wal");
+        let wal_before = fs::read(&wal).expect("commits still in WAL");
+        assert!(!wal_before.is_empty());
+        connection
+            .execute_batch("BEGIN IMMEDIATE")
+            .expect("start uncommitted source write");
+        connection
+            .execute(
+                "INSERT INTO paired_device(mac_address,model,is_demo) VALUES (?1,?2,0)",
+                params![UNKNOWN_MAC, A3953],
+            )
+            .expect("uncommitted source record");
+        let import_output = import(&isolated, &source, &dest);
+        assert_eq!(
+            import_output.status.code(),
+            Some(0),
+            "{}",
+            stderr(&import_output)
+        );
+        let imported = Connection::open(&dest).expect("open published snapshot");
+        let data: Vec<(String, String, i64)> = imported
+            .prepare("SELECT mac_address, model, is_demo FROM paired_device ORDER BY mac_address")
+            .expect("prepare")
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .expect("rows")
+            .collect::<Result<_, _>>()
+            .expect("decode records");
+        assert_eq!(
+            data,
+            vec![
+                (DEMO_MAC.into(), A3954.into(), 1),
+                (NEIGHBOR_MAC.into(), A3953.into(), 0)
+            ]
+        );
+        let profile: (String, String, String) = imported
+            .query_row(
+                "SELECT device_model,name,volume_adjustments FROM equalizer_profile",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .expect("profile");
+        assert_eq!(profile, (A3954.into(), "Personal".into(), "[1,2,3]".into()));
+        let preset: (String, String, String) = imported
+            .query_row(
+                "SELECT device_model,name,json(fields) FROM quick_preset",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .expect("preset");
+        assert_eq!(preset, (A3954.into(), "Daily".into(), fields.into()));
+        assert_eq!(fs::read(&source).expect("source unchanged"), source_bytes);
+        assert_eq!(fs::read(&wal).expect("source WAL unchanged"), wal_before);
+        assert_eq!(
+            fs::read(&desktop).expect("desktop unchanged"),
+            desktop_before
+        );
+        connection
+            .execute_batch("ROLLBACK")
+            .expect("discard the uncommitted source write");
+        drop(imported);
+        // Real CLI can select the imported virtual device and update records.
+        let settings = isolated_command(&isolated.config)
+            .env("OPENSCL4_DATABASE_PATH", &dest)
+            .args([
+                "device",
+                "--mac-address",
+                DEMO_MAC,
+                "list-settings",
+                "--json",
+            ])
+            .output()
+            .expect("imported device starts");
+        assert_eq!(settings.status.code(), Some(0), "{}", stderr(&settings));
+        let add = add_at(&isolated.config, Some(&dest), None);
+        assert_eq!(add.status.code(), Some(0), "{}", stderr(&add));
+        let edited = fs::read(&dest).expect("edited destination");
+        let retry = import(&isolated, &source, &dest);
+        assert_eq!(retry.status.code(), Some(1), "{}", stderr(&retry));
+        assert!(stderr(&retry).contains("already exists"));
+        assert_eq!(
+            fs::read(&dest).expect("retry did not replace edits"),
+            edited
+        );
+        assert_eq!(fs::read(&source).expect("source unchanged"), source_bytes);
+        assert_eq!(
+            fs::read(&desktop).expect("desktop unchanged"),
+            desktop_before
+        );
+    }
+
+    #[test]
+    fn explicit_import_refuses_conflicts_damage_newer_schema_and_failed_writes() {
+        let isolated = Isolated::new();
+        let source = isolated.config.join("source.sqlite");
+        drop(create_1x_db(&source, DEMO_MAC));
+        let source_before = fs::read(&source).expect("source before");
+        let same = import(&isolated, &source, &source);
+        assert_eq!(same.status.code(), Some(1));
+        assert!(stderr(&same).contains("different database files"));
+        assert_eq!(fs::read(&source).expect("source unchanged"), source_before);
+        let destination = isolated.config.join("destination.sqlite");
+        drop(create_1x_db(&destination, NEIGHBOR_MAC));
+        let existing = fs::read(&destination).expect("existing destination");
+        let conflict = import(&isolated, &source, &destination);
+        assert_eq!(conflict.status.code(), Some(1));
+        assert!(stderr(&conflict).contains("already exists"));
+        assert_eq!(
+            fs::read(&destination).expect("destination unchanged"),
+            existing
+        );
+        let blocked = isolated.config.join("blocked");
+        fs::write(&blocked, b"not a directory").expect("block parent");
+        let refusal = import(&isolated, &source, &blocked.join("database.sqlite"));
+        assert_eq!(refusal.status.code(), Some(1));
+        assert_eq!(
+            fs::read(&blocked).expect("unchanged blocker"),
+            b"not a directory"
+        );
+        let damaged = isolated.config.join("damaged.sqlite");
+        fs::write(&damaged, b"not sqlite").expect("damage fixture");
+        let newer = isolated.config.join("newer.sqlite");
+        let connection = create_1x_db(&newer, DEMO_MAC);
+        connection
+            .execute_batch("PRAGMA user_version=999")
+            .expect("future schema");
+        drop(connection);
+        let wrong_schema = isolated.config.join("wrong.sqlite");
+        let connection = Connection::open(&wrong_schema).expect("wrong schema");
+        connection
+            .execute_batch("CREATE TABLE unrelated(x); PRAGMA user_version=1")
+            .expect("wrong schema fixture");
+        drop(connection);
+        let bad_data = isolated.config.join("bad-data.sqlite");
+        let connection = create_1x_db(&bad_data, DEMO_MAC);
+        connection.execute("INSERT INTO equalizer_profile(device_model,name,volume_adjustments) VALUES (?1,'Broken','{}')",[A3954]).expect("malformed profile fixture");
+        drop(connection);
+        let fresh = isolated.config.join("fresh/target.sqlite");
+        for (invalid, reason) in [
+            (&damaged, "could not be backed up"),
+            (&newer, "unsupported source database schema version"),
+            (&wrong_schema, "schema does not match"),
+            (&bad_data, "invalid equalizer profile"),
+        ] {
+            let before = fs::read(invalid).expect("invalid source bytes");
+            let refusal = import(&isolated, invalid, &fresh);
+            assert_eq!(refusal.status.code(), Some(1), "{}", stderr(&refusal));
+            assert!(stderr(&refusal).contains(reason), "{}", stderr(&refusal));
+            assert!(!fresh.exists(), "never publish a partially valid snapshot");
+            assert_eq!(fs::read(invalid).expect("invalid source unchanged"), before);
+        }
+        let sidecar = fresh.with_file_name("target.sqlite-wal");
+        fs::create_dir_all(fresh.parent().expect("parent")).expect("destination parent");
+        fs::write(&sidecar, b"stale").expect("stale journal");
+        let refusal = import(&isolated, &source, &fresh);
+        assert_eq!(refusal.status.code(), Some(1));
+        assert!(stderr(&refusal).contains("journal sidecar"));
+        assert!(!fresh.exists());
+        assert_eq!(fs::read(&sidecar).expect("sidecar unchanged"), b"stale");
+        assert_eq!(fs::read(&source).expect("source unchanged"), source_before);
     }
 }

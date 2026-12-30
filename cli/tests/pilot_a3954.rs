@@ -70,7 +70,7 @@ mod tests {
         let database = directory.path().join("pilot.sqlite");
         let output = Command::new(env!("CARGO_BIN_EXE_openscl4-cli"))
             .arg("pilot")
-            .env("OPENSCQ30_DATABASE_PATH", &database)
+            .env("OPENSCL4_DATABASE_PATH", &database)
             .output()
             .expect("run the CLI pilot");
 
@@ -277,7 +277,7 @@ mod tests {
         let database = directory.path().join("pilot.sqlite");
         Command::new(env!("CARGO_BIN_EXE_openscl4-cli"))
             .args(args)
-            .env("OPENSCQ30_DATABASE_PATH", &database)
+            .env("OPENSCL4_DATABASE_PATH", &database)
             .output()
             .expect("run the CLI pilot")
     }

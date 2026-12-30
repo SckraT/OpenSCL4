@@ -1,4 +1,16 @@
 {
+  ".agents/skills/device-protocol/SKILL.md": {
+    "owner": "#589",
+    "reason": "The new CLI storage entry and runnable command still use the current Cargo package name.",
+    "review": "Remove the old package name during #589.",
+    "sha256": "bf4aefaec6e5b06345dee54f76d93d53a4ff2e5a9bf17f4b4b4436cfd0a3f1c9"
+  },
+  "CHANGELOG.md": {
+    "owner": "#570",
+    "reason": "The transition instructions identify the removed database override and distinguish the original-client path from the new CLI path.",
+    "review": "Retain the release migration notice and recheck other active commands in #592.",
+    "sha256": "e26f704d29977ab9aea08422d6a153d108b631766c6897415e9a678e0292e1f8"
+  },
   "README.md": {
     "owner": "#555",
     "reason": "Original project attribution and link to Kyle Scheuing and contributors.",
@@ -137,11 +149,59 @@
     "review": "Remove with the Kotlin and namespace migration in #591.",
     "sha256": "90c334cca0a7e61f382ae0f6af49548dcaf6eb1538b87b5902e3d51afb2cd262"
   },
+  "cli/resources/manual/openscl4-cli.1": {
+    "owner": "#570",
+    "reason": "The transition instructions identify the removed database override and distinguish the original-client path from the new CLI path.",
+    "review": "Retain the release migration notice and recheck other active commands in #592.",
+    "sha256": "6400f01c743e1ad1267125a18be4ae378d727b9ca48b2cc0a86a2023e5f2b0ba"
+  },
+  "cli/src/cli.rs": {
+    "owner": "#589",
+    "reason": "The new CLI storage entry and runnable command still use the current Cargo package name.",
+    "review": "Remove the old package name during #589.",
+    "sha256": "21910bfdceedd89a4cb0610d45129bef40a0e5876c97823fae5745394ef5ca7c"
+  },
+  "cli/tests/saved_devices.rs": {
+    "owner": "#570",
+    "reason": "Negative environment and directory tests prove the former override and original-client database are never selected.",
+    "review": "Retain the negative isolation tests; review deliberate remaining references in #593.",
+    "sha256": "2bed47cff9a6e046af06a535a1bcf05afdf0486b4972b54821abb639ee71f9a6"
+  },
+  "desktop/src/pilot/app_wiring.rs": {
+    "owner": "#585",
+    "reason": "The existing Desktop bindings use their current path and crate names; only the SQLite storage type changes.",
+    "review": "Reconcile path and crate references in #585 and #589 without changing the existing Desktop migration.",
+    "sha256": "4acc7fab3208c102439f493f54f42ab7a5c5fcfeb940872f06031c0ecb5110a9"
+  },
+  "desktop/src/pilot/devices.rs": {
+    "owner": "#585",
+    "reason": "The existing Desktop bindings use their current path and crate names; only the SQLite storage type changes.",
+    "review": "Reconcile path and crate references in #585 and #589 without changing the existing Desktop migration.",
+    "sha256": "80a6ebef6294e99772426db1c5d9d8c2a5d82ba3b7767e62dd62883fe95abc85"
+  },
+  "desktop/src/pilot/migration.rs": {
+    "owner": "#585",
+    "reason": "The existing Desktop bindings use their current path and crate names; only the SQLite storage type changes.",
+    "review": "Reconcile path and crate references in #585 and #589 without changing the existing Desktop migration.",
+    "sha256": "76237d5aa1209387a4ef6e419d981af6410a38e1e53a338308234d2a0d6cda91"
+  },
   "desktop/ui/pages/settings.slint": {
     "owner": "#555",
     "reason": "Original project attribution and link to Kyle Scheuing and contributors.",
     "review": "Recheck the credit and link whenever the text or location changes.",
     "sha256": "015efe9c4697f1ed79997d7043b8a5402502bdf324bec347c7b1f8326e75a6ca"
+  },
+  "docs/build-release.md": {
+    "owner": "#570",
+    "reason": "The transition instructions identify the removed database override and distinguish the original-client path from the new CLI path.",
+    "review": "Retain the release migration notice and recheck other active commands in #592.",
+    "sha256": "1f50bdcabfd37384ec15e4a1985f61ed1562b211d2bbda01a34706665480ba1e"
+  },
+  "docs/development.md": {
+    "owner": "#570",
+    "reason": "The transition instructions identify the removed database override and distinguish the original-client path from the new CLI path.",
+    "review": "Retain the release migration notice and recheck other active commands in #592.",
+    "sha256": "8bc349ffd14e3818eca29cea524b8bb26979874773392f6476bea724401f489d"
   },
   "docs/evidence/431-android-a6-acceptance.md": {
     "owner": "#591",
@@ -160,6 +220,12 @@
     "reason": "Original image paths pinned to their historical Git objects.",
     "review": "Revalidate the archive links and checksums if the index changes.",
     "sha256": "698d73cfad6b82125885ce0f127190f163ec47609dcbee96818beb82ab746447"
+  },
+  "docs/model-parity-android.md": {
+    "owner": "#571",
+    "reason": "The Android SQLite path remains unchanged while its native storage type reference is updated.",
+    "review": "Update the Android database path in #571; preserve the schema evidence.",
+    "sha256": "5e22c217017e00ab9d9602784cac7dae5ffc95441322d33cada7f86403887f1e"
   },
   "docs/model-parity-exceptions.md": {
     "owner": "#585",
@@ -189,7 +255,7 @@
     "owner": "#593",
     "reason": "The registry keys name existing Android source paths for the staged session and package migrations.",
     "review": "Recompute on each path change and drop this entry with the last affected key in #587 and #591.",
-    "sha256": "4595c1886cb4e656e4cfa7aa2dbe64003f0873502d6405d701220dae48910151"
+    "sha256": "4428b21b4c544b35480b3696fa792c0cc34bd2b81e5c0cacc328ffd9053e2710"
   },
   "scripts/dedup_metrics.py": {
     "owner": "#553",

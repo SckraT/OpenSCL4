@@ -259,7 +259,7 @@ pub fn delete(connection: &Connection, model: DeviceModel, name: String) -> Resu
 mod tests {
     use std::{assert_matches, borrow::Cow};
 
-    use crate::{api::settings::Value, storage::OpenSCQ30Database};
+    use crate::{api::settings::Value, storage::SqliteDatabase};
 
     use super::*;
 
@@ -323,7 +323,7 @@ mod tests {
 
     #[tokio::test]
     async fn fetch_all_through_database() {
-        let db = OpenSCQ30Database::new_in_memory().await.unwrap();
+        let db = SqliteDatabase::new_in_memory().await.unwrap();
         let test_data = test_data();
         for preset in &test_data {
             db.upsert_quick_preset(DeviceModel::SoundcoreA3004, preset.clone())
@@ -357,7 +357,7 @@ mod tests {
 
     #[tokio::test]
     async fn fetch_through_database() {
-        let db = OpenSCQ30Database::new_in_memory().await.unwrap();
+        let db = SqliteDatabase::new_in_memory().await.unwrap();
         let test_data = test_data();
         for preset in &test_data {
             db.upsert_quick_preset(DeviceModel::SoundcoreA3004, preset.clone())
@@ -388,7 +388,7 @@ mod tests {
 
     #[tokio::test]
     async fn delete_through_database() {
-        let db = OpenSCQ30Database::new_in_memory().await.unwrap();
+        let db = SqliteDatabase::new_in_memory().await.unwrap();
         let test_data = test_data();
         for preset in &test_data {
             db.upsert_quick_preset(DeviceModel::SoundcoreA3004, preset.clone())
@@ -445,7 +445,7 @@ mod tests {
 
     #[tokio::test]
     async fn upsert_through_database() {
-        let db = OpenSCQ30Database::new_in_memory().await.unwrap();
+        let db = SqliteDatabase::new_in_memory().await.unwrap();
         db.upsert_quick_preset(
             DeviceModel::SoundcoreA3004,
             QuickPreset {
@@ -534,7 +534,7 @@ mod tests {
 
     #[tokio::test]
     async fn toggle_field_through_database() {
-        let db = OpenSCQ30Database::new_in_memory().await.unwrap();
+        let db = SqliteDatabase::new_in_memory().await.unwrap();
         let test_data = test_data();
         for preset in &test_data {
             db.upsert_quick_preset(DeviceModel::SoundcoreA3004, preset.clone())
@@ -713,7 +713,7 @@ mod tests {
 
     #[tokio::test]
     async fn toggle_field_on_nonexistant_preset() {
-        let db = OpenSCQ30Database::new_in_memory().await.unwrap();
+        let db = SqliteDatabase::new_in_memory().await.unwrap();
         let test_data = test_data();
         for preset in &test_data {
             db.upsert_quick_preset(DeviceModel::SoundcoreA3004, preset.clone())
@@ -736,7 +736,7 @@ mod tests {
 
     #[tokio::test]
     async fn toggle_field_on_nonexistant_field() {
-        let db = OpenSCQ30Database::new_in_memory().await.unwrap();
+        let db = SqliteDatabase::new_in_memory().await.unwrap();
         let test_data = test_data();
         for preset in &test_data {
             db.upsert_quick_preset(DeviceModel::SoundcoreA3004, preset.clone())

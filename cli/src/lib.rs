@@ -100,11 +100,12 @@ pub(crate) async fn prepare_saved_devices(store: &SavedDevicesStore) -> anyhow::
 
 /// The sqlite database the command line keeps its saved devices and profiles in.
 pub(crate) fn database_path() -> anyhow::Result<PathBuf> {
-    match std::env::var_os("OPENSCQ30_DATABASE_PATH") {
+    match std::env::var_os("OPENSCL4_DATABASE_PATH") {
         Some(path) => Ok(PathBuf::from(path)),
         None => Ok(config_dir()
             .ok_or_else(|| anyhow!("failed to find config dir"))?
-            .join("openscq30")
+            .join("openscl4")
+            .join("cli")
             .join("database.sqlite")),
     }
 }

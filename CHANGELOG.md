@@ -8,6 +8,8 @@ This file records changes to OpenSCL4. See [OpenSCL4 Releases](https://github.co
 
 - Make `openscl4` the single public command: started without arguments it opens the Slint window, and every subcommand runs the command line (`list-models`, `paired-devices`, `device`, `pilot`, `completions`). The Windows release program is a console application, so `cmd` and PowerShell wait for a subcommand and keep its exit code; a window start releases the console again before the window opens, without touching a console that the terminal shares. The headless `openscl4-cli` build keeps the command line testable without graphics dependencies and presents its own name; the README generator, manual page, completions, README and CI use the matching name.
 
+- Keep CLI data separate in `<config>/openscl4/cli/database.sqlite`. Set `OPENSCL4_DATABASE_PATH` instead of `OPENSCQ30_DATABASE_PATH`; migrate a chosen former database with `openscl4-cli import-database <source>`. The command validates a consistent SQLite snapshot, including committed WAL records, and never overwrites an existing destination or automatically imports another installation.
+
 ### Shared behavior
 
 - Keep the dual-connections list when a remembered device's name is cut in the middle of a UTF-8 character. The headphones pad names to 32 bytes; the parser now keeps the valid prefix instead of discarding the whole response, so the connected devices stay visible.

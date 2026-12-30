@@ -58,7 +58,7 @@ mod tests {
         cmd.env("XDG_CONFIG_HOME", dir);
         cmd.env("APPDATA", dir);
         cmd.env("LOCALAPPDATA", dir);
-        cmd.env("OPENSCQ30_DATABASE_PATH", dir.join("database.sqlite"));
+        cmd.env("OPENSCL4_DATABASE_PATH", dir.join("database.sqlite"));
         cmd
     }
 

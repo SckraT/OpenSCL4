@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 
 use openscq30_lib::{
     DeviceModel,
-    storage::{Error as StorageError, OpenSCQ30Database},
+    storage::{Error as StorageError, SqliteDatabase},
 };
 
 /// Why the saved equalizer profiles could not be read or written.
@@ -43,7 +43,7 @@ pub enum ProfileStorageError {
 
 /// The saved equalizer profiles of one model.
 pub struct LocalProfiles {
-    database: OpenSCQ30Database,
+    database: SqliteDatabase,
     model: DeviceModel,
 }
 
@@ -57,7 +57,7 @@ impl LocalProfiles {
 
     /// Opens the local profile storage of one model at an explicit database path.
     pub async fn open_at(model: DeviceModel, path: &Path) -> Result<Self, ProfileStorageError> {
-        let database = OpenSCQ30Database::new_file(PathBuf::from(path))
+        let database = SqliteDatabase::new_file(PathBuf::from(path))
             .await
             .map_err(|error| ProfileStorageError::Open(error.to_string()))?;
         Ok(Self { database, model })
