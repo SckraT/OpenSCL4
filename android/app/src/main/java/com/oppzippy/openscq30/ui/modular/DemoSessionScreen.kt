@@ -38,32 +38,32 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.migration.LegacyProfileMigrationState
 import com.oppzippy.openscq30.features.migration.MigrationStatusViewModel
-import com.oppzippy.openscq30.features.modular.ModularPilotAvailability
-import com.oppzippy.openscq30.features.modular.ModularPilotBattery
-import com.oppzippy.openscq30.features.modular.ModularPilotConnection
-import com.oppzippy.openscq30.features.modular.ModularPilotCycle
-import com.oppzippy.openscq30.features.modular.ModularPilotEqualizer
-import com.oppzippy.openscq30.features.modular.ModularPilotFailure
-import com.oppzippy.openscq30.features.modular.ModularPilotModeOption
-import com.oppzippy.openscq30.features.modular.ModularPilotOperationError
-import com.oppzippy.openscq30.features.modular.ModularPilotQuickPreset
-import com.oppzippy.openscq30.features.modular.ModularPilotSnapshot
-import com.oppzippy.openscq30.features.modular.ModularPilotStoredPresetResult
-import com.oppzippy.openscq30.features.modular.ModularPilotToggle
-import com.oppzippy.openscq30.features.modular.ModularPilotUiState
-import com.oppzippy.openscq30.features.modular.ModularPilotViewModel
-import com.oppzippy.openscq30.features.modular.ModularPilotWriteOutcome
+import com.oppzippy.openscq30.features.modular.DemoSessionUiState
+import com.oppzippy.openscq30.features.modular.DemoSessionViewModel
+import com.oppzippy.openscq30.features.modular.SessionAvailability
+import com.oppzippy.openscq30.features.modular.SessionBattery
+import com.oppzippy.openscq30.features.modular.SessionConnection
+import com.oppzippy.openscq30.features.modular.SessionCycle
+import com.oppzippy.openscq30.features.modular.SessionEqualizer
+import com.oppzippy.openscq30.features.modular.SessionFailure
+import com.oppzippy.openscq30.features.modular.SessionModeOption
+import com.oppzippy.openscq30.features.modular.SessionOperationError
+import com.oppzippy.openscq30.features.modular.SessionQuickPreset
+import com.oppzippy.openscq30.features.modular.SessionSnapshot
+import com.oppzippy.openscq30.features.modular.SessionStoredPresetResult
+import com.oppzippy.openscq30.features.modular.SessionToggle
+import com.oppzippy.openscq30.features.modular.SessionWriteOutcome
 import com.oppzippy.openscq30.features.modular.StoredQuickPresetFailure
 import com.oppzippy.openscq30.features.modular.StoredQuickPresetTarget
 import com.oppzippy.openscq30.features.modular.failureRes
 import com.oppzippy.openscq30.features.modular.formatGainTenths
 import com.oppzippy.openscq30.features.modular.summaryRes
-import com.oppzippy.openscq30.ui.pilotConnectionStatusRes
-import com.oppzippy.openscq30.ui.pilotSnapshotPresentation
+import com.oppzippy.openscq30.ui.sessionConnectionStatusRes
+import com.oppzippy.openscq30.ui.sessionSnapshotPresentation
 import com.oppzippy.openscq30.ui.showPhoneLinkBanner
 
 /**
- * Pilot screen of the modular session.
+ * Demo screen of the modular session.
  *
  * The screen only renders the service state; the session itself is owned by `ModularDeviceService` and
  * survives the screen being left. Setting controls are enabled only from the write admission the shared
@@ -72,9 +72,9 @@ import com.oppzippy.openscq30.ui.showPhoneLinkBanner
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ModularPilotScreen(
+fun DemoSessionScreen(
     onBackClick: () -> Unit,
-    viewModel: ModularPilotViewModel = hiltViewModel(),
+    viewModel: DemoSessionViewModel = hiltViewModel(),
     migrationViewModel: MigrationStatusViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsState()
@@ -88,7 +88,7 @@ fun ModularPilotScreen(
             TopAppBar(
                 title = {
                     Text(
-                        stringResource(R.string.modular_demo_title),
+                        stringResource(R.string.demo_title),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -215,7 +215,7 @@ private fun PhoneLinkBanner(syncing: Boolean) {
 }
 
 @Composable
-private fun StatusCard(state: ModularPilotUiState) {
+private fun StatusCard(state: DemoSessionUiState) {
     val connection = state.view.connection
     Surface(
         shape = MaterialTheme.shapes.medium,
@@ -224,7 +224,7 @@ private fun StatusCard(state: ModularPilotUiState) {
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
-                stringResource(R.string.modular_pilot_connection_label),
+                stringResource(R.string.session_connection_label),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary,
             )
@@ -237,7 +237,7 @@ private fun StatusCard(state: ModularPilotUiState) {
                 }
                 Text(
                     stringResource(
-                        pilotConnectionStatusRes(
+                        sessionConnectionStatusRes(
                             connection,
                             state.phoneLinkBlocked,
                             state.phoneLinkSyncing,
@@ -246,7 +246,7 @@ private fun StatusCard(state: ModularPilotUiState) {
                     style = MaterialTheme.typography.titleMedium,
                 )
             }
-            if (connection is ModularPilotConnection.ReadOnly) {
+            if (connection is SessionConnection.ReadOnly) {
                 Text(
                     stringResource(connection.reason.summaryRes()),
                     style = MaterialTheme.typography.bodyMedium,
@@ -260,10 +260,10 @@ private fun StatusCard(state: ModularPilotUiState) {
                     color = MaterialTheme.colorScheme.error,
                 )
             }
-            if (connection is ModularPilotConnection.Reconnecting) {
+            if (connection is SessionConnection.Reconnecting) {
                 FailureStage(connection.failure)
             }
-            if (connection is ModularPilotConnection.Failed) {
+            if (connection is SessionConnection.Failed) {
                 FailureStage(connection.failure)
             }
         }
@@ -285,7 +285,7 @@ private fun MigrationCard(state: LegacyProfileMigrationState, onRetry: () -> Uni
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SectionTitle(stringResource(R.string.modular_pilot_migration_section))
+            SectionTitle(stringResource(R.string.session_migration_section))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -308,7 +308,7 @@ private fun MigrationCard(state: LegacyProfileMigrationState, onRetry: () -> Uni
                     onClick = onRetry,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 ) {
-                    Text(stringResource(R.string.modular_pilot_migration_retry))
+                    Text(stringResource(R.string.session_migration_retry))
                 }
             }
         }
@@ -318,13 +318,13 @@ private fun MigrationCard(state: LegacyProfileMigrationState, onRetry: () -> Uni
 /**
  * The quick presets migrated from 1.x, resolved by the confirmed model and the
  * identity of the listed record; applying one reports the session's typed result and the
- * number of 1.x fields outside the pilot projection that stay in the store.
+ * number of 1.x fields outside the session projection that stay in the store.
  */
 @Composable
 private fun StoredPresetsCard(
     presets: List<StoredQuickPresetTarget>,
     failure: StoredQuickPresetFailure?,
-    result: ModularPilotStoredPresetResult?,
+    result: SessionStoredPresetResult?,
     canApply: Boolean,
     onApplyStoredQuickPreset: (StoredQuickPresetTarget) -> Unit,
 ) {
@@ -334,11 +334,11 @@ private fun StoredPresetsCard(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SectionTitle(stringResource(R.string.modular_pilot_stored_presets_section))
+            SectionTitle(stringResource(R.string.demo_stored_presets_section))
             if (failure != null) {
                 Text(
                     stringResource(
-                        R.string.modular_pilot_stored_presets_failure,
+                        R.string.demo_stored_presets_failure,
                         stringResource(failure.summaryRes()),
                     ),
                     style = MaterialTheme.typography.bodySmall,
@@ -363,16 +363,16 @@ private fun StoredPresetsCard(
                         enabled = canApply,
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) {
-                        Text(stringResource(R.string.modular_pilot_stored_preset_apply))
+                        Text(stringResource(R.string.demo_stored_preset_apply))
                     }
                 }
             }
             result?.let { stored ->
-                WriteResultRow(stringResource(R.string.modular_pilot_stored_preset_result), stored.outcome)
+                WriteResultRow(stringResource(R.string.demo_stored_preset_result), stored.outcome)
                 if (stored.omittedFields > 0) {
                     Text(
                         stringResource(
-                            R.string.modular_demo_stored_preset_omitted,
+                            R.string.demo_stored_preset_omitted,
                             stored.omittedFields,
                         ),
                         style = MaterialTheme.typography.bodySmall,
@@ -385,14 +385,14 @@ private fun StoredPresetsCard(
 }
 
 @Composable
-private fun FailureStage(failure: ModularPilotFailure) {
+private fun FailureStage(failure: SessionFailure) {
     val stage = when (failure) {
-        is ModularPilotFailure.Transport -> failure.stage
-        is ModularPilotFailure.Timeout -> failure.stage
+        is SessionFailure.Transport -> failure.stage
+        is SessionFailure.Timeout -> failure.stage
         else -> null
     } ?: return
     Text(
-        stringResource(R.string.modular_pilot_failure_stage, stringResource(stage.summaryRes())),
+        stringResource(R.string.session_failure_stage, stringResource(stage.summaryRes())),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -400,8 +400,8 @@ private fun FailureStage(failure: ModularPilotFailure) {
 
 @Composable
 private fun ModeCard(
-    state: ModularPilotUiState,
-    onChangeMode: (ModularPilotModeOption) -> Unit,
+    state: DemoSessionUiState,
+    onChangeMode: (SessionModeOption) -> Unit,
     onChangeAndRestore: () -> Unit,
 ) {
     val snapshot = state.snapshot ?: return
@@ -411,7 +411,7 @@ private fun ModeCard(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SectionTitle(stringResource(R.string.modular_pilot_mode_section))
+            SectionTitle(stringResource(R.string.session_mode_section))
             if (snapshot.modeOptions.isEmpty()) {
                 AvailabilityText(snapshot.modeAvailability)
             } else {
@@ -431,7 +431,7 @@ private fun ModeCard(
                         onClick = onChangeAndRestore,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     ) {
-                        Text(stringResource(R.string.modular_pilot_change_and_restore))
+                        Text(stringResource(R.string.demo_change_and_restore))
                     }
                 } else {
                     AvailabilityText(snapshot.modeAvailability)
@@ -442,10 +442,10 @@ private fun ModeCard(
 }
 
 @Composable
-private fun SnapshotCard(snapshot: ModularPilotSnapshot?, phoneLinkBlocked: Boolean) {
+private fun SnapshotCard(snapshot: SessionSnapshot?, phoneLinkBlocked: Boolean) {
     if (snapshot == null) {
         Text(
-            stringResource(R.string.modular_pilot_no_snapshot),
+            stringResource(R.string.session_no_snapshot),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -456,14 +456,14 @@ private fun SnapshotCard(snapshot: ModularPilotSnapshot?, phoneLinkBlocked: Bool
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        val presentation = pilotSnapshotPresentation(phoneLinkBlocked)
+        val presentation = sessionSnapshotPresentation(phoneLinkBlocked)
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SectionTitle(
                 stringResource(
                     if (presentation.showStaleStateNotice) {
-                        R.string.modular_pilot_last_confirmed_state
+                        R.string.session_last_confirmed_state
                     } else {
-                        R.string.modular_pilot_confirmed_state
+                        R.string.session_confirmed_state
                     },
                 ),
             )
@@ -474,15 +474,15 @@ private fun SnapshotCard(snapshot: ModularPilotSnapshot?, phoneLinkBlocked: Bool
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            LabeledValue(stringResource(R.string.modular_pilot_model), snapshot.model)
+            LabeledValue(stringResource(R.string.session_model), snapshot.model)
             if (presentation.showFirmware) {
                 snapshot.firmware?.let { firmware ->
-                    LabeledValue(stringResource(R.string.modular_pilot_firmware), firmware)
+                    LabeledValue(stringResource(R.string.session_firmware), firmware)
                 }
             }
             snapshot.mode?.let { mode ->
                 LabeledValue(
-                    stringResource(R.string.modular_pilot_current_mode),
+                    stringResource(R.string.session_current_mode),
                     stringResource(mode.summaryRes()),
                 )
             }
@@ -491,8 +491,8 @@ private fun SnapshotCard(snapshot: ModularPilotSnapshot?, phoneLinkBlocked: Bool
             }
             if (presentation.showCharging && snapshot.charging == true) {
                 LabeledValue(
-                    stringResource(R.string.modular_pilot_battery),
-                    stringResource(R.string.modular_pilot_charging),
+                    stringResource(R.string.session_battery),
+                    stringResource(R.string.session_charging),
                 )
             }
         }
@@ -500,24 +500,24 @@ private fun SnapshotCard(snapshot: ModularPilotSnapshot?, phoneLinkBlocked: Bool
 }
 
 @Composable
-private fun EqualizerCard(equalizer: ModularPilotEqualizer?, writable: Boolean, onChangeAndRestore: () -> Unit) {
+private fun EqualizerCard(equalizer: SessionEqualizer?, writable: Boolean, onChangeAndRestore: () -> Unit) {
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SectionTitle(stringResource(R.string.modular_pilot_equalizer_section))
+            SectionTitle(stringResource(R.string.session_equalizer_section))
             if (equalizer == null) {
                 Text(
-                    stringResource(R.string.modular_pilot_equalizer_absent),
+                    stringResource(R.string.session_equalizer_absent),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
                 Text(
                     stringResource(
-                        R.string.modular_pilot_equalizer_summary,
+                        R.string.session_equalizer_summary,
                         equalizer.gainsTenths.size,
                         equalizer.presetId,
                     ),
@@ -525,7 +525,7 @@ private fun EqualizerCard(equalizer: ModularPilotEqualizer?, writable: Boolean, 
                 )
                 Text(
                     stringResource(
-                        R.string.modular_pilot_equalizer_gains,
+                        R.string.session_equalizer_gains,
                         equalizer.gainsTenths.joinToString(" · ") { formatGainTenths(it) },
                     ),
                     style = MaterialTheme.typography.bodyMedium,
@@ -535,7 +535,7 @@ private fun EqualizerCard(equalizer: ModularPilotEqualizer?, writable: Boolean, 
                         onClick = onChangeAndRestore,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     ) {
-                        Text(stringResource(R.string.modular_pilot_change_equalizer_and_restore))
+                        Text(stringResource(R.string.demo_change_equalizer_and_restore))
                     }
                 } else {
                     AvailabilityText(equalizer.availability)
@@ -546,28 +546,28 @@ private fun EqualizerCard(equalizer: ModularPilotEqualizer?, writable: Boolean, 
 }
 
 @Composable
-private fun LdacCard(ldac: ModularPilotToggle?, writable: Boolean, onToggle: () -> Unit) {
+private fun LdacCard(ldac: SessionToggle?, writable: Boolean, onToggle: () -> Unit) {
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SectionTitle(stringResource(R.string.modular_pilot_ldac_section))
+            SectionTitle(stringResource(R.string.session_ldac_section))
             if (ldac == null) {
                 Text(
-                    stringResource(R.string.modular_pilot_ldac_absent),
+                    stringResource(R.string.session_ldac_absent),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
                 LabeledValue(
-                    stringResource(R.string.modular_pilot_ldac_section),
+                    stringResource(R.string.session_ldac_section),
                     stringResource(
                         if (ldac.enabled) {
-                            R.string.modular_pilot_ldac_on
+                            R.string.session_ldac_on
                         } else {
-                            R.string.modular_pilot_ldac_off
+                            R.string.session_ldac_off
                         },
                     ),
                 )
@@ -576,7 +576,7 @@ private fun LdacCard(ldac: ModularPilotToggle?, writable: Boolean, onToggle: () 
                         onClick = onToggle,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     ) {
-                        Text(stringResource(R.string.modular_pilot_ldac_toggle))
+                        Text(stringResource(R.string.demo_ldac_toggle))
                     }
                 } else {
                     AvailabilityText(ldac.availability)
@@ -588,8 +588,8 @@ private fun LdacCard(ldac: ModularPilotToggle?, writable: Boolean, onToggle: () 
 
 @Composable
 private fun QuickPresetCard(
-    preset: ModularPilotQuickPreset?,
-    result: ModularPilotWriteOutcome?,
+    preset: SessionQuickPreset?,
+    result: SessionWriteOutcome?,
     canCapture: Boolean,
     canApply: Boolean,
     onCapture: () -> Unit,
@@ -601,16 +601,16 @@ private fun QuickPresetCard(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SectionTitle(stringResource(R.string.modular_pilot_quick_preset_section))
+            SectionTitle(stringResource(R.string.demo_quick_preset_section))
             if (preset == null) {
                 Text(
-                    stringResource(R.string.modular_pilot_quick_preset_none),
+                    stringResource(R.string.demo_quick_preset_none),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
                 Text(
-                    stringResource(R.string.modular_pilot_quick_preset_captured, description(preset)),
+                    stringResource(R.string.demo_quick_preset_captured, description(preset)),
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
@@ -620,64 +620,60 @@ private fun QuickPresetCard(
                     enabled = canCapture,
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                 ) {
-                    Text(stringResource(R.string.modular_pilot_quick_preset_capture), maxLines = 1)
+                    Text(stringResource(R.string.demo_quick_preset_capture), maxLines = 1)
                 }
                 Button(
                     onClick = onApply,
                     enabled = canApply,
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                 ) {
-                    Text(stringResource(R.string.modular_pilot_quick_preset_apply), maxLines = 1)
+                    Text(stringResource(R.string.demo_quick_preset_apply), maxLines = 1)
                 }
             }
-            result?.let { WriteResultRow(stringResource(R.string.modular_pilot_action_result), it) }
+            result?.let { WriteResultRow(stringResource(R.string.demo_action_result), it) }
         }
     }
 }
 
 @Composable
-private fun description(preset: ModularPilotQuickPreset): String = when {
+private fun description(preset: SessionQuickPreset): String = when {
     preset.mode != null && preset.equalizer != null -> stringResource(
-        R.string.modular_pilot_quick_preset_mode_and_equalizer,
+        R.string.demo_quick_preset_mode_and_equalizer,
         stringResource(preset.mode.mode.summaryRes()),
     )
 
     preset.mode != null -> stringResource(
-        R.string.modular_pilot_quick_preset_mode_only,
+        R.string.demo_quick_preset_mode_only,
         stringResource(preset.mode.mode.summaryRes()),
     )
 
-    else -> stringResource(R.string.modular_pilot_quick_preset_equalizer_only)
+    else -> stringResource(R.string.demo_quick_preset_equalizer_only)
 }
 
 @Composable
-private fun WriteResultCard(
-    lastWrite: ModularPilotWriteOutcome?,
-    cycle: ModularPilotCycle?,
-    equalizerCycle: ModularPilotCycle?,
-) {
+private fun WriteResultCard(lastWrite: SessionWriteOutcome?, cycle: SessionCycle?, equalizerCycle: SessionCycle?) {
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SectionTitle(stringResource(R.string.modular_pilot_write_result))
+            SectionTitle(stringResource(R.string.demo_write_result))
             when {
                 // The action that ran last is the one the screen shows; a previous cycle result is cleared
                 // when a new action starts, so a refusal of a single write is never hidden behind it.
                 lastWrite != null ->
-                    WriteResultRow(stringResource(R.string.modular_pilot_action_result), lastWrite)
+                    WriteResultRow(stringResource(R.string.demo_action_result), lastWrite)
 
                 cycle != null || equalizerCycle != null -> {
                     val results = cycle ?: requireNotNull(equalizerCycle)
-                    WriteResultRow(stringResource(R.string.modular_pilot_changed), results.changed)
+                    WriteResultRow(stringResource(R.string.demo_changed), results.changed)
                     HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainer)
-                    WriteResultRow(stringResource(R.string.modular_pilot_restored), results.restored)
+                    WriteResultRow(stringResource(R.string.demo_restored), results.restored)
                 }
 
                 else -> Text(
-                    stringResource(R.string.modular_pilot_no_write),
+                    stringResource(R.string.demo_no_write),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -687,31 +683,31 @@ private fun WriteResultCard(
 }
 
 @Composable
-private fun WriteResultRow(label: String, outcome: ModularPilotWriteOutcome) {
+private fun WriteResultRow(label: String, outcome: SessionWriteOutcome) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         LabeledValue(label, stringResource(outcome.summaryRes()))
         val detail = when (outcome) {
-            is ModularPilotWriteOutcome.Rejected -> stringResource(outcome.reason.summaryRes())
+            is SessionWriteOutcome.Rejected -> stringResource(outcome.reason.summaryRes())
 
-            is ModularPilotWriteOutcome.Failed -> stringResource(outcome.failure.summaryRes())
+            is SessionWriteOutcome.Failed -> stringResource(outcome.failure.summaryRes())
 
-            is ModularPilotWriteOutcome.SleepAudioPartial -> stringResource(outcome.failure.summaryRes())
+            is SessionWriteOutcome.SleepAudioPartial -> stringResource(outcome.failure.summaryRes())
 
-            is ModularPilotWriteOutcome.SleepAudioMismatch -> null
+            is SessionWriteOutcome.SleepAudioMismatch -> null
 
-            is ModularPilotWriteOutcome.Applied -> outcome.snapshot.mode?.let {
+            is SessionWriteOutcome.Applied -> outcome.snapshot.mode?.let {
                 stringResource(it.summaryRes())
             }
 
-            is ModularPilotWriteOutcome.AlreadyInState -> outcome.snapshot.mode?.let {
+            is SessionWriteOutcome.AlreadyInState -> outcome.snapshot.mode?.let {
                 stringResource(it.summaryRes())
             }
 
-            is ModularPilotWriteOutcome.Accepted -> outcome.snapshot.mode?.let {
+            is SessionWriteOutcome.Accepted -> outcome.snapshot.mode?.let {
                 stringResource(it.summaryRes())
             }
 
-            is ModularPilotWriteOutcome.UnsupportedOutcome -> null
+            is SessionWriteOutcome.UnsupportedOutcome -> null
         }
         detail?.let {
             Text(
@@ -724,18 +720,18 @@ private fun WriteResultRow(label: String, outcome: ModularPilotWriteOutcome) {
 }
 
 @Composable
-private fun BatteryRows(battery: ModularPilotBattery) {
+private fun BatteryRows(battery: SessionBattery) {
     val rows = listOfNotNull(
-        battery.left?.let { stringResource(R.string.modular_pilot_battery_left) to it },
-        battery.right?.let { stringResource(R.string.modular_pilot_battery_right) to it },
-        battery.case?.let { stringResource(R.string.modular_pilot_battery_case) to it },
-        battery.device?.let { stringResource(R.string.modular_pilot_battery_device) to it },
+        battery.left?.let { stringResource(R.string.session_battery_left) to it },
+        battery.right?.let { stringResource(R.string.session_battery_right) to it },
+        battery.case?.let { stringResource(R.string.session_battery_case) to it },
+        battery.device?.let { stringResource(R.string.session_battery_device) to it },
     )
     if (rows.isEmpty()) {
         return
     }
     LabeledValue(
-        stringResource(R.string.modular_pilot_battery),
+        stringResource(R.string.session_battery),
         rows.joinToString(" · ") { (label, level) ->
             "$label $level%"
         },
@@ -743,7 +739,7 @@ private fun BatteryRows(battery: ModularPilotBattery) {
 }
 
 @Composable
-private fun OperationErrorCard(error: ModularPilotOperationError) {
+private fun OperationErrorCard(error: SessionOperationError) {
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.errorContainer,
@@ -751,7 +747,7 @@ private fun OperationErrorCard(error: ModularPilotOperationError) {
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                stringResource(R.string.modular_pilot_operation_error),
+                stringResource(R.string.session_operation_error),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onErrorContainer,
             )
@@ -766,7 +762,7 @@ private fun OperationErrorCard(error: ModularPilotOperationError) {
 
 @Composable
 private fun Actions(
-    state: ModularPilotUiState,
+    state: DemoSessionUiState,
     onOpenSession: () -> Unit,
     onRetrySession: () -> Unit,
     onCloseSession: () -> Unit,
@@ -788,7 +784,7 @@ private fun Actions(
                     enabled = !state.busy,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 ) {
-                    Text(stringResource(R.string.modular_pilot_close_session))
+                    Text(stringResource(R.string.demo_close_session))
                 }
             }
 
@@ -798,7 +794,7 @@ private fun Actions(
                     enabled = !state.busy,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 ) {
-                    Text(stringResource(R.string.modular_pilot_open_session))
+                    Text(stringResource(R.string.demo_open_session))
                 }
             }
 
@@ -808,7 +804,7 @@ private fun Actions(
                     enabled = !state.busy,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 ) {
-                    Text(stringResource(R.string.modular_pilot_close_session))
+                    Text(stringResource(R.string.demo_close_session))
                 }
             }
         }
@@ -825,10 +821,10 @@ private fun SectionTitle(text: String) {
 }
 
 @Composable
-private fun AvailabilityText(availability: ModularPilotAvailability) {
+private fun AvailabilityText(availability: SessionAvailability) {
     val reason = availability.summaryRes() ?: return
     Text(
-        stringResource(R.string.modular_pilot_setting_read_only, stringResource(reason)),
+        stringResource(R.string.session_setting_read_only, stringResource(reason)),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

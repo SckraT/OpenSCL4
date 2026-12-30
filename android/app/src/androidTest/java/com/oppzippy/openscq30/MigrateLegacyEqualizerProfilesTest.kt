@@ -51,7 +51,7 @@ class MigrateLegacyEqualizerProfilesTest : OpenSCQ30RootTestBase() {
         val root = composeRule.runOnIdle {
             ViewModelProvider(composeRule.activity)[OpenSCQ30RootViewModel::class.java]
         }
-        fun currentGains() = root.modularScreenState.value?.pilotState?.snapshot()?.equalizer?.gainsTenths
+        fun currentGains() = root.modularScreenState.value?.sessionState?.snapshot()?.equalizer?.gainsTenths
         val initialGains = requireNotNull(currentGains())
         composeRule.onNodeWithContentDescription(getString(R.string.sound_overview_device_actions)).performClick()
         composeRule.onNodeWithText(getString(R.string.sound_profile_saved_profiles)).performClick()

@@ -264,13 +264,13 @@ class A3955ImmersiveExperienceEndToEndTest {
             assertProjectionsKeepActualModeUnknown(afterDifferentValue.snapshot(), "GamingMode")
 
             val failure = (refused as ModularWriteResult.Failed).failure
-            val typed = failure.toPilotCommandFailure()
-            assertEquals(ModularPilotCommandFailure.AcknowledgementAmbiguous, typed)
+            val typed = failure.toSessionCommandFailure()
+            assertEquals(SessionCommandFailure.AcknowledgementAmbiguous, typed)
             assertEquals(
-                R.string.modular_pilot_write_acknowledgement_ambiguous,
+                R.string.session_write_acknowledgement_ambiguous,
                 typed.summaryRes(),
             )
-            assertNotEquals(R.string.modular_pilot_write_unconfirmed, typed.summaryRes())
+            assertNotEquals(R.string.session_write_unconfirmed, typed.summaryRes())
 
             // Reconnecting is a new connection generation: the old ambiguity cannot block it.
             service.closeSession()
@@ -509,8 +509,8 @@ class A3955ImmersiveExperienceEndToEndTest {
     }
 
     private fun assertProjectionsKeepActualModeUnknown(snapshot: ModularSnapshot, lastSubmitted: String) {
-        val pilot = snapshot.toPilotSnapshot()
-        val content = pilot.toDeviceSettingsContent()
+        val current = snapshot.toSessionSnapshot()
+        val content = current.toDeviceSettingsContent()
         val row = content.byCategory.getValue("miscellaneous").single { it.first == "immersiveExperience" }
         assertEquals("immersiveExperience", row.first)
         assertTrue(row.second is Setting.ActionSelectSetting)
@@ -531,13 +531,13 @@ class A3955ImmersiveExperienceEndToEndTest {
                 translated.contains("Movie mode"),
         )
 
-        val surface = ModularPilotView(
+        val surface = SessionView(
             revision = 1L,
             generation = 1L,
-            connection = ModularPilotConnection.Ready(snapshot.toPilotSnapshot()),
+            connection = SessionConnection.Ready(snapshot.toSessionSnapshot()),
         ).toSurface()
-        assertTrue("the live snapshot projects to a Ready surface, got $surface", surface is ModularPilotSurface.Ready)
-        val ready = surface as ModularPilotSurface.Ready
+        assertTrue("the live snapshot projects to a Ready surface, got $surface", surface is DeviceSurface.Ready)
+        val ready = surface as DeviceSurface.Ready
         assertEquals("A3955", ready.deviceLabel)
         val rows = modularWidgetRows(listOf("immersiveExperience"), ready)
         val widgetRow = rows.single()
@@ -545,7 +545,7 @@ class A3955ImmersiveExperienceEndToEndTest {
         val widgetSetting = (widgetRow as WidgetSetting.Editable).setting
         assertTrue(widgetSetting is Setting.ActionSelectSetting)
         assertEquals(action.setting, (widgetSetting as Setting.ActionSelectSetting).setting)
-        val revision = ModularPilotSurfaceRevision(3L, ModularSessionToken(9L), 11L)
+        val revision = DeviceSurfaceRevision(3L, ModularSessionToken(9L), 11L)
         val widget = ready.toWidgetState(revision, rows)
         val widgetJson = Json.encodeToString<SettingWidgetState>(widget)
         assertTrue(

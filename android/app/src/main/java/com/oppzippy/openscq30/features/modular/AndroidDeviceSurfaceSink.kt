@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 /**
- * The Android sink of the shared pilot surface projection.
+ * The Android sink of the shared device surface projection.
  *
  * It reuses the device notification channel and id, the existing settings widget and the existing LDAC
  * tile. DeviceService uses the same notification builder for its foreground notification.
@@ -29,15 +29,15 @@ import kotlinx.coroutines.withContext
  * confirmed setting values enter the projection; a widget state never carries a Bluetooth address or serial
  * number, and the fallback names are localized resources.
  */
-class AndroidModularPilotSurfaceSink @Inject constructor(
+class AndroidDeviceSurfaceSink @Inject constructor(
     @ApplicationContext private val context: Context,
     private val featuredSettingSlotDao: FeaturedSettingSlotDao,
     private val quickPresetSlotDao: QuickPresetSlotDao,
     private val storedQuickPresets: StoredQuickPresetLibrary,
-) : ModularPilotSurfaceSink {
-    override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision): Boolean {
+) : DeviceSurfaceSink {
+    override suspend fun present(surface: DeviceSurface, revision: DeviceSurfaceRevision): Boolean {
         val widget = SettingWidget()
-        val widgetPublished = if (surface is ModularPilotSurface.Inactive) {
+        val widgetPublished = if (surface is DeviceSurface.Inactive) {
             widget.resetStaleModularState(context, revision.sequence)
         } else {
             widget.updateState(context, surface, revision)
@@ -46,7 +46,7 @@ class AndroidModularPilotSurfaceSink @Inject constructor(
 
         val content = notificationContent(surface)
         return withContext(Dispatchers.Main.immediate) {
-            ModularPilotTile.update(surface, revision.sessionToken)
+            DeviceTile.update(surface, revision.sessionToken)
             ModularDeviceNotification.post(context, surface, revision, content)
             LdacTileService.requestUpdate(context)
             true
@@ -54,21 +54,21 @@ class AndroidModularPilotSurfaceSink @Inject constructor(
     }
 
     override suspend fun resetStaleSurfaces() {
-        ModularPilotTile.update(ModularPilotSurface.Inactive, null)
+        DeviceTile.update(DeviceSurface.Inactive, null)
         SettingWidget().resetStaleModularState(context, 0L)
         LdacTileService.requestUpdate(context)
     }
 
     /** The configured notification slots of the displayed model, bound to this revision's catalog. */
-    private suspend fun notificationContent(surface: ModularPilotSurface): ModularDeviceNotification.Content {
+    private suspend fun notificationContent(surface: DeviceSurface): ModularDeviceNotification.Content {
         val model = when (surface) {
-            is ModularPilotSurface.Ready -> surface.deviceLabel
-            is ModularPilotSurface.Reconnecting -> surface.deviceLabel
+            is DeviceSurface.Ready -> surface.deviceLabel
+            is DeviceSurface.Reconnecting -> surface.deviceLabel
             else -> null
         } ?: return ModularDeviceNotification.Content()
         val slotModel = legacyDeviceModelKey(model)
         val featuredSettingIds = featuredSettingSlotDao.allSettingIds(slotModel).first()
-        if (surface !is ModularPilotSurface.Ready || !surface.writable) {
+        if (surface !is DeviceSurface.Ready || !surface.writable) {
             return ModularDeviceNotification.Content(featuredSettingIds = featuredSettingIds)
         }
         val slotNames = quickPresetSlotDao.allNames(slotModel).first()

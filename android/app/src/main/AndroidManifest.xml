@@ -104,7 +104,7 @@
         </service>
 
         <receiver
-            android:name=".features.modular.ModularPilotActionReceiver"
+            android:name=".features.modular.DeviceActionReceiver"
             android:enabled="true"
             android:exported="false" />
 

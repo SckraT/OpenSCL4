@@ -192,7 +192,7 @@ private fun widgetIds(rows: List<WidgetSetting>): List<String> = rows.map { row 
 
 private fun shownComposeSoundModeIds(view: ModularSessionView): List<String> {
     val snapshot = (view.connection as ModularConnection.Ready).snapshot
-    val content = snapshot.toPilotSnapshot().toDeviceSettingsContent()
+    val content = snapshot.toSessionSnapshot().toDeviceSettingsContent()
     val settings = groupSettings(content.byCategory)[SettingGroup.SoundModes].orEmpty()
     val values = settings.toMap()
     val modeIds = clientSoundModeSettingIds()
@@ -284,7 +284,7 @@ class ModularA3951SubmodesTest {
             assertTrue("noiseCancelingMode" in noiseCancelingShown)
             assertTrue("customNoiseCanceling" in noiseCancelingShown)
             assertFalse("transparencyMode" in noiseCancelingShown)
-            val noiseCancelingSurface = write.view.toPilotView().toSurface() as ModularPilotSurface.Ready
+            val noiseCancelingSurface = write.view.toSessionView().toSurface() as DeviceSurface.Ready
             assertEquals(
                 listOf("noiseCancelingMode", "customNoiseCanceling", "transparencyMode"),
                 widgetIds(
@@ -317,7 +317,7 @@ class ModularA3951SubmodesTest {
             assertTrue("transparencyMode" in transparencyShown)
             assertFalse("noiseCancelingMode" in transparencyShown)
             assertFalse("customNoiseCanceling" in transparencyShown)
-            val transparencySurface = write.view.toPilotView().toSurface() as ModularPilotSurface.Ready
+            val transparencySurface = write.view.toSessionView().toSurface() as DeviceSurface.Ready
             assertEquals(
                 listOf("noiseCancelingMode", "customNoiseCanceling", "transparencyMode"),
                 widgetIds(

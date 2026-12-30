@@ -2,7 +2,7 @@ package com.oppzippy.openscq30.ui
 
 import androidx.annotation.StringRes
 import com.oppzippy.openscq30.R
-import com.oppzippy.openscq30.features.modular.ModularPilotConnection
+import com.oppzippy.openscq30.features.modular.SessionConnection
 import com.oppzippy.openscq30.features.modular.statusRes
 import com.oppzippy.openscq30.ui.deviceselection.ActiveDevice
 import com.oppzippy.openscq30.ui.deviceselection.ActiveDeviceState
@@ -40,51 +40,52 @@ internal fun phoneLinkDevicePresentation(
     )
 }
 
-/** Values of the pilot's confirmed-state card that still describe the current connection. */
-internal data class PilotSnapshotPresentation(
+/** Values of the demo's confirmed-state card that still describe the current connection. */
+internal data class SessionSnapshotPresentation(
     val showFirmware: Boolean,
     val showBatteries: Boolean,
     val showCharging: Boolean,
     val showStaleStateNotice: Boolean,
 )
 
-internal fun pilotSnapshotPresentation(phoneLinkBlocked: Boolean): PilotSnapshotPresentation = if (phoneLinkBlocked) {
-    PilotSnapshotPresentation(
-        showFirmware = false,
-        showBatteries = false,
-        showCharging = false,
-        showStaleStateNotice = true,
-    )
-} else {
-    PilotSnapshotPresentation(
-        showFirmware = true,
-        showBatteries = true,
-        showCharging = true,
-        showStaleStateNotice = false,
-    )
-}
+internal fun sessionSnapshotPresentation(phoneLinkBlocked: Boolean): SessionSnapshotPresentation =
+    if (phoneLinkBlocked) {
+        SessionSnapshotPresentation(
+            showFirmware = false,
+            showBatteries = false,
+            showCharging = false,
+            showStaleStateNotice = true,
+        )
+    } else {
+        SessionSnapshotPresentation(
+            showFirmware = true,
+            showBatteries = true,
+            showCharging = true,
+            showStaleStateNotice = false,
+        )
+    }
 
-/** The status line of the pilot connection card; the gate wins over the retained Ready snapshot. */
+/** The status line of the demo connection card; the gate wins over the retained Ready snapshot. */
 @StringRes
-internal fun pilotConnectionStatusRes(
-    connection: ModularPilotConnection,
+internal fun sessionConnectionStatusRes(
+    connection: SessionConnection,
     phoneLinkBlocked: Boolean,
     phoneLinkSyncing: Boolean,
 ): Int = when {
     phoneLinkSyncing && connection.isSettledAfterPhoneLinkReturn() -> connection.statusRes()
-    phoneLinkBlocked && phoneLinkSyncing -> R.string.modular_pilot_status_reconnecting
+    phoneLinkBlocked && phoneLinkSyncing -> R.string.session_status_reconnecting
     phoneLinkBlocked -> R.string.sound_device_not_connected
     else -> connection.statusRes()
 }
 
 internal fun showPhoneLinkBanner(
-    connection: ModularPilotConnection,
+    connection: SessionConnection,
     phoneLinkBlocked: Boolean,
     phoneLinkSyncing: Boolean,
 ): Boolean = phoneLinkBlocked && !(phoneLinkSyncing && connection.isSettledAfterPhoneLinkReturn())
 
-private fun ModularPilotConnection.isSettledAfterPhoneLinkReturn(): Boolean =
-    this is ModularPilotConnection.Failed || this is ModularPilotConnection.ReadOnly
+private fun SessionConnection.isSettledAfterPhoneLinkReturn(): Boolean =
+    this is SessionConnection.Failed || this is SessionConnection.ReadOnly
 
 /** A finished recovery keeps its cause and action, while the gate suppresses stale device readings. */
 internal fun phoneLinkGatedActiveDevice(

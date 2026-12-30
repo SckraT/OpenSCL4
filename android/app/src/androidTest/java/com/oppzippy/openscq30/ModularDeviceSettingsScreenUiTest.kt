@@ -47,24 +47,24 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.test.rule.GrantPermissionRule
-import com.oppzippy.openscq30.features.modular.ModularPilotAvailability
-import com.oppzippy.openscq30.features.modular.ModularPilotAvailabilityReason
-import com.oppzippy.openscq30.features.modular.ModularPilotBattery
-import com.oppzippy.openscq30.features.modular.ModularPilotCatalogEntry
-import com.oppzippy.openscq30.features.modular.ModularPilotCommandFailure
-import com.oppzippy.openscq30.features.modular.ModularPilotConnection
-import com.oppzippy.openscq30.features.modular.ModularPilotFailure
-import com.oppzippy.openscq30.features.modular.ModularPilotIoStage
-import com.oppzippy.openscq30.features.modular.ModularPilotPeer
-import com.oppzippy.openscq30.features.modular.ModularPilotPeerAction
-import com.oppzippy.openscq30.features.modular.ModularPilotSettingKind
-import com.oppzippy.openscq30.features.modular.ModularPilotSnapshot
-import com.oppzippy.openscq30.features.modular.ModularPilotState
-import com.oppzippy.openscq30.features.modular.ModularPilotTransportFailure
-import com.oppzippy.openscq30.features.modular.ModularPilotView
-import com.oppzippy.openscq30.features.modular.ModularPilotWriteOutcome
+import com.oppzippy.openscq30.features.modular.DeviceSessionState
 import com.oppzippy.openscq30.features.modular.ModularSessionToken
 import com.oppzippy.openscq30.features.modular.ModularSettingWriteFeedback
+import com.oppzippy.openscq30.features.modular.SessionAvailability
+import com.oppzippy.openscq30.features.modular.SessionAvailabilityReason
+import com.oppzippy.openscq30.features.modular.SessionBattery
+import com.oppzippy.openscq30.features.modular.SessionCatalogEntry
+import com.oppzippy.openscq30.features.modular.SessionCommandFailure
+import com.oppzippy.openscq30.features.modular.SessionConnection
+import com.oppzippy.openscq30.features.modular.SessionFailure
+import com.oppzippy.openscq30.features.modular.SessionIoStage
+import com.oppzippy.openscq30.features.modular.SessionPeer
+import com.oppzippy.openscq30.features.modular.SessionPeerAction
+import com.oppzippy.openscq30.features.modular.SessionSettingKind
+import com.oppzippy.openscq30.features.modular.SessionSnapshot
+import com.oppzippy.openscq30.features.modular.SessionTransportFailure
+import com.oppzippy.openscq30.features.modular.SessionView
+import com.oppzippy.openscq30.features.modular.SessionWriteOutcome
 import com.oppzippy.openscq30.lib.bindings.translateCategoryId
 import com.oppzippy.openscq30.lib.bindings.translateDeviceModel
 import com.oppzippy.openscq30.lib.bindings.translateSettingId
@@ -128,7 +128,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         composeRule.setContent {
             OpenSCQ30Theme(dynamicColor = false) {
                 ModularDeviceSettingsScreen(
-                    pilotState = current,
+                    sessionState = current,
                     pendingWrites = emptyMap(),
                     writeFeedback = null,
                     onBack = {},
@@ -139,7 +139,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
                         current = current.copy(
                             view = current.view.copy(
                                 revision = current.view.revision + 1,
-                                connection = ModularPilotConnection.Ready(
+                                connection = SessionConnection.Ready(
                                     applyValues(requireReadySnapshot(current), values),
                                 ),
                             ),
@@ -167,7 +167,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
             current = current.copy(
                 view = current.view.copy(
                     revision = current.view.revision + 1,
-                    connection = ModularPilotConnection.Ready(
+                    connection = SessionConnection.Ready(
                         a3062Snapshot("NoiseCanceling", noiseCancelingSubmode = "Custom"),
                     ),
                 ),
@@ -180,15 +180,15 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
 
     @Test
     fun a3062SourcesShowRememberedAndActiveStatesAndSubmitOpaqueTokens() {
-        val active = ModularPilotPeer(id = 21L, connected = true)
-        val remembered = ModularPilotPeer(id = 22L, connected = false)
+        val active = SessionPeer(id = 21L, connected = true)
+        val remembered = SessionPeer(id = 22L, connected = false)
         var current by mutableStateOf(readyState(a3062Snapshot("Normal", peers = listOf(active, remembered))))
         var pending by mutableStateOf<Map<String, PendingSettingWrite>>(emptyMap())
-        val actions = mutableListOf<Pair<ModularPilotPeer, ModularPilotPeerAction>>()
+        val actions = mutableListOf<Pair<SessionPeer, SessionPeerAction>>()
         composeRule.setContent {
             OpenSCQ30Theme(dynamicColor = false) {
                 ModularDeviceSettingsScreen(
-                    pilotState = current,
+                    sessionState = current,
                     pendingWrites = pending,
                     writeFeedback = null,
                     onBack = {},
@@ -218,9 +218,9 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         composeRule.waitForIdle()
         assertEquals(
             listOf(
-                active to ModularPilotPeerAction.DISCONNECT,
-                remembered to ModularPilotPeerAction.CONNECT,
-                remembered to ModularPilotPeerAction.FORGET,
+                active to SessionPeerAction.DISCONNECT,
+                remembered to SessionPeerAction.CONNECT,
+                remembered to SessionPeerAction.FORGET,
             ),
             actions,
         )
@@ -235,12 +235,12 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         composeRule.runOnIdle {
             pending = emptyMap()
             val snapshot = requireReadySnapshot(current)
-            current = ModularPilotState(
+            current = DeviceSessionState(
                 sequence = current.sequence + 1,
-                view = ModularPilotView(
+                view = SessionView(
                     revision = current.view.revision + 1,
                     generation = current.view.generation,
-                    connection = ModularPilotConnection.Reconnecting(snapshot, disconnectedFailure()),
+                    connection = SessionConnection.Reconnecting(snapshot, disconnectedFailure()),
                 ),
                 sessionToken = current.sessionToken,
             )
@@ -256,7 +256,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
                 sequence = current.sequence + 1,
                 view = current.view.copy(
                     revision = current.view.revision + 1,
-                    connection = ModularPilotConnection.Failed(
+                    connection = SessionConnection.Failed(
                         disconnectedFailure(),
                         lastConfirmed = a3062Snapshot("Normal", peers = listOf(active, remembered)),
                     ),
@@ -271,13 +271,13 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
 
     @Test
     fun anIncompleteSourceReadShowsReconnectEvenWithoutAConfirmedList() {
-        val source = ModularPilotPeer(id = 21L, connected = true)
+        val source = SessionPeer(id = 21L, connected = true)
         val snapshot = a3062Snapshot("Normal", peers = listOf(source))
         val initial = readyState(snapshot)
         var current by mutableStateOf(
             initial.copy(
                 view = initial.view.copy(
-                    connection = ModularPilotConnection.Ready(snapshot.copy(peers = null)),
+                    connection = SessionConnection.Ready(snapshot.copy(peers = null)),
                     peerReadRequiresReconnect = true,
                 ),
             ),
@@ -286,7 +286,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         composeRule.setContent {
             OpenSCQ30Theme(dynamicColor = false) {
                 ModularDeviceSettingsScreen(
-                    pilotState = current,
+                    sessionState = current,
                     pendingWrites = emptyMap(),
                     writeFeedback = null,
                     onBack = {},
@@ -324,7 +324,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         composeRule.setContent {
             OpenSCQ30Theme(dynamicColor = false) {
                 ModularDeviceSettingsScreen(
-                    pilotState = current,
+                    sessionState = current,
                     pendingWrites = emptyMap(),
                     writeFeedback = null,
                     onBack = {},
@@ -339,7 +339,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
                 sequence = current.sequence + 1,
                 view = current.view.copy(
                     revision = current.view.revision + 1,
-                    connection = ModularPilotConnection.Reconnecting(
+                    connection = SessionConnection.Reconnecting(
                         requireReadySnapshot(current),
                         disconnectedFailure(),
                     ),
@@ -352,7 +352,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         )
         composeRule.onNodeWithTag("modular_reconnecting_reason").assertExists()
         composeRule.onNodeWithTag("modular_reconnecting_cause").assertTextEquals(
-            getString(R.string.modular_pilot_failure_disconnected),
+            getString(R.string.session_failure_disconnected),
         )
         composeRule.onNodeWithTag("modular_reconnecting_reconnect").assertExists()
         assertEquals(
@@ -366,25 +366,25 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
 
     @Test
     fun namedSourcesIdentifyThisPhoneAndWarnBeforeTheControllingSourceIsDisconnected() {
-        val phone = ModularPilotPeer(
+        val phone = SessionPeer(
             id = 21L,
             connected = true,
             controlsThisDevice = true,
             sourceName = "Pixel 8 Pro",
         )
-        val desktop = ModularPilotPeer(
+        val desktop = SessionPeer(
             id = 22L,
             connected = true,
             controlsThisDevice = false,
             sourceName = "Desktop",
         )
         var current by mutableStateOf(readyState(a3062Snapshot("Normal", peers = listOf(phone, desktop))))
-        val actions = mutableListOf<Pair<ModularPilotPeer, ModularPilotPeerAction>>()
+        val actions = mutableListOf<Pair<SessionPeer, SessionPeerAction>>()
         var retries = 0
         composeRule.setContent {
             OpenSCQ30Theme(dynamicColor = false) {
                 ModularDeviceSettingsScreen(
-                    pilotState = current,
+                    sessionState = current,
                     pendingWrites = emptyMap(),
                     writeFeedback = null,
                     onBack = {},
@@ -411,7 +411,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
 
         // Disconnecting an ordinary second source does not interrupt control and needs no warning.
         composeRule.onNodeWithTag("modular_source_disconnect_22").performClick()
-        assertEquals(listOf(desktop to ModularPilotPeerAction.DISCONNECT), actions)
+        assertEquals(listOf(desktop to SessionPeerAction.DISCONNECT), actions)
 
         // Cancelling the current source's warning sends nothing; confirming sends exactly its token.
         composeRule.onNodeWithTag("modular_source_disconnect_21").performClick()
@@ -424,25 +424,25 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         composeRule.onNodeWithTag("modular_source_confirm_disconnect_current_21").performClick()
         composeRule.waitForIdle()
         assertEquals(
-            listOf(desktop to ModularPilotPeerAction.DISCONNECT, phone to ModularPilotPeerAction.DISCONNECT),
+            listOf(desktop to SessionPeerAction.DISCONNECT, phone to SessionPeerAction.DISCONNECT),
             actions,
         )
     }
 
     @Test
     fun unresolvedControlIdentityWarnsBeforeDisconnectingASource() {
-        val active = ModularPilotPeer(
+        val active = SessionPeer(
             id = 23L,
             connected = true,
             controlsThisDevice = null,
             sourceName = "Pixel 9",
         )
         val state = readyState(a3062Snapshot("Normal", peers = listOf(active)))
-        val actions = mutableListOf<Pair<ModularPilotPeer, ModularPilotPeerAction>>()
+        val actions = mutableListOf<Pair<SessionPeer, SessionPeerAction>>()
         composeRule.setContent {
             OpenSCQ30Theme(dynamicColor = false) {
                 ModularDeviceSettingsScreen(
-                    pilotState = state,
+                    sessionState = state,
                     pendingWrites = emptyMap(),
                     writeFeedback = null,
                     onBack = {},
@@ -462,35 +462,35 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         composeRule.onNodeWithText(getString(R.string.modular_source_disconnect_unresolved_text)).assertExists()
         composeRule.onNodeWithText(getString(R.string.cancel)).performClick()
         composeRule.waitForIdle()
-        assertEquals(emptyList<Pair<ModularPilotPeer, ModularPilotPeerAction>>(), actions)
+        assertEquals(emptyList<Pair<SessionPeer, SessionPeerAction>>(), actions)
 
         composeRule.onNodeWithTag("modular_source_disconnect_23").performClick()
         waitFor(hasTestTag("modular_source_confirm_disconnect_current_23"))
         composeRule.onNodeWithTag("modular_source_confirm_disconnect_current_23").performClick()
         composeRule.waitForIdle()
-        assertEquals(listOf(active to ModularPilotPeerAction.DISCONNECT), actions)
+        assertEquals(listOf(active to SessionPeerAction.DISCONNECT), actions)
     }
 
     @Test
     fun duplicateActiveSourcesNeverBothShowThisPhone() {
-        val first = ModularPilotPeer(
+        val first = SessionPeer(
             id = 41L,
             connected = true,
             controlsThisDevice = true,
             sourceName = "SamePhone",
         )
-        val second = ModularPilotPeer(
+        val second = SessionPeer(
             id = 42L,
             connected = true,
             controlsThisDevice = true,
             sourceName = "SamePhone",
         )
         val state = readyState(a3062Snapshot("Normal", peers = listOf(first, second)))
-        val actions = mutableListOf<Pair<ModularPilotPeer, ModularPilotPeerAction>>()
+        val actions = mutableListOf<Pair<SessionPeer, SessionPeerAction>>()
         composeRule.setContent {
             OpenSCQ30Theme(dynamicColor = false) {
                 ModularDeviceSettingsScreen(
-                    pilotState = state,
+                    sessionState = state,
                     pendingWrites = emptyMap(),
                     writeFeedback = null,
                     onBack = {},
@@ -520,18 +520,18 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         waitFor(hasText(getString(R.string.modular_source_disconnect_unresolved_title)))
         composeRule.onNodeWithText(getString(R.string.cancel)).performClick()
         composeRule.waitForIdle()
-        assertEquals(emptyList<Pair<ModularPilotPeer, ModularPilotPeerAction>>(), actions)
+        assertEquals(emptyList<Pair<SessionPeer, SessionPeerAction>>(), actions)
     }
 
     @Test
     fun fallbackOrdinalsStayWithTheirTokensAcrossLeavingAndReturning() {
-        val first = ModularPilotPeer(id = 61L, connected = true, sourceName = "Same")
-        val second = ModularPilotPeer(id = 62L, connected = false, sourceName = "Same")
+        val first = SessionPeer(id = 61L, connected = true, sourceName = "Same")
+        val second = SessionPeer(id = 62L, connected = false, sourceName = "Same")
         var current by mutableStateOf(readyState(a3062Snapshot("Normal", peers = listOf(first, second))))
         composeRule.setContent {
             OpenSCQ30Theme(dynamicColor = false) {
                 ModularDeviceSettingsScreen(
-                    pilotState = current,
+                    sessionState = current,
                     pendingWrites = emptyMap(),
                     writeFeedback = null,
                     onBack = {},
@@ -564,7 +564,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
                 sequence = current.sequence + 1,
                 view = current.view.copy(
                     revision = current.view.revision + 1,
-                    connection = ModularPilotConnection.Ready(
+                    connection = SessionConnection.Ready(
                         a3062Snapshot("Normal", peers = listOf(second, first)),
                     ),
                 ),
@@ -579,24 +579,24 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
 
     @Test
     fun changingTheSourceListInvalidatesAnOpenDisconnectWarning() {
-        val active = ModularPilotPeer(
+        val active = SessionPeer(
             id = 31L,
             connected = true,
             controlsThisDevice = null,
             sourceName = "Pixel 9",
         )
-        val added = ModularPilotPeer(
+        val added = SessionPeer(
             id = 32L,
             connected = true,
             controlsThisDevice = false,
             sourceName = "Desktop",
         )
         var current by mutableStateOf(readyState(a3062Snapshot("Normal", peers = listOf(active))))
-        val actions = mutableListOf<Pair<ModularPilotPeer, ModularPilotPeerAction>>()
+        val actions = mutableListOf<Pair<SessionPeer, SessionPeerAction>>()
         composeRule.setContent {
             OpenSCQ30Theme(dynamicColor = false) {
                 ModularDeviceSettingsScreen(
-                    pilotState = current,
+                    sessionState = current,
                     pendingWrites = emptyMap(),
                     writeFeedback = null,
                     onBack = {},
@@ -619,7 +619,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
                 sequence = current.sequence + 1,
                 view = current.view.copy(
                     revision = current.view.revision + 1,
-                    connection = ModularPilotConnection.Ready(
+                    connection = SessionConnection.Ready(
                         a3062Snapshot("Normal", peers = listOf(active, added)),
                     ),
                 ),
@@ -627,14 +627,14 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("modular_source_confirm_disconnect_current_31").assertDoesNotExist()
-        assertEquals(emptyList<Pair<ModularPilotPeer, ModularPilotPeerAction>>(), actions)
+        assertEquals(emptyList<Pair<SessionPeer, SessionPeerAction>>(), actions)
 
         // A fresh choice from the current list works again.
         composeRule.onNodeWithTag("modular_source_disconnect_31").performClick()
         waitFor(hasTestTag("modular_source_confirm_disconnect_current_31"))
         composeRule.onNodeWithTag("modular_source_confirm_disconnect_current_31").performClick()
         composeRule.waitForIdle()
-        assertEquals(listOf(active to ModularPilotPeerAction.DISCONNECT), actions)
+        assertEquals(listOf(active to SessionPeerAction.DISCONNECT), actions)
     }
 
     @Test
@@ -680,7 +680,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         composeRule.setContent {
             OpenSCQ30Theme(dynamicColor = false) {
                 ModularDeviceSettingsScreen(
-                    pilotState = current,
+                    sessionState = current,
                     pendingWrites = emptyMap(),
                     writeFeedback = null,
                     onBack = {},
@@ -721,7 +721,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         current = current.copy(
             view = current.view.copy(
                 revision = current.view.revision + 1,
-                connection = ModularPilotConnection.Ready(a3954EqualizerSnapshot(firstBand = 60)),
+                connection = SessionConnection.Ready(a3954EqualizerSnapshot(firstBand = 60)),
             ),
         )
     }
@@ -736,7 +736,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
                 else -> "Factory equalizer profile ${index + 1} with a long name"
             }
         }
-        fun snapshotsWithSelected(selected: String): ModularPilotSnapshot = a3954EqualizerSnapshot(
+        fun snapshotsWithSelected(selected: String): SessionSnapshot = a3954EqualizerSnapshot(
             profiles = profiles,
             localizedNames = localizedNames,
             presetValue = selected,
@@ -747,7 +747,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         composeRule.setContent {
             OpenSCQ30Theme(dynamicColor = false) {
                 ModularDeviceSettingsScreen(
-                    pilotState = current,
+                    sessionState = current,
                     pendingWrites = emptyMap(),
                     writeFeedback = null,
                     onBack = {},
@@ -787,7 +787,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
             current = current.copy(
                 view = current.view.copy(
                     revision = current.view.revision + 1,
-                    connection = ModularPilotConnection.Ready(snapshotsWithSelected(profiles[10])),
+                    connection = SessionConnection.Ready(snapshotsWithSelected(profiles[10])),
                 ),
             )
         }
@@ -804,7 +804,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
             current = current.copy(
                 view = current.view.copy(
                     revision = current.view.revision + 1,
-                    connection = ModularPilotConnection.Ready(snapshotsWithSelected(profiles.first())),
+                    connection = SessionConnection.Ready(snapshotsWithSelected(profiles.first())),
                 ),
             )
         }
@@ -844,7 +844,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
                 "Профиль эквалайзера ${index + 1} с длинным названием"
             }
         }
-        fun snapshotsWithSelected(selected: String): ModularPilotSnapshot = a3954EqualizerSnapshot(
+        fun snapshotsWithSelected(selected: String): SessionSnapshot = a3954EqualizerSnapshot(
             profiles = profiles,
             localizedNames = localizedNames,
             presetValue = selected,
@@ -856,7 +856,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 OpenSCQ30Theme(dynamicColor = false) {
                     ModularDeviceSettingsScreen(
-                        pilotState = current,
+                        sessionState = current,
                         pendingWrites = emptyMap(),
                         writeFeedback = null,
                         onBack = {},
@@ -893,7 +893,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
             current = current.copy(
                 view = current.view.copy(
                     revision = current.view.revision + 1,
-                    connection = ModularPilotConnection.Ready(snapshotsWithSelected(profiles.last())),
+                    connection = SessionConnection.Ready(snapshotsWithSelected(profiles.last())),
                 ),
             )
         }
@@ -945,7 +945,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
                 OpenSCQ30Theme(dynamicColor = false) {
                     Box(Modifier.width(280.dp)) {
                         ModularDeviceSettingsScreen(
-                            pilotState = current,
+                            sessionState = current,
                             pendingWrites = emptyMap(),
                             writeFeedback = null,
                             onBack = {},
@@ -987,7 +987,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         composeRule.setContent {
             OpenSCQ30Theme(dynamicColor = false) {
                 ModularDeviceSettingsScreen(
-                    pilotState = readyState(a3954EqualizerSnapshot(firstBand = 30)),
+                    sessionState = readyState(a3954EqualizerSnapshot(firstBand = 30)),
                     pendingWrites = emptyMap(),
                     writeFeedback = null,
                     onBack = {},
@@ -1029,7 +1029,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         composeRule.setContent {
             OpenSCQ30Theme(dynamicColor = false) {
                 ModularDeviceSettingsScreen(
-                    pilotState = current,
+                    sessionState = current,
                     pendingWrites = pending,
                     writeFeedback = feedback,
                     onBack = {},
@@ -1079,7 +1079,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
             pending = emptyMap()
             feedback = ModularSettingWriteFeedback(
                 settingId = "volumeAdjustments",
-                outcome = ModularPilotWriteOutcome.Accepted(a3954EqualizerSnapshot(firstBand = 60)),
+                outcome = SessionWriteOutcome.Accepted(a3954EqualizerSnapshot(firstBand = 60)),
             )
         }
         waitFor(hasText(getString(R.string.modular_write_accepted_unconfirmed)))
@@ -1096,7 +1096,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
             )
             feedback = ModularSettingWriteFeedback(
                 settingId = "volumeAdjustments",
-                outcome = ModularPilotWriteOutcome.Applied(a3954EqualizerSnapshot(firstBand = 60)),
+                outcome = SessionWriteOutcome.Applied(a3954EqualizerSnapshot(firstBand = 60)),
             )
         }
         waitFor(hasText(getString(R.string.modular_write_applied_confirmed)))
@@ -1108,11 +1108,11 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         composeRule.runOnIdle {
             current = current.copy(
                 view = current.view.copy(
-                    connection = ModularPilotConnection.Reconnecting(
+                    connection = SessionConnection.Reconnecting(
                         lastConfirmed = a3954EqualizerSnapshot(firstBand = 60),
-                        failure = ModularPilotFailure.Transport(
-                            ModularPilotIoStage.RECEIVE,
-                            ModularPilotTransportFailure.DISCONNECTED,
+                        failure = SessionFailure.Transport(
+                            SessionIoStage.RECEIVE,
+                            SessionTransportFailure.DISCONNECTED,
                         ),
                     ),
                 ),
@@ -1130,21 +1130,21 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         val snapshot = snapshot(
             model = "A3949",
             firmware = "01.20",
-            battery = ModularPilotBattery(device = null, left = 80, right = 79, case = null),
+            battery = SessionBattery(device = null, left = 80, right = 79, case = null),
             catalog = listOf(
                 info("firmwareVersionLeft", "deviceInformation", "01.20"),
-                ModularPilotCatalogEntry(
+                SessionCatalogEntry(
                     settingId = "presetEqualizerProfile",
                     category = "equalizer",
-                    kind = ModularPilotSettingKind.CONTROL,
+                    kind = SessionSettingKind.CONTROL,
                     setting = Setting.PresetEqualizerProfileSelect(
                         equalizer = Equalizer(bands, 1, (-120).toShort(), 134.toShort()),
                         select = Select(profiles, profiles),
                         presets = listOf(List(8) { 0.toShort() }, listOf(40, 10, 20, 20, 40, 40, 40, 20)),
                         value = "SoundcoreSignature",
                     ),
-                    availability = ModularPilotAvailability.Unavailable(
-                        ModularPilotAvailabilityReason.REQUIRES_BOTH_EARBUDS,
+                    availability = SessionAvailability.Unavailable(
+                        SessionAvailabilityReason.REQUIRES_BOTH_EARBUDS,
                     ),
                 ),
             ),
@@ -1181,7 +1181,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
             ) {
                 OpenSCQ30Theme(dynamicColor = false) {
                     ModularDeviceSettingsScreen(
-                        pilotState = readyState(
+                        sessionState = readyState(
                             a3954EqualizerSnapshot(
                                 localizedNames = listOf("Фирменное звучание Soundcore", "Акустика"),
                             ),
@@ -1234,7 +1234,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         composeRule.setContent {
             OpenSCQ30Theme(dynamicColor = false) {
                 ModularDeviceSettingsScreen(
-                    pilotState = readyState(d1301Snapshot()),
+                    sessionState = readyState(d1301Snapshot()),
                     pendingWrites = emptyMap(),
                     writeFeedback = null,
                     onBack = {},
@@ -1296,7 +1296,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         composeRule.setContent {
             OpenSCQ30Theme(dynamicColor = false) {
                 ModularDeviceSettingsScreen(
-                    pilotState = current,
+                    sessionState = current,
                     pendingWrites = pending,
                     writeFeedback = feedback,
                     onBack = {},
@@ -1325,14 +1325,14 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
             pending = emptyMap()
             feedback = ModularSettingWriteFeedback(
                 "windNoiseSuppression",
-                outcome = ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.Unconfirmed),
+                outcome = SessionWriteOutcome.Failed(SessionCommandFailure.Unconfirmed),
             )
         }
         waitFor(
             hasText(
                 getString(
                     R.string.modular_write_not_confirmed,
-                    getString(R.string.modular_pilot_write_unconfirmed),
+                    getString(R.string.session_write_unconfirmed),
                 ),
             ),
         )
@@ -1345,12 +1345,12 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
             pending = emptyMap()
             feedback = ModularSettingWriteFeedback(
                 "windNoiseSuppression",
-                outcome = ModularPilotWriteOutcome.Applied(confirmed),
+                outcome = SessionWriteOutcome.Applied(confirmed),
             )
             current = current.copy(
                 view = current.view.copy(
                     revision = current.view.revision + 1,
-                    connection = ModularPilotConnection.Ready(confirmed),
+                    connection = SessionConnection.Ready(confirmed),
                 ),
             )
         }
@@ -1359,12 +1359,12 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
             .assertIsEnabled().assertIsOn()
 
         // A link loss keeps the last confirmed row visible but read-only and offers Retry after the window.
-        val reconnecting = ModularPilotState(
+        val reconnecting = DeviceSessionState(
             sequence = current.sequence + 1,
-            view = ModularPilotView(
+            view = SessionView(
                 revision = current.view.revision + 1,
                 generation = current.view.generation,
-                connection = ModularPilotConnection.Reconnecting(
+                connection = SessionConnection.Reconnecting(
                     lastConfirmed = confirmed,
                     failure = disconnectedFailure(),
                 ),
@@ -1377,17 +1377,17 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         }
         waitFor(hasText(getString(R.string.sound_overview_reconnecting)))
         composeRule.onNodeWithTag("modular_reconnecting_cause")
-            .assertTextEquals(getString(R.string.modular_pilot_failure_disconnected))
+            .assertTextEquals(getString(R.string.session_failure_disconnected))
         composeRule.onNodeWithTag("modular_reconnecting_reconnect").assertExists()
         composeRule.onNode(hasText(translateSettingId("windNoiseSuppression")) and isToggleable())
             .assertIsNotEnabled().assertIsOn()
 
-        val failed = ModularPilotState(
+        val failed = DeviceSessionState(
             sequence = reconnecting.sequence + 1,
-            view = ModularPilotView(
+            view = SessionView(
                 revision = reconnecting.view.revision + 1,
                 generation = reconnecting.view.generation,
-                connection = ModularPilotConnection.Failed(
+                connection = SessionConnection.Failed(
                     failure = disconnectedFailure(),
                     lastConfirmed = confirmed,
                 ),
@@ -1395,19 +1395,19 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
             sessionToken = current.sessionToken,
         )
         composeRule.runOnIdle { current = failed }
-        waitFor(hasText(getString(R.string.modular_pilot_reconnect)))
-        composeRule.onNodeWithText(getString(R.string.modular_pilot_reconnect)).performClick()
+        waitFor(hasText(getString(R.string.session_reconnect)))
+        composeRule.onNodeWithText(getString(R.string.session_reconnect)).performClick()
         assertEquals(1, retries)
         composeRule.onNode(hasText(translateSettingId("windNoiseSuppression")) and isToggleable())
             .assertIsNotEnabled().assertIsOn()
 
         // A fresh Ready revision makes the controls writable again; the accepted snapshot is not reused.
-        val fresh = ModularPilotState(
+        val fresh = DeviceSessionState(
             sequence = failed.sequence + 1,
-            view = ModularPilotView(
+            view = SessionView(
                 revision = failed.view.revision + 1,
                 generation = failed.view.generation + 1,
-                connection = ModularPilotConnection.Ready(confirmed),
+                connection = SessionConnection.Ready(confirmed),
             ),
             sessionToken = ModularSessionToken(4),
         )
@@ -1424,7 +1424,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
             readyState(confirmed),
             feedback = ModularSettingWriteFeedback(
                 "ambientSoundMode",
-                outcome = ModularPilotWriteOutcome.Accepted(requested),
+                outcome = SessionWriteOutcome.Accepted(requested),
             ),
         )
 
@@ -1436,15 +1436,15 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
     @Test
     fun aPermissionDenialFromTheServiceShowsItsTypedCauseAndRetry() {
         var retries = 0
-        val denied = ModularPilotState(
+        val denied = DeviceSessionState(
             sequence = 2,
-            view = ModularPilotView(
+            view = SessionView(
                 revision = 1,
                 generation = 1,
-                connection = ModularPilotConnection.Failed(
-                    failure = ModularPilotFailure.Transport(
-                        stage = ModularPilotIoStage.CONNECT,
-                        failure = ModularPilotTransportFailure.ACCESS_DENIED,
+                connection = SessionConnection.Failed(
+                    failure = SessionFailure.Transport(
+                        stage = SessionIoStage.CONNECT,
+                        failure = SessionTransportFailure.ACCESS_DENIED,
                     ),
                     lastConfirmed = null,
                 ),
@@ -1454,7 +1454,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         composeRule.setContent {
             OpenSCQ30Theme(dynamicColor = false) {
                 ModularDeviceSettingsScreen(
-                    pilotState = denied,
+                    sessionState = denied,
                     pendingWrites = emptyMap(),
                     writeFeedback = null,
                     onBack = {},
@@ -1465,7 +1465,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
             }
         }
 
-        composeRule.onNodeWithText(getString(R.string.modular_pilot_failure_access_denied)).assertExists()
+        composeRule.onNodeWithText(getString(R.string.session_failure_access_denied)).assertExists()
         composeRule.onNodeWithText(getString(R.string.sound_overview_retry)).performClick()
         assertEquals(1, retries)
     }
@@ -1481,7 +1481,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
                     LocalDensity provides Density(base.density, if (largeText) 2f else base.fontScale),
                 ) {
                     ModularDeviceSettingsScreen(
-                        pilotState = readyState(a3062Snapshot("Normal")),
+                        sessionState = readyState(a3062Snapshot("Normal")),
                         pendingWrites = emptyMap(),
                         writeFeedback = null,
                         onBack = {},
@@ -1533,7 +1533,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
             ) {
                 OpenSCQ30Theme(dynamicColor = false) {
                     ModularDeviceSettingsScreen(
-                        pilotState = readyState(a3062Snapshot("Normal")),
+                        sessionState = readyState(a3062Snapshot("Normal")),
                         pendingWrites = emptyMap(),
                         writeFeedback = null,
                         onBack = {},
@@ -1576,7 +1576,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         composeRule.setContent {
             OpenSCQ30Theme(dynamicColor = false) {
                 ModularDeviceSettingsScreen(
-                    pilotState = current,
+                    sessionState = current,
                     pendingWrites = emptyMap(),
                     writeFeedback = null,
                     onBack = {},
@@ -1587,7 +1587,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
                         current = current.copy(
                             view = current.view.copy(
                                 revision = current.view.revision + 1,
-                                connection = ModularPilotConnection.Ready(
+                                connection = SessionConnection.Ready(
                                     applyValues(requireReadySnapshot(current), values),
                                 ),
                             ),
@@ -1691,7 +1691,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         composeRule.setContent {
             OpenSCQ30Theme(dynamicColor = false) {
                 ModularDeviceSettingsScreen(
-                    pilotState = readyState(a3931FamilySnapshot("A3931", allGestures)),
+                    sessionState = readyState(a3931FamilySnapshot("A3931", allGestures)),
                     pendingWrites = emptyMap(),
                     writeFeedback = null,
                     onBack = {},
@@ -1798,7 +1798,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         composeRule.setContent {
             OpenSCQ30Theme(dynamicColor = false) {
                 ModularDeviceSettingsScreen(
-                    pilotState = current,
+                    sessionState = current,
                     pendingWrites = emptyMap(),
                     writeFeedback = null,
                     onBack = {},
@@ -1841,7 +1841,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         composeRule.setContent {
             OpenSCQ30Theme(dynamicColor = false) {
                 ModularDeviceSettingsScreen(
-                    pilotState = current,
+                    sessionState = current,
                     pendingWrites = emptyMap(),
                     writeFeedback = null,
                     onBack = {},
@@ -1852,7 +1852,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
                         current = current.copy(
                             view = current.view.copy(
                                 revision = current.view.revision + 1,
-                                connection = ModularPilotConnection.Ready(
+                                connection = SessionConnection.Ready(
                                     applyValues(requireReadySnapshot(current), values),
                                 ),
                             ),
@@ -1885,7 +1885,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
             current = current.copy(
                 view = current.view.copy(
                     revision = current.view.revision + 1,
-                    connection = ModularPilotConnection.Ready(a3951SubmodeSnapshot("Transparency")),
+                    connection = SessionConnection.Ready(a3951SubmodeSnapshot("Transparency")),
                 ),
             )
         }
@@ -1910,7 +1910,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
             current = current.copy(
                 view = current.view.copy(
                     revision = current.view.revision + 1,
-                    connection = ModularPilotConnection.Ready(a3951SubmodeSnapshot("Normal")),
+                    connection = SessionConnection.Ready(a3951SubmodeSnapshot("Normal")),
                 ),
             )
         }
@@ -1925,10 +1925,10 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         }
     }
 
-    private fun a3028FamilySnapshot(model: String, includeAutoPowerOff: Boolean): ModularPilotSnapshot = snapshot(
+    private fun a3028FamilySnapshot(model: String, includeAutoPowerOff: Boolean): SessionSnapshot = snapshot(
         model = model,
         firmware = "04.33",
-        battery = ModularPilotBattery(device = null, left = 90, right = 90, case = null),
+        battery = SessionBattery(device = null, left = 90, right = 90, case = null),
         catalog = buildList {
             add(info("batteryLevel", "deviceInformation", "90%"))
             add(
@@ -1954,10 +1954,10 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         },
     )
 
-    private fun a3951SubmodeSnapshot(ambientSoundMode: String): ModularPilotSnapshot = snapshot(
+    private fun a3951SubmodeSnapshot(ambientSoundMode: String): SessionSnapshot = snapshot(
         model = "A3951",
         firmware = "01.80",
-        battery = ModularPilotBattery(device = null, left = 100, right = 40, case = null),
+        battery = SessionBattery(device = null, left = 100, right = 40, case = null),
         catalog = listOf(
             select(
                 "ambientSoundMode",
@@ -1985,7 +1985,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         ),
     )
 
-    private fun a3931FamilySnapshot(model: String, gestures: Map<String, String>): ModularPilotSnapshot {
+    private fun a3931FamilySnapshot(model: String, gestures: Map<String, String>): SessionSnapshot {
         val options = listOf(
             "VolumeUp",
             "VolumeDown",
@@ -2007,18 +2007,18 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         return snapshot(
             model = model,
             firmware = "00.00",
-            battery = ModularPilotBattery(device = null, left = 80, right = 80, case = null),
+            battery = SessionBattery(device = null, left = 80, right = 80, case = null),
             catalog = listOf(
                 info("twsStatus", "deviceInformation", "Connected"),
                 toggle("autoPowerOff", "miscellaneous", false),
                 toggle("touchTone", "miscellaneous", false),
             ) + gestures.map { (id, value) ->
-                ModularPilotCatalogEntry(
+                SessionCatalogEntry(
                     settingId = id,
                     category = "buttonConfiguration",
-                    kind = ModularPilotSettingKind.CONTROL,
+                    kind = SessionSettingKind.CONTROL,
                     setting = Setting.OptionalSelectSetting(Select(options, labels), value),
-                    availability = ModularPilotAvailability.Available,
+                    availability = SessionAvailability.Available,
                 )
             },
         )
@@ -2039,7 +2039,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
             ) {
                 OpenSCQ30Theme(dynamicColor = false) {
                     ModularDeviceSettingsScreen(
-                        pilotState = readyState(
+                        sessionState = readyState(
                             a3949Snapshot(
                                 gestureLabels = listOf("Воспроизведение / пауза", "Предыдущий трек"),
                             ),
@@ -2087,7 +2087,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         composeRule.setContent {
             OpenSCQ30Theme(dynamicColor = false) {
                 ModularDeviceSettingsScreen(
-                    pilotState = readyState(a3954Snapshot()),
+                    sessionState = readyState(a3954Snapshot()),
                     pendingWrites = emptyMap(),
                     writeFeedback = null,
                     onBack = {},
@@ -2185,12 +2185,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         composeRule.onNodeWithContentDescription("$leftLabel: 40%").assertDoesNotExist()
     }
 
-    private fun a3909BatterySnapshot(
-        model: String,
-        twsConnected: Boolean,
-        left: Int,
-        right: Int,
-    ): ModularPilotSnapshot {
+    private fun a3909BatterySnapshot(model: String, twsConnected: Boolean, left: Int, right: Int): SessionSnapshot {
         val information = buildList {
             add(info("twsStatus", "deviceInformation", if (twsConnected) "Connected" else "Disconnected"))
             if (left != 0xFF) add(info("batteryLevelLeft", "deviceInformation", legacyBatteryText(left)))
@@ -2199,7 +2194,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         return snapshot(
             model = model,
             firmware = "01.28",
-            battery = ModularPilotBattery(
+            battery = SessionBattery(
                 device = null,
                 left = if (left == 0xFF) null else legacyBatteryNumber(left),
                 right = if (right == 0xFF) null else legacyBatteryNumber(right),
@@ -2234,19 +2229,19 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         val snapshot = snapshot(
             model = "A3955",
             firmware = "01.61",
-            battery = ModularPilotBattery(device = null, left = 100, right = 100, case = 60),
+            battery = SessionBattery(device = null, left = 100, right = 100, case = 60),
             catalog = listOf(
-                ModularPilotCatalogEntry(
+                SessionCatalogEntry(
                     settingId = "immersiveExperience",
                     category = "miscellaneous",
-                    kind = ModularPilotSettingKind.ACTION,
+                    kind = SessionSettingKind.ACTION,
                     setting = Setting.ActionSelectSetting(
                         Select(
                             listOf("Disabled", "GamingMode", "MovieMode"),
                             listOf("Disabled", "Gaming mode", "Movie mode"),
                         ),
                     ),
-                    availability = ModularPilotAvailability.Available,
+                    availability = SessionAvailability.Available,
                 ),
             ),
         )
@@ -2255,7 +2250,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         composeRule.setContent {
             OpenSCQ30Theme(dynamicColor = false) {
                 ModularDeviceSettingsScreen(
-                    pilotState = readyState(snapshot),
+                    sessionState = readyState(snapshot),
                     pendingWrites = emptyMap(),
                     writeFeedback = feedback,
                     onBack = {},
@@ -2265,7 +2260,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
                         written += values
                         feedback = ModularSettingWriteFeedback(
                             "immersiveExperience",
-                            outcome = ModularPilotWriteOutcome.Accepted(snapshot),
+                            outcome = SessionWriteOutcome.Accepted(snapshot),
                         )
                     },
                 )
@@ -2315,7 +2310,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         composeRule.setContent {
             OpenSCQ30Theme(dynamicColor = false) {
                 ModularDeviceSettingsScreen(
-                    pilotState = readyState(a3954Snapshot()),
+                    sessionState = readyState(a3954Snapshot()),
                     phoneLinkBlocked = true,
                     phoneLinkSyncing = false,
                     pendingWrites = emptyMap(),
@@ -2334,11 +2329,11 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         composeRule.onNodeWithText(getString(R.string.modular_phone_link_stale_values)).assertExists()
     }
 
-    private fun show(state: ModularPilotState, feedback: ModularSettingWriteFeedback? = null) {
+    private fun show(state: DeviceSessionState, feedback: ModularSettingWriteFeedback? = null) {
         composeRule.setContent {
             OpenSCQ30Theme(dynamicColor = false) {
                 ModularDeviceSettingsScreen(
-                    pilotState = state,
+                    sessionState = state,
                     pendingWrites = emptyMap(),
                     writeFeedback = feedback,
                     onBack = {},
@@ -2358,10 +2353,10 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         composeRule.waitForIdle()
     }
 
-    private fun a3954Snapshot(): ModularPilotSnapshot = snapshot(
+    private fun a3954Snapshot(): SessionSnapshot = snapshot(
         model = "A3954",
         firmware = "04.29",
-        battery = ModularPilotBattery(device = null, left = 96, right = 98, case = 100),
+        battery = SessionBattery(device = null, left = 96, right = 98, case = 100),
         catalog = listOf(
             info("firmwareVersionLeft", "deviceInformation", "04.29"),
             info("firmwareVersionRight", "deviceInformation", "04.29"),
@@ -2388,11 +2383,11 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         ambientMode: String,
         noiseCancelingSubmode: String = "Adaptive",
         windNoiseSuppression: Boolean = false,
-        peers: List<ModularPilotPeer>? = null,
-    ): ModularPilotSnapshot = snapshot(
+        peers: List<SessionPeer>? = null,
+    ): SessionSnapshot = snapshot(
         model = "A3062",
         firmware = "01.20",
-        battery = ModularPilotBattery(device = 80, left = null, right = null, case = null),
+        battery = SessionBattery(device = 80, left = null, right = null, case = null),
         catalog = listOf(
             info("firmwareVersion", "deviceInformation", "01.20"),
             info("batteryLevel", "deviceInformation", "80%"),
@@ -2425,27 +2420,25 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         peers = peers,
     )
 
-    private fun a3949Snapshot(
-        gestureLabels: List<String> = listOf("Play/pause", "Previous song"),
-    ): ModularPilotSnapshot {
+    private fun a3949Snapshot(gestureLabels: List<String> = listOf("Play/pause", "Previous song")): SessionSnapshot {
         val profiles = listOf("Balanced")
         return snapshot(
             model = "A3949",
             firmware = "01.20",
-            battery = ModularPilotBattery(device = null, left = 80, right = 79, case = null),
+            battery = SessionBattery(device = null, left = 80, right = 79, case = null),
             catalog = listOf(
-                ModularPilotCatalogEntry(
+                SessionCatalogEntry(
                     settingId = "resetButtonsToDefault",
                     category = "general",
-                    kind = ModularPilotSettingKind.ACTION,
+                    kind = SessionSettingKind.ACTION,
                     setting = Setting.Action(),
-                    availability = ModularPilotAvailability.Available,
+                    availability = SessionAvailability.Available,
                 ),
                 toggle("gamingMode", "soundModes", false),
-                ModularPilotCatalogEntry(
+                SessionCatalogEntry(
                     settingId = "presetEqualizerProfile",
                     category = "equalizer",
-                    kind = ModularPilotSettingKind.CONTROL,
+                    kind = SessionSettingKind.CONTROL,
                     setting = Setting.PresetEqualizerProfileSelect(
                         equalizer = Equalizer(
                             bandHz = List(10) { (100 * (it + 1)).toUShort() },
@@ -2457,12 +2450,12 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
                         presets = List(22) { listOf(0.toShort()) },
                         value = profiles.first(),
                     ),
-                    availability = ModularPilotAvailability.Available,
+                    availability = SessionAvailability.Available,
                 ),
-                ModularPilotCatalogEntry(
+                SessionCatalogEntry(
                     settingId = "volumeAdjustments",
                     category = "equalizer",
-                    kind = ModularPilotSettingKind.CONTROL,
+                    kind = SessionSettingKind.CONTROL,
                     setting = Setting.EqualizerSetting(
                         setting = Equalizer(
                             bandHz = List(10) { (100 * (it + 1)).toUShort() },
@@ -2473,16 +2466,16 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
                         readOnly = true,
                         value = List(10) { 0.toShort() },
                     ),
-                    availability = ModularPilotAvailability.ReadOnly(
-                        ModularPilotAvailabilityReason.MODEL_WITHOUT_WRITE,
+                    availability = SessionAvailability.ReadOnly(
+                        SessionAvailabilityReason.MODEL_WITHOUT_WRITE,
                     ),
                 ),
-                ModularPilotCatalogEntry(
+                SessionCatalogEntry(
                     settingId = "importCustomEqualizerProfiles",
                     category = "equalizerImportExport",
-                    kind = ModularPilotSettingKind.ACTION,
+                    kind = SessionSettingKind.ACTION,
                     setting = Setting.ImportStringSetting(null),
-                    availability = ModularPilotAvailability.Available,
+                    availability = SessionAvailability.Available,
                 ),
                 gesture("leftSinglePress", gestureLabels),
                 gesture("rightSinglePress", gestureLabels),
@@ -2524,18 +2517,18 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         localizedNames: List<String> = listOf("Soundcore Signature", "Acoustic"),
         profiles: List<String> = listOf("SoundcoreSignature", "Acoustic"),
         presetValue: String = profiles.first(),
-    ): ModularPilotSnapshot {
+    ): SessionSnapshot {
         val bands = listOf<UShort>(100u, 200u, 400u, 800u, 1600u, 3200u, 6400u, 12800u)
         return snapshot(
             model = "A3954",
             firmware = "04.29",
-            battery = ModularPilotBattery(device = null, left = 96, right = 98, case = 100),
+            battery = SessionBattery(device = null, left = 96, right = 98, case = 100),
             catalog = listOf(
                 info("firmwareVersionLeft", "deviceInformation", "04.29"),
-                ModularPilotCatalogEntry(
+                SessionCatalogEntry(
                     settingId = "presetEqualizerProfile",
                     category = "equalizer",
-                    kind = ModularPilotSettingKind.CONTROL,
+                    kind = SessionSettingKind.CONTROL,
                     setting = Setting.PresetEqualizerProfileSelect(
                         equalizer = Equalizer(
                             bandHz = bands,
@@ -2553,12 +2546,12 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
                         },
                         value = presetValue,
                     ),
-                    availability = ModularPilotAvailability.Available,
+                    availability = SessionAvailability.Available,
                 ),
-                ModularPilotCatalogEntry(
+                SessionCatalogEntry(
                     settingId = "volumeAdjustments",
                     category = "equalizer",
-                    kind = ModularPilotSettingKind.CONTROL,
+                    kind = SessionSettingKind.CONTROL,
                     setting = Setting.EqualizerSetting(
                         setting = Equalizer(
                             bandHz = bands,
@@ -2569,18 +2562,18 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
                         readOnly = false,
                         value = listOf(firstBand) + List(7) { 0.toShort() },
                     ),
-                    availability = ModularPilotAvailability.Available,
+                    availability = SessionAvailability.Available,
                 ),
             ),
         )
     }
 
-    private fun d1301Snapshot(): ModularPilotSnapshot {
+    private fun d1301Snapshot(): SessionSnapshot {
         val days = listOf("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
         return snapshot(
             model = "D1301",
             firmware = "01.91",
-            battery = ModularPilotBattery(device = null, left = 100, right = 100, case = null),
+            battery = SessionBattery(device = null, left = 100, right = 100, case = null),
             catalog = listOf(
                 info("firmwareVersionLeft", "deviceInformation", "01.91"),
                 info("firmwareVersionRight", "deviceInformation", "01.91"),
@@ -2595,30 +2588,30 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
                 ),
                 toggle("autoStopTimer", "miscellaneous", false),
                 range("autoStopTimerDuration", "miscellaneous", min = 1, max = 240, step = 1, value = 30),
-                ModularPilotCatalogEntry(
+                SessionCatalogEntry(
                     settingId = "createAlarm",
                     category = "alarms",
-                    kind = ModularPilotSettingKind.ACTION,
+                    kind = SessionSettingKind.ACTION,
                     setting = Setting.Action(),
-                    availability = ModularPilotAvailability.Available,
+                    availability = SessionAvailability.Available,
                 ),
                 toggle("alarm1Enabled", "alarms", false),
-                ModularPilotCatalogEntry(
+                SessionCatalogEntry(
                     settingId = "alarm1Time",
                     category = "alarms",
-                    kind = ModularPilotSettingKind.CONTROL,
+                    kind = SessionSettingKind.CONTROL,
                     setting = Setting.TimeOfDay(450),
-                    availability = ModularPilotAvailability.Available,
+                    availability = SessionAvailability.Available,
                 ),
-                ModularPilotCatalogEntry(
+                SessionCatalogEntry(
                     settingId = "alarm1Repeat",
                     category = "alarms",
-                    kind = ModularPilotSettingKind.CONTROL,
+                    kind = SessionSettingKind.CONTROL,
                     setting = Setting.MultiSelectSetting(
                         Select(days, days),
                         listOf("Monday", "Friday"),
                     ),
-                    availability = ModularPilotAvailability.Available,
+                    availability = SessionAvailability.Available,
                 ),
                 select(
                     "alarm1WakeUpTune",
@@ -2633,31 +2626,31 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         )
     }
 
-    private fun gesture(id: String, labels: List<String>) = ModularPilotCatalogEntry(
+    private fun gesture(id: String, labels: List<String>) = SessionCatalogEntry(
         settingId = id,
         category = "buttonConfiguration",
-        kind = ModularPilotSettingKind.CONTROL,
+        kind = SessionSettingKind.CONTROL,
         setting = Setting.OptionalSelectSetting(
             Select(listOf("PlayPause", "PreviousSong"), labels),
             null,
         ),
-        availability = ModularPilotAvailability.Available,
+        availability = SessionAvailability.Available,
     )
 
     private fun snapshot(
         model: String,
         firmware: String?,
-        battery: ModularPilotBattery,
-        catalog: List<ModularPilotCatalogEntry>,
-        peers: List<ModularPilotPeer>? = null,
-    ) = ModularPilotSnapshot(
+        battery: SessionBattery,
+        catalog: List<SessionCatalogEntry>,
+        peers: List<SessionPeer>? = null,
+    ) = SessionSnapshot(
         model = model,
         firmware = firmware,
         battery = battery,
         charging = null,
         mode = null,
         modePosition = null,
-        modeAvailability = ModularPilotAvailability.Available,
+        modeAvailability = SessionAvailability.Available,
         modeOptions = emptyList(),
         equalizer = null,
         ldac = null,
@@ -2665,60 +2658,59 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         peers = peers,
     )
 
-    private fun info(id: String, category: String, value: String) = ModularPilotCatalogEntry(
+    private fun info(id: String, category: String, value: String) = SessionCatalogEntry(
         settingId = id,
         category = category,
-        kind = ModularPilotSettingKind.INFORMATION,
+        kind = SessionSettingKind.INFORMATION,
         setting = Setting.InformationSetting(value, value),
-        availability = ModularPilotAvailability.Available,
+        availability = SessionAvailability.Available,
     )
 
-    private fun toggle(id: String, category: String, value: Boolean) = ModularPilotCatalogEntry(
+    private fun toggle(id: String, category: String, value: Boolean) = SessionCatalogEntry(
         settingId = id,
         category = category,
-        kind = ModularPilotSettingKind.CONTROL,
+        kind = SessionSettingKind.CONTROL,
         setting = Setting.ToggleSetting(value),
-        availability = ModularPilotAvailability.Available,
+        availability = SessionAvailability.Available,
     )
 
-    private fun range(id: String, category: String, min: Int, max: Int, step: Int, value: Int) =
-        ModularPilotCatalogEntry(
-            settingId = id,
-            category = category,
-            kind = ModularPilotSettingKind.CONTROL,
-            setting = Setting.I32RangeSetting(Range(min, max, step), value),
-            availability = ModularPilotAvailability.Available,
-        )
+    private fun range(id: String, category: String, min: Int, max: Int, step: Int, value: Int) = SessionCatalogEntry(
+        settingId = id,
+        category = category,
+        kind = SessionSettingKind.CONTROL,
+        setting = Setting.I32RangeSetting(Range(min, max, step), value),
+        availability = SessionAvailability.Available,
+    )
 
     private fun select(id: String, category: String, options: List<String>, labels: List<String>, value: String) =
-        ModularPilotCatalogEntry(
+        SessionCatalogEntry(
             settingId = id,
             category = category,
-            kind = ModularPilotSettingKind.CONTROL,
+            kind = SessionSettingKind.CONTROL,
             setting = Setting.SelectSetting(Select(options, labels), value),
-            availability = ModularPilotAvailability.Available,
+            availability = SessionAvailability.Available,
         )
 
-    private fun readyState(snapshot: ModularPilotSnapshot, sequence: Long = 10, revision: Long = 3, token: Long = 3) =
-        ModularPilotState(
+    private fun readyState(snapshot: SessionSnapshot, sequence: Long = 10, revision: Long = 3, token: Long = 3) =
+        DeviceSessionState(
             sequence = sequence,
-            view = ModularPilotView(
+            view = SessionView(
                 revision = revision,
                 generation = 1,
-                connection = ModularPilotConnection.Ready(snapshot),
+                connection = SessionConnection.Ready(snapshot),
             ),
             sessionToken = ModularSessionToken(token),
         )
 
-    private fun disconnectedFailure() = ModularPilotFailure.Transport(
-        stage = ModularPilotIoStage.RECEIVE,
-        failure = ModularPilotTransportFailure.DISCONNECTED,
+    private fun disconnectedFailure() = SessionFailure.Transport(
+        stage = SessionIoStage.RECEIVE,
+        failure = SessionTransportFailure.DISCONNECTED,
     )
 
-    private fun requireReadySnapshot(state: ModularPilotState): ModularPilotSnapshot =
-        (state.view.connection as ModularPilotConnection.Ready).snapshot
+    private fun requireReadySnapshot(state: DeviceSessionState): SessionSnapshot =
+        (state.view.connection as SessionConnection.Ready).snapshot
 
-    private fun applyValues(snapshot: ModularPilotSnapshot, values: List<Pair<String, Value>>): ModularPilotSnapshot {
+    private fun applyValues(snapshot: SessionSnapshot, values: List<Pair<String, Value>>): SessionSnapshot {
         val byId = values.toMap()
         return snapshot.copy(
             catalog = snapshot.catalog.map { entry ->
@@ -2756,7 +2748,7 @@ class ModularDeviceSettingsScreenUiTest : EmptyActivityTestBase() {
         )
     }
 
-    private fun subModeValue(state: ModularPilotState): String? {
+    private fun subModeValue(state: DeviceSessionState): String? {
         val entry = requireReadySnapshot(state).catalog.firstOrNull { it.settingId == "noiseCancelingMode" }
         return (entry?.setting as? Setting.SelectSetting)?.value
     }

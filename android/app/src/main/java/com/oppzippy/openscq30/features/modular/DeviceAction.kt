@@ -2,11 +2,13 @@ package com.oppzippy.openscq30.features.modular
 
 import com.oppzippy.openscq30.lib.wrapper.Value
 import java.net.URLEncoder
+import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
 
 /** An explicit action a system surface offers for the device session. */
-enum class ModularPilotAction {
+enum class DeviceAction {
     DISCONNECT,
     RETRY,
     QUICK_PRESET,
@@ -21,8 +23,8 @@ enum class ModularPilotAction {
  * therefore cannot act on the current session, and the coordinator re-checks the revision when it takes the
  * action off its queue.
  */
-data class ModularPilotActionRequest(
-    val action: ModularPilotAction,
+data class DeviceActionRequest(
+    val action: DeviceAction,
     val sequence: Long,
     val processId: String,
     /** The Kotlin session token identifier, independent of the connection generation. */
@@ -44,10 +46,14 @@ data class ModularPilotActionRequest(
      * stay a distinct intent instead of inheriting the extras of the newer one.
      */
     fun identityKey(): String = buildString {
-        append("openscl4://modular-pilot/action/${action.name}/$sequence/$processId/")
+        append("$URI_PREFIX${action.name}/$sequence/$processId/")
         append("${openId ?: "none"}/${snapshotRevision ?: "none"}")
         if (settingId != null) {
-            append("/setting/${URLEncoder.encode(settingId, "UTF-8")}/${value?.hashCode() ?: 0}")
+            append("/setting/${URLEncoder.encode(settingId, "UTF-8")}/")
+            // Hash the typed value. Java hashCode can alias different settings (e.g. "Aa" and "BB").
+            // Keep the raw value out of the system-visible URI.
+            val encoded = Json.encodeToString<Value?>(value)
+            append(MessageDigest.getInstance("SHA-256").digest(encoded.toByteArray()).toHexString())
         }
         if (presetName != null) {
             append("/preset/${URLEncoder.encode(presetModel.orEmpty(), "UTF-8")}/")
@@ -58,29 +64,32 @@ data class ModularPilotActionRequest(
 
     /** A request missing the fields its action needs cannot be executed. */
     fun isComplete(): Boolean = when (action) {
-        ModularPilotAction.QUICK_PRESET ->
+        DeviceAction.QUICK_PRESET ->
             openId != null && snapshotRevision != null && presetModel != null &&
                 presetName != null && presetRevision != null
 
-        ModularPilotAction.SET_SETTING ->
+        DeviceAction.SET_SETTING ->
             openId != null && snapshotRevision != null && settingId != null && value != null
 
-        ModularPilotAction.DISCONNECT,
-        ModularPilotAction.RETRY,
+        DeviceAction.DISCONNECT,
+        DeviceAction.RETRY,
         -> true
     }
 
     companion object {
-        const val EXTRA_ACTION = "com.oppzippy.openscq30.modular.extra.ACTION"
-        const val EXTRA_SEQUENCE = "com.oppzippy.openscq30.modular.extra.SEQUENCE"
-        const val EXTRA_PROCESS_ID = "com.oppzippy.openscq30.modular.extra.PROCESS_ID"
-        const val EXTRA_OPEN_ID = "com.oppzippy.openscq30.modular.extra.SESSION_GENERATION"
-        const val EXTRA_SNAPSHOT_REVISION = "com.oppzippy.openscq30.modular.extra.VIEW_REVISION"
-        const val EXTRA_SETTING_ID = "com.oppzippy.openscq30.modular.extra.SETTING_ID"
-        const val EXTRA_SETTING_VALUE = "com.oppzippy.openscq30.modular.extra.SETTING_VALUE"
-        const val EXTRA_PRESET_MODEL = "com.oppzippy.openscq30.modular.extra.PRESET_MODEL"
-        const val EXTRA_PRESET_NAME = "com.oppzippy.openscq30.modular.extra.PRESET_NAME"
-        const val EXTRA_PRESET_REVISION = "com.oppzippy.openscq30.modular.extra.PRESET_REVISION"
+        const val URI_PREFIX = "openscl4://device-action/v1/"
+        private const val EXTRA_PREFIX = "io.github.sckrat.openscl4.device_action.extra"
+
+        const val EXTRA_ACTION = "$EXTRA_PREFIX.ACTION"
+        const val EXTRA_SEQUENCE = "$EXTRA_PREFIX.SEQUENCE"
+        const val EXTRA_PROCESS_ID = "$EXTRA_PREFIX.PROCESS_ID"
+        const val EXTRA_OPEN_ID = "$EXTRA_PREFIX.OPEN_ID"
+        const val EXTRA_SNAPSHOT_REVISION = "$EXTRA_PREFIX.SNAPSHOT_REVISION"
+        const val EXTRA_SETTING_ID = "$EXTRA_PREFIX.SETTING_ID"
+        const val EXTRA_SETTING_VALUE = "$EXTRA_PREFIX.SETTING_VALUE"
+        const val EXTRA_PRESET_MODEL = "$EXTRA_PREFIX.PRESET_MODEL"
+        const val EXTRA_PRESET_NAME = "$EXTRA_PREFIX.PRESET_NAME"
+        const val EXTRA_PRESET_REVISION = "$EXTRA_PREFIX.PRESET_REVISION"
 
         const val ACTION_DISCONNECT_NAME = "DISCONNECT"
         const val ACTION_RETRY_NAME = "RETRY"
@@ -102,15 +111,15 @@ data class ModularPilotActionRequest(
             presetModel: String? = null,
             presetName: String? = null,
             presetRevision: Long? = null,
-        ): ModularPilotActionRequest? {
+        ): DeviceActionRequest? {
             val parsed = when (action) {
-                ACTION_DISCONNECT_NAME -> ModularPilotAction.DISCONNECT
-                ACTION_RETRY_NAME -> ModularPilotAction.RETRY
-                ACTION_QUICK_PRESET_NAME -> ModularPilotAction.QUICK_PRESET
-                ACTION_SET_SETTING_NAME -> ModularPilotAction.SET_SETTING
+                ACTION_DISCONNECT_NAME -> DeviceAction.DISCONNECT
+                ACTION_RETRY_NAME -> DeviceAction.RETRY
+                ACTION_QUICK_PRESET_NAME -> DeviceAction.QUICK_PRESET
+                ACTION_SET_SETTING_NAME -> DeviceAction.SET_SETTING
                 else -> return null
             }
-            val request = ModularPilotActionRequest(
+            val request = DeviceActionRequest(
                 action = parsed,
                 sequence = sequence ?: return null,
                 processId = processId ?: return null,
@@ -128,7 +137,7 @@ data class ModularPilotActionRequest(
 }
 
 /** The identity of the current process, so an action of a previous process is ignored. */
-object ModularPilotProcess {
+object DeviceActionProcess {
     val id: String = UUID.randomUUID().toString()
 }
 
@@ -140,13 +149,13 @@ object ModularPilotProcess {
  * broadcast budget, so a slow disconnect cannot keep the receiver alive indefinitely. The coordinator
  * receives the request itself and re-checks the revision when it processes the queued action.
  */
-internal class ModularPilotActionHandler(
+internal class DeviceActionHandler(
     private val currentSequence: () -> Long,
     private val processId: String,
-    private val disconnect: suspend (ModularPilotActionRequest) -> Unit,
-    private val retry: suspend (ModularPilotActionRequest) -> Unit,
-    private val applyStoredQuickPreset: suspend (ModularPilotActionRequest) -> Unit = {},
-    private val setSetting: suspend (ModularPilotActionRequest) -> Unit = {},
+    private val disconnect: suspend (DeviceActionRequest) -> Unit,
+    private val retry: suspend (DeviceActionRequest) -> Unit,
+    private val applyStoredQuickPreset: suspend (DeviceActionRequest) -> Unit = {},
+    private val setSetting: suspend (DeviceActionRequest) -> Unit = {},
     /** The revision of the displayed snapshot, when the caller has one to compare. */
     private val currentSnapshotRevision: (() -> Long)? = null,
     /** The ID of the session that currently owns the displayed state, when known. */
@@ -177,7 +186,7 @@ internal class ModularPilotActionHandler(
         PHONE_LINK,
     }
 
-    suspend fun handle(request: ModularPilotActionRequest): Result {
+    suspend fun handle(request: DeviceActionRequest): Result {
         if (request.processId != processId) {
             return Result.Ignored(Reason.PROCESS)
         }
@@ -197,18 +206,18 @@ internal class ModularPilotActionHandler(
         // The phone-link check runs inside the same broadcast budget as the action itself: a slow gate
         // read (for example a presenter lock held during a surface publication) must not keep the
         // receiver alive past its budget.
-        val isWrite = request.action == ModularPilotAction.QUICK_PRESET ||
-            request.action == ModularPilotAction.SET_SETTING
+        val isWrite = request.action == DeviceAction.QUICK_PRESET ||
+            request.action == DeviceAction.SET_SETTING
         var blocked = false
         val completed = withTimeoutOrNull(timeoutMillis) {
             if (isWrite && writesBlocked?.invoke() == true) {
                 blocked = true
             } else {
                 when (request.action) {
-                    ModularPilotAction.DISCONNECT -> disconnect(request)
-                    ModularPilotAction.RETRY -> retry(request)
-                    ModularPilotAction.QUICK_PRESET -> applyStoredQuickPreset(request)
-                    ModularPilotAction.SET_SETTING -> setSetting(request)
+                    DeviceAction.DISCONNECT -> disconnect(request)
+                    DeviceAction.RETRY -> retry(request)
+                    DeviceAction.QUICK_PRESET -> applyStoredQuickPreset(request)
+                    DeviceAction.SET_SETTING -> setSetting(request)
                 }
             }
             true

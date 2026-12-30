@@ -3,10 +3,10 @@ package com.oppzippy.openscq30.features.modular
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.util.Log
 import android.widget.Toast
 import androidx.core.content.IntentCompat
+import androidx.core.net.toUri
 import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.features.autoconnect.DisconnectOutcome
@@ -24,22 +24,22 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * The explicit actions of the pilot's system surfaces.
+ * The explicit actions of the session's system surfaces.
  *
  * The notification and the settings widget send their Disconnect, Retry, quick preset and setting write
  * actions here; the receiver hands them to [AutoConnectCoordinator] or [ModularDeviceService], the single
- * owner of the pilot session. Each request carries the surface revision, session token, process identity
+ * owner of the device session. Each request carries the surface revision, session token, process identity
  * and, where applicable, the session revision and target setting; the handler rejects a request of a
  * replaced or previous-process revision before it enters the queue, and the service re-checks the token
  * and revision when it writes. The resulting typed state is published through the shared flow.
  */
-class ModularPilotActionReceiver : BroadcastReceiver() {
+class DeviceActionReceiver : BroadcastReceiver() {
     @EntryPoint
     @InstallIn(SingletonComponent::class)
     interface ActionEntryPoint {
         fun coordinator(): AutoConnectCoordinator
 
-        fun presenter(): ModularPilotSurfacePresenter
+        fun presenter(): DeviceSurfacePresenter
 
         fun modularDeviceService(): ModularDeviceService
 
@@ -47,7 +47,7 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
     }
 
     companion object {
-        private const val TAG = "ModularPilotAction"
+        private const val TAG = "DeviceAction"
 
         /** The process-wide scope of an action; the receiver instance itself is short-lived. */
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -60,10 +60,10 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
             snapshotRevision: Long? = null,
         ): Intent = intent(
             context,
-            ModularPilotActionRequest(
-                action = ModularPilotAction.DISCONNECT,
+            DeviceActionRequest(
+                action = DeviceAction.DISCONNECT,
                 sequence = sequence,
-                processId = ModularPilotProcess.id,
+                processId = DeviceActionProcess.id,
                 openId = openId,
                 snapshotRevision = snapshotRevision,
             ),
@@ -77,10 +77,10 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
             snapshotRevision: Long? = null,
         ): Intent = intent(
             context,
-            ModularPilotActionRequest(
-                action = ModularPilotAction.RETRY,
+            DeviceActionRequest(
+                action = DeviceAction.RETRY,
                 sequence = sequence,
-                processId = ModularPilotProcess.id,
+                processId = DeviceActionProcess.id,
                 openId = openId,
                 snapshotRevision = snapshotRevision,
             ),
@@ -97,10 +97,10 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
             presetRevision: Long,
         ): Intent = intent(
             context,
-            ModularPilotActionRequest(
-                action = ModularPilotAction.QUICK_PRESET,
+            DeviceActionRequest(
+                action = DeviceAction.QUICK_PRESET,
                 sequence = sequence,
-                processId = ModularPilotProcess.id,
+                processId = DeviceActionProcess.id,
                 openId = openId,
                 snapshotRevision = snapshotRevision,
                 presetModel = model,
@@ -119,10 +119,10 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
             value: Value,
         ): Intent = intent(
             context,
-            ModularPilotActionRequest(
-                action = ModularPilotAction.SET_SETTING,
+            DeviceActionRequest(
+                action = DeviceAction.SET_SETTING,
                 sequence = sequence,
-                processId = ModularPilotProcess.id,
+                processId = DeviceActionProcess.id,
                 openId = openId,
                 snapshotRevision = snapshotRevision,
                 settingId = settingId,
@@ -130,29 +130,29 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
             ),
         )
 
-        private fun intent(context: Context, request: ModularPilotActionRequest): Intent =
-            Intent(context, ModularPilotActionReceiver::class.java).apply {
+        private fun intent(context: Context, request: DeviceActionRequest): Intent =
+            Intent(context, DeviceActionReceiver::class.java).apply {
                 // PendingIntent equality ignores extras: the data URI makes every revision's action a
                 // distinct intent, so an old notification keeps the request it was built for.
-                data = Uri.parse(request.identityKey())
-                putExtra(ModularPilotActionRequest.EXTRA_ACTION, request.action.name)
-                putExtra(ModularPilotActionRequest.EXTRA_SEQUENCE, request.sequence)
-                putExtra(ModularPilotActionRequest.EXTRA_PROCESS_ID, request.processId)
+                data = request.identityKey().toUri()
+                putExtra(DeviceActionRequest.EXTRA_ACTION, request.action.name)
+                putExtra(DeviceActionRequest.EXTRA_SEQUENCE, request.sequence)
+                putExtra(DeviceActionRequest.EXTRA_PROCESS_ID, request.processId)
                 putExtra(
-                    ModularPilotActionRequest.EXTRA_OPEN_ID,
-                    request.openId ?: ModularPilotActionRequest.MISSING_LONG_EXTRA,
+                    DeviceActionRequest.EXTRA_OPEN_ID,
+                    request.openId ?: DeviceActionRequest.MISSING_LONG_EXTRA,
                 )
                 putExtra(
-                    ModularPilotActionRequest.EXTRA_SNAPSHOT_REVISION,
-                    request.snapshotRevision ?: ModularPilotActionRequest.MISSING_LONG_EXTRA,
+                    DeviceActionRequest.EXTRA_SNAPSHOT_REVISION,
+                    request.snapshotRevision ?: DeviceActionRequest.MISSING_LONG_EXTRA,
                 )
-                request.settingId?.let { putExtra(ModularPilotActionRequest.EXTRA_SETTING_ID, it) }
-                request.value?.let { putExtra(ModularPilotActionRequest.EXTRA_SETTING_VALUE, it) }
-                request.presetModel?.let { putExtra(ModularPilotActionRequest.EXTRA_PRESET_MODEL, it) }
-                request.presetName?.let { putExtra(ModularPilotActionRequest.EXTRA_PRESET_NAME, it) }
+                request.settingId?.let { putExtra(DeviceActionRequest.EXTRA_SETTING_ID, it) }
+                request.value?.let { putExtra(DeviceActionRequest.EXTRA_SETTING_VALUE, it) }
+                request.presetModel?.let { putExtra(DeviceActionRequest.EXTRA_PRESET_MODEL, it) }
+                request.presetName?.let { putExtra(DeviceActionRequest.EXTRA_PRESET_NAME, it) }
                 putExtra(
-                    ModularPilotActionRequest.EXTRA_PRESET_REVISION,
-                    request.presetRevision ?: ModularPilotActionRequest.MISSING_LONG_EXTRA,
+                    DeviceActionRequest.EXTRA_PRESET_REVISION,
+                    request.presetRevision ?: DeviceActionRequest.MISSING_LONG_EXTRA,
                 )
             }
 
@@ -160,41 +160,43 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
          * Parses one received action intent; an unknown action, missing identity or an absent version
          * sentinel is not a complete request and never reaches the session.
          */
-        internal fun requestFromIntent(intent: Intent): ModularPilotActionRequest? {
+        internal fun requestFromIntent(intent: Intent): DeviceActionRequest? {
+            val identity = intent.dataString ?: return null
+            if (!identity.startsWith(DeviceActionRequest.URI_PREFIX)) return null
             val openId = intent.getLongExtra(
-                ModularPilotActionRequest.EXTRA_OPEN_ID,
-                ModularPilotActionRequest.MISSING_LONG_EXTRA,
+                DeviceActionRequest.EXTRA_OPEN_ID,
+                DeviceActionRequest.MISSING_LONG_EXTRA,
             )
             val snapshotRevision = intent.getLongExtra(
-                ModularPilotActionRequest.EXTRA_SNAPSHOT_REVISION,
-                ModularPilotActionRequest.MISSING_LONG_EXTRA,
-            ).takeUnless { it == ModularPilotActionRequest.MISSING_LONG_EXTRA }
+                DeviceActionRequest.EXTRA_SNAPSHOT_REVISION,
+                DeviceActionRequest.MISSING_LONG_EXTRA,
+            ).takeUnless { it == DeviceActionRequest.MISSING_LONG_EXTRA }
             val presetRevision = intent.getLongExtra(
-                ModularPilotActionRequest.EXTRA_PRESET_REVISION,
-                ModularPilotActionRequest.MISSING_LONG_EXTRA,
-            ).takeUnless { it == ModularPilotActionRequest.MISSING_LONG_EXTRA }
-            return ModularPilotActionRequest.fromExtras(
-                action = intent.getStringExtra(ModularPilotActionRequest.EXTRA_ACTION),
-                sequence = intent.getLongExtra(ModularPilotActionRequest.EXTRA_SEQUENCE, Long.MIN_VALUE)
+                DeviceActionRequest.EXTRA_PRESET_REVISION,
+                DeviceActionRequest.MISSING_LONG_EXTRA,
+            ).takeUnless { it == DeviceActionRequest.MISSING_LONG_EXTRA }
+            return DeviceActionRequest.fromExtras(
+                action = intent.getStringExtra(DeviceActionRequest.EXTRA_ACTION),
+                sequence = intent.getLongExtra(DeviceActionRequest.EXTRA_SEQUENCE, Long.MIN_VALUE)
                     .takeUnless { it == Long.MIN_VALUE },
-                processId = intent.getStringExtra(ModularPilotActionRequest.EXTRA_PROCESS_ID),
+                processId = intent.getStringExtra(DeviceActionRequest.EXTRA_PROCESS_ID),
                 openId = openId,
                 snapshotRevision = snapshotRevision,
-                settingId = intent.getStringExtra(ModularPilotActionRequest.EXTRA_SETTING_ID),
+                settingId = intent.getStringExtra(DeviceActionRequest.EXTRA_SETTING_ID),
                 value = IntentCompat.getParcelableExtra(
                     intent,
-                    ModularPilotActionRequest.EXTRA_SETTING_VALUE,
+                    DeviceActionRequest.EXTRA_SETTING_VALUE,
                     Value::class.java,
                 ),
-                presetModel = intent.getStringExtra(ModularPilotActionRequest.EXTRA_PRESET_MODEL),
-                presetName = intent.getStringExtra(ModularPilotActionRequest.EXTRA_PRESET_NAME),
+                presetModel = intent.getStringExtra(DeviceActionRequest.EXTRA_PRESET_MODEL),
+                presetName = intent.getStringExtra(DeviceActionRequest.EXTRA_PRESET_NAME),
                 presetRevision = presetRevision,
-            )
+            )?.takeIf { it.identityKey() == identity }
         }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
-        val request = ModularPilotActionReceiver.requestFromIntent(intent) ?: return
+        val request = DeviceActionReceiver.requestFromIntent(intent) ?: return
         val entryPoint = EntryPointAccessors.fromApplication(
             context.applicationContext,
             ActionEntryPoint::class.java,
@@ -205,11 +207,11 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
         val coordinator = entryPoint.coordinator()
         val service = entryPoint.modularDeviceService()
         val storedQuickPresets = entryPoint.storedQuickPresets()
-        val handler = ModularPilotActionHandler(
-            currentSequence = { coordinator.pilotState.value.sequence },
-            currentSnapshotRevision = { coordinator.pilotState.value.view.revision },
-            currentOpenId = { coordinator.pilotState.value.sessionToken?.openId },
-            processId = ModularPilotProcess.id,
+        val handler = DeviceActionHandler(
+            currentSequence = { coordinator.sessionState.value.sequence },
+            currentSnapshotRevision = { coordinator.sessionState.value.view.revision },
+            currentOpenId = { coordinator.sessionState.value.sessionToken?.openId },
+            processId = DeviceActionProcess.id,
             writesBlocked = { presenter.isControlBlocked() },
             disconnect = { action ->
                 val selection = DeviceService.modularSelectionForSurfaceDisconnect()
@@ -229,8 +231,8 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
             setSetting = { action ->
                 val outcome = applySurfaceSetting(action, service) { presenter.isControlBlocked() }
                 if (outcome == null ||
-                    outcome is ModularPilotWriteOutcome.Rejected ||
-                    outcome is ModularPilotWriteOutcome.Failed
+                    outcome is SessionWriteOutcome.Rejected ||
+                    outcome is SessionWriteOutcome.Failed
                 ) {
                     showToast(context, R.string.error_changing_settings)
                 }
@@ -240,18 +242,18 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
         scope.launch {
             try {
                 when (val result = handler.handle(request)) {
-                    is ModularPilotActionHandler.Result.Accepted -> Unit
+                    is DeviceActionHandler.Result.Accepted -> Unit
 
-                    is ModularPilotActionHandler.Result.Ignored -> {
+                    is DeviceActionHandler.Result.Ignored -> {
                         // STALE_REVISION, STALE_SESSION and PHONE_LINK are dropped without user feedback
                         // like a declined stale action: the published surface already reflects the link
                         // or replacement, and an old notification or widget has no on-screen context
                         // to explain the refusal. The reason is logged for diagnosis.
-                        Log.i(TAG, "ignored a stale pilot action: ${result.reason}")
+                        Log.i(TAG, "ignored a stale device action: ${result.reason}")
                     }
 
-                    is ModularPilotActionHandler.Result.TimedOut ->
-                        Log.w(TAG, "the pilot action ${request.action} exceeded its broadcast budget")
+                    is DeviceActionHandler.Result.TimedOut ->
+                        Log.w(TAG, "the device action ${request.action} exceeded its broadcast budget")
                 }
             } finally {
                 pendingResult.finish()
@@ -290,7 +292,7 @@ class ModularPilotActionReceiver : BroadcastReceiver() {
  */
 internal suspend fun disconnectSurfaceSession(
     coordinator: AutoConnectCoordinator,
-    request: ModularPilotActionRequest,
+    request: DeviceActionRequest,
     stopClosedModeService: suspend (closedSequence: Long) -> Unit,
 ): DisconnectOutcome {
     val outcome = coordinator.disconnectSession(
@@ -298,8 +300,8 @@ internal suspend fun disconnectSurfaceSession(
         expectedRevision = request.sequence,
     )
     if (outcome != DisconnectOutcome.DISCONNECTED) return outcome
-    val state = coordinator.pilotState.value
-    if (state.view.connection !is ModularPilotConnection.Closed) return DisconnectOutcome.STALE_REVISION
+    val state = coordinator.sessionState.value
+    if (state.view.connection !is SessionConnection.Closed) return DisconnectOutcome.STALE_REVISION
     stopClosedModeService(state.sequence)
     return DisconnectOutcome.DISCONNECTED
 }
@@ -311,11 +313,11 @@ internal suspend fun disconnectSurfaceSession(
  * or the session bridge is called, so an old notification cannot apply whatever version is stored now.
  */
 internal suspend fun applyStoredQuickPreset(
-    request: ModularPilotActionRequest,
+    request: DeviceActionRequest,
     storedQuickPresets: StoredQuickPresetLibrary,
     applications: StoredPresetApplications,
     isPhoneLinkBlocked: suspend () -> Boolean = { false },
-): ModularPilotStoredPresetResult? {
+): SessionStoredPresetResult? {
     val model = request.presetModel ?: return null
     val name = request.presetName ?: return null
     val token = request.openId?.let(::ModularSessionToken) ?: return null
@@ -343,19 +345,19 @@ internal suspend fun applyStoredQuickPreset(
  *
  * The gate is read again inside the action budget because the write may have completed after the
  * phone's Bluetooth link was lost; a confirmed outcome from that interval is downgraded to
- * [ModularPilotCommandFailure.Unconfirmed] instead of being presented as success.
+ * [SessionCommandFailure.Unconfirmed] instead of being presented as success.
  */
 internal suspend fun applySurfaceSetting(
-    request: ModularPilotActionRequest,
+    request: DeviceActionRequest,
     service: ModularDeviceService,
     isPhoneLinkBlocked: suspend () -> Boolean = { false },
-): ModularPilotWriteOutcome? {
+): SessionWriteOutcome? {
     val settingId = request.settingId ?: return null
     val value = request.value ?: return null
     val snapshotRevision = request.snapshotRevision ?: return null
     val token = request.openId?.let(::ModularSessionToken) ?: return null
     val outcome = try {
-        service.writeSetting(settingId, value, snapshotRevision, token).toPilotWriteOutcome()
+        service.writeSetting(settingId, value, snapshotRevision, token).toSessionWriteOutcome()
     } catch (cancellation: CancellationException) {
         throw cancellation
     } catch (_: Exception) {
@@ -365,6 +367,6 @@ internal suspend fun applySurfaceSetting(
 }
 
 /** Whether a preset write outcome counts as accepted; an accepted ACK still waits for fresh state. */
-private fun ModularPilotWriteOutcome.isAcceptedBySurface(): Boolean = this is ModularPilotWriteOutcome.Applied ||
-    this is ModularPilotWriteOutcome.AlreadyInState ||
-    this is ModularPilotWriteOutcome.Accepted
+private fun SessionWriteOutcome.isAcceptedBySurface(): Boolean = this is SessionWriteOutcome.Applied ||
+    this is SessionWriteOutcome.AlreadyInState ||
+    this is SessionWriteOutcome.Accepted

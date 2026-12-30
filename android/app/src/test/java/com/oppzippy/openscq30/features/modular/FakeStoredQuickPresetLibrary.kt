@@ -6,13 +6,13 @@ import com.oppzippy.openscq30.lib.wrapper.QuickPreset
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 
-/** A controllable migrated profile store for the pilot screen tests. */
+/** A controllable migrated profile store for the demo screen tests. */
 internal class FakeStoredQuickPresetLibrary(
     var namesResult: StoredQuickPresetNames = StoredQuickPresetNames.Available(emptyList()),
     var identitiesResult: StoredQuickPresetIdentities? = null,
     var presetsResult: StoredQuickPresetsState = StoredQuickPresetsState.Available(emptyList()),
-    var result: ModularPilotStoredPresetResult = ModularPilotStoredPresetResult(
-        outcome = ModularPilotWriteOutcome.AlreadyInState(snapshot().toPilotSnapshot()),
+    var result: SessionStoredPresetResult = SessionStoredPresetResult(
+        outcome = SessionWriteOutcome.AlreadyInState(snapshot().toSessionSnapshot()),
         omittedFields = 0,
         presetRevision = DEFAULT_REVISION,
     ),
@@ -27,7 +27,7 @@ internal class FakeStoredQuickPresetLibrary(
      * Replaces the immediate result of [apply] with a suspending action; when set it is called after
      * recording the application, so a test can gate one attempt and release it in any order.
      */
-    var applyHandler: (suspend (model: String, name: String, presetRevision: Long) -> ModularPilotStoredPresetResult)? =
+    var applyHandler: (suspend (model: String, name: String, presetRevision: Long) -> SessionStoredPresetResult)? =
         null
     val saved = mutableListOf<String>()
     val fieldEdits = mutableListOf<Triple<String, String, Boolean>>()
@@ -90,7 +90,7 @@ internal class FakeStoredQuickPresetLibrary(
         presetRevision: Long,
         sessionToken: ModularSessionToken?,
         snapshotRevision: Long,
-    ): ModularPilotStoredPresetResult {
+    ): SessionStoredPresetResult {
         applied += model to name
         appliedSnapshotRevisions += snapshotRevision
         appliedPresetRevisions += presetRevision

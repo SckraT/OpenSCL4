@@ -53,17 +53,29 @@
     "review": "Recheck the credit and link whenever the text or location changes.",
     "sha256": "016fd9cf9001dbf6c150c2621ccfbc844ae5f0f933330d60620a1e393254017c"
   },
+  "android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceScreenLifecycleTest.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "487939cb97a03fe8938056cef39a87429a39e93e8aa6e01cf5016d91e8a1a874"
+  },
+  "android/app/src/androidTest/java/com/oppzippy/openscq30/ModularDeviceSettingsScreenUiTest.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "7ef338bb09ae1f38946644df830992ba5a539be1486c61b47641bc6ceb29b729"
+  },
   "android/app/src/androidTest/java/com/oppzippy/openscq30/ModularProfilesAndPresetsUiTest.kt": {
     "owner": "#591",
     "reason": "Test coverage. Preset selection and navigation use the current Android namespace.",
     "review": "Remove with the Kotlin and namespace migration in #591.",
-    "sha256": "0032aeda5ecda737bbce054f6d508e689353c12cb682e62e4c7a5711c18c9071"
+    "sha256": "8bef8002d8ac2df600ec700a70a3982fb71172a3a6abbdfab7985729dbcf8021"
   },
   "android/app/src/androidTest/java/com/oppzippy/openscq30/ModularSystemSurfacesInstrumentedTest.kt": {
-    "owner": "#587",
-    "reason": "Tile checks address the current snapshot through the existing tile singleton.",
-    "review": "Review these exact references with the Android name migration in #587 and package migration in #591.",
-    "sha256": "901a4ab347608f49c18e08a18e975b7c9978b1cfdb064662612b96889cff1cc4"
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "e7653531a9d70f7f0717a3ed26256f3e4496c29c40d37b1f5f5c48b6d7da33d3"
   },
   "android/app/src/androidTest/java/com/oppzippy/openscq30/SavedDatabaseRecoveryUiTest.kt": {
     "owner": "#571",
@@ -75,31 +87,73 @@
     "owner": "#591",
     "reason": "Test coverage. Preset selection and navigation use the current Android namespace.",
     "review": "Remove with the Kotlin and namespace migration in #591.",
-    "sha256": "5ff03a29b656568c7714219513685a8f10707d461d24c69dccf5d0531db8c2d5"
+    "sha256": "7cab3f2abf22f6bc1e643729f6b40b35faffc40df2f6853d459248d5fd5a6c47"
   },
   "android/app/src/main/java/com/oppzippy/openscq30/OpenSCQ30Application.kt": {
     "owner": "#591",
     "reason": "System-surface migration still references the current Kotlin namespace, existing resources, and session types.",
     "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
-    "sha256": "8501c4cd55f6fe07665af42210f9004fdade79f0acc1d9b436a521afbd1f6ebe"
+    "sha256": "595c32f39599170bdcdb621f46089509cb2c0f1ac73c0c313be6900c584751bf"
   },
   "android/app/src/main/java/com/oppzippy/openscq30/features/autoconnect/AutoConnectCoordinator.kt": {
-    "owner": "#587",
-    "reason": "The stored preset mark and record checks use existing session, publication and outcome types.",
-    "review": "Remove session references with #587 and reassess package imports for #591.",
-    "sha256": "3ca78f815994ab03288bfcb7198f9fea6019ecf3c1e47caf6864327c88d73347"
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "0393f471c94539d54b811857cfd2cfb74e05c62ec2cfdd5323534a2f42fe6fbb"
   },
   "android/app/src/main/java/com/oppzippy/openscq30/features/autoconnect/AutoConnectService.kt": {
     "owner": "#591",
     "reason": "System-surface migration still references the current Kotlin namespace, existing resources, and session types.",
     "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
-    "sha256": "ed7f0b25e651dfd96030dd6dfe47a25de4306c509f738f8c976853326368707d"
+    "sha256": "8cee0e1be2e30b2da528e216c7d2ba2fa5ab9f2b21eb1928cb5e8bf7e0444530"
   },
   "android/app/src/main/java/com/oppzippy/openscq30/features/migration/LegacyProfileMigration.kt": {
     "owner": "#591",
     "reason": "The Android SQLite migration and tests use the current Kotlin namespace, generated bindings, and existing localized resource identifiers.",
     "review": "Reassess with #587 and #591; keep the exact 1.x filename where required for direct updates.",
-    "sha256": "5c7fd632230848776683ef0fbfe83498184136fb003733353253025faf0497d8"
+    "sha256": "d39c664c0163a8d30c6a58e1927889410837cad5306d6979b5b274a4be1c5f71"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/features/modular/AndroidDeviceSurfaceSink.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "71240a3495c4b212c1a33383920ce4d30c9f3ed7aac14877343156e165378174"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/features/modular/DemoSessionViewModel.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "b3ba09b73eff12b2ca6ec9d61de7d6c6ae6db6bfff2f892974a6b2b6c883ae8c"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/features/modular/DeviceAction.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "85224b4a5a1cc8f305ba99855ab1df014d7cffe302509e9594fc83431522d99f"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/features/modular/DeviceActionReceiver.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "dcd031440b1cf0190ee3d59e5cc44f4495174d97892f9e500b3e25b7d38ca678"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/features/modular/DeviceSessionState.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "7ae25771751318136c3b778869eec3d2cf6c9940f2fd923832941dbd94ccd6b5"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/features/modular/DeviceSurface.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "73875e0390baf4b3fd24bc505d3545845db23ca6e2b7d58636670463b04ec844"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/features/modular/DeviceSurfacePresenter.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "b5a022086eb2a51513c2be69d8611580c241c9e9333f9285a80c9d42ede364ba"
   },
   "android/app/src/main/java/com/oppzippy/openscq30/features/modular/ModularCatalogModule.kt": {
     "owner": "#591",
@@ -111,37 +165,13 @@
     "owner": "#591",
     "reason": "System-surface migration still references the current Kotlin namespace, existing resources, and session types.",
     "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
-    "sha256": "a812ecb6d11e53b099954626828dd286bd6f01416b7319fd641c543f0cd4eef3"
+    "sha256": "41bd90d7ed0b3c30db08ec3c245d97f097ea04bbed0fc76ae52d120e74346376"
   },
   "android/app/src/main/java/com/oppzippy/openscq30/features/modular/ModularDeviceService.kt": {
     "owner": "#591",
     "reason": "The displayed record and generation use the current generated UniFFI target import.",
     "review": "Remove with the Kotlin and namespace migration in #591.",
     "sha256": "e16d231c2eec3a188ab125378f15e3c7049232cb87ce8cd0927d0cb7522d78aa"
-  },
-  "android/app/src/main/java/com/oppzippy/openscq30/features/modular/ModularPilotAction.kt": {
-    "owner": "#587",
-    "reason": "Keep the exact two Intent extra keys used by installed notifications and widgets.",
-    "review": "Review these exact references with the Android name migration in #587 and package migration in #591.",
-    "sha256": "59644eae878bf11f4c2e9951dcbcfee9963db9326c38e2a4184a50f13e4fb8e9"
-  },
-  "android/app/src/main/java/com/oppzippy/openscq30/features/modular/ModularPilotActionReceiver.kt": {
-    "owner": "#587",
-    "reason": "The existing action receiver reads the same extra keys and validates the displayed snapshot and open ID.",
-    "review": "Review these exact references with the Android name migration in #587 and package migration in #591.",
-    "sha256": "6337179fa9c260c79bae77fb95b73a2b1bbff97655e2157543b313d91c2fa78a"
-  },
-  "android/app/src/main/java/com/oppzippy/openscq30/features/modular/ModularPilotSurfacePresenter.kt": {
-    "owner": "#591",
-    "reason": "System-surface migration still references the current Kotlin namespace, existing resources, and session types.",
-    "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
-    "sha256": "c5ad65877686102db8d404007144ec02cd0241ff9209b846beffdc84c309957e"
-  },
-  "android/app/src/main/java/com/oppzippy/openscq30/features/modular/ModularPilotViewModel.kt": {
-    "owner": "#587",
-    "reason": "The view model uses existing typed mode options and result conversions for renamed command calls.",
-    "review": "Review these exact references with the Android name migration in #587 and package migration in #591.",
-    "sha256": "92e2fc0f234ea25ad27b593e7945f272f873e3408e861bbedd070a67aa7a3a1e"
   },
   "android/app/src/main/java/com/oppzippy/openscq30/features/modular/ModularSessionBridge.kt": {
     "owner": "#591",
@@ -150,10 +180,10 @@
     "sha256": "9a90133dac2bc4eab17cd5045fb5c2e11a3d6f20b1ce1fe4cb3a4d244fd68a0d"
   },
   "android/app/src/main/java/com/oppzippy/openscq30/features/modular/ModularSettingsWriter.kt": {
-    "owner": "#587",
-    "reason": "The setting queue and peer refresh callbacks still use the current screen state and outcome types.",
-    "review": "Review these exact references with the Android name migration in #587 and package migration in #591.",
-    "sha256": "2c402b725d5c2fb68e97cd39bfa814a77cdfc8c481e420d7341296c49c5e290f"
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "b6d7743d8f50b828cd3464082ec68feb1755aa097a92fb3e5adabbb05ea408d2"
   },
   "android/app/src/main/java/com/oppzippy/openscq30/features/modular/SavedDevicesCatalog.kt": {
     "owner": "#591",
@@ -161,23 +191,47 @@
     "review": "Reassess with #587 and #591; keep the exact 1.x filename where required for direct updates.",
     "sha256": "2ed70a30751d91bf64ee7c236e50683fcb9295bc6574edabe9de00418986ae8e"
   },
+  "android/app/src/main/java/com/oppzippy/openscq30/features/modular/SessionText.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "b4378c6e4c6abf01e9290a7256f9b3c4d13846430917ef7a221b105036dcb415"
+  },
   "android/app/src/main/java/com/oppzippy/openscq30/features/modular/StoredPresetApplications.kt": {
-    "owner": "#587",
-    "reason": "The stored preset mark and record checks use existing session, publication and outcome types.",
-    "review": "Remove session references with #587 and reassess package imports for #591.",
-    "sha256": "9bdb12b9c03a6d6d04138f7a04dfb3054764fbdaffb674338fe73023277d2864"
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "6d1dfd4d1d449bc7c7b7a9dc29d861758d5c52a5cf2edc9ef9bf22b3aea6c8da"
   },
   "android/app/src/main/java/com/oppzippy/openscq30/features/modular/StoredQuickPresets.kt": {
     "owner": "#591",
     "reason": "The displayed record and generation use the current generated UniFFI target import.",
     "review": "Remove with the Kotlin and namespace migration in #591.",
-    "sha256": "5d96e4929cab46dc134fa089515c05b9683c5ec47e297a7cafc00ff836d752c7"
+    "sha256": "fade3a210f1c5487307b29fb04020550e5e4b578a47c3f463d106ee85132dd04"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/features/phonelink/PhoneLinkFreshness.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "e58a25cffefeaa1659460d4bd99214dfe57568141d572f1d2f93b5376aa6bca6"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/features/quicksettings/LdacTileService.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "bf58c0a9a97dc8dd826fba02bbb53b4404323192ee0751fc4d4ea682e26a486d"
   },
   "android/app/src/main/java/com/oppzippy/openscq30/features/soundcoredevice/service/DeviceService.kt": {
     "owner": "#591",
     "reason": "System-surface migration still references the current Kotlin namespace, existing resources, and session types.",
     "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
-    "sha256": "aa42d9e8b1f03178ed8b93d120f8e2403075cebb8e4ada9d0d25ca6a4773bbca"
+    "sha256": "45e942222ee2bdd7eaff959625fe01cb714db070ba007dd4b8f775950c940222"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/features/soundcoredevice/service/DeviceServiceConnections.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "97ab8940189609a3a82fdefdb9e122c08c636921735237b7ac3920ded19ecdf1"
   },
   "android/app/src/main/java/com/oppzippy/openscq30/features/soundcoredevice/service/DeviceStartAdmission.kt": {
     "owner": "#591",
@@ -189,7 +243,7 @@
     "owner": "#572",
     "reason": "The two deployed notification channel IDs are platform-persisted user choices; changing IDs would lose a disabled channel.",
     "review": "Retain stable external IDs across #591; #593 verifies this compatibility exception.",
-    "sha256": "6a5a1be61c56da09ff2e236bf8627ba794d393ef3ea5e06441f98087888f8d68"
+    "sha256": "09eac5d91636112bdf6937e600844512cf11bbd23c11b45abc9bef88299b4e2a"
   },
   "android/app/src/main/java/com/oppzippy/openscq30/lib/hilt/AndroidDatabasePath.kt": {
     "owner": "#591",
@@ -197,17 +251,41 @@
     "review": "Reassess with #587 and #591; keep the exact 1.x filename where required for direct updates.",
     "sha256": "6db7b0307366905c2b1afb8ea8907871d7e70dffd2a0b9c0b30c5e2c1f9c02be"
   },
+  "android/app/src/main/java/com/oppzippy/openscq30/ui/DeviceServiceConnection.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "aa1c580e0058289f75d875de12a28a58e4b91f9788f63bd113693155f6830fc5"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/ui/OpenSCQ30Root.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "e7d618ac395cca4a0deb2e56864187134d9a505f0fb05123eb2861f194eeeb34"
+  },
   "android/app/src/main/java/com/oppzippy/openscq30/ui/OpenSCQ30RootViewModel.kt": {
-    "owner": "#587",
-    "reason": "The current generated command targets and the authenticated service start use the installed Android namespace.",
-    "review": "Remove session references with #587 and reassess package imports for #591.",
-    "sha256": "7562bd1f95c5bd2ef759338a2764c97b047111f8c0f95783e777fb99c6b7f6ee"
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "6d637967d37a3d30111c8ab41ad1b4897b9d351eb0cf8a37675c069f24a65f0b"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/ui/PhoneLinkPresentation.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "f182313d408623d36381b974979262c332548443365025c64aed0b3ef41efcf3"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/ui/deviceselection/ActiveDevice.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "ce6d20c5c5ab42f8895d806f9134db34a15b4a9ba7d2b1809ff836f04dcadd5e"
   },
   "android/app/src/main/java/com/oppzippy/openscq30/ui/deviceselection/DeviceSelectionScreen.kt": {
     "owner": "#591",
     "reason": "The Android SQLite migration and tests use the current Kotlin namespace, generated bindings, and existing localized resource identifiers.",
     "review": "Reassess with #587 and #591; keep the exact 1.x filename where required for direct updates.",
-    "sha256": "a9c6a413857692a596ee0f2d4a2a474bef6d342a6f6e95659d08f7b26a25cbbd"
+    "sha256": "676a40ddb7718eda924c06364901b85f74676edcb4446d2ba7b10366ef7c2683"
   },
   "android/app/src/main/java/com/oppzippy/openscq30/ui/deviceselection/DeviceSelectionViewModel.kt": {
     "owner": "#591",
@@ -217,9 +295,21 @@
   },
   "android/app/src/main/java/com/oppzippy/openscq30/ui/devicesettings/ModularDeviceSettingsScreen.kt": {
     "owner": "#591",
-    "reason": "The renamed stored quick preset callback import uses the current Android namespace.",
-    "review": "Update the Kotlin paths and references during #591.",
-    "sha256": "24ce5c6cf8eb4d067d9d43877ea0414ea75a32f52e190f9326e18538eddaa31b"
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "3bd7d91b284f98a8ccbcf6dba096027e4b47ba2bfc028880d0e7a6200f45c470"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/ui/devicesettings/ModularPeerSources.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "e1f62b0a888a009a6037b92294adbd61d2a5812fea2a003089a1af8cb6c2ed9b"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/ui/modular/DemoSessionScreen.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "6722904bbdb53b171d924c186e1b673651beeb2ab6d84192ae75247053c127a9"
   },
   "android/app/src/main/java/com/oppzippy/openscq30/ui/sound/EqualizerProfileTransfer.kt": {
     "owner": "#591",
@@ -243,7 +333,19 @@
     "owner": "#591",
     "reason": "System-surface migration still references the current Kotlin namespace, existing resources, and session types.",
     "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
-    "sha256": "c365bc6f4a2c0ce594f6d409f445b6cb9b86c8fd1407bd5db8a6aa4af5bcd48a"
+    "sha256": "53521e26459602f21d296cf15362c66937ebb1a7d1993ac1c1e91c642b574a4e"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/widget/SettingWidgetConfigurationActivity.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "436182f0cd1e9e46b86c424bb6492d503770e2dc0df16d03f928d584b76e26d3"
+  },
+  "android/app/src/main/java/com/oppzippy/openscq30/widget/SettingWidgetInitializer.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "4f61f2826724df1db5f92efdaa3a9aaa427234d3290bbd39ba90380558599c2e"
   },
   "android/app/src/main/java/com/oppzippy/openscq30/widget/SettingWidgetWorkerFactory.kt": {
     "owner": "#591",
@@ -255,13 +357,43 @@
     "owner": "#591",
     "reason": "System-surface migration still references the current Kotlin namespace, existing resources, and session types.",
     "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
-    "sha256": "4bdf994cd1779e97bed9c230041bc37470e0066bd59277365c07b8ef22e7dee4"
+    "sha256": "55f1a63336f054ae1d7536b61c31d1bec312b1cada14706319ede7fa792cfc8c"
   },
   "android/app/src/main/res/values/strings.xml": {
     "owner": "#555",
     "reason": "One shared link credits the project by Kyle Scheuing and contributors in every locale.",
     "review": "Check the attribution and destination when changing the link or moving it.",
-    "sha256": "bd6412ecff0de415346e356f53bc43e90077840b6eb22772dc94602684bb74a3"
+    "sha256": "409c3db6870973c5ec8535e5fd74ed93cf4875d5d37e1b00a8f9bbda72f0cd0e"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/autoconnect/AutoConnectCoordinatorHangGuardTest.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "b6dde32f9cdd66524ea647987008b7683a53594e4fa724b0c3ca20675ffd099c"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/autoconnect/AutoConnectCoordinatorOrderingTest.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "8cb83edf876881ed20794a9915bc8c123eb2ae0b633c2bc46291735f366d7e4f"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/autoconnect/AutoConnectCoordinatorRecoveryTest.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "147fe98200453b3dd198826e9c2d065400e25a2a7e498bd4c88330029ae073bc"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/autoconnect/AutoConnectCoordinatorTargetTest.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "1344bc820c1579c9ba68f6ca7b6bce35c28110a102f74bbd1544bc073755c8ce"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/battery/ModularOverviewSystemBatteryRobolectricTest.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "c4684eb0b1b7071d65416152dc3cbec19300b8ab22fa058cf544df05c11bbf0b"
   },
   "android/app/src/test/java/com/oppzippy/openscq30/features/migration/LegacyProfileMigrationBridgeTest.kt": {
     "owner": "#591",
@@ -273,19 +405,43 @@
     "owner": "#591",
     "reason": "The migration test imports the shared marker state from the current generated Kotlin bindings.",
     "review": "Reassess the generated package import with #591.",
-    "sha256": "19b5dbecdb2ee5682abd423c74cdc4692ce6ad31d628f350030bc44956b6a9ef"
+    "sha256": "0428c6d2968a6b98d0f893b4d5aaa7704fb177f923dd0409971327be095b0dfc"
   },
   "android/app/src/test/java/com/oppzippy/openscq30/features/migration/MigratedProfileStoreTest.kt": {
     "owner": "#591",
     "reason": "The Android SQLite migration and tests use the current Kotlin namespace, generated bindings, and existing localized resource identifiers.",
     "review": "Reassess with #587 and #591; keep the exact 1.x filename where required for direct updates.",
-    "sha256": "dd508119bcf905434765c7bb016f7e048408f81465f47cfba36ac26f06afc799"
+    "sha256": "8e6a4650f0f488de77d68876032878bd8218c30ef76bdd39cfbb659bf3b00d6d"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/migration/MigratedRoomQuickPresetSlotTest.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "37d1f16409ecf9d582c0dd6d5ea7f2f4b9dd472c3a6de9c5a24202efe046b994"
   },
   "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ClosedModeSystemSurfacesRobolectricTest.kt": {
-    "owner": "#587",
-    "reason": "Test coverage of session revisions, old worker names and installed notification channels.",
-    "review": "Remove session references with #587 and reassess package imports for #591.",
-    "sha256": "50482dd334302bfc099ae5ad07fd440817e524be92f62612e48b4139d102afbd"
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "ce1a3984b6a98b88bdc90b2460afd34775343099b180400630939dcd8b335f78"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/modular/DemoSessionViewModelTest.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "0950d3422f621f7b4654a26f5353f662187c63aefaa2134d1075e53f48e41534"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/modular/DeviceActionTest.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "c597b80e08a5f000f01c069f477c6767564f09f963b0906f2ba088731314b5d0"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/modular/DeviceSurfaceTest.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "254b166d68e316a8d8991a3bb376c0237427a8d9f84b4496318979f6ec96de21"
   },
   "android/app/src/test/java/com/oppzippy/openscq30/features/modular/FakeModularSessionBridge.kt": {
     "owner": "#591",
@@ -297,49 +453,13 @@
     "owner": "#591",
     "reason": "Test coverage. The displayed record and generation use the current generated UniFFI target import.",
     "review": "Remove with the Kotlin and namespace migration in #591.",
-    "sha256": "19fa2d5430fea1661875138072e4d0c352372227908ab5254f6f22b87168fec3"
+    "sha256": "ab04f3c21baf624f73b3345a1a9bb9fce4144c1ed291e2908812b892b995034a"
   },
-  "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularPilotActionTest.kt": {
-    "owner": "#587",
-    "reason": "Assert the exact existing URI and Intent extra keys before any platform identifier migration.",
-    "review": "Review these exact references with the Android name migration in #587 and package migration in #591.",
-    "sha256": "09856487274ad045f4c4e247c87e8448f0f85a5d5232c684e8d6694b6d08a87a"
-  },
-  "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularPilotDeviceSwitchTest.kt": {
+  "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularA3028A3029AutoPowerOffTest.kt": {
     "owner": "#591",
-    "reason": "System-surface migration still references the current Kotlin namespace, existing resources, and session types.",
-    "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
-    "sha256": "009117d64d712e91066cf17dba7f567a9acb4fcc08dfce2194ee2807b0d87442"
-  },
-  "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularPilotMappingTest.kt": {
-    "owner": "#587",
-    "reason": "The existing message resource is shared by two distinct failure variants that must remain typed.",
-    "review": "Review these exact references with the Android name migration in #587 and package migration in #591.",
-    "sha256": "f9ffbe470013d4795005fb302ac1c38931e46682d79573f6e7d2a73b0ff57200"
-  },
-  "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularPilotPhoneLinkTest.kt": {
-    "owner": "#587",
-    "reason": "The existing screen projection checks a replaced token even when the new connection restarts at generation one.",
-    "review": "Review these exact references with the Android name migration in #587 and package migration in #591.",
-    "sha256": "8fca03e24122157fc9184a3a913ee12abd70b94e61343bc7f1d2b33f2017b02a"
-  },
-  "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularPilotSettingsTest.kt": {
-    "owner": "#587",
-    "reason": "The renamed mode command still consumes the current screen mode type.",
-    "review": "Review these exact references with the Android name migration in #587 and package migration in #591.",
-    "sha256": "d7479d057e9c5db13a0ca3541a4da9eaa38d902a08db04d4debcdac4f8b8a41f"
-  },
-  "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularPilotStoredPresetTargetTest.kt": {
-    "owner": "#587",
-    "reason": "Test coverage. The stored preset mark and record checks use existing session, publication and outcome types.",
-    "review": "Remove session references with #587 and reassess package imports for #591.",
-    "sha256": "d57dd1e69ac26645f0a711cda5a9a37e0e63112578c623b110d5733274e2c04a"
-  },
-  "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularPilotSurfaceTest.kt": {
-    "owner": "#591",
-    "reason": "System-surface migration still references the current Kotlin namespace, existing resources, and session types.",
-    "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
-    "sha256": "f9c5fb356276ea50fabc9768de763cc2b2a25817214b9271136ab3d0ee0f4416"
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "b2ae9877176b1868532312741648dffcac1f077aca3ec8896484559a3f4e3dee"
   },
   "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularSavedDevicesCatalogTest.kt": {
     "owner": "#591",
@@ -348,46 +468,112 @@
     "sha256": "1d776c30b65a51d98594d9256752f14f519bdf9ba336a044429813eb1aa69fea"
   },
   "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularSettingsWriterTest.kt": {
-    "owner": "#587",
-    "reason": "The writer uses the existing accepted outcome independently of confirmation by fresh state.",
-    "review": "Review these exact references with the Android name migration in #587 and package migration in #591.",
-    "sha256": "8f909ef951d9cff090350027e72c294ffc6ddb2fa0ff850c5f388dc7fdca313a"
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "eebe9baf6eda7787c9f2adac65eea35fac7235ca468bc68266710df14e173d52"
   },
   "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularStoredProfileActionsTest.kt": {
     "owner": "#591",
     "reason": "Test coverage. The displayed record and generation use the current generated UniFFI target import.",
     "review": "Remove with the Kotlin and namespace migration in #591.",
-    "sha256": "c7abb2bb7cf9cf55c0fe2cae01fca48f738913d19ef61f1c9d2133ae51556ace"
+    "sha256": "997e94e1277691412533af8db469a96f4f3b497106e06d31539e3dacf95b1b21"
   },
   "android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularSystemSurfacesTest.kt": {
-    "owner": "#587",
-    "reason": "The displayed action and its submission checks use the current session handler and outcome types.",
-    "review": "Review these exact references with the Android name migration in #587 and package migration in #591.",
-    "sha256": "05c80abddf4066210e6659b192b763f8d5d2a14ac375828e50c3abd2a37bdad2"
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "26aabcb18bbc49bf2f50a52d10ccb093cde8b845bf533441aea5240e63e5bba1"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/modular/SessionDeviceSwitchTest.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "5dda472e85b83aab592360f7c02f0efdf8e8fb0a7d8a0b4467aecc2cfd1130a5"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/modular/SessionDisconnectRevisionTest.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "aabd13eaed8a2190c9041bf47bd82bb77985f33c74c143dd1b9ccfd6a26bfbd1"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/modular/SessionLifecycleTest.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "1d540bca34f88f81f5007fd4ce31fee4cb0cd46b050590957ca4aaa4c7f47ddc"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/modular/SessionMappingTest.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "78ee22d44ccd697888e62904fd0dd72ed4e6243f78943cf21e98398917bb648a"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/modular/SessionPhoneLinkTest.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "20f844d4b331dd3e9e2d19b6ab11c984037cdadfa24226b33e51eb6e7c46c03f"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/modular/SessionReplacementTest.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "e3890fb665e1cc6dc26af75346b8f8aa25dd53cd3f11df003dc2fb87541687e2"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/modular/SessionSettingsTest.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "e6a6c9dfc7edfe176bc1a31be554a8e8dbfcb2ae7cd566e4801b8c33a55a7f53"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/modular/SessionStaleSnapshotTest.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "bad4f038c18586083448607c066937a1ed938d3a6bb9e44e6c78d4a11a7f788d"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/modular/SessionStoredPresetTargetTest.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "d12f9d00b86fb4c4b5a7eb3f6bb4678f2e9639be903441fff48a7d9ef78dcfde"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/modular/SessionStoredPresetsTest.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "15eb427087521a9d5ece57b3f5da7dc9bf2de3174d180a693e3e9a5f85b97423"
   },
   "android/app/src/test/java/com/oppzippy/openscq30/features/modular/StoredPresetPublicationTest.kt": {
-    "owner": "#587",
-    "reason": "Test coverage. The stored preset mark and record checks use existing session, publication and outcome types.",
-    "review": "Remove session references with #587 and reassess package imports for #591.",
-    "sha256": "b707d78a16132acb0159610b420e383df04a4333d745cb225f51f0367ee24b19"
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "71ce703675f5186ab752530fe50be6de1f43fcbf8dac8ea034f2ae053a8e6cb7"
   },
   "android/app/src/test/java/com/oppzippy/openscq30/features/quicksettings/LdacTileServicePhoneLinkTest.kt": {
     "owner": "#591",
     "reason": "The tile tests exercise both phone link state and displayed revisions of the current service.",
     "review": "Reassess with #587 and #591; retain exact legacy compatibility identifiers and fixtures only where required.",
-    "sha256": "ecd125b8fdab184405a23a0e2e99df7f2172f418de58865fc50b172be51983dc"
+    "sha256": "c3283ebd386a656870d5925aa41dd8ad2165873894c1385473733ac6584621e7"
   },
   "android/app/src/test/java/com/oppzippy/openscq30/features/soundcoredevice/service/DeviceServiceConnectionsTest.kt": {
     "owner": "#572",
     "reason": "Tests read the current service projection to verify stale delivery and manual selection priority.",
     "review": "Reassess coordinator/session symbol references in #587 and package references in #591.",
-    "sha256": "cd0b053951c911b2d34a99a0094da69c78017c23fb2fbfd9e2e639edf577b817"
+    "sha256": "e717a0389b40a4388e5861c45e616b3a96ab2cd35598d423c51257888ca1ec50"
   },
   "android/app/src/test/java/com/oppzippy/openscq30/features/soundcoredevice/service/DeviceServiceForegroundNotificationTest.kt": {
     "owner": "#572",
     "reason": "The stale widget start regressions exercise the existing coordinator and process identity under their staged technical names.",
     "review": "Reassess coordinator/session symbol references in #587 and package references in #591.",
-    "sha256": "7e6229552f5a60c49c6b65baaf782c6fc843809b0c39cb6b8e52478ff4400f30"
+    "sha256": "db2083c39a47fae6ac7090121382ef53f7231c923fa8a038bfd6f6d05dda54f9"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/features/soundcoredevice/service/DeviceServiceTaskRemovalTest.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "7d9ffaaabe7300e5d7e118efff2709bbbaf9beeb21a8dfb799ee5b89ae33e2a2"
   },
   "android/app/src/test/java/com/oppzippy/openscq30/features/soundcoredevice/service/DeviceStartAdmissionTest.kt": {
     "owner": "#591",
@@ -395,17 +581,47 @@
     "review": "Remove this exception when the package and directory are migrated in #591.",
     "sha256": "0ddd3606a8276355610e978b77b710158fe81e9f56d6a5a29232227827c60d24"
   },
+  "android/app/src/test/java/com/oppzippy/openscq30/ui/DeviceServiceConnectionTest.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "3afbde9c559f2ff0b911cebebc369c4fb419e01e89ec474d9c54bbb5fbba111d"
+  },
   "android/app/src/test/java/com/oppzippy/openscq30/ui/OpenSCQ30RootViewModelTest.kt": {
-    "owner": "#587",
-    "reason": "Test coverage. The stored preset mark and record checks use existing session, publication and outcome types.",
-    "review": "Remove session references with #587 and reassess package imports for #591.",
-    "sha256": "8a02d4c95836b2301ad2fecfba3b82975f2df42cf2f108664dd6058e41212cd8"
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "acfe8d37faf1585b4b735b38439f970f00a7b9ac4185c29d4f1a50659836db76"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/ui/PhoneLinkPresentationTest.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "d4acd0451e6fe11ef0b0d0b2ad55548f072c33b4a1df880dd6ac6be41f97e3d2"
   },
   "android/app/src/test/java/com/oppzippy/openscq30/ui/StoredPresetSelectionRobolectricTest.kt": {
     "owner": "#591",
     "reason": "Test coverage. Preset selection and navigation use the current Android namespace.",
     "review": "Remove with the Kotlin and namespace migration in #591.",
     "sha256": "90c334cca0a7e61f382ae0f6af49548dcaf6eb1538b87b5902e3d51afb2cd262"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/ui/deviceselection/ActiveDeviceTest.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "1c017cb371a9fa727dc9bc5ced93ee484b7e8921c00abbb11e01fb550f417f03"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/ui/devicesettings/ModularPeerRefreshLoopTest.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "6b106e39dd4ca85e238116c4b94a4de06c7a50b3504d313d19e02afb5ba5a178"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/ui/devicesettings/ModularPeerSourceLabelsTest.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "6000d42252627fe059e68a7117cc291a719e0063935a4c85059ebea8a1854c7b"
   },
   "android/app/src/test/java/com/oppzippy/openscq30/ui/sound/ProfileDocumentTest.kt": {
     "owner": "#591",
@@ -418,6 +634,12 @@
     "reason": "The profile export UI regression uses the current Android test package and generated resources.",
     "review": "Remove with the Kotlin and namespace migration in #591.",
     "sha256": "be687280c2dd5b671a09a978268e6b36f4f1310db295e5ff3825f3c718a9b546"
+  },
+  "android/app/src/test/java/com/oppzippy/openscq30/widget/SettingWidgetSettingsTest.kt": {
+    "owner": "#591",
+    "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "c2ed8dcffe08e33088d72bd86b74ebb4298f7bd645947eca30c270dfa76de325"
   },
   "android/app/src/test/java/com/oppzippy/openscq30/widget/SettingWidgetStateTest.kt": {
     "owner": "#591",
@@ -543,7 +765,7 @@
     "owner": "#570",
     "reason": "Runnable examples use the current Cargo package names. Migration instructions identify the retired database override and distinguish the original-client path from the new CLI path.",
     "review": "Retain the release migration notice and recheck other active commands in #592.",
-    "sha256": "4465315526925d04affc0a78194804584d00805fd0467772a04e04b30d655651"
+    "sha256": "014a8e81860c73715362a00619607e1e820c607fea48926333c0df6d39cb42ea"
   },
   "docs/evidence/431-android-a6-acceptance.md": {
     "owner": "#591",
@@ -577,21 +799,21 @@
   },
   "docs/model-parity-android-baseline.json": {
     "owner": "#591",
-    "reason": "The quick preset baseline validates live Android paths for its six source references.",
-    "review": "Update the Kotlin paths and references during #591.",
-    "sha256": "d09a994a355aba3053113aac5db205207fe57a8ede35d9caa23bf9aacbef7f94"
+    "reason": "Active Android test links must follow the renamed Kotlin files under the current package.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "db1b1c562ea5756d60282fe9cf1f75c7701b2fe50cb19f3aba3f58dfeb888f0f"
   },
   "docs/model-parity-android.json": {
     "owner": "#591",
-    "reason": "The quick preset evidence links point to the current Android namespace and view model.",
-    "review": "Update the Kotlin paths and references during #591.",
-    "sha256": "0a38e4bea158004aca7f23ad1f7fca28782ccc6fef55968df54c3ea1a8a091ee"
+    "reason": "Active Android test links must follow the renamed Kotlin files under the current package.",
+    "review": "Update the package references with the Android namespace migration in #591.",
+    "sha256": "fd8dc2e3d2f6b636f6f3d7c343ce6ad431da8a7371535f901d5d9ee0432aabb8"
   },
   "docs/model-parity-android.md": {
     "owner": "#571",
     "reason": "The Android SQLite path remains unchanged while its native storage type reference is updated.",
     "review": "Update the Android database path in #571; preserve the schema evidence.",
-    "sha256": "5e22c217017e00ab9d9602784cac7dae5ffc95441322d33cada7f86403887f1e"
+    "sha256": "0b2bbf14c0ea2e09d30694d4fb2fbfbea806655875fded39bd9785c1e4f39c6f"
   },
   "docs/model-parity-exceptions.md": {
     "owner": "#585",
@@ -627,7 +849,7 @@
     "owner": "#593",
     "reason": "The registry keys name existing Android source paths for the staged session and package migrations.",
     "review": "Recompute on each path change and drop this entry with the last affected key in #587 and #591.",
-    "sha256": "2bb3c164c168904931ece9a5ec06c264d867230d49e7c65c46541406ad562329"
+    "sha256": "ee81d90b3438e63f7b53d732622c0df3cbb68fc3c6f61316e02a135bd13b80ca"
   },
   "scripts/dedup_metrics.py": {
     "owner": "#553",

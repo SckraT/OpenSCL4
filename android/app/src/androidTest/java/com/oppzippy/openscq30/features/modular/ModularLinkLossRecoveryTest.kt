@@ -52,7 +52,7 @@ import org.junit.Test
  * recovery. No view state is injected into a surface.
  *
  * What the connector serves, and where each frame comes from. The provenance is recorded in
- * `core/data/README.md`, sections "D1202 and D1202C pilot states" and "D1202 and D1202C dual-connections
+ * `core/data/README.md`, sections "D1202 and D1202C states" and "D1202 and D1202C dual-connections
  * peers":
  *
  * - [D1202C_STATE_FRAME] and [D1202_STATE_FRAME] are anonymized hardware captures. The first is built from
@@ -119,14 +119,14 @@ class ModularLinkLossRecoveryTest {
             // ignores session revisions, so a loss would travel the failed-attempt branch instead of the
             // recovery of an active session. The coordinator's own Ready is therefore awaited first.
             val activeBeforeLoss = withTimeout(30_000) {
-                coordinator.pilotState.first { it.view.connection is ModularPilotConnection.Ready }
+                coordinator.sessionState.first { it.view.connection is SessionConnection.Ready }
             }
             assertEquals(
                 "the coordinator activated the session that was opened first",
                 oldToken,
                 activeBeforeLoss.sessionToken,
             )
-            val activeSnapshot = (activeBeforeLoss.view.connection as ModularPilotConnection.Ready).snapshot
+            val activeSnapshot = (activeBeforeLoss.view.connection as SessionConnection.Ready).snapshot
             assertEquals(
                 "the coordinator shows the service the device reported first",
                 "D1202C",
@@ -250,11 +250,11 @@ class ModularLinkLossRecoveryTest {
             assertEquals("the recovery used the service the device reports now", "D1202", recoveredSnapshot.model)
 
             val readyState = withTimeout(30_000) {
-                coordinator.pilotState.first { state ->
-                    state.sessionToken == openingToken && state.view.connection is ModularPilotConnection.Ready
+                coordinator.sessionState.first { state ->
+                    state.sessionToken == openingToken && state.view.connection is SessionConnection.Ready
                 }
             }
-            val surfaceSnapshot = (readyState.view.connection as ModularPilotConnection.Ready).snapshot
+            val surfaceSnapshot = (readyState.view.connection as SessionConnection.Ready).snapshot
             assertEquals("the surface state shows the recovered session", "D1202", surfaceSnapshot.model)
 
             assertStaleCommandsAreRefused(service, connector, oldToken, "after the recovery")

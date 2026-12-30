@@ -1,5 +1,6 @@
 package com.oppzippy.openscq30.features.modular
 
+import androidx.lifecycle.SavedStateHandle
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.features.phonelink.FakePhoneLinkMonitor
 import com.oppzippy.openscq30.lib.bindings.ModularSoundMode
@@ -30,7 +31,7 @@ import org.junit.Test
  * session that replaced it, and a displayed snapshot without a session is a typed refusal instead of a
  * write to whatever is open now.
  */
-class ModularPilotStaleSnapshotTest {
+class SessionStaleSnapshotTest {
     private val testDispatcher = StandardTestDispatcher()
 
     @get:Rule
@@ -61,12 +62,18 @@ class ModularPilotStaleSnapshotTest {
         coordinator.requestSessionOpen()
         val bridge = awaitNewSubscription(expectedBridges = 1)
         bridge.emitReady()
-        pumpUntil { coordinator.pilotState.value.view.connection is ModularPilotConnection.Ready }
-        val display = MutableStateFlow(coordinator.pilotState.value)
+        pumpUntil { coordinator.sessionState.value.view.connection is SessionConnection.Ready }
+        val display = MutableStateFlow(coordinator.sessionState.value)
         val delayedCoordinator = mockk<AutoConnectCoordinator>(relaxed = true)
-        every { delayedCoordinator.pilotState } returns display
+        every { delayedCoordinator.sessionState } returns display
         val viewModel =
-            ModularPilotViewModel(service, delayedCoordinator, FakeStoredQuickPresetLibrary(), FakePhoneLinkMonitor())
+            DemoSessionViewModel(
+                service,
+                delayedCoordinator,
+                FakeStoredQuickPresetLibrary(),
+                FakePhoneLinkMonitor(),
+                SavedStateHandle(),
+            )
         pumpUntil { viewModel.uiState.value.canChangeMode }
         val displayedA = viewModel.uiState.value
         val tokenA = requireNotNull(displayedA.sessionToken)
@@ -87,12 +94,12 @@ class ModularPilotStaleSnapshotTest {
             "a write of the displayed A snapshot must never reach the new session",
             bridgeB.soundModeWrites.isEmpty(),
         )
-        assertEquals(ModularPilotOperationError.NOT_OPEN, viewModel.uiState.value.operationError)
+        assertEquals(SessionOperationError.NOT_OPEN, viewModel.uiState.value.operationError)
         assertTrue(bridgeA.soundModeWrites.isEmpty())
 
         val tokenB = requireNotNull(service.publishedSession.value.token)
-        pumpUntil { coordinator.pilotState.value.sessionToken == tokenB }
-        display.value = coordinator.pilotState.value
+        pumpUntil { coordinator.sessionState.value.sessionToken == tokenB }
+        display.value = coordinator.sessionState.value
         pumpUntil { viewModel.uiState.value.sessionToken == tokenB }
         assertNull(viewModel.uiState.value.operationError)
         assertNull(viewModel.uiState.value.lastWrite)
@@ -105,20 +112,26 @@ class ModularPilotStaleSnapshotTest {
             generation = 1uL,
             mode = com.oppzippy.openscq30.lib.bindings.ModularSoundMode.NORMAL,
         )
-            .toPilotView()
+            .toSessionView()
         val mockedCoordinator = mockk<AutoConnectCoordinator>(relaxed = true)
-        every { mockedCoordinator.pilotState } returns MutableStateFlow(
-            ModularPilotState(sequence = 5L, view = readyView, sessionToken = null),
+        every { mockedCoordinator.sessionState } returns MutableStateFlow(
+            DeviceSessionState(sequence = 5L, view = readyView, sessionToken = null),
         )
         val viewModel =
-            ModularPilotViewModel(service, mockedCoordinator, FakeStoredQuickPresetLibrary(), FakePhoneLinkMonitor())
+            DemoSessionViewModel(
+                service,
+                mockedCoordinator,
+                FakeStoredQuickPresetLibrary(),
+                FakePhoneLinkMonitor(),
+                SavedStateHandle(),
+            )
         pumpUntil { viewModel.uiState.value.canChangeMode }
         val option = requireNotNull(viewModel.uiState.value.snapshot?.modeOptions?.firstOrNull())
 
         viewModel.setSoundMode(option)
         pumpUntil { viewModel.uiState.value.operationError != null || viewModel.uiState.value.lastWrite != null }
 
-        assertEquals(ModularPilotOperationError.NOT_OPEN, viewModel.uiState.value.operationError)
+        assertEquals(SessionOperationError.NOT_OPEN, viewModel.uiState.value.operationError)
         assertTrue("a null token must not send a command", sessions.created.isEmpty())
     }
 

@@ -2,8 +2,8 @@ package com.oppzippy.openscq30.ui.deviceselection
 
 import androidx.annotation.StringRes
 import com.oppzippy.openscq30.R
-import com.oppzippy.openscq30.features.modular.ModularPilotConnection
-import com.oppzippy.openscq30.features.modular.ModularPilotState
+import com.oppzippy.openscq30.features.modular.DeviceSessionState
+import com.oppzippy.openscq30.features.modular.SessionConnection
 import com.oppzippy.openscq30.features.modular.snapshot
 import com.oppzippy.openscq30.features.modular.summaryRes
 import com.oppzippy.openscq30.features.modular.toDeviceSettingsContent
@@ -54,49 +54,49 @@ internal fun ActiveDeviceState.toAppControlPhase(): AppControl = when (this) {
 }
 
 /** The confirmed settings of a modular session: the same list the device screen reads. */
-internal fun ModularPilotState.modularListSettings(): Map<String, Setting> =
+internal fun DeviceSessionState.modularListSettings(): Map<String, Setting> =
     snapshot()?.toDeviceSettingsContent()?.settings.orEmpty().toMap()
 
 /**
  * The device list's active device for a modular session: an open session with confirmed device state is
  * controlled, an open session that is still connecting, reconnecting or powering off is connecting, and a
  * settled loss has no place on the list. Batteries come from the session's own confirmed snapshot, the same
- * way the device screen reads them. The mapping follows the surface projection of [ModularPilotConnection].
+ * way the device screen reads them. The mapping follows the surface projection of [SessionConnection].
  */
 internal fun modularListActiveDevice(
     address: String?,
-    state: ModularPilotState,
+    state: DeviceSessionState,
     showOneEarbudBadge: Boolean,
 ): ActiveDevice? {
     if (address == null) return null
     return when (val connection = state.view.connection) {
-        is ModularPilotConnection.Ready -> controlledActiveDevice(address, state, showOneEarbudBadge)
+        is SessionConnection.Ready -> controlledActiveDevice(address, state, showOneEarbudBadge)
 
-        is ModularPilotConnection.ReadOnly -> controlledActiveDevice(address, state, showOneEarbudBadge).copy(
+        is SessionConnection.ReadOnly -> controlledActiveDevice(address, state, showOneEarbudBadge).copy(
             state = ActiveDeviceState.ReadOnly,
             readOnlySummaryRes = connection.reason.summaryRes(),
         )
 
-        is ModularPilotConnection.Connecting,
-        is ModularPilotConnection.Reconnecting,
-        is ModularPilotConnection.PoweringOff,
+        is SessionConnection.Connecting,
+        is SessionConnection.Reconnecting,
+        is SessionConnection.PoweringOff,
         -> ActiveDevice(address, ActiveDeviceState.Connecting)
 
-        is ModularPilotConnection.Failed -> ActiveDevice(
+        is SessionConnection.Failed -> ActiveDevice(
             address,
             ActiveDeviceState.Failed,
             failureSummaryRes = connection.failure.summaryRes(),
         )
 
-        is ModularPilotConnection.PoweredOff,
-        is ModularPilotConnection.Closed,
+        is SessionConnection.PoweredOff,
+        is SessionConnection.Closed,
         -> null
     }
 }
 
 private fun controlledActiveDevice(
     address: String,
-    state: ModularPilotState,
+    state: DeviceSessionState,
     showOneEarbudBadge: Boolean,
 ): ActiveDevice {
     val values = state.modularListSettings()

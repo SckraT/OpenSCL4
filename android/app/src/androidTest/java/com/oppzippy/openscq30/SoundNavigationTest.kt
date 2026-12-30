@@ -31,8 +31,8 @@ import androidx.lifecycle.ViewModelProvider
 import com.oppzippy.openscq30.actions.addAndConnectToDemoDevice
 import com.oppzippy.openscq30.actions.awaitListItem
 import com.oppzippy.openscq30.actions.savedDevicesCatalog
-import com.oppzippy.openscq30.features.modular.ModularPilotConnection
 import com.oppzippy.openscq30.features.modular.ModularSessionToken
+import com.oppzippy.openscq30.features.modular.SessionConnection
 import com.oppzippy.openscq30.features.modular.snapshot
 import com.oppzippy.openscq30.features.modular.toDeviceSettingsContent
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
@@ -269,7 +269,7 @@ class SoundNavigationTest : OpenSCQ30RootTestBase() {
         waitForNode(hasText(getString(R.string.sound_my_devices)))
         addAndConnectToDemoDevice(composeRule, modelName)
         composeRule.waitUntil(uiTimeoutMillis()) {
-            rootViewModel.modularScreenState.value?.pilotState?.view?.connection is ModularPilotConnection.Ready
+            rootViewModel.modularScreenState.value?.sessionState?.view?.connection is SessionConnection.Ready
         }
         waitForNavigation(R.string.sound_overview_device)
         composeRule.waitUntil(uiTimeoutMillis()) {
@@ -279,10 +279,11 @@ class SoundNavigationTest : OpenSCQ30RootTestBase() {
     }
 
     private fun connectedDevice(): ModularSessionToken =
-        requireNotNull(rootViewModel.modularScreenState.value?.pilotState?.sessionToken)
+        requireNotNull(rootViewModel.modularScreenState.value?.sessionState?.sessionToken)
 
-    private fun confirmedSetting(id: String): Setting? = rootViewModel.modularScreenState.value?.pilotState?.snapshot()
-        ?.toDeviceSettingsContent()?.settings?.firstOrNull { it.first == id }?.second
+    private fun confirmedSetting(id: String): Setting? =
+        rootViewModel.modularScreenState.value?.sessionState?.snapshot()
+            ?.toDeviceSettingsContent()?.settings?.firstOrNull { it.first == id }?.second
 
     private fun openQuickPresets() {
         composeRule.onNodeWithContentDescription(getString(R.string.sound_overview_device_actions)).performClick()

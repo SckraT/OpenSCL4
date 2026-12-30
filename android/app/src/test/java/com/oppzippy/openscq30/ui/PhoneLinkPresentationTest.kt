@@ -1,13 +1,13 @@
 package com.oppzippy.openscq30.ui
 
 import com.oppzippy.openscq30.R
+import com.oppzippy.openscq30.features.modular.DemoSessionUiState
 import com.oppzippy.openscq30.features.modular.ModularDeviceSettingsContent
-import com.oppzippy.openscq30.features.modular.ModularPilotBattery
-import com.oppzippy.openscq30.features.modular.ModularPilotConnection
-import com.oppzippy.openscq30.features.modular.ModularPilotMode
-import com.oppzippy.openscq30.features.modular.ModularPilotSnapshot
-import com.oppzippy.openscq30.features.modular.ModularPilotUiState
-import com.oppzippy.openscq30.features.modular.ModularPilotView
+import com.oppzippy.openscq30.features.modular.SessionBattery
+import com.oppzippy.openscq30.features.modular.SessionConnection
+import com.oppzippy.openscq30.features.modular.SessionMode
+import com.oppzippy.openscq30.features.modular.SessionSnapshot
+import com.oppzippy.openscq30.features.modular.SessionView
 import com.oppzippy.openscq30.features.modular.withoutPhoneLinkDependentValues
 import com.oppzippy.openscq30.lib.wrapper.Setting
 import com.oppzippy.openscq30.ui.deviceselection.ActiveDevice
@@ -27,13 +27,13 @@ import org.junit.Test
 class PhoneLinkPresentationTest {
     private val syntheticAddress = "synthetic-device"
 
-    private fun readyConnection(): ModularPilotConnection = ModularPilotConnection.Ready(
-        ModularPilotSnapshot(
+    private fun readyConnection(): SessionConnection = SessionConnection.Ready(
+        SessionSnapshot(
             model = "SoundcoreA3954",
             firmware = "04.29",
-            battery = ModularPilotBattery(device = 83, left = 90, right = 90, case = 100),
+            battery = SessionBattery(device = 83, left = 90, right = 90, case = 100),
             charging = false,
-            mode = ModularPilotMode.NORMAL,
+            mode = SessionMode.NORMAL,
             modePosition = 0,
         ),
     )
@@ -69,24 +69,24 @@ class PhoneLinkPresentationTest {
     }
 
     @Test
-    fun blockedPilotStatusIsNotConnected() {
+    fun blockedSessionStatusIsNotConnected() {
         val ready = readyConnection()
-        val blockedStatus = pilotConnectionStatusRes(ready, phoneLinkBlocked = true, phoneLinkSyncing = false)
-        val syncingStatus = pilotConnectionStatusRes(ready, phoneLinkBlocked = true, phoneLinkSyncing = true)
-        val readyStatus = pilotConnectionStatusRes(ready, phoneLinkBlocked = false, phoneLinkSyncing = false)
+        val blockedStatus = sessionConnectionStatusRes(ready, phoneLinkBlocked = true, phoneLinkSyncing = false)
+        val syncingStatus = sessionConnectionStatusRes(ready, phoneLinkBlocked = true, phoneLinkSyncing = true)
+        val readyStatus = sessionConnectionStatusRes(ready, phoneLinkBlocked = false, phoneLinkSyncing = false)
 
         assertEquals(R.string.sound_device_not_connected, blockedStatus)
-        assertNotEquals(R.string.modular_pilot_status_connected, blockedStatus)
+        assertNotEquals(R.string.session_status_connected, blockedStatus)
         assertNotEquals(R.string.connected, blockedStatus)
-        assertEquals(R.string.modular_pilot_status_reconnecting, syncingStatus)
-        assertNotEquals(R.string.modular_pilot_status_connected, syncingStatus)
-        assertEquals("the unblocked status is unchanged", R.string.modular_pilot_status_connected, readyStatus)
+        assertEquals(R.string.session_status_reconnecting, syncingStatus)
+        assertNotEquals(R.string.session_status_connected, syncingStatus)
+        assertEquals("the unblocked status is unchanged", R.string.session_status_connected, readyStatus)
     }
 
     @Test
-    fun blockedPilotSnapshotHidesCurrentFirmwareAndBattery() {
-        val blocked = pilotSnapshotPresentation(phoneLinkBlocked = true)
-        val unblocked = pilotSnapshotPresentation(phoneLinkBlocked = false)
+    fun blockedSessionSnapshotHidesCurrentFirmwareAndBattery() {
+        val blocked = sessionSnapshotPresentation(phoneLinkBlocked = true)
+        val unblocked = sessionSnapshotPresentation(phoneLinkBlocked = false)
 
         assertFalse(blocked.showFirmware)
         assertFalse(blocked.showBatteries)
@@ -100,18 +100,18 @@ class PhoneLinkPresentationTest {
     }
 
     @Test
-    fun blockedPilotStateDrivesTheGatedStatusAndSnapshotPresentation() {
-        val blocked = ModularPilotUiState(
-            view = ModularPilotView(revision = 1, generation = 1, connection = readyConnection()),
+    fun blockedSessionStateDrivesTheGatedStatusAndSnapshotPresentation() {
+        val blocked = DemoSessionUiState(
+            view = SessionView(revision = 1, generation = 1, connection = readyConnection()),
             phoneLinkBlocked = true,
         )
 
         assertEquals(
             R.string.sound_device_not_connected,
-            pilotConnectionStatusRes(blocked.view.connection, blocked.phoneLinkBlocked, blocked.phoneLinkSyncing),
+            sessionConnectionStatusRes(blocked.view.connection, blocked.phoneLinkBlocked, blocked.phoneLinkSyncing),
         )
-        assertFalse(pilotSnapshotPresentation(blocked.phoneLinkBlocked).showBatteries)
-        assertFalse(pilotSnapshotPresentation(blocked.phoneLinkBlocked).showFirmware)
+        assertFalse(sessionSnapshotPresentation(blocked.phoneLinkBlocked).showBatteries)
+        assertFalse(sessionSnapshotPresentation(blocked.phoneLinkBlocked).showFirmware)
     }
 
     @Test

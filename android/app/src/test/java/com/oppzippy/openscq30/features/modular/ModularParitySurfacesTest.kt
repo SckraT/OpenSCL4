@@ -33,10 +33,10 @@ class ModularParitySurfacesTest {
             val ids = surface.catalog.map { it.settingId }
             assertTrue("$model must have a non-empty catalog", ids.isNotEmpty())
 
-            val infoId = surface.catalog.first { it.kind == ModularPilotSettingKind.INFORMATION }.settingId
+            val infoId = surface.catalog.first { it.kind == SessionSettingKind.INFORMATION }.settingId
             val controlId = surface.catalog.firstOrNull {
-                it.kind == ModularPilotSettingKind.CONTROL &&
-                    it.availability == ModularPilotAvailability.Available
+                it.kind == SessionSettingKind.CONTROL &&
+                    it.availability == SessionAvailability.Available
             }?.settingId
             val featured = listOfNotNull(infoId, controlId)
             val content = modularNotificationContent(
@@ -71,12 +71,12 @@ class ModularParitySurfacesTest {
             for (row in rows) {
                 val entry = entries.getValue(row.widgetSettingId())
                 val expectedClass = when {
-                    entry.kind == ModularPilotSettingKind.INFORMATION -> "Information"
+                    entry.kind == SessionSettingKind.INFORMATION -> "Information"
 
-                    entry.availability == ModularPilotAvailability.Available -> "Editable"
+                    entry.availability == SessionAvailability.Available -> "Editable"
 
-                    entry.kind == ModularPilotSettingKind.CONTROL &&
-                        entry.availability is ModularPilotAvailability.ReadOnly -> "ReadOnly"
+                    entry.kind == SessionSettingKind.CONTROL &&
+                        entry.availability is SessionAvailability.ReadOnly -> "ReadOnly"
 
                     else -> "Blocked"
                 }
@@ -125,7 +125,7 @@ class ModularParitySurfacesTest {
         }
         for (model in listOf("D1202", "D1202C")) {
             val entry = surfaces.getValue(model).catalog.single { it.settingId == "windNoiseDetected" }
-            assertEquals(ModularPilotSettingKind.INFORMATION, entry.kind)
+            assertEquals(SessionSettingKind.INFORMATION, entry.kind)
         }
     }
 }

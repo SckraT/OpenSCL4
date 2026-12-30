@@ -1,18 +1,18 @@
 package com.oppzippy.openscq30.ui.deviceselection
 
 import com.oppzippy.openscq30.R
-import com.oppzippy.openscq30.features.modular.ModularPilotAvailability
-import com.oppzippy.openscq30.features.modular.ModularPilotBattery
-import com.oppzippy.openscq30.features.modular.ModularPilotCatalogEntry
-import com.oppzippy.openscq30.features.modular.ModularPilotConnection
-import com.oppzippy.openscq30.features.modular.ModularPilotFailure
-import com.oppzippy.openscq30.features.modular.ModularPilotIoStage
-import com.oppzippy.openscq30.features.modular.ModularPilotReadOnlyReason
-import com.oppzippy.openscq30.features.modular.ModularPilotSettingKind
-import com.oppzippy.openscq30.features.modular.ModularPilotSnapshot
-import com.oppzippy.openscq30.features.modular.ModularPilotState
-import com.oppzippy.openscq30.features.modular.ModularPilotTransportFailure
-import com.oppzippy.openscq30.features.modular.ModularPilotView
+import com.oppzippy.openscq30.features.modular.DeviceSessionState
+import com.oppzippy.openscq30.features.modular.SessionAvailability
+import com.oppzippy.openscq30.features.modular.SessionBattery
+import com.oppzippy.openscq30.features.modular.SessionCatalogEntry
+import com.oppzippy.openscq30.features.modular.SessionConnection
+import com.oppzippy.openscq30.features.modular.SessionFailure
+import com.oppzippy.openscq30.features.modular.SessionIoStage
+import com.oppzippy.openscq30.features.modular.SessionReadOnlyReason
+import com.oppzippy.openscq30.features.modular.SessionSettingKind
+import com.oppzippy.openscq30.features.modular.SessionSnapshot
+import com.oppzippy.openscq30.features.modular.SessionTransportFailure
+import com.oppzippy.openscq30.features.modular.SessionView
 import com.oppzippy.openscq30.features.modular.summaryRes
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
 import com.oppzippy.openscq30.lib.wrapper.Setting
@@ -93,7 +93,7 @@ class ActiveDeviceTest {
     @Test
     fun aReadyModularSessionProjectsToAControlledActiveDeviceWithItsBatteries() {
         val state = modularState(
-            ModularPilotConnection.Ready(
+            SessionConnection.Ready(
                 snapshot(
                     catalog = listOf(
                         catalogBattery("batteryLevelLeft", "77/100", "77%"),
@@ -124,19 +124,19 @@ class ActiveDeviceTest {
             ActiveDevice(liberty.macAddress, ActiveDeviceState.Connecting),
             modularListActiveDevice(
                 liberty.macAddress,
-                modularState(ModularPilotConnection.Connecting),
+                modularState(SessionConnection.Connecting),
                 showOneEarbudBadge = true,
             ),
         )
-        val failure = ModularPilotFailure.Transport(
-            stage = ModularPilotIoStage.RECEIVE,
-            failure = ModularPilotTransportFailure.DISCONNECTED,
+        val failure = SessionFailure.Transport(
+            stage = SessionIoStage.RECEIVE,
+            failure = SessionTransportFailure.DISCONNECTED,
         )
         assertEquals(
             ActiveDevice(liberty.macAddress, ActiveDeviceState.Connecting),
             modularListActiveDevice(
                 liberty.macAddress,
-                modularState(ModularPilotConnection.Reconnecting(snapshot(), failure)),
+                modularState(SessionConnection.Reconnecting(snapshot(), failure)),
                 showOneEarbudBadge = true,
             ),
         )
@@ -148,21 +148,21 @@ class ActiveDeviceTest {
             ),
             modularListActiveDevice(
                 liberty.macAddress,
-                modularState(ModularPilotConnection.Failed(failure, lastConfirmed = snapshot())),
+                modularState(SessionConnection.Failed(failure, lastConfirmed = snapshot())),
                 showOneEarbudBadge = true,
             ),
         )
         assertNull(
             modularListActiveDevice(
                 liberty.macAddress,
-                modularState(ModularPilotConnection.PoweredOff),
+                modularState(SessionConnection.PoweredOff),
                 showOneEarbudBadge = true,
             ),
         )
         assertNull(
             modularListActiveDevice(
                 liberty.macAddress,
-                modularState(ModularPilotConnection.Closed),
+                modularState(SessionConnection.Closed),
                 showOneEarbudBadge = true,
             ),
         )
@@ -171,8 +171,8 @@ class ActiveDeviceTest {
     @Test
     fun aReadOnlyModularSessionWithConfirmedStateIsControlledWithItsBatteries() {
         val state = modularState(
-            ModularPilotConnection.ReadOnly(
-                reason = ModularPilotReadOnlyReason.UNKNOWN_IDENTITY,
+            SessionConnection.ReadOnly(
+                reason = SessionReadOnlyReason.UNKNOWN_IDENTITY,
                 model = "A3954",
                 lastConfirmed = snapshot(
                     catalog = listOf(
@@ -191,7 +191,7 @@ class ActiveDeviceTest {
                     DeviceBattery(R.string.sound_overview_left, "77%", 0.77f),
                     DeviceBattery(R.string.sound_overview_right, "66%", 0.66f),
                 ),
-                readOnlySummaryRes = ModularPilotReadOnlyReason.UNKNOWN_IDENTITY.summaryRes(),
+                readOnlySummaryRes = SessionReadOnlyReason.UNKNOWN_IDENTITY.summaryRes(),
             ),
             modularListActiveDevice(liberty.macAddress, state, showOneEarbudBadge = true),
         )
@@ -203,13 +203,13 @@ class ActiveDeviceTest {
             ActiveDevice(
                 liberty.macAddress,
                 ActiveDeviceState.ReadOnly,
-                readOnlySummaryRes = ModularPilotReadOnlyReason.UNKNOWN_IDENTITY.summaryRes(),
+                readOnlySummaryRes = SessionReadOnlyReason.UNKNOWN_IDENTITY.summaryRes(),
             ),
             modularListActiveDevice(
                 liberty.macAddress,
                 modularState(
-                    ModularPilotConnection.ReadOnly(
-                        reason = ModularPilotReadOnlyReason.UNKNOWN_IDENTITY,
+                    SessionConnection.ReadOnly(
+                        reason = SessionReadOnlyReason.UNKNOWN_IDENTITY,
                         model = "A3954",
                         lastConfirmed = null,
                     ),
@@ -221,7 +221,7 @@ class ActiveDeviceTest {
             ActiveDevice(liberty.macAddress, ActiveDeviceState.Connecting),
             modularListActiveDevice(
                 liberty.macAddress,
-                modularState(ModularPilotConnection.PoweringOff),
+                modularState(SessionConnection.PoweringOff),
                 showOneEarbudBadge = true,
             ),
         )
@@ -232,32 +232,32 @@ class ActiveDeviceTest {
         assertNull(
             modularListActiveDevice(
                 address = null,
-                state = modularState(ModularPilotConnection.Ready(snapshot())),
+                state = modularState(SessionConnection.Ready(snapshot())),
                 showOneEarbudBadge = true,
             ),
         )
     }
 
-    private fun modularState(connection: ModularPilotConnection) = ModularPilotState(
+    private fun modularState(connection: SessionConnection) = DeviceSessionState(
         sequence = 1,
-        view = ModularPilotView(revision = 0, generation = 1, connection = connection),
+        view = SessionView(revision = 0, generation = 1, connection = connection),
     )
 
-    private fun snapshot(catalog: List<ModularPilotCatalogEntry> = emptyList()) = ModularPilotSnapshot(
+    private fun snapshot(catalog: List<SessionCatalogEntry> = emptyList()) = SessionSnapshot(
         model = "A3954",
         firmware = null,
-        battery = ModularPilotBattery(device = null, left = null, right = null, case = null),
+        battery = SessionBattery(device = null, left = null, right = null, case = null),
         charging = null,
         mode = null,
         modePosition = null,
         catalog = catalog,
     )
 
-    private fun catalogBattery(settingId: String, raw: String, label: String) = ModularPilotCatalogEntry(
+    private fun catalogBattery(settingId: String, raw: String, label: String) = SessionCatalogEntry(
         settingId = settingId,
         category = "battery",
-        kind = ModularPilotSettingKind.INFORMATION,
+        kind = SessionSettingKind.INFORMATION,
         setting = Setting.InformationSetting(raw, label),
-        availability = ModularPilotAvailability.Available,
+        availability = SessionAvailability.Available,
     )
 }

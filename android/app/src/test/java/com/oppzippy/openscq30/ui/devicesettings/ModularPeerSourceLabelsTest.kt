@@ -1,6 +1,6 @@
 package com.oppzippy.openscq30.ui.devicesettings
 
-import com.oppzippy.openscq30.features.modular.ModularPilotPeer
+import com.oppzippy.openscq30.features.modular.SessionPeer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -10,8 +10,8 @@ class ModularPeerSourceLabelsTest {
     @Test
     fun uniqueReportedNamesLabelTheirOwnOpaquePeerAndStayWithItOnReorder() {
         val memory = ModularSourceLabelMemory()
-        val phone = ModularPilotPeer(id = 11L, connected = true, sourceName = "Pixel 8 Pro")
-        val desktop = ModularPilotPeer(id = 12L, connected = false, sourceName = "  Desktop  ")
+        val phone = SessionPeer(id = 11L, connected = true, sourceName = "Pixel 8 Pro")
+        val desktop = SessionPeer(id = 12L, connected = false, sourceName = "  Desktop  ")
 
         val labels = memory.labels(listOf(phone, desktop))
 
@@ -26,13 +26,13 @@ class ModularPeerSourceLabelsTest {
     @Test
     fun aSingleControllingClaimStaysResolvedAsPublishedByTheBridge() {
         val memory = ModularSourceLabelMemory()
-        val phone = ModularPilotPeer(
+        val phone = SessionPeer(
             id = 81L,
             connected = true,
             controlsThisDevice = true,
             sourceName = "Pixel",
         )
-        val desktop = ModularPilotPeer(
+        val desktop = SessionPeer(
             id = 82L,
             connected = true,
             controlsThisDevice = false,
@@ -46,19 +46,19 @@ class ModularPeerSourceLabelsTest {
     @Test
     fun duplicateControllingClaimsArePresentedAsUnresolved() {
         val memory = ModularSourceLabelMemory()
-        val first = ModularPilotPeer(
+        val first = SessionPeer(
             id = 83L,
             connected = true,
             controlsThisDevice = true,
             sourceName = "Same",
         )
-        val second = ModularPilotPeer(
+        val second = SessionPeer(
             id = 84L,
             connected = true,
             controlsThisDevice = true,
             sourceName = "Same",
         )
-        val foreign = ModularPilotPeer(
+        val foreign = SessionPeer(
             id = 85L,
             connected = true,
             controlsThisDevice = false,
@@ -85,8 +85,8 @@ class ModularPeerSourceLabelsTest {
     @Test
     fun aDuplicateTokenUsesAnUnresolvedFallbackAndCannotSelectEitherSource() {
         val memory = ModularSourceLabelMemory()
-        val phone = ModularPilotPeer(id = 7L, connected = true, controlsThisDevice = true, sourceName = "Phone")
-        val old = ModularPilotPeer(id = 7L, connected = false, controlsThisDevice = false, sourceName = "Old")
+        val phone = SessionPeer(id = 7L, connected = true, controlsThisDevice = true, sourceName = "Phone")
+        val old = SessionPeer(id = 7L, connected = false, controlsThisDevice = false, sourceName = "Old")
 
         listOf(listOf(phone, old), listOf(old, phone)).forEach { peers ->
             val presentation = memory.presentation(peers)
@@ -99,32 +99,32 @@ class ModularPeerSourceLabelsTest {
 
     @Test
     fun aChangedPeerListInvalidatesAPendingSelection() {
-        val peer = ModularPilotPeer(id = 91L, connected = true, controlsThisDevice = null, sourceName = "Pixel")
+        val peer = SessionPeer(id = 91L, connected = true, controlsThisDevice = null, sourceName = "Pixel")
         val list = listOf(peer)
         val selection = ModularSourceSelection(peer.id, list)
 
         assertEquals(peer, selection.currentPeer(list))
         assertEquals(
             null,
-            selection.currentPeer(list + ModularPilotPeer(id = 92L, connected = true)),
+            selection.currentPeer(list + SessionPeer(id = 92L, connected = true)),
         )
         assertEquals(null, selection.currentPeer(listOf(peer.copy(controlsThisDevice = false))))
         assertEquals(
             null,
-            selection.currentPeer(listOf(ModularPilotPeer(id = 92L, connected = false), peer)),
+            selection.currentPeer(listOf(SessionPeer(id = 92L, connected = false), peer)),
         )
     }
 
     @Test
     fun duplicateNamesNeverRenderTwoThisPhoneLabels() {
         val memory = ModularSourceLabelMemory()
-        val first = ModularPilotPeer(
+        val first = SessionPeer(
             id = 71L,
             connected = true,
             controlsThisDevice = true,
             sourceName = "Same",
         )
-        val second = ModularPilotPeer(
+        val second = SessionPeer(
             id = 72L,
             connected = false,
             controlsThisDevice = false,
@@ -145,13 +145,13 @@ class ModularPeerSourceLabelsTest {
     @Test
     fun duplicateNamesUseDistinctStableFallbacksAndTheControllingPhoneIsNamed() {
         val memory = ModularSourceLabelMemory()
-        val phone = ModularPilotPeer(
+        val phone = SessionPeer(
             id = 21L,
             connected = true,
             controlsThisDevice = true,
             sourceName = "Soundcore",
         )
-        val desktop = ModularPilotPeer(id = 22L, connected = false, sourceName = "soundcore")
+        val desktop = SessionPeer(id = 22L, connected = false, sourceName = "soundcore")
 
         val labels = memory.labels(listOf(phone, desktop))
 
@@ -162,9 +162,9 @@ class ModularPeerSourceLabelsTest {
     @Test
     fun duplicateFallbacksAreStableOnReorderAndNeverReusedByAnotherOpaqueToken() {
         val memory = ModularSourceLabelMemory()
-        val first = ModularPilotPeer(id = 31L, connected = true, sourceName = "Same")
-        val second = ModularPilotPeer(id = 32L, connected = false, sourceName = "Same")
-        val third = ModularPilotPeer(id = 33L, connected = false, sourceName = "Same")
+        val first = SessionPeer(id = 31L, connected = true, sourceName = "Same")
+        val second = SessionPeer(id = 32L, connected = false, sourceName = "Same")
+        val third = SessionPeer(id = 33L, connected = false, sourceName = "Same")
         val before = memory.labels(listOf(first, second, third))
         assertEquals(
             listOf(
@@ -178,7 +178,7 @@ class ModularPeerSourceLabelsTest {
         assertEquals(before, memory.labels(listOf(third, first, second)))
 
         // A replaced record has a new opaque token and must not inherit the removed row's fallback.
-        val replacement = ModularPilotPeer(id = 44L, connected = false, sourceName = "Same")
+        val replacement = SessionPeer(id = 44L, connected = false, sourceName = "Same")
         val after = memory.labels(listOf(third, second, replacement))
         assertEquals(ModularSourceLabel.Fallback(3), after[third.id])
         assertEquals(ModularSourceLabel.Fallback(2), after[second.id])
@@ -189,12 +189,12 @@ class ModularPeerSourceLabelsTest {
     @Test
     fun missingBlankMalformedAndOversizedNamesUseLocalizedFallbackOrdinals() {
         val memory = ModularSourceLabelMemory()
-        val missing = ModularPilotPeer(id = 51L, connected = true)
-        val blank = ModularPilotPeer(id = 52L, connected = false, sourceName = " \t ")
-        val control = ModularPilotPeer(id = 53L, connected = false, sourceName = "Bad\u0007Name")
-        val replacement = ModularPilotPeer(id = 54L, connected = false, sourceName = "Bad\uFFFDName")
-        val bidi = ModularPilotPeer(id = 55L, connected = false, sourceName = "Evil\u202EName")
-        val oversized = ModularPilotPeer(id = 56L, connected = false, sourceName = "Я".repeat(17))
+        val missing = SessionPeer(id = 51L, connected = true)
+        val blank = SessionPeer(id = 52L, connected = false, sourceName = " \t ")
+        val control = SessionPeer(id = 53L, connected = false, sourceName = "Bad\u0007Name")
+        val replacement = SessionPeer(id = 54L, connected = false, sourceName = "Bad\uFFFDName")
+        val bidi = SessionPeer(id = 55L, connected = false, sourceName = "Evil\u202EName")
+        val oversized = SessionPeer(id = 56L, connected = false, sourceName = "Я".repeat(17))
 
         val labels = memory.labels(listOf(missing, blank, control, replacement, bidi, oversized))
 
@@ -206,7 +206,7 @@ class ModularPeerSourceLabelsTest {
 
     @Test
     fun anEmptyNameYieldsNoLabel() {
-        val peer = ModularPilotPeer(id = 101L, connected = false, sourceName = "")
+        val peer = SessionPeer(id = 101L, connected = false, sourceName = "")
 
         val labels = ModularSourceLabelMemory().labels(listOf(peer))
 
@@ -215,9 +215,9 @@ class ModularPeerSourceLabelsTest {
 
     @Test
     fun aControlCharacterYieldsNoLabel() {
-        val control = ModularPilotPeer(id = 102L, connected = false, sourceName = "Bad\u0007Name")
-        val delete = ModularPilotPeer(id = 103L, connected = false, sourceName = "Bad\u007FName")
-        val highControl = ModularPilotPeer(id = 104L, connected = false, sourceName = "Bad\u0085Name")
+        val control = SessionPeer(id = 102L, connected = false, sourceName = "Bad\u0007Name")
+        val delete = SessionPeer(id = 103L, connected = false, sourceName = "Bad\u007FName")
+        val highControl = SessionPeer(id = 104L, connected = false, sourceName = "Bad\u0085Name")
 
         val labels = ModularSourceLabelMemory().labels(listOf(control, delete, highControl))
 
@@ -246,7 +246,7 @@ class ModularPeerSourceLabelsTest {
         )
 
         characters.forEach { character ->
-            val peer = ModularPilotPeer(id = 105L, connected = false, sourceName = "Evil${character}Name")
+            val peer = SessionPeer(id = 105L, connected = false, sourceName = "Evil${character}Name")
             val label = ModularSourceLabelMemory().labels(listOf(peer))[peer.id]
             assertEquals(
                 "U+${character.code.toString(16).uppercase()} must reject the name",
@@ -258,14 +258,14 @@ class ModularPeerSourceLabelsTest {
 
     @Test
     fun aNameLongerThan32Utf8BytesYieldsNoLabel() {
-        val ascii = ModularPilotPeer(id = 106L, connected = false, sourceName = "a".repeat(33))
-        val multibyte = ModularPilotPeer(id = 107L, connected = false, sourceName = "Я".repeat(17))
+        val ascii = SessionPeer(id = 106L, connected = false, sourceName = "a".repeat(33))
+        val multibyte = SessionPeer(id = 107L, connected = false, sourceName = "Я".repeat(17))
 
         val labels = ModularSourceLabelMemory().labels(listOf(ascii, multibyte))
 
         assertEquals(ModularSourceLabel.Fallback(1), labels[ascii.id])
         assertEquals(ModularSourceLabel.Fallback(2), labels[multibyte.id])
-        val boundary = ModularPilotPeer(id = 108L, connected = false, sourceName = "Я".repeat(16))
+        val boundary = SessionPeer(id = 108L, connected = false, sourceName = "Я".repeat(16))
         assertEquals(
             ModularSourceLabel.Name("Я".repeat(16)),
             ModularSourceLabelMemory().labels(listOf(boundary))[boundary.id],
@@ -274,7 +274,7 @@ class ModularPeerSourceLabelsTest {
 
     @Test
     fun anOrdinaryNameIsReturnedUnchanged() {
-        val peer = ModularPilotPeer(id = 109L, connected = false, sourceName = "Desk Phone")
+        val peer = SessionPeer(id = 109L, connected = false, sourceName = "Desk Phone")
 
         val labels = ModularSourceLabelMemory().labels(listOf(peer))
 

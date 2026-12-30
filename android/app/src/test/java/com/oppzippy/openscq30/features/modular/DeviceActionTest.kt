@@ -1,5 +1,6 @@
 package com.oppzippy.openscq30.features.modular
 
+import com.oppzippy.openscq30.lib.wrapper.Value
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
@@ -16,15 +17,15 @@ import org.junit.Test
  * replaced session or of a previous process is ignored, a current one runs exactly once, and a slow action
  * ends at the broadcast budget instead of keeping the receiver alive.
  */
-class ModularPilotActionTest {
+class DeviceActionTest {
     @Test
     fun anActionForTheCurrentRevisionRunsOnce() = runBlocking {
         var disconnects = 0
         val handler = handler(currentSequence = 5L, disconnect = { disconnects += 1 })
 
         assertEquals(
-            ModularPilotActionHandler.Result.Accepted,
-            handler.handle(request(ModularPilotAction.DISCONNECT, sequence = 5L)),
+            DeviceActionHandler.Result.Accepted,
+            handler.handle(request(DeviceAction.DISCONNECT, sequence = 5L)),
         )
         assertEquals(1, disconnects)
     }
@@ -35,8 +36,8 @@ class ModularPilotActionTest {
         val handler = handler(currentSequence = 6L, disconnect = { disconnects += 1 })
 
         assertEquals(
-            ModularPilotActionHandler.Result.Ignored(ModularPilotActionHandler.Reason.STALE_REVISION),
-            handler.handle(request(ModularPilotAction.DISCONNECT, sequence = 5L)),
+            DeviceActionHandler.Result.Ignored(DeviceActionHandler.Reason.STALE_REVISION),
+            handler.handle(request(DeviceAction.DISCONNECT, sequence = 5L)),
         )
         assertEquals("a stale notification must not close the new session", 0, disconnects)
     }
@@ -47,8 +48,8 @@ class ModularPilotActionTest {
         val handler = handler(currentSequence = 5L, disconnect = { disconnects += 1 })
 
         assertEquals(
-            ModularPilotActionHandler.Result.Ignored(ModularPilotActionHandler.Reason.PROCESS),
-            handler.handle(request(ModularPilotAction.DISCONNECT, sequence = 5L, processId = "previous")),
+            DeviceActionHandler.Result.Ignored(DeviceActionHandler.Reason.PROCESS),
+            handler.handle(request(DeviceAction.DISCONNECT, sequence = 5L, processId = "previous")),
         )
         assertEquals(0, disconnects)
     }
@@ -59,8 +60,8 @@ class ModularPilotActionTest {
         val handler = handler(currentSequence = 9L, retry = { retries += 1 })
 
         assertEquals(
-            ModularPilotActionHandler.Result.Accepted,
-            handler.handle(request(ModularPilotAction.RETRY, sequence = 9L)),
+            DeviceActionHandler.Result.Accepted,
+            handler.handle(request(DeviceAction.RETRY, sequence = 9L)),
         )
         assertEquals(1, retries)
     }
@@ -69,7 +70,7 @@ class ModularPilotActionTest {
     @Test
     fun aSlowPhoneLinkGateCheckEndsAtTheBroadcastBudget() = runTest {
         var writes = 0
-        val handler = ModularPilotActionHandler(
+        val handler = DeviceActionHandler(
             currentSequence = { 5L },
             processId = "process",
             disconnect = {},
@@ -83,42 +84,42 @@ class ModularPilotActionTest {
         )
 
         assertEquals(
-            ModularPilotActionHandler.Result.TimedOut,
-            handler.handle(request(ModularPilotAction.SET_SETTING, sequence = 5L)),
+            DeviceActionHandler.Result.TimedOut,
+            handler.handle(request(DeviceAction.SET_SETTING, sequence = 5L)),
         )
         assertEquals("a timed-out gate check never runs the action", 0, writes)
     }
 
     @Test
     fun aSlowActionEndsAtTheBroadcastBudget() = runBlocking {
-        val handler = ModularPilotActionHandler(
+        val handler = DeviceActionHandler(
             currentSequence = { 5L },
             processId = "process",
-            disconnect = { _: ModularPilotActionRequest -> delay(10_000) },
+            disconnect = { _: DeviceActionRequest -> delay(10_000) },
             retry = {},
             timeoutMillis = 20L,
         )
 
         assertEquals(
-            ModularPilotActionHandler.Result.TimedOut,
-            handler.handle(request(ModularPilotAction.DISCONNECT, sequence = 5L)),
+            DeviceActionHandler.Result.TimedOut,
+            handler.handle(request(DeviceAction.DISCONNECT, sequence = 5L)),
         )
     }
 
     @Test
     fun theIntentContractRejectsUnknownOrIncompleteRequests() {
-        assertNull(ModularPilotActionRequest.fromExtras(action = null, sequence = 1L, processId = "p"))
-        assertNull(ModularPilotActionRequest.fromExtras(action = "UNKNOWN", sequence = 1L, processId = "p"))
-        assertNull(ModularPilotActionRequest.fromExtras(action = "DISCONNECT", sequence = null, processId = "p"))
-        assertNull(ModularPilotActionRequest.fromExtras(action = "DISCONNECT", sequence = 1L, processId = null))
+        assertNull(DeviceActionRequest.fromExtras(action = null, sequence = 1L, processId = "p"))
+        assertNull(DeviceActionRequest.fromExtras(action = "UNKNOWN", sequence = 1L, processId = "p"))
+        assertNull(DeviceActionRequest.fromExtras(action = "DISCONNECT", sequence = null, processId = "p"))
+        assertNull(DeviceActionRequest.fromExtras(action = "DISCONNECT", sequence = 1L, processId = null))
 
-        val request = ModularPilotActionRequest.fromExtras(
-            action = ModularPilotActionRequest.ACTION_DISCONNECT_NAME,
+        val request = DeviceActionRequest.fromExtras(
+            action = DeviceActionRequest.ACTION_DISCONNECT_NAME,
             sequence = 1L,
             processId = "p",
         )
         assertTrue(request != null)
-        assertEquals(ModularPilotAction.DISCONNECT, request?.action)
+        assertEquals(DeviceAction.DISCONNECT, request?.action)
         assertEquals(1L, request?.sequence)
         assertEquals("p", request?.processId)
     }
@@ -126,8 +127,8 @@ class ModularPilotActionTest {
     @Test
     fun aQuickPresetRequestRequiresItsStoredRevision() {
         assertNull(
-            ModularPilotActionRequest.fromExtras(
-                action = ModularPilotActionRequest.ACTION_QUICK_PRESET_NAME,
+            DeviceActionRequest.fromExtras(
+                action = DeviceActionRequest.ACTION_QUICK_PRESET_NAME,
                 sequence = 1L,
                 processId = "p",
                 openId = 3L,
@@ -137,19 +138,19 @@ class ModularPilotActionTest {
             ),
         )
         assertNull(
-            ModularPilotActionRequest.fromExtras(
-                action = ModularPilotActionRequest.ACTION_QUICK_PRESET_NAME,
+            DeviceActionRequest.fromExtras(
+                action = DeviceActionRequest.ACTION_QUICK_PRESET_NAME,
                 sequence = 1L,
                 processId = "p",
                 openId = 3L,
                 snapshotRevision = 2L,
                 presetModel = "A3954",
                 presetName = "travel",
-                presetRevision = ModularPilotActionRequest.MISSING_LONG_EXTRA,
+                presetRevision = DeviceActionRequest.MISSING_LONG_EXTRA,
             ),
         )
-        val request = ModularPilotActionRequest.fromExtras(
-            action = ModularPilotActionRequest.ACTION_QUICK_PRESET_NAME,
+        val request = DeviceActionRequest.fromExtras(
+            action = DeviceActionRequest.ACTION_QUICK_PRESET_NAME,
             sequence = 1L,
             processId = "p",
             openId = 3L,
@@ -164,8 +165,8 @@ class ModularPilotActionTest {
 
     @Test
     fun aStoredPresetRevisionGetsADistinctIntentIdentity() {
-        val base = ModularPilotActionRequest(
-            action = ModularPilotAction.QUICK_PRESET,
+        val base = DeviceActionRequest(
+            action = DeviceAction.QUICK_PRESET,
             sequence = 5L,
             processId = "process",
             openId = 3L,
@@ -190,8 +191,8 @@ class ModularPilotActionTest {
 
     @Test
     fun theHandlerPassesTheRequestToTheCoordinator() = runBlocking {
-        var received: ModularPilotActionRequest? = null
-        val handler = ModularPilotActionHandler(
+        var received: DeviceActionRequest? = null
+        val handler = DeviceActionHandler(
             currentSequence = { 9L },
             processId = "process",
             disconnect = { request -> received = request },
@@ -199,12 +200,12 @@ class ModularPilotActionTest {
             timeoutMillis = 1_000L,
         )
         val request = request(
-            ModularPilotAction.DISCONNECT,
+            DeviceAction.DISCONNECT,
             sequence = 9L,
             openId = 42L,
         )
 
-        assertEquals(ModularPilotActionHandler.Result.Accepted, handler.handle(request))
+        assertEquals(DeviceActionHandler.Result.Accepted, handler.handle(request))
         assertEquals(request, received)
         assertEquals(42L, received?.openId)
     }
@@ -214,7 +215,7 @@ class ModularPilotActionTest {
         var writes = 0
         var disconnects = 0
         var retries = 0
-        val handler = ModularPilotActionHandler(
+        val handler = DeviceActionHandler(
             currentSequence = { 9L },
             processId = "process",
             disconnect = { disconnects += 1 },
@@ -226,20 +227,20 @@ class ModularPilotActionTest {
         )
 
         assertEquals(
-            ModularPilotActionHandler.Result.Ignored(ModularPilotActionHandler.Reason.PHONE_LINK),
-            handler.handle(request(ModularPilotAction.SET_SETTING, sequence = 9L)),
+            DeviceActionHandler.Result.Ignored(DeviceActionHandler.Reason.PHONE_LINK),
+            handler.handle(request(DeviceAction.SET_SETTING, sequence = 9L)),
         )
         assertEquals(
-            ModularPilotActionHandler.Result.Ignored(ModularPilotActionHandler.Reason.PHONE_LINK),
-            handler.handle(request(ModularPilotAction.QUICK_PRESET, sequence = 9L)),
+            DeviceActionHandler.Result.Ignored(DeviceActionHandler.Reason.PHONE_LINK),
+            handler.handle(request(DeviceAction.QUICK_PRESET, sequence = 9L)),
         )
         assertEquals(
-            ModularPilotActionHandler.Result.Accepted,
-            handler.handle(request(ModularPilotAction.DISCONNECT, sequence = 9L)),
+            DeviceActionHandler.Result.Accepted,
+            handler.handle(request(DeviceAction.DISCONNECT, sequence = 9L)),
         )
         assertEquals(
-            ModularPilotActionHandler.Result.Accepted,
-            handler.handle(request(ModularPilotAction.RETRY, sequence = 9L)),
+            DeviceActionHandler.Result.Accepted,
+            handler.handle(request(DeviceAction.RETRY, sequence = 9L)),
         )
         assertEquals("a blocked phone link sends no write or preset action", 0, writes)
         assertEquals(1, disconnects)
@@ -247,23 +248,36 @@ class ModularPilotActionTest {
     }
 
     @Test
+    fun distinctSettingValuesWithTheSameJavaHashGetDifferentIntents() {
+        val first = request(DeviceAction.SET_SETTING, sequence = 5L, openId = 2L).copy(
+            snapshotRevision = 3L,
+            settingId = "mode",
+            value = Value.StringValue("Aa"),
+        )
+        val second = first.copy(value = Value.StringValue("BB"))
+
+        assertEquals(first.value.hashCode(), second.value.hashCode())
+        assertTrue(first.identityKey() != second.identityKey())
+    }
+
+    @Test
     fun everyRevisionAndSessionGetsADistinctIntentIdentity() {
-        val base = request(ModularPilotAction.DISCONNECT, sequence = 5L)
+        val base = request(DeviceAction.DISCONNECT, sequence = 5L)
         val otherRevision = base.copy(sequence = 6L)
         val otherSession = base.copy(openId = 42L)
-        val otherAction = base.copy(action = ModularPilotAction.RETRY)
+        val otherAction = base.copy(action = DeviceAction.RETRY)
         val otherProcess = base.copy(processId = "previous")
         val identities = listOf(base, otherRevision, otherSession, otherAction, otherProcess).map {
             it.identityKey()
         }
         assertEquals(identities.size, identities.toSet().size)
-        assertTrue(identities.first().startsWith("openscl4://modular-pilot/action/"))
+        assertTrue(identities.first().startsWith("openscl4://device-action/v1/"))
     }
 
     @Test
-    fun theIntentContractKeepsTheOpenIdAndSnapshotRevisionUnderTheirOriginalKeys() {
-        val request = ModularPilotActionRequest.fromExtras(
-            action = ModularPilotActionRequest.ACTION_DISCONNECT_NAME,
+    fun theDeviceActionContractUsesTheOpenIdAndSnapshotRevision() {
+        val request = DeviceActionRequest.fromExtras(
+            action = DeviceActionRequest.ACTION_DISCONNECT_NAME,
             sequence = 7L,
             processId = "p",
             openId = 11L,
@@ -271,27 +285,27 @@ class ModularPilotActionTest {
         )
         assertEquals(11L, request?.openId)
         assertEquals(23L, request?.snapshotRevision)
-        assertEquals("openscl4://modular-pilot/action/DISCONNECT/7/p/11/23", request?.identityKey())
-        assertEquals("com.oppzippy.openscq30.modular.extra.SESSION_GENERATION", ModularPilotActionRequest.EXTRA_OPEN_ID)
+        assertEquals("openscl4://device-action/v1/DISCONNECT/7/p/11/23", request?.identityKey())
+        assertEquals("io.github.sckrat.openscl4.device_action.extra.OPEN_ID", DeviceActionRequest.EXTRA_OPEN_ID)
         assertEquals(
-            "com.oppzippy.openscq30.modular.extra.VIEW_REVISION",
-            ModularPilotActionRequest.EXTRA_SNAPSHOT_REVISION,
+            "io.github.sckrat.openscl4.device_action.extra.SNAPSHOT_REVISION",
+            DeviceActionRequest.EXTRA_SNAPSHOT_REVISION,
         )
         assertNull(
-            ModularPilotActionRequest.fromExtras(
-                action = ModularPilotActionRequest.ACTION_DISCONNECT_NAME,
+            DeviceActionRequest.fromExtras(
+                action = DeviceActionRequest.ACTION_DISCONNECT_NAME,
                 sequence = 7L,
                 processId = "p",
-                openId = ModularPilotActionRequest.MISSING_LONG_EXTRA,
+                openId = DeviceActionRequest.MISSING_LONG_EXTRA,
             )?.openId,
         )
     }
     private fun handler(
         currentSequence: Long,
-        disconnect: suspend (ModularPilotActionRequest) -> Unit = {},
-        retry: suspend (ModularPilotActionRequest) -> Unit = {},
+        disconnect: suspend (DeviceActionRequest) -> Unit = {},
+        retry: suspend (DeviceActionRequest) -> Unit = {},
         processId: String = "process",
-    ) = ModularPilotActionHandler(
+    ) = DeviceActionHandler(
         currentSequence = { currentSequence },
         processId = processId,
         disconnect = disconnect,
@@ -299,15 +313,11 @@ class ModularPilotActionTest {
         timeoutMillis = 1_000L,
     )
 
-    private fun request(
-        action: ModularPilotAction,
-        sequence: Long,
-        processId: String = "process",
-        openId: Long? = null,
-    ) = ModularPilotActionRequest(
-        action = action,
-        sequence = sequence,
-        processId = processId,
-        openId = openId,
-    )
+    private fun request(action: DeviceAction, sequence: Long, processId: String = "process", openId: Long? = null) =
+        DeviceActionRequest(
+            action = action,
+            sequence = sequence,
+            processId = processId,
+            openId = openId,
+        )
 }

@@ -169,7 +169,7 @@ MAC-литералы списка peer-записей A3936 заменены к�
   `demoSettings` модели, `write-settings` — только `controls` и `actions`
   (добавление `information` в запись — ошибка);
 - `capabilityGaps` модели **точно** совпадает с возможностями, которые не
-  подтверждены на обеих shared-поверхностях `desktop-pilot` и `cli` в
+  подтверждены на обеих shared-поверхностях Desktop и `cli` в
   `docs/model-parity-surfaces.json` (82 возможности у 40 моделей), вместе с
   их `sharedExceptions`.
 
@@ -252,8 +252,8 @@ sub-modes; `A3955` `immersiveExperience`; `A3909` `batteryLevelLeft`). Эти
   DataStore (`settingIdsKey(model)`, `COMPACT_LAYOUT_KEY`).
 - **Плитка LDAC**: `LdacTileService` и `DeviceService.ldacState` +
   `clientSettingAvailability`; запись legacy-ветки идёт broadcast-действием
-  `ACTION_SET_SETTING_VALUE("ldac")`, модульная ветка пилота — через
-  `ModularDeviceService.setLdac` только при `ModularPilotTile.state`.
+  `ACTION_SET_SETTING_VALUE("ldac")`, сессия устройства — через
+  `ModularDeviceService.setLdac` только при `DeviceTile.state`.
 - **Локальные профили**: `DeviceSettingsScreen` / `SoundEqualizerProfiles`
   (`importCustomEqualizerProfiles`, `exportCustomEqualizerProfiles*`,
   `shareProfiles`), `DeviceSettingsManager.migrateLegacyEqualizerProfiles`,
@@ -403,7 +403,7 @@ sub-modes; `A3955` `immersiveExperience`; `A3909` `batteryLevelLeft`). Эти
   `legacy-profiles.sqlite` — Android-локальные; миграция 1.x
   `LegacyProfileMigration` вызывает общий UniFFI `mergeLegacyProfileStore`
   (`android/src/modular/profiles.rs` → `merge_legacy_profiles`).
-  `docs/android-interface.md` описывает уже существующий модульный пилот
+  `docs/android-interface.md` описывает уже существующий механизм сессии устройства
   (`android/src/modular/`, `features/modular/`, `ModularDeviceService`),
   потребляющий `SessionHandle` отдельно от штатных экранов.
 
@@ -501,7 +501,7 @@ MAC-литерал в строке. `test_model_parity_android_fixture.py` не�
 
 ## Состояние после #424
 
-#424 подключил штатный экран закрытого режима к `DeviceService.modularPilotState` и общему
+#424 подключил штатный экран закрытого режима к `DeviceService.sessionState` и общему
 `ModularSnapshot.catalog`: карточка показывает заряд, прошивку и доступные строки, редакторы
 меняют режимы через `writeSetting` с токеном и ревизией, а A3062/A3949 используют свои строки
 каталога. Шесть строк `read-settings`/`write-settings` для A3954, A3062 и A3949 получили
@@ -594,10 +594,10 @@ JSON, чтобы не дублировать изменения #425–#428; и�
 ## Состояние после #430
 
 #430 согласовал системные поверхности закрытого режима с одной сессией: уведомление, виджет и
-плитка LDAC читают тот же `AutoConnectCoordinator.pilotState`, что и штатный экран, а
+плитка LDAC читают тот же `AutoConnectCoordinator.sessionState`, что и штатный экран, а
 `DeviceService` в closed mode больше не публикует legacy-уведомление. Обновлены причины `gap` у
 всех 80 модельных строк `read-settings-notification`/`read-settings-widget` (общий механизм по
-`ModularSnapshot.catalog`; доказательства — `ModularSystemSurfacesTest`, `ModularPilotActionTest`)
+`ModularSnapshot.catalog`; доказательства — `ModularSystemSurfacesTest`, `DeviceActionTest`)
 и 11 прикладных строк `quick-preset.activate`/`notification-action`, `featured-setting.*`,
 `widget.*`, `ldac-tile.*`, `storage.preferences`, `storage.widget-state`,
 `storage.whats-new`. Тикет `gap` этих строк — `#431`: построчное подтверждение на границе
@@ -661,7 +661,7 @@ id, unknown-строку, evidence и application-row; Python-набор — 103
 Shared-слой и Desktop/CLI матрица приведены в согласованность: A3954
 `airplaneMode`/`windNoiseSuppression`/`windNoiseDetected` и D1202/D1202C
 `windNoiseDetected` реально публикуются общим каталогом, поэтому 10 клеток
-`desktop-pilot`/`cli` переведены из исключений в `verified` с CLI/Desktop
+Desktop/`cli` переведены из исключений в `verified` с CLI/Desktop
 тестами, а устаревшие `EXC-005` и `EXC-012` удалены; знаменатель остался
 **3403/3403**, `model_parity_surfaces.py --check` зелёный. Desktop-матрица
 изменена только ради истинности shared-изменений, не ради Android-гейта.
@@ -1076,7 +1076,7 @@ A3951 4, A3955 4) ссылаются через `state.bytesReference` на за
 
 `EXC-011` (Desktop/CLI exception для трёх A3951 sub-mode) после #469 технически
 устарел: общая сессионная команда появилась, а общий каталог публикует эти три
-настройки и в CLI/desktop-pilot (это видно по обновлённым CLI-тестам #469).
+настройки и в CLI/Desktop (это видно по обновлённым CLI-тестам #469).
 Матрицы Desktop/CLI и `docs/model-parity-surfaces.json` в #471 не менялись,
 Desktop-приёмка не объявляется; вопрос о снятии `EXC-011` остаётся владельцу
 Desktop/CLI. Android-гейт на это не опирается.
@@ -1112,7 +1112,7 @@ SHA не заявляется).
   EQ ждёт собственный deadline, factory preset читает read-back, несвязанные
   opcode работают. Android получает отдельный
   `ModularCommandFailure::AcknowledgementAmbiguous` /
-  `ModularPilotCommandFailure.AcknowledgementAmbiguous` с сообщением «Not
+  `SessionCommandFailure.AcknowledgementAmbiguous` с сообщением «Not
   sent… Reconnect…» (EN/RU), не generic unconfirmed и без retry.
   Тесты: `ack_ambiguity.rs` (7), 6 A3909-тестов в
   `separate_identity_family.rs` (1 новый
@@ -1153,7 +1153,7 @@ SHA не заявляется).
   `AcknowledgementAmbiguous` без повторной отправки, EOF после отправки →
   `ConfirmationInterrupted(Transport Receive Disconnected)` и reconnect,
   проекции widget/notification без вымышленного значения, A3947 без действия.
-  GREEN C (Gradle x86_64Debug): E2E **5/5**, `ModularPilotMappingTest`
+  GREEN C (Gradle x86_64Debug): E2E **5/5**, `SessionMappingTest`
   **13/13**, `features.modular.*` **185/185**, Robolectric **17/17**, cargo
   `openscq30-android` **217/217**; UniFFI bindgen/ktlint/fmt PASS. Это
   виртуальный скриптованный RFCOMM-тест, не hardware и не эмулятор.

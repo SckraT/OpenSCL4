@@ -35,17 +35,17 @@ class ModularSettingsWriterTest {
     private var nextRevision = 10L
 
     private fun readyState(
-        snapshot: ModularPilotSnapshot = confirmed.toPilotSnapshot(),
+        snapshot: SessionSnapshot = confirmed.toSessionSnapshot(),
         token: Long = 7L,
         sequence: Long = nextSequence++,
         revision: Long = nextRevision++,
         generation: Long = 1L,
-    ) = ModularPilotState(
+    ) = DeviceSessionState(
         sequence = sequence,
-        view = ModularPilotView(
+        view = SessionView(
             revision = revision,
             generation = generation,
-            connection = ModularPilotConnection.Ready(snapshot),
+            connection = SessionConnection.Ready(snapshot),
         ),
         sessionToken = ModularSessionToken(token),
     )
@@ -60,7 +60,7 @@ class ModularSettingsWriterTest {
         val state = MutableStateFlow(readyState())
         val displayed = state.value
         val entered = CompletableDeferred<Unit>()
-        val release = CompletableDeferred<ModularPilotWriteOutcome>()
+        val release = CompletableDeferred<SessionWriteOutcome>()
         var args: WriteArgs? = null
         val writer = ModularSettingsWriter(
             scope = scope,
@@ -83,14 +83,14 @@ class ModularSettingsWriterTest {
         assertEquals(requested, writer.pendingWrites.value.getValue("ambientSoundMode").requestedValue)
         assertFalse("the confirmed state is not changed optimistically", state.value.snapshot() == null)
 
-        val changed = snapshot(ModularSoundMode.NORMAL, 6).toPilotSnapshot()
+        val changed = snapshot(ModularSoundMode.NORMAL, 6).toSessionSnapshot()
         val republished = readyState(snapshot = changed, token = 7L).copy(targetKey = displayed.targetKey + 1)
         state.value = republished
         assertEquals(requested, writer.pendingWrites.value.getValue("ambientSoundMode").requestedValue)
-        release.complete(ModularPilotWriteOutcome.Applied(changed))
+        release.complete(SessionWriteOutcome.Applied(changed))
         val feedback = withTimeout(5_000) { writer.feedback.first { it != null } }!!
         assertEquals("ambientSoundMode", feedback.settingId)
-        assertEquals(ModularPilotWriteOutcome.Applied(changed), feedback.outcome)
+        assertEquals(SessionWriteOutcome.Applied(changed), feedback.outcome)
         assertNull(feedback.failure)
         assertTrue(writer.pendingWrites.value.isEmpty())
         // The writer returns the confirmation through the result; it does not mutate the displayed snapshot.
@@ -105,7 +105,7 @@ class ModularSettingsWriterTest {
             scope = scope,
             sessionState = state,
             writeSetting = { _, _, _, _ ->
-                ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_REVISION)
+                SessionWriteOutcome.Rejected(SessionRejection.STALE_REVISION)
             },
         )
 
@@ -113,7 +113,7 @@ class ModularSettingsWriterTest {
         val feedback = withTimeout(5_000) { writer.feedback.first { it != null } }!!
 
         assertEquals(
-            ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_REVISION),
+            SessionWriteOutcome.Rejected(SessionRejection.STALE_REVISION),
             feedback.outcome,
         )
         assertTrue(writer.pendingWrites.value.isEmpty())
@@ -128,7 +128,7 @@ class ModularSettingsWriterTest {
             scope = scope,
             sessionState = state,
             writeSetting = { _, _, _, _ ->
-                ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.Unconfirmed)
+                SessionWriteOutcome.Failed(SessionCommandFailure.Unconfirmed)
             },
         )
 
@@ -136,7 +136,7 @@ class ModularSettingsWriterTest {
         val feedback = withTimeout(5_000) { writer.feedback.first { it != null } }!!
 
         assertEquals(
-            ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.Unconfirmed),
+            SessionWriteOutcome.Failed(SessionCommandFailure.Unconfirmed),
             feedback.outcome,
         )
         assertTrue(writer.pendingWrites.value.isEmpty())
@@ -148,7 +148,7 @@ class ModularSettingsWriterTest {
         val displayed = readyState()
         val state = MutableStateFlow(displayed)
         val entered = CompletableDeferred<Unit>()
-        val release = CompletableDeferred<ModularPilotWriteOutcome>()
+        val release = CompletableDeferred<SessionWriteOutcome>()
         val writer = ModularSettingsWriter(
             scope = scope,
             sessionState = state,
@@ -164,13 +164,13 @@ class ModularSettingsWriterTest {
 
         val known = requireNotNull(displayed.snapshot())
         state.value = audioPaused(displayed, known)
-        val late = snapshot(ModularSoundMode.NORMAL, 6).toPilotSnapshot()
-        release.complete(ModularPilotWriteOutcome.Applied(late))
+        val late = snapshot(ModularSoundMode.NORMAL, 6).toSessionSnapshot()
+        release.complete(SessionWriteOutcome.Applied(late))
 
         assertEquals(
             ModularSettingWriteFeedback(
                 settingId = "ambientSoundMode",
-                outcome = ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.Unconfirmed),
+                outcome = SessionWriteOutcome.Failed(SessionCommandFailure.Unconfirmed),
             ),
             writer.feedback.value,
         )
@@ -193,13 +193,13 @@ class ModularSettingsWriterTest {
             sessionState = state,
             writeSetting = { _, _, _, _ ->
                 calls.incrementAndGet()
-                ModularPilotWriteOutcome.Applied(known)
+                SessionWriteOutcome.Applied(known)
             },
         )
         val settings = listOf("ambientSoundMode" to Value.StringValue("Normal"))
 
         writer.submitSettingWrites(displayed, settings)
-        assertEquals(ModularPilotWriteOutcome.Applied(known), writer.feedback.value?.outcome)
+        assertEquals(SessionWriteOutcome.Applied(known), writer.feedback.value?.outcome)
 
         state.value = audioPaused(displayed, known)
         writer.submitSettingWrites(displayed, settings)
@@ -209,14 +209,14 @@ class ModularSettingsWriterTest {
         assertTrue(writer.pendingWrites.value.isEmpty())
     }
 
-    private fun audioPaused(displayed: ModularPilotState, snapshot: ModularPilotSnapshot): ModularPilotState {
-        val loss = ModularPilotFailure.Transport(
-            ModularPilotIoStage.RECEIVE,
-            ModularPilotTransportFailure.DISCONNECTED,
+    private fun audioPaused(displayed: DeviceSessionState, snapshot: SessionSnapshot): DeviceSessionState {
+        val loss = SessionFailure.Transport(
+            SessionIoStage.RECEIVE,
+            SessionTransportFailure.DISCONNECTED,
         )
         return displayed.copy(
             sequence = displayed.sequence + 1,
-            view = displayed.view.copy(connection = ModularPilotConnection.Reconnecting(snapshot, loss)),
+            view = displayed.view.copy(connection = SessionConnection.Reconnecting(snapshot, loss)),
             awaitingAudioProfile = true,
         )
     }
@@ -231,7 +231,7 @@ class ModularSettingsWriterTest {
             sessionState = state,
             writeSetting = { _, _, _, _ ->
                 calls.incrementAndGet()
-                ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.Unconfirmed)
+                SessionWriteOutcome.Failed(SessionCommandFailure.Unconfirmed)
             },
         )
 
@@ -240,7 +240,7 @@ class ModularSettingsWriterTest {
 
         assertEquals("resetButtonsToDefault", feedback.settingId)
         assertEquals(
-            ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.Unconfirmed),
+            SessionWriteOutcome.Failed(SessionCommandFailure.Unconfirmed),
             feedback.outcome,
         )
         assertEquals("the explicit reset is sent exactly once", 1, calls.get())
@@ -248,15 +248,15 @@ class ModularSettingsWriterTest {
         assertEquals("the previous confirmed state stays in place", displayed.snapshot(), state.value.snapshot())
 
         // A fresh confirmed revision alone does not replay the failed action.
-        state.value = readyState(snapshot = confirmed.toPilotSnapshot(), token = 7L)
+        state.value = readyState(snapshot = confirmed.toSessionSnapshot(), token = 7L)
         assertEquals(1, calls.get())
     }
 
     @Test
     fun aWriteBeforeAConfirmedStateIsRefusedWithoutCallingTheSession() = runBlocking {
-        val displayed = ModularPilotState(
+        val displayed = DeviceSessionState(
             sequence = 2,
-            view = ModularPilotView(1, 1, ModularPilotConnection.Connecting),
+            view = SessionView(1, 1, SessionConnection.Connecting),
             sessionToken = null,
         )
         val state = MutableStateFlow(displayed)
@@ -275,7 +275,7 @@ class ModularSettingsWriterTest {
 
         assertEquals(0, calls.get())
         assertEquals(
-            ModularPilotWriteOutcome.Rejected(ModularPilotRejection.NOT_READY),
+            SessionWriteOutcome.Rejected(SessionRejection.NOT_READY),
             feedback.outcome,
         )
         assertTrue(writer.pendingWrites.value.isEmpty())
@@ -286,7 +286,7 @@ class ModularSettingsWriterTest {
         val state = MutableStateFlow(readyState())
         val displayed = state.value
         val entered = CompletableDeferred<Unit>()
-        val release = CompletableDeferred<ModularPilotWriteOutcome>()
+        val release = CompletableDeferred<SessionWriteOutcome>()
         val writer = ModularSettingsWriter(
             scope = scope,
             sessionState = state,
@@ -300,9 +300,9 @@ class ModularSettingsWriterTest {
         assertTrue(writer.pendingWrites.value.isNotEmpty())
 
         // Another session replaced the one the action was decided for.
-        state.value = readyState(snapshot = snapshot(ModularSoundMode.NORMAL, 6).toPilotSnapshot(), token = 8L)
+        state.value = readyState(snapshot = snapshot(ModularSoundMode.NORMAL, 6).toSessionSnapshot(), token = 8L)
         release.complete(
-            ModularPilotWriteOutcome.Applied(snapshot(ModularSoundMode.NORMAL, 6).toPilotSnapshot()),
+            SessionWriteOutcome.Applied(snapshot(ModularSoundMode.NORMAL, 6).toSessionSnapshot()),
         )
         // Give the resumed coroutine at least one continuation turn.
         repeat(3) { kotlinx.coroutines.yield() }
@@ -313,11 +313,11 @@ class ModularSettingsWriterTest {
 
     @Test
     fun aBatchUsesTheFreshConfirmedRevisionForTheNextSetting() = runBlocking {
-        val peers = listOf(ModularPilotPeer(id = 31L, connected = true))
-        val state = MutableStateFlow(readyState(snapshot = confirmed.toPilotSnapshot().copy(peers = peers)))
+        val peers = listOf(SessionPeer(id = 31L, connected = true))
+        val state = MutableStateFlow(readyState(snapshot = confirmed.toSessionSnapshot().copy(peers = peers)))
         val displayed = state.value
         val calls = mutableListOf<WriteArgs>()
-        val afterFirst = snapshot(ModularSoundMode.NOISE_CANCELING, 8).toPilotSnapshot()
+        val afterFirst = snapshot(ModularSoundMode.NOISE_CANCELING, 8).toSessionSnapshot()
         val writer = ModularSettingsWriter(
             scope = scope,
             sessionState = state,
@@ -327,9 +327,9 @@ class ModularSettingsWriterTest {
                     // The command outcome carries confirmed setting values; the session revision also carries
                     // the remembered-source projection.
                     state.value = readyState(snapshot = afterFirst.copy(peers = peers), token = 7L)
-                    ModularPilotWriteOutcome.Applied(afterFirst)
+                    SessionWriteOutcome.Applied(afterFirst)
                 } else {
-                    ModularPilotWriteOutcome.Applied(afterFirst)
+                    SessionWriteOutcome.Applied(afterFirst)
                 }
             },
         )
@@ -353,7 +353,7 @@ class ModularSettingsWriterTest {
         )
         assertEquals("manualNoiseCanceling", calls[1].settingId)
         assertEquals(7L, calls[1].sessionToken!!.openId)
-        assertEquals(ModularPilotWriteOutcome.Applied(afterFirst), feedback.outcome)
+        assertEquals(SessionWriteOutcome.Applied(afterFirst), feedback.outcome)
         assertTrue(writer.pendingWrites.value.isEmpty())
     }
 
@@ -362,7 +362,7 @@ class ModularSettingsWriterTest {
         val state = MutableStateFlow(readyState())
         val displayed = state.value
         val calls = mutableListOf<WriteArgs>()
-        val afterFirst = snapshot(ModularSoundMode.NORMAL, 6).toPilotSnapshot()
+        val afterFirst = snapshot(ModularSoundMode.NORMAL, 6).toSessionSnapshot()
         val writer = ModularSettingsWriter(
             scope = scope,
             sessionState = state,
@@ -370,9 +370,9 @@ class ModularSettingsWriterTest {
                 calls += WriteArgs(settingId, value, snapshotRevision, sessionToken)
                 if (settingId == "ambientSoundMode") {
                     // The first result arrives before the fresh confirmed state is published.
-                    ModularPilotWriteOutcome.Applied(afterFirst)
+                    SessionWriteOutcome.Applied(afterFirst)
                 } else {
-                    ModularPilotWriteOutcome.Applied(afterFirst)
+                    SessionWriteOutcome.Applied(afterFirst)
                 }
             },
         )
@@ -407,7 +407,7 @@ class ModularSettingsWriterTest {
         assertEquals(2, calls.size)
         assertEquals("manualNoiseCanceling", calls[1].settingId)
         assertTrue(calls[1].snapshotRevision > calls[0].snapshotRevision)
-        assertEquals(ModularPilotWriteOutcome.Applied(afterFirst), feedback.outcome)
+        assertEquals(SessionWriteOutcome.Applied(afterFirst), feedback.outcome)
         withTimeout(5_000) { writer.pendingWrites.first { it.isEmpty() } }
         Unit
     }
@@ -417,7 +417,7 @@ class ModularSettingsWriterTest {
         val state = MutableStateFlow(readyState())
         val displayed = state.value
         val entered = CompletableDeferred<Unit>()
-        val release = CompletableDeferred<ModularPilotWriteOutcome>()
+        val release = CompletableDeferred<SessionWriteOutcome>()
         val writer = ModularSettingsWriter(
             scope = scope,
             sessionState = state,
@@ -433,7 +433,7 @@ class ModularSettingsWriterTest {
 
         assertTrue(writer.pendingWrites.value.isEmpty())
         assertNull(writer.feedback.value)
-        release.complete(ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_SESSION))
+        release.complete(SessionWriteOutcome.Rejected(SessionRejection.STALE_SESSION))
         repeat(3) { kotlinx.coroutines.yield() }
         assertNull(writer.feedback.value)
     }
@@ -442,11 +442,11 @@ class ModularSettingsWriterTest {
     fun anAcceptedActionMarkIsDistinctFromStateAndClearedOnReconnectOrNewSession() = runBlocking {
         val state = MutableStateFlow(readyState())
         val displayed = state.value
-        val accepted = confirmed.toPilotSnapshot()
+        val accepted = confirmed.toSessionSnapshot()
         val writer = ModularSettingsWriter(
             scope = scope,
             sessionState = state,
-            writeSetting = { _, _, _, _ -> ModularPilotWriteOutcome.Accepted(accepted) },
+            writeSetting = { _, _, _, _ -> SessionWriteOutcome.Accepted(accepted) },
         )
 
         writer.submitSettingWrites(
@@ -455,7 +455,7 @@ class ModularSettingsWriterTest {
         )
         val feedback = withTimeout(5_000) { writer.feedback.first { it != null } }!!
         assertEquals("immersiveExperience", feedback.settingId)
-        assertEquals(ModularPilotWriteOutcome.Accepted(accepted), feedback.outcome)
+        assertEquals(SessionWriteOutcome.Accepted(accepted), feedback.outcome)
 
         // A later confirmed revision of the same session keeps the separate action mark.
         state.value = readyState(token = 7L)
@@ -467,14 +467,14 @@ class ModularSettingsWriterTest {
 
         // Reconnecting is a new connection even if the coordinator retained the same token:
         // the previous connection's accepted action mark is cleared and never shown as state.
-        state.value = ModularPilotState(
+        state.value = DeviceSessionState(
             sequence = nextSequence++,
-            view = ModularPilotView(
+            view = SessionView(
                 revision = nextRevision++,
                 generation = 1L,
-                connection = ModularPilotConnection.Reconnecting(
+                connection = SessionConnection.Reconnecting(
                     lastConfirmed = accepted,
-                    failure = ModularPilotFailure.Closed,
+                    failure = SessionFailure.Closed,
                 ),
             ),
             sessionToken = ModularSessionToken(7L),
@@ -490,7 +490,7 @@ class ModularSettingsWriterTest {
             listOf("immersiveExperience" to Value.StringValue("MovieMode")),
         )
         val nextFeedback = withTimeout(5_000) { writer.feedback.first { it != null } }!!
-        assertEquals(ModularPilotWriteOutcome.Accepted(accepted), nextFeedback.outcome)
+        assertEquals(SessionWriteOutcome.Accepted(accepted), nextFeedback.outcome)
 
         // Replacing the session token also clears the mark, independent of the selection reset.
         state.value = readyState(token = 9L)
@@ -509,7 +509,7 @@ class ModularSettingsWriterTest {
             writeSetting = { _, _, _, _ -> error("a live publication is not a catalog write") },
             setLiveEqualizerOnDevice = { value, snapshotRevision, sessionToken ->
                 args = Triple(value, snapshotRevision, sessionToken)
-                ModularPilotLiveEqualizerOutcome.Queued
+                SessionLiveEqualizerOutcome.Queued
             },
         )
         val curve = listOf<Short>(30, -30, 60, 0, -60, 20, 0, -20)
@@ -538,7 +538,7 @@ class ModularSettingsWriterTest {
             sessionState = state,
             writeSetting = { _, _, _, _ -> error("a live publication is not a catalog write") },
             setLiveEqualizerOnDevice = { _, _, _ ->
-                ModularPilotLiveEqualizerOutcome.Rejected(ModularPilotRejection.STALE_REVISION)
+                SessionLiveEqualizerOutcome.Rejected(SessionRejection.STALE_REVISION)
             },
         )
 
@@ -547,7 +547,7 @@ class ModularSettingsWriterTest {
 
         assertEquals("volumeAdjustments", feedback.settingId)
         assertEquals(
-            ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_REVISION),
+            SessionWriteOutcome.Rejected(SessionRejection.STALE_REVISION),
             feedback.outcome,
         )
         assertTrue(writer.pendingWrites.value.isEmpty())
@@ -559,7 +559,7 @@ class ModularSettingsWriterTest {
         val state = MutableStateFlow(readyState())
         val displayed = state.value
         val entered = CompletableDeferred<Unit>()
-        val release = CompletableDeferred<ModularPilotWriteOutcome>()
+        val release = CompletableDeferred<SessionWriteOutcome>()
         var args: PeerWriteArgs? = null
         val writer = ModularSettingsWriter(
             scope = scope,
@@ -567,7 +567,7 @@ class ModularSettingsWriterTest {
             writeSetting = { _, _, _, _ -> error("a source action must not call the setting writer") },
         )
 
-        writer.submitPeerAction(displayed, 17L, ModularPilotPeerAction.DISCONNECT) {
+        writer.submitPeerAction(displayed, 17L, SessionPeerAction.DISCONNECT) {
                 peerId,
                 action,
                 snapshotRevision,
@@ -580,7 +580,7 @@ class ModularSettingsWriterTest {
         withTimeout(5_000) { entered.await() }
 
         assertEquals(
-            PeerWriteArgs(17L, ModularPilotPeerAction.DISCONNECT, displayed.view.revision, displayed.sessionToken),
+            PeerWriteArgs(17L, SessionPeerAction.DISCONNECT, displayed.view.revision, displayed.sessionToken),
             args,
         )
         assertTrue(writer.pendingWrites.value.containsKey("dualConnectionsDevices"))
@@ -591,10 +591,10 @@ class ModularSettingsWriterTest {
         )
 
         val confirmed = displayed.snapshot()!!
-        release.complete(ModularPilotWriteOutcome.Applied(confirmed))
+        release.complete(SessionWriteOutcome.Applied(confirmed))
         val feedback = withTimeout(5_000) { writer.feedback.first { it != null } }!!
         assertEquals("dualConnectionsDevices", feedback.settingId)
-        assertEquals(ModularPilotWriteOutcome.Applied(confirmed), feedback.outcome)
+        assertEquals(SessionWriteOutcome.Applied(confirmed), feedback.outcome)
         assertNull(feedback.failure)
         assertTrue(writer.pendingWrites.value.isEmpty())
     }
@@ -604,21 +604,21 @@ class ModularSettingsWriterTest {
         val state = MutableStateFlow(readyState())
         val displayed = state.value
         val entered = CompletableDeferred<Unit>()
-        val release = CompletableDeferred<ModularPilotWriteOutcome>()
+        val release = CompletableDeferred<SessionWriteOutcome>()
         val writer = ModularSettingsWriter(
             scope = scope,
             sessionState = state,
             writeSetting = { _, _, _, _ -> error("a source action must not call the setting writer") },
         )
 
-        writer.submitPeerAction(displayed, 18L, ModularPilotPeerAction.FORGET) { _, _, _, _ ->
+        writer.submitPeerAction(displayed, 18L, SessionPeerAction.FORGET) { _, _, _, _ ->
             entered.complete(Unit)
             release.await()
         }
         withTimeout(5_000) { entered.await() }
         state.value = readyState(token = 8L)
         release.complete(
-            ModularPilotWriteOutcome.Applied(snapshot(ModularSoundMode.NORMAL, 6).toPilotSnapshot()),
+            SessionWriteOutcome.Applied(snapshot(ModularSoundMode.NORMAL, 6).toSessionSnapshot()),
         )
         repeat(3) { kotlinx.coroutines.yield() }
 
@@ -637,7 +637,7 @@ class ModularSettingsWriterTest {
             writeSetting = { _, _, _, _ -> error("a source action must not call the setting writer") },
         )
 
-        writer.submitPeerAction(displayed, 41L, ModularPilotPeerAction.CONNECT) { _, _, _, _ ->
+        writer.submitPeerAction(displayed, 41L, SessionPeerAction.CONNECT) { _, _, _, _ ->
             calls += 1
             throw kotlinx.coroutines.CancellationException("peer action cancelled")
         }
@@ -647,16 +647,16 @@ class ModularSettingsWriterTest {
         assertNull(writer.feedback.value)
 
         val confirmed = displayed.snapshot()!!
-        writer.submitPeerAction(displayed, 42L, ModularPilotPeerAction.DISCONNECT) { _, _, _, _ ->
+        writer.submitPeerAction(displayed, 42L, SessionPeerAction.DISCONNECT) { _, _, _, _ ->
             calls += 1
-            ModularPilotWriteOutcome.Applied(confirmed)
+            SessionWriteOutcome.Applied(confirmed)
         }
         val feedback = withTimeout(5_000) {
             writer.feedback.first { it?.settingId == "dualConnectionsDevices" && it.outcome != null }
         }!!
 
         assertEquals(2, calls)
-        assertEquals(ModularPilotWriteOutcome.Applied(confirmed), feedback.outcome)
+        assertEquals(SessionWriteOutcome.Applied(confirmed), feedback.outcome)
         assertTrue(writer.pendingWrites.value.isEmpty())
     }
 
@@ -664,9 +664,9 @@ class ModularSettingsWriterTest {
     fun aTimedOutPeerActionShowsTheTypedFailureAndKeepsTheConfirmedList() = runBlocking {
         val state = MutableStateFlow(readyState())
         val displayed = state.value
-        val timedOut = ModularPilotWriteOutcome.Failed(
-            ModularPilotCommandFailure.ConfirmationInterrupted(
-                ModularPilotFailure.Timeout(ModularPilotIoStage.RECEIVE),
+        val timedOut = SessionWriteOutcome.Failed(
+            SessionCommandFailure.ConfirmationInterrupted(
+                SessionFailure.Timeout(SessionIoStage.RECEIVE),
             ),
         )
         val writer = ModularSettingsWriter(
@@ -675,7 +675,7 @@ class ModularSettingsWriterTest {
             writeSetting = { _, _, _, _ -> error("a source action must not call the setting writer") },
         )
 
-        writer.submitPeerAction(displayed, 43L, ModularPilotPeerAction.FORGET) { _, _, _, _ -> timedOut }
+        writer.submitPeerAction(displayed, 43L, SessionPeerAction.FORGET) { _, _, _, _ -> timedOut }
         val feedback = withTimeout(5_000) { writer.feedback.first { it != null } }!!
 
         assertEquals("dualConnectionsDevices", feedback.settingId)
@@ -696,13 +696,13 @@ class ModularSettingsWriterTest {
         )
 
         writer.submitPeerRefresh(displayed) { _, _ ->
-            ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_REVISION)
+            SessionWriteOutcome.Rejected(SessionRejection.STALE_REVISION)
         }
         repeat(3) { kotlinx.coroutines.yield() }
         assertNull("a raced refresh leaves the next confirmed snapshot to report the state", writer.feedback.value)
         assertTrue(writer.pendingWrites.value.isEmpty())
 
-        val failed = ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.PeerListUnavailable)
+        val failed = SessionWriteOutcome.Failed(SessionCommandFailure.PeerListUnavailable)
         var call: Pair<Long, ModularSessionToken?>? = null
         writer.submitPeerRefresh(displayed) { snapshotRevision, sessionToken ->
             call = snapshotRevision to sessionToken
@@ -728,7 +728,7 @@ class ModularSettingsWriterTest {
             sessionState = state,
             writeSetting = { settingId, value, snapshotRevision, sessionToken ->
                 call = WriteArgs(settingId, value, snapshotRevision, sessionToken)
-                ModularPilotWriteOutcome.Applied(confirmed)
+                SessionWriteOutcome.Applied(confirmed)
             },
         )
 
@@ -745,7 +745,7 @@ class ModularSettingsWriterTest {
             call,
         )
         assertEquals("createAlarm", feedback.settingId)
-        assertEquals(ModularPilotWriteOutcome.Applied(confirmed), feedback.outcome)
+        assertEquals(SessionWriteOutcome.Applied(confirmed), feedback.outcome)
         assertNull(feedback.failure)
         assertTrue(writer.pendingWrites.value.isEmpty())
     }
@@ -776,7 +776,7 @@ class ModularSettingsWriterTest {
         val state = MutableStateFlow(readyState())
         val displayed = state.value
         val entered = CompletableDeferred<Unit>()
-        val release = CompletableDeferred<ModularPilotWriteOutcome>()
+        val release = CompletableDeferred<SessionWriteOutcome>()
         var blocked = false
         val writer = ModularSettingsWriter(
             scope = scope,
@@ -791,12 +791,12 @@ class ModularSettingsWriterTest {
         writer.submitSettingWrites(displayed, listOf("ambientSoundMode" to Value.StringValue("Normal")))
         withTimeout(5_000) { entered.await() }
         blocked = true
-        val changed = snapshot(ModularSoundMode.NORMAL, 6).toPilotSnapshot()
-        release.complete(ModularPilotWriteOutcome.Applied(changed))
+        val changed = snapshot(ModularSoundMode.NORMAL, 6).toSessionSnapshot()
+        release.complete(SessionWriteOutcome.Applied(changed))
         val feedback = withTimeout(5_000) { writer.feedback.first { it != null } }!!
 
         assertEquals(
-            ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.Unconfirmed),
+            SessionWriteOutcome.Failed(SessionCommandFailure.Unconfirmed),
             feedback.outcome,
         )
         assertTrue(writer.pendingWrites.value.isEmpty())
@@ -816,7 +816,7 @@ class ModularSettingsWriterTest {
         ).blocked
         val displayed = state.value
         val entered = CompletableDeferred<Unit>()
-        val release = CompletableDeferred<ModularPilotWriteOutcome>()
+        val release = CompletableDeferred<SessionWriteOutcome>()
         var calls = 0
         val writer = ModularSettingsWriter(
             scope = scope,
@@ -835,12 +835,12 @@ class ModularSettingsWriterTest {
         // The physical link drops while the command is already with the session.
         core.onAclDisconnected(address)
         assertTrue("the explicit ACL disconnect blocks new writes", blocked())
-        val changed = snapshot(ModularSoundMode.NORMAL, 6).toPilotSnapshot()
-        release.complete(ModularPilotWriteOutcome.Applied(changed))
+        val changed = snapshot(ModularSoundMode.NORMAL, 6).toSessionSnapshot()
+        release.complete(SessionWriteOutcome.Applied(changed))
         val feedback = withTimeout(5_000) { writer.feedback.first { it != null } }!!
 
         assertEquals(
-            ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.Unconfirmed),
+            SessionWriteOutcome.Failed(SessionCommandFailure.Unconfirmed),
             feedback.outcome,
         )
         assertTrue(writer.pendingWrites.value.isEmpty())
@@ -864,7 +864,7 @@ class ModularSettingsWriterTest {
         ).blocked
         val displayed = state.value
         val entered = CompletableDeferred<Unit>()
-        val release = CompletableDeferred<ModularPilotLiveEqualizerOutcome>()
+        val release = CompletableDeferred<SessionLiveEqualizerOutcome>()
         var liveCalls = 0
         val writer = ModularSettingsWriter(
             scope = scope,
@@ -883,7 +883,7 @@ class ModularSettingsWriterTest {
 
         core.onAclDisconnected(address)
         assertTrue("the explicit ACL disconnect blocks live EQ", blocked())
-        release.complete(ModularPilotLiveEqualizerOutcome.Rejected(ModularPilotRejection.NOT_READY))
+        release.complete(SessionLiveEqualizerOutcome.Rejected(SessionRejection.NOT_READY))
         withTimeout(5_000) { writer.pendingWrites.first { it.isEmpty() } }
 
         assertNull("a result crossing the phone-link loss must not be shown", writer.feedback.value)
@@ -916,7 +916,7 @@ class ModularSettingsWriterTest {
 
         val keepPolling = writer.refreshPeersForLoop(displayed) { snapshotRevision, sessionToken ->
             call = snapshotRevision to sessionToken
-            ModularPilotWriteOutcome.Applied(confirmed)
+            SessionWriteOutcome.Applied(confirmed)
         }
 
         assertTrue(keepPolling)
@@ -929,7 +929,7 @@ class ModularSettingsWriterTest {
     fun anUnsuccessfulAutomaticRefreshStopsPollingWithoutFeedback() = runBlocking {
         val state = MutableStateFlow(readyState())
         val displayed = state.value
-        val failed = ModularPilotWriteOutcome.Failed(ModularPilotCommandFailure.PeerListUnavailable)
+        val failed = SessionWriteOutcome.Failed(SessionCommandFailure.PeerListUnavailable)
         val writer = ModularSettingsWriter(
             scope = scope,
             sessionState = state,
@@ -953,10 +953,10 @@ class ModularSettingsWriterTest {
             sessionState = state,
             writeSetting = { _, _, _, _ -> error("source operations must not call the setting writer") },
         )
-        val applied = ModularPilotWriteOutcome.Applied(requireNotNull(blocked.snapshot()))
+        val applied = SessionWriteOutcome.Applied(requireNotNull(blocked.snapshot()))
         val calls = mutableListOf<String>()
 
-        for (action in ModularPilotPeerAction.entries) {
+        for (action in SessionPeerAction.entries) {
             writer.submitPeerAction(blocked, 43L, action) { _, _, _, _ ->
                 calls += action.name
                 applied
@@ -996,12 +996,12 @@ class ModularSettingsWriterTest {
 
         assertTrue(
             writer.refreshPeersForLoop(displayed) { _, _ ->
-                ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_REVISION)
+                SessionWriteOutcome.Rejected(SessionRejection.STALE_REVISION)
             },
         )
         assertTrue(
             writer.refreshPeersForLoop(displayed) { _, _ ->
-                ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_SESSION)
+                SessionWriteOutcome.Rejected(SessionRejection.STALE_SESSION)
             },
         )
         assertNull(writer.feedback.value)
@@ -1013,7 +1013,7 @@ class ModularSettingsWriterTest {
         val displayed = state.value
         val confirmed = requireNotNull(displayed.snapshot())
         val entered = CompletableDeferred<Unit>()
-        val release = CompletableDeferred<ModularPilotWriteOutcome>()
+        val release = CompletableDeferred<SessionWriteOutcome>()
         var refreshes = 0
         val writer = ModularSettingsWriter(
             scope = scope,
@@ -1029,14 +1029,14 @@ class ModularSettingsWriterTest {
 
         val keepPolling = writer.refreshPeersForLoop(displayed) { _, _ ->
             refreshes += 1
-            ModularPilotWriteOutcome.Applied(confirmed)
+            SessionWriteOutcome.Applied(confirmed)
         }
 
         assertTrue("a skipped tick keeps the loop polling", keepPolling)
         assertEquals("the automatic read must not wait behind the write", 0, refreshes)
         assertNull(writer.feedback.value)
 
-        release.complete(ModularPilotWriteOutcome.Applied(confirmed))
+        release.complete(SessionWriteOutcome.Applied(confirmed))
         val feedback = withTimeout(5_000) { writer.feedback.first { it != null } }!!
         assertEquals("ambientSoundMode", feedback.settingId)
     }
@@ -1047,7 +1047,7 @@ class ModularSettingsWriterTest {
         val displayed = state.value
         val confirmed = requireNotNull(displayed.snapshot())
         val entered = CompletableDeferred<Unit>()
-        val release = CompletableDeferred<ModularPilotWriteOutcome>()
+        val release = CompletableDeferred<SessionWriteOutcome>()
         var automaticReads = 0
         val writer = ModularSettingsWriter(
             scope = scope,
@@ -1063,13 +1063,13 @@ class ModularSettingsWriterTest {
 
         val keepPolling = writer.refreshPeersForLoop(displayed) { _, _ ->
             automaticReads += 1
-            ModularPilotWriteOutcome.Applied(confirmed)
+            SessionWriteOutcome.Applied(confirmed)
         }
 
         assertTrue("a skipped tick keeps the loop polling", keepPolling)
         assertEquals("the automatic read must not wait behind the manual refresh", 0, automaticReads)
 
-        release.complete(ModularPilotWriteOutcome.Applied(confirmed))
+        release.complete(SessionWriteOutcome.Applied(confirmed))
         repeat(3) { kotlinx.coroutines.yield() }
     }
 
@@ -1100,7 +1100,7 @@ class ModularSettingsWriterTest {
 
     private data class PeerWriteArgs(
         val peerId: Long,
-        val action: ModularPilotPeerAction,
+        val action: SessionPeerAction,
         val snapshotRevision: Long,
         val sessionToken: ModularSessionToken?,
     )

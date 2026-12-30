@@ -1,5 +1,6 @@
 package com.oppzippy.openscq30.features.modular
 
+import androidx.lifecycle.SavedStateHandle
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.features.phonelink.FakePhoneLinkMonitor
 import com.oppzippy.openscq30.test.MainDispatcherRule
@@ -26,9 +27,9 @@ import org.junit.Test
  *
  * A migrated preset is resolved by the confirmed model and the stored name, so
  * the same name on another model cannot be applied. The screen shows the
- * session's typed result and how many stored 1.x fields stay outside the pilot.
+ * session's typed result and how many stored 1.x fields stay outside the session.
  */
-class ModularPilotStoredPresetsTest {
+class SessionStoredPresetsTest {
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
 
@@ -69,12 +70,12 @@ class ModularPilotStoredPresetsTest {
             identitiesResult = StoredQuickPresetIdentities.Available(
                 listOf(StoredQuickPresetIdentity("В дороге", 12L)),
             ),
-            result = ModularPilotStoredPresetResult(
-                outcome = ModularPilotWriteOutcome.Applied(
+            result = SessionStoredPresetResult(
+                outcome = SessionWriteOutcome.Applied(
                     snapshot(
                         mode = com.oppzippy.openscq30.lib.bindings.ModularSoundMode.NORMAL,
                         position = 6,
-                    ).toPilotSnapshot(),
+                    ).toSessionSnapshot(),
                 ),
                 omittedFields = 2,
                 presetRevision = 12L,
@@ -94,7 +95,7 @@ class ModularPilotStoredPresetsTest {
             storedPresets.appliedPresetRevisions,
         )
         assertEquals(2, state.storedPresetResult?.omittedFields)
-        assertTrue(state.storedPresetResult?.outcome is ModularPilotWriteOutcome.Applied)
+        assertTrue(state.storedPresetResult?.outcome is SessionWriteOutcome.Applied)
         assertEquals(
             "the display model comes from the confirmed snapshot",
             "A3954",
@@ -106,8 +107,8 @@ class ModularPilotStoredPresetsTest {
     fun aRefusedStoredPresetKeepsItsTypedReason() = runBlocking {
         val storedPresets = FakeStoredQuickPresetLibrary(
             namesResult = StoredQuickPresetNames.Available(listOf("Только детекция")),
-            result = ModularPilotStoredPresetResult(
-                outcome = ModularPilotWriteOutcome.Rejected(ModularPilotRejection.UNSUPPORTED_SETTING),
+            result = SessionStoredPresetResult(
+                outcome = SessionWriteOutcome.Rejected(SessionRejection.UNSUPPORTED_SETTING),
                 omittedFields = 1,
                 presetRevision = 0L,
             ),
@@ -120,7 +121,7 @@ class ModularPilotStoredPresetsTest {
         val state = awaitState(viewModel) { it.storedPresetResult != null }
 
         assertEquals(
-            ModularPilotWriteOutcome.Rejected(ModularPilotRejection.UNSUPPORTED_SETTING),
+            SessionWriteOutcome.Rejected(SessionRejection.UNSUPPORTED_SETTING),
             state.storedPresetResult?.outcome,
         )
         assertEquals(1, state.storedPresetResult?.omittedFields)
@@ -250,15 +251,20 @@ class ModularPilotStoredPresetsTest {
         assertNull(viewModel.uiState.value.storedPresetResult)
     }
 
-    private fun ModularPilotViewModel.listedTarget(name: String): StoredQuickPresetTarget =
+    private fun DemoSessionViewModel.listedTarget(name: String): StoredQuickPresetTarget =
         requireNotNull(uiState.value.storedPresetTargets.firstOrNull { it.name == name }) {
             "the screen does not list $name"
         }
 
-    private fun viewModel(storedPresets: StoredQuickPresetLibrary): ModularPilotViewModel =
-        ModularPilotViewModel(service, coordinator, storedPresets, FakePhoneLinkMonitor())
+    private fun viewModel(storedPresets: StoredQuickPresetLibrary): DemoSessionViewModel = DemoSessionViewModel(
+        service,
+        coordinator,
+        storedPresets,
+        FakePhoneLinkMonitor(),
+        SavedStateHandle(),
+    )
 
-    private suspend fun awaitReady(viewModel: ModularPilotViewModel) {
+    private suspend fun awaitReady(viewModel: DemoSessionViewModel) {
         withTimeout(30.seconds) {
             while (bridge.subscribeCount == 0) {
                 delay(1)
@@ -269,9 +275,9 @@ class ModularPilotStoredPresetsTest {
     }
 
     private suspend fun awaitState(
-        viewModel: ModularPilotViewModel,
-        predicate: (ModularPilotUiState) -> Boolean,
-    ): ModularPilotUiState = withTimeout(30.seconds) {
+        viewModel: DemoSessionViewModel,
+        predicate: (DemoSessionUiState) -> Boolean,
+    ): DemoSessionUiState = withTimeout(30.seconds) {
         viewModel.uiState.first(predicate)
     }
 }

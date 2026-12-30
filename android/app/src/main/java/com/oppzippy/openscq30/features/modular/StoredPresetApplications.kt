@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
  */
 internal class StoredPresetApplications(
     private val service: ModularDeviceService,
-    private val state: MutableStateFlow<ModularPilotState>,
+    private val state: MutableStateFlow<DeviceSessionState>,
 ) {
     private class Attempt(val id: Long, val record: StoredQuickPresetIdentity, var eligible: Boolean = true)
 
@@ -18,11 +18,11 @@ internal class StoredPresetApplications(
     private var latest = 0L
     private var markedBy = 0L
 
-    val current: ModularPilotState get() = state.value
+    val current: DeviceSessionState get() = state.value
 
     /** A lost Ready retires even an in-flight attempt whose token and last snapshot remain visible. */
     @Synchronized
-    fun publish(build: (Long) -> ModularPilotState) {
+    fun publish(build: (Long) -> DeviceSessionState) {
         val previous = current
         val next = build(previous.sequence + 1)
         val sameConnection = next.readyModel != null && previous.readyModel == next.readyModel &&
@@ -51,7 +51,7 @@ internal class StoredPresetApplications(
         target: StoredQuickPresetTarget,
         snapshotRevision: Long,
         isPhoneLinkBlocked: suspend () -> Boolean,
-    ): ModularPilotStoredPresetResult? {
+    ): SessionStoredPresetResult? {
         val attempt = synchronized(this) {
             val shown = current
             if (shown.readyModel != target.model || shown.sessionToken == null ||
@@ -83,10 +83,10 @@ internal class StoredPresetApplications(
     }
 
     @Synchronized
-    private fun finish(attempt: Attempt, result: ModularPilotStoredPresetResult): ModularPilotStoredPresetResult? {
+    private fun finish(attempt: Attempt, result: SessionStoredPresetResult): SessionStoredPresetResult? {
         if (!pending.remove(attempt)) return null
         val outcome = result.outcome
-        if (outcome is ModularPilotWriteOutcome.Applied || outcome is ModularPilotWriteOutcome.AlreadyInState) {
+        if (outcome is SessionWriteOutcome.Applied || outcome is SessionWriteOutcome.AlreadyInState) {
             // Submission order alone cannot order overlapping confirmations. A displaced success or
             // an older attempt still in flight makes even the previous mark unreliable.
             pending.forEach { it.eligible = false }
@@ -94,8 +94,8 @@ internal class StoredPresetApplications(
                 attempt.record.revision == result.presetRevision
             markedBy = attempt.id
             mark(attempt.record.takeIf { certain })
-        } else if (outcome is ModularPilotWriteOutcome.Rejected &&
-            outcome.reason == ModularPilotRejection.STALE_STORED_PRESET && current.lastAppliedPreset == attempt.record
+        } else if (outcome is SessionWriteOutcome.Rejected &&
+            outcome.reason == SessionRejection.STALE_STORED_PRESET && current.lastAppliedPreset == attempt.record
         ) {
             mark(null)
         }
@@ -109,6 +109,6 @@ internal class StoredPresetApplications(
         }
     }
 
-    private val ModularPilotState.readyModel: String?
-        get() = (view.connection as? ModularPilotConnection.Ready)?.snapshot?.model
+    private val DeviceSessionState.readyModel: String?
+        get() = (view.connection as? SessionConnection.Ready)?.snapshot?.model
 }

@@ -681,9 +681,9 @@ fn the_confirmed_snapshot_publishes_the_shared_catalog_on_its_revision() {
         *ldac_enabled,
         snapshot
             .ldac
-            .expect("the pilot LDAC projection reports the flag")
+            .expect("the session LDAC projection reports the flag")
             .enabled,
-        "the catalog row and the pilot projection read the same confirmed state"
+        "the catalog row and the session projection read the same confirmed state"
     );
 
     let mode = catalog_entry(&view, "ambientSoundMode").expect("the A3954 reports its mode");
@@ -1364,7 +1364,7 @@ fn a3954_airplane_mode_mismatch_is_unconfirmed_and_keeps_the_confirmed_controls(
     // The first sound-mode write is acknowledged but its read-back keeps the
     // previous airplane byte (ManualUpdate = false); the frame carries the
     // requested automatic-update byte plus every nonzero neighbouring control
-    // of the fixed pilot state (NoiseCanceling at position 11, wind on).
+    // of the fixed session state (NoiseCanceling at position 11, wind on).
     let (service, frames) = open_recorded(
         VirtualSoundcoreDevice::with_first_airplane_mode_mismatch(false),
         virtual_a3954_target(),

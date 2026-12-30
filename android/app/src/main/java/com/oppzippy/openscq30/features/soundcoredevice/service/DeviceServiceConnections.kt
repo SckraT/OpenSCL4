@@ -1,7 +1,7 @@
 package com.oppzippy.openscq30.features.soundcoredevice.service
 
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
-import com.oppzippy.openscq30.features.modular.ModularPilotConnection
+import com.oppzippy.openscq30.features.modular.SessionConnection
 import com.oppzippy.openscq30.features.phonelink.canonicalMacAddress
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
@@ -55,7 +55,7 @@ internal class DeviceServiceConnections(
                     (systemObservation ?: 0L) <= (previous.systemObservation ?: 0L)
                 // A duplicate report for the owner can arrive before its queued Disconnect publishes Closed.
                 val duplicatesOwner = fromSystemEvent && !sameTarget && address == _modularTargetAddress.value &&
-                    modular.pilotState.value.view.connection !is ModularPilotConnection.Closed
+                    modular.sessionState.value.view.connection !is SessionConnection.Closed
                 val staleSystemStart = fromSystemEvent && systemObservation != null &&
                     modular.systemOpenBlocked(address, systemObservation)
                 if (joinsManual || joinsSystem || duplicatesOwner || staleSystemStart) {
@@ -145,8 +145,8 @@ internal class DeviceServiceConnections(
     /** The caller holds [lock]. Only a newer admitted selection can replace this closed owner. */
     private fun finishSurfaceStop(close: SurfaceStop): Boolean {
         if (stopped || sessionSelection != close.selection) return false
-        val state = modular.pilotState.value
-        if (state.sequence != close.sequence || state.view.connection !is ModularPilotConnection.Closed) return false
+        val state = modular.sessionState.value
+        if (state.sequence != close.sequence || state.view.connection !is SessionConnection.Closed) return false
         if (pending != null || !close.stopService()) {
             // Android can already have a newer start ID before delivering its onStartCommand.
             deferredSurfaceStop = close

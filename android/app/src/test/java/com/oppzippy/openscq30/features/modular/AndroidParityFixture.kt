@@ -13,7 +13,7 @@ import kotlinx.serialization.json.jsonPrimitive
  * Rust test run, so these surface tests use model-specific data rather than one
  * synthetic catalog.
  */
-internal fun loadParitySurfaces(): Map<String, ModularPilotSurface.Ready> {
+internal fun loadParitySurfaces(): Map<String, DeviceSurface.Ready> {
     val stream = requireNotNull(
         Thread.currentThread().contextClassLoader?.getResourceAsStream("android-parity-snapshots.json"),
     ) { "android-parity-snapshots.json is missing from the test resources" }
@@ -25,12 +25,12 @@ internal fun loadParitySurfaces(): Map<String, ModularPilotSurface.Ready> {
             val entry = element.jsonObject
             val settingId = entry.getValue("settingId").jsonPrimitive.content
             val kind = when (entry.getValue("kind").jsonPrimitive.content) {
-                "control" -> ModularPilotSettingKind.CONTROL
-                "information" -> ModularPilotSettingKind.INFORMATION
-                "action" -> ModularPilotSettingKind.ACTION
+                "control" -> SessionSettingKind.CONTROL
+                "information" -> SessionSettingKind.INFORMATION
+                "action" -> SessionSettingKind.ACTION
                 else -> error("unknown setting kind for $model/$settingId")
             }
-            ModularPilotCatalogEntry(
+            SessionCatalogEntry(
                 settingId = settingId,
                 category = entry.getValue("category").jsonPrimitive.content,
                 kind = kind,
@@ -42,7 +42,7 @@ internal fun loadParitySurfaces(): Map<String, ModularPilotSurface.Ready> {
                 ),
             )
         }
-        ModularPilotSurface.Ready(
+        DeviceSurface.Ready(
             deviceLabel = model,
             firmware = null,
             mode = null,
@@ -56,26 +56,26 @@ internal fun loadParitySurfaces(): Map<String, ModularPilotSurface.Ready> {
     }
 }
 
-private fun parityAvailability(text: String, model: String, settingId: String): ModularPilotAvailability = when {
-    text == "available" -> ModularPilotAvailability.Available
+private fun parityAvailability(text: String, model: String, settingId: String): SessionAvailability = when {
+    text == "available" -> SessionAvailability.Available
 
-    text.startsWith("readOnly:") -> ModularPilotAvailability.ReadOnly(
+    text.startsWith("readOnly:") -> SessionAvailability.ReadOnly(
         parityReason(text.removePrefix("readOnly:"), model, settingId),
     )
 
-    text.startsWith("unavailable:") -> ModularPilotAvailability.Unavailable(
+    text.startsWith("unavailable:") -> SessionAvailability.Unavailable(
         parityReason(text.removePrefix("unavailable:"), model, settingId),
     )
 
     else -> error("unknown availability $text for $model/$settingId")
 }
 
-private fun parityReason(name: String, model: String, settingId: String): ModularPilotAvailabilityReason = when (name) {
-    "MODEL_WITHOUT_WRITE" -> ModularPilotAvailabilityReason.MODEL_WITHOUT_WRITE
-    "NOT_REPORTED" -> ModularPilotAvailabilityReason.NOT_REPORTED
-    "WRITE_NOT_ADMITTED" -> ModularPilotAvailabilityReason.WRITE_NOT_ADMITTED
-    "REQUIRES_BOTH_EARBUDS" -> ModularPilotAvailabilityReason.REQUIRES_BOTH_EARBUDS
-    "NO_READ_BACK" -> ModularPilotAvailabilityReason.NO_READ_BACK
-    "NO_DEVICE_STATE" -> ModularPilotAvailabilityReason.NO_DEVICE_STATE
+private fun parityReason(name: String, model: String, settingId: String): SessionAvailabilityReason = when (name) {
+    "MODEL_WITHOUT_WRITE" -> SessionAvailabilityReason.MODEL_WITHOUT_WRITE
+    "NOT_REPORTED" -> SessionAvailabilityReason.NOT_REPORTED
+    "WRITE_NOT_ADMITTED" -> SessionAvailabilityReason.WRITE_NOT_ADMITTED
+    "REQUIRES_BOTH_EARBUDS" -> SessionAvailabilityReason.REQUIRES_BOTH_EARBUDS
+    "NO_READ_BACK" -> SessionAvailabilityReason.NO_READ_BACK
+    "NO_DEVICE_STATE" -> SessionAvailabilityReason.NO_DEVICE_STATE
     else -> error("unknown availability reason $name for $model/$settingId")
 }

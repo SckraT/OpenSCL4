@@ -6,10 +6,10 @@ import javax.inject.Inject
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * Renders the first-launch 1.x profile migration on the pilot screen.
+ * Renders the first-launch 1.x profile migration on the demo screen.
  *
  * The migration belongs to the application, not to the screen: leaving and
- * re-entering the pilot keeps its state, and a failed attempt keeps the 1.x data
+ * re-entering the demo keeps its state, and a failed attempt keeps the 1.x data
  * and offers the explicit Retry action.
  */
 @HiltViewModel

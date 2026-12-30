@@ -1,4 +1,4 @@
-//! Profile library of the Android pilot: the 1.x migration and stored quick presets.
+//! Profile library of the Android client: the 1.x migration and stored quick presets.
 //!
 //! The migration itself is owned by the shared storage layer
 //! ([`openscq30_lib::storage::merge_legacy_profiles`]): it copies the source read-only through the
@@ -7,13 +7,13 @@
 //! rename. A store an earlier 2.0 build wrote keeps winning its own records, so the update carries the
 //! 1.x data into an existing library instead of replacing it. This adapter only translates the shared
 //! merge's typed outcome and errors into the boundary vocabulary the Android client can report, and
-//! reads the migrated store for the pilot's quick presets.
+//! reads the migrated store for the session's quick presets.
 //!
 //! The store names a model by its public code (`A3954`); a Room slot stored by the 1.x client keeps the
 //! 1.x spelling (`SoundcoreA3954`). Both clients resolve a persisted model spelling through the shared
 //! [`openscq30_lib::storage::stored_model_code`] rule, so a slot still resolves by its stored model and
 //! preset name. The stored mode, its strength and the equalizer curve are converted by the shared
-//! [`openscq30_lib::client::saved_presets`] helpers, the same conversions the Desktop pilot uses.
+//! `client::saved_presets` helpers used by the Desktop client.
 
 use std::{collections::HashSet, path::Path};
 
@@ -394,7 +394,7 @@ pub fn stored_quick_preset(
 /// The session request of a stored quick preset, and how many enabled fields stay in the store.
 ///
 /// The projection itself is the shared [`openscq30_lib::client::saved_presets::quick_preset_values`]
-/// rule, so the Android bridge and the Desktop pilot apply a stored 1.x preset the same way: the stored
+/// rule, so the Android bridge and the Desktop client apply a stored 1.x preset the same way: the stored
 /// mode, its manual strength and the equalizer curve become the one measured write the model can confirm,
 /// and every other or unsupported stored field stays in the profile store counted in `omitted`.
 pub fn quick_preset_values(

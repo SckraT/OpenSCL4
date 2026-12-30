@@ -1,8 +1,8 @@
 package com.oppzippy.openscq30.ui
 
-import com.oppzippy.openscq30.features.modular.ModularPilotConnection
-import com.oppzippy.openscq30.features.modular.ModularPilotState
-import com.oppzippy.openscq30.features.modular.ModularPilotView
+import com.oppzippy.openscq30.features.modular.DeviceSessionState
+import com.oppzippy.openscq30.features.modular.SessionConnection
+import com.oppzippy.openscq30.features.modular.SessionView
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
 import com.oppzippy.openscq30.test.MainDispatcherRule
 import io.mockk.every
@@ -34,19 +34,19 @@ class DeviceServiceConnectionTest {
     @MockK
     lateinit var service: DeviceService
 
-    private lateinit var modularPilotStateFlow: MutableStateFlow<ModularPilotState>
+    private lateinit var sessionStateFlow: MutableStateFlow<DeviceSessionState>
     private lateinit var modularTargetAddressFlow: MutableStateFlow<String?>
 
     @Before
     fun setUp() {
-        modularPilotStateFlow = MutableStateFlow(
-            ModularPilotState(
+        sessionStateFlow = MutableStateFlow(
+            DeviceSessionState(
                 sequence = 0,
-                view = ModularPilotView(0, 0, ModularPilotConnection.Closed),
+                view = SessionView(0, 0, SessionConnection.Closed),
             ),
         )
         modularTargetAddressFlow = MutableStateFlow(null)
-        every { service.modularPilotState } returns modularPilotStateFlow
+        every { service.sessionState } returns sessionStateFlow
         every { service.modularTargetAddress } returns modularTargetAddressFlow
     }
 
@@ -54,7 +54,7 @@ class DeviceServiceConnectionTest {
     fun startsDisconnected() {
         val connection = DeviceServiceConnection()
         assertEquals(null, connection.modularTargetAddressFlow.value)
-        assertEquals(null, connection.modularPilotStateFlow.value)
+        assertEquals(null, connection.sessionStateFlow.value)
     }
 
     @Test
@@ -68,7 +68,7 @@ class DeviceServiceConnectionTest {
         modularTargetAddressFlow.value = "second"
 
         assertEquals(null, connection.modularTargetAddressFlow.value)
-        assertEquals(null, connection.modularPilotStateFlow.value)
+        assertEquals(null, connection.sessionStateFlow.value)
         verify(exactly = 0) { service.stopSelf() }
     }
 
@@ -98,7 +98,7 @@ class DeviceServiceConnectionTest {
         connection.onBindingDied(null)
         modularTargetAddressFlow.value = "stale"
         assertEquals(null, connection.modularTargetAddressFlow.value)
-        assertEquals(null, connection.modularPilotStateFlow.value)
+        assertEquals(null, connection.sessionStateFlow.value)
         assertEquals(1, lostBindings)
 
         connection.onNullBinding(null)
@@ -110,18 +110,18 @@ class DeviceServiceConnectionTest {
         val connection = DeviceServiceConnection()
         every { binder.getService() } returns service
         connection.onServiceConnected(null, binder)
-        val ready = ModularPilotState(
+        val ready = DeviceSessionState(
             sequence = 4,
-            view = ModularPilotView(3, 1, ModularPilotConnection.Connecting),
+            view = SessionView(3, 1, SessionConnection.Connecting),
         )
         modularTargetAddressFlow.value = "device"
 
-        modularPilotStateFlow.value = ready
+        sessionStateFlow.value = ready
 
-        connection.modularPilotStateFlow.timeout(10.milliseconds).first { it?.sequence == 4L }
+        connection.sessionStateFlow.timeout(10.milliseconds).first { it?.sequence == 4L }
         connection.modularTargetAddressFlow.timeout(10.milliseconds).first { it == "device" }
         connection.close()
-        assertEquals(null, connection.modularPilotStateFlow.value)
+        assertEquals(null, connection.sessionStateFlow.value)
         assertEquals(null, connection.modularTargetAddressFlow.value)
     }
 }

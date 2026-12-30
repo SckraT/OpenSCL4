@@ -22,11 +22,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.oppzippy.openscq30.actions.addAndConnectToDemoDevice
+import com.oppzippy.openscq30.features.modular.DeviceSessionState
 import com.oppzippy.openscq30.features.modular.ModularDeviceService
-import com.oppzippy.openscq30.features.modular.ModularPilotConnection
-import com.oppzippy.openscq30.features.modular.ModularPilotMode
-import com.oppzippy.openscq30.features.modular.ModularPilotState
 import com.oppzippy.openscq30.features.modular.ModularSessionToken
+import com.oppzippy.openscq30.features.modular.SessionConnection
+import com.oppzippy.openscq30.features.modular.SessionMode
 import com.oppzippy.openscq30.features.modular.snapshot
 import com.oppzippy.openscq30.features.preferences.SoundModesView
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
@@ -85,8 +85,8 @@ class ModularDeviceScreenLifecycleTest : OpenSCQ30RootTestBase() {
             composeRule.onAllNodes(hasContentDescription("%", substring = true)).fetchSemanticsNodes().isNotEmpty(),
         )
         val initial = rootViewModel.modularScreenState.value!!
-        val initialToken = initial.pilotState.sessionToken
-        val initialSequence = initial.pilotState.sequence
+        val initialToken = initial.sessionState.sessionToken
+        val initialSequence = initial.sessionState.sequence
         assertTrue(initialToken != null)
 
         // A real configuration rotation recreates the Activity without touching the service session.
@@ -153,7 +153,7 @@ class ModularDeviceScreenLifecycleTest : OpenSCQ30RootTestBase() {
         composeRule.onNode(hasText("Normal") and isSelectable()).performClick()
         waitForSelected("Normal")
         composeRule.waitUntil(uiTimeoutMillis()) {
-            viewModel().modularScreenState.value!!.pilotState.sequence > beforeWrites.sequence
+            viewModel().modularScreenState.value!!.sessionState.sequence > beforeWrites.sequence
         }
         val afterNormal = requireReadyState(viewModel())
         assertTrue(
@@ -164,7 +164,7 @@ class ModularDeviceScreenLifecycleTest : OpenSCQ30RootTestBase() {
         composeRule.onNode(hasText("Noise canceling") and isSelectable()).performClick()
         waitForSelected("Noise canceling")
         composeRule.waitUntil(uiTimeoutMillis()) {
-            viewModel().modularScreenState.value!!.pilotState.sequence > afterNormal.sequence
+            viewModel().modularScreenState.value!!.sessionState.sequence > afterNormal.sequence
         }
         val restored = requireReadyState(viewModel())
         assertEquals("restoring the original mode kept the same session", initialToken, restored.sessionToken)
@@ -213,7 +213,7 @@ class ModularDeviceScreenLifecycleTest : OpenSCQ30RootTestBase() {
                 )
             }
             published = awaitRootState(rootViewModel) { state ->
-                state.sequence > initial.sequence && state.snapshot()?.mode == ModularPilotMode.NORMAL
+                state.sequence > initial.sequence && state.snapshot()?.mode == SessionMode.NORMAL
             }
             assertEquals("a background update keeps the same session", initialToken, published.sessionToken)
             assertTrue(
@@ -314,7 +314,7 @@ class ModularDeviceScreenLifecycleTest : OpenSCQ30RootTestBase() {
         waitForNode(hasText(getString(R.string.sound_device_modes_headline)))
         composeRule.onNode(hasText("Normal") and isSelectable()).performClick()
         val afterMode = awaitRootState(rootViewModel) { state ->
-            state.sequence > afterSecondPreset.sequence && state.snapshot()?.mode == ModularPilotMode.NORMAL
+            state.sequence > afterSecondPreset.sequence && state.snapshot()?.mode == SessionMode.NORMAL
         }
         assertEquals("the mode change keeps the confirmed equalizer curve", secondCurve, afterMode.confirmedCurve())
         assertEquals(initialToken, afterMode.sessionToken)
@@ -336,23 +336,23 @@ class ModularDeviceScreenLifecycleTest : OpenSCQ30RootTestBase() {
         ModularLifecycleEntryPoint::class.java,
     ).modularDeviceService()
 
-    private fun awaitReady(viewModel: OpenSCQ30RootViewModel): ModularPilotState = awaitRootState(viewModel) { state ->
-        state.view.connection is ModularPilotConnection.Ready
+    private fun awaitReady(viewModel: OpenSCQ30RootViewModel): DeviceSessionState = awaitRootState(viewModel) { state ->
+        state.view.connection is SessionConnection.Ready
     }
 
-    private fun requireReadyState(viewModel: OpenSCQ30RootViewModel): ModularPilotState =
-        viewModel.modularScreenState.value?.pilotState
-            ?.takeIf { it.view.connection is ModularPilotConnection.Ready }
+    private fun requireReadyState(viewModel: OpenSCQ30RootViewModel): DeviceSessionState =
+        viewModel.modularScreenState.value?.sessionState
+            ?.takeIf { it.view.connection is SessionConnection.Ready }
             ?: error("the modular screen is not showing a confirmed state")
 
     private fun awaitRootState(
         viewModel: OpenSCQ30RootViewModel,
         timeoutMillis: Long = uiTimeoutMillis(),
-        predicate: (ModularPilotState) -> Boolean,
-    ): ModularPilotState {
+        predicate: (DeviceSessionState) -> Boolean,
+    ): DeviceSessionState {
         val deadline = System.nanoTime() + timeoutMillis * 1_000_000
         while (System.nanoTime() < deadline) {
-            val state = viewModel.modularScreenState.value?.pilotState
+            val state = viewModel.modularScreenState.value?.sessionState
             if (state != null && predicate(state)) return state
             Thread.sleep(20)
         }
@@ -365,7 +365,7 @@ class ModularDeviceScreenLifecycleTest : OpenSCQ30RootTestBase() {
         composeRule.runOnIdle { composeRule.activity.requestedOrientation = requestedOrientation }
         composeRule.waitUntil(uiTimeoutMillis()) {
             composeRule.activity.resources.configuration.orientation == configurationOrientation &&
-                viewModel().modularScreenState.value?.pilotState?.view?.connection is ModularPilotConnection.Ready
+                viewModel().modularScreenState.value?.sessionState?.view?.connection is SessionConnection.Ready
         }
         composeRule.waitForIdle()
         waitForNode(hasText(getString(R.string.sound_overview_customize)))
@@ -386,7 +386,7 @@ class ModularDeviceScreenLifecycleTest : OpenSCQ30RootTestBase() {
         }
     }
 
-    private fun ModularPilotState.confirmedCurve(): List<Short>? {
+    private fun DeviceSessionState.confirmedCurve(): List<Short>? {
         val snapshot = snapshot() ?: return null
         val entry = snapshot.catalog.firstOrNull { it.settingId == "volumeAdjustments" } ?: return null
         return (entry.setting as? Setting.EqualizerSetting)?.value

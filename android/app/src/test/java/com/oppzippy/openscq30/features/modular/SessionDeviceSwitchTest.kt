@@ -26,7 +26,7 @@ import org.junit.Test
  * model name is the only device identity a surface may show; the test also asserts that no address or serial
  * number appears in the widget representation.
  */
-class ModularPilotDeviceSwitchTest {
+class SessionDeviceSwitchTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val sessions = FakeModularSessions(
         models = listOf("A3954", "A3062"),
@@ -53,38 +53,38 @@ class ModularPilotDeviceSwitchTest {
         openSession(expectedSessions = 1)
         val first = awaitReady("A3954")
         assertEquals("A3954", first.deviceLabel)
-        val firstPublish = coordinator.pilotState.value
+        val firstPublish = coordinator.sessionState.value
         // The fake first session reports a later connection generation; the replacement starts from one
         // again, exactly like a new SessionRunner.
         assertEquals(2L, firstPublish.view.generation)
         assertEquals(
             SettingWidgetState.Modular(
-                publicationProcess = ModularPilotProcess.id,
+                publicationProcess = DeviceActionProcess.id,
                 deviceName = "A3954",
                 firmware = "04.29",
-                mode = ModularPilotMode.NOISE_CANCELING.name,
+                mode = SessionMode.NOISE_CANCELING.name,
                 equalizerGains = first.equalizerGains,
                 ldac = false,
                 connection = MODULAR_CONNECTION_READY,
                 sequence = firstPublish.sequence,
             ),
-            first.toWidgetState(revision = ModularPilotSurfaceRevision(firstPublish.sequence, null)),
+            first.toWidgetState(revision = DeviceSurfaceRevision(firstPublish.sequence, null)),
         )
 
         coordinator.disconnectSession()
-        awaitSurface { it is ModularPilotSurface.Inactive }
+        awaitSurface { it is DeviceSurface.Inactive }
 
         openSession(expectedSessions = 2)
         val second = awaitReady("A3062")
         assertEquals("A3062", second.deviceLabel)
-        assertEquals(ModularPilotMode.NOISE_CANCELING, second.mode)
-        val switchedPublish = coordinator.pilotState.value
+        assertEquals(SessionMode.NOISE_CANCELING, second.mode)
+        val switchedPublish = coordinator.sessionState.value
         // The replacement restarts the connection generation from one; the surface sequence keeps growing,
         // so the surface can still order the new session after the old one.
         assertEquals(1L, switchedPublish.view.generation)
         assertTrue(switchedPublish.sequence > firstPublish.sequence)
         val switched = second.toWidgetState(
-            revision = ModularPilotSurfaceRevision(switchedPublish.sequence, null),
+            revision = DeviceSurfaceRevision(switchedPublish.sequence, null),
         ) as SettingWidgetState.Modular
         assertEquals("A3062", switched.deviceName)
         assertEquals(switchedPublish.sequence, switched.sequence)
@@ -93,19 +93,19 @@ class ModularPilotDeviceSwitchTest {
         // A delayed revision of the replaced A3954 session must not overwrite the A3062 surface.
         val previous = sessions.created.first()
         previous.deliverToListener(
-            ModularPilotViewBuilder.ready(
+            SessionViewBuilder.ready(
                 model = "A3954",
                 revision = previous.current.revision + 1uL,
             ),
         )
         withTimeout(10.seconds) {
-            while (sink.surfaces.last() !is ModularPilotSurface.Ready ||
-                (sink.surfaces.last() as ModularPilotSurface.Ready).deviceLabel != "A3062"
+            while (sink.surfaces.last() !is DeviceSurface.Ready ||
+                (sink.surfaces.last() as DeviceSurface.Ready).deviceLabel != "A3062"
             ) {
                 delay(5)
             }
         }
-        assertEquals("A3062", (sink.surfaces.last() as ModularPilotSurface.Ready).deviceLabel)
+        assertEquals("A3062", (sink.surfaces.last() as DeviceSurface.Ready).deviceLabel)
     }
 
     /** Requests a session and publishes the fake bridge's confirmed state once it subscribed. */
@@ -124,9 +124,9 @@ class ModularPilotDeviceSwitchTest {
         bridge.emitReady()
     }
 
-    private suspend fun awaitReady(model: String): ModularPilotSurface.Ready = withTimeout(30.seconds) {
+    private suspend fun awaitReady(model: String): DeviceSurface.Ready = withTimeout(30.seconds) {
         while (true) {
-            val ready = sink.surfaces.lastOrNull() as? ModularPilotSurface.Ready
+            val ready = sink.surfaces.lastOrNull() as? DeviceSurface.Ready
             if (ready?.deviceLabel == model) {
                 return@withTimeout ready
             }
@@ -135,7 +135,7 @@ class ModularPilotDeviceSwitchTest {
         error("unreachable")
     }
 
-    private suspend fun awaitSurface(predicate: (ModularPilotSurface) -> Boolean) = withTimeout(30.seconds) {
+    private suspend fun awaitSurface(predicate: (DeviceSurface) -> Boolean) = withTimeout(30.seconds) {
         while (true) {
             if (sink.surfaces.lastOrNull()?.let(predicate) == true) {
                 return@withTimeout
@@ -146,6 +146,6 @@ class ModularPilotDeviceSwitchTest {
 }
 
 /** Builds a binding view for the fake bridge delivery a test needs. */
-private object ModularPilotViewBuilder {
+private object SessionViewBuilder {
     fun ready(model: String, revision: ULong) = readyView(revision = revision, model = model)
 }

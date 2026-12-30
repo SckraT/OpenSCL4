@@ -327,8 +327,8 @@ class ModularA3909BatteryTest {
         variant: StateVariant,
     ) {
         // The standard Compose screen consumes this content model, not a Kotlin copy of the state.
-        val pilot = snapshot.toPilotSnapshot()
-        val content = pilot.toDeviceSettingsContent()
+        val current = snapshot.toSessionSnapshot()
+        val content = current.toDeviceSettingsContent()
         assertNull(
             "$context: Compose content does not invent controls for battery rows",
             content.controls.entries.firstOrNull {
@@ -368,9 +368,9 @@ class ModularA3909BatteryTest {
         )
 
         // The widget projection filters the shared catalog through the same presentation rule.
-        val surface = view.toPilotView().toSurface()
-        assertTrue("$context: the Ready view projects to a Ready surface", surface is ModularPilotSurface.Ready)
-        val readySurface = surface as ModularPilotSurface.Ready
+        val surface = view.toSessionView().toSurface()
+        assertTrue("$context: the Ready view projects to a Ready surface", surface is DeviceSurface.Ready)
+        val readySurface = surface as DeviceSurface.Ready
         val selected = listOf("batteryLevelLeft", "batteryLevelRight", "batteryLevel", "twsStatus")
         val widgetRows = modularWidgetRows(selected, readySurface)
         val expectedWidgetIds = buildList {

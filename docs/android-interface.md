@@ -60,12 +60,18 @@ responsiveness while synchronous native reads are blocked.
 `SoundNavigationTest` exercises real demo-device writes and connection-preserving
 Back navigation. Existing device-setting, migration and notification tests use
 the new interface paths.
-The modular pilot's JVM tests cover the virtual A3954 session through the UniFFI
+The standard device screen and the demo observe one `AutoConnectCoordinator.sessionState` flow.
+Only the device-list settings route `DemoSession` opens `DemoSessionScreen` for the virtual A3954.
+`DemoSessionViewModel` asks the coordinator to switch targets on explicit entry. A failed saved
+selection stays on its own target. If a saved device takes over later, the demo hides its data
+and controls. Restoring that destination cannot take the session back from the saved device.
+
+The JVM tests cover the virtual A3954 session through the UniFFI
 bridge: the confirmed battery and mode snapshot, the typed change and restore
-results, keeping the session when the screen is left, re-subscribing to the
-service on re-entry, releasing the subscription when the service is closed, and
+results, keeping the session when the screen is left, observing the same
+subscription on re-entry, releasing the subscription when the service is closed, and
 releasing it from inside the listener callback. The same shared state flow feeds
-the pilot's Compose screen, notification, settings widget and LDAC tile. The
+both Compose screens, notification, settings widget and LDAC tile. The
 projection carries the confirmed model, firmware, battery, sound mode,
 equalizer curve and LDAC flag together with the write admission the Rust adapter
 derives from the shared core; the screen renders the mode options, curve and
@@ -76,7 +82,7 @@ never reaches a surface, and no surface representation carries a MAC address or
 serial number: the card shows the model and firmware, the widget uses the
 public model code (or its localized fallback name) and the notification shows
 the same model. The notification and the widget offer explicit Disconnect and
-Retry actions that go through the modular action receiver to the same coordinator
+Retry actions that go through the private `DeviceActionReceiver` to the same coordinator
 that owns opening and reconnecting; the resulting typed state is published
 through the shared flow and updates every surface. The notification reuses the
 device service channel and notification id. Revisions are ordered by
@@ -84,7 +90,7 @@ the coordinator's monotonic surface sequence rather than by the per-connection
 generation, so a replaced session that restarts its generation from one is still
 the newest revision and a delayed revision or write result is dropped. The
 settings projection only translates the shared core's public capabilities,
-confirmed-state predicates and typed errors; the pilot offers no writable
+confirmed-state predicates and typed errors; the session offers no writable
 transparency position because the core names none. The quick-preset action
 captures the confirmed fields and applies them through `ApplyQuickPreset`; named
 quick presets with stored slots remain the existing storage path and the 1.x
@@ -94,15 +100,17 @@ The presenter publishes the inactive surface until a session supplies a fresh re
 ### Closed mode: one service state for Compose, notification, widget and tile (#430)
 
 The standard screen, the device notification, the settings widget and the LDAC
-tile all read the one `AutoConnectCoordinator.pilotState` that the service's single UniFFI
-subscription publishes. `ModularPilotSurfacePresenter` maps each monotonic surface revision once and
-hands it to `AndroidModularPilotSurfaceSink`: the notification is built by `ModularDeviceNotification`
+tile all read the one `AutoConnectCoordinator.sessionState` that the service's single UniFFI
+subscription publishes. `DeviceSurfacePresenter` maps each monotonic surface revision once and
+hands it to `AndroidDeviceSurfaceSink`: the notification is built by `ModularDeviceNotification`
 from the confirmed snapshot (mode, LDAC and the configured featured settings of
 `ModularSnapshot.catalog`, plus quick-preset buttons from the stored slots of the model); the widget
 state gains the session revision and, per placed widget, the configured rows `modularWidgetRows`
-from the same catalog; the LDAC tile state carries the session revision. A notification or widget
-action carries the surface sequence, session generation and session revision
-(`ModularPilotActionRequest`): a disconnect, retry, quick preset or setting write is ignored when its
+from the same catalog; the LDAC tile state carries the session revision. Both senders create
+`DeviceActionRequest` with the process ID, surface sequence, open ID and snapshot revision.
+The private receiver checks the `openscl4://device-action/v1/` URI against those extras.
+The URI also distinguishes the typed setting value and the stored preset revision, so two requests
+with the same Android request code cannot inherit one another's extras. An action is ignored when its
 sequence or revision is no longer the displayed one, and `writeSetting`/`applyStoredQuickPreset`
 re-check the token and revision before any frame; the Rust stored-preset command takes the session
 token and expected revision and refuses `StaleSession`/`StaleRevision` before it reads the store or
@@ -113,7 +121,7 @@ configured rows from the last confirmed catalog as read-only. `INFORMATION` rows
 without controls (`WidgetSetting.Information`); unavailable or read-only actions are blocked.
 
 The foreground service republishes the current notification through
-`ModularPilotSurfacePresenter.refresh()` on start and when notification permission is granted.
+`DeviceSurfacePresenter.refresh()` on start and when notification permission is granted.
 The widget reads configuration from the active catalog. Its existing per-model
 `settingIdsKey`, compact layout and notification slots survive updates. When disconnected
 it reads saved devices from the catalog, without storing addresses in the display cache.
@@ -174,7 +182,7 @@ quick presets whose model and name the store does not have yet are merged into i
 while every record an earlier 2.0 build already saved wins a conflict; a repeated
 start adds nothing and leaves the store untouched. A completed import is marked
 with a versioned `profiles-migration.json` next to the store, so an existing
-`profiles.json` that a pilot build saved first is not mistaken for a finished
+`profiles.json` that an earlier build saved first is not mistaken for a finished
 migration, and so a marker of the first format that never recorded a merge is
 re-run and rewritten instead of being trusted. A marker write that fails after the
 store was published keeps the import failed with its typed cause and its Retry,
@@ -189,7 +197,7 @@ through the shared stored-model-code rule, which is the public code of a known
 model and the verbatim name of an unknown one, and the same rule wrote the store's
 keys, so a slot saved by 1.x resolves before and after the import. The bridge
 applies the stored sound mode, its level and the equalizer through the shared
-saved-preset conversions the Desktop pilot uses, and the pilot reports how many
+saved-preset conversions the Desktop client uses, and the demo reports how many
 stored 1.x fields stay outside its projection; a model that writes only the mode
 reports a stored level as such an omitted field instead of applying it. The
 retained 1.x database remains a recovery source; the active copy keeps saved devices
@@ -278,7 +286,7 @@ Only its synchronized state can restore control.
 A settled `ReadOnly` session without a snapshot opens its reason screen. Retrying
 there starts a new attempt to identify the device.
 `DeviceService` exposes the shared
-`ModularPilotState` flow for the standard screen (#424), keeps the session when the
+`DeviceSessionState` flow for the standard screen (#424), keeps the session when the
 screen is left, and releases the subscription, the command queue and the socket when
 the service stops. Addresses and serial numbers stay out of logs, errors and the UI.
 The Sources screen alone can display sanitized source names under
@@ -289,7 +297,7 @@ and saved-device discovery. Instrumented tests need a separate device run.
 ## Closed-mode standard screen
 
 A saved-device selection opens the standard device card backed by
-`DeviceService.modularPilotState` through `DeviceServiceConnection`. The
+`DeviceService.sessionState` through `DeviceServiceConnection`. The
 service's in-process target address (`DeviceService.modularTargetAddress`) identifies which saved
 record the service selected. The coordinator publishes an opaque saved-target identity
 with each revision, including during discovery and for saved demos. Its only operation
@@ -542,7 +550,7 @@ sound-mode strengths from every published confirmed snapshot and from the state 
 write builds on, so an externally changed strength is restored instead of a stale one. An unknown
 model remains a read-only connection with no catalog and no write. The Kotlin
 `ModularDeviceService.writeSetting` wrapper takes the typed `Value` and the displayed token and
-revision; `ModularPilotSnapshot.catalog` maps the same rows into the pilot vocabulary. The
+revision; `SessionSnapshot.catalog` maps the same rows into the session vocabulary. The
 service's configured profile store (`setProfileStore`; the Android context constructor points it at
 `profiles.json` beside the retained 1.x snapshot) supplies `Readout.profiles`: with no store
 configured the local rows stay absent, while a configured store publishes the model's saved profiles
@@ -674,7 +682,7 @@ The refreshed list reconciles the applied mark by name and record
 version, so a delayed delete cannot clear a newly applied version with the same name. Leaving Ready
 retires pending applications even if the last confirmed snapshot, token and generation remain visible.
 
-The pilot publishes action results and typed failures only for the displayed model, session token
+The session publishes action results and typed failures only for the displayed model, session token
 and connection generation that started the action. Replacing the connection clears previous results.
 
 ## Last applied preset across Android surfaces

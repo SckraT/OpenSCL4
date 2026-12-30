@@ -1,13 +1,13 @@
 package com.oppzippy.openscq30.features.autoconnect
 
 import com.oppzippy.openscq30.features.modular.DISCONNECTED_FAILURE
+import com.oppzippy.openscq30.features.modular.DemoSessionUiState
 import com.oppzippy.openscq30.features.modular.FakeModularSessions
 import com.oppzippy.openscq30.features.modular.ModularDeviceService
-import com.oppzippy.openscq30.features.modular.ModularPilotUiState
 import com.oppzippy.openscq30.features.modular.ModularSessionNotOpenException
 import com.oppzippy.openscq30.features.modular.failedView
 import com.oppzippy.openscq30.features.modular.snapshot
-import com.oppzippy.openscq30.features.modular.toPilotView
+import com.oppzippy.openscq30.features.modular.toSessionView
 import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
 import com.oppzippy.openscq30.features.phonelink.FakePhoneLinkMonitor
 import com.oppzippy.openscq30.features.phonelink.PhoneLinkSignals
@@ -137,7 +137,7 @@ class AutoConnectCoordinatorTargetTest {
         fixture.bridges.last().emitReady()
         runCurrent()
         assertTrue(writable(fixture.coordinator))
-        val firstTargetKey = fixture.coordinator.pilotState.value.targetKey
+        val firstTargetKey = fixture.coordinator.sessionState.value.targetKey
         val first = fixture.bridges.last()
 
         fixture.coordinator.requestSavedDeviceOpen(OTHER_ADDRESS)
@@ -152,9 +152,9 @@ class AutoConnectCoordinatorTargetTest {
         assertEquals(1, second.openRealCount)
         assertEquals(0, second.openDemoCount)
         assertEquals(OTHER_ADDRESS.lowercase(), second.openRealTargets.single().macAddress)
-        val secondTargetKey = fixture.coordinator.pilotState.value.targetKey
+        val secondTargetKey = fixture.coordinator.sessionState.value.targetKey
         assertTrue("the new campaign publishes a new target key", secondTargetKey > firstTargetKey)
-        assertEquals(null, fixture.coordinator.pilotState.value.sessionToken)
+        assertEquals(null, fixture.coordinator.sessionState.value.sessionToken)
         assertEquals(
             listOf("openReal", "subscribe", "close", "destroy", "openReal", "subscribe"),
             fixture.bridges.events,
@@ -254,7 +254,7 @@ class AutoConnectCoordinatorTargetTest {
         runCurrent()
         assertTrue(writable(fixture.coordinator))
 
-        fixture.coordinator.requestSessionReopen(expectedRevision = fixture.coordinator.pilotState.value.sequence)
+        fixture.coordinator.requestSessionReopen(expectedRevision = fixture.coordinator.sessionState.value.sequence)
         runCurrent()
 
         assertEquals("the previous socket is released before a fresh session opens", 2, fixture.bridges.created.size)
@@ -284,7 +284,7 @@ class AutoConnectCoordinatorTargetTest {
         assertEquals("the automatic recovery attempt started", 2, fixture.bridges.created.size)
         val automaticAttempt = fixture.bridges.last()
 
-        fixture.coordinator.requestSessionReopen(expectedRevision = fixture.coordinator.pilotState.value.sequence)
+        fixture.coordinator.requestSessionReopen(expectedRevision = fixture.coordinator.sessionState.value.sequence)
         runCurrent()
 
         assertTrue("the superseded automatic attempt is released", automaticAttempt.closeCount > 0)
@@ -308,7 +308,7 @@ class AutoConnectCoordinatorTargetTest {
 
         fixture.bridges.emitFailure()
         runCurrent()
-        fixture.coordinator.requestSessionReopen(expectedRevision = fixture.coordinator.pilotState.value.sequence)
+        fixture.coordinator.requestSessionReopen(expectedRevision = fixture.coordinator.sessionState.value.sequence)
         runCurrent()
 
         val retrying = fixture.coordinator.sessionView.value.connection as? ModularConnection.Reconnecting
@@ -473,7 +473,7 @@ class AutoConnectCoordinatorTargetTest {
         fixture.bridges.last().emitReady()
         runCurrent()
         assertTrue(writable(fixture.coordinator))
-        val staleRevision = fixture.coordinator.pilotState.value.sequence - 1
+        val staleRevision = fixture.coordinator.sessionState.value.sequence - 1
 
         fixture.coordinator.requestSessionReopen(expectedRevision = staleRevision)
         runCurrent()
@@ -489,12 +489,12 @@ class AutoConnectCoordinatorTargetTest {
         runCurrent()
         fixture.bridges.last().emitReady()
         runCurrent()
-        val first = fixture.coordinator.pilotState.value
+        val first = fixture.coordinator.sessionState.value
 
         fixture.coordinator.requestSavedDeviceOpen(ADDRESS)
         runCurrent()
 
-        val republished = fixture.coordinator.pilotState.value
+        val republished = fixture.coordinator.sessionState.value
         assertEquals("the active target keeps its one socket", 1, fixture.bridges.created.size)
         assertTrue("the reattach publishes a fresh surface sequence", republished.sequence > first.sequence)
         assertTrue("the reattach publishes a fresh campaign key", republished.targetKey > first.targetKey)
@@ -703,7 +703,7 @@ class AutoConnectCoordinatorTargetTest {
         fixture.bridges.last().emitReady()
         runCurrent()
         assertTrue(writable(fixture.coordinator))
-        val tokenA = fixture.coordinator.pilotState.value.sessionToken
+        val tokenA = fixture.coordinator.sessionState.value.sessionToken
         assertTrue("the ready session has a token", tokenA != null)
 
         fixture.bridges.emitFailure()
@@ -713,7 +713,7 @@ class AutoConnectCoordinatorTargetTest {
         runCurrent()
         val lost = fixture.coordinator.sessionView.value.connection as ModularConnection.Failed
         assertEquals(snapshot(), lost.lastConfirmed)
-        assertEquals(tokenA, fixture.coordinator.pilotState.value.sessionToken)
+        assertEquals(tokenA, fixture.coordinator.sessionState.value.sessionToken)
 
         fixture.coordinator.requestSavedDeviceOpen(OTHER_ADDRESS)
         runCurrent()
@@ -722,7 +722,7 @@ class AutoConnectCoordinatorTargetTest {
         assertEquals(
             "the token of the lost device must not survive the switch",
             null,
-            fixture.coordinator.pilotState.value.sessionToken,
+            fixture.coordinator.sessionState.value.sessionToken,
         )
         val second = fixture.bridges.last()
         assertEquals(OTHER_ADDRESS.lowercase(), second.openRealTargets.single().macAddress)
@@ -734,7 +734,7 @@ class AutoConnectCoordinatorTargetTest {
         runCurrent()
         val failed = fixture.coordinator.sessionView.value.connection as ModularConnection.Failed
         assertEquals(null, failed.lastConfirmed)
-        assertEquals(null, fixture.coordinator.pilotState.value.sessionToken)
+        assertEquals(null, fixture.coordinator.sessionState.value.sessionToken)
     }
 
     @Test
@@ -754,7 +754,7 @@ class AutoConnectCoordinatorTargetTest {
         runCurrent()
         assertTrue(writable(fixture.coordinator))
         val first = fixture.bridges.last()
-        val firstTargetKey = fixture.coordinator.pilotState.value.targetKey
+        val firstTargetKey = fixture.coordinator.sessionState.value.targetKey
 
         fixture.coordinator.requestSavedDeviceOpen(OTHER_ADDRESS)
         runCurrent()
@@ -762,10 +762,10 @@ class AutoConnectCoordinatorTargetTest {
         val failed = fixture.coordinator.sessionView.value.connection as ModularConnection.Failed
         assertEquals(ACCESS_DENIED, failed.failure)
         assertEquals(null, failed.lastConfirmed)
-        assertEquals(null, fixture.coordinator.pilotState.value.sessionToken)
+        assertEquals(null, fixture.coordinator.sessionState.value.sessionToken)
         assertTrue(
             "a refused new target also advances the campaign key",
-            fixture.coordinator.pilotState.value.targetKey > firstTargetKey,
+            fixture.coordinator.sessionState.value.targetKey > firstTargetKey,
         )
         assertEquals(1, first.closeCount)
         assertFalse(fixture.service.isOpen)
@@ -876,7 +876,7 @@ class AutoConnectCoordinatorTargetTest {
         assertTrue(writable(fixture.coordinator))
 
         // The phone link returned and the coordinator is reopening the same target.
-        fixture.coordinator.requestSessionReopen(expectedRevision = fixture.coordinator.pilotState.value.sequence)
+        fixture.coordinator.requestSessionReopen(expectedRevision = fixture.coordinator.sessionState.value.sequence)
         runCurrent()
         assertEquals("the phone link return opened one fresh attempt", 2, fixture.bridges.created.size)
         val recovering = fixture.bridges.last()
@@ -987,7 +987,7 @@ class AutoConnectCoordinatorTargetTest {
         val first = fixture.bridges.last()
         first.emitReady()
         runCurrent()
-        val previousToken = coordinator.pilotState.value.sessionToken
+        val previousToken = coordinator.sessionState.value.sessionToken
         val confirmed = (coordinator.sessionView.value.connection as ModularConnection.Ready).snapshot
 
         // Android Settings disconnects both audio profiles. No ACL or RFCOMM loss is reported.
@@ -1014,7 +1014,7 @@ class AutoConnectCoordinatorTargetTest {
         runCurrent()
         assertEquals("no opening or retry while audio is disconnected", 1, fixture.bridges.created.size)
 
-        val waitingRevision = coordinator.pilotState.value.sequence
+        val waitingRevision = coordinator.sessionState.value.sequence
         monitor.signals.value = linked
         coordinator.requestSessionReopen(expectedRevision = waitingRevision, fromPhoneLinkReturn = true)
         coordinator.requestSavedDeviceOpen(ADDRESS, fromSystemEvent = true)
@@ -1028,7 +1028,7 @@ class AutoConnectCoordinatorTargetTest {
         fixture.bridges.last().emitReady()
         runCurrent()
         assertTrue(writable(coordinator))
-        assertTrue(previousToken != coordinator.pilotState.value.sessionToken)
+        assertTrue(previousToken != coordinator.sessionState.value.sessionToken)
     }
 
     @Test
@@ -1043,7 +1043,7 @@ class AutoConnectCoordinatorTargetTest {
         val first = fixture.bridges.last()
         first.emitReady()
         runCurrent()
-        val previousToken = coordinator.pilotState.value.sessionToken
+        val previousToken = coordinator.sessionState.value.sessionToken
 
         // A codec transition can finish before the StateFlow collector gets another turn.
         val disconnected = linked.copy(
@@ -1064,7 +1064,7 @@ class AutoConnectCoordinatorTargetTest {
         runCurrent()
         assertEquals("the cancelled grace timer cannot open or close another session", 2, fixture.bridges.created.size)
         assertTrue(writable(coordinator))
-        assertTrue(previousToken != coordinator.pilotState.value.sessionToken)
+        assertTrue(previousToken != coordinator.sessionState.value.sessionToken)
     }
 
     @Test
@@ -1078,7 +1078,7 @@ class AutoConnectCoordinatorTargetTest {
         val first = fixture.bridges.last()
         first.emitReady()
         runCurrent()
-        val token = requireNotNull(fixture.coordinator.pilotState.value.sessionToken)
+        val token = requireNotNull(fixture.coordinator.sessionState.value.sessionToken)
 
         val write = backgroundScope.async(start = CoroutineStart.UNDISPATCHED) {
             runCatching { fixture.service.setLdac(true, token) }
@@ -1281,7 +1281,7 @@ class AutoConnectCoordinatorTargetTest {
             service.sessionView.value.connection is ModularConnection.Ready
 
     private fun writable(coordinator: AutoConnectCoordinator): Boolean =
-        ModularPilotUiState(view = coordinator.sessionView.value.toPilotView()).canChangeMode
+        DemoSessionUiState(view = coordinator.sessionView.value.toSessionView()).canChangeMode
 
     private data class Fixture(
         val bridges: FakeModularSessions,

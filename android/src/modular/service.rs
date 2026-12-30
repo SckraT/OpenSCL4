@@ -112,7 +112,7 @@ impl Drop for ModularSessionSubscription {
     }
 }
 
-/// Bridge service that owns the modular session of the Android pilot.
+/// Bridge service that owns the modular session of the Android client.
 #[derive(uniffi::Object)]
 pub struct ModularSessionService {
     inner: Arc<Inner>,
@@ -689,7 +689,7 @@ impl ModularSessionService {
     ///
     /// The preset is resolved by model and exact name from the migrated profile
     /// store, so a Room slot keeps resolving with the model and name it stored.
-    /// Only the fields the pilot projection expresses are written: the stored
+    /// Only the fields the session projection expresses are written: the stored
     /// sound mode and equalizer. Every other enabled 1.x field stays in the
     /// store and is counted in [`ModularStoredPresetApply::omitted_fields`].
     /// A preset of another model than the confirmed connection is refused before
