@@ -1204,8 +1204,8 @@ class ClosedModeSystemSurfacesRobolectricTest {
     }
 
     @Test
-    fun quickPresetIntentIdentityAndParcelExtrasKeepTheirStoredRevision() {
-        val oldIntent = DeviceActionReceiver.quickPresetIntent(
+    fun applyStoredQuickPresetIntentIdentityAndParcelExtrasKeepTheirStoredRevision() {
+        val oldIntent = DeviceActionReceiver.applyStoredQuickPresetIntent(
             context,
             sequence = 7L,
             openId = 3L,
@@ -1214,7 +1214,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
             presetName = "Поездка",
             presetRevision = 4L,
         )
-        val sameIntent = DeviceActionReceiver.quickPresetIntent(
+        val sameIntent = DeviceActionReceiver.applyStoredQuickPresetIntent(
             context,
             sequence = 7L,
             openId = 3L,
@@ -1223,7 +1223,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
             presetName = "Поездка",
             presetRevision = 4L,
         )
-        val newerIntent = DeviceActionReceiver.quickPresetIntent(
+        val newerIntent = DeviceActionReceiver.applyStoredQuickPresetIntent(
             context,
             sequence = 7L,
             openId = 3L,
@@ -1314,7 +1314,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
 
         // A record of a store written before record versions existed carries version 0, which is a
         // real version and not the absent sentinel.
-        val zeroVersionIntent = DeviceActionReceiver.quickPresetIntent(
+        val zeroVersionIntent = DeviceActionReceiver.applyStoredQuickPresetIntent(
             context,
             sequence = 7L,
             openId = 3L,
@@ -1340,7 +1340,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
      * R11: an old notification button after the record was edited.
      *
      * The broadcast entry point is substituted: `DeviceActionHandler` and
-     * `applySurfaceQuickPreset` stand in for `DeviceActionReceiver.onReceive`, which needs a
+     * `applyStoredQuickPreset` stand in for `DeviceActionReceiver.onReceive`, which needs a
      * Hilt-injected component this host-JVM check deliberately runs without. Everything below the
      * entry point is production code, and the intent is the one the real notification builder made.
      */
@@ -1394,8 +1394,8 @@ class ClosedModeSystemSurfacesRobolectricTest {
                 processId = oldRequest.processId,
                 disconnect = {},
                 retry = {},
-                quickPreset = { request ->
-                    applied = applySurfaceQuickPreset(request, library, applications)
+                applyStoredQuickPreset = { request ->
+                    applied = applyStoredQuickPreset(request, library, applications)
                 },
                 currentSnapshotRevision = { revision.snapshotRevision },
                 currentOpenId = { token.openId },
@@ -1516,8 +1516,8 @@ class ClosedModeSystemSurfacesRobolectricTest {
                 processId = request.processId,
                 disconnect = {},
                 retry = {},
-                quickPreset = { queued ->
-                    applied = applySurfaceQuickPreset(queued, library, applications)
+                applyStoredQuickPreset = { queued ->
+                    applied = applyStoredQuickPreset(queued, library, applications)
                 },
                 currentSnapshotRevision = { revision.snapshotRevision },
                 currentOpenId = { token.openId },

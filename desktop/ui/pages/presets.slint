@@ -105,7 +105,7 @@ component PresetCardView inherits Rectangle {
                 has-icon: true;
                 icon: root.applied ? Icons.check : Icons.bolt;
                 enabled: root.card.enabled-count > 0 && !root.applied;
-                clicked => { Actions.apply-preset(root.card.target.name); }
+                clicked => { Actions.apply-stored-quick-preset(root.card.target.name); }
             }
             Button {
                 text: @tr("Edit");
@@ -257,7 +257,7 @@ export component CreatePresetDialog inherits DialogFrame {
                 label: @tr("Name");
                 placeholder: @tr("For example, for work");
                 edited => { AppState.preset-create-problem = 0; }
-                accepted => { Actions.preset-create(name.text, AppState.preset-create-problem == 2); }
+                accepted => { Actions.save-quick-preset(name.text, AppState.preset-create-problem == 2); }
                 init => { self.focus(); }
             }
             if AppState.preset-create-problem == 1: Text {
@@ -282,7 +282,7 @@ export component CreatePresetDialog inherits DialogFrame {
                 kind: ButtonKind.primary;
                 has-icon: true;
                 icon: AppState.preset-create-problem == 2 ? Icons.refresh : Icons.plus;
-                clicked => { Actions.preset-create(name.text, AppState.preset-create-problem == 2); }
+                clicked => { Actions.save-quick-preset(name.text, AppState.preset-create-problem == 2); }
             }
         }
     }
@@ -298,7 +298,7 @@ component FieldRowView inherits Rectangle {
     accessible-label: field.label;
     accessible-checkable: true;
     accessible-checked: field.enabled;
-    accessible-action-default => { Actions.preset-toggle(field.target, field.id, !field.enabled); }
+    accessible-action-default => { Actions.set-quick-preset-field-enabled(field.target, field.id, !field.enabled); }
     DialogItemFocus { viewport-height: root.viewport-height; activated => { root.accessible-action-default(); } }
     touch := TouchArea {
         mouse-cursor: pointer;
@@ -423,7 +423,7 @@ export component DeletePresetDialog inherits ConfirmDialog {
     action-label: @tr("Delete");
     cancel => { AppState.deleting-preset = { name: "", token: "" }; }
     confirm => {
-        Actions.preset-delete(AppState.deleting-preset);
+        Actions.delete-quick-preset(AppState.deleting-preset);
         AppState.deleting-preset = { name: "", token: "" };
     }
 }

@@ -381,7 +381,7 @@ fn launch(
         quit: Box::new(quit_from_tray),
         connect: Some(Box::new(reconnect_from_tray)),
         choose_mode: None,
-        apply_preset: None,
+        apply_stored_quick_preset: None,
         set_ldac: None,
     });
     start(
@@ -888,7 +888,7 @@ fn install_actions(window: &PilotWindow) {
             let Some(window) = pilot.window() else {
                 return;
             };
-            pilot.audio.save_profile(&window, &name);
+            pilot.audio.save_equalizer_profile(&window, &name);
         });
     });
     profiles.on_apply(|name| {
@@ -896,7 +896,7 @@ fn install_actions(window: &PilotWindow) {
             let Some(window) = pilot.window() else {
                 return;
             };
-            pilot.audio.apply_profile(&window, &name);
+            pilot.audio.apply_equalizer_profile(&window, &name);
         });
     });
     let presets = window.global::<PilotPresets>();
@@ -905,7 +905,7 @@ fn install_actions(window: &PilotWindow) {
             let Some(window) = pilot.window() else {
                 return;
             };
-            pilot.audio.save_preset(&window, &name);
+            pilot.audio.save_quick_preset(&window, &name);
         });
     });
     presets.on_apply(|name| {
@@ -913,7 +913,7 @@ fn install_actions(window: &PilotWindow) {
             let Some(window) = pilot.window() else {
                 return;
             };
-            pilot.audio.apply_preset(&window, &name);
+            pilot.audio.apply_stored_quick_preset(&window, &name);
         });
     });
     let devices = window.global::<PilotDevices>();

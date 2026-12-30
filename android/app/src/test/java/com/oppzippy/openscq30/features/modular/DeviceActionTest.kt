@@ -220,7 +220,7 @@ class DeviceActionTest {
             processId = "process",
             disconnect = { disconnects += 1 },
             retry = { retries += 1 },
-            quickPreset = { writes += 1 },
+            applyStoredQuickPreset = { writes += 1 },
             setSetting = { writes += 1 },
             writesBlocked = { true },
             timeoutMillis = 1_000L,

@@ -82,7 +82,7 @@ import kotlinx.coroutines.sync.withLock
 data class ModularDeviceScreenState(val address: String?, val sessionState: DeviceSessionState)
 
 /** Which stored quick-preset action produced [ModularStoredPresetFeedback]. */
-enum class ModularStoredPresetAction { APPLY, SAVE, TOGGLE, DELETE }
+enum class ModularStoredPresetAction { APPLY, SAVE, SET_FIELD_ENABLED, DELETE }
 
 /** The typed result of one stored quick-preset action. */
 sealed interface ModularStoredPresetFeedback {
@@ -145,7 +145,7 @@ private fun ModularStoredPresetsUiState.withAppliedPreset(
     .reconciledAppliedMark(presets)
 
 /**
- * The stored record one displayed apply, toggle, or delete action was built for.
+ * The stored record a displayed apply, field edit, or delete action was built for.
  *
  * The identity is fixed when the card is composed: the model, the record name and its stored revision,
  * and the session the list was loaded for. A callback of an older card keeps this identity, so the
@@ -175,8 +175,9 @@ internal fun List<QuickPreset>.displayedStoredPreset(name: String): QuickPreset?
  * it is when the click arrives. The device settings screen and the Compose boundary test build the
  * callback with this one function.
  */
-internal fun List<QuickPreset>.displayedStoredPresetAction(apply: (QuickPreset) -> Unit): (String) -> Unit =
-    { name -> displayedStoredPreset(name)?.let(apply) }
+internal fun List<QuickPreset>.applyStoredQuickPresetByName(
+    applyStoredQuickPreset: (QuickPreset) -> Unit,
+): (String) -> Unit = { name -> displayedStoredPreset(name)?.let(applyStoredQuickPreset) }
 
 /**
  * The apply action of one composition.
@@ -185,9 +186,9 @@ internal fun List<QuickPreset>.displayedStoredPresetAction(apply: (QuickPreset) 
  * card keeps that identity instead of reading the state as it is when the click arrives. The root
  * screen and the Compose boundary test build the action with this one function.
  */
-internal fun ModularStoredPresetsUiState.storedPresetApplyAction(
-    apply: (ModularStoredPresetActionTarget) -> Unit,
-): (QuickPreset) -> Unit = { preset -> storedPresetTarget(preset)?.let(apply) }
+internal fun ModularStoredPresetsUiState.applyStoredQuickPresetAction(
+    applyStoredQuickPreset: (ModularStoredPresetActionTarget) -> Unit,
+): (QuickPreset) -> Unit = { preset -> storedPresetTarget(preset)?.let(applyStoredQuickPreset) }
 
 /**
  * Whether the screen still shows the session and the record a card action was composed for.
@@ -243,8 +244,8 @@ class OpenSCQ30RootViewModel @Inject constructor(
         writeSetting = { settingId, value, snapshotRevision, sessionToken ->
             modularDeviceService.writeSetting(settingId, value, snapshotRevision, sessionToken).toSessionWriteOutcome()
         },
-        writeLiveEqualizer = { value, snapshotRevision, sessionToken ->
-            modularDeviceService.setEqualizerLive(value, snapshotRevision, sessionToken).toSessionLiveEqualizerOutcome()
+        setLiveEqualizerOnDevice = { value, snapshotRevision, sessionToken ->
+            modularDeviceService.setLiveEqualizer(value, snapshotRevision, sessionToken).toSessionLiveEqualizerOutcome()
         },
         isPhoneLinkBlocked = { modularPhoneLinkBlocked() },
     )
@@ -520,9 +521,9 @@ class OpenSCQ30RootViewModel @Inject constructor(
     }
 
     /** Publishes one live equalizer curve for the snapshot the bands were displayed from. */
-    fun setModularLiveEqualizer(displayed: ModularDeviceScreenState, values: List<Short>) {
+    fun setLiveEqualizer(displayed: ModularDeviceScreenState, values: List<Short>) {
         if (!canWriteDisplayedSettings(displayed)) return
-        modularWriter.submitLiveEqualizer(displayed.sessionState, values)
+        modularWriter.setLiveEqualizer(displayed.sessionState, values)
     }
 
     private fun canWriteDisplayedSettings(displayed: ModularDeviceScreenState): Boolean =
@@ -656,7 +657,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
      * another session, another model or a record the screen no longer displays is not run at all; the
      * session stays the authority for the record the store holds.
      */
-    fun applyModularStoredPreset(target: ModularStoredPresetActionTarget) {
+    fun applyStoredQuickPreset(target: ModularStoredPresetActionTarget) {
         val (screen, model) = readyModularScreen() ?: return
         if (modularPhoneLinkBlocked()) return
         val token = screen.sessionState.sessionToken ?: return
@@ -667,7 +668,7 @@ class OpenSCQ30RootViewModel @Inject constructor(
         val attempt = ++presetFeedbackAttempt
         viewModelScope.launch {
             val feedback = try {
-                val result = modularCoordinator.presetApplications.apply(
+                val result = modularCoordinator.presetApplications.applyStoredQuickPreset(
                     storedPresets,
                     StoredQuickPresetTarget(model, name, target.revision, token, generation),
                     screen.sessionState.view.revision,
@@ -711,12 +712,12 @@ class OpenSCQ30RootViewModel @Inject constructor(
         return state.model == model && state.sessionToken == token && state.generation == generation
     }
 
-    fun saveModularStoredPreset(name: String) = runPresetWrite(name, ModularStoredPresetAction.SAVE) {
+    fun saveQuickPreset(name: String) = runPresetWrite(name, ModularStoredPresetAction.SAVE) {
             screen,
             model,
             token,
         ->
-        storedPresets.save(
+        storedPresets.saveQuickPreset(
             modularDeviceService,
             name,
             screen.sessionState.view.revision,
@@ -724,9 +725,9 @@ class OpenSCQ30RootViewModel @Inject constructor(
         )
     }
 
-    fun toggleModularStoredPresetField(target: ModularStoredPresetActionTarget, settingId: String, enabled: Boolean) =
-        runPresetWrite(target.name, ModularStoredPresetAction.TOGGLE, target) { screen, _, token ->
-            storedPresets.toggleField(
+    fun setQuickPresetFieldEnabled(target: ModularStoredPresetActionTarget, settingId: String, enabled: Boolean) =
+        runPresetWrite(target.name, ModularStoredPresetAction.SET_FIELD_ENABLED, target) { screen, _, token ->
+            storedPresets.setQuickPresetFieldEnabled(
                 modularDeviceService,
                 target.toBridgeTarget(),
                 settingId,
@@ -736,9 +737,9 @@ class OpenSCQ30RootViewModel @Inject constructor(
             )
         }
 
-    fun deleteModularStoredPreset(target: ModularStoredPresetActionTarget) =
+    fun deleteQuickPreset(target: ModularStoredPresetActionTarget) =
         runPresetWrite(target.name, ModularStoredPresetAction.DELETE, target) { screen, _, token ->
-            storedPresets.delete(
+            storedPresets.deleteQuickPreset(
                 modularDeviceService,
                 target.toBridgeTarget(),
                 screen.sessionState.view.revision,

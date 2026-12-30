@@ -312,13 +312,15 @@ mod confirm_dialogs {
             let target = deletes.clone();
             window
                 .global::<Actions>()
-                .on_eq_delete(move |name| target.borrow_mut().push(name.to_string()));
+                .on_delete_equalizer_profile(move |name| {
+                    target.borrow_mut().push(name.to_string());
+                });
         }
         {
             let target = preset_deletes.clone();
             window
                 .global::<Actions>()
-                .on_preset_delete(move |selection| {
+                .on_delete_quick_preset(move |selection| {
                     assert_eq!("displayed", selection.token.as_str());
                     target.borrow_mut().push(selection.name.to_string());
                 });

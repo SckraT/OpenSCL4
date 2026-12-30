@@ -452,7 +452,7 @@ mod tests {
                 model.code()
             );
             assert_eq!(
-                handle.set_eq_live(A3945_REQUESTED).err(),
+                handle.set_live_equalizer(A3945_REQUESTED).err(),
                 Some(DispatchError::EqualizerUnavailable),
                 "{} accepted a live curve with one earbud",
                 model.code()

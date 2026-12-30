@@ -886,7 +886,7 @@ mod tests {
         let (handle, frames) = start(replay);
         let initial = ready(&handle).await;
         handle
-            .set_eq_live(A3909_CUSTOM_CURVE)
+            .set_live_equalizer(A3909_CUSTOM_CURVE)
             .expect("publish the A3909 custom curve");
         tokio::time::sleep(Duration::from_secs(1)).await;
 
@@ -958,7 +958,7 @@ mod tests {
         let initial = ready(&handle).await;
 
         handle
-            .set_eq_live(A3909_CUSTOM_CURVE)
+            .set_live_equalizer(A3909_CUSTOM_CURVE)
             .expect("publish the A3909 live curve");
         tokio::time::sleep(Duration::from_millis(300)).await;
         assert_eq!(equalizer_send_count(&frames), 1);
@@ -1371,11 +1371,11 @@ mod tests {
         ready(&handle).await;
 
         handle
-            .set_eq_live(A3909_CUSTOM_CURVE)
+            .set_live_equalizer(A3909_CUSTOM_CURVE)
             .expect("publish the first live value");
         tokio::time::sleep(Duration::from_millis(submit_after_ms)).await;
         handle
-            .set_eq_live(A3909_FLAT_CUSTOM_CURVE)
+            .set_live_equalizer(A3909_FLAT_CUSTOM_CURVE)
             .expect("publish the second live value");
         tokio::time::sleep(Duration::from_millis(2000)).await;
 
@@ -1419,11 +1419,11 @@ mod tests {
         let handle = SessionRunner::start(provider, target());
         ready(&handle).await;
         handle
-            .set_eq_live(A3909_CUSTOM_CURVE)
+            .set_live_equalizer(A3909_CUSTOM_CURVE)
             .expect("publish the first live value");
         tokio::time::sleep(Duration::from_millis(100)).await;
         handle
-            .set_eq_live(A3909_FLAT_CUSTOM_CURVE)
+            .set_live_equalizer(A3909_FLAT_CUSTOM_CURVE)
             .expect("publish the second live value");
         tokio::time::sleep(Duration::from_millis(1650)).await;
         assert_eq!(equalizer_send_count(&frames), 2);
@@ -1465,11 +1465,11 @@ mod tests {
         ready(&handle).await;
 
         handle
-            .set_eq_live(A3909_CUSTOM_CURVE)
+            .set_live_equalizer(A3909_CUSTOM_CURVE)
             .expect("publish the first live value");
         tokio::time::sleep(Duration::from_millis(100)).await;
         handle
-            .set_eq_live(A3909_FLAT_CUSTOM_CURVE)
+            .set_live_equalizer(A3909_FLAT_CUSTOM_CURVE)
             .expect("publish the second live value");
         tokio::time::sleep(Duration::from_millis(3500)).await;
 
@@ -1642,7 +1642,7 @@ mod tests {
         let handle = SessionRunner::start(replay, target());
         ready(&handle).await;
         assert_eq!(
-            handle.set_eq_live(fractional_curve),
+            handle.set_live_equalizer(fractional_curve),
             Err(DispatchError::InvalidEqualizer)
         );
         let result = wait(

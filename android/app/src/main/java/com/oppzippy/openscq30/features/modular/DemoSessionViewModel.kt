@@ -385,7 +385,7 @@ class DemoSessionViewModel @Inject constructor(
      * that arrives after the model, session or connection was replaced is dropped instead of being
      * shown on the state the screen shows now.
      */
-    fun applyStoredPreset(target: StoredQuickPresetTarget) {
+    fun applyStoredQuickPreset(target: StoredQuickPresetTarget) {
         val state = _uiState.value
         val model = state.snapshot?.model ?: return
         if (target.model != model ||
@@ -398,7 +398,12 @@ class DemoSessionViewModel @Inject constructor(
         // A null token stays a typed refusal of the action itself, so it is passed on to runAction.
         runAction(
             perform = {
-                coordinator.presetApplications.apply(storedPresets, target, state.view.revision, ::phoneLinkBlockedNow)
+                coordinator.presetApplications.applyStoredQuickPreset(
+                    storedPresets,
+                    target,
+                    state.view.revision,
+                    ::phoneLinkBlockedNow,
+                )
             },
             store = { current, result ->
                 if (result == null) return@runAction current

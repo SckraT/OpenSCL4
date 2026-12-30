@@ -91,7 +91,7 @@ class StoredPresetPublicationTest {
                 bridge.listener.onView(latest)
                 states.first { it.view.revision == latest.revision.toLong() }
             }
-            val result = applySurfaceQuickPreset(request, library, coordinator.presetApplications) {
+            val result = applyStoredQuickPreset(request, library, coordinator.presetApplications) {
                 // The live phone-link check runs after the generated method returns, before the mark is committed.
                 if (!resultFirst) {
                     val published = deliverLatest()

@@ -42,7 +42,7 @@ export component TrayPanelWindow inherits Window {
     in property <length> available-height: 0px;
 
     callback choose-mode(string);
-    callback apply-preset(string);
+    callback apply-stored-quick-preset(string);
     callback connect();
     callback retry();
     callback open();
@@ -84,7 +84,7 @@ export component TrayPanelWindow inherits Window {
         show-presets: root.show-presets;
         available-height: root.available-height;
         choose-mode(key) => { root.choose-mode(key); }
-        apply-preset(key) => { root.apply-preset(key); }
+        apply-stored-quick-preset(key) => { root.apply-stored-quick-preset(key); }
         connect => { root.connect(); }
         retry => { root.retry(); }
         open => { root.open(); }

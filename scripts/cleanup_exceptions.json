@@ -69,7 +69,7 @@
     "owner": "#591",
     "reason": "Test coverage. Preset selection and navigation use the current Android namespace.",
     "review": "Remove with the Kotlin and namespace migration in #591.",
-    "sha256": "ff1ad47c1112e230beed5365e1223c5da026ba872fca656424e31b68c07d7edf"
+    "sha256": "8bef8002d8ac2df600ec700a70a3982fb71172a3a6abbdfab7985729dbcf8021"
   },
   "android/app/src/androidTest/java/com/oppzippy/openscq30/ModularSystemSurfacesInstrumentedTest.kt": {
     "owner": "#591",
@@ -297,7 +297,7 @@
     "owner": "#591",
     "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
     "review": "Update the package references with the Android namespace migration in #591.",
-    "sha256": "c3509c4ad56049bf246a6f61f57b2884d2a775fafd08d3bc5d49f2a9f90efd11"
+    "sha256": "3bd7d91b284f98a8ccbcf6dba096027e4b47ba2bfc028880d0e7a6200f45c470"
   },
   "android/app/src/main/java/com/oppzippy/openscq30/ui/devicesettings/ModularPeerSources.kt": {
     "owner": "#591",
@@ -591,7 +591,7 @@
     "owner": "#591",
     "reason": "The renamed session and demo code uses the current Android package and generated bindings.",
     "review": "Update the package references with the Android namespace migration in #591.",
-    "sha256": "e5d23a54887c652311ea68ad57883413f6e438b87a6f4d07a2229712175b83fd"
+    "sha256": "acfe8d37faf1585b4b735b38439f970f00a7b9ac4185c29d4f1a50659836db76"
   },
   "android/app/src/test/java/com/oppzippy/openscq30/ui/PhoneLinkPresentationTest.kt": {
     "owner": "#591",
@@ -707,6 +707,12 @@
     "review": "Reconcile path and crate references in #585 and #589 without changing the existing Desktop migration.",
     "sha256": "4acc7fab3208c102439f493f54f42ab7a5c5fcfeb940872f06031c0ecb5110a9"
   },
+  "desktop/src/pilot/audio.rs": {
+    "owner": "#579",
+    "reason": "The comparison window parameter is unchanged on four renamed audio handlers.",
+    "review": "Remove with the comparison window in #579.",
+    "sha256": "0e3fb9372dbda9ff1b3dd12b96ea0a66ff4a0aa3b4feae48fea22c04c9287693"
+  },
   "desktop/src/pilot/devices.rs": {
     "owner": "#585",
     "reason": "The existing Desktop bindings use their current path and crate names; only the SQLite storage type changes.",
@@ -718,6 +724,12 @@
     "reason": "The existing Desktop bindings use their current path and crate names; only the SQLite storage type changes.",
     "review": "Reconcile path and crate references in #585 and #589 without changing the existing Desktop migration.",
     "sha256": "76237d5aa1209387a4ef6e419d981af6410a38e1e53a338308234d2a0d6cda91"
+  },
+  "desktop/src/pilot/mod.rs": {
+    "owner": "#579",
+    "reason": "The comparison window still calls the same four audio handlers under their new names.",
+    "review": "Remove with the comparison window in #579.",
+    "sha256": "645f96916bfa9733b182c7f27e17e166ba7b16d26bdec5a065609ff66b2a75ce"
   },
   "desktop/tests/entrypoint.rs": {
     "owner": "#569",
@@ -789,13 +801,13 @@
     "owner": "#591",
     "reason": "Active Android test links must follow the renamed Kotlin files under the current package.",
     "review": "Update the package references with the Android namespace migration in #591.",
-    "sha256": "ebf3848bebb3b6b15e2a1f3471d8eab6f8547ef2a90a8bb472480f1c116467e5"
+    "sha256": "db1b1c562ea5756d60282fe9cf1f75c7701b2fe50cb19f3aba3f58dfeb888f0f"
   },
   "docs/model-parity-android.json": {
     "owner": "#591",
     "reason": "Active Android test links must follow the renamed Kotlin files under the current package.",
     "review": "Update the package references with the Android namespace migration in #591.",
-    "sha256": "f3c7122db0ec7b5b6ef2a3d3c68ffd4f8ee99c0eb27bfb55f09b3fc86e34433e"
+    "sha256": "fd8dc2e3d2f6b636f6f3d7c343ce6ad431da8a7371535f901d5d9ee0432aabb8"
   },
   "docs/model-parity-android.md": {
     "owner": "#571",
@@ -837,7 +849,7 @@
     "owner": "#593",
     "reason": "The registry keys name existing Android source paths for the staged session and package migrations.",
     "review": "Recompute on each path change and drop this entry with the last affected key in #587 and #591.",
-    "sha256": "2167e10c4735e16198eabdcb58084ca60a86b2ef679b052fe85570734f2b102c"
+    "sha256": "ee81d90b3438e63f7b53d732622c0df3cbb68fc3c6f61316e02a135bd13b80ca"
   },
   "scripts/dedup_metrics.py": {
     "owner": "#553",

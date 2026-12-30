@@ -70,10 +70,10 @@ fun SoundPresetsPage(
     quickPresets: List<QuickPreset>,
     settings: List<Pair<String, Setting>>,
     lastAppliedName: String?,
-    onActivate: (String) -> Unit,
-    onCreate: (String) -> Unit,
+    onApplyStoredQuickPreset: (String) -> Unit,
+    onSaveQuickPreset: (String) -> Unit,
     onEdit: (String) -> Unit,
-    onDelete: (QuickPreset) -> Unit,
+    onDeleteQuickPreset: (QuickPreset) -> Unit,
     notice: (@Composable () -> Unit)? = null,
 ) {
     val settingsById = remember(settings) { settings.toMap() }
@@ -88,9 +88,9 @@ fun SoundPresetsPage(
             existingNames = quickPresets.map { it.name },
             enabled = !readOnly,
             onDismiss = { showCreate = false },
-            onCreate = { name ->
+            onSaveQuickPreset = { name ->
                 showCreate = false
-                onCreate(name)
+                onSaveQuickPreset(name)
             },
         )
     }
@@ -169,9 +169,12 @@ fun SoundPresetsPage(
                     settings = settingsById,
                     enabledFields = summary.fields,
                     status = SoundPresetStatus.valueOf(summary.status),
-                    onActivate = { onActivate(preset.name) },
+                    onApplyStoredQuickPreset = { onApplyStoredQuickPreset(preset.name) },
                     onEdit = { onEdit(preset.name) },
-                    onDelete = { pendingDeletion = PendingDeletion(preset.name) { onDelete(preset) } },
+                    onDeleteQuickPreset = {
+                        pendingDeletion =
+                            PendingDeletion(preset.name) { onDeleteQuickPreset(preset) }
+                    },
                 )
             }
             item {
@@ -194,9 +197,9 @@ private fun SoundPresetCard(
     settings: Map<String, Setting>,
     enabledFields: List<QuickPresetField>,
     status: SoundPresetStatus,
-    onActivate: () -> Unit,
+    onApplyStoredQuickPreset: () -> Unit,
     onEdit: () -> Unit,
-    onDelete: () -> Unit,
+    onDeleteQuickPreset: () -> Unit,
 ) {
     val applied = status == SoundPresetStatus.Applied
     var showMenu by remember { mutableStateOf(false) }
@@ -236,7 +239,7 @@ private fun SoundPresetCard(
                             enabled = !readOnly,
                             onClick = {
                                 showMenu = false
-                                onDelete()
+                                onDeleteQuickPreset()
                             },
                         )
                     }
@@ -299,7 +302,7 @@ private fun SoundPresetCard(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Button(
-                    onClick = onActivate,
+                    onClick = onApplyStoredQuickPreset,
                     enabled = enabledFields.isNotEmpty() && !applied && !readOnly,
                 ) {
                     Text(stringResource(if (applied) R.string.sound_preset_applied else R.string.sound_preset_apply))
@@ -315,7 +318,7 @@ private fun SoundCreatePresetDialog(
     existingNames: List<String>,
     enabled: Boolean = true,
     onDismiss: () -> Unit,
-    onCreate: (String) -> Unit,
+    onSaveQuickPreset: (String) -> Unit,
 ) {
     var name by rememberSaveable { mutableStateOf("") }
     var replaceName by rememberSaveable { mutableStateOf<String?>(null) }
@@ -326,7 +329,7 @@ private fun SoundCreatePresetDialog(
             title = { Text(stringResource(R.string.sound_preset_replace_title)) },
             text = { Text(stringResource(R.string.sound_preset_replace_message, replaceName.orEmpty())) },
             confirmButton = {
-                TextButton(enabled = enabled, onClick = { replaceName?.let(onCreate) }) {
+                TextButton(enabled = enabled, onClick = { replaceName?.let(onSaveQuickPreset) }) {
                     Text(stringResource(R.string.sound_preset_replace))
                 }
             },
@@ -353,7 +356,7 @@ private fun SoundCreatePresetDialog(
                 TextButton(
                     enabled = trimmedName.isNotEmpty() && enabled,
                     onClick = {
-                        if (trimmedName in existingNames) replaceName = trimmedName else onCreate(trimmedName)
+                        if (trimmedName in existingNames) replaceName = trimmedName else onSaveQuickPreset(trimmedName)
                     },
                 ) { Text(stringResource(R.string.create)) }
             },
@@ -368,8 +371,8 @@ private fun SoundCreatePresetDialog(
 fun SoundPresetEditorPage(
     quickPreset: QuickPreset,
     settings: Map<String, Setting>,
-    onToggleSetting: (QuickPreset, String, Boolean) -> Unit,
-    onLoadCurrentSettings: () -> Unit,
+    onSetQuickPresetFieldEnabled: (QuickPreset, String, Boolean) -> Unit,
+    onSaveQuickPreset: () -> Unit,
 ) {
     val fields = remember(quickPreset) { soundPresetFields(quickPreset) }
     var showLoadConfirmation by rememberSaveable(quickPreset.name) { mutableStateOf(false) }
@@ -384,7 +387,7 @@ fun SoundPresetEditorPage(
                     enabled = !readOnly,
                     onClick = {
                         showLoadConfirmation = false
-                        onLoadCurrentSettings()
+                        onSaveQuickPreset()
                     },
                 ) { Text(stringResource(R.string.sound_preset_load)) }
             },
@@ -424,7 +427,7 @@ fun SoundPresetEditorPage(
                     value = field.isEnabled,
                     enabled = !readOnly,
                     role = Role.Switch,
-                    onValueChange = { enabled -> onToggleSetting(quickPreset, field.settingId, enabled) },
+                    onValueChange = { enabled -> onSetQuickPresetFieldEnabled(quickPreset, field.settingId, enabled) },
                 ),
                 shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),

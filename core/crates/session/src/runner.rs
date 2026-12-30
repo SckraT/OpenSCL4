@@ -443,8 +443,8 @@ impl SessionHandle {
     /// A live value has no completion handle. Readable values are published
     /// after confirmation from device state.
     /// Model support and gain bounds are checked before publication.
-    pub fn set_eq_live(&self, setting: EqualizerSetting) -> Result<(), DispatchError> {
-        self.set_eq_live_for_generation(setting, None)
+    pub fn set_live_equalizer(&self, setting: EqualizerSetting) -> Result<(), DispatchError> {
+        self.set_live_equalizer_for_generation(setting, None)
     }
 
     /// Publishes the latest live-equalizer curve only while the session is in `expected_generation`.
@@ -453,15 +453,15 @@ impl SessionHandle {
     /// [`Self::dispatch_in_generation`], so a value moved on a generation the caller no longer shows is
     /// refused with [`DispatchError::NotReady`] before any frame instead of being stamped with the session's
     /// newer generation. The caller never needs to hold a watch borrow while calling this method.
-    pub fn set_eq_live_in_generation(
+    pub fn set_live_equalizer_in_generation(
         &self,
         setting: EqualizerSetting,
         expected_generation: u64,
     ) -> Result<(), DispatchError> {
-        self.set_eq_live_for_generation(setting, Some(expected_generation))
+        self.set_live_equalizer_for_generation(setting, Some(expected_generation))
     }
 
-    fn set_eq_live_for_generation(
+    fn set_live_equalizer_for_generation(
         &self,
         setting: EqualizerSetting,
         expected_generation: Option<u64>,

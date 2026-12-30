@@ -181,7 +181,9 @@ mod tests {
             let handle = SessionRunner::start(replay, target());
             ready(&handle).await;
 
-            handle.set_eq_live(requested).expect("accept live curve");
+            handle
+                .set_live_equalizer(requested)
+                .expect("accept live curve");
             let applied = wait_for_equalizer(&handle, requested).await;
             assert_eq!(applied.equalizer, Some(requested));
             assert_eq!(applied.equalizer_left, Some(requested));
@@ -345,7 +347,7 @@ mod tests {
                 Some(DispatchError::EqualizerUnavailable)
             );
             assert_eq!(
-                handle.set_eq_live(requested),
+                handle.set_live_equalizer(requested),
                 Err(DispatchError::EqualizerUnavailable)
             );
             assert_eq!(

@@ -92,7 +92,10 @@ mod tests {
                 .err(),
             Some(DispatchError::ReadOnly)
         );
-        assert_eq!(handle.set_eq_live(curve()), Err(DispatchError::ReadOnly));
+        assert_eq!(
+            handle.set_live_equalizer(curve()),
+            Err(DispatchError::ReadOnly)
+        );
 
         handle.close().await.expect("close the read-only link");
         assert_eq!(
@@ -119,7 +122,10 @@ mod tests {
                 .err(),
             Some(DispatchError::ReadOnly)
         );
-        assert_eq!(handle.set_eq_live(curve()), Err(DispatchError::ReadOnly));
+        assert_eq!(
+            handle.set_live_equalizer(curve()),
+            Err(DispatchError::ReadOnly)
+        );
 
         handle.close().await.expect("close the read-only link");
         assert_eq!(
@@ -164,7 +170,10 @@ mod tests {
             "an unverified layout must not become a ready device: {:?}",
             view.connection
         );
-        assert_eq!(handle.set_eq_live(curve()), Err(DispatchError::ReadOnly));
+        assert_eq!(
+            handle.set_live_equalizer(curve()),
+            Err(DispatchError::ReadOnly)
+        );
         assert_eq!(
             handle
                 .dispatch(SessionCommand::ApplyQuickPreset(QuickPresetValues {

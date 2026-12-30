@@ -488,7 +488,7 @@ fn preset_name_survives_resize_and_escape_never_confirms() {
     device_test(|window, _| {
         let state = window.global::<AppState>();
         let names = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-        window.global::<Actions>().on_preset_create({
+        window.global::<Actions>().on_save_quick_preset({
             let names = names.clone();
             move |name, _| names.borrow_mut().push(name.to_string())
         });

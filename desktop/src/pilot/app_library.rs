@@ -377,7 +377,7 @@ impl LibraryBinding {
                 // `preset_summary` effective fields do for the release window), so the tray offers no write for it.
                 let writes_something = self
                     .library
-                    .preset_apply(model, &name)
+                    .stored_quick_preset_values(model, &name)
                     .is_some_and(|(values, _)| preset_writes_something(&values));
                 TrayPanelPreset {
                     key: name.clone(),
@@ -707,7 +707,7 @@ impl LibraryBinding {
             off.as_str(),
         );
         // The editor names the stored fields this device cannot write for the edited preset.
-        if let Some((_, omitted)) = self.library.preset_apply(model, &name) {
+        if let Some((_, omitted)) = self.library.stored_quick_preset_values(model, &name) {
             self.skipped = i32::try_from(omitted).unwrap_or(i32::MAX);
         }
         state.set_preset_skipped(self.skipped);
@@ -739,7 +739,7 @@ impl LibraryBinding {
     }
 
     /// Applies a saved quick preset through the session. Returns whether the session accepted the command.
-    pub(super) fn apply_preset(&mut self, window: &AppWindow, name: &str) -> bool {
+    pub(super) fn apply_stored_quick_preset(&mut self, window: &AppWindow, name: &str) -> bool {
         let Some(model) = self.model else {
             return false;
         };
@@ -748,7 +748,7 @@ impl LibraryBinding {
     }
 
     /// Applies a saved equalizer profile through the session.
-    pub(super) fn apply_profile(&mut self, window: &AppWindow, name: &str) {
+    pub(super) fn apply_equalizer_profile(&mut self, window: &AppWindow, name: &str) {
         self.apply(window, LibraryRequest::Profile(name.to_owned()), None);
     }
 
@@ -800,7 +800,9 @@ impl LibraryBinding {
                     }
                     return false;
                 }
-                let Some((values, skipped)) = self.library.preset_apply(model, &preset.name) else {
+                let Some((values, skipped)) =
+                    self.library.stored_quick_preset_values(model, &preset.name)
+                else {
                     if let Some(token) = &retry {
                         self.banner.dismiss_token(window, token);
                     }
@@ -982,7 +984,7 @@ impl LibraryBinding {
     }
 
     /// Saves the confirmed mode and curve as a quick preset, or replaces the saved values of an existing name.
-    pub(super) fn create_preset(&mut self, window: &AppWindow, name: &str, replace: bool) {
+    pub(super) fn save_quick_preset(&mut self, window: &AppWindow, name: &str, replace: bool) {
         let Some(model) = self.model else {
             return;
         };
@@ -1002,7 +1004,7 @@ impl LibraryBinding {
             } else if replace {
                 library.reload_preset(model, name, current)
             } else {
-                library.insert_preset(model, name, current)
+                library.insert_quick_preset(model, name, current)
             }
         });
         match result {
@@ -1053,7 +1055,7 @@ impl LibraryBinding {
         }
     }
 
-    pub(super) fn delete_preset(&mut self, window: &AppWindow, shown: &PresetTarget) {
+    pub(super) fn delete_quick_preset(&mut self, window: &AppWindow, shown: &PresetTarget) {
         self.edit_saved_preset(window, shown, profiles::PresetEdit::Delete);
     }
 
@@ -1118,7 +1120,7 @@ impl LibraryBinding {
     }
 
     /// Saves the confirmed curve as an equalizer profile, or replaces an existing name's values.
-    pub(super) fn save_profile(&mut self, window: &AppWindow, name: &str, replace: bool) {
+    pub(super) fn save_equalizer_profile(&mut self, window: &AppWindow, name: &str, replace: bool) {
         let Some(model) = self.model else {
             return;
         };
@@ -1144,7 +1146,7 @@ impl LibraryBinding {
         state.set_eq_save_state(ProfileSaveState::Editing);
         state.set_eq_save_existing("".into());
         match self.update_library(model, None, |library| {
-            library.save_profile(model, name, &curve.volume_adjustments)
+            library.save_equalizer_profile(model, name, &curve.volume_adjustments)
         }) {
             Ok(()) => {
                 state.set_eq_saving(false);
@@ -1163,11 +1165,13 @@ impl LibraryBinding {
     }
 
     /// Deletes a saved equalizer profile.
-    pub(super) fn delete_profile(&mut self, window: &AppWindow, name: &str) {
+    pub(super) fn delete_equalizer_profile(&mut self, window: &AppWindow, name: &str) {
         let Some(model) = self.model else {
             return;
         };
-        match self.update_library(model, None, |library| library.delete_profile(model, name)) {
+        match self.update_library(model, None, |library| {
+            library.delete_equalizer_profile(model, name)
+        }) {
             Ok(_) => {
                 self.clear_profile_failure();
                 self.publish(window);
@@ -1296,7 +1300,7 @@ impl LibraryBinding {
     }
 
     /// Enables or disables one stored field in the open preset and commits the store.
-    pub(super) fn toggle_preset_field(
+    pub(super) fn set_quick_preset_field_enabled(
         &mut self,
         window: &AppWindow,
         shown: &PresetTarget,
@@ -1309,7 +1313,7 @@ impl LibraryBinding {
         self.edit_saved_preset(
             window,
             shown,
-            profiles::PresetEdit::Toggle(setting_id, enabled),
+            profiles::PresetEdit::SetFieldEnabled(setting_id, enabled),
         );
     }
 

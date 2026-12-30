@@ -185,7 +185,7 @@ class SoundNavigationTest : OpenSCQ30RootTestBase() {
         composeRule.runOnIdle {
             val displayed = rootViewModel.modularStoredPresets.value
             displayed.presets.singleOrNull { it.name == presetName }?.let { preset ->
-                rootViewModel.deleteModularStoredPreset(requireNotNull(displayed.storedPresetTarget(preset)))
+                rootViewModel.deleteQuickPreset(requireNotNull(displayed.storedPresetTarget(preset)))
             }
         }
         composeRule.waitUntil(uiTimeoutMillis()) {

@@ -32,6 +32,7 @@ use openscq30_lib::{
         SettingMap,
         equalizer::{TransferProfile, profile_write_name, validated_import},
         presets::{PresetStatus, preset_summary},
+        quick_presets::set_quick_preset_field_enabled,
         saved_presets::{quick_preset_values, saved_curve, stored_mode_name},
         sound_mode::{self, ambient_mode, scale_mode, sound_mode_scale_settings},
     },
@@ -145,7 +146,7 @@ impl Store {
 #[derive(Clone, Copy)]
 pub(super) enum PresetEdit {
     Delete,
-    Toggle(SettingId, bool),
+    SetFieldEnabled(SettingId, bool),
 }
 
 /// The saved profiles and presets of every model, with the store they came from.
@@ -250,7 +251,7 @@ impl Library {
     }
 
     /// Saves a profile or replaces the saved values of an existing name and commits the store.
-    pub(super) fn save_profile(
+    pub(super) fn save_equalizer_profile(
         &mut self,
         model: ModelDriver,
         name: &str,
@@ -339,7 +340,7 @@ impl Library {
 
     /// Only the record present under the store lock can decide whether Create
     /// must offer Replace. A conflict refreshes the window's saved revision.
-    pub(super) fn insert_preset(
+    pub(super) fn insert_quick_preset(
         &mut self,
         model: ModelDriver,
         name: &str,
@@ -361,7 +362,7 @@ impl Library {
     }
 
     /// The comparison window saves or replaces the full preset in one step.
-    pub(super) fn save_preset(
+    pub(super) fn save_quick_preset(
         &mut self,
         model: ModelDriver,
         name: &str,
@@ -397,7 +398,7 @@ impl Library {
     ///
     /// Only the supported enabled fields enter the request: an unsupported field stays in the profile store and is
     /// counted, so the window can say what the preset leaves out instead of failing the whole application.
-    pub(super) fn preset_apply(
+    pub(super) fn stored_quick_preset_values(
         &self,
         model: ModelDriver,
         name: &str,
@@ -535,18 +536,10 @@ impl Library {
             let presets = &mut library.snapshot.quick_presets;
             match action {
                 PresetEdit::Delete => presets.retain(|preset| preset.key != selected.key),
-                PresetEdit::Toggle(id, enabled) => {
+                PresetEdit::SetFieldEnabled(id, enabled) => {
                     let id: &'static str = id.into();
                     let preset = presets.iter_mut().find(|p| p.key == selected.key)?;
-                    // Old captures can repeat a setting. The editor shows one row for all occurrences.
-                    let mut found = false;
-                    for field in &mut preset.fields {
-                        if field.setting_id == id {
-                            field.is_enabled = enabled;
-                            found = true;
-                        }
-                    }
-                    if !found {
+                    if !set_quick_preset_field_enabled(&mut preset.fields, id, enabled) {
                         return None;
                     }
                 }
@@ -573,7 +566,7 @@ impl Library {
         owns_mark: bool,
     ) -> PresetStatus {
         let Some(preset) = self
-            .preset_apply(model, name)
+            .stored_quick_preset_values(model, name)
             .and_then(|(values, _)| shared_preset(values))
         else {
             return PresetStatus::NotApplied;
@@ -582,7 +575,7 @@ impl Library {
     }
 
     /// Deletes one saved equalizer profile and commits the store. Returns whether it existed.
-    pub(super) fn delete_profile(
+    pub(super) fn delete_equalizer_profile(
         &mut self,
         model: ModelDriver,
         name: &str,
@@ -838,10 +831,10 @@ mod tests {
         let directory = tempfile::tempdir().expect("temporary directory");
         let mut library = library(&directory);
         library
-            .save_profile(ModelDriver::A3954, "В дороге", &gains(60))
+            .save_equalizer_profile(ModelDriver::A3954, "В дороге", &gains(60))
             .expect("save the Liberty 4 Pro profile");
         library
-            .save_profile(ModelDriver::A3909, "В дороге", &gains(0))
+            .save_equalizer_profile(ModelDriver::A3909, "В дороге", &gains(0))
             .expect("save the Liberty 2 Pro profile");
 
         let reopened = Library::open(store(&directory)).0;
@@ -880,13 +873,13 @@ mod tests {
         let directory = tempfile::tempdir().expect("temporary directory");
         let mut library = library(&directory);
         library
-            .save_profile(ModelDriver::A3954, "В дороге", &gains(60))
+            .save_equalizer_profile(ModelDriver::A3954, "В дороге", &gains(60))
             .expect("save a profile");
         library
-            .save_profile(ModelDriver::A3954, "Дома", &gains(-60))
+            .save_equalizer_profile(ModelDriver::A3954, "Дома", &gains(-60))
             .expect("save another profile");
         library
-            .save_profile(ModelDriver::A3954, "В дороге", &gains(30))
+            .save_equalizer_profile(ModelDriver::A3954, "В дороге", &gains(30))
             .expect("replace the first profile");
 
         let profiles = library.profiles(ModelDriver::A3954);
@@ -918,14 +911,14 @@ mod tests {
             ..Current::default()
         };
         library
-            .save_preset(ModelDriver::A3954, "Работа", current)
+            .save_quick_preset(ModelDriver::A3954, "Работа", current)
             .expect("save a preset");
 
         let reopened = Library::open(store(&directory)).0;
         let presets = reopened.presets(ModelDriver::A3954);
         assert_eq!(presets.len(), 1);
         let values = reopened
-            .preset_apply(ModelDriver::A3954, "Работа")
+            .stored_quick_preset_values(ModelDriver::A3954, "Работа")
             .expect("the saved preset is appliable")
             .0;
         assert_eq!(
@@ -962,7 +955,7 @@ mod tests {
             ..Current::default()
         };
         library
-            .save_preset(model, name, current)
+            .save_quick_preset(model, name, current)
             .expect("save the confirmed ambient mode");
 
         let reopened = Library::open(store(&directory)).0;
@@ -985,7 +978,7 @@ mod tests {
                 },
                 0
             )),
-            reopened.preset_apply(model, name)
+            reopened.stored_quick_preset_values(model, name)
         );
         assert!(reopened.preset_matches(model, name, current));
         assert!(!reopened.preset_matches(model, name, Current::default()));
@@ -1007,11 +1000,11 @@ mod tests {
             ..Current::default()
         };
         library
-            .save_preset(ModelDriver::A3909, "Тихий", current)
+            .save_quick_preset(ModelDriver::A3909, "Тихий", current)
             .expect("save the curve-only preset");
 
         let values = library
-            .preset_apply(ModelDriver::A3909, "Тихий")
+            .stored_quick_preset_values(ModelDriver::A3909, "Тихий")
             .expect("the saved preset is appliable")
             .0;
         assert_eq!(values.sound_mode, None);
@@ -1260,7 +1253,7 @@ mod tests {
         );
         assert!(library.profiles(ModelDriver::A3954).is_empty());
         assert!(matches!(
-            library.save_profile(ModelDriver::A3954, "В дороге", &gains(60)),
+            library.save_equalizer_profile(ModelDriver::A3954, "В дороге", &gains(60)),
             Err(LibraryError::Unreadable)
         ));
         assert!(
@@ -1281,7 +1274,7 @@ mod tests {
         assert!(library.profiles(ModelDriver::A3954).is_empty());
         assert!(
             matches!(
-                library.save_profile(ModelDriver::A3954, "В дороге", &gains(60)),
+                library.save_equalizer_profile(ModelDriver::A3954, "В дороге", &gains(60)),
                 Err(LibraryError::Unreadable)
             ),
             "the window must not overwrite data it could not read"
@@ -1320,11 +1313,11 @@ mod tests {
         let directory = tempfile::tempdir().expect("temporary directory");
         let mut library = library(&directory);
         assert!(matches!(
-            library.save_profile(ModelDriver::A3954, "  ", &gains(60)),
+            library.save_equalizer_profile(ModelDriver::A3954, "  ", &gains(60)),
             Err(LibraryError::EmptyName)
         ));
         assert!(matches!(
-            library.save_preset(
+            library.save_quick_preset(
                 ModelDriver::A3954,
                 "",
                 Current {
@@ -1344,7 +1337,7 @@ mod tests {
             "nothing confirmed means nothing to save"
         );
         assert!(matches!(
-            library(&tempfile::tempdir().expect("temporary directory")).save_preset(
+            library(&tempfile::tempdir().expect("temporary directory")).save_quick_preset(
                 ModelDriver::A3954,
                 "Пусто",
                 Current::default()
@@ -1389,7 +1382,7 @@ mod tests {
                 .expect_err("a previewed new key now targets another writer's profile");
             assert_eq!(store(&directory).load().unwrap(), Some(external.clone()));
             save_window
-                .save_profile(model, "Дом", &gains(60))
+                .save_equalizer_profile(model, "Дом", &gains(60))
                 .expect_err("an unseen replacement needs confirmation");
             assert_eq!(store(&directory).load().unwrap(), Some(external));
         }
@@ -1403,7 +1396,9 @@ mod tests {
         let mut active = library(&directory);
         let model = ModelDriver::A3954;
         let equalizer = crate::equalizer::core_equalizer(model).unwrap();
-        active.save_profile(model, "Дом", &[0; 8]).unwrap();
+        active
+            .save_equalizer_profile(model, "Дом", &[0; 8])
+            .unwrap();
 
         let text = export_text(&[imported(" Дом ", &VISIBLE_GAINS)]);
         let preview = import_preview(&text, Some(&equalizer), &["Дом".into()]).unwrap();
@@ -1442,7 +1437,9 @@ mod tests {
             assert_eq!(preview.items[0].name.as_str(), " Дом ");
             active.import_profiles(model, &preview.profiles).unwrap();
             assert_eq!(active.profiles(model)[0].volume_adjustments[0], -120);
-            active.save_profile(model, alias, &[0; 8]).unwrap();
+            active
+                .save_equalizer_profile(model, alias, &[0; 8])
+                .unwrap();
             let reopened = store(&directory).load().unwrap().unwrap();
             assert_eq!(reopened.equalizer_profiles.len(), 1);
             assert_eq!(reopened.equalizer_profiles[0].key.name, " Дом ");
@@ -1488,16 +1485,20 @@ mod tests {
         let alias = [imported("  Дом  ", &VISIBLE_GAINS)];
         assert!(import_preview(&export_text(&alias), Some(&equalizer), &names).is_none());
         active.import_profiles(model, &alias).unwrap_err();
-        active.save_profile(model, "  Дом  ", &[0; 8]).unwrap_err();
+        active
+            .save_equalizer_profile(model, "  Дом  ", &[0; 8])
+            .unwrap_err();
         assert_eq!(store(&directory).load().unwrap(), Some(snapshot));
-        assert!(active.delete_profile(model, " Дом ").unwrap());
+        assert!(active.delete_equalizer_profile(model, " Дом ").unwrap());
         assert!(active.profile_values(model, "Дом").is_some());
     }
 
     #[test]
     fn saving_a_profile_preserves_external_preset_edits() {
         assert_external_presets_survive(|library, model| {
-            library.save_profile(model, "Дома", &gains(60)).unwrap();
+            library
+                .save_equalizer_profile(model, "Дома", &gains(60))
+                .unwrap();
             assert_eq!(library.profiles(model)[0].volume_adjustments, gains(60));
         });
     }
@@ -1505,7 +1506,7 @@ mod tests {
     #[test]
     fn deleting_a_profile_preserves_external_preset_edits() {
         assert_external_presets_survive(|library, model| {
-            assert!(library.delete_profile(model, "Дома").unwrap());
+            assert!(library.delete_equalizer_profile(model, "Дома").unwrap());
             assert!(library.profiles(model).is_empty());
         });
     }
@@ -1525,7 +1526,9 @@ mod tests {
     #[test]
     fn saving_a_preset_preserves_external_preset_edits() {
         assert_external_presets_survive(|library, model| {
-            library.save_preset(model, "Новый", curve(60)).unwrap();
+            library
+                .save_quick_preset(model, "Новый", curve(60))
+                .unwrap();
             assert!(library.preset(model, "Новый").is_some());
         });
     }
@@ -1535,7 +1538,11 @@ mod tests {
         assert_external_presets_survive(|library, model| {
             library.reload_preset(model, "Мой", curve(60)).unwrap();
             assert_eq!(
-                library.preset_apply(model, "Мой").unwrap().0.equalizer,
+                library
+                    .stored_quick_preset_values(model, "Мой")
+                    .unwrap()
+                    .0
+                    .equalizer,
                 curve(60).equalizer
             );
         });
@@ -1573,9 +1580,11 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let mut window = library(&directory);
         let model = ModelDriver::A3954;
-        window.save_profile(model, "Дома", &gains(0)).unwrap();
+        window
+            .save_equalizer_profile(model, "Дома", &gains(0))
+            .unwrap();
         for name in ["Удалён", "Изменён", "Мой"] {
-            window.save_preset(model, name, curve(10)).unwrap();
+            window.save_quick_preset(model, name, curve(10)).unwrap();
         }
 
         // A second writer deletes one preset and changes another while the window is open.
@@ -1678,7 +1687,7 @@ mod tests {
         let directory = tempfile::tempdir().expect("temporary directory");
         let mut library = library(&directory);
         library
-            .save_profile(ModelDriver::A3954, "Сохранённый", &gains(60))
+            .save_equalizer_profile(ModelDriver::A3954, "Сохранённый", &gains(60))
             .expect("save the existing profile");
         for (name, values) in [
             // The model measures eight bands; the file's two are not a curve this device can take.
@@ -1737,7 +1746,7 @@ mod tests {
         let mut library = library(&directory);
         // A migrated 1.x record keeps the legacy ten bands; the file carries the eight this device measures.
         library
-            .save_profile(ModelDriver::A3954, "Старый", &{
+            .save_equalizer_profile(ModelDriver::A3954, "Старый", &{
                 let mut legacy = [0_i16; 10];
                 legacy[0] = -120;
                 legacy[2] = 134;
@@ -1759,6 +1768,52 @@ mod tests {
     }
 
     #[test]
+    fn enabling_the_saved_curve_twice_excludes_only_incompatible_equalizer_fields() {
+        let directory = tempfile::tempdir().unwrap();
+        let model = ModelDriver::A3954;
+        let mut library = library(&directory);
+        library
+            .save_quick_preset(
+                model,
+                "Работа",
+                Current {
+                    equalizer: Some(saved_curve(&gains(60))),
+                    ..Current::default()
+                },
+            )
+            .unwrap();
+        let store = store(&directory);
+        let mut migrated = store.load_versioned_library().unwrap().unwrap().library;
+        let fields = &mut migrated.snapshot.quick_presets[0].fields;
+        fields[0].is_enabled = false;
+        fields.push(fields[0].clone());
+        fields.extend([
+            field(SettingId::PresetEqualizerProfile, PresetValue::U16(2)),
+            field(
+                SettingId::CustomEqualizerProfile,
+                PresetValue::String("Мой".into()),
+            ),
+            field(SettingId::Ldac, PresetValue::Bool(true)),
+        ]);
+        store.replace_library(&migrated).unwrap();
+        library.refresh().unwrap();
+
+        for _ in 0..2 {
+            let selected = library.preset_version(model, "Работа").unwrap();
+            library
+                .edit_preset(
+                    &selected,
+                    PresetEdit::SetFieldEnabled(SettingId::VolumeAdjustments, true),
+                    || true,
+                )
+                .unwrap();
+            let stored = library.preset(model, "Работа").unwrap();
+            let enabled: Vec<_> = stored.fields.iter().map(|field| field.is_enabled).collect();
+            assert_eq!(enabled, [true, true, false, false, true]);
+        }
+    }
+
+    #[test]
     fn the_editor_loads_the_current_settings_and_keeps_the_enabled_fields() {
         let directory = tempfile::tempdir().expect("temporary directory");
         let mut library = library(&directory);
@@ -1771,15 +1826,15 @@ mod tests {
             ..Current::default()
         };
         library
-            .save_preset(ModelDriver::A3954, "Работа", before)
+            .save_quick_preset(ModelDriver::A3954, "Работа", before)
             .expect("save the preset");
         let field = |library: &mut Library, id: SettingId, enabled: bool| {
             let selected = library
                 .preset_version(ModelDriver::A3954, "Работа")
                 .unwrap();
             library
-                .edit_preset(&selected, PresetEdit::Toggle(id, enabled), || true)
-                .expect("the editor toggles a stored field");
+                .edit_preset(&selected, PresetEdit::SetFieldEnabled(id, enabled), || true)
+                .expect("the editor sets the stored field flag");
         };
         // The user chooses only the mode, not the curve.
         field(&mut library, SettingId::VolumeAdjustments, false);
@@ -1809,7 +1864,7 @@ mod tests {
             "the disabled field stays disabled: {enabled:?}"
         );
         let values = library
-            .preset_apply(ModelDriver::A3954, "Работа")
+            .stored_quick_preset_values(ModelDriver::A3954, "Работа")
             .expect("the reloaded preset is appliable")
             .0;
         assert_eq!(
@@ -1825,7 +1880,7 @@ mod tests {
             "a disabled field is not part of the application"
         );
 
-        // The toggle and the reloaded values survive the store's reopen.
+        // The enabled flags and the reloaded values survive the store's reopen.
         let reopened = Library::open(store(&directory)).0;
         let stored = reopened
             .preset(ModelDriver::A3954, "Работа")
@@ -1845,7 +1900,7 @@ mod tests {
         let model = ModelDriver::A3954;
         let store = store(&directory);
         library
-            .save_preset(
+            .save_quick_preset(
                 model,
                 "Работа",
                 Current {
@@ -1866,9 +1921,9 @@ mod tests {
         store.replace_library(&latest).unwrap();
         let before = read();
 
-        let toggle = PresetEdit::Toggle(SettingId::VolumeAdjustments, false);
+        let disable_curve = PresetEdit::SetFieldEnabled(SettingId::VolumeAdjustments, false);
         assert!(matches!(
-            library.edit_preset(&selected, toggle, || false),
+            library.edit_preset(&selected, disable_curve, || false),
             Err(LibraryError::UnknownPreset)
         ));
         assert_eq!(
@@ -1876,7 +1931,9 @@ mod tests {
             before,
             "the session changed while waiting for the store"
         );
-        library.edit_preset(&selected, toggle, || true).unwrap();
+        library
+            .edit_preset(&selected, disable_curve, || true)
+            .unwrap();
         let updated = read();
         assert_eq!(
             updated.library.snapshot.quick_preset("A3954", "Дома"),
@@ -1928,7 +1985,7 @@ mod tests {
                     key: key(ModelDriver::A3954, "Нет"),
                     revision: 0
                 },
-                PresetEdit::Toggle(SettingId::VolumeAdjustments, true),
+                PresetEdit::SetFieldEnabled(SettingId::VolumeAdjustments, true),
                 || true,
             ),
             Err(LibraryError::UnknownPreset)

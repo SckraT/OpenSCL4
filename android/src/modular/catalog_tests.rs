@@ -2331,7 +2331,7 @@ fn live_equalizer(
     curve: &[i16],
 ) -> ModularLiveEqualizerOutcome {
     service
-        .set_equalizer_live(view.session_token, view.revision, equalizer_json(curve))
+        .set_live_equalizer(view.session_token, view.revision, equalizer_json(curve))
         .expect("a live value against a confirmed snapshot is a typed outcome")
 }
 
@@ -2917,7 +2917,7 @@ fn a_live_equalizer_requires_the_displayed_token_revision_and_a_well_formed_curv
     };
     refused(
         service
-            .set_equalizer_live(
+            .set_live_equalizer(
                 ready.session_token,
                 ready.revision + 1,
                 equalizer_json(&curve),
@@ -2927,7 +2927,7 @@ fn a_live_equalizer_requires_the_displayed_token_revision_and_a_well_formed_curv
     );
     refused(
         service
-            .set_equalizer_live(
+            .set_live_equalizer(
                 ready.session_token + 1,
                 ready.revision,
                 equalizer_json(&curve),
@@ -2937,19 +2937,19 @@ fn a_live_equalizer_requires_the_displayed_token_revision_and_a_well_formed_curv
     );
     refused(
         service
-            .set_equalizer_live(ready.session_token, ready.revision, "{not json".to_owned())
+            .set_live_equalizer(ready.session_token, ready.revision, "{not json".to_owned())
             .expect("malformed JSON is a typed outcome"),
         ModularRejection::InvalidValue,
     );
     refused(
         service
-            .set_equalizer_live(ready.session_token, ready.revision, bool_json(true))
+            .set_live_equalizer(ready.session_token, ready.revision, bool_json(true))
             .expect("a wrong value type is a typed outcome"),
         ModularRejection::InvalidValue,
     );
     refused(
         service
-            .set_equalizer_live(
+            .set_live_equalizer(
                 ready.session_token,
                 ready.revision,
                 equalizer_json(&[0i16; 7]),
@@ -2959,7 +2959,7 @@ fn a_live_equalizer_requires_the_displayed_token_revision_and_a_well_formed_curv
     );
     refused(
         service
-            .set_equalizer_live(
+            .set_live_equalizer(
                 ready.session_token,
                 ready.revision,
                 equalizer_json(&[200i16; 8]),
@@ -2974,7 +2974,7 @@ fn a_live_equalizer_requires_the_displayed_token_revision_and_a_well_formed_curv
     );
     let _ = service.close_session();
     assert_eq!(
-        service.set_equalizer_live(ready.session_token, ready.revision, equalizer_json(&curve)),
+        service.set_live_equalizer(ready.session_token, ready.revision, equalizer_json(&curve)),
         Err(ModularServiceError::NotOpen),
         "an explicitly closed service has no session to publish to"
     );
@@ -2988,7 +2988,7 @@ fn a_live_equalizer_before_the_first_confirmed_state_is_not_ready() {
     assert_selection_refused(&service, &frames, &opening, ModularRejection::NotReady);
     assert_eq!(
         service
-            .set_equalizer_live(
+            .set_live_equalizer(
                 opening.session_token,
                 opening.revision,
                 equalizer_json(&[0i16; 8]),
@@ -5779,11 +5779,11 @@ fn assert_selection_refused(
         Ok(refused.clone())
     );
     assert_eq!(
-        service.set_equalizer_live(token, revision, String::new()),
+        service.set_live_equalizer(token, revision, String::new()),
         Ok(ModularLiveEqualizerOutcome::Rejected { reason })
     );
     assert_eq!(
-        service.save_stored_quick_preset(String::new(), token, revision, "saved".into()),
+        service.save_quick_preset(String::new(), token, revision, "saved".into()),
         Ok(refused.clone())
     );
     let target = super::types::ModularStoredPresetTarget {
@@ -5793,7 +5793,7 @@ fn assert_selection_refused(
         generation: 1,
     };
     assert_eq!(
-        service.toggle_stored_quick_preset_field(
+        service.set_quick_preset_field_enabled(
             String::new(),
             token,
             revision,
@@ -5804,7 +5804,7 @@ fn assert_selection_refused(
         Ok(refused.clone())
     );
     assert_eq!(
-        service.delete_stored_quick_preset(String::new(), token, revision, target,),
+        service.delete_quick_preset(String::new(), token, revision, target,),
         Ok(refused.clone())
     );
     let stored = service.apply_stored_quick_preset(

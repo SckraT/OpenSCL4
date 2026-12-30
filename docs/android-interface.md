@@ -36,8 +36,8 @@ The separate last-successfully-applied mark is recorded only after native
 activation succeeds and is cleared on disconnect; it does not prove the current
 values still match. Changing equalizer values retains the native spatial-audio side effects.
 Settings shared by several native categories appear once in the editor. New
-presets capture each setting once; toggling a field in older presets updates all
-stored occurrences of that setting.
+presets capture each setting once; setting a field's enabled flag in older presets
+updates all stored occurrences of that setting.
 
 Multipoint disconnection and forgetting a saved device remain distinct actions.
 Case features represent the controls actually exposed by the device protocol.
@@ -323,8 +323,8 @@ own catalogs; the A3949 screen has no sound-mode, LDAC or other model's rows. Lo
 actions are not rendered by the generic setting editors: the device actions menu opens
 `ModularProfilesPage`, whose saved profiles, curves, import/export selection and output come from the
 confirmed catalog's local profile read-out (`Readout.profiles` loaded from the configured versioned
-store). Applying a saved profile, saving the current curve, deleting a profile and importing a validated
-profile document go through the same catalog setting path (`customEqualizerProfile`,
+store). Applying a saved profile (`applyEqualizerProfile`), saving the current curve, deleting a profile
+and importing a validated document go through the same catalog setting path (`customEqualizerProfile`,
 `importCustomEqualizerProfiles`) and `Command::Local`; export selection (`exportCustomEqualizerProfiles`)
 updates the read-out and republishes `exportCustomEqualizerProfilesOutput`. Each local profile write is
 session-token and revision bound and publishes the next displayed revision on the same session token
@@ -332,15 +332,17 @@ without touching device state; later device revisions stay strictly newer. Legac
 the existing manual import banner and submit the same validated import document. The same menu opens
 `SoundPresetsPage` and its editor for the migrated quick presets: saving captures the writable readable
 catalog controls as disabled 1.x fields (overwriting a preset keeps its enabled flags and stored
-unavailable fields), toggling applies the shared equalizer-field exclusion, and deleting removes the
-stored preset and its Room quick-preset slots. Toggle and delete carry the displayed model, name,
-record revision and connection generation through UniFFI alongside the session token and device
-revision. The store checks the record revision under its write lock. A stale selection refreshes the
-list, and a delayed deletion result leaves slots intact if the name has already been reused.
-Applying a saved preset keeps the session's typed outcome.
+unavailable fields). `setQuickPresetFieldEnabled` sets the requested value and applies the shared
+equalizer-field exclusion. `deleteQuickPreset` removes the stored preset and its Room slots. Both
+operations carry the displayed model, name, record revision and connection generation through UniFFI
+alongside the session token and device revision. The store checks the record revision under its write
+lock. A stale selection refreshes the list. A delayed deletion result leaves slots intact if the name
+has already been reused.
+The screen and notification both call `applyStoredQuickPreset` with the displayed record identity.
+The session returns a typed result. The demo's unsaved selection uses `applyQuickPreset`.
 A multi-field preset that stops reports `PresetStopped { confirmed, reason }` with the confirmed fields
 and stop cause. The editor's "load current settings" keeps the existing overwrite path
-(`saveStoredQuickPreset`) and introduces no separate load-current command. Notification-slot
+(`saveQuickPreset`) and introduces no separate load-current command. Notification-slot
 configuration is the #430 status-notification settings page: the notification renders
 the configured featured settings and quick presets from the same shared snapshot; the screen always
 offers two slots, also when the Room tables are empty, and a slot change refreshes the shared surface
@@ -349,9 +351,10 @@ The equalizer page (#425) uses the catalog's `presetEqualizerProfile` and `volum
 factory profile chips come from the preset table and its localized labels (the stable option code stays
 the write), the band count, frequencies, range, precision and read-only state from the equalizer value.
 The published scale is the one the validator and the command enforce: whole decibels -6..6 for the
-A3116 and -12..12 for the A3909, tenths of a decibel for the measured layouts. A profile chip is one
-typed catalog write. A band change is published through the session's live equalizer channel as it
-moves (no Kotlin debounce; the session coalesces and orders the values), and the release commits the
+A3116 and -12..12 for the A3909, tenths of a decibel for the measured layouts.
+`applyFactoryEqualizerPreset` submits the selected chip as a single catalog write.
+`setLiveEqualizer` publishes a band change as the slider moves. The session coalesces and orders
+the values without a Kotlin debounce. Releasing the slider commits the
 same curve as one typed catalog write whose typed result the write feedback shows. The confirmed bands
 stay the confirmed snapshot; a local drag and the pending requested value are overlays only. A pending
 value only disables the controls and shows the pending marker and banner; the connection read-only
@@ -610,18 +613,18 @@ enable/fresh-read/disable sequence, confirmed with the retained disabled profile
 `catalog_tests` cover these paths, the real-binding JVM `ModularCatalogTest` covers source
 actions through UniFFI, and `docs/evidence/428-android-modes.md` records the checks.
 #426 adds the profile read-out (`Readout.profiles`), the `Command::Local` profile operations and the
-stored quick-preset lifecycle (save/toggle/delete, apply, partial `PresetStopped` outcome);
+stored quick-preset lifecycle (save, set enabled, delete, apply, partial `PresetStopped` outcome);
 #429 adds the service-owned targeted `Readout` (auto-stop timer and alarm list), the typed
 `AutoStopTimer`/`Alarms` outcomes and the D1202/D1202C metadata selection; the sleep-audio
 choice remains the shared two-command catalog write. #430 consumes the same
 `ModularSnapshot.catalog` through the service flow. None of these
 paths adds raw frames or device identifiers to the UI.
 
-`ModularSessionService.setEqualizerLive(sessionToken, snapshotRevision, valueJson)` publishes the shared
+`ModularSessionService.setLiveEqualizer(sessionToken, snapshotRevision, valueJson)` publishes the shared
 catalog `volumeAdjustments` value (the `i16Vec` JSON the snapshot carried) for the displayed token
 and revision. The same shared catalog translation decides the model's band count, whole/tenths scale,
 bounds, discreteness and custom-curve rule; the measured `EqualizerSetting` goes to the session's own
-live equalizer channel (`SessionHandle::set_eq_live_in_generation`), so the session coalesces rapid
+live equalizer channel (`SessionHandle::set_live_equalizer_in_generation`), so the session coalesces rapid
 values and orders them against the accepted commands. `ModularLiveEqualizerOutcome::Queued` is an
 admission and never a confirmation: the confirmed result is a later confirmed snapshot reporting the
 curve. A stale token or revision, a read-only or absent curve, malformed JSON and out-of-range or

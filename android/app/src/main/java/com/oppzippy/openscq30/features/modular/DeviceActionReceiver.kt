@@ -87,7 +87,7 @@ class DeviceActionReceiver : BroadcastReceiver() {
         )
 
         /** The quick preset button of the notification, addressed to the displayed snapshot revision. */
-        fun quickPresetIntent(
+        fun applyStoredQuickPresetIntent(
             context: Context,
             sequence: Long,
             openId: Long?,
@@ -220,8 +220,8 @@ class DeviceActionReceiver : BroadcastReceiver() {
                 }
             },
             retry = { action -> coordinator.requestSessionOpen(expectedRevision = action.sequence) },
-            quickPreset = { action ->
-                val result = applySurfaceQuickPreset(action, storedQuickPresets, coordinator.presetApplications) {
+            applyStoredQuickPreset = { action ->
+                val result = applyStoredQuickPreset(action, storedQuickPresets, coordinator.presetApplications) {
                     presenter.isControlBlocked()
                 }
                 if (result == null || !result.outcome.isAcceptedBySurface()) {
@@ -312,7 +312,7 @@ internal suspend fun disconnectSurfaceSession(
  * A request missing the stored revision, session, view revision or target is refused before the library
  * or the session bridge is called, so an old notification cannot apply whatever version is stored now.
  */
-internal suspend fun applySurfaceQuickPreset(
+internal suspend fun applyStoredQuickPreset(
     request: DeviceActionRequest,
     storedQuickPresets: StoredQuickPresetLibrary,
     applications: StoredPresetApplications,
@@ -326,7 +326,7 @@ internal suspend fun applySurfaceQuickPreset(
     val shown = applications.current
     if (shown.sequence != request.sequence || shown.view.revision != snapshotRevision) return null
     return try {
-        applications.apply(
+        applications.applyStoredQuickPreset(
             storedQuickPresets,
             StoredQuickPresetTarget(model, name, presetRevision, token, shown.view.generation),
             snapshotRevision,

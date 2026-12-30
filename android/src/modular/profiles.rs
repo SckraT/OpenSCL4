@@ -23,9 +23,7 @@ use openscl4_profiles::{
     ProfileStoreError, QuickPreset, QuickPresetField, VersionedLibrary,
 };
 use openscq30_lib::{
-    client::quick_presets::{
-        apply_preset_field_toggle, captures_preset_field, merge_captured_preset_fields,
-    },
+    client::quick_presets::{self, captures_preset_field, merge_captured_preset_fields},
     client::saved_presets::quick_preset_values as shared_preset_values,
     client::{
         catalog,
@@ -769,7 +767,7 @@ pub(super) fn delete_quick_preset(
     })
 }
 
-pub(super) fn toggle_quick_preset_field(
+pub(super) fn set_quick_preset_field_enabled(
     store: &str,
     target: &super::types::ModularStoredPresetTarget,
     setting_id: &str,
@@ -778,7 +776,7 @@ pub(super) fn toggle_quick_preset_field(
 ) -> Result<(), ProfileWriteError> {
     edit_quick_preset(store, target, still_connected, |library, index| {
         let preset = &mut library.snapshot.quick_presets[index];
-        apply_preset_field_toggle(&mut preset.fields, setting_id, enabled)
+        quick_presets::set_quick_preset_field_enabled(&mut preset.fields, setting_id, enabled)
     })
 }
 

@@ -840,7 +840,7 @@ class ModularRfcommTransportTest {
             holdNextFrame.set(true)
             assertEquals(
                 ModularLiveEqualizerOutcome.Queued,
-                service.setEqualizerLive(Value.I16VecValue(changed), ready.revision.toLong(), token),
+                service.setLiveEqualizer(Value.I16VecValue(changed), ready.revision.toLong(), token),
             )
             assertTrue(
                 "the queued frame is waiting on the socket's I/O thread",

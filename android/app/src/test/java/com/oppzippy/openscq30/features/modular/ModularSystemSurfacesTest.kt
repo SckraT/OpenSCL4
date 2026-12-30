@@ -266,7 +266,7 @@ class ModularSystemSurfacesTest {
             processId = "process",
             disconnect = {},
             retry = {},
-            quickPreset = { presets += 1 },
+            applyStoredQuickPreset = { presets += 1 },
             setSetting = { writes += 1 },
             currentSnapshotRevision = { 9L },
             timeoutMillis = 1_000L,
@@ -460,7 +460,7 @@ class ModularSystemSurfacesTest {
             sessionToken = ModularSessionToken(3L),
         )
         val applications = StoredPresetApplications(service, MutableStateFlow(shown))
-        val result = requireNotNull(applySurfaceQuickPreset(request, library, applications) { blocked })
+        val result = requireNotNull(applyStoredQuickPreset(request, library, applications) { blocked })
         assertNull(applications.current.lastAppliedPreset)
 
         assertEquals(SessionWriteOutcome.Failed(SessionCommandFailure.Unconfirmed), result.outcome)

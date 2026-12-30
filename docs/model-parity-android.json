@@ -10924,7 +10924,7 @@
       "legacySha": "6ffbed9c3f25a13d8ee49e5377dcf43092dd2192",
       "availability": "Кнопка пресета на странице быстрых пресетов и в карточке обзора; отдельного запрета на активацию при заблокированных полях нет (presetsUseBlockedSettings только показывает предупреждение).",
       "values": "quickPresetHandler.activate(device, name): поля пресета применяются через setSettingValues; lastAppliedPreset — отдельная отметка, очищается при отключении.",
-      "newPath": "Применение сохранённого быстрого пресета идёт через StoredQuickPresetLibrary.apply → ModularDeviceService.applyStoredQuickPreset → общую сессию; сохранённые поля вне проекции остаются в store и считаются omitted_fields, частичная остановка возвращает PresetStopped с подтверждённым снимком и причиной.",
+      "newPath": "Применение сохранённого быстрого пресета идёт через StoredQuickPresetLibrary.applyStoredQuickPreset → ModularDeviceService.applyStoredQuickPreset → общую сессию; сохранённые поля вне проекции остаются в store и считаются omitted_fields, частичная остановка возвращает PresetStopped с подтверждённым снимком и причиной.",
       "status": "verified",
       "evidence": [
         "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularProfilesAndPresetsUiTest.kt::presetsPageAppliesEditsLoadCurrentCreatesAndDeletesStoredPresets",
@@ -10964,14 +10964,14 @@
       "legacySha": "6ffbed9c3f25a13d8ee49e5377dcf43092dd2192",
       "availability": "Сохранение доступно со страницы пресетов; пишутся writable и не-action настройки текущего снимка.",
       "values": "QuickPresetsHandler.save(device, name) сохраняет QuickPresetField для writable && !is_action настроек в legacy sqlite (таблица quick_preset).",
-      "newPath": "Создание и перезапись пресета идут через saveStoredQuickPreset: поля снимаются с подтверждённого каталога (writable, не action/import/export), по умолчанию выключены; перезапись сохраняет enabled-флаги и недоступные сохранённые поля; привязка к токену и ревизии.",
+      "newPath": "Создание и перезапись пресета идут через saveQuickPreset: поля снимаются с подтверждённого каталога (writable, не action/import/export), по умолчанию выключены; перезапись сохраняет enabled-флаги и недоступные сохранённые поля; привязка к токену и ревизии.",
       "status": "verified",
       "evidence": [
         "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularProfilesAndPresetsUiTest.kt::presetsPageAppliesEditsLoadCurrentCreatesAndDeletesStoredPresets",
         "test:android/src/modular/profile_tests.rs::stored_quick_presets_are_saved_edited_applied_and_deleted_with_typed_lifecycle",
         "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularStoredProfileActionsTest.kt::storedQuickPresetsRoundTripThroughJsonAndShareOneTypedLifecycle",
         "source:android/src/modular/profiles.rs::pub(super) fn save_quick_preset",
-        "source:android/src/modular/service.rs::pub fn save_stored_quick_preset"
+        "source:android/src/modular/service.rs::pub fn save_quick_preset"
       ]
     },
     {
@@ -10984,13 +10984,13 @@
       "legacySha": "6ffbed9c3f25a13d8ee49e5377dcf43092dd2192",
       "availability": "Удаление пресета со страницы пресетов; чистит слоты уведомления этого пресета.",
       "values": "quickPresetHandler.delete(device, name), затем QuickPresetSlotDao.deleteByName(device.model(), name); ошибка OpenScq30Exception — тост.",
-      "newPath": "Удаление сохранённого пресета идёт через deleteStoredQuickPreset с токеном/ревизией, пишет tombstone в versioned store (повторный merge 1.x не воскрешает) и удаляет Room-слоты по модели и имени.",
+      "newPath": "Удаление сохранённого пресета идёт через deleteQuickPreset с токеном/ревизией, пишет tombstone в versioned store (повторный merge 1.x не воскрешает) и удаляет Room-слоты по модели и имени.",
       "status": "verified",
       "evidence": [
         "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularProfilesAndPresetsUiTest.kt::presetsPageAppliesEditsLoadCurrentCreatesAndDeletesStoredPresets",
         "test:android/src/modular/profile_tests.rs::stored_quick_presets_are_saved_edited_applied_and_deleted_with_typed_lifecycle",
         "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularStoredProfileActionsTest.kt::deletedMigratedRecordsStayDeletedWhenTheMergeRunsAgain",
-        "source:android/app/src/main/java/com/oppzippy/openscq30/ui/OpenSCQ30RootViewModel.kt::fun deleteModularStoredPreset",
+        "source:android/app/src/main/java/com/oppzippy/openscq30/ui/OpenSCQ30RootViewModel.kt::fun deleteQuickPreset",
         "source:android/src/modular/profiles.rs::pub(super) fn delete_quick_preset"
       ]
     },
@@ -11004,14 +11004,14 @@
       "legacySha": "6ffbed9c3f25a13d8ee49e5377dcf43092dd2192",
       "availability": "Редактор пресета на маршруте preset/{name}; поле можно включить или выключить, presetsUseBlockedSettings показывает предупреждение о заблокированных полях.",
       "values": "toggleField(device, name, settingId, enabled) меняет один QuickPresetField в legacy sqlite, затем refreshQuickPresets.",
-      "newPath": "Переключение поля сохранённого пресета идёт через toggleStoredQuickPresetField с общей сессией; включение одного EQ-поля выключает остальные, правка привязана к токену/ревизии и сохраняется атомарно.",
+      "newPath": "Значение флага поля сохранённого пресета задаётся через setQuickPresetFieldEnabled с общей сессией; включение одного EQ-поля выключает остальные, правка привязана к токену/ревизии и сохраняется атомарно.",
       "status": "verified",
       "evidence": [
         "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularProfilesAndPresetsUiTest.kt::presetsPageAppliesEditsLoadCurrentCreatesAndDeletesStoredPresets",
         "test:android/src/modular/profile_tests.rs::stored_quick_presets_are_saved_edited_applied_and_deleted_with_typed_lifecycle",
         "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/ModularStoredProfileActionsTest.kt::storedQuickPresetsRoundTripThroughJsonAndShareOneTypedLifecycle",
-        "source:android/src/modular/profiles.rs::pub(super) fn toggle_quick_preset_field",
-        "source:android/src/modular/service.rs::pub fn toggle_stored_quick_preset_field"
+        "source:android/src/modular/profiles.rs::pub(super) fn set_quick_preset_field_enabled",
+        "source:android/src/modular/service.rs::pub fn set_quick_preset_field_enabled"
       ]
     },
     {
@@ -11024,13 +11024,13 @@
       "legacySha": "6ffbed9c3f25a13d8ee49e5377dcf43092dd2192",
       "availability": "Действие «загрузить текущие настройки» в редакторе пресета.",
       "values": "Обработчик вызывает createQuickPreset(preset.name), то есть перезаписывает поля пресета текущим снимком; отдельной команды загрузки текущих значений нет.",
-      "newPath": "Отдельной команды load-current нет и не добавлено: кнопка редактора вызывает существующий путь saveStoredQuickPreset(preset.name), который перезаписывает значения текущего подтверждённого каталога, сохраняя enabled-флаги и недоступные поля. Старое поведение onQuickPresetLoadCurrentSettings = createQuickPreset(name) сохранено в новом типизированном пути.",
+      "newPath": "Отдельной команды load-current нет и не добавлено: кнопка редактора вызывает существующий путь saveQuickPreset(preset.name), который перезаписывает значения текущего подтверждённого каталога, сохраняя enabled-флаги и недоступные поля. Старое поведение onQuickPresetLoadCurrentSettings = createQuickPreset(name) сохранено в новом типизированном пути.",
       "status": "verified",
       "evidence": [
         "test:android/app/src/androidTest/java/com/oppzippy/openscq30/ModularProfilesAndPresetsUiTest.kt::presetsPageAppliesEditsLoadCurrentCreatesAndDeletesStoredPresets",
         "test:android/src/modular/profile_tests.rs::stored_quick_presets_are_saved_edited_applied_and_deleted_with_typed_lifecycle",
-        "source:android/app/src/main/java/com/oppzippy/openscq30/ui/devicesettings/ModularDeviceSettingsScreen.kt::onLoadCurrentSettings = { onSaveStoredPreset(preset.name) }",
-        "source:android/app/src/main/java/com/oppzippy/openscq30/ui/OpenSCQ30RootViewModel.kt::fun saveModularStoredPreset"
+        "source:android/app/src/main/java/com/oppzippy/openscq30/ui/devicesettings/ModularDeviceSettingsScreen.kt::onSaveQuickPreset = { onSaveQuickPreset(preset.name) }",
+        "source:android/app/src/main/java/com/oppzippy/openscq30/ui/OpenSCQ30RootViewModel.kt::fun saveQuickPreset"
       ]
     },
     {

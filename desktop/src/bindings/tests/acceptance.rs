@@ -72,7 +72,7 @@ fn retrying_an_unmarked_1x_import_restores_the_original_profiles_once() {
     );
     window
         .global::<Actions>()
-        .invoke_eq_save("Blocked".into(), false);
+        .invoke_save_equalizer_profile("Blocked".into(), false);
     assert_eq!(saved, fs::read(&store).unwrap());
     stop();
     drop(window);
@@ -90,7 +90,7 @@ fn retrying_an_unmarked_1x_import_restores_the_original_profiles_once() {
     );
     window
         .global::<Actions>()
-        .invoke_apply_preset(PRESET.into());
+        .invoke_apply_stored_quick_preset(PRESET.into());
     dispatch(audio_result(&events));
     assert_eq!(Some(2), preset_card_status(&window, PRESET));
     assert_eq!(bytes, fs::read(&source).unwrap());
@@ -121,7 +121,7 @@ fn an_unreadable_1x_source_leaves_the_demo_usable_and_the_library_closed() {
     assert_eq!(0, state.get_preset_cards().row_count());
     window
         .global::<Actions>()
-        .invoke_preset_create("Blocked".into(), false);
+        .invoke_save_quick_preset("Blocked".into(), false);
     assert!(!migration::destination(dir.path()).exists());
     assert_eq!(
         b"broken SQLite database",

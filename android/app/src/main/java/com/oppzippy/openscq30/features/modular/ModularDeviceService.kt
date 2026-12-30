@@ -284,14 +284,14 @@ class ModularDeviceService internal constructor(
     /**
      * Saves the confirmed catalog fields as a stored quick preset bound to the displayed revision.
      */
-    suspend fun saveStoredQuickPreset(
+    suspend fun saveQuickPreset(
         store: String,
         name: String,
         snapshotRevision: Long,
         sessionToken: ModularSessionToken,
     ): ModularWriteResult = withContext(NonCancellable + dispatcher) {
         val active = requireActiveSession(sessionToken)
-        active.bridge.saveStoredQuickPreset(
+        active.bridge.saveQuickPreset(
             store = store,
             sessionToken = active.nativeSessionToken,
             snapshotRevision = snapshotRevision.toULong(),
@@ -299,8 +299,8 @@ class ModularDeviceService internal constructor(
         )
     }
 
-    /** Toggles one stored quick-preset field bound to the displayed revision. */
-    suspend fun toggleStoredQuickPresetField(
+    /** Sets whether one stored quick-preset field is enabled at the displayed revision. */
+    suspend fun setQuickPresetFieldEnabled(
         store: String,
         target: ModularStoredPresetTarget,
         settingId: String,
@@ -309,7 +309,7 @@ class ModularDeviceService internal constructor(
         sessionToken: ModularSessionToken,
     ): ModularWriteResult = withContext(NonCancellable + dispatcher) {
         val active = requireActiveSession(sessionToken)
-        active.bridge.toggleStoredQuickPresetField(
+        active.bridge.setQuickPresetFieldEnabled(
             store = store,
             sessionToken = active.nativeSessionToken,
             snapshotRevision = snapshotRevision.toULong(),
@@ -320,14 +320,14 @@ class ModularDeviceService internal constructor(
     }
 
     /** Deletes one stored quick preset bound to the displayed revision. */
-    suspend fun deleteStoredQuickPreset(
+    suspend fun deleteQuickPreset(
         store: String,
         target: ModularStoredPresetTarget,
         snapshotRevision: Long,
         sessionToken: ModularSessionToken,
     ): ModularWriteResult = withContext(NonCancellable + dispatcher) {
         val active = requireActiveSession(sessionToken)
-        active.bridge.deleteStoredQuickPreset(
+        active.bridge.deleteQuickPreset(
             store = store,
             sessionToken = active.nativeSessionToken,
             snapshotRevision = snapshotRevision.toULong(),
@@ -375,7 +375,7 @@ class ModularDeviceService internal constructor(
      * Kotlin. [ModularLiveEqualizerOutcome.Queued] is an admission, not a confirmation: the confirmed curve
      * is the one a later confirmed snapshot reports.
      */
-    suspend fun setEqualizerLive(
+    suspend fun setLiveEqualizer(
         value: Value,
         snapshotRevision: Long,
         sessionToken: ModularSessionToken,
@@ -383,7 +383,7 @@ class ModularDeviceService internal constructor(
         val active = requireActiveSession(sessionToken)
         val valueJson = Json.encodeToString<Value>(value)
         active.requireAuthorization()
-        active.bridge.setEqualizerLive(
+        active.bridge.setLiveEqualizer(
             sessionToken = active.nativeSessionToken,
             snapshotRevision = snapshotRevision.toULong(),
             valueJson = valueJson,

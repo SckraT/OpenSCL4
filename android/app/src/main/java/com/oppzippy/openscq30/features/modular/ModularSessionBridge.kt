@@ -52,14 +52,9 @@ internal interface ModularSessionBridge {
         presetRevision: ULong,
     ): ModularStoredPresetApply
 
-    fun saveStoredQuickPreset(
-        store: String,
-        sessionToken: ULong,
-        snapshotRevision: ULong,
-        name: String,
-    ): ModularWriteResult
+    fun saveQuickPreset(store: String, sessionToken: ULong, snapshotRevision: ULong, name: String): ModularWriteResult
 
-    fun toggleStoredQuickPresetField(
+    fun setQuickPresetFieldEnabled(
         store: String,
         sessionToken: ULong,
         snapshotRevision: ULong,
@@ -68,7 +63,7 @@ internal interface ModularSessionBridge {
         isEnabled: Boolean,
     ): ModularWriteResult
 
-    fun deleteStoredQuickPreset(
+    fun deleteQuickPreset(
         store: String,
         sessionToken: ULong,
         snapshotRevision: ULong,
@@ -84,7 +79,7 @@ internal interface ModularSessionBridge {
         valueJson: String,
     ): ModularWriteResult
 
-    fun setEqualizerLive(sessionToken: ULong, snapshotRevision: ULong, valueJson: String): ModularLiveEqualizerOutcome
+    fun setLiveEqualizer(sessionToken: ULong, snapshotRevision: ULong, valueJson: String): ModularLiveEqualizerOutcome
 
     fun writePeer(
         sessionToken: ULong,
@@ -137,14 +132,14 @@ internal class UniFfiModularSessionBridge(private val service: ModularSessionSer
     ): ModularStoredPresetApply =
         service.applyStoredQuickPreset(sessionToken, snapshotRevision, store, model, name, presetRevision)
 
-    override fun saveStoredQuickPreset(
+    override fun saveQuickPreset(
         store: String,
         sessionToken: ULong,
         snapshotRevision: ULong,
         name: String,
-    ): ModularWriteResult = service.saveStoredQuickPreset(store, sessionToken, snapshotRevision, name)
+    ): ModularWriteResult = service.saveQuickPreset(store, sessionToken, snapshotRevision, name)
 
-    override fun toggleStoredQuickPresetField(
+    override fun setQuickPresetFieldEnabled(
         store: String,
         sessionToken: ULong,
         snapshotRevision: ULong,
@@ -152,14 +147,14 @@ internal class UniFfiModularSessionBridge(private val service: ModularSessionSer
         settingId: String,
         isEnabled: Boolean,
     ): ModularWriteResult =
-        service.toggleStoredQuickPresetField(store, sessionToken, snapshotRevision, target, settingId, isEnabled)
+        service.setQuickPresetFieldEnabled(store, sessionToken, snapshotRevision, target, settingId, isEnabled)
 
-    override fun deleteStoredQuickPreset(
+    override fun deleteQuickPreset(
         store: String,
         sessionToken: ULong,
         snapshotRevision: ULong,
         target: ModularStoredPresetTarget,
-    ): ModularWriteResult = service.deleteStoredQuickPreset(store, sessionToken, snapshotRevision, target)
+    ): ModularWriteResult = service.deleteQuickPreset(store, sessionToken, snapshotRevision, target)
 
     override fun setLdac(enabled: Boolean): ModularWriteResult = service.setLdac(enabled)
 
@@ -170,11 +165,11 @@ internal class UniFfiModularSessionBridge(private val service: ModularSessionSer
         valueJson: String,
     ): ModularWriteResult = service.writeSetting(sessionToken, snapshotRevision, settingId, valueJson)
 
-    override fun setEqualizerLive(
+    override fun setLiveEqualizer(
         sessionToken: ULong,
         snapshotRevision: ULong,
         valueJson: String,
-    ): ModularLiveEqualizerOutcome = service.setEqualizerLive(sessionToken, snapshotRevision, valueJson)
+    ): ModularLiveEqualizerOutcome = service.setLiveEqualizer(sessionToken, snapshotRevision, valueJson)
 
     override fun writePeer(
         sessionToken: ULong,

@@ -493,7 +493,7 @@ class ModularCatalogTest {
 
         assertEquals(
             ModularLiveEqualizerOutcome.Queued,
-            service.setEqualizerLive(Value.I16VecValue(changed), ready.revision.toLong(), token),
+            service.setLiveEqualizer(Value.I16VecValue(changed), ready.revision.toLong(), token),
         )
         val fresh = awaitView { view ->
             view.revision > ready.revision &&
@@ -533,7 +533,7 @@ class ModularCatalogTest {
             val currentToken = requireNotNull(fakeService.activeSessionToken)
 
             val replaced = try {
-                fakeService.setEqualizerLive(
+                fakeService.setLiveEqualizer(
                     Value.I16VecValue(listOf(30, 0, 0, 0, 0, 0, 0, 0)),
                     current.revision.toLong(),
                     oldToken,
@@ -546,7 +546,7 @@ class ModularCatalogTest {
             assertTrue(bridge.liveEqualizerWrites.isEmpty())
 
             bridge.nextLiveEqualizerResult = ModularLiveEqualizerOutcome.Rejected(ModularRejection.STALE_REVISION)
-            val result = fakeService.setEqualizerLive(
+            val result = fakeService.setLiveEqualizer(
                 Value.I16VecValue(listOf(30, 0, 0, 0, 0, 0, 0, 0)),
                 current.revision.toLong(),
                 currentToken,

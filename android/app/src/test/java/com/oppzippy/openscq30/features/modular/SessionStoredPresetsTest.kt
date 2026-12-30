@@ -84,7 +84,7 @@ class SessionStoredPresetsTest {
         awaitReady(viewModel)
         awaitState(viewModel) { it.storedPresets.isNotEmpty() }
 
-        viewModel.applyStoredPreset(viewModel.listedTarget("В дороге"))
+        viewModel.applyStoredQuickPreset(viewModel.listedTarget("В дороге"))
         val state = awaitState(viewModel) { it.storedPresetResult != null }
 
         assertEquals(listOf("A3954" to "В дороге"), storedPresets.applied)
@@ -116,7 +116,7 @@ class SessionStoredPresetsTest {
         awaitReady(viewModel)
         awaitState(viewModel) { it.storedPresets.isNotEmpty() }
 
-        viewModel.applyStoredPreset(viewModel.listedTarget("Только детекция"))
+        viewModel.applyStoredQuickPreset(viewModel.listedTarget("Только детекция"))
         val state = awaitState(viewModel) { it.storedPresetResult != null }
 
         assertEquals(
@@ -140,7 +140,7 @@ class SessionStoredPresetsTest {
         val closed = awaitState(viewModel) { it.isClosed }
         assertFalse("a closed session cannot apply a stored preset", closed.canApplyStoredPreset)
 
-        viewModel.applyStoredPreset(card)
+        viewModel.applyStoredQuickPreset(card)
         assertTrue("no application may reach a closed session", storedPresets.applied.isEmpty())
         assertNull(viewModel.uiState.value.storedPresetResult)
     }
@@ -245,7 +245,7 @@ class SessionStoredPresetsTest {
         storedPresets.emitStoreUpdate()
         awaitState(viewModel) { it.storedPresetRevisions["В дороге"] == 13L }
 
-        viewModel.applyStoredPreset(card)
+        viewModel.applyStoredQuickPreset(card)
         assertTrue("a card of a replaced record version is not applied", storedPresets.applied.isEmpty())
         assertNull(viewModel.uiState.value.storedPresetResult)
     }

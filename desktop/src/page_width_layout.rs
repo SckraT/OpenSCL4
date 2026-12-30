@@ -333,7 +333,7 @@ mod tests {
         window.global::<AppState>().set_creating_preset(true);
         mock_elapsed_time(Duration::from_millis(16));
         let invoked = Rc::new(RefCell::new(None));
-        window.global::<Actions>().on_preset_create({
+        window.global::<Actions>().on_save_quick_preset({
             let invoked = invoked.clone();
             move |name, _| *invoked.borrow_mut() = Some(name.to_string())
         });

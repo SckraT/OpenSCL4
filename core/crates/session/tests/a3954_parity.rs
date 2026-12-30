@@ -296,7 +296,7 @@ mod tests {
         );
 
         handle
-            .set_eq_live(REFERENCE_CURVE)
+            .set_live_equalizer(REFERENCE_CURVE)
             .expect("accept live curve");
         let confirmed = wait_for_equalizer(&handle, REFERENCE_CURVE).await;
         assert_eq!(confirmed.equalizer, Some(REFERENCE_CURVE));
@@ -480,13 +480,15 @@ mod tests {
             })
         );
         handle
-            .set_eq_live(REFERENCE_CURVE)
+            .set_live_equalizer(REFERENCE_CURVE)
             .expect("accept live curve");
         let changed = wait_for_equalizer(&handle, REFERENCE_CURVE).await;
         assert_eq!(changed.equalizer, Some(REFERENCE_CURVE));
 
         let original = initial.equalizer.expect("initial curve");
-        handle.set_eq_live(original).expect("accept restore curve");
+        handle
+            .set_live_equalizer(original)
+            .expect("accept restore curve");
         let restored = wait_for_equalizer(&handle, original).await;
         assert_eq!(restored.equalizer, Some(original));
         handle.close().await.expect("close virtual link");
@@ -502,7 +504,7 @@ mod tests {
         ]));
         assert_eq!(ready(&handle).await.equalizer, None);
         assert_eq!(
-            handle.set_eq_live(REFERENCE_CURVE),
+            handle.set_live_equalizer(REFERENCE_CURVE),
             Err(openscl4_session::DispatchError::EqualizerUnavailable)
         );
         handle.close().await.expect("close virtual link");
@@ -667,7 +669,7 @@ mod tests {
         );
 
         handle
-            .set_eq_live(REFERENCE_CURVE)
+            .set_live_equalizer(REFERENCE_CURVE)
             .expect("accept the reference curve");
         wait_for_equalizer(&handle, REFERENCE_CURVE).await;
 

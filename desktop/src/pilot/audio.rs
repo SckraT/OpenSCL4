@@ -48,7 +48,7 @@ use super::{
 /// How long after the last live equalizer position the card stops showing it as pending.
 ///
 /// A readable model clears the pending position as soon as the confirmed curve matches. A value the state cannot
-/// carry (an acknowledgement-only custom curve) has no completion the pilot can observe: `set_eq_live` returns no
+/// carry (an acknowledgement-only custom curve) has no completion the window can observe. `set_live_equalizer` returns no
 /// handle and a session event is published only when the device state changes. This window covers the session's
 /// send timeout (2 s), its equalizer write interval (80 ms), its reply timeout (1.5 s) and read-back interval
 /// (100 ms), after which the card reconciles the shown position with the confirmed curve. It is a bounded
@@ -454,14 +454,14 @@ impl AudioBinding {
     /// Submits one live position and remembers it as pending until the session confirms or settles it.
     ///
     /// The session checks the expected generation and publishes the value under its own submission order
-    /// (`set_eq_live_in_generation`, the live counterpart of `dispatch_in_generation`), so the pilot never holds
+    /// (`set_live_equalizer_in_generation`, the live counterpart of `dispatch_in_generation`), so the window never holds
     /// a watch borrow while the session might be writing the same channel. A value moved on a generation the
     /// card no longer shows is refused with the session's typed `NotReady` before any frame.
     fn submit_live(&mut self, window: &PilotWindow, setting: EqualizerSetting) {
         let Some(handle) = self.handle.as_ref() else {
             return;
         };
-        match handle.set_eq_live_in_generation(setting, self.generation) {
+        match handle.set_live_equalizer_in_generation(setting, self.generation) {
             Ok(()) => {
                 self.pending = Some(Pending {
                     generation: self.generation,
@@ -552,7 +552,7 @@ impl AudioBinding {
     }
 
     /// Saves the confirmed curve as an equalizer profile under the window's name.
-    pub(super) fn save_profile(&mut self, window: &PilotWindow, name: &str) {
+    pub(super) fn save_equalizer_profile(&mut self, window: &PilotWindow, name: &str) {
         let Some(state) = self.confirmed.as_ref() else {
             return;
         };
@@ -561,7 +561,7 @@ impl AudioBinding {
         };
         match self
             .library
-            .save_profile(state.model, name, &curve.volume_adjustments)
+            .save_equalizer_profile(state.model, name, &curve.volume_adjustments)
         {
             Ok(()) => self.set_outcome(
                 Area::Profiles,
@@ -576,7 +576,7 @@ impl AudioBinding {
     }
 
     /// Applies the saved equalizer profile with the window's name through the session.
-    pub(super) fn apply_profile(&mut self, window: &PilotWindow, name: &str) {
+    pub(super) fn apply_equalizer_profile(&mut self, window: &PilotWindow, name: &str) {
         let Some(model) = self.confirmed.as_ref().map(|state| state.model) else {
             return;
         };
@@ -595,11 +595,11 @@ impl AudioBinding {
     }
 
     /// Saves the confirmed sound mode and curve as a quick preset under the window's name.
-    pub(super) fn save_preset(&mut self, window: &PilotWindow, name: &str) {
+    pub(super) fn save_quick_preset(&mut self, window: &PilotWindow, name: &str) {
         let Some(model) = self.confirmed.as_ref().map(|state| state.model) else {
             return;
         };
-        match self.library.save_preset(model, name, self.current()) {
+        match self.library.save_quick_preset(model, name, self.current()) {
             Ok(()) => self.set_outcome(
                 Area::Presets,
                 Outcome {
@@ -613,11 +613,11 @@ impl AudioBinding {
     }
 
     /// Applies the saved quick preset with the window's name through the session.
-    pub(super) fn apply_preset(&mut self, window: &PilotWindow, name: &str) {
+    pub(super) fn apply_stored_quick_preset(&mut self, window: &PilotWindow, name: &str) {
         let Some(model) = self.confirmed.as_ref().map(|state| state.model) else {
             return;
         };
-        let Some((values, _)) = self.library.preset_apply(model, name) else {
+        let Some((values, _)) = self.library.stored_quick_preset_values(model, name) else {
             return;
         };
         // A preset that writes the curve replaces the earlier unsent live position; one that does not keeps

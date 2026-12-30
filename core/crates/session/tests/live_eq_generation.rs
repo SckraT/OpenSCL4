@@ -147,7 +147,7 @@ mod tests {
         let frames = equalizer_frames(&sent);
 
         assert_eq!(
-            handle.set_eq_live_in_generation(curve(60), generation + 1),
+            handle.set_live_equalizer_in_generation(curve(60), generation + 1),
             Err(DispatchError::NotReady),
             "a value moved on a generation the session is not in is refused"
         );
@@ -160,7 +160,7 @@ mod tests {
 
         // The generation the caller shows is accepted and reaches the wire.
         handle
-            .set_eq_live_in_generation(curve(60), generation)
+            .set_live_equalizer_in_generation(curve(60), generation)
             .expect("the current generation admits the live value");
         tokio::time::sleep(Duration::from_millis(300)).await;
         assert!(

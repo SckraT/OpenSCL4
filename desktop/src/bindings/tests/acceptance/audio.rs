@@ -8,13 +8,13 @@ fn a_factory_preset_supersedes_earlier_edits_while_the_library_is_still_waiting(
     let actions = window.global::<Actions>();
     let app = window.global::<AppState>();
     let release = ledger.hold_next_mode_reply();
-    actions.invoke_apply_preset(PRESET.into());
+    actions.invoke_apply_stored_quick_preset(PRESET.into());
     wait_until("the first field awaiting its reply", || {
         ledger.mode_frames().len() == 1
     });
-    actions.invoke_eq_commit(0, -60);
+    actions.invoke_set_live_equalizer(0, -60);
     assert!(app.get_eq_pending());
-    actions.invoke_eq_preset("Piano".into());
+    actions.invoke_apply_factory_equalizer_preset("Piano".into());
     assert!(!app.get_eq_pending());
     release.send(()).unwrap();
     dispatch(audio_result(&events));
@@ -36,13 +36,13 @@ fn only_the_factory_completion_releases_the_next_band_edit() {
     let actions = window.global::<Actions>();
     let app = window.global::<AppState>();
     let release = ledger.hold_next_mode_reply();
-    actions.invoke_apply_preset(PRESET.into());
+    actions.invoke_apply_stored_quick_preset(PRESET.into());
     wait_until("the first field awaiting its reply", || {
         ledger.mode_frames().len() == 1
     });
-    actions.invoke_eq_commit(0, -60);
-    actions.invoke_eq_preset("Piano".into());
-    actions.invoke_eq_commit(1, 45);
+    actions.invoke_set_live_equalizer(0, -60);
+    actions.invoke_apply_factory_equalizer_preset("Piano".into());
+    actions.invoke_set_live_equalizer(1, 45);
     release.send(()).unwrap();
 
     // Both operations have finished on the device. Deliver the library's
@@ -81,8 +81,8 @@ fn an_unconfirmed_factory_preset_releases_edits_against_the_previous_read_back()
     let mut expected = bands(&window);
     expected[0] = -60;
     ledger.swallow_next_curve.store(true, SeqCst);
-    actions.invoke_eq_preset("Piano".into());
-    actions.invoke_eq_commit(0, -60);
+    actions.invoke_apply_factory_equalizer_preset("Piano".into());
+    actions.invoke_set_live_equalizer(0, -60);
     let refused = wait_event(&events, "unconfirmed factory curve", |event| {
         matches!(event, Event::FactoryPresetFinished { tone: Some(_), .. })
     });
@@ -107,12 +107,12 @@ fn band_edits_wait_for_the_preset_and_only_replace_the_moved_bands() {
     let actions = window.global::<Actions>();
     let original = bands(&window);
     let release = ledger.hold_next_mode_reply();
-    actions.invoke_apply_preset(PRESET.into());
+    actions.invoke_apply_stored_quick_preset(PRESET.into());
     wait_until("the first field awaiting its reply", || {
         ledger.mode_frames().len() == 1
     });
-    actions.invoke_eq_preview(1, 30);
-    actions.invoke_eq_commit(4, -60);
+    actions.invoke_set_live_equalizer(1, 30);
+    actions.invoke_set_live_equalizer(4, -60);
     assert_eq!(original, bands(&window));
     assert_eq!(0, ledger.equalizer_frames());
     release.send(()).unwrap();
@@ -161,8 +161,8 @@ fn an_old_preset_result_cannot_release_edits_or_end_the_new_wait() {
     let actions = window.global::<Actions>();
     let generation = tray_generation();
     let original = bands(&window);
-    actions.invoke_apply_preset(PRESET.into());
-    actions.invoke_eq_commit(0, -60);
+    actions.invoke_apply_stored_quick_preset(PRESET.into());
+    actions.invoke_set_live_equalizer(0, -60);
     let old = audio_result(&events);
     disconnect(&ledger);
     wait(&window, &events, "the next synchronized link", |window| {
@@ -173,7 +173,7 @@ fn an_old_preset_result_cannot_release_edits_or_end_the_new_wait() {
     assert!(!window.global::<AppState>().get_eq_pending());
     let before = ledger.equalizer_frames();
     let release = ledger.hold_next_mode_reply();
-    actions.invoke_apply_preset(PRESET.into());
+    actions.invoke_apply_stored_quick_preset(PRESET.into());
     assert_eq!(Some(PRESET), tray_panel_view().pending_preset.as_deref());
     dispatch(old);
     assert_eq!(Some(PRESET), tray_panel_view().pending_preset.as_deref());
@@ -225,7 +225,7 @@ fn a3949_read_only_bands_reject_both_forms_of_custom_write_without_a_frame() {
     let original = bands(&window);
     let ledger = opener.ledger();
     let before = ledger.frames().len();
-    actions.invoke_eq_commit(0, 60);
+    actions.invoke_set_live_equalizer(0, 60);
     assert_eq!(crate::EqOutcome::Invalid, app.get_eq_outcome());
     assert!(!app.get_eq_pending());
     assert!(matches!(
@@ -236,7 +236,7 @@ fn a3949_read_only_bands_reject_both_forms_of_custom_write_without_a_frame() {
     ));
     assert_eq!(original, bands(&window));
     assert_eq!(before, ledger.frames().len());
-    actions.invoke_eq_preset("Piano".into());
+    actions.invoke_apply_factory_equalizer_preset("Piano".into());
     wait(&window, &events, "confirmed factory preset", |_| {
         app.get_eq_preset().as_str() == "Piano"
     });
@@ -280,7 +280,7 @@ fn a3909_acknowledgement_never_substitutes_the_requested_bands() {
         .unwrap();
     let original = bands(&window);
     assert_ne!(original[0], 60);
-    actions.invoke_eq_preview(0, 60);
+    actions.invoke_set_live_equalizer(0, 60);
     assert!(app.get_eq_pending());
     assert_eq!(60, app.get_eq_pending_bands().row_data(0).unwrap().value);
     assert_eq!(original, bands(&window));
@@ -334,7 +334,7 @@ fn a_partial_a3954_preset_keeps_the_mode_and_the_devices_curve() {
     let actions = window.global::<Actions>();
     let original = bands(&window);
     ledger.swallow_next_curve.store(true, SeqCst);
-    actions.invoke_apply_preset(PRESET.into());
+    actions.invoke_apply_stored_quick_preset(PRESET.into());
     dispatch(audio_result(&events));
     let app = window.global::<AppState>();
     assert!(app.get_preset_partial());
@@ -360,10 +360,10 @@ fn a_preset_supersedes_an_earlier_live_position_without_leaving_it_pending() {
     let (_directory, window, events) = migrated_window_with(silent_transfer(), opener);
     let actions = window.global::<Actions>();
     let original = bands(&window);
-    actions.invoke_eq_commit(0, -60);
+    actions.invoke_set_live_equalizer(0, -60);
     assert_eq!(original, bands(&window));
     assert!(window.global::<AppState>().get_eq_pending());
-    actions.invoke_apply_preset(PRESET.into());
+    actions.invoke_apply_stored_quick_preset(PRESET.into());
     assert!(!window.global::<AppState>().get_eq_pending());
     dispatch(audio_result(&events));
     settle(&events);
@@ -392,7 +392,7 @@ fn saved_profile_and_preset_use_the_latest_confirmed_curve_for_further_edits() {
     let actions = window.global::<Actions>();
     let app = window.global::<AppState>();
     let edit = |gain| {
-        actions.invoke_eq_commit(0, gain);
+        actions.invoke_set_live_equalizer(0, gain);
         wait(&window, &events, "confirmed gain", |w| {
             bands(w)[0] == gain && !app.get_eq_pending()
         });
@@ -402,19 +402,19 @@ fn saved_profile_and_preset_use_the_latest_confirmed_curve_for_further_edits() {
         app.get_scale_position() == SCALE_NORMAL
     });
     edit(60);
-    actions.invoke_eq_save(PROFILE.into(), false);
+    actions.invoke_save_equalizer_profile(PROFILE.into(), false);
     assert_eq!([PROFILE], saved_profile_names(&window).as_slice());
     edit(-60);
-    actions.invoke_eq_apply(PROFILE.into());
+    actions.invoke_apply_equalizer_profile(PROFILE.into());
     dispatch(audio_result(&events));
     assert_eq!(60, bands(&window)[0]);
-    actions.invoke_preset_create(PRESET.into(), false);
+    actions.invoke_save_quick_preset(PRESET.into(), false);
     actions.invoke_set_scale(11);
     wait(&window, &events, "noise canceling", |_| {
         app.get_scale_position() == 11
     });
     edit(0);
-    actions.invoke_apply_preset(PRESET.into());
+    actions.invoke_apply_stored_quick_preset(PRESET.into());
     dispatch(audio_result(&events));
     assert_eq!(Some(2), preset_card_status(&window, PRESET));
     assert_eq!(SCALE_NORMAL, app.get_scale_position());
@@ -422,9 +422,9 @@ fn saved_profile_and_preset_use_the_latest_confirmed_curve_for_further_edits() {
 
     // Hold the window completion. The session can confirm another curve on
     // this same link before the user finishes editing a different band.
-    actions.invoke_apply_preset(PRESET.into());
+    actions.invoke_apply_stored_quick_preset(PRESET.into());
     let held = audio_result(&events);
-    actions.invoke_eq_commit(1, -30);
+    actions.invoke_set_live_equalizer(1, -30);
     let handle = &opener.handles()[0];
     let mut newer = handle
         .subscribe()
@@ -461,8 +461,8 @@ fn a_mode_only_preset_preserves_live_edits_on_either_side_of_its_submission() {
         recording_tray_window(mode_only_preset_library(dir.path()));
     let actions = window.global::<Actions>();
     let app = window.global::<AppState>();
-    actions.invoke_eq_preview(1, 25);
-    actions.invoke_apply_preset(PRESET.into());
+    actions.invoke_set_live_equalizer(1, 25);
+    actions.invoke_apply_stored_quick_preset(PRESET.into());
     assert!(app.get_eq_pending());
     dispatch(audio_result(&events));
     wait(&window, &events, "the earlier live edit", |w| {
@@ -475,9 +475,9 @@ fn a_mode_only_preset_preserves_live_edits_on_either_side_of_its_submission() {
         app.get_scale_position() == 11
     });
     let release = ledger.hold_next_mode_reply();
-    actions.invoke_apply_preset(PRESET.into());
+    actions.invoke_apply_stored_quick_preset(PRESET.into());
     wait_until("the mode-only write", || ledger.mode_frames().len() == 3);
-    actions.invoke_eq_commit(0, -30);
+    actions.invoke_set_live_equalizer(0, -30);
     assert!(app.get_eq_pending());
     assert_eq!(1, ledger.equalizer_frames());
     release.send(()).unwrap();

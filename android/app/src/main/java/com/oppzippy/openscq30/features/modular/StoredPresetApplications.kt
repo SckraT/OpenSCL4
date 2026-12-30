@@ -46,7 +46,7 @@ internal class StoredPresetApplications(
         if (markedBy <= through && !contains(applied)) mark(null)
     }
 
-    suspend fun apply(
+    suspend fun applyStoredQuickPreset(
         library: StoredQuickPresetLibrary,
         target: StoredQuickPresetTarget,
         snapshotRevision: Long,
@@ -62,7 +62,7 @@ internal class StoredPresetApplications(
             Attempt(++latest, StoredQuickPresetIdentity(target.name, target.revision)).also { pending.add(it) }
         }
         try {
-            val result = library.apply(
+            val result = library.applyStoredQuickPreset(
                 service,
                 target.model,
                 target.name,

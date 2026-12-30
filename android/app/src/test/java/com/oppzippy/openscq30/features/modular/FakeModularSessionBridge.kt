@@ -402,7 +402,7 @@ internal class FakeModularSessionBridge(
         )
     }
 
-    override fun saveStoredQuickPreset(
+    override fun saveQuickPreset(
         store: String,
         sessionToken: ULong,
         snapshotRevision: ULong,
@@ -414,7 +414,7 @@ internal class FakeModularSessionBridge(
             ?: ModularWriteResult.Applied(snapshot(readyMode(), readyPosition(), model = model))
     }
 
-    override fun toggleStoredQuickPresetField(
+    override fun setQuickPresetFieldEnabled(
         store: String,
         sessionToken: ULong,
         snapshotRevision: ULong,
@@ -428,7 +428,7 @@ internal class FakeModularSessionBridge(
             ?: ModularWriteResult.Applied(snapshot(readyMode(), readyPosition(), model = target.model))
     }
 
-    override fun deleteStoredQuickPreset(
+    override fun deleteQuickPreset(
         store: String,
         sessionToken: ULong,
         snapshotRevision: ULong,
@@ -457,7 +457,7 @@ internal class FakeModularSessionBridge(
         return nextWriteResult ?: ModularWriteResult.Rejected(ModularRejection.STALE_REVISION)
     }
 
-    override fun setEqualizerLive(
+    override fun setLiveEqualizer(
         sessionToken: ULong,
         snapshotRevision: ULong,
         valueJson: String,

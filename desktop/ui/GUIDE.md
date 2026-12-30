@@ -59,7 +59,7 @@ name := TextField {
     label: @tr("Profile name");
     placeholder: @tr("My sound");
     edited => { AppState.eq-save-state = ProfileSaveState.editing; }
-    accepted => { Actions.eq-save(name.text, AppState.eq-save-state == ProfileSaveState.confirm-replace); }
+    accepted => { Actions.save-equalizer-profile(name.text, AppState.eq-save-state == ProfileSaveState.confirm-replace); }
 }
 ```
 
@@ -155,7 +155,7 @@ control, including the shared Button's outward 3 px ring, is scrolled into view 
 shared `ScrollArea`/`Flickable` when Tab reaches it. W7 passes the available height; W3 does not choose a work area
 itself.
 
-The panel's actions are only callbacks — `choose-mode(string key)`, `apply-preset(string key)`, `connect()`,
+The panel's actions are only callbacks — `choose-mode(string key)`, `apply-stored-quick-preset(string key)`, `connect()`,
 `retry()`, `open()` and `quit()`; it never opens a session, a transport or a command. The test seam is the compiled
 component:
 

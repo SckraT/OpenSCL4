@@ -17,7 +17,7 @@ fn replacing_a_hung_open_cancels_discovery_and_rejects_the_old_snapshot() {
     wait_until("discovery for the second model", || opener.opens() == 2);
     assert!(old.subscribe().borrow().connection.is_terminal());
     actions.invoke_set_scale(5);
-    actions.invoke_eq_preview(1, 30);
+    actions.invoke_set_live_equalizer(1, 30);
     dispatch(late);
     let state = window.global::<AppState>();
     assert_eq!(ConnectionView::Connecting, state.get_connection());
@@ -148,7 +148,7 @@ fn a_recovering_link_refuses_writes_and_switching_cards_closes_it() {
     assert_eq!(ldac.checked, row.checked);
     assert!(!row.enabled);
     let actions = window.global::<Actions>();
-    actions.invoke_eq_commit(0, -60);
+    actions.invoke_set_live_equalizer(0, -60);
     actions.invoke_set_toggle("ldac".into(), !ldac.checked);
     assert!(!window.global::<AppState>().get_eq_pending());
     actions.invoke_connect("2".into());
@@ -247,7 +247,7 @@ fn a_reconnected_session_rejects_an_old_slider_and_ignores_a_late_mode() {
         view.generation > generation && matches!(view.connection, ConnectionState::Ready(_))
     });
     let app = window.global::<AppState>();
-    actions.invoke_eq_commit(0, 60);
+    actions.invoke_set_live_equalizer(0, 60);
     assert_eq!(generation, tray_generation());
     assert!(!app.get_eq_pending());
     assert!(!app.get_error_message().key.is_empty());
@@ -257,7 +257,7 @@ fn a_reconnected_session_rejects_an_old_slider_and_ignores_a_late_mode() {
     });
     dispatch(late);
     assert_eq!(11, app.get_scale_position());
-    actions.invoke_eq_commit(0, -60);
+    actions.invoke_set_live_equalizer(0, -60);
     wait(&window, &events, "the new action confirmed", |w| {
         bands(w)[0] == -60 && !app.get_eq_pending()
     });

@@ -2252,7 +2252,7 @@ fn a_live_equalizer_uses_the_displayed_revision_after_a_local_profile_publicatio
     let curve = r#"{"type":"i16Vec","value":[0,0,0,0,0,0,0,0]}"#;
     assert_eq!(
         service
-            .set_equalizer_live(ready.session_token, ready.revision, curve.to_owned())
+            .set_live_equalizer(ready.session_token, ready.revision, curve.to_owned())
             .expect("a stale live equalizer publication is a typed outcome"),
         super::types::ModularLiveEqualizerOutcome::Rejected {
             reason: ModularRejection::StaleRevision,
@@ -2261,7 +2261,7 @@ fn a_live_equalizer_uses_the_displayed_revision_after_a_local_profile_publicatio
     );
     assert_eq!(
         service
-            .set_equalizer_live(
+            .set_live_equalizer(
                 saved_view.session_token,
                 saved_view.revision,
                 curve.to_owned()
@@ -2288,7 +2288,7 @@ fn stored_quick_presets_are_saved_edited_applied_and_deleted_with_typed_lifecycl
     let ready = wait_for_ready(&updates);
 
     let saved = service
-        .save_stored_quick_preset(
+        .save_quick_preset(
             store.clone(),
             ready.session_token,
             ready.revision,
@@ -2332,7 +2332,7 @@ fn stored_quick_presets_are_saved_edited_applied_and_deleted_with_typed_lifecycl
     );
 
     let stale = service
-        .toggle_stored_quick_preset_field(
+        .set_quick_preset_field_enabled(
             store.clone(),
             ready.session_token,
             ready.revision - 1,
@@ -2340,15 +2340,15 @@ fn stored_quick_presets_are_saved_edited_applied_and_deleted_with_typed_lifecycl
             "ambientSoundMode".to_owned(),
             true,
         )
-        .expect("a stale toggle is a typed result");
+        .expect("a stale field edit is a typed result");
     assert_eq!(
         stale,
         ModularWriteResult::Rejected {
             reason: ModularRejection::StaleRevision,
         }
     );
-    let toggled = service
-        .toggle_stored_quick_preset_field(
+    let enabled = service
+        .set_quick_preset_field_enabled(
             store.clone(),
             ready.session_token,
             ready.revision,
@@ -2356,10 +2356,10 @@ fn stored_quick_presets_are_saved_edited_applied_and_deleted_with_typed_lifecycl
             "ambientSoundMode".to_owned(),
             true,
         )
-        .expect("toggling a field is a typed result");
-    assert!(matches!(toggled, ModularWriteResult::Applied { .. }));
+        .expect("setting the enabled flag has a typed result");
+    assert!(matches!(enabled, ModularWriteResult::Applied { .. }));
     let _ = service
-        .toggle_stored_quick_preset_field(
+        .set_quick_preset_field_enabled(
             store.clone(),
             ready.session_token,
             ready.revision,
@@ -2369,7 +2369,7 @@ fn stored_quick_presets_are_saved_edited_applied_and_deleted_with_typed_lifecycl
         )
         .expect("enabling the curve is a typed result");
     let _ = service
-        .toggle_stored_quick_preset_field(
+        .set_quick_preset_field_enabled(
             store.clone(),
             ready.session_token,
             ready.revision,
@@ -2391,11 +2391,11 @@ fn stored_quick_presets_are_saved_edited_applied_and_deleted_with_typed_lifecycl
     assert_eq!(
         enabled("volumeAdjustments"),
         Some(false),
-        "enabling the factory profile disables the custom curve, as the shared toggle rule does"
+        "enabling the factory profile disables the custom curve, as the shared exclusion rule does"
     );
     assert_eq!(enabled("presetEqualizerProfile"), Some(true));
     let _ = service
-        .toggle_stored_quick_preset_field(
+        .set_quick_preset_field_enabled(
             store.clone(),
             ready.session_token,
             ready.revision,
@@ -2405,7 +2405,7 @@ fn stored_quick_presets_are_saved_edited_applied_and_deleted_with_typed_lifecycl
         )
         .expect("re-enabling the curve disables the other equalizer field");
     let _ = service
-        .toggle_stored_quick_preset_field(
+        .set_quick_preset_field_enabled(
             store.clone(),
             ready.session_token,
             ready.revision,
@@ -2453,7 +2453,7 @@ fn stored_quick_presets_are_saved_edited_applied_and_deleted_with_typed_lifecycl
     let after_apply = settled_view(&service, after_normal.revision);
 
     let saved_again = service
-        .save_stored_quick_preset(
+        .save_quick_preset(
             store.clone(),
             after_apply.session_token,
             after_apply.revision,
@@ -2488,7 +2488,7 @@ fn stored_quick_presets_are_saved_edited_applied_and_deleted_with_typed_lifecycl
     );
 
     let deleted = service
-        .delete_stored_quick_preset(
+        .delete_quick_preset(
             store.clone(),
             after_apply.session_token,
             after_apply.revision,
@@ -2511,7 +2511,7 @@ fn stored_quick_presets_are_saved_edited_applied_and_deleted_with_typed_lifecycl
             .any(|key| { key.model == "A3954" && key.name == "Новый" })
     );
     let missing = service
-        .toggle_stored_quick_preset_field(
+        .set_quick_preset_field_enabled(
             store.clone(),
             after_apply.session_token,
             after_apply.revision,
@@ -2519,10 +2519,10 @@ fn stored_quick_presets_are_saved_edited_applied_and_deleted_with_typed_lifecycl
             "ambientSoundMode".to_owned(),
             true,
         )
-        .expect_err("toggling a deleted preset is a typed error");
+        .expect_err("editing a field of a deleted preset is a typed error");
     assert!(matches!(missing, ModularServiceError::StoredPresetNotFound));
     let mismatch = service
-        .delete_stored_quick_preset(
+        .delete_quick_preset(
             store.clone(),
             after_apply.session_token,
             after_apply.revision,
@@ -2930,7 +2930,7 @@ fn deleting_raw_1_x_key_records_blocks_the_normalized_merge() {
         .expect("the virtual A3954 session opens");
     let ready = wait_for_ready(&updates);
     let deleted_preset = service
-        .delete_stored_quick_preset(
+        .delete_quick_preset(
             paths.destination.display().to_string(),
             ready.session_token,
             ready.revision,
@@ -2999,7 +2999,7 @@ fn deleting_raw_1_x_key_records_blocks_the_normalized_merge() {
 #[test]
 fn local_edit_rechecks_the_connection_inside_the_store_update() {
     use super::{
-        profiles::{ProfileWriteError, delete_quick_preset, toggle_quick_preset_field},
+        profiles::{ProfileWriteError, delete_quick_preset, set_quick_preset_field_enabled},
         types::ModularStoredPresetTarget,
     };
 
@@ -3016,7 +3016,7 @@ fn local_edit_rechecks_the_connection_inside_the_store_update() {
     let before = fs::read(&paths.destination).unwrap();
     for result in [
         delete_quick_preset(&path, &target, || false),
-        toggle_quick_preset_field(&path, &target, "ambientSoundMode", false, || false),
+        set_quick_preset_field_enabled(&path, &target, "ambientSoundMode", false, || false),
     ] {
         assert!(matches!(result, Err(ProfileWriteError::StaleSession)));
         assert_eq!(fs::read(&paths.destination).unwrap(), before);
@@ -3029,7 +3029,7 @@ fn stale_local_delete_cannot_remove_a_recreated_preset() {
 }
 
 #[test]
-fn stale_local_toggle_cannot_change_a_recreated_preset() {
+fn stale_local_field_edit_cannot_change_a_recreated_preset() {
     check_stale_local_preset_action(false);
 }
 
@@ -3051,14 +3051,14 @@ fn check_stale_local_preset_action(delete: bool) {
             let before = std::fs::read(&paths.destination).unwrap();
             let sent = frames.count();
             let result = if delete {
-                service.delete_stored_quick_preset(
+                service.delete_quick_preset(
                     path.clone(),
                     view.session_token,
                     view.revision,
                     held_target.clone(),
                 )
             } else {
-                service.toggle_stored_quick_preset_field(
+                service.set_quick_preset_field_enabled(
                     path.clone(),
                     view.session_token,
                     view.revision,
@@ -3126,7 +3126,7 @@ fn a_request_formed_before_a_local_edit_is_refused_before_any_frame() {
     // The record is edited while the action formed from the older version is
     // still held; a local edit publishes no device revision.
     let edited = service
-        .toggle_stored_quick_preset_field(
+        .set_quick_preset_field_enabled(
             store_path.clone(),
             token,
             revision,
@@ -3498,7 +3498,7 @@ fn a_deleted_record_is_refused_without_any_fallback() {
             let held = stored_revision(&store_path, MODEL, PRESET);
 
             let deleted = service
-                .delete_stored_quick_preset(
+                .delete_quick_preset(
                     store_path.clone(),
                     ready.session_token,
                     ready.revision,
@@ -3551,7 +3551,7 @@ fn a_record_created_again_with_other_content_is_refused_for_the_held_action() {
             let held = stored_revision(&store_path, MODEL, PRESET);
 
             let deleted = service
-                .delete_stored_quick_preset(
+                .delete_quick_preset(
                     store_path.clone(),
                     ready.session_token,
                     ready.revision,
@@ -3560,7 +3560,7 @@ fn a_record_created_again_with_other_content_is_refused_for_the_held_action() {
                 .expect("the delete is a typed result");
             assert!(matches!(deleted, ModularWriteResult::Applied { .. }));
             let saved = service
-                .save_stored_quick_preset(
+                .save_quick_preset(
                     store_path.clone(),
                     ready.session_token,
                     ready.revision,
@@ -3622,7 +3622,7 @@ fn a_record_created_again_with_identical_content_is_refused_for_the_held_action(
             let held = stored_revision(&store_path, MODEL, PRESET);
 
             let deleted = service
-                .delete_stored_quick_preset(
+                .delete_quick_preset(
                     store_path.clone(),
                     ready.session_token,
                     ready.revision,
@@ -4307,123 +4307,104 @@ fn a_live_equalizer_and_a_stored_preset_keep_their_order_in_both_sequences() {
     // bands; the confirmed snapshot reports the ten bands the device measures.
     let curve = r#"{"type":"i16Vec","value":[20,0,0,0,0,0,0,0]}"#;
 
-    // The live position first, then the stored preset.
-    {
+    const SOUND_MODE_WRITE: [u8; 2] = [0x06, 0x81];
+    const EQUALIZER_WRITE: [u8; 2] = [0x03, 0x87];
+    let live_gains = vec![20, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+
+    for (with_eq, live_first) in [(true, true), (true, false), (false, true), (false, false)] {
         let paths = Paths::new();
         let store = ProfileStore::new(&paths.destination);
-        store_with_one_record(&store);
+        let mut preset = quick_preset("A3954", PRESET);
+        if !with_eq {
+            preset
+                .fields
+                .retain(|field| field.setting_id != "volumeAdjustments");
+        }
+        store
+            .replace(&ProfileSnapshot {
+                equalizer_profiles: Vec::new(),
+                quick_presets: vec![preset],
+            })
+            .expect("publish the displayed record");
         let store_path = paths.destination.display().to_string();
-        let frames = SentFrames::default();
+        let held = stored_revision(&store_path, MODEL, PRESET);
 
         with_recording_session(
             virtual_a3954_target(),
-            frames,
+            SentFrames::default(),
             |service, frames, updates| {
                 let ready = wait_for_ready(updates);
-                assert_eq!(
-                    service
-                        .set_equalizer_live(ready.session_token, ready.revision, curve.to_owned(),)
-                        .expect("a live equalizer publication is a typed outcome"),
-                    super::types::ModularLiveEqualizerOutcome::Queued,
-                    "the displayed revision admits the live position"
-                );
-                let settled = settled_view(service, ready.revision);
-                let held = stored_revision(&store_path, MODEL, PRESET);
-                let sent_before = frames.count();
-                let applied = service
-                    .apply_stored_quick_preset(
-                        settled.session_token,
-                        settled.revision,
-                        store_path.clone(),
-                        MODEL.to_owned(),
-                        PRESET.to_owned(),
-                        held,
-                    )
-                    .expect("the stored preset is a typed result");
-                assert_eq!(
-                    applied.preset_revision, held,
-                    "the preset reports the version it validated"
-                );
-                let ModularWriteResult::Applied { snapshot } = applied.result else {
-                    panic!(
-                        "the stored preset applies after a live position: {:?}",
-                        applied.result
+                let set_live = |view: &ModularSessionView| {
+                    let before = frames.with_command(EQUALIZER_WRITE).len();
+                    assert_eq!(
+                        service
+                            .set_live_equalizer(view.session_token, view.revision, curve.to_owned())
+                            .expect("a live publication has a typed outcome"),
+                        super::types::ModularLiveEqualizerOutcome::Queued,
                     );
+                    let settled = settled_view(service, view.revision);
+                    assert_eq!(frames.with_command(EQUALIZER_WRITE).len(), before + 1);
+                    assert_eq!(
+                        ready_snapshot(&settled)
+                            .equalizer
+                            .expect("confirmed live curve")
+                            .gains_tenths,
+                        live_gains,
+                    );
+                    settled
                 };
-                assert_eq!(
-                    snapshot
-                        .equalizer
-                        .expect("the A3954 reports its confirmed curve")
-                        .gains_tenths,
-                    PRESET_GAINS.map(i32::from).to_vec(),
-                    "the accepted preset command is ordered after the live position"
-                );
-                assert!(frames.count() > sent_before, "the preset sends its frames");
-            },
-        );
-    }
-
-    // The stored preset first, then the live position.
-    {
-        let paths = Paths::new();
-        let store = ProfileStore::new(&paths.destination);
-        store_with_one_record(&store);
-        let store_path = paths.destination.display().to_string();
-        let frames = SentFrames::default();
-
-        with_recording_session(
-            virtual_a3954_target(),
-            frames,
-            |service, _frames, updates| {
-                let ready = wait_for_ready(updates);
-                let held = stored_revision(&store_path, MODEL, PRESET);
-                let applied = service
-                    .apply_stored_quick_preset(
-                        ready.session_token,
-                        ready.revision,
-                        store_path.clone(),
-                        MODEL.to_owned(),
-                        PRESET.to_owned(),
-                        held,
-                    )
-                    .expect("the stored preset is a typed result");
-                assert_eq!(
-                    applied.preset_revision, held,
-                    "the preset reports the version it validated"
-                );
-                let ModularWriteResult::Applied { snapshot } = applied.result else {
-                    panic!("the stored preset applies: {:?}", applied.result);
-                };
-                assert_eq!(
-                    snapshot
-                        .equalizer
-                        .expect("the A3954 reports its confirmed curve")
-                        .gains_tenths,
-                    PRESET_GAINS.map(i32::from).to_vec(),
-                    "the preset confirms its own curve"
-                );
-
-                let settled = settled_view(service, ready.revision);
-                assert_eq!(
-                    service
-                        .set_equalizer_live(
-                            settled.session_token,
-                            settled.revision,
-                            curve.to_owned(),
+                let apply_stored = |view: &ModularSessionView| {
+                    let before = frames.with_command(EQUALIZER_WRITE).len();
+                    let expected = if with_eq {
+                        PRESET_GAINS.map(i32::from).to_vec()
+                    } else {
+                        ready_snapshot(view)
+                            .equalizer
+                            .expect("previously confirmed curve")
+                            .gains_tenths
+                    };
+                    let applied = service
+                        .apply_stored_quick_preset(
+                            view.session_token,
+                            view.revision,
+                            store_path.clone(),
+                            MODEL.to_owned(),
+                            PRESET.to_owned(),
+                            held,
                         )
-                        .expect("a live equalizer publication is a typed outcome"),
-                    super::types::ModularLiveEqualizerOutcome::Queued,
-                    "the revision the preset confirmed admits the live position"
-                );
-                let after = settled_view(service, settled.revision);
-                assert_eq!(
-                    ready_snapshot(&after)
-                        .equalizer
-                        .expect("the A3954 reports its confirmed curve")
-                        .gains_tenths,
-                    vec![20, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-                    "the live position is confirmed after the accepted preset command"
-                );
+                        .expect("the stored preset has a typed result");
+                    assert_eq!(applied.preset_revision, held);
+                    let ModularWriteResult::Applied { snapshot } = applied.result else {
+                        panic!("the stored preset applies: {:?}", applied.result);
+                    };
+                    assert_eq!(frames.with_command(SOUND_MODE_WRITE).len(), 1);
+                    assert_eq!(
+                        frames.with_command(EQUALIZER_WRITE).len(),
+                        before + usize::from(with_eq)
+                    );
+                    assert_eq!(snapshot.mode, Some(super::types::ModularSoundMode::Normal));
+                    assert_eq!(
+                        snapshot
+                            .equalizer
+                            .expect("confirmed preset curve")
+                            .gains_tenths,
+                        expected
+                    );
+                    let settled = settled_view(service, view.revision);
+                    assert_eq!(
+                        ready_snapshot(&settled)
+                            .equalizer
+                            .expect("settled preset curve")
+                            .gains_tenths,
+                        expected
+                    );
+                    settled
+                };
+                if live_first {
+                    apply_stored(&set_live(&ready));
+                } else {
+                    set_live(&apply_stored(&ready));
+                }
             },
         );
     }
@@ -4701,7 +4682,7 @@ fn an_exhausted_revision_counter_surfaces_a_typed_bridge_error_on_a_write() {
     let before = fs::read(&paths.destination).expect("the store is readable");
 
     let refused = service
-        .save_stored_quick_preset(
+        .save_quick_preset(
             store,
             ready.session_token,
             ready.revision,

@@ -232,7 +232,7 @@ commands!(
         model: DeviceModel,
         quick_preset: QuickPreset,
     ) -> Result<()>;
-    quick_preset::toggle_field => fn toggle_quick_preset_field(
+    quick_preset::set_field_enabled => fn set_quick_preset_field_enabled(
         model: DeviceModel,
         name: String,
         setting_id: SettingId,

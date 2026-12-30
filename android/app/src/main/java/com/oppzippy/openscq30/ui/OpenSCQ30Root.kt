@@ -241,22 +241,22 @@ internal fun DeviceScreen(
                 onRetry = { viewModel.retryModularConnection(modularScreen) },
                 onDisconnect = disconnect,
                 setSettingValues = { viewModel.submitSettingWrites(modularScreen, it) },
-                setLiveEqualizer = { viewModel.setModularLiveEqualizer(modularScreen, it) },
+                setLiveEqualizer = { viewModel.setLiveEqualizer(modularScreen, it) },
                 storedPresets = modularStoredPresets.presets,
                 storedPresetFailure = modularStoredPresets.failure,
                 lastAppliedStoredPreset = modularStoredPresets.lastApplied,
                 storedPresetFeedback = modularStoredPresets.feedback,
-                onApplyStoredPreset = displayedStoredPresets.storedPresetApplyAction(
-                    viewModel::applyModularStoredPreset,
+                onApplyStoredQuickPreset = displayedStoredPresets.applyStoredQuickPresetAction(
+                    viewModel::applyStoredQuickPreset,
                 ),
-                onSaveStoredPreset = { viewModel.saveModularStoredPreset(it) },
-                onToggleStoredPresetField = { preset, settingId, enabled ->
+                onSaveQuickPreset = { viewModel.saveQuickPreset(it) },
+                onSetQuickPresetFieldEnabled = { preset, settingId, enabled ->
                     displayedStoredPresets.storedPresetTarget(preset)?.let { target ->
-                        viewModel.toggleModularStoredPresetField(target, settingId, enabled)
+                        viewModel.setQuickPresetFieldEnabled(target, settingId, enabled)
                     }
                 },
-                onDeleteStoredPreset = { preset ->
-                    displayedStoredPresets.storedPresetTarget(preset)?.let(viewModel::deleteModularStoredPreset)
+                onDeleteQuickPreset = { preset ->
+                    displayedStoredPresets.storedPresetTarget(preset)?.let(viewModel::deleteQuickPreset)
                 },
                 onDismissStoredPresetFeedback = {
                     displayedStoredPresets.feedbackAttempt?.let(viewModel::dismissModularPresetFeedback)

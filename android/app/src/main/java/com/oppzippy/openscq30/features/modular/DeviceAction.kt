@@ -154,7 +154,7 @@ internal class DeviceActionHandler(
     private val processId: String,
     private val disconnect: suspend (DeviceActionRequest) -> Unit,
     private val retry: suspend (DeviceActionRequest) -> Unit,
-    private val quickPreset: suspend (DeviceActionRequest) -> Unit = {},
+    private val applyStoredQuickPreset: suspend (DeviceActionRequest) -> Unit = {},
     private val setSetting: suspend (DeviceActionRequest) -> Unit = {},
     /** The revision of the displayed snapshot, when the caller has one to compare. */
     private val currentSnapshotRevision: (() -> Long)? = null,
@@ -216,7 +216,7 @@ internal class DeviceActionHandler(
                 when (request.action) {
                     DeviceAction.DISCONNECT -> disconnect(request)
                     DeviceAction.RETRY -> retry(request)
-                    DeviceAction.QUICK_PRESET -> quickPreset(request)
+                    DeviceAction.QUICK_PRESET -> applyStoredQuickPreset(request)
                     DeviceAction.SET_SETTING -> setSetting(request)
                 }
             }

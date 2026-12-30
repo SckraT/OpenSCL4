@@ -127,7 +127,7 @@ interface StoredQuickPresetLibrary {
      * [presetRevision] is the revision of the stored record the request was built from; the session
      * refuses the command when the record changed or was recreated since it was read.
      */
-    suspend fun apply(
+    suspend fun applyStoredQuickPreset(
         service: ModularDeviceService,
         model: String,
         name: String,
@@ -137,15 +137,15 @@ interface StoredQuickPresetLibrary {
     ): SessionStoredPresetResult
 
     /** Saves the confirmed catalog fields as a stored preset of [name]. */
-    suspend fun save(
+    suspend fun saveQuickPreset(
         service: ModularDeviceService,
         name: String,
         snapshotRevision: Long,
         sessionToken: ModularSessionToken,
     ): ModularWriteResult
 
-    /** Toggles one field of the displayed [target]. */
-    suspend fun toggleField(
+    /** Sets the enabled flag of a field in the displayed [target]. */
+    suspend fun setQuickPresetFieldEnabled(
         service: ModularDeviceService,
         target: ModularStoredPresetTarget,
         settingId: String,
@@ -155,7 +155,7 @@ interface StoredQuickPresetLibrary {
     ): ModularWriteResult
 
     /** Deletes the displayed version of [target]. */
-    suspend fun delete(
+    suspend fun deleteQuickPreset(
         service: ModularDeviceService,
         target: ModularStoredPresetTarget,
         snapshotRevision: Long,
@@ -245,7 +245,7 @@ class MigratedStoredQuickPresets internal constructor(
         }
     }
 
-    override suspend fun apply(
+    override suspend fun applyStoredQuickPreset(
         service: ModularDeviceService,
         model: String,
         name: String,
@@ -264,16 +264,16 @@ class MigratedStoredQuickPresets internal constructor(
             .toSessionStoredPresetResult()
     }
 
-    override suspend fun save(
+    override suspend fun saveQuickPreset(
         service: ModularDeviceService,
         name: String,
         snapshotRevision: Long,
         sessionToken: ModularSessionToken,
     ): ModularWriteResult = withContext(dispatcher) {
-        service.saveStoredQuickPreset(storePath, name, snapshotRevision, sessionToken)
+        service.saveQuickPreset(storePath, name, snapshotRevision, sessionToken)
     }
 
-    override suspend fun toggleField(
+    override suspend fun setQuickPresetFieldEnabled(
         service: ModularDeviceService,
         target: ModularStoredPresetTarget,
         settingId: String,
@@ -281,7 +281,7 @@ class MigratedStoredQuickPresets internal constructor(
         snapshotRevision: Long,
         sessionToken: ModularSessionToken,
     ): ModularWriteResult = withContext(dispatcher) {
-        service.toggleStoredQuickPresetField(
+        service.setQuickPresetFieldEnabled(
             store = storePath,
             target = target,
             settingId = settingId,
@@ -291,13 +291,13 @@ class MigratedStoredQuickPresets internal constructor(
         )
     }
 
-    override suspend fun delete(
+    override suspend fun deleteQuickPreset(
         service: ModularDeviceService,
         target: ModularStoredPresetTarget,
         snapshotRevision: Long,
         sessionToken: ModularSessionToken,
     ): ModularWriteResult = withContext(dispatcher) {
-        service.deleteStoredQuickPreset(storePath, target, snapshotRevision, sessionToken)
+        service.deleteQuickPreset(storePath, target, snapshotRevision, sessionToken)
     }
 }
 

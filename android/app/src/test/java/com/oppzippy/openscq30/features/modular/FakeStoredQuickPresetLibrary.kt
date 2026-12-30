@@ -30,12 +30,12 @@ internal class FakeStoredQuickPresetLibrary(
     var applyHandler: (suspend (model: String, name: String, presetRevision: Long) -> SessionStoredPresetResult)? =
         null
     val saved = mutableListOf<String>()
-    val toggled = mutableListOf<Triple<String, String, Boolean>>()
+    val fieldEdits = mutableListOf<Triple<String, String, Boolean>>()
     val deleted = mutableListOf<String>()
     var nextWriteResult: ModularWriteResult? = null
     var writeFailure: Exception? = null
 
-    /** Replaces the immediate result of save, toggle and delete with a suspending action. */
+    /** Replaces the immediate result of save, field edit and delete with a suspending action. */
     var writeHandler: (suspend () -> ModularWriteResult)? = null
 
     /** The expected revision of every application, in order. */
@@ -83,7 +83,7 @@ internal class FakeStoredQuickPresetLibrary(
     override suspend fun presets(model: String): StoredQuickPresetsState =
         presetsHandler?.invoke(model) ?: presetsResult
 
-    override suspend fun apply(
+    override suspend fun applyStoredQuickPreset(
         service: ModularDeviceService,
         model: String,
         name: String,
@@ -97,7 +97,7 @@ internal class FakeStoredQuickPresetLibrary(
         return applyHandler?.invoke(model, name, presetRevision) ?: result
     }
 
-    override suspend fun save(
+    override suspend fun saveQuickPreset(
         service: ModularDeviceService,
         name: String,
         snapshotRevision: Long,
@@ -109,7 +109,7 @@ internal class FakeStoredQuickPresetLibrary(
         return nextWriteResult ?: ModularWriteResult.Applied(snapshot())
     }
 
-    override suspend fun toggleField(
+    override suspend fun setQuickPresetFieldEnabled(
         service: ModularDeviceService,
         target: ModularStoredPresetTarget,
         settingId: String,
@@ -118,12 +118,12 @@ internal class FakeStoredQuickPresetLibrary(
         sessionToken: ModularSessionToken,
     ): ModularWriteResult {
         writeFailure?.let { throw it }
-        toggled += Triple(target.name, settingId, enabled)
+        fieldEdits += Triple(target.name, settingId, enabled)
         writeHandler?.let { return it() }
         return nextWriteResult ?: ModularWriteResult.Applied(snapshot())
     }
 
-    override suspend fun delete(
+    override suspend fun deleteQuickPreset(
         service: ModularDeviceService,
         target: ModularStoredPresetTarget,
         snapshotRevision: Long,

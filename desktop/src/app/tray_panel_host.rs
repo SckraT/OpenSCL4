@@ -437,9 +437,9 @@ fn install_callbacks(core: &Rc<PanelCore>) {
     }
     {
         let weak = Rc::downgrade(core);
-        core.panel.on_apply_preset(move |key| {
+        core.panel.on_apply_stored_quick_preset(move |key| {
             if let Some(core) = weak.upgrade() {
-                (core.dispatch)(TrayPanelAction::ApplyPreset(key.to_string()));
+                (core.dispatch)(TrayPanelAction::ApplyStoredQuickPreset(key.to_string()));
             }
         });
     }
@@ -1583,7 +1583,7 @@ mod tests {
         let (host, _surface, actions, _) = headless_host();
         let panel = host.panel();
         panel.invoke_choose_mode("NoiseCanceling".into());
-        panel.invoke_apply_preset("work".into());
+        panel.invoke_apply_stored_quick_preset("work".into());
         panel.invoke_connect();
         panel.invoke_retry();
         panel.invoke_open();
@@ -1591,7 +1591,7 @@ mod tests {
         assert_eq!(
             vec![
                 TrayPanelAction::ChooseMode("NoiseCanceling".to_owned()),
-                TrayPanelAction::ApplyPreset("work".to_owned()),
+                TrayPanelAction::ApplyStoredQuickPreset("work".to_owned()),
                 TrayPanelAction::Connect,
                 TrayPanelAction::Retry,
                 TrayPanelAction::Open,

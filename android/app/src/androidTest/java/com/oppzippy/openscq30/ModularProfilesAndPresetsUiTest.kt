@@ -52,10 +52,10 @@ import com.oppzippy.openscq30.ui.ModularStoredPresetActionTarget
 import com.oppzippy.openscq30.ui.ModularStoredPresetFeedback
 import com.oppzippy.openscq30.ui.ModularStoredPresetsUiState
 import com.oppzippy.openscq30.ui.admitsStoredPresetTarget
+import com.oppzippy.openscq30.ui.applyStoredQuickPresetAction
+import com.oppzippy.openscq30.ui.applyStoredQuickPresetByName
 import com.oppzippy.openscq30.ui.devicesettings.ModularDeviceSettingsScreen
-import com.oppzippy.openscq30.ui.displayedStoredPresetAction
 import com.oppzippy.openscq30.ui.reconciledAppliedMark
-import com.oppzippy.openscq30.ui.storedPresetApplyAction
 import com.oppzippy.openscq30.ui.storedPresetTarget
 import com.oppzippy.openscq30.ui.theme.OpenSCQ30Theme
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -75,7 +75,7 @@ class ModularProfilesAndPresetsUiTest : EmptyActivityTestBase() {
         val writes: MutableList<List<Pair<String, Value>>> = mutableListOf(),
         val applied: MutableList<QuickPreset> = mutableListOf(),
         val saved: MutableList<String> = mutableListOf(),
-        val toggled: MutableList<Triple<String, String, Boolean>> = mutableListOf(),
+        val fieldEdits: MutableList<Triple<String, String, Boolean>> = mutableListOf(),
         val deleted: MutableList<String> = mutableListOf(),
     )
 
@@ -201,12 +201,12 @@ class ModularProfilesAndPresetsUiTest : EmptyActivityTestBase() {
                             setSettingValues = { test.writes += it },
                             storedPresets = storedPresets,
                             storedPresetFeedback = feedback,
-                            onApplyStoredPreset = { test.applied += it },
-                            onSaveStoredPreset = { test.saved += it },
-                            onToggleStoredPresetField = { preset, settingId, enabled ->
-                                test.toggled += Triple(preset.name, settingId, enabled)
+                            onApplyStoredQuickPreset = { test.applied += it },
+                            onSaveQuickPreset = { test.saved += it },
+                            onSetQuickPresetFieldEnabled = { preset, settingId, enabled ->
+                                test.fieldEdits += Triple(preset.name, settingId, enabled)
                             },
-                            onDeleteStoredPreset = { test.deleted += it.name },
+                            onDeleteQuickPreset = { test.deleted += it.name },
                             onDismissStoredPresetFeedback = onDismissFeedback,
                             legacyEqualizerProfiles = legacyProfiles,
                         )
@@ -331,7 +331,7 @@ class ModularProfilesAndPresetsUiTest : EmptyActivityTestBase() {
         composeRule.onNode(isToggleable() and hasText(translateSettingId("ambientSoundMode"))).performClick()
         assertEquals(
             listOf(Triple("Пресет", "ambientSoundMode", false)),
-            test.toggled,
+            test.fieldEdits,
         )
         composeRule.onNodeWithContentDescription(getString(R.string.back)).performClick()
         waitFor(hasTestTag("sound_preset_Пресет"))
@@ -401,13 +401,13 @@ class ModularProfilesAndPresetsUiTest : EmptyActivityTestBase() {
                 // The production action builder of the root screen. The view model applies the shared
                 // admission rule; this test does not raise the root view model, so it applies the same
                 // rule here.
-                val onApply = displayed.storedPresetApplyAction { target ->
+                val onApplyStoredQuickPreset = displayed.applyStoredQuickPresetAction { target ->
                     if (state.value.admitsStoredPresetTarget(target)) {
                         admitted += target
                     }
                 }
                 val applyDisplayed: (String) -> Unit =
-                    displayed.presets.displayedStoredPresetAction(onApply)
+                    displayed.presets.applyStoredQuickPresetByName(onApplyStoredQuickPreset)
                 SideEffect { composedActions += applyDisplayed }
                 ModularDeviceSettingsScreen(
                     sessionState = readyState(profileSnapshot()),
@@ -418,10 +418,10 @@ class ModularProfilesAndPresetsUiTest : EmptyActivityTestBase() {
                     onDisconnect = {},
                     setSettingValues = {},
                     storedPresets = displayed.presets,
-                    onApplyStoredPreset = onApply,
-                    onSaveStoredPreset = {},
-                    onToggleStoredPresetField = { _, _, _ -> },
-                    onDeleteStoredPreset = { shown ->
+                    onApplyStoredQuickPreset = onApplyStoredQuickPreset,
+                    onSaveQuickPreset = {},
+                    onSetQuickPresetFieldEnabled = { _, _, _ -> },
+                    onDeleteQuickPreset = { shown ->
                         confirmedDeletes += requireNotNull(displayed.storedPresetTarget(shown))
                     },
                     onDismissStoredPresetFeedback = {},
@@ -478,7 +478,7 @@ class ModularProfilesAndPresetsUiTest : EmptyActivityTestBase() {
                 lastAppliedRevision = 3L,
             ),
         )
-        val toggled = mutableListOf<Triple<String, String, Boolean>>()
+        val fieldEdits = mutableListOf<Triple<String, String, Boolean>>()
         composeRule.setContent {
             OpenSCQ30Theme(dynamicColor = false) {
                 ModularDeviceSettingsScreen(
@@ -491,11 +491,11 @@ class ModularProfilesAndPresetsUiTest : EmptyActivityTestBase() {
                     setSettingValues = {},
                     storedPresets = state.value.presets,
                     lastAppliedStoredPreset = state.value.lastApplied,
-                    onApplyStoredPreset = {},
-                    onSaveStoredPreset = {},
-                    onToggleStoredPresetField = { preset, settingId, enabled ->
+                    onApplyStoredQuickPreset = {},
+                    onSaveQuickPreset = {},
+                    onSetQuickPresetFieldEnabled = { preset, settingId, enabled ->
                         val name = preset.name
-                        toggled += Triple(name, settingId, enabled)
+                        fieldEdits += Triple(name, settingId, enabled)
                         // The edited record publishes a new version. The reloaded state is reconciled
                         // by the production rule, so this check cannot pass on a clearing the screen
                         // does not perform itself.
@@ -510,7 +510,7 @@ class ModularProfilesAndPresetsUiTest : EmptyActivityTestBase() {
                         )
                         state.value = state.value.copy(presets = reloaded).reconciledAppliedMark(reloaded)
                     },
-                    onDeleteStoredPreset = {},
+                    onDeleteQuickPreset = {},
                     onDismissStoredPresetFeedback = {},
                     legacyEqualizerProfiles = emptyList(),
                 )
@@ -526,7 +526,7 @@ class ModularProfilesAndPresetsUiTest : EmptyActivityTestBase() {
         composeRule.onNodeWithText(getString(R.string.sound_preset_edit)).performClick()
         waitFor(hasTestTag("sound_preset_editor"))
         composeRule.onNode(isToggleable() and hasText(translateSettingId("ambientSoundMode"))).performClick()
-        assertEquals(listOf(Triple("Пресет", "ambientSoundMode", false)), toggled)
+        assertEquals(listOf(Triple("Пресет", "ambientSoundMode", false)), fieldEdits)
         composeRule.onNodeWithContentDescription(getString(R.string.back)).performClick()
         waitFor(hasTestTag("sound_preset_Пресет"))
 
