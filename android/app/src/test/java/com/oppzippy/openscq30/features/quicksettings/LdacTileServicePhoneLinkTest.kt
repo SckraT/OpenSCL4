@@ -83,7 +83,7 @@ class LdacTileServicePhoneLinkTest {
         val state = MutableStateFlow(
             ModularPilotState(
                 sequence = 5L,
-                view = readyView(revision = 1uL, generation = token.generation.toULong()).toPilotView(),
+                view = readyView(revision = 1uL, generation = 1uL).toPilotView(),
                 sessionToken = token,
             ),
         )
@@ -213,7 +213,7 @@ class LdacTileServicePhoneLinkTest {
         }
         val nextState = ModularPilotState(
             sequence = 6L,
-            view = readyView(revision = 2uL, generation = token.generation.toULong()).toPilotView(),
+            view = readyView(revision = 2uL, generation = 1uL).toPilotView(),
             sessionToken = token,
         )
         scope.launch { presenter.present(nextState) }

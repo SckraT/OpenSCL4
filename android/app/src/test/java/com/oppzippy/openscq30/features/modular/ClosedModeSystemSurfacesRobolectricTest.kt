@@ -1110,8 +1110,8 @@ class ClosedModeSystemSurfacesRobolectricTest {
         val oldIntent = ModularPilotActionReceiver.quickPresetIntent(
             context,
             sequence = 7L,
-            sessionGeneration = 3L,
-            viewRevision = 9L,
+            openId = 3L,
+            snapshotRevision = 9L,
             model = "A3954",
             presetName = "Поездка",
             presetRevision = 4L,
@@ -1119,8 +1119,8 @@ class ClosedModeSystemSurfacesRobolectricTest {
         val sameIntent = ModularPilotActionReceiver.quickPresetIntent(
             context,
             sequence = 7L,
-            sessionGeneration = 3L,
-            viewRevision = 9L,
+            openId = 3L,
+            snapshotRevision = 9L,
             model = "A3954",
             presetName = "Поездка",
             presetRevision = 4L,
@@ -1128,8 +1128,8 @@ class ClosedModeSystemSurfacesRobolectricTest {
         val newerIntent = ModularPilotActionReceiver.quickPresetIntent(
             context,
             sequence = 7L,
-            sessionGeneration = 3L,
-            viewRevision = 9L,
+            openId = 3L,
+            snapshotRevision = 9L,
             model = "A3954",
             presetName = "Поездка",
             presetRevision = 5L,
@@ -1198,7 +1198,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
         val sentinel = parcelRoundTrip(
             Intent(oldIntent).putExtra(
                 ModularPilotActionRequest.EXTRA_PRESET_REVISION,
-                ModularPilotActionRequest.NO_SESSION_GENERATION,
+                ModularPilotActionRequest.MISSING_LONG_EXTRA,
             ),
         )
         assertNull(
@@ -1219,8 +1219,8 @@ class ClosedModeSystemSurfacesRobolectricTest {
         val zeroVersionIntent = ModularPilotActionReceiver.quickPresetIntent(
             context,
             sequence = 7L,
-            sessionGeneration = 3L,
-            viewRevision = 9L,
+            openId = 3L,
+            snapshotRevision = 9L,
             model = "A3954",
             presetName = "Поездка",
             presetRevision = 0L,
@@ -1233,8 +1233,8 @@ class ClosedModeSystemSurfacesRobolectricTest {
         val parceledDisconnect = parcelRoundTrip(disconnect)
         val parsedDisconnect = ModularPilotActionReceiver.requestFromIntent(parceledDisconnect)
         assertNotNull(parsedDisconnect)
-        assertNull("the absent session generation sentinel survives the parcel", parsedDisconnect?.sessionGeneration)
-        assertNull("the absent view revision sentinel survives the parcel", parsedDisconnect?.viewRevision)
+        assertNull("the absent open ID sentinel survives the parcel", parsedDisconnect?.openId)
+        assertNull("the absent snapshot revision sentinel survives the parcel", parsedDisconnect?.snapshotRevision)
         assertEquals(7L, parsedDisconnect?.sequence)
     }
 
@@ -1258,7 +1258,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
             val revision = ModularPilotSurfaceRevision(
                 sequence = 7L,
                 sessionToken = token,
-                viewRevision = published.view.revision.toLong(),
+                snapshotRevision = published.view.revision.toLong(),
             )
             val content = ModularDeviceNotification.Content(
                 quickPresets = listOf(VersionedQuickPresetNotificationSlot(0, "Поездка", 1L)),
@@ -1281,8 +1281,8 @@ class ClosedModeSystemSurfacesRobolectricTest {
                         model = model,
                         name = name,
                         presetRevision = presetRevision,
-                        expectedRevision = published.view.revision.toLong(),
-                        expectedSession = token,
+                        snapshotRevision = published.view.revision.toLong(),
+                        sessionToken = token,
                     ).toPilotStoredPresetResult()
                 }
             }
@@ -1299,8 +1299,8 @@ class ClosedModeSystemSurfacesRobolectricTest {
                 quickPreset = { request ->
                     applied = applySurfaceQuickPreset(request, library, applications)
                 },
-                currentViewRevision = { revision.viewRevision },
-                currentSessionGeneration = { token.generation },
+                currentSnapshotRevision = { revision.snapshotRevision },
+                currentOpenId = { token.openId },
                 timeoutMillis = 1_000L,
             )
 
@@ -1325,13 +1325,13 @@ class ClosedModeSystemSurfacesRobolectricTest {
             val oldFormat = Intent(context, ModularPilotActionReceiver::class.java).apply {
                 data = Uri.parse(
                     "openscl4://modular-pilot/action/QUICK_PRESET/7/${oldRequest.processId}/" +
-                        "${token.generation}/${revision.viewRevision}/preset/A3954/Поездка",
+                        "${token.openId}/${revision.snapshotRevision}/preset/A3954/Поездка",
                 )
                 putExtra(ModularPilotActionRequest.EXTRA_ACTION, ModularPilotActionRequest.ACTION_QUICK_PRESET_NAME)
                 putExtra(ModularPilotActionRequest.EXTRA_SEQUENCE, 7L)
                 putExtra(ModularPilotActionRequest.EXTRA_PROCESS_ID, oldRequest.processId)
-                putExtra(ModularPilotActionRequest.EXTRA_SESSION_GENERATION, token.generation)
-                putExtra(ModularPilotActionRequest.EXTRA_VIEW_REVISION, revision.viewRevision)
+                putExtra(ModularPilotActionRequest.EXTRA_OPEN_ID, token.openId)
+                putExtra(ModularPilotActionRequest.EXTRA_SNAPSHOT_REVISION, revision.snapshotRevision)
                 putExtra(ModularPilotActionRequest.EXTRA_PRESET_MODEL, "A3954")
                 putExtra(ModularPilotActionRequest.EXTRA_PRESET_NAME, "Поездка")
             }
@@ -1383,7 +1383,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
             val revision = ModularPilotSurfaceRevision(
                 sequence = 7L,
                 sessionToken = token,
-                viewRevision = published.view.revision.toLong(),
+                snapshotRevision = published.view.revision.toLong(),
             )
             val content = ModularDeviceNotification.Content(
                 quickPresets = listOf(VersionedQuickPresetNotificationSlot(0, "Поездка", 1L)),
@@ -1403,8 +1403,8 @@ class ClosedModeSystemSurfacesRobolectricTest {
                         model = model,
                         name = name,
                         presetRevision = presetRevision,
-                        expectedRevision = published.view.revision.toLong(),
-                        expectedSession = token,
+                        snapshotRevision = published.view.revision.toLong(),
+                        sessionToken = token,
                     ).toPilotStoredPresetResult()
                 }
             }
@@ -1421,8 +1421,8 @@ class ClosedModeSystemSurfacesRobolectricTest {
                 quickPreset = { queued ->
                     applied = applySurfaceQuickPreset(queued, library, applications)
                 },
-                currentViewRevision = { revision.viewRevision },
-                currentSessionGeneration = { token.generation },
+                currentSnapshotRevision = { revision.snapshotRevision },
+                currentOpenId = { token.openId },
                 timeoutMillis = 1_000L,
             )
 

@@ -2547,7 +2547,7 @@ class InvalidDocumentTest(unittest.TestCase):
         )
         entry["evidence"] = [
             "test:android/app/src/test/java/com/oppzippy/openscq30/features/modular/"
-            "ModularSettingsWriterTest.kt::aWriteUsesTheDisplayedTokenAndRevisionAndWaitsForItsTypedResult"
+            "ModularSettingsWriterTest.kt::writeSettingUsesTheDisplayedSessionTokenAndSnapshotRevisionAndWaitsForItsTypedResult"
         ]
         self.assertEqual([], self.gate.validate())
 

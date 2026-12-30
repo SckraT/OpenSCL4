@@ -93,6 +93,7 @@ import java.math.BigDecimal
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonIgnoreUnknownKeys
@@ -122,11 +123,13 @@ internal sealed class SettingWidgetState {
         /** The surface revision the actions in this widget state are addressed to. */
         val sequence: Long = 0L,
         /** The session that published the revision, so an action of a replaced session is rejected. */
-        val sessionTokenGeneration: Long? = null,
+        @SerialName("sessionTokenGeneration")
+        val openId: Long? = null,
         /** The typed loss cause code, when the session is lost. */
         val failureCode: String? = null,
         /** The session revision of the snapshot, checked again by the service before a widget write. */
-        val viewRevision: Long = 0L,
+        @SerialName("viewRevision")
+        val snapshotRevision: Long = 0L,
         /** The settings configured for this widget, read from the catalog of the same revision. */
         val rows: List<WidgetSetting> = emptyList(),
         val canRetry: Boolean = true,
@@ -405,8 +408,8 @@ private fun ModularContent(context: Context, state: SettingWidgetState.Modular, 
                         ModularPilotActionReceiver.retryIntent(
                             context,
                             state.sequence,
-                            state.sessionTokenGeneration,
-                            state.viewRevision,
+                            state.openId,
+                            state.snapshotRevision,
                         ),
                     ),
                     modifier = GlanceModifier.defaultWeight(),
@@ -418,8 +421,8 @@ private fun ModularContent(context: Context, state: SettingWidgetState.Modular, 
                     ModularPilotActionReceiver.disconnectIntent(
                         context,
                         state.sequence,
-                        state.sessionTokenGeneration,
-                        state.viewRevision,
+                        state.openId,
+                        state.snapshotRevision,
                     ),
                 ),
                 modifier = GlanceModifier.defaultWeight(),
@@ -438,8 +441,8 @@ private fun modularSetSettingAction(
     ModularPilotActionReceiver.settingIntent(
         context,
         state.sequence,
-        state.sessionTokenGeneration,
-        state.viewRevision,
+        state.openId,
+        state.snapshotRevision,
         settingId,
         value,
     ),
@@ -479,8 +482,8 @@ internal fun ModularPilotSurface.toWidgetState(
         deviceName = deviceLabel,
         connection = MODULAR_CONNECTION_CONNECTING,
         sequence = revision.sequence,
-        sessionTokenGeneration = revision.sessionToken?.generation,
-        viewRevision = revision.viewRevision,
+        openId = revision.sessionToken?.openId,
+        snapshotRevision = revision.snapshotRevision,
     )
 
     is ModularPilotSurface.Ready -> SettingWidgetState.Modular(
@@ -491,8 +494,8 @@ internal fun ModularPilotSurface.toWidgetState(
         ldac = ldac,
         connection = MODULAR_CONNECTION_READY,
         sequence = revision.sequence,
-        sessionTokenGeneration = revision.sessionToken?.generation,
-        viewRevision = revision.viewRevision,
+        openId = revision.sessionToken?.openId,
+        snapshotRevision = revision.snapshotRevision,
         rows = rows,
     )
 
@@ -504,9 +507,9 @@ internal fun ModularPilotSurface.toWidgetState(
         ldac = ldac,
         connection = MODULAR_CONNECTION_RECONNECTING,
         sequence = revision.sequence,
-        sessionTokenGeneration = revision.sessionToken?.generation,
+        openId = revision.sessionToken?.openId,
         failureCode = failure.failureCode(),
-        viewRevision = revision.viewRevision,
+        snapshotRevision = revision.snapshotRevision,
         rows = rows,
     )
 
@@ -514,9 +517,9 @@ internal fun ModularPilotSurface.toWidgetState(
         deviceName = deviceLabel,
         connection = MODULAR_CONNECTION_LOST,
         sequence = revision.sequence,
-        sessionTokenGeneration = revision.sessionToken?.generation,
+        openId = revision.sessionToken?.openId,
         failureCode = failure.failureCode(),
-        viewRevision = revision.viewRevision,
+        snapshotRevision = revision.snapshotRevision,
         canRetry = canRetry,
     )
 

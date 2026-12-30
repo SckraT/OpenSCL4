@@ -61,7 +61,7 @@ use super::{
 pub(super) struct PresetRequest {
     pub(super) model: ModelDriver,
     pub(super) name: String,
-    pub(super) revision: u64,
+    pub(super) preset_revision: u64,
     pub(super) generation: u64,
     pub(super) epoch: u64,
 }
@@ -84,7 +84,7 @@ pub(super) struct LibraryBinding {
     transfer: app_transfer::Setup,
     epoch: u64,
     generation: u64,
-    revision: u64,
+    snapshot_revision: u64,
     profile_ready: bool,
     connection_ready: bool,
     /// The store contents; a failed first-start import leaves it unavailable, never empty-and-writable.
@@ -162,7 +162,7 @@ impl LibraryBinding {
             transfer,
             epoch: 0,
             generation: 0,
-            revision: 0,
+            snapshot_revision: 0,
             profile_ready: false,
             connection_ready: false,
             library,
@@ -211,7 +211,7 @@ impl LibraryBinding {
 
     fn forget_session(&mut self) {
         self.generation = 0;
-        self.revision = 0;
+        self.snapshot_revision = 0;
         self.profile_ready = false;
         self.connection_ready = false;
         self.model = None;
@@ -277,7 +277,7 @@ impl LibraryBinding {
     ) {
         let generation_changed = view.generation != self.generation;
         self.generation = view.generation;
-        self.revision = view.revision;
+        self.snapshot_revision = view.revision;
         self.profile_ready = profile_ready;
         self.connection_ready = matches!(view.connection, ConnectionState::Ready(_));
         if !self.connection_ready || generation_changed {
@@ -396,7 +396,7 @@ impl LibraryBinding {
         PresetRequest {
             model,
             name: name.to_owned(),
-            revision: self.preset_revision(model, name),
+            preset_revision: self.preset_revision(model, name),
             generation: self.generation,
             epoch: self.epoch,
         }
@@ -752,7 +752,7 @@ impl LibraryBinding {
                 if preset.model != model
                     || preset.epoch != self.epoch
                     || preset.generation != self.generation
-                    || preset.revision != self.preset_revision(model, &preset.name)
+                    || preset.preset_revision != self.preset_revision(model, &preset.name)
                 {
                     if let Some(token) = &retry {
                         self.banner.dismiss_token(window, token);
@@ -806,7 +806,7 @@ impl LibraryBinding {
                     area,
                     name: Some(name),
                     generation: finished.generation,
-                    revision: finished.revision,
+                    snapshot_revision: finished.snapshot_revision,
                     end: finished.end,
                 },
             },

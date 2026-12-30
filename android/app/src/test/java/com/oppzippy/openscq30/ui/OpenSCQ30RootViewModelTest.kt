@@ -895,7 +895,7 @@ class OpenSCQ30RootViewModelTest {
         val mode = Value.StringValue("Normal")
         val settings = listOf("ambientSoundMode" to mode)
 
-        viewModel.setModularSettingValues(oldCard, settings)
+        viewModel.submitSettingWrites(oldCard, settings)
         viewModel.setModularLiveEqualizer(oldCard, List(8) { 0.toShort() })
 
         coVerify(exactly = 0) { modularService.writeSetting(any(), any(), any(), any()) }
@@ -905,7 +905,7 @@ class OpenSCQ30RootViewModelTest {
         val token = ModularSessionToken(10)
         coEvery { modularService.writeSetting("ambientSoundMode", mode, 2, token) } returns
             ModularWriteResult.Applied(fakeSnapshot())
-        viewModel.setModularSettingValues(replacement, settings)
+        viewModel.submitSettingWrites(replacement, settings)
         coVerify(exactly = 1) { modularService.writeSetting("ambientSoundMode", mode, 2, token) }
     }
 
@@ -925,7 +925,7 @@ class OpenSCQ30RootViewModelTest {
         )
 
         assertTrue(viewModel.phoneLinkBlockedState.value)
-        viewModel.setModularSettingValues(
+        viewModel.submitSettingWrites(
             requireNotNull(viewModel.modularScreenState.value),
             listOf("ambientSoundMode" to Value.StringValue("Normal")),
         )
@@ -1787,8 +1787,8 @@ class OpenSCQ30RootViewModelTest {
             action = ModularPilotAction.QUICK_PRESET,
             sequence = shown.sequence,
             processId = "test",
-            sessionGeneration = shown.sessionToken?.generation,
-            viewRevision = shown.view.revision,
+            openId = shown.sessionToken?.openId,
+            snapshotRevision = shown.view.revision,
             presetModel = "A3954",
             presetName = name,
             presetRevision = revision,

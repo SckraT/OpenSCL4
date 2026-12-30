@@ -566,7 +566,7 @@ fn start(
         hidden_to_tray: false,
         tray_connection: TrayPanelConnection::NoDevice,
         generation: 0,
-        view_revision: 0,
+        snapshot_revision: 0,
         tray_panel: None,
         tray_menu_modes: Vec::new(),
         #[cfg(test)]
@@ -977,7 +977,7 @@ struct Backend {
     generation: u64,
     /// The revision of the newest session state this window accepted (from a displayed snapshot or
     /// a typed completion). Older watcher snapshots are stale even when the generation is unchanged.
-    view_revision: u64,
+    snapshot_revision: u64,
     /// The open attempt the window currently shows; events of any other attempt are stale.
     epoch: u64,
     /// The attempt's session identified another model than the selected record, so the record is blocked and the
@@ -2499,9 +2499,7 @@ mod tests {
         }
 
         // A tile sends the typed ambient-mode command; the confirmed tile moves only when a fresh snapshot reports it.
-        window
-            .global::<Actions>()
-            .invoke_set_option("ambientSoundMode".into(), 0);
+        window.global::<Actions>().invoke_set_sound_mode(0);
         wait(
             &window,
             &events,
@@ -3276,7 +3274,7 @@ mod tests {
             .iter()
             .position(|option| option.value == "Normal")
             .expect("Normal tile") as i32;
-        actions.invoke_set_option("ambientSoundMode".into(), normal);
+        actions.invoke_set_sound_mode(normal);
         wait(&window, &events, "confirmed Normal tile", |window| {
             let state = window.global::<AppState>();
             state.get_mode_index() == normal && state.get_scale_position() == 6
@@ -8356,7 +8354,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let noise_index = i32::try_from(noise_index).expect("the tile index fits");
         window
             .global::<Actions>()
-            .invoke_set_option("ambientSoundMode".into(), noise_index);
+            .invoke_set_sound_mode(noise_index);
         wait(
             &window,
             &events,
@@ -8378,7 +8376,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     }
 
     #[test]
-    fn a_lost_mode_confirmation_clears_pending_and_recovery_does_not_retry_the_command() {
+    fn set_sound_mode_clears_pending_on_lost_confirmation_and_never_replays_on_recovery() {
         let window = seeded_headless_window();
         let opener = Arc::new(RecordingOpener::new());
         let events = start_for_test(&window, opener.clone());
@@ -9806,7 +9804,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     }
 
     #[test]
-    fn a_settings_write_on_a_stale_generation_is_refused_before_a_frame() {
+    fn write_setting_on_a_stale_generation_is_refused_before_a_frame() {
         let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test(&window, opener);
@@ -16236,7 +16234,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         };
         assert_eq!(ModelDriver::A3954, request.model);
         assert_eq!(PRESET, request.name.as_str());
-        assert_eq!(listed.revision, request.revision);
+        assert_eq!(listed.revision, request.preset_revision);
         assert_eq!(tray_generation(), request.generation);
         assert_eq!(current_epoch(), request.epoch);
 
@@ -16256,7 +16254,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             request, admitted,
             "the shown retry keeps its admitted request"
         );
-        assert_ne!(changed.revision, admitted.revision);
+        assert_ne!(changed.revision, admitted.preset_revision);
         super::stop();
     }
 
@@ -17019,7 +17017,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             epoch: current_epoch(),
             token: older,
             tone: Some(banner::FailureTone::Unconfirmed),
-            revision: 0,
+            snapshot_revision: 0,
         });
         assert!(
             window
@@ -18023,7 +18021,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                     else {
                         unreachable!()
                     };
-                    assert!(report.revision > earlier.revision);
+                    assert!(report.snapshot_revision > earlier.snapshot_revision);
                     dispatch(event);
                     break;
                 }
@@ -18242,7 +18240,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             }
             held.push(event);
         }
-        let (normal_state, revision, generation) =
+        let (normal_state, snapshot_revision, generation) =
             confirmed_normal.expect("the Normal snapshot was captured");
         assert_eq!(2, ledger.mode_frames().len());
         let partial = CommandError::PresetMismatch {
@@ -18261,7 +18259,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                 area: crate::pilot::audio::Area::Presets,
                 name: Some(PRESET.to_owned()),
                 generation,
-                revision,
+                snapshot_revision,
                 end: crate::pilot::commands::End::Command(partial),
             },
         });
