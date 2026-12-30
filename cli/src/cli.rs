@@ -283,13 +283,6 @@ pub async fn handle(
             let scenario = options
                 .get_one::<String>("mock-scenario")
                 .map(String::as_str);
-            if let Some(fixed_scenario) = scenario.filter(|scenario| *scenario != "multipoint")
-                && mock_model.is_some()
-            {
-                anyhow::bail!(
-                    "--mock-model cannot be combined with --mock-scenario {fixed_scenario}"
-                );
-            }
             let action = if let Some(&slot) = options.get_one::<usize>("peer-index") {
                 scenario::ScenarioAction::CyclePeers(slot)
             } else if options.get_flag("cycle-mode") {
@@ -301,7 +294,6 @@ pub async fn handle(
             } else {
                 scenario::ScenarioAction::Read
             };
-            let mock_model = mock_model.unwrap_or(ModelDriver::A3954);
             scenario::handle(action, device, mock_model, scenario).await?;
         }
         _ => (),

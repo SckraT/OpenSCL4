@@ -390,9 +390,12 @@ fresh read. If a change fails, the scenario attempts restoration, prints both
 outcomes and stops before the next setting.
 Use `--reset-buttons` in a separate invocation after explicitly agreeing to reset
 gestures to device defaults. The flag is available for every model that registers
-the reset action; `--cycle-settings` never performs the irreversible reset. The
-JSON reports `Accepted` after the device ACK and is printed even if closing the
-link fails.
+the reset action. `--cycle-settings` never performs the irreversible reset.
+The JSON reports `resetButtons.result` as `Accepted` after the device ACK.
+If the reset may have reached the device without confirmation, the report
+shows `Unconfirmed` and the cause in `resetButtons.error`. The process exits
+with code 1 without repeating the reset. Both outcomes remain available even
+if closing the link fails.
 
 ```sh
 cargo run --locked -p openscq30-cli -- scenario --mock-model A3949

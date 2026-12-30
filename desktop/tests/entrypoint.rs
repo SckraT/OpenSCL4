@@ -348,6 +348,15 @@ mod tests {
         );
         assert_eq!(denied.status.code(), Some(1), "{}", stderr(&denied));
         assert!(stderr(&denied).contains("read-only"));
+        for mock in ["unknown-identity", "multipoint"] {
+            let conflict = run(
+                directory.path(),
+                &["scenario", "--mock-model", "A3954", "--mock-scenario", mock],
+            );
+            assert_eq!(conflict.status.code(), Some(2), "{}", stderr(&conflict));
+            assert!(conflict.stdout.is_empty());
+            assert!(stderr(&conflict).contains("--mock-model"));
+        }
         let rejected = run(directory.path(), &["pilot", "--mock-model", "A3954"]);
         assert_eq!(rejected.status.code(), Some(2), "{}", stderr(&rejected));
         assert!(rejected.stdout.is_empty());

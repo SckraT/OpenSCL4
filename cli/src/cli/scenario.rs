@@ -1,11 +1,11 @@
 use openscl4_session::{
     A3954_BUTTONS, AmbientNoiseCancelingMode, AmbientSoundModeCycle, AmbientSoundModeCycleState,
-    AutoPowerOff, AutoPowerOffSetting, Button, CaseFeatures, CaseLanguage, CommandOutcome,
-    ConnectionState, DISABLED_ACTION, DeviceState, EasyChatSetting, EasyChatWaitTime,
-    EqualizerSetting, FamilyButton, Gesture, HostDevice, ModelDriver, PostSleepAudio,
-    QuickPresetValues, SessionCommand, SessionError, SessionHandle, SessionRunner, SoundMode,
-    SoundModeSetting, SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioWrite, TransparencyMode,
-    UnidentifiedReason, UnidentifiedState, VolumeLimitRefreshRate, registry,
+    AutoPowerOff, AutoPowerOffSetting, Button, CaseFeatures, CaseLanguage, CommandError,
+    CommandOutcome, ConnectionState, DISABLED_ACTION, DeviceState, EasyChatSetting,
+    EasyChatWaitTime, EqualizerSetting, FamilyButton, Gesture, HostDevice, ModelDriver,
+    PostSleepAudio, QuickPresetValues, SessionCommand, SessionError, SessionHandle, SessionRunner,
+    SoundMode, SoundModeSetting, SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioWrite,
+    TransparencyMode, UnidentifiedReason, UnidentifiedState, VolumeLimitRefreshRate, registry,
 };
 use openscl4_transport::{ConnectTarget, RedactedMac};
 use openscl4_transport_mock::{
@@ -23,12 +23,28 @@ pub(super) enum ScenarioAction {
     ResetButtons,
 }
 
+fn mock_conflict(message: impl std::fmt::Display) -> anyhow::Error {
+    clap::Error::raw(
+        clap::error::ErrorKind::ArgumentConflict,
+        format!("{message}\n"),
+    )
+    .into()
+}
+
 pub(super) async fn handle(
     action: ScenarioAction,
     device: Option<&str>,
-    mock_model: ModelDriver,
+    mock_model: Option<ModelDriver>,
     scenario: Option<&str>,
 ) -> anyhow::Result<()> {
+    if let Some(fixed) = scenario.filter(|scenario| *scenario != "multipoint")
+        && mock_model.is_some()
+    {
+        return Err(mock_conflict(format_args!(
+            "--mock-model cannot be combined with --mock-scenario {fixed}"
+        )));
+    }
+    let mock_model = mock_model.unwrap_or(ModelDriver::A3954);
     let target = ConnectTarget {
         service: registry::service_id(mock_model),
         mac: RedactedMac::from_octets([0; 6]),
@@ -45,9 +61,11 @@ pub(super) async fn handle(
             Some("multipoint") => match mock_model {
                 ModelDriver::A3953 => SessionRunner::start(VirtualA3953::with_multipoint(), target),
                 ModelDriver::A3957 => SessionRunner::start(VirtualA3957, target),
-                _ => anyhow::bail!(
-                    "the multipoint scenario is available only with --mock-model A3953 or A3957"
-                ),
+                _ => {
+                    return Err(mock_conflict(
+                        "the multipoint scenario is available only with --mock-model A3953 or A3957",
+                    ));
+                }
             },
             _ => crate::virtual_device::start(mock_model, target),
         },
@@ -67,6 +85,12 @@ fn write_scenario_report(
 ) -> anyhow::Result<()> {
     let output = output?;
     writeln!(writer, "{output}")?;
+    if let Some(error) = output
+        .pointer("/resetButtons/error")
+        .and_then(Value::as_str)
+    {
+        anyhow::bail!("{error}");
+    }
     ensure_peer_cycle_completed(&output)?;
     ensure_write_cycles_completed(&output)?;
     closed?;
@@ -731,13 +755,15 @@ async fn reset_buttons(handle: &SessionHandle, state: DeviceState) -> anyhow::Re
     if !state.model.capabilities().button_reset {
         anyhow::bail!("the model does not register the button-reset action");
     }
-    match handle
-        .dispatch(SessionCommand::ResetButtons)?
-        .wait()
-        .await?
-    {
-        CommandOutcome::Accepted(_) => Ok(json!({"result": "Accepted"})),
-        other => anyhow::bail!("the reset action returned an unexpected outcome: {other:?}"),
+    match handle.dispatch(SessionCommand::ResetButtons)?.wait().await {
+        Ok(CommandOutcome::Accepted(_)) => Ok(json!({"result": "Accepted"})),
+        Ok(other) => anyhow::bail!("the reset action returned an unexpected outcome: {other:?}"),
+        // The reset may already have taken effect. Report it before failing
+        // the command, without retrying the irreversible operation.
+        Err(error @ CommandError::Unconfirmed(_)) => {
+            Ok(json!({"result": "Unconfirmed", "error": error.to_string()}))
+        }
+        Err(error) => Err(error.into()),
     }
 }
 
@@ -2506,6 +2532,39 @@ mod tests {
         assert!(failure.is_err());
         let json: Value = serde_json::from_slice(&printed).expect("reset report");
         assert_eq!(json["resetButtons"]["result"], "Accepted");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_missing_button_reset_ack_prints_an_unconfirmed_report_and_fails() {
+        use bytes::Bytes;
+
+        // The A3949 reset from the session's a3949_parity fixture is sent
+        // exactly once. Withhold its ACK, leaving the transport open.
+        let state = Bytes::from_static(include_bytes!("../../../core/data/a3949-gaming-off.bin"));
+        let request = encode_frame(Direction::Outbound, [1, 1], &[]).expect("state read");
+        let replay = capture_replay::Replay(VecDeque::from([
+            (
+                encode_frame(Direction::Outbound, [1, 5], &[]).expect("identity"),
+                None,
+            ),
+            (request.clone(), Some(state.clone())),
+            (request, Some(state)),
+            (
+                Bytes::from_static(b"\x08\xee\0\0\0\x04\x82\x0a\0\x86"),
+                None,
+            ),
+        ]));
+        let target = ConnectTarget::from_mac(RedactedMac::from_octets([0; 6]));
+        let handle = SessionRunner::start(replay, target);
+        let report = read_scenario(&handle, ScenarioAction::ResetButtons).await;
+        handle.close().await.expect("close virtual link");
+        let mut printed = Vec::new();
+        let failure = write_scenario_report(&mut printed, report, Ok(())).expect_err("missing ACK");
+        let output: Value = serde_json::from_slice(&printed).expect("printed reset report");
+        assert_eq!(output["model"], "A3949");
+        assert_eq!(output["resetButtons"]["result"], "Unconfirmed");
+        assert_eq!(output["resetButtons"]["error"], failure.to_string());
+        assert!(failure.to_string().contains("could not be confirmed"));
     }
 
     #[tokio::test]

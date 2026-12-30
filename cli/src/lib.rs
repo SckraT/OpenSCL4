@@ -40,14 +40,8 @@ where
 {
     let matches = match cli::build(program_name, has_window).try_get_matches_from(arguments) {
         Ok(matches) => matches,
-        Err(error) => {
-            let exit_code = error.exit_code();
-            let _ = error.print();
-            return ExitCode::from(u8::try_from(exit_code).unwrap_or(1));
-        }
+        Err(error) => return print_argument_error(&error),
     };
-    // Keep the multi-thread runtime the command line had as a binary: the session commands drive transports and
-    // their tasks from it, and the desktop command line shares this entry point.
     // Keep the multi-thread runtime the command line had as a binary: the session commands drive transports and
     // their tasks from it, and the desktop command line shares this entry point.
     let runtime = match tokio::runtime::Builder::new_multi_thread()
@@ -63,6 +57,11 @@ where
     runtime.block_on(run_matches(&matches, program_name, has_window))
 }
 
+fn print_argument_error(error: &clap::Error) -> ExitCode {
+    let _ = error.print();
+    ExitCode::from(u8::try_from(error.exit_code()).unwrap_or(1))
+}
+
 async fn run_matches(
     matches: &ArgMatches,
     program_name: &'static str,
@@ -74,6 +73,11 @@ async fn run_matches(
     }
 
     if let Err(err) = cli::handle(matches, program_name, has_window).await {
+        // A conflict between two individually valid arguments is a usage
+        // error even when it depends on the selected model and scenario.
+        if let Some(error) = err.downcast_ref::<clap::Error>() {
+            return print_argument_error(error);
+        }
         if matches.get_count("verbose") > 0 || matches.get_flag("debug-errors") {
             eprintln!("Error: {err:?}");
         } else {

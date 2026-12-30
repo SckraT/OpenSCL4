@@ -71,8 +71,11 @@ $ openscl4-cli scenario --mock-model A3954 --cycle-mode
 .RE
 Use --bluetooth DEVICE_NAME for a connected physical device instead of the virtual options.
 Use --mock-scenario to select a virtual fault or Multipoint scenario.
+The multipoint scenario requires --mock-model A3953 or --mock-model A3957.
+Other named scenarios select their own model. Conflicting arguments return exit code 2 before opening a device.
 --cycle-mode, --cycle-settings, --cycle-peers and --reset-buttons are mutually exclusive; --cycle-peers requires --peer-index.
 Resetting buttons is irreversible and only happens when --reset-buttons is supplied.
+If the device may have received the reset but confirmation is missing, the JSON report shows Unconfirmed under resetButtons.result and the command exits with code 1. Check the device before deciding whether to reset it again.
 A cycle reports both change and restoration, and returns a nonzero exit code when either fails.
 See "openscl4-cli scenario --help" for the complete argument list.
 

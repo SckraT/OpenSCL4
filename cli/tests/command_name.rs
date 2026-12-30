@@ -95,6 +95,32 @@ mod tests {
     }
 
     #[test]
+    fn invalid_mock_combinations_are_usage_errors() {
+        for scenario in [
+            "multipoint",
+            "unknown-identity",
+            "incompatible-state",
+            "unknown-tws",
+            "one-connected-peer",
+        ] {
+            let output = headless(&[
+                "scenario",
+                "--mock-model",
+                "A3954",
+                "--mock-scenario",
+                scenario,
+            ]);
+            assert_eq!(output.status.code(), Some(2), "{scenario}");
+            assert!(output.stdout.is_empty());
+            assert!(String::from_utf8_lossy(&output.stderr).contains("--mock-model"));
+            assert!(output.stderr.ends_with(b"\n"));
+        }
+        let missing_model = headless(&["scenario", "--mock-scenario", "multipoint"]);
+        assert_eq!(missing_model.status.code(), Some(2));
+        assert!(missing_model.stdout.is_empty());
+    }
+
+    #[test]
     fn scenario_preserves_argument_errors_and_execution_errors() {
         for arguments in [
             &[
