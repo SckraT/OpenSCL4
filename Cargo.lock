@@ -4015,6 +4015,88 @@ dependencies = [
 ]
 
 [[package]]
+name = "openscl4-cli"
+version = "2.14.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "bytes",
+ "clap",
+ "clap_complete",
+ "csv",
+ "dirs",
+ "indexmap",
+ "insta",
+ "insta-cmd",
+ "macaddr",
+ "openscl4-i18n",
+ "openscl4-lib",
+ "openscl4-models",
+ "openscl4-protocol",
+ "openscl4-session",
+ "openscl4-transport",
+ "openscl4-transport-bluez",
+ "openscl4-transport-mock",
+ "openscl4-transport-windows",
+ "palette",
+ "regex",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "strum 0.28.0",
+ "tabled",
+ "tempfile",
+ "terminal_size",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "openscl4-desktop"
+version = "2.14.0"
+dependencies = [
+ "anyhow",
+ "arboard",
+ "async-trait",
+ "bytes",
+ "dirs",
+ "embed-resource",
+ "futures",
+ "i-slint-backend-testing",
+ "i18n-embed",
+ "macaddr",
+ "open",
+ "openscl4-cli",
+ "openscl4-i18n",
+ "openscl4-lib",
+ "openscl4-models",
+ "openscl4-profiles",
+ "openscl4-protocol",
+ "openscl4-session",
+ "openscl4-transport",
+ "openscl4-transport-bluez",
+ "openscl4-transport-mock",
+ "openscl4-transport-windows",
+ "rfd",
+ "roxmltree",
+ "serde",
+ "serde_json",
+ "slint",
+ "slint-build",
+ "strum 0.28.0",
+ "tempfile",
+ "tokio",
+ "toml 1.1.8+spec-1.1.0",
+ "tracing",
+ "tracing-subscriber",
+ "windows",
+ "zbus",
+ "zip",
+]
+
+[[package]]
 name = "openscl4-diagnostics"
 version = "2.14.0"
 dependencies = [
@@ -4027,6 +4109,52 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "zip",
+]
+
+[[package]]
+name = "openscl4-i18n"
+version = "2.14.0"
+
+[[package]]
+name = "openscl4-i18n-macros"
+version = "2.14.0"
+dependencies = [
+ "heck",
+ "openscl4-i18n",
+ "proc-macro2",
+ "quote",
+ "syn 3.0.9",
+]
+
+[[package]]
+name = "openscl4-lib"
+version = "2.14.0"
+dependencies = [
+ "async-trait",
+ "futures",
+ "i18n-embed",
+ "i18n-embed-fl",
+ "indexmap",
+ "itertools 0.15.0",
+ "macaddr",
+ "openscl4-i18n",
+ "openscl4-i18n-macros",
+ "openscl4-models",
+ "openscl4-profiles",
+ "openscl4-protocol",
+ "openscl4-session",
+ "openscl4-transport",
+ "palette",
+ "rusqlite",
+ "rust-embed",
+ "serde",
+ "serde_json",
+ "strum 0.28.0",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "uuid",
 ]
 
 [[package]]
@@ -4135,14 +4263,14 @@ dependencies = [
  "jni",
  "log",
  "macaddr",
+ "openscl4-i18n",
+ "openscl4-lib",
  "openscl4-models",
  "openscl4-profiles",
  "openscl4-protocol",
  "openscl4-session",
  "openscl4-transport",
  "openscl4-transport-mock",
- "openscq30-i18n",
- "openscq30-lib",
  "rusqlite",
  "serde_json",
  "strum 0.28.0",
@@ -4151,134 +4279,6 @@ dependencies = [
  "tokio",
  "tracing",
  "uniffi",
- "uuid",
-]
-
-[[package]]
-name = "openscq30-cli"
-version = "2.14.0"
-dependencies = [
- "anyhow",
- "async-trait",
- "bytes",
- "clap",
- "clap_complete",
- "csv",
- "dirs",
- "indexmap",
- "insta",
- "insta-cmd",
- "macaddr",
- "openscl4-models",
- "openscl4-protocol",
- "openscl4-session",
- "openscl4-transport",
- "openscl4-transport-bluez",
- "openscl4-transport-mock",
- "openscl4-transport-windows",
- "openscq30-i18n",
- "openscq30-lib",
- "palette",
- "regex",
- "rusqlite",
- "serde",
- "serde_json",
- "strum 0.28.0",
- "tabled",
- "tempfile",
- "terminal_size",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "openscq30-desktop"
-version = "2.14.0"
-dependencies = [
- "anyhow",
- "arboard",
- "async-trait",
- "bytes",
- "dirs",
- "embed-resource",
- "futures",
- "i-slint-backend-testing",
- "i18n-embed",
- "macaddr",
- "open",
- "openscl4-models",
- "openscl4-profiles",
- "openscl4-protocol",
- "openscl4-session",
- "openscl4-transport",
- "openscl4-transport-bluez",
- "openscl4-transport-mock",
- "openscl4-transport-windows",
- "openscq30-cli",
- "openscq30-i18n",
- "openscq30-lib",
- "rfd",
- "roxmltree",
- "serde",
- "serde_json",
- "slint",
- "slint-build",
- "strum 0.28.0",
- "tempfile",
- "tokio",
- "toml 1.1.8+spec-1.1.0",
- "tracing",
- "tracing-subscriber",
- "windows",
- "zbus",
- "zip",
-]
-
-[[package]]
-name = "openscq30-i18n"
-version = "2.14.0"
-
-[[package]]
-name = "openscq30-i18n-macros"
-version = "2.14.0"
-dependencies = [
- "heck",
- "openscq30-i18n",
- "proc-macro2",
- "quote",
- "syn 3.0.9",
-]
-
-[[package]]
-name = "openscq30-lib"
-version = "2.14.0"
-dependencies = [
- "async-trait",
- "futures",
- "i18n-embed",
- "i18n-embed-fl",
- "indexmap",
- "itertools 0.15.0",
- "macaddr",
- "openscl4-models",
- "openscl4-profiles",
- "openscl4-protocol",
- "openscl4-session",
- "openscl4-transport",
- "openscq30-i18n",
- "openscq30-i18n-macros",
- "palette",
- "rusqlite",
- "rust-embed",
- "serde",
- "serde_json",
- "strum 0.28.0",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
  "uuid",
 ]
 

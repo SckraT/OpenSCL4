@@ -272,11 +272,11 @@ These are not decided by this research:
 These are proposals, not created issues.
 
 1. **macOS compile spike (no behavior change).** On a Mac: install `aarch64-apple-darwin`, run
-   `cargo check --locked -p openscq30-desktop --target aarch64-apple-darwin` and the library tests.
+   `cargo check --locked -p openscl4-desktop --target aarch64-apple-darwin` and the library tests.
    Record every error. Acceptance: results attached; no source changes beyond CI/docs.
 2. **Backend skeleton and delegate prototype.** Implement `macos.rs` plus a minimal SDP -> channel
    -> delegate -> channel path. Unit-test the backend trait with a mock; no hardware required.
-   Acceptance: `cargo test -p openscq30-lib` and `cargo clippy -D warnings` on macOS; no
+   Acceptance: `cargo test -p openscl4-lib` and `cargo clippy -D warnings` on macOS; no
    Linux/Windows regressions.
 3. **Local `.app` bundle.** Add `Info.plist` with the usage description, bundle id, icon, and minimum
    OS. Acceptance: launches from Finder on a Mac.

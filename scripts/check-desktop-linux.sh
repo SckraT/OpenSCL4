@@ -37,6 +37,6 @@ MSYS_NO_PATHCONV=1 docker run --rm \
         fi
         # the toolchain of rust-toolchain.toml
         rustup toolchain install
-        cargo clippy --locked -p openscq30-desktop --all-targets -- -D warnings
-        dbus-run-session -- cargo test --locked -p openscq30-desktop
+        cargo clippy --locked -p openscl4-desktop --all-targets -- -D warnings
+        dbus-run-session -- cargo test --locked -p openscl4-desktop
     '

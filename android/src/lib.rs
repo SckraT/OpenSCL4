@@ -5,7 +5,7 @@ pub mod serializable;
 
 use i18n_embed::unic_langid::LanguageIdentifier;
 use log::LevelFilter;
-use openscq30_lib::DeviceModel;
+use openscl4_lib::DeviceModel;
 use strum::IntoEnumIterator;
 use tracing::instrument;
 
@@ -16,7 +16,7 @@ pub fn init_native_logging() {
     android_logger::init_once(
         android_logger::Config::default()
             .with_max_level(LevelFilter::Trace)
-            .with_tag("openscq30-lib"),
+            .with_tag("openscl4-lib"),
     );
 }
 
@@ -36,7 +36,7 @@ pub fn init_native_i18n(languages: Vec<serializable::LanguageIdentifier>) {
     if languages.is_empty() {
         tracing::error!("initializing i18n with no languages");
     }
-    openscq30_lib::i18n::init(&languages);
+    openscl4_lib::i18n::init(&languages);
 }
 
 #[uniffi::export]

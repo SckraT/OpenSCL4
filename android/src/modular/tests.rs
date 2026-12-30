@@ -1683,7 +1683,7 @@ fn an_ambiguous_acknowledgement_is_not_collapsed_into_unconfirmed() {
     };
     let mapped = super::types::command_failure_with_readout(
         error,
-        &openscq30_lib::client::catalog::Readout::default(),
+        &openscl4_lib::client::catalog::Readout::default(),
     );
     assert_eq!(
         ModularCommandFailure::AcknowledgementAmbiguous,

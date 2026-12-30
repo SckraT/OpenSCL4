@@ -21,13 +21,13 @@ use std::{
 
 use async_trait::async_trait;
 use bytes::Bytes;
+use openscl4_lib::settings::Setting;
 use openscl4_profiles::ProfileLibrary;
 use openscl4_profiles::{EqualizerProfile, PresetValue, ProfileKey, ProfileSnapshot, ProfileStore};
 use openscl4_transport::{
     ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink, TransportProvider,
 };
 use openscl4_transport_mock::VirtualSoundcoreDevice;
-use openscq30_lib::settings::Setting;
 use rusqlite::Connection;
 
 use super::{

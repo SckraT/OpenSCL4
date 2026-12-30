@@ -17,7 +17,7 @@ use std::{
     sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
-use openscq30_lib::storage::{SavedDevicesError, SavedDevicesStore};
+use openscl4_lib::storage::{SavedDevicesError, SavedDevicesStore};
 use tokio::runtime::Runtime;
 
 use crate::serializable;
@@ -197,9 +197,9 @@ pub enum AndroidDatabaseMigrationError {
     Io,
 }
 
-impl From<openscq30_lib::storage::AndroidDatabaseError> for AndroidDatabaseMigrationError {
-    fn from(error: openscq30_lib::storage::AndroidDatabaseError) -> Self {
-        use openscq30_lib::storage::AndroidDatabaseError;
+impl From<openscl4_lib::storage::AndroidDatabaseError> for AndroidDatabaseMigrationError {
+    fn from(error: openscl4_lib::storage::AndroidDatabaseError) -> Self {
+        use openscl4_lib::storage::AndroidDatabaseError;
         match error {
             AndroidDatabaseError::Ambiguous => Self::Ambiguous,
             AndroidDatabaseError::InvalidDatabase | AndroidDatabaseError::Sqlite(_) => {
@@ -210,11 +210,11 @@ impl From<openscq30_lib::storage::AndroidDatabaseError> for AndroidDatabaseMigra
     }
 }
 
-impl TryFrom<openscq30_lib::storage::AndroidDatabaseSelection> for AndroidDatabaseLocation {
+impl TryFrom<openscl4_lib::storage::AndroidDatabaseSelection> for AndroidDatabaseLocation {
     type Error = AndroidDatabaseMigrationError;
 
     fn try_from(
-        selected: openscq30_lib::storage::AndroidDatabaseSelection,
+        selected: openscl4_lib::storage::AndroidDatabaseSelection,
     ) -> Result<Self, Self::Error> {
         Ok(Self {
             path: selected
@@ -242,7 +242,7 @@ pub fn list_android_database_candidates(
     data_dir: String,
 ) -> Result<Vec<AndroidDatabaseRecoveryCandidate>, AndroidDatabaseMigrationError> {
     Ok(
-        openscq30_lib::storage::android_database_candidates(std::path::Path::new(&data_dir))?
+        openscl4_lib::storage::android_database_candidates(std::path::Path::new(&data_dir))?
             .into_iter()
             .map(|candidate| AndroidDatabaseRecoveryCandidate {
                 name: candidate.name,
@@ -260,14 +260,14 @@ pub fn recover_android_database(
     data_dir: String,
     choice: AndroidDatabaseRecoveryCandidate,
 ) -> Result<AndroidDatabaseLocation, AndroidDatabaseMigrationError> {
-    let choice = openscq30_lib::storage::AndroidDatabaseCandidate {
+    let choice = openscl4_lib::storage::AndroidDatabaseCandidate {
         name: choice.name,
         devices: choice.devices,
         profiles: choice.profiles,
         presets: choice.presets,
         fingerprint: choice.fingerprint,
     };
-    openscq30_lib::storage::recover_android_database(std::path::Path::new(&data_dir), &choice)?
+    openscl4_lib::storage::recover_android_database(std::path::Path::new(&data_dir), &choice)?
         .try_into()
 }
 
@@ -276,5 +276,5 @@ pub fn recover_android_database(
 pub fn resolve_android_database(
     data_dir: String,
 ) -> Result<AndroidDatabaseLocation, AndroidDatabaseMigrationError> {
-    openscq30_lib::storage::select_android_database(std::path::Path::new(&data_dir))?.try_into()
+    openscl4_lib::storage::select_android_database(std::path::Path::new(&data_dir))?.try_into()
 }

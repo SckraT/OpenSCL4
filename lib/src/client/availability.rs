@@ -1,6 +1,6 @@
 //! Whether a setting can be changed in the device's current state, as the device reports it.
 
-use openscq30_i18n_macros::Translate;
+use openscl4_i18n_macros::Translate;
 
 use crate::settings::{Setting, SettingId};
 

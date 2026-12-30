@@ -6,10 +6,10 @@
 use std::str::FromStr;
 
 use i18n_embed::unic_langid::LanguageIdentifier;
+use openscl4_lib::client::catalog::{self, Readout, setting as catalog_setting};
+use openscl4_lib::settings::{Setting, SettingId};
 use openscl4_models::{DeviceState, ModelDriver};
 use openscl4_protocol::FrameDecoder;
-use openscq30_lib::client::catalog::{self, Readout, setting as catalog_setting};
-use openscq30_lib::settings::{Setting, SettingId};
 
 fn measured_state(model: ModelDriver, bytes: &[u8]) -> DeviceState {
     let mut decoder = FrameDecoder::default();
@@ -59,7 +59,7 @@ mod tests {
 
     #[test]
     fn russian_locale_localizes_gesture_and_ordinary_option_labels() {
-        openscq30_lib::i18n::init(&[LanguageIdentifier::from_str("ru").expect("a valid locale")]);
+        openscl4_lib::i18n::init(&[LanguageIdentifier::from_str("ru").expect("a valid locale")]);
         let readout = Readout::default();
 
         let state = a3949_state();
@@ -139,7 +139,7 @@ mod tests {
 
     #[test]
     fn russian_locale_localizes_the_ack_only_action_choices() {
-        openscq30_lib::i18n::init(&[LanguageIdentifier::from_str("ru").expect("a valid locale")]);
+        openscl4_lib::i18n::init(&[LanguageIdentifier::from_str("ru").expect("a valid locale")]);
         let rows = catalog::action_rows(&a3955_state());
         let setting = rows
             .into_iter()

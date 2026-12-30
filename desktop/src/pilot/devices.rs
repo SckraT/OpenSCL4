@@ -32,12 +32,12 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use openscl4_session::{ConnectionState, ModelDriver, SessionError, SessionView, registry};
-use openscl4_transport::RedactedMac;
-use openscq30_lib::{
+use openscl4_lib::{
     DeviceModel,
     storage::{PairedDevice, SavedDevicesError, SavedDevicesStore},
 };
+use openscl4_session::{ConnectionState, ModelDriver, SessionError, SessionView, registry};
+use openscl4_transport::RedactedMac;
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use super::lifecycle::OpenError;
@@ -638,8 +638,8 @@ pub(super) const REGISTERED_DRIVERS: usize = 40;
 #[cfg(test)]
 mod tests {
     use macaddr::MacAddr6;
+    use openscl4_lib::{DeviceModel, storage::SqliteDatabase};
     use openscl4_models::registry;
-    use openscq30_lib::{DeviceModel, storage::SqliteDatabase};
 
     use super::*;
 

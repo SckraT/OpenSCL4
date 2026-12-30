@@ -124,7 +124,7 @@ def build_windows(output: Path) -> list[Path]:
     if sys.platform != "win32":
         raise ValueError("Windows packaging must run on Windows")
     compiler = str(inno_compiler())
-    run(["cargo", "build", "--locked", "--release", "--target", "x86_64-pc-windows-msvc", "-p", "openscq30-desktop"])
+    run(["cargo", "build", "--locked", "--release", "--target", "x86_64-pc-windows-msvc", "-p", "openscl4-desktop"])
     with tempfile.TemporaryDirectory(prefix="openscl4-windows-", dir=ROOT / "target") as temporary:
         stage = Path(temporary).resolve()
         if not stage.is_relative_to((ROOT / "target").resolve()):
@@ -148,7 +148,7 @@ def require_linux_build_host() -> None:
 @contextlib.contextmanager
 def staged_linux_application() -> Iterator[Path]:
     """A temporary folder whose usr/ holds the release build as every Linux package installs it."""
-    run(["cargo", "build", "--locked", "--release", "--target", "x86_64-unknown-linux-gnu", "-p", "openscq30-desktop", "--features", "openscq30-lib/bundled-dependencies"])
+    run(["cargo", "build", "--locked", "--release", "--target", "x86_64-unknown-linux-gnu", "-p", "openscl4-desktop", "--features", "openscl4-lib/bundled-dependencies"])
     with tempfile.TemporaryDirectory(prefix="openscl4-linux-", dir=ROOT / "target") as temporary:
         stage = Path(temporary).resolve()
         if not stage.is_relative_to((ROOT / "target").resolve()):

@@ -6,8 +6,8 @@ mod scenario;
 
 use clap::{ArgAction, ArgMatches, Command, arg, value_parser};
 use macaddr::MacAddr6;
+use openscl4_lib::DeviceModel;
 use openscl4_session::{ModelDriver, registry};
-use openscq30_lib::DeviceModel;
 
 pub fn build(program_name: &'static str, has_window: bool) -> Command {
     let mac_address_arg = arg!(-a --"mac-address" <MAC_ADDRESS> "Device's mac address")
@@ -288,7 +288,7 @@ pub async fn handle(
                 .clone();
             let destination = crate::database_path()?;
             tokio::task::spawn_blocking(move || {
-                openscq30_lib::storage::import_cli_database(&source, &destination)
+                openscl4_lib::storage::import_cli_database(&source, &destination)
             })
             .await??;
             println!("Imported database");

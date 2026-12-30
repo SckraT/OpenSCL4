@@ -12,15 +12,15 @@ mod tests {
     };
 
     use async_trait::async_trait;
-    use openscl4_models::ModelDriver;
-    use openscl4_transport::ConnectTarget;
-    use openscq30_lib::{
+    use openscl4_lib::{
         DeviceModel, DiscoveredDevice, Discovery, DiscoveryError, DiscoveryRequest,
         DiscoverySource, ModelResolution, RedactedMac, SERIAL_PORT_UUID, StubDiscoveryGate,
         StubDiscoverySource, available_models, discovery, driver_for_model,
         is_soundcore_vendor_service, matches_name_query, model_code, model_matches_name,
         resolve_model, select_service,
     };
+    use openscl4_models::ModelDriver;
+    use openscl4_transport::ConnectTarget;
     use uuid::{Uuid, uuid};
 
     const D1202_SERVICE: Uuid = uuid!("0cf12d31-fac3-4553-bd80-d6832e7d1202");

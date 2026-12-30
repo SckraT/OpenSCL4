@@ -6,7 +6,7 @@ cd "$(dirname "$script_path")/.."
 
 # The headless build of the command line serves the catalog, so generating the READMEs needs no desktop
 # (Slint) dependencies.
-models=$(cargo run -q --locked -p openscq30-cli --bin openscl4-cli -- list-models --json)
+models=$(cargo run -q --locked -p openscl4-cli --bin openscl4-cli -- list-models --json)
 
 generate() {
     local template="$1"

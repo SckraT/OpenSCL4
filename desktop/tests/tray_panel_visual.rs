@@ -9,7 +9,7 @@ mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    use openscq30_desktop::tray_panel_ui::{
+    use openscl4_desktop::tray_panel_ui::{
         PaletteChoice, Theme, TrayPanel, TrayPanelBattery, TrayPanelConnection, TrayPanelMode,
         TrayPanelPreset,
     };

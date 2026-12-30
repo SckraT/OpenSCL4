@@ -5,7 +5,7 @@ use std::{
 };
 
 use macaddr::MacAddr6;
-use openscq30_lib::{DeviceModel, storage::PairedDevice};
+use openscl4_lib::{DeviceModel, storage::PairedDevice};
 use rusqlite::Connection;
 use tempfile::tempdir;
 

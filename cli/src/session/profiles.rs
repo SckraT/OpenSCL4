@@ -13,7 +13,7 @@
 
 use std::path::{Path, PathBuf};
 
-use openscq30_lib::{
+use openscl4_lib::{
     DeviceModel,
     storage::{Error as StorageError, SqliteDatabase},
 };

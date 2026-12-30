@@ -136,7 +136,7 @@ pub fn init() -> anyhow::Result<()> {
         .with_default_directive(LevelFilter::WARN.into())
         .parse(
             std::env::var("RUST_LOG")
-                .unwrap_or_else(|_| "openscq30_desktop=info,openscq30_lib=info".to_string()),
+                .unwrap_or_else(|_| "openscl4_desktop=info,openscl4_lib=info".to_string()),
         )?;
     tracing_subscriber::fmt()
         .with_env_filter(filter)

@@ -22,11 +22,11 @@ use std::{
 
 use async_trait::async_trait;
 use bytes::Bytes;
+use openscl4_lib::settings::Setting;
 use openscl4_models::{ModelDriver, ModelError, registry};
 use openscl4_protocol::{Direction, FrameDecoder, encode_frame};
 use openscl4_transport::{LinkRx, LinkTx, TransportError, TransportLink, TransportProvider};
 use openscl4_transport_mock::{VirtualA3028, VirtualA3029};
-use openscq30_lib::settings::Setting;
 
 use super::{
     catalog::ModularSettingKind,

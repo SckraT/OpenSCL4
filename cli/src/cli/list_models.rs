@@ -1,6 +1,6 @@
 use clap::ArgMatches;
-use openscq30_i18n::Translate;
-use openscq30_lib::DeviceModel;
+use openscl4_i18n::Translate;
+use openscl4_lib::DeviceModel;
 use serde::Serialize;
 use strum::VariantArray;
 use tabled::{Table, Tabled};

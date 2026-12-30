@@ -19,8 +19,8 @@ use std::{
 };
 
 use async_trait::async_trait;
-use openscq30_i18n::Translate;
-use openscq30_lib::{
+use openscl4_i18n::Translate;
+use openscl4_lib::{
     ConnectionDescriptor, DeviceModel,
     discovery::{
         ConnectionVariant, DiscoveredDevice, Discovery, DiscoveryError, DiscoveryRequest,

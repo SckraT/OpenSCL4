@@ -1,6 +1,6 @@
 use std::io::IsTerminal;
 
-use openscq30_lib::settings::{Setting, Value};
+use openscl4_lib::settings::{Setting, Value};
 use strum::Display;
 use tabled::{
     Table,

@@ -1,12 +1,12 @@
 //! Shared-catalog page grouping, row builders and quick toggles for the AppWindow device-settings pages.
 
+use openscl4_i18n::Translate;
+use openscl4_lib::client::availability::{self, SettingAvailability};
+use openscl4_lib::client::catalog::{self, Readout};
+use openscl4_lib::client::groups::{SettingGroup, setting_group};
+use openscl4_lib::settings::{Setting as LibrarySetting, SettingId};
 use openscl4_models::CaseLanguage;
 use openscl4_session::DeviceState;
-use openscq30_i18n::Translate;
-use openscq30_lib::client::availability::{self, SettingAvailability};
-use openscq30_lib::client::catalog::{self, Readout};
-use openscq30_lib::client::groups::{SettingGroup, setting_group};
-use openscq30_lib::settings::{Setting as LibrarySetting, SettingId};
 use slint::{Model, ModelRc, VecModel};
 
 use crate::{LocalizedText, Page, PanelKind, QuickToggle, RowKind, SettingRow, SettingsPanel};
@@ -362,7 +362,7 @@ pub(in crate::pilot) fn quick_toggles(
 ) -> (Vec<QuickToggle>, Vec<QuickToggle>) {
     let available = available_quick_toggle_ids(confirmed, readout);
     let names: Vec<&str> = available.iter().map(|id| setting_id_str(*id)).collect();
-    let ids = openscq30_lib::client::quick_toggles::quick_toggle_ids(chosen, &names);
+    let ids = openscl4_lib::client::quick_toggles::quick_toggle_ids(chosen, &names);
     let mut quick_toggle = |id: SettingId| {
         quick_toggle_view(localized, confirmed, readout, id, write_ready, blocked_text)
     };

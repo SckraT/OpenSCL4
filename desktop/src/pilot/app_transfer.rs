@@ -24,9 +24,8 @@ use std::{
     sync::Arc,
 };
 
-use openscl4_profiles::{PresetValue, QuickPreset};
-use openscq30_i18n::Translate;
-use openscq30_lib::{
+use openscl4_i18n::Translate;
+use openscl4_lib::{
     client::{
         equalizer::{
             ImportStatus, TransferProfile, device_values, parse_profiles, preview_import,
@@ -37,6 +36,7 @@ use openscq30_lib::{
     },
     settings::{Equalizer, SettingId},
 };
+use openscl4_profiles::{PresetValue, QuickPreset};
 
 use crate::{ImportItem, PresetFieldRow, PresetGroup, TransferNote};
 
@@ -235,7 +235,7 @@ pub(super) fn exported_profiles(
         .into_iter()
         .map(|(name, gains)| TransferProfile {
             name,
-            volume_adjustments: openscq30_lib::client::equalizer::decibels(
+            volume_adjustments: openscl4_lib::client::equalizer::decibels(
                 &gains[..gains.len().min(bands)],
                 equalizer.fraction_digits,
             ),
@@ -267,7 +267,7 @@ pub(super) fn editor_groups(
     off: &str,
 ) -> Vec<PresetGroup> {
     let fields = unique_fields(preset);
-    openscq30_lib::client::groups::SettingGroup::ALL
+    openscl4_lib::client::groups::SettingGroup::ALL
         .iter()
         .filter_map(|group| {
             let rows: Vec<PresetFieldRow> = fields
@@ -295,12 +295,12 @@ pub(super) fn editor_groups(
 }
 
 /// The page a stored field belongs to; a setting this build does not know stays visible on the "Other" page.
-fn group_of(setting_id: &str) -> openscq30_lib::client::groups::SettingGroup {
+fn group_of(setting_id: &str) -> openscl4_lib::client::groups::SettingGroup {
     let Ok(id) = setting_id.parse::<SettingId>() else {
-        return openscq30_lib::client::groups::SettingGroup::Other;
+        return openscl4_lib::client::groups::SettingGroup::Other;
     };
     let id: &'static str = id.into();
-    openscq30_lib::client::groups::setting_group(id, category_of(id))
+    openscl4_lib::client::groups::setting_group(id, category_of(id))
 }
 
 /// One field per stored setting, in the preset's own order.///
@@ -517,7 +517,7 @@ mod tests {
         )]);
         let preview = import_preview(&text, Some(&equalizer), &[]).expect("a usable file");
         assert!(!preview.blocked);
-        let gains = openscq30_lib::client::equalizer::device_values(
+        let gains = openscl4_lib::client::equalizer::device_values(
             &preview.profiles[0],
             equalizer.fraction_digits,
         );

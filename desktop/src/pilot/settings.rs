@@ -18,14 +18,14 @@
 //! its settings, and all of them share the same session handle and generation. The command completion contract
 //! itself is shared with the audio binding in [`super::commands`].
 
+use openscl4_i18n::Translate;
+use openscl4_lib::client::availability::{self, AvailabilityReason, SettingAvailability};
 use openscl4_models::{CaseFeatures, CaseLanguage, DISABLED_ACTION};
 use openscl4_session::{
     A3954_BUTTONS, ButtonAction, ConnectionState, DeviceState, DispatchError,
     DoublePressConfiguration, DualConnectionsPeer, FamilyButton, PeerId, SessionCommand,
     SessionHandle, SessionView,
 };
-use openscq30_i18n::Translate;
-use openscq30_lib::client::availability::{self, AvailabilityReason, SettingAvailability};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use super::{

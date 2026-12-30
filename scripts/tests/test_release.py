@@ -21,7 +21,7 @@ class DesktopIconsTest(unittest.TestCase):
         self.assertEqual(hashlib.sha256(svg).hexdigest(), "6576aabfdc78828cb561cda8178b0ae906f8efabde2a9eecbc7e6abc023debb2")
 
     def test_windows_ico_matches_v1_0_2(self) -> None:
-        ico = release.ROOT / "desktop/resources/com.oppzippy.OpenSCQ30.ico"
+        ico = release.ROOT / "desktop/resources/openscl4.ico"
         self.assertEqual(release.sha256(ico), "88d0cf8db9af2a4c89c9a206da8407cf978259bc7c83f41b55ae23d7eba91a44")
 
 

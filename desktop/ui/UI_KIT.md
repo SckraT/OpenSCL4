@@ -426,7 +426,7 @@ needs.
 
 1. **Static window text — `@tr`.** Every user-visible word a page or component writes itself is a `@tr` source in
    `ui/**/*.slint` (outside the two catalog files below). The gettext documents in
-   `desktop/translations/<language>/LC_MESSAGES/openscq30-desktop.po` translate it. Static text must have a
+   `desktop/translations/<language>/LC_MESSAGES/openscl4-desktop.po` translate it. Static text must have a
    non-empty translation in every language directory (15 languages today, plus English as the source).
 2. **Phrases the device model supplies — `UiMessage` in `messages.slint`.** A model field of type `UiMessage`
    carries a key and up to two arguments; `Messages.text` resolves the key through `@tr`, so a runtime phrase is
@@ -450,7 +450,7 @@ Rules:
   rule. The catalog files are listed in `CATALOG_FILES` in `desktop/tests/translations.rs`.
 - The translation test also rejects an unused translation, a placeholder or line-break mismatch, a differing
   number of plural forms, a differently named operating system, a duplicate identifier, a model key without a
-  catalog branch and a catalog source without a non-empty Russian translation. `cargo test -p openscq30-desktop`
+  catalog branch and a catalog source without a non-empty Russian translation. `cargo test -p openscl4-desktop`
   runs it.
 - The app-language picker shows each language in its own language. The charging case's prompt language is a device
   value and is not the app language: the modular `--desktop-pilot` backend words its three option labels through

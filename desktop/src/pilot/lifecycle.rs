@@ -223,7 +223,7 @@ async fn watch_fault_files(control: ControllableVirtualSoundcoreDevice, director
             let _ = tokio::fs::remove_file(&drop_file).await;
             drop_handled = true;
             tracing::info!(
-                target: "openscq30_desktop::pilot_fault",
+                target: "openscl4_desktop::pilot_fault",
                 disconnected,
                 "pilot fault scenario requested a link drop"
             );
@@ -234,7 +234,7 @@ async fn watch_fault_files(control: ControllableVirtualSoundcoreDevice, director
             control.set_connect_failure(false);
             let _ = tokio::fs::remove_file(&recover_file).await;
             tracing::info!(
-                target: "openscq30_desktop::pilot_fault",
+                target: "openscl4_desktop::pilot_fault",
                 "pilot fault scenario allows reconnect"
             );
         }

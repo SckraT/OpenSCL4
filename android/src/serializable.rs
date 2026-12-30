@@ -1,7 +1,7 @@
 use std::str::FromStr;
 
 use i18n_embed::unic_langid::subtags;
-use openscq30_lib::{ConnectionDescriptor as LibConnectionDescriptor, client, settings, storage};
+use openscl4_lib::{ConnectionDescriptor as LibConnectionDescriptor, client, settings, storage};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct MacAddr6(pub macaddr::MacAddr6);
@@ -29,9 +29,9 @@ uniffi::custom_type!(ConnectionDescriptor, String, {
     lower: |val| serde_json::to_string(&val.0).expect("json serialization shouldn't fail"),
 });
 
-pub struct DeviceModel(pub openscq30_lib::DeviceModel);
+pub struct DeviceModel(pub openscl4_lib::DeviceModel);
 uniffi::custom_type!(DeviceModel, String, {
-    try_lift: |model| Ok(DeviceModel(openscq30_lib::DeviceModel::from_str(&model)?)),
+    try_lift: |model| Ok(DeviceModel(openscl4_lib::DeviceModel::from_str(&model)?)),
     lower: |val| val.0.to_string(),
 });
 
@@ -83,7 +83,7 @@ impl From<client::availability::AvailabilityReason> for AvailabilityReason {
     }
 }
 
-pub struct QuickPreset(pub openscq30_lib::storage::QuickPreset);
+pub struct QuickPreset(pub openscl4_lib::storage::QuickPreset);
 uniffi::custom_type!(QuickPreset, String, {
     try_lift: |json| Ok(QuickPreset(serde_json::from_str(&json)?)),
     lower: |val| serde_json::to_string(&val.0).expect("json serialization shouldn't fail"),

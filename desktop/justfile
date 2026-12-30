@@ -1,6 +1,6 @@
 [arg("level", pattern="trace|debug|info|warn|error|off")]
 run level='info':
-    RUST_LOG=none,openscq30_lib={{level}},openscq30_desktop={{level}} cargo run
+    RUST_LOG=none,openscl4_lib={{level}},openscl4_desktop={{level}} cargo run
 
 [arg("profile", pattern="dev|release|release-fast")]
 build profile='release':

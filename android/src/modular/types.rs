@@ -7,6 +7,7 @@
 
 use std::fmt;
 
+use openscl4_lib::client::catalog::Readout;
 use openscl4_models::{
     EQUALIZER_BANDS, EQUALIZER_MAX_GAIN, EQUALIZER_MIN_GAIN, EqualizerSetting, ModelError,
     PostSleepAudio, SleepAudio, SoundModeSetting,
@@ -16,7 +17,6 @@ use openscl4_session::{
     SessionError, SessionView, SoundMode, UnidentifiedReason,
 };
 use openscl4_transport::TransportError;
-use openscq30_lib::client::catalog::Readout;
 
 use super::catalog::{ModularCatalogEntry, catalog_from_state};
 

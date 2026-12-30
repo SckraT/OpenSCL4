@@ -395,7 +395,7 @@ class ReadmeTest(unittest.TestCase):
         source = (ROOT / "lib/src/device_model.rs").read_text(encoding="utf-8")
         model_enum = source.split("pub enum DeviceModel {", 1)[1].split("\n}", 1)[0]
         models = re.findall(r"\b(Soundcore\w+),", model_enum)
-        translations = (ROOT / "lib/i18n/en/openscq30-lib.ftl").read_text(encoding="utf-8")
+        translations = (ROOT / "lib/i18n/en/openscl4-lib.ftl").read_text(encoding="utf-8")
         names = dict(re.findall(r"(?m)^soundcore-([a-z0-9]+) = (.+)$", translations))
         expected = {
             model.removeprefix("Soundcore"): names[model.removeprefix("Soundcore").lower()]
@@ -508,7 +508,7 @@ class DeviceModelDocumentationTest(unittest.TestCase):
         outdated_lines = [
             f"- Add the variant to `DeviceModel` in `{LEGACY_MODEL_PATH}`.",
             f"1. Add the device model to the `DeviceModel` enum in `{LEGACY_MODEL_PATH}` "
-            "and its name to `lib/i18n/en/openscq30-lib.ftl`",
+            "and its name to `lib/i18n/en/openscl4-lib.ftl`",
         ]
         for line in outdated_lines:
             with self.subTest(line=line):

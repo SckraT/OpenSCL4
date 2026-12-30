@@ -44,12 +44,12 @@ use std::{
     time::Duration,
 };
 
+use openscl4_lib::client::equalizer::{
+    FactoryPreset, equalizer_page_read_only, factory_preset_label, factory_presets,
+};
 use openscl4_models::{DeviceState, EqualizerSetting, ModelDriver};
 use openscl4_session::{
     ConnectionState, DispatchError, QuickPresetValues, SessionCommand, SessionView,
-};
-use openscq30_lib::client::equalizer::{
-    FactoryPreset, equalizer_page_read_only, factory_preset_label, factory_presets,
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
 
@@ -876,6 +876,7 @@ pub(super) fn publish_unconfirmed_snapshot(
 
 #[cfg(test)]
 mod tests {
+    use openscl4_lib::client::equalizer::custom_equalizer_curve_writable;
     use openscl4_models::{
         A3116_CUSTOM_PRESET_ID, D1202_SERVICE_ID, D1202C_SERVICE_ID, EQUALIZER_BANDS, ModelDriver,
     };
@@ -890,7 +891,6 @@ mod tests {
         VirtualA3953, VirtualA3955, VirtualA3957, VirtualA3959, VirtualA3968, VirtualD1101,
         VirtualD1202, VirtualD1202C, VirtualSoundcoreDevice,
     };
-    use openscq30_lib::client::equalizer::custom_equalizer_curve_writable;
 
     use super::*;
     use crate::pilot::test_fixtures::{a3949_state, a3954_state};

@@ -1,5 +1,5 @@
 [package]
-name = "openscq30-lib"
+name = "openscl4-lib"
 version.workspace = true
 license.workspace = true
 edition = "2024"
@@ -15,8 +15,8 @@ bundled-dependencies = ["rusqlite/bundled", "rust-embed/debug-embed"]
 crate-type = ["lib"]
 
 [dependencies]
-openscq30-i18n = { workspace = true }
-openscq30-i18n-macros = { workspace = true }
+openscl4-i18n = { workspace = true }
+openscl4-i18n-macros = { workspace = true }
 openscl4-profiles = { workspace = true }
 openscl4-models = { workspace = true }
 openscl4-session = { workspace = true }
