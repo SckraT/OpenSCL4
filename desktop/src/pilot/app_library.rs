@@ -419,6 +419,29 @@ impl LibraryBinding {
         );
     }
 
+    /// Any write can refresh the entire library, including changes made by another client.
+    /// Invalidate only requests for replaced records and the locally edited selection.
+    fn update_library<T>(
+        &mut self,
+        model: ModelDriver,
+        edited_preset: Option<&str>,
+        update: impl FnOnce(&mut profiles::Library) -> Result<T, profiles::LibraryError>,
+    ) -> Result<T, profiles::LibraryError> {
+        let before = self.library.preset_versions(model);
+        let result = update(&mut self.library);
+        let now = self.library.preset_versions(model);
+        let edited = edited_preset.filter(|_| result.is_ok());
+        for (name, revision) in before {
+            if edited != Some(name.as_str()) && now.get(&name) != Some(&revision) {
+                self.preset_changed(model, &name);
+            }
+        }
+        if let Some(name) = edited {
+            self.preset_changed(model, name);
+        }
+        result
+    }
+
     /// Recheck both the selected model and saved names when a button is pressed.
     /// The empty selection is the window's "move all" action.
     fn movable_profiles(&self, model: ModelDriver, selected: &str) -> Vec<(String, Vec<i16>)> {
@@ -876,9 +899,9 @@ impl LibraryBinding {
                 if report.area == Area::Presets
                     && let Some(name) = report.name
                 {
-                    // The record may have been replaced or removed while its application was in flight. The write
-                    // confirmed the old content, so it is not the applied mark of a different record now using the
-                    // same name.
+                    // Even a superseded record's successful application displaced the old mark.
+                    // Its replacement cannot inherit that success.
+                    self.last_applied = None;
                     if self.connection_ready
                         && let Some(model) = self.model
                         && let Some(record) = requested_revision
@@ -927,14 +950,15 @@ impl LibraryBinding {
         }
 
         let current = self.current();
-        let result = if existing {
-            self.library.reload_preset(model, name, current)
-        } else {
-            self.library.save_preset(model, name, current)
-        };
+        let result = self.update_library(model, Some(name), |library| {
+            if existing {
+                library.reload_preset(model, name, current)
+            } else {
+                library.save_preset(model, name, current)
+            }
+        });
         match result {
             Ok(()) => {
-                self.preset_changed(model, name);
                 // Open the new preset's editor so the user can adjust the fields included by default.
                 if !existing {
                     self.editing = Some(name.to_owned());
@@ -983,7 +1007,6 @@ impl LibraryBinding {
             self.reject_preset_selection(window);
             return;
         };
-        let before = self.library.preset_versions(model);
         let selected = self
             .library
             .preset_version(model, name)
@@ -992,7 +1015,7 @@ impl LibraryBinding {
         // The worker can replace a connection before its view reaches the UI thread.
         // Check the live handle again once the store has acquired its mutation lock.
         let generation = self.generation;
-        let session = &self.session;
+        let session = self.session.clone();
         let still_connected = || {
             session.handle().is_some_and(|handle| {
                 let views = handle.subscribe();
@@ -1001,23 +1024,12 @@ impl LibraryBinding {
                     && matches!(view.connection, ConnectionState::Ready(device) if device.model == model)
             })
         };
-        let result = match selected {
-            Some(record) => self.library.edit_preset(&record, edit, still_connected),
-            None => self
-                .library
+        let result = self.update_library(model, Some(name), |library| match selected {
+            Some(record) => library.edit_preset(&record, edit, still_connected),
+            None => library
                 .refresh()
                 .and(Err(profiles::LibraryError::UnknownPreset)),
-        };
-
-        // A refresh can discover replacements even on a refused click. Revoke
-        // their local tray, retry and pending-application revisions, preserving
-        // every unchanged record's mark and outstanding requests.
-        let now = self.library.preset_versions(model);
-        for (previous, revision) in before {
-            if now.get(&previous) != Some(&revision) || (result.is_ok() && previous == name) {
-                self.preset_changed(model, &previous);
-            }
-        }
+        });
         match result {
             Ok(()) => {
                 if matches!(edit, profiles::PresetEdit::Delete)
@@ -1063,10 +1075,9 @@ impl LibraryBinding {
             state.set_eq_save_problem(2);
             return;
         }
-        match self
-            .library
-            .save_profile(model, name, &curve.volume_adjustments)
-        {
+        match self.update_library(model, None, |library| {
+            library.save_profile(model, name, &curve.volume_adjustments)
+        }) {
             Ok(()) => {
                 state.set_eq_saving(false);
                 state.set_eq_save_problem(0);
@@ -1081,7 +1092,7 @@ impl LibraryBinding {
         let Some(model) = self.model else {
             return;
         };
-        match self.library.delete_profile(model, name) {
+        match self.update_library(model, None, |library| library.delete_profile(model, name)) {
             Ok(_) => self.publish(window),
             Err(error) => self.show_store_error(window, &error),
         }
@@ -1229,9 +1240,11 @@ impl LibraryBinding {
         let Some(model) = self.model else {
             return;
         };
-        match self.library.reload_preset(model, name, self.current()) {
+        let current = self.current();
+        match self.update_library(model, Some(name), |library| {
+            library.reload_preset(model, name, current)
+        }) {
             Ok(()) => {
-                self.preset_changed(model, name);
                 toast(window, ToastKind::PresetLoaded);
                 self.publish(window);
             }
@@ -1336,7 +1349,9 @@ impl LibraryBinding {
         model: ModelDriver,
         profiles: &[openscq30_lib::equalizer_profiles::TransferProfile],
     ) {
-        match self.library.import_profiles(model, profiles) {
+        match self.update_library(model, None, |library| {
+            library.import_profiles(model, profiles)
+        }) {
             Ok(count) => {
                 let count = i32::try_from(count).unwrap_or(i32::MAX);
                 self.set_note(window, TransferNote::Imported, count);

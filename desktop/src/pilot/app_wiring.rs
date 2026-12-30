@@ -10955,6 +10955,23 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     }
 
     #[test]
+    fn a_profile_save_retires_retry_after_a_preset_is_recreated() {
+        let (directory, window, events, _opener, ledger) = standard_fault_window();
+        fail_prepared_preset(&window, &events, &ledger);
+        let store = openscl4_profiles::ProfileStore::new(
+            directory.path().join("preset-fault-profiles.json"),
+        );
+        let old = displayed_preset(&window, PRESET);
+        recreate_preset_externally(&store, PRESET);
+        window
+            .global::<Actions>()
+            .invoke_eq_save("Saved curve".into(), false);
+        assert_ne!(old, displayed_preset(&window, PRESET));
+        press_stale_retry(&window, &ledger, ledger.frames().len());
+        super::stop();
+    }
+
+    #[test]
     fn a_profile_save_cannot_transfer_an_applied_mark_to_a_recreated_preset() {
         profile_save_after_recreation(false);
     }
@@ -10971,6 +10988,9 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             directory.path(),
         ));
         let original = displayed_preset(&window, PRESET);
+        let admitted = tray_panel_view()
+            .admit(TrayPanelAction::ApplyPreset(PRESET.into()))
+            .unwrap();
         actions.invoke_apply_preset(PRESET.into());
         if in_flight {
             assert!(tray_panel_view().pending_preset.is_some());
@@ -10987,6 +11007,8 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             tray_panel_view().pending_preset.is_none()
         });
         assert_status_case(&window, PRESET, "retired");
+        assert!(!tray_panel_view().still_admits(&admitted));
+        assert!(!tray_apply_preset_request(&admitted));
         super::stop();
     }
 
@@ -10994,7 +11016,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     fn identical_presets_only_mark_the_record_applied_on_this_connection() {
         let opener = Arc::new(RecordingOpener::new());
         let ledger = opener.ledger();
-        let (_directory, window, events) = migrated_window_with(silent_transfer(), opener);
+        let (directory, window, events) = migrated_window_with(silent_transfer(), opener);
         let actions = window.global::<Actions>();
         for name in ["p", "q"] {
             actions.invoke_preset_create(name.into(), false);
@@ -11021,6 +11043,23 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         });
         assert_status_case(&window, "p", "applied");
         assert_status_case(&window, "q", "identicalPeer");
+
+        // A later success belongs to the old Q. It supersedes P but not a single
+        // record in the refreshed list owns that confirmation.
+        let store = openscl4_profiles::ProfileStore::new(super::super::migration::destination(
+            directory.path(),
+        ));
+        let old = displayed_preset(&window, "q");
+        actions.invoke_apply_preset("q".into());
+        assert!(tray_panel_view().pending_preset.is_some());
+        recreate_preset_externally(&store, "q");
+        actions.invoke_eq_save("Saved curve".into(), false);
+        assert_ne!(old, displayed_preset(&window, "q"));
+        wait(&window, &events, "the old Q confirmation", |_| {
+            tray_panel_view().pending_preset.is_none()
+        });
+        assert_status_case(&window, "p", "retired");
+        assert_status_case(&window, "q", "retired");
         super::stop();
     }
 
