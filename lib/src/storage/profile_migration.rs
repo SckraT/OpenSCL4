@@ -206,7 +206,6 @@ fn get_or_create_backup(
     source.backup(MAIN_DB, staged.path(), None)?;
 
     let snapshot = read_snapshot(staged.path())?;
-    snapshot.validate()?;
     staged.as_file().sync_all()?;
     match staged.persist_noclobber(backup) {
         Ok(_) => Ok(snapshot),
@@ -217,6 +216,15 @@ fn get_or_create_backup(
 
 fn read_snapshot(path: &Path) -> Result<ProfileSnapshot, ProfileMigrationError> {
     let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    checked_profile_snapshot(&connection)
+}
+
+/// Validate the complete set of public model keys before either publishing a
+/// snapshot or merging a retained one. Two different SQLite keys can normalize
+/// to the same profile or preset; merge_missing must not silently pick one.
+pub(super) fn checked_profile_snapshot(
+    connection: &Connection,
+) -> Result<ProfileSnapshot, ProfileMigrationError> {
     let mut snapshot = ProfileSnapshot::default();
     let mut profiles = connection.prepare(
         "SELECT device_model, name, volume_adjustments FROM equalizer_profile ORDER BY device_model, name",
@@ -245,6 +253,7 @@ fn read_snapshot(path: &Path) -> Result<ProfileSnapshot, ProfileMigrationError> 
             fields: serde_json::from_str(&row.get::<_, String>(2)?)?,
         });
     }
+    snapshot.validate()?;
     Ok(snapshot)
 }
 

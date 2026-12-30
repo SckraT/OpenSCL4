@@ -150,9 +150,14 @@ back both published databases, the dialog offers those two copies, excluding
 retained 1.x sources. Confirming one publishes a checked snapshot with an
 explicit choice marker in `openscl4-selected.sqlite` without replacing either
 original. Both consumers use the selected copy on subsequent launches.
-The profile import reads
-the resolved path, but an existing retained profile backup or completed import
-marker is not replaced. Other failures offer Retry instead of showing an empty
+If either publication is damaged, the catalog reports the cause and leaves both
+files in place. Before publishing a new catalog or marking a restored one,
+Android checks the complete set of normalized keys from the profile migration
+source. A retained profile backup takes precedence on retry. For example, two
+equalizer profiles named `Home` under `SoundcoreA3954` and `A3954` would map to
+one key, so migration stops without discarding either record. Preset keys are
+checked separately. An existing retained backup or completed import marker is
+not replaced. Other failures offer Retry instead of showing an empty
 list. No source outside the application's own directory is selected; the Room
 database remains untouched.
 

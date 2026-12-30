@@ -19,6 +19,7 @@ import com.oppzippy.openscq30.features.modular.DeviceSelectionDiscovery
 import com.oppzippy.openscq30.features.modular.SavedDevicesCatalog
 import com.oppzippy.openscq30.features.modular.SavedDevicesCatalogException
 import com.oppzippy.openscq30.features.modular.SavedDevicesFailure
+import com.oppzippy.openscq30.features.modular.toSavedDevicesFailure
 import com.oppzippy.openscq30.features.phonelink.AndroidPhoneLinkMonitor
 import com.oppzippy.openscq30.features.phonelink.BluetoothAccess
 import com.oppzippy.openscq30.features.preferences.Preferences
@@ -289,8 +290,9 @@ class DeviceSelectionViewModel @Inject constructor(
             _databaseCandidates.value = if (ex.failure == SavedDevicesFailure.DATABASE_AMBIGUOUS) {
                 try {
                     withContext(Dispatchers.IO) { databasePath.candidates() }
-                } catch (_: AndroidDatabaseMigrationException) {
-                    // A concurrently restored or invalid source cannot be offered as a choice.
+                } catch (failure: AndroidDatabaseMigrationException) {
+                    // A source can change between the first read and listing the choices.
+                    _catalogFailure.value = failure.toSavedDevicesFailure()
                     emptyList()
                 }
             } else {
@@ -312,11 +314,7 @@ class DeviceSelectionViewModel @Inject constructor(
                     } catch (failure: AndroidDatabaseMigrationException) {
                         // Never select a different database on a stale or failed explicit choice.
                         _databaseCandidates.value = emptyList()
-                        _catalogFailure.value = when (failure) {
-                            is AndroidDatabaseMigrationException.Ambiguous -> SavedDevicesFailure.DATABASE_AMBIGUOUS
-                            is AndroidDatabaseMigrationException.InvalidDatabase -> SavedDevicesFailure.DATABASE_INVALID
-                            is AndroidDatabaseMigrationException.Io -> SavedDevicesFailure.DATABASE_IO
-                        }
+                        _catalogFailure.value = failure.toSavedDevicesFailure()
                     }
                 }
             } finally {

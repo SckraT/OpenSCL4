@@ -6,6 +6,7 @@ import com.oppzippy.openscq30.features.soundcoredevice.ModularTargetResolution
 import com.oppzippy.openscq30.features.soundcoredevice.ModularTargetResolver
 import com.oppzippy.openscq30.features.soundcoredevice.RfcommServiceDiscovery
 import com.oppzippy.openscq30.features.soundcoredevice.RfcommServiceDiscoverySource
+import com.oppzippy.openscq30.lib.bindings.AndroidDatabaseMigrationException
 import com.oppzippy.openscq30.lib.bindings.ModularConnectionVariant
 import com.oppzippy.openscq30.lib.bindings.ModularDiscovery
 import com.oppzippy.openscq30.lib.bindings.ModularDiscoverySnapshot
@@ -138,6 +139,32 @@ class ModularSavedDevicesCatalogTest {
             recoverAndroidDatabase(root.path, candidates.single { it.name == recovered.name })
             assertEquals(listOf(expected), current.list())
             assertEquals(listOf(expected), catalog().list())
+            assertEquals(before, listOf(active, recovered).map { it.readBytes().toList() })
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun damagedPublicationDuringRecoveryReportsInvalidInsteadOfAnEmptyChoice() = runTest {
+        val root = Files.createTempDirectory("restored-databases").toFile()
+        try {
+            val active = File(resolveAndroidDatabase(root.path).path)
+            val recovered = active.copyTo(File(root, "openscl4-recovered.sqlite"))
+            val catalog = ModularSavedDevicesCatalog(
+                UniFfiSavedDevicesBridge { ModularSavedDevices(resolveAndroidDatabase(root.path).path) },
+                Dispatchers.IO,
+            )
+            val initial = runCatching { catalog.list() }.exceptionOrNull() as SavedDevicesCatalogException
+            assertEquals(SavedDevicesFailure.DATABASE_AMBIGUOUS, initial.failure)
+            active.writeText("interrupted restore")
+            val before = listOf(active, recovered).map { it.readBytes().toList() }
+            val failure = runCatching {
+                listAndroidDatabaseCandidates(root.path)
+            }.exceptionOrNull() as AndroidDatabaseMigrationException
+            assertEquals(SavedDevicesFailure.DATABASE_INVALID, failure.toSavedDevicesFailure())
+            val retry = runCatching { catalog.list() }.exceptionOrNull() as SavedDevicesCatalogException
+            assertEquals(SavedDevicesFailure.DATABASE_INVALID, retry.failure)
             assertEquals(before, listOf(active, recovered).map { it.readBytes().toList() })
         } finally {
             root.deleteRecursively()

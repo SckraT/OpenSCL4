@@ -67,16 +67,16 @@ internal class UniFfiSavedDevicesBridge(open: () -> ModularSavedDevices) : Saved
     private inline fun <T> wrap(block: () -> T): T = try {
         block()
     } catch (error: AndroidDatabaseMigrationException) {
-        throw SavedDevicesCatalogException(
-            when (error) {
-                is AndroidDatabaseMigrationException.Ambiguous -> SavedDevicesFailure.DATABASE_AMBIGUOUS
-                is AndroidDatabaseMigrationException.InvalidDatabase -> SavedDevicesFailure.DATABASE_INVALID
-                is AndroidDatabaseMigrationException.Io -> SavedDevicesFailure.DATABASE_IO
-            },
-        )
+        throw SavedDevicesCatalogException(error.toSavedDevicesFailure())
     } catch (error: ModularSavedDevicesException) {
         throw error.toCatalogException()
     }
+}
+
+internal fun AndroidDatabaseMigrationException.toSavedDevicesFailure(): SavedDevicesFailure = when (this) {
+    is AndroidDatabaseMigrationException.Ambiguous -> SavedDevicesFailure.DATABASE_AMBIGUOUS
+    is AndroidDatabaseMigrationException.InvalidDatabase -> SavedDevicesFailure.DATABASE_INVALID
+    is AndroidDatabaseMigrationException.Io -> SavedDevicesFailure.DATABASE_IO
 }
 
 internal fun ModularSavedDevicesException.toCatalogException(): SavedDevicesCatalogException = when (this) {

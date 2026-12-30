@@ -16,6 +16,7 @@ use thiserror::Error;
 
 use super::{
     migration,
+    profile_migration::{ProfileMigrationError, checked_profile_snapshot},
     snapshot::{self, InvalidSnapshot},
 };
 
@@ -119,6 +120,32 @@ fn checked_counts(connection: &Connection) -> Result<[i64; 3], AndroidDatabaseEr
         })?;
     publication_marker(connection)?;
     Ok(counts)
+}
+
+/// Before making a new catalog authoritative, check the exact profile input
+/// the Android merge will use. A retained 1.x snapshot takes priority on retry.
+/// Reopening an existing publication does not restart a completed profile merge.
+fn check_profile_input(
+    directory: &Path,
+    catalog: &Connection,
+    legacy_profiles: bool,
+) -> Result<(), AndroidDatabaseError> {
+    let backup = directory.join(PROFILE_BACKUP);
+    let retained;
+    let source = if regular_file(&backup)? {
+        retained = read_only(&backup)?;
+        &retained
+    } else if legacy_profiles {
+        catalog
+    } else {
+        return Ok(());
+    };
+    checked_profile_snapshot(source).map_err(|error| match error {
+        ProfileMigrationError::Sqlite(error) => AndroidDatabaseError::from(error),
+        ProfileMigrationError::Io(error) => AndroidDatabaseError::Io(error),
+        _ => AndroidDatabaseError::InvalidDatabase,
+    })?;
+    Ok(())
 }
 
 const CONTENT_QUERIES: [&str; 3] = [
@@ -340,13 +367,17 @@ fn plan(directory: &Path) -> Result<DatabasePlan, AndroidDatabaseError> {
         checked_counts(&connection)?;
         let legacy_profiles =
             publication_marker(&connection)?.ok_or(AndroidDatabaseError::InvalidDatabase)?;
-        if has_active && publication_marker(&open_existing(&active)?)?.is_some() {
-            // A restore brought back two authoritative databases. Do not mix
-            // stale 1.x sources into the choice or write over either copy.
-            return Ok(DatabasePlan::Choose {
-                destination: selected,
-                sources: vec![active, recovered],
-            });
+        if has_active {
+            let original = open_existing(&active)?;
+            if publication_marker(&original)?.is_some() {
+                // Advertise a choice only if both publications can be listed.
+                // An invalid copy must never make the other one win silently.
+                checked_counts(&original)?;
+                return Ok(DatabasePlan::Choose {
+                    destination: selected,
+                    sources: vec![active, recovered],
+                });
+            }
         }
         return Ok(DatabasePlan::Open(AndroidDatabaseSelection {
             path: recovered,
@@ -491,6 +522,7 @@ fn select(
             let legacy_profiles = match publication_marker(&transaction)? {
                 Some(legacy_profiles) => legacy_profiles,
                 None => {
+                    check_profile_input(directory, &transaction, true)?;
                     mark_publication(&transaction, true)?;
                     true
                 }
@@ -545,6 +577,7 @@ fn publish(
         let connection = Connection::open(staged.path())?;
         // The entire marker and data must be in the file that is published (not a sidecar).
         connection.pragma_update(None, "journal_mode", "DELETE")?;
+        check_profile_input(directory, &connection, legacy_profiles)?;
         if publication_marker(&connection)?.is_none() {
             mark_publication(&connection, legacy_profiles)?;
         }
@@ -865,6 +898,46 @@ mod tests {
     }
 
     #[test]
+    fn either_damaged_publication_reports_invalid_instead_of_an_empty_choice() {
+        for damaged in [ACTIVE, RECOVERED] {
+            let root = tempfile::tempdir().unwrap();
+            let dir = root.path();
+            for name in [ACTIVE, RECOVERED] {
+                let db = fixture(&dir.join(name));
+                insert(&db, "SoundcoreA3954");
+                mark_publication(&db, true).unwrap();
+            }
+            let stale_choice = android_database_candidates(dir).unwrap().remove(0);
+            Connection::open(dir.join(damaged))
+                .unwrap()
+                .execute(
+                    "UPDATE paired_device SET mac_address='02:00:00:00:00:aa'",
+                    [],
+                )
+                .unwrap();
+            let originals = || [ACTIVE, RECOVERED].map(|name| fs::read(dir.join(name)).unwrap());
+            let before = originals();
+            assert!(
+                matches!(
+                    select_android_database(dir),
+                    Err(AndroidDatabaseError::InvalidDatabase)
+                ),
+                "{damaged}"
+            );
+            assert!(matches!(
+                android_database_candidates(dir),
+                Err(AndroidDatabaseError::InvalidDatabase)
+            ));
+            assert!(matches!(
+                recover_android_database(dir, &stale_choice),
+                Err(AndroidDatabaseError::InvalidDatabase)
+            ));
+            assert_eq!(originals(), before);
+            assert!(!dir.join(SELECTED).exists());
+        }
+    }
+
+    #[test]
     fn an_unconfirmed_copy_in_the_choice_slot_cannot_override_the_active_database() {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path();
@@ -983,6 +1056,140 @@ mod tests {
         ));
         assert!(!root.path().join(ACTIVE).exists());
         assert_eq!(fs::read(&source).unwrap(), before);
+    }
+
+    const PROFILE_COLLISION: &str =
+        "INSERT INTO equalizer_profile(device_model,name,volume_adjustments)
+         VALUES ('SoundcoreA3954','Дом','[1]'), ('A3954','Дом','[2]')";
+    const PRESET_COLLISION: &str = "INSERT INTO quick_preset(device_model,name,fields)
+         VALUES ('SoundcoreA3954','Дом',jsonb('[]')), ('A3954','Дом',jsonb('[]'))";
+
+    #[test]
+    fn conflicting_normalized_profile_keys_do_not_publish_or_adopt_a_database() {
+        for (conflict, table) in [
+            (PROFILE_COLLISION, "equalizer_profile"),
+            (PRESET_COLLISION, "quick_preset"),
+        ] {
+            for name in [LEGACY, ACTIVE] {
+                let root = tempfile::tempdir().unwrap();
+                let dir = root.path();
+                let path = dir.join(name);
+                fixture(&path).execute(conflict, []).unwrap();
+                let before = fs::read(&path).unwrap();
+                assert!(
+                    matches!(
+                        select_android_database(dir),
+                        Err(AndroidDatabaseError::InvalidDatabase)
+                    ),
+                    "{name} {table}"
+                );
+                assert_eq!(fs::read(&path).unwrap(), before);
+                assert_eq!(fs::read_dir(dir).unwrap().count(), 1);
+                assert_eq!(
+                    publication_marker(&read_only(&path).unwrap()).unwrap(),
+                    None
+                );
+
+                // A user correction preserves both profiles and allows a full retry.
+                Connection::open(&path)
+                    .unwrap()
+                    .execute(
+                        &format!("UPDATE {table} SET name='Офис' WHERE device_model='A3954'"),
+                        [],
+                    )
+                    .unwrap();
+                let selected = select_android_database(dir).unwrap();
+                let merged = crate::storage::merge_legacy_profiles(
+                    &selected.path,
+                    &dir.join(PROFILE_BACKUP),
+                    &dir.join("profiles.json"),
+                )
+                .unwrap();
+                assert_eq!(merged.imported, 2);
+            }
+        }
+    }
+
+    #[test]
+    fn explicit_choice_checks_profile_keys_only_for_a_migration_source() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path();
+        for (name, legacy) in [(ACTIVE, true), (RECOVERED, false)] {
+            let db = fixture(&dir.join(name));
+            db.execute(PROFILE_COLLISION, []).unwrap();
+            mark_publication(&db, legacy).unwrap();
+        }
+        let originals = || [ACTIVE, RECOVERED].map(|name| fs::read(dir.join(name)).unwrap());
+        let before = originals();
+        let choices = android_database_candidates(dir).unwrap();
+        let choice = |name| choices.iter().find(|item| item.name == name).unwrap();
+        assert!(matches!(
+            recover_android_database(dir, choice(ACTIVE)),
+            Err(AndroidDatabaseError::InvalidDatabase)
+        ));
+        assert_eq!(originals(), before);
+        assert!(!dir.join(SELECTED).exists());
+        let selected = recover_android_database(dir, choice(RECOVERED)).unwrap();
+        assert!(!selected.legacy_profiles);
+        assert_eq!(originals(), before);
+        assert_eq!(select_android_database(dir).unwrap(), selected);
+    }
+
+    #[test]
+    fn retained_profile_keys_are_checked_before_publication_and_before_merge() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path();
+        let source = dir.join(LEGACY);
+        let backup = dir.join(PROFILE_BACKUP);
+        let target = dir.join("profiles.json");
+        insert(&fixture(&source), "SoundcoreA3954");
+        fixture(&backup).execute(PRESET_COLLISION, []).unwrap();
+        let before = fs::read(&backup).unwrap();
+        assert!(matches!(
+            crate::storage::merge_legacy_profiles(&source, &backup, &target),
+            Err(crate::storage::ProfileMigrationError::Store(
+                openscl4_profiles::ProfileStoreError::DuplicateKey
+            ))
+        ));
+        assert!(matches!(
+            select_android_database(dir),
+            Err(AndroidDatabaseError::InvalidDatabase)
+        ));
+        assert_eq!(fs::read(&backup).unwrap(), before);
+        assert!(!dir.join(ACTIVE).exists());
+        assert!(!target.exists());
+    }
+
+    #[test]
+    fn a_valid_retained_snapshot_takes_priority_and_reopening_skips_the_merge() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path();
+        let backup = dir.join(PROFILE_BACKUP);
+        fixture(&dir.join(LEGACY))
+            .execute(PROFILE_COLLISION, [])
+            .unwrap();
+        fixture(&backup).execute_batch(
+            "INSERT INTO equalizer_profile(device_model,name,volume_adjustments)
+             VALUES ('SoundcoreA3954','Дом','[1]');
+             INSERT INTO quick_preset(device_model,name,fields) VALUES ('A3954','Дом',jsonb('[]'));",
+        ).unwrap();
+        let before = fs::read(&backup).unwrap();
+        let selected = select_android_database(dir).unwrap();
+        let merged = crate::storage::merge_legacy_profiles(
+            &selected.path,
+            &backup,
+            &dir.join("profiles.json"),
+        )
+        .unwrap();
+        assert_eq!(
+            merged.imported, 2,
+            "profiles and presets have distinct keys"
+        );
+        assert_eq!(fs::read(&backup).unwrap(), before);
+        // A later restore of a damaged backup must not invalidate an already
+        // published catalog. Android decides when a profile retry is needed.
+        fs::write(&backup, b"interrupted restore").unwrap();
+        assert_eq!(select_android_database(dir).unwrap(), selected);
     }
 
     #[test]
