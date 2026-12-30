@@ -4,8 +4,8 @@ use std::{sync::Arc, time::Duration};
 
 use openscl4_diagnostics::ProbeId;
 use openscl4_models::{
-    Alarm, AutoStopTimer, AutoStopTimerSetting, DeviceState, DualConnectionsPage,
-    DualConnectionsPeer, EqualizerSetting, ModelDriver, PeerId, d1301,
+    Alarm, AutoStopTimer, AutoStopTimerSetting, DeviceState, DualConnectionsPeer, EqualizerSetting,
+    ModelDriver, d1301,
 };
 use openscl4_protocol::{ChecksumKind, DecodeError, Frame};
 
@@ -15,7 +15,10 @@ use crate::{
     command::{ExpectedValues, WriteStep},
 };
 
-use crate::machine::{QUEUE_TIMEOUT, SEND_TIMEOUT};
+use crate::machine::{
+    QUEUE_TIMEOUT, SEND_TIMEOUT,
+    peers::{PeerConnection, PeerPages, PeerRemoval},
+};
 
 /// Chooses which layer manages recovery after losing a confirmed connection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,7 +97,7 @@ pub enum UnidentifiedReason {
 ///
 /// One revision is the single source of truth for the session: the connection
 /// state and the masked dual-connections peer list of the same confirmed
-/// connection are published together. Every entry carries the opaque [`PeerId`]
+/// connection are published together. Every entry carries the opaque [`PeerId`](openscl4_models::PeerId)
 /// of the same snapshot, so a submitted [`SessionCommand::ForgetPeer`] can
 /// address the peer by identity instead of by a position that a refresh can
 /// reassign.
@@ -150,7 +153,10 @@ pub enum Input {
         first_read: u64,
     },
     /// The frame decoder rejected an inbound frame.
-    FrameRejected(DecodeError),
+    FrameRejected {
+        error: DecodeError,
+        first_read: u64,
+    },
     TimerElapsed,
     Command(QueuedCommand),
     /// A live value replaced the pending equalizer curve.
@@ -241,14 +247,7 @@ pub struct PendingEq {
     pub ready_at: Duration,
 }
 
-/// A read of a model's dual-connections peer list.
-///
-/// The legacy driver reads the list when the confirmed state enables
-/// multipoint and collects the fixed pages until every advertised page has
-/// arrived. Pages may arrive in any order: each one is stored at its reported
-/// position and the shared deadline of the read is never extended. Only a
-/// complete set becomes the published list; an interrupted or malformed
-/// sequence leaves the list unavailable.
+/// One bounded read of the remembered Multipoint sources.
 pub struct PeerSync {
     pub model: ModelDriver,
     /// The confirmed state published when the list is finished or the read is
@@ -258,16 +257,12 @@ pub struct PeerSync {
     /// extends the shared reply deadline by one packet window, but the
     /// extension never passes this deadline.
     pub deadline: Duration,
-    /// Page count reported by the first accepted page.
-    pub total: Option<u8>,
-    /// One slot per advertised page, in device order.
-    pub pages: Vec<Option<DualConnectionsPage>>,
+    pub pages: PeerPages,
     /// The command waiting for the read's outcome, if any.
     pub completion: PeerSyncCompletion,
 }
 
 /// Who waits for the outcome of a peer-list read.
-#[derive(Clone)]
 pub enum PeerSyncCompletion {
     /// The read follows a confirmed state that enabled multipoint.
     Startup,
@@ -276,69 +271,22 @@ pub enum PeerSyncCompletion {
     /// A confirmed dual-connections write refreshes the list before reporting.
     Toggle(CommandId),
     /// A forget action verifies its removal by re-reading the list.
-    Forget {
-        /// The accepted forget command.
-        id: CommandId,
-        /// The identity the forget command addressed.
-        peer: PeerId,
-        /// Position the submitted peer occupied when the frame was sent.
-        position: usize,
-        /// The identities the removal would leave, in device order.
-        expected: Vec<PeerId>,
-    },
-    /// A connect or disconnect action verifies the addressed peer's
-    /// connection flag by re-reading the list, polling until the action's
-    /// confirmation deadline.
+    Forget { id: CommandId, removal: PeerRemoval },
+    /// A connect or disconnect polls the fresh list until the flag settles.
     PeerAction {
-        /// The accepted peer command.
         id: CommandId,
-        /// The identity the action addresses.
-        peer: PeerId,
-        /// The connection flag the fresh list must report for the peer.
-        expected_connected: bool,
+        change: PeerConnection,
     },
-    /// A connect or disconnect action first refreshes the peer list: the
-    /// no-op decision and the two-connected limit must rest on a fresh list,
-    /// not on the snapshot that may predate a connection change. The whole
-    /// action, this read included, shares one confirmation deadline.
+    /// The pre-read decides whether the requested change is still needed.
     PeerActionPrep {
-        /// The accepted peer command.
         id: CommandId,
-        /// The action the fresh list will decide.
-        action: PeerActionStart,
-        /// The identity the action addresses.
-        peer: PeerId,
+        change: PeerConnection,
     },
 }
 
-/// The peer command the queue admitted, before the confirmed list resolves it
-/// into a device action.
-#[derive(Clone, Copy)]
-pub enum PeerActionStart {
-    /// Removal confirmed by the identities the re-read list keeps.
-    Forget,
-    /// Connection confirmed by the addressed peer's flag on a fresh list.
-    Connect,
-    /// Disconnection confirmed by the addressed peer's cleared flag.
-    Disconnect,
-}
-
-/// The device action one per-peer frame starts.
-#[derive(Clone)]
 pub enum PeerActionKind {
-    /// Removal confirmed by the identities the re-read list keeps.
-    Forget {
-        /// The identity the forget command addressed.
-        peer: PeerId,
-        /// Position the submitted peer occupied when the frame was sent.
-        position: usize,
-        /// The identities the removal would leave, in device order.
-        expected: Vec<PeerId>,
-    },
-    /// Connection confirmed by the addressed peer's flag on a fresh list.
-    Connect,
-    /// Disconnection confirmed by the addressed peer's cleared flag.
-    Disconnect,
+    Forget(PeerRemoval),
+    Connection(PeerConnection),
 }
 
 /// A peer command waiting for the device's response.
@@ -347,8 +295,6 @@ pub struct PeerAction {
     pub id: CommandId,
     /// The action the frame starts.
     pub kind: PeerActionKind,
-    /// The opaque identity the frame addresses.
-    pub peer: PeerId,
     /// Whether the action frame was handed to the transport.
     pub sent: bool,
     /// The end of the action's confirmation budget, set when the fresh

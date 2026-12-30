@@ -1,0 +1,181 @@
+// A full-window popup keeps Tab, Escape and the wheel in the topmost dialog, including nested confirmations.
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Button, ButtonKind, IconButton } from "basics.slint";
+import { ScrollArea, ScrollFocus } from "scrollarea.slint";
+
+// Keep the ring inside the row so scrolling to its first or last pixel also reveals the ring.
+export component DialogItemFocus inherits ScrollFocus {
+    callback activated();
+    key-pressed(event) => {
+        if event.text == " " || event.text == Key.Return { root.activated(); return accept; }
+        reject
+    }
+    if root.has-focus: Rectangle {
+        border-width: 2px;
+        border-color: Theme.primary;
+        border-radius: Theme.radius-control;
+    }
+}
+
+// The list keeps its natural height. Only the viewport shrinks when the title and actions need space.
+export component DialogBody inherits ScrollArea {
+    bar-outset: 22px;
+    min-height: 0px;
+    preferred-height: list.preferred-height;
+    content-height: list.preferred-height;
+    // If the user reached the last row, keep it in sight as the viewport gets shorter.
+    private property <length> limit: max(0px, self.content-height - self.visible-height);
+    private property <length> previous-limit;
+    changed limit => {
+        if self.previous-limit > 0px && self.content-y <= 1px - self.previous-limit {
+            self.content-y = -self.limit;
+        }
+        self.previous-limit = self.limit;
+    }
+    list := VerticalLayout {
+        width: root.visible-width;
+        height: self.preferred-height;
+        spacing: 10px;
+        alignment: start;
+        @children
+    }
+}
+
+component DialogDescription inherits Text {
+    color: Theme.muted;
+    font-size: Theme.font-small;
+    wrap: word-wrap;
+}
+
+// A confirmation has no interactive rows for Tab to reveal. Only an overflowing prompt needs a stop.
+component ConfirmationPrompt inherits FocusScope {
+    in property <string> text;
+    preferred-height: body.preferred-height;
+    min-height: 0px;
+    // Keep receiving focus-out if a resize makes the entire prompt fit.
+    focus-on-tab-navigation: body.content-height > body.visible-height;
+    focus-on-click: self.focus-on-tab-navigation;
+    key-pressed(event) => {
+        if !self.focus-on-tab-navigation || (event.text != Key.PageDown && event.text != Key.PageUp) { return reject; }
+        let step = max(1px, body.visible-height - Theme.space-6);
+        body.content-y = clamp(body.content-y + (event.text == Key.PageDown ? -step : step),
+            body.visible-height - body.content-height, 0px);
+        accept
+    }
+    body := DialogBody {
+        DialogDescription { text: root.text; }
+    }
+    if root.has-focus: Rectangle {
+        x: -3px;
+        y: -3px;
+        width: root.width + 6px;
+        height: root.height + 6px;
+        border-width: 2px;
+        border-radius: Theme.radius-control;
+        border-color: Theme.primary;
+    }
+}
+
+export component DialogFrame inherits Rectangle {
+    in property <bool> opened;
+    in property <string> title;
+    in property <string> description;
+    in property <bool> scroll-description;
+    in property <length> dialog-width: 680px;
+    callback close();
+
+    out property <bool> showing: popup.is-open;
+    changed opened => {
+        if root.opened { popup.show(); } else { popup.close(); }
+    }
+    // Escape closes the popup itself. Route that dismissal through the same cancellation as Close.
+    changed showing => {
+        if !root.showing && root.opened { root.close(); }
+    }
+
+    popup := PopupWindow {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        close-policy: close-on-click-outside;
+        Rectangle { background: Theme.scrim; }
+        card := Rectangle {
+            width: min(root.dialog-width, root.width - 48px);
+            height: min(layout.preferred-height, root.height - 60px);
+            background: Theme.bg;
+            border-radius: 25px;
+            border-width: 1px;
+            border-color: Theme.line;
+            drop-shadow-blur: 40px;
+            drop-shadow-color: #00000033;
+            layout := VerticalLayout {
+                padding: 26px;
+                spacing: 10px;
+                header := HorizontalLayout {
+                    Text {
+                        text: root.title;
+                        color: Theme.text;
+                        font-size: 24px;
+                        font-weight: 600;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                    IconButton {
+                        icon: Icons.close;
+                        label: @tr("Close");
+                        clicked => { root.close(); }
+                        DialogItemFocus {
+                            focus-on-click: false;
+                            activated => { root.close(); }
+                        }
+                    }
+                }
+                if root.scroll-description: ConfirmationPrompt {
+                    text: root.description;
+                }
+                if !root.scroll-description && root.description != "": DialogDescription {
+                    text: root.description;
+                }
+                @children
+            }
+        }
+    }
+}
+
+export component DialogActions inherits FlexboxLayout {
+    alignment: end;
+    spacing: Theme.space-2;
+    padding-top: Theme.space-2;
+    min-height: self.preferred-height;
+    vertical-stretch: 0;
+}
+
+// The shared shell of the destructive confirmations: the 520 px card and the Cancel → action row. Each page
+// keeps its own words and its own state: cancel clears the dialog's field, confirm performs its action and
+// clears it. The Close button follows the same cancel path.
+export component ConfirmDialog inherits DialogFrame {
+    in property <string> action-label;
+    in property <ButtonKind> action-kind: ButtonKind.danger;
+    in property <image> action-icon: Icons.trash;
+    callback cancel();
+    callback confirm();
+    dialog-width: 520px;
+    // Device and profile names in the prompt can span many lines.
+    scroll-description: true;
+    close => { root.cancel(); }
+    DialogActions {
+        Button {
+            text: @tr("Cancel");
+            clicked => { root.cancel(); }
+        }
+        Button {
+            text: root.action-label;
+            kind: root.action-kind;
+            has-icon: true;
+            icon: root.action-icon;
+            clicked => { root.confirm(); }
+        }
+    }
+}

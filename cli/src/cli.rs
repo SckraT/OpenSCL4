@@ -2,7 +2,7 @@ mod completions;
 mod device;
 mod list_models;
 mod pair;
-mod pilot;
+mod scenario;
 
 use clap::{ArgAction, ArgMatches, Command, arg, value_parser};
 use macaddr::MacAddr6;
@@ -210,7 +210,7 @@ Equalizers: All bands must be specified, and numbers should be separated with ',
                 .arg(json_arg)
         )
         .subcommand(
-            Command::new("pilot")
+            Command::new("scenario")
                 .about("Read a supported Soundcore device through the new session")
                 .arg(
                     arg!(--"mock-model" <MODEL> "Select the virtual model (default: A3954)")
@@ -230,12 +230,12 @@ Equalizers: All bands must be specified, and numbers should be separated with ',
                         .requires("peer-index"),
                 )
                 .arg(
-                    arg!(--"peer-index" <INDEX> "Zero-based position of a disconnected peer in the pilot's dualConnectionsPeers list")
+                    arg!(--"peer-index" <INDEX> "Zero-based position of a disconnected peer in the scenario's dualConnectionsPeers list")
                         .value_parser(clap::value_parser!(usize))
                         .requires("cycle-peers"),
                 )
                 .arg(arg!(--"reset-buttons" "Explicitly reset the model's button actions to device defaults (irreversible; confirmed only by the device acknowledgement)"))
-                .group(clap::ArgGroup::new("pilot-write").args(["cycle-mode", "cycle-settings", "cycle-peers", "reset-buttons"])),
+                .group(clap::ArgGroup::new("scenario-write").args(["cycle-mode", "cycle-settings", "cycle-peers", "reset-buttons"])),
         )
         .subcommand(
             Command::new("import-database")
@@ -293,7 +293,7 @@ pub async fn handle(
             .await??;
             println!("Imported database");
         }
-        ("pilot", options) => {
+        ("scenario", options) => {
             let device = options.get_one::<String>("bluetooth").map(String::as_str);
             let mock_model = options
                 .get_one::<String>("mock-model")
@@ -301,26 +301,18 @@ pub async fn handle(
             let scenario = options
                 .get_one::<String>("mock-scenario")
                 .map(String::as_str);
-            if let Some(fixed_scenario) = scenario.filter(|scenario| *scenario != "multipoint")
-                && mock_model.is_some()
-            {
-                anyhow::bail!(
-                    "--mock-model cannot be combined with --mock-scenario {fixed_scenario}"
-                );
-            }
             let action = if let Some(&slot) = options.get_one::<usize>("peer-index") {
-                pilot::PilotAction::CyclePeers(slot)
+                scenario::ScenarioAction::CyclePeers(slot)
             } else if options.get_flag("cycle-mode") {
-                pilot::PilotAction::CycleMode
+                scenario::ScenarioAction::CycleMode
             } else if options.get_flag("cycle-settings") {
-                pilot::PilotAction::CycleSettings
+                scenario::ScenarioAction::CycleSettings
             } else if options.get_flag("reset-buttons") {
-                pilot::PilotAction::ResetButtons
+                scenario::ScenarioAction::ResetButtons
             } else {
-                pilot::PilotAction::Read
+                scenario::ScenarioAction::Read
             };
-            let mock_model = mock_model.unwrap_or(ModelDriver::A3954);
-            pilot::handle(action, device, mock_model, scenario).await?;
+            scenario::handle(action, device, mock_model, scenario).await?;
         }
         _ => (),
     }

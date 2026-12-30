@@ -7395,4 +7395,60 @@ mod tests {
             0
         );
     }
+
+    #[test]
+    fn verbose_session_commands_do_not_publish_addresses_or_serials() {
+        let directory = tempdir().expect("isolated saved-device store");
+        let address = "01:23:45:67:89:AB";
+        let add = run(
+            directory.path(),
+            &[
+                "paired-devices",
+                "add",
+                "--mac-address",
+                address,
+                "--model",
+                A3954,
+                "--demo",
+            ],
+        );
+        assert_eq!(
+            add.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&add.stderr)
+        );
+        for args in [
+            &[
+                "-vvv",
+                "device",
+                "--mac-address",
+                address,
+                "list-settings",
+                "--json",
+            ][..],
+            &["-vvv", "scenario", "--mock-model", "A3954"][..],
+        ] {
+            let output = cli(directory.path())
+                .args(args)
+                .env("RUST_LOG", "trace")
+                .output()
+                .expect("run protected session command");
+            assert_eq!(
+                output.status.code(),
+                Some(0),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            let json: Value = serde_json::from_slice(&output.stdout).expect("session JSON");
+            assert!(!json.is_null());
+            for bytes in [&output.stdout, &output.stderr] {
+                let content = String::from_utf8_lossy(bytes).to_ascii_lowercase();
+                assert!(!content.contains(&address.to_ascii_lowercase()));
+                assert!(!content.contains("01-23-45-67-89-ab"));
+                assert!(!content.contains("/org/bluez/"));
+                assert!(!content.contains("serialnumber"));
+            }
+        }
+    }
 }

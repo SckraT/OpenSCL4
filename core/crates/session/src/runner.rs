@@ -8,8 +8,8 @@ use std::{
     },
 };
 
-use openscl4_diagnostics::{DiagnosticSession, PROBES};
-use openscl4_models::PeerId;
+use openscl4_diagnostics::{DiagnosticSession, PROBES, ProbeId, ProbeResult};
+use openscl4_models::{ModelDriver, PeerId};
 use openscl4_protocol::{ChecksumKind, DecodeError, Direction, Frame, encode_frame_with};
 use openscl4_transport::{
     ConnectTarget, LinkRx, LinkTx, TransportError, TransportLink, TransportProvider,
@@ -25,7 +25,7 @@ use crate::{
     DiagnosticExportError, DiagnosticRunError, DispatchError, DualConnectionsPeer,
     EqualizerSetting, IoStage, ReconnectPolicy, SessionCommand, SessionError, SessionEvent,
     SessionView,
-    diagnostics::{Capture, CaptureDecoder},
+    diagnostics::{Capture, CaptureDecoder, CaptureLease, CaptureOwner, DiagnosticCaptureError},
     machine::{CLOSE_TIMEOUT, Effect, Input, QueuedCommand, SessionMachine},
 };
 
@@ -36,6 +36,9 @@ struct PendingReply {
     /// same completion point, so a caller can tell whether its outcome is fresher than a view it already shows.
     result: oneshot::Sender<(CommandResult, u64)>,
     _slot: OwnedSemaphorePermit,
+    // A diagnostic probe belongs to the capture that enqueued it, even if a
+    // different owner starts while it is waiting in the command queue.
+    probe_capture: Option<CaptureOwner>,
 }
 
 struct Dispatch {
@@ -170,69 +173,128 @@ impl SessionHandle {
         self.capture.export(destination.into(), report).await
     }
 
+    /// Starts a fresh, separately consented capture on one connection.
+    ///
+    /// The returned owner begins with no records, replaces an older scoped
+    /// capture, and discards only its own run when dropped. It does not enable,
+    /// clear or stop Desktop's independently controlled pause buffer. Copy the
+    /// generation from the view before calling; do not hold a watch borrow.
+    /// No probe is sent here, including on an unidentified connection.
+    pub fn start_diagnostic_capture(
+        &self,
+        expected_generation: u64,
+    ) -> Result<DiagnosticCapture, DiagnosticCaptureError> {
+        let (lease, model) = self.capture.begin(expected_generation, || {
+            self.diagnostic_capture_model(expected_generation)
+        })?;
+        Ok(DiagnosticCapture {
+            session: self.clone(),
+            lease,
+            generation: expected_generation,
+            model,
+        })
+    }
+
+    fn diagnostic_capture_model(
+        &self,
+        expected_generation: u64,
+    ) -> Result<Option<ModelDriver>, DiagnosticRunError> {
+        self.check_diagnostic_generation(expected_generation)?;
+        let view = self.view.borrow();
+        if view.generation != expected_generation {
+            return Err(DiagnosticRunError::GenerationChanged);
+        }
+        match view.connection {
+            ConnectionState::Ready(device) => Ok(Some(device.model)),
+            ConnectionState::Unidentified(state) => Ok(state.model),
+            state if state.is_terminal() => Err(DispatchError::Closed.into()),
+            _ => Err(DispatchError::NotReady.into()),
+        }
+    }
+
+    fn check_diagnostic_generation(
+        &self,
+        expected_generation: u64,
+    ) -> Result<(), DiagnosticRunError> {
+        if self.view.borrow().generation != expected_generation {
+            return Err(DiagnosticRunError::GenerationChanged);
+        }
+        if *self.close_requested.borrow() {
+            return Err(DispatchError::Closed.into());
+        }
+        Ok(())
+    }
+
+    fn diagnostic_probe_model(
+        &self,
+        expected_generation: u64,
+    ) -> Result<ModelDriver, DiagnosticRunError> {
+        let view = self.view.borrow();
+        if view.generation != expected_generation {
+            return Err(DiagnosticRunError::GenerationChanged);
+        }
+        match view.connection {
+            ConnectionState::Ready(device) => Ok(device.model),
+            ConnectionState::Unidentified(_) => Err(DiagnosticRunError::Unidentified),
+            state if state.is_terminal() => Err(DispatchError::Closed.into()),
+            _ => Err(DispatchError::NotReady.into()),
+        }
+    }
+
+    fn dispatch_probe(
+        &self,
+        id: ProbeId,
+        expected_generation: u64,
+        owner: Option<CaptureOwner>,
+    ) -> Result<PendingCommand, DiagnosticRunError> {
+        self.check_diagnostic_generation(expected_generation)?;
+        Ok(self.dispatch_for_generation(
+            SessionCommand::DiagnosticProbe(id),
+            Some(expected_generation),
+            owner,
+        )?)
+    }
+
+    async fn await_probe(
+        &self,
+        pending: PendingCommand,
+        expected_generation: u64,
+    ) -> Result<ProbeResult, DiagnosticRunError> {
+        // A link lost inside the reply window finishes the typed command. A
+        // visible generation change takes precedence over that failure.
+        let outcome = match pending.wait().await {
+            Ok(outcome) => outcome,
+            Err(_) if self.view.borrow().generation != expected_generation => {
+                return Err(DiagnosticRunError::GenerationChanged);
+            }
+            Err(error) => return Err(error.into()),
+        };
+        match outcome {
+            CommandOutcome::Probe(result) => Ok(result),
+            _ => Err(DiagnosticRunError::UnexpectedOutcome),
+        }
+    }
+
     /// Runs the three read-only diagnostic probes on one connection generation.
     ///
-    /// Each probe is an ordinary typed [`SessionCommand::DiagnosticProbe`]
-    /// dispatched with [`Self::dispatch_in_generation`], so the generation
-    /// check happens before every frame: a run whose connection was replaced
-    /// returns [`DiagnosticRunError::GenerationChanged`] or the typed command
-    /// error of the lost link and never mixes results of two connections. The
-    /// run sends no write command; a probe that receives no reply completes as
-    /// [`openscl4_diagnostics::ProbeStatus::Timeout`] instead of failing the
-    /// session. The returned report carries the sanitized capture as its frame
-    /// source, so an export never needs a second capture read; the page supplies
-    /// its optional note with [`DiagnosticSession::set_note`] before
-    /// [`Self::export_diagnostics_report`].
-    ///
-    /// Probes run only on a confirmed (`Ready`) connection: a device whose
-    /// identity or state is not recognized returns
-    /// [`DiagnosticRunError::Unidentified`] before any probe frame.
+    /// Each probe is an ordinary typed command dispatched in that generation.
+    /// A lost link or generation change returns an error, never a partial
+    /// report; silence becomes a typed Timeout outcome. The existing Desktop
+    /// path retains the explicitly enabled/paused legacy capture as its frame
+    /// source. Independently consented runs should instead start a fresh
+    /// owner with [`Self::start_diagnostic_capture`].
     pub async fn run_diagnostics_in_generation(
         &self,
         expected_generation: u64,
     ) -> Result<DiagnosticSession, DiagnosticRunError> {
-        let model = {
-            let view = self.view.borrow();
-            if view.generation != expected_generation {
-                return Err(DiagnosticRunError::GenerationChanged);
-            }
-            match view.connection {
-                ConnectionState::Ready(device) => device.model,
-                ConnectionState::Unidentified(_) => return Err(DiagnosticRunError::Unidentified),
-                state if state.is_terminal() => return Err(DispatchError::Closed.into()),
-                _ => return Err(DispatchError::NotReady.into()),
-            }
-        };
+        let model = self.diagnostic_probe_model(expected_generation)?;
         let mut report = DiagnosticSession::new(model);
         for probe in PROBES {
-            if self.view.borrow().generation != expected_generation {
-                return Err(DiagnosticRunError::GenerationChanged);
-            }
-            // A link lost inside a probe's reply window completes the command
-            // with its typed error. When the replacement is already visible, the
-            // run reports the changed generation itself so it never needs the
-            // results of the two connections to be told apart by the page.
-            let outcome = match self
-                .dispatch_in_generation(
-                    SessionCommand::DiagnosticProbe(probe.id),
-                    expected_generation,
-                )?
-                .wait()
-                .await
-            {
-                Ok(outcome) => outcome,
-                Err(_) if self.view.borrow().generation != expected_generation => {
-                    return Err(DiagnosticRunError::GenerationChanged);
-                }
-                Err(error) => return Err(error.into()),
-            };
-            match outcome {
-                CommandOutcome::Probe(result) => {
-                    report.record_probe(result);
-                }
-                _ => return Err(DiagnosticRunError::UnexpectedOutcome),
-            }
+            let pending = self.dispatch_probe(probe.id, expected_generation, None)?;
+            let result = self.await_probe(pending, expected_generation).await?;
+            report.record_probe(result);
         }
+        // Keep the existing Desktop semantics: pause does not clear frames.
         if self.view.borrow().generation != expected_generation {
             return Err(DiagnosticRunError::GenerationChanged);
         }
@@ -292,7 +354,7 @@ impl SessionHandle {
 
     /// Enqueues a discrete command and returns its independent completion handle.
     pub fn dispatch(&self, command: SessionCommand) -> Result<PendingCommand, DispatchError> {
-        self.dispatch_for_generation(command, None)
+        self.dispatch_for_generation(command, None, None)
     }
 
     /// Enqueues a command based on the ready snapshot of a specific connection generation.
@@ -303,13 +365,14 @@ impl SessionHandle {
         command: SessionCommand,
         expected_generation: u64,
     ) -> Result<PendingCommand, DispatchError> {
-        self.dispatch_for_generation(command, Some(expected_generation))
+        self.dispatch_for_generation(command, Some(expected_generation), None)
     }
 
     fn dispatch_for_generation(
         &self,
         command: SessionCommand,
         expected_generation: Option<u64>,
+        probe_capture: Option<CaptureOwner>,
     ) -> Result<PendingCommand, DispatchError> {
         // Discrete admission and live publication share an order across cloned handles.
         let mut last_command = self.last_command.lock().expect("session submission order");
@@ -356,6 +419,7 @@ impl SessionHandle {
                 reply: PendingReply {
                     result,
                     _slot: slot,
+                    probe_capture,
                 },
             })
             .map_err(|error| match error {
@@ -443,6 +507,83 @@ impl SessionHandle {
             ConnectionState::Failed(error) => Err(error),
             _ => Err(SessionError::Closed),
         }
+    }
+}
+
+/// Exclusive owner of a fresh diagnostic capture within one connection.
+///
+/// Finishing consumes the owner and returns a detached, sanitized snapshot;
+/// its ZIP can be exported repeatedly without reading the session again.
+/// Dropping the owner (including cancellation of an in-flight probe future)
+/// stops just this capture. Replacing it invalidates any late result.
+pub struct DiagnosticCapture {
+    session: SessionHandle,
+    lease: CaptureLease,
+    generation: u64,
+    model: Option<ModelDriver>,
+}
+
+impl DiagnosticCapture {
+    /// Completes a capture-only run. No diagnostic probe is dispatched,
+    /// including when the device is unidentified. The returned report can be
+    /// written to memory with [`DiagnosticSession::export_zip`].
+    pub fn finish_capture(self) -> Result<DiagnosticSession, DiagnosticCaptureError> {
+        let report = match self.model {
+            Some(model) => DiagnosticSession::new(model),
+            None => DiagnosticSession::without_model(),
+        };
+        self.complete(report)
+    }
+
+    /// Cancels this run and discards its sanitized exchange.
+    pub fn cancel(self) {
+        drop(self);
+    }
+
+    /// Runs the three existing typed read-only probes and freezes the report.
+    /// An unidentified device refuses before sending any probe.
+    pub async fn run_probes(self) -> Result<DiagnosticSession, DiagnosticCaptureError> {
+        self.run_probes_with_progress(|_| {}).await
+    }
+
+    /// Runs the same read-only probes, publishing each completed result to the
+    /// caller. Like the terminal report, the caller must associate progress
+    /// with its own run identity when delivering it to another thread.
+    pub async fn run_probes_with_progress(
+        self,
+        mut on_probe: impl FnMut(&ProbeResult),
+    ) -> Result<DiagnosticSession, DiagnosticCaptureError> {
+        let model = self
+            .lease
+            .with_active(|| self.session.diagnostic_probe_model(self.generation))?;
+        let mut report = DiagnosticSession::new(model);
+        for probe in PROBES {
+            // Validate ownership and admit the command atomically; an old
+            // owner may not enqueue another probe after replacement.
+            let pending = self.lease.with_active(|| {
+                self.session
+                    .dispatch_probe(probe.id, self.generation, Some(self.lease.owner()))
+            })?;
+            let result = self.session.await_probe(pending, self.generation).await?;
+            self.lease
+                .with_active(|| self.session.check_diagnostic_generation(self.generation))?;
+            on_probe(&result);
+            report.record_probe(result);
+        }
+        self.complete(report)
+    }
+
+    fn complete(
+        self,
+        mut report: DiagnosticSession,
+    ) -> Result<DiagnosticSession, DiagnosticCaptureError> {
+        let records = self.lease.finish(|| {
+            self.session
+                .diagnostic_capture_model(self.generation)
+                .map(|_| ())
+        })?;
+        report.set_frames(records);
+        Ok(report)
     }
 }
 
@@ -582,6 +723,7 @@ impl SessionRunner {
                                 self.capture.clone(),
                                 self.view.subscribe(),
                                 checksum_kind,
+                                generation,
                             );
                             active = Some(ActiveLink::new(link, self.events.clone(), decoder));
                             Input::Opened
@@ -633,7 +775,23 @@ impl SessionRunner {
                         let receive_cutoff = link.receive_order.load(Ordering::SeqCst);
                         timeout_at(started + deadline, async {
                             send_started = true;
-                            self.capture.record_frame(connection, checksum_kind, &frame);
+                            let owner = if let Some(probe) = &self.machine.active_probe {
+                                // Unlike general session traffic, a probe has a
+                                // known initiating capture. Never reassign it
+                                // to whoever owns the tap at the wire send.
+                                // Legacy/unscoped probes still go to the legacy tap.
+                                self.replies
+                                    .get(&probe.id)
+                                    .and_then(|reply| reply.probe_capture.clone())
+                            } else {
+                                self.capture.owner_at(generation)
+                            };
+                            self.capture.record_frame(
+                                connection,
+                                checksum_kind,
+                                &frame,
+                                owner.as_ref(),
+                            );
                             link.tx.send(request).await
                         })
                         .await
@@ -816,6 +974,7 @@ impl SessionRunner {
         let PendingReply {
             result: sender,
             _slot: slot,
+            probe_capture: _,
         } = reply;
         drop(slot);
         // The submitter and the event subscribers each receive the outcome. The submitter also learns the
@@ -898,19 +1057,16 @@ async fn until_close<T>(
     }
 }
 
-struct ReceivedFrame {
-    frame: Frame,
-    first_read: u64,
-}
-
 /// One event of the ordered inbound stream of a link.
 ///
 /// Frames, rejected frames and the terminal transport error share one channel
 /// so their order is preserved; a diagnostic probe can attribute a checksum
 /// rejection inside its own reply window.
 enum Received {
-    Frame(ReceivedFrame),
-    Rejected(DecodeError),
+    Decoded {
+        result: Result<Frame, DecodeError>,
+        first_read: u64,
+    },
     Failed(TransportError),
 }
 
@@ -933,31 +1089,22 @@ async fn read_link(
         let current_read = receive_order.fetch_add(1, Ordering::SeqCst) + 1;
         let mut first_read = partial_start.take().unwrap_or(current_read);
         decoder.push(&chunk);
-        loop {
-            match decoder.next_frame() {
-                Ok(Some(frame)) => {
-                    if frames
-                        .send(Received::Frame(ReceivedFrame { frame, first_read }))
-                        .await
-                        .is_err()
-                    {
-                        return;
-                    }
-                }
-                Ok(None) => {
-                    // A frame that spans reads keeps the order of its first bytes.
-                    partial_start = decoder.has_pending_bytes().then_some(first_read);
-                    break;
-                }
-                Err(error) => {
-                    let _ = events.send(SessionEvent::FrameRejected(error));
-                    if frames.send(Received::Rejected(error)).await.is_err() {
-                        return;
-                    }
-                }
+        while let Some(result) = decoder.next_frame().transpose() {
+            if let Err(error) = &result {
+                let _ = events.send(SessionEvent::FrameRejected(*error));
+            }
+            if frames
+                .send(Received::Decoded { result, first_read })
+                .await
+                .is_err()
+            {
+                return;
             }
             first_read = current_read;
         }
+        // A frame that spans reads keeps the order of its first bytes,
+        // including when the final chunk reveals a checksum failure.
+        partial_start = decoder.has_pending_bytes().then_some(first_read);
     }
 }
 
@@ -983,10 +1130,10 @@ async fn receive_input(
             .await
             .unwrap_or(Received::Failed(TransportError::Closed));
         match received {
-            Received::Frame(ReceivedFrame { frame, first_read }) => {
-                Ok(Input::Frame { frame, first_read })
-            }
-            Received::Rejected(error) => Ok(Input::FrameRejected(error)),
+            Received::Decoded { result, first_read } => Ok(match result {
+                Ok(frame) => Input::Frame { frame, first_read },
+                Err(error) => Input::FrameRejected { error, first_read },
+            }),
             Received::Failed(error) => Err(transport_error(IoStage::Receive, error)),
         }
     };

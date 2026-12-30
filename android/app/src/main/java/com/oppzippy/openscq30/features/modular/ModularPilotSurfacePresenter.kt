@@ -33,7 +33,7 @@ data class ModularPilotSurfaceRevision(
     val sequence: Long,
     val sessionToken: ModularSessionToken?,
     /** The session revision of the snapshot; a system-surface write is bound to it as well as the token. */
-    val viewRevision: Long = 0L,
+    val snapshotRevision: Long = 0L,
 )
 
 /** Receives the surface projection of the one shared pilot state flow with its published revision. */
@@ -93,6 +93,7 @@ class ModularPilotSurfacePresenter internal constructor(
     private val phoneLinkGate = PhoneLinkControlGate()
     private var pending: PendingRevision? = null
     private var retryJob: Job? = null
+    private var resetPending = false
 
     private val readPilotState = { coordinator.pilotState.value }
 
@@ -105,13 +106,8 @@ class ModularPilotSurfacePresenter internal constructor(
         }
         scope.launch {
             updates.withLock {
-                try {
-                    sink.resetStaleSurfaces()
-                } catch (cancellation: CancellationException) {
-                    throw cancellation
-                } catch (failure: Exception) {
-                    logger("the pilot surface reset failed", failure)
-                }
+                resetPending = !resetLocked()
+                if (resetPending) ensureRetryLoopLocked()
             }
             while (currentCoroutineContext().isActive) {
                 try {
@@ -153,12 +149,12 @@ class ModularPilotSurfacePresenter internal constructor(
     /** Reports success only after this widget's first update has been requested. */
     internal suspend fun initializeWidget(
         publish: suspend (ModularPilotSurface, ModularPilotSurfaceRevision) -> Boolean,
-        publishDisconnected: suspend () -> Unit,
+        publishDisconnected: suspend (Long) -> Unit,
     ): Boolean = updates.withLock {
         val state = readPilotState()
         val surface = surfaceFor(state, updatePhoneLinkGate(state).blocked)
         if (surface is ModularPilotSurface.Inactive) {
-            publishDisconnected()
+            publishDisconnected(state.sequence)
             return@withLock true
         }
         val revision = ModularPilotSurfaceRevision(state.sequence, state.sessionToken, state.view.revision)
@@ -191,6 +187,8 @@ class ModularPilotSurfacePresenter internal constructor(
         }
         lastSequence = state.sequence
         lastLinkBlocked = linkBlocked
+        // A newly delivered projection also replaced the stale widget/tile state.
+        resetPending = false
         return true
     }
 
@@ -275,7 +273,18 @@ class ModularPilotSurfacePresenter internal constructor(
         }
     }
 
-    /** Retries the latest pending revision until it is delivered or replaced. */
+    /** Reset failures must retry even when the coordinator stays at its initial sequence zero. */
+    private suspend fun resetLocked(): Boolean = try {
+        sink.resetStaleSurfaces()
+        true
+    } catch (cancellation: CancellationException) {
+        throw cancellation
+    } catch (failure: Exception) {
+        logger("the pilot surface reset failed", failure)
+        false
+    }
+
+    /** Retries the latest pending revision or cold-start reset until it is delivered or replaced. */
     private fun ensureRetryLoopLocked() {
         if (retryJob?.isActive == true) {
             return
@@ -290,6 +299,17 @@ class ModularPilotSurfacePresenter internal constructor(
                             return@withLock false
                         }
                         pending = null
+                    }
+                    if (resetPending) {
+                        val state = readPilotState()
+                        // Do not reset a newly opened session after its widget was initialized. Read
+                        // the current state under the same lock used by normal publication.
+                        if (state.sequence != 0L) {
+                            if (!publishLocked(state, force = true)) return@withLock false
+                        } else {
+                            if (!resetLocked()) return@withLock false
+                            resetPending = false
+                        }
                     }
                     // A publication woken by unlock must be able to schedule its own retry.
                     retryJob = null

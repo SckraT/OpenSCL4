@@ -55,7 +55,7 @@ pub(super) struct Report {
     /// The connection generation the action was accepted for.
     pub(super) generation: u64,
     /// The confirmed snapshot revision the session had when the command completed.
-    pub(super) revision: u64,
+    pub(super) snapshot_revision: u64,
     pub(super) end: End,
 }
 
@@ -159,7 +159,7 @@ pub(super) struct SettingsBinding {
     /// The discrete operation in flight and the connection generation it belongs to.
     operation: Option<Operation<Area>>,
     /// The revision of the confirmed snapshot the card shows.
-    revision: u64,
+    snapshot_revision: u64,
     busy: bool,
     waiting: Option<tokio::task::JoinHandle<()>>,
     runtime: tokio::runtime::Handle,
@@ -181,7 +181,7 @@ impl SettingsBinding {
             peers_published: false,
             next_source: 0,
             operation: None,
-            revision: 0,
+            snapshot_revision: 0,
             busy: false,
             waiting: None,
             runtime,
@@ -221,7 +221,7 @@ impl SettingsBinding {
         self.peers_published = false;
         self.next_source = 0;
         self.operation = None;
-        self.revision = 0;
+        self.snapshot_revision = 0;
         self.busy = false;
         self.outcome = Outcome::default();
         if let Some(waiting) = self.waiting.take() {
@@ -267,7 +267,7 @@ impl SettingsBinding {
         profile_ready: bool,
     ) {
         self.generation = view.generation;
-        self.revision = view.revision;
+        self.snapshot_revision = view.revision;
         self.profile_ready = profile_ready;
         self.connection_ready = matches!(view.connection, ConnectionState::Ready(_));
         self.blocked = self.blocked_reason(view);
@@ -554,7 +554,7 @@ impl SettingsBinding {
                 report: Report {
                     area,
                     generation: finished.generation,
-                    revision: finished.revision,
+                    snapshot_revision: finished.snapshot_revision,
                     end: finished.end,
                 },
             },
@@ -597,7 +597,7 @@ impl SettingsBinding {
         self.waiting = None;
         if report.generation == self.generation
             && let Some(state) = confirmed
-            && report.revision >= self.revision
+            && report.snapshot_revision >= self.snapshot_revision
         {
             self.confirmed = Some(state);
         }

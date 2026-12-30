@@ -38,7 +38,44 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class AutoConnectCoordinatorOrderingTest {
     @Test
+    fun aDelayedReadyNotificationDoesNotInvalidateTheDisplayedSession() = runTest {
+        withQueuedReady { coordinator, manual, bridges ->
+            assertTrue(manual.runLast())
+            val applications = coordinator.presetApplications
+            val shown = applications.current
+            assertTrue(coordinator.sessionView.value.connection is ModularConnection.Ready)
+            assertTrue(shown.sessionToken != null)
+            manual.runAll()
+            assertEquals(shown.sequence, applications.current.sequence)
+
+            // A genuinely newer revision still advances the surface exactly once.
+            bridges.last().emitReady()
+            manual.runAll()
+            assertEquals(shown.sequence + 1, applications.current.sequence)
+        }
+    }
+
+    @Test
     fun aFastDisconnectIsNotHiddenByTheStaleReadyTheAttemptCaptured() = runTest {
+        withQueuedReady { coordinator, manual, bridges ->
+            // The link drops immediately after the first Ready. The service's latest revision is now Failed
+            // while the attempt's captured Ready is still waiting in the queue; its collector event is
+            // delayed until after the outcome.
+            val first = bridges.last()
+            first.emit(failedView(first.current.revision + 1uL, DISCONNECTED_FAILURE, snapshot()))
+            manual.runLast()
+
+            assertFalse(
+                "a stale Ready must not be published after the session already failed",
+                coordinator.sessionView.value.connection is ModularConnection.Ready,
+            )
+            assertTrue(coordinator.sessionView.value.connection is ModularConnection.Reconnecting)
+        }
+    }
+
+    private fun TestScope.withQueuedReady(
+        check: (AutoConnectCoordinator, ManualDispatcher, FakeModularSessions) -> Unit,
+    ) {
         val manual = ManualDispatcher()
         val scope = CoroutineScope(SupervisorJob() + manual)
         val bridges = FakeModularSessions()
@@ -59,18 +96,8 @@ class AutoConnectCoordinatorOrderingTest {
             first.emitReady()
             // The forwarding collector and the attempt share the dispatcher: run the attempt first so it
             // captures the Ready revision and queues its outcome.
-            manual.runLast()
-            // The link drops immediately after the first Ready. The service's latest revision is now Failed
-            // while the attempt's captured Ready is still waiting in the queue; its collector event is
-            // delayed until after the outcome.
-            first.emit(failedView(first.current.revision + 1uL, DISCONNECTED_FAILURE, snapshot()))
-            manual.runLast()
-
-            assertFalse(
-                "a stale Ready must not be published after the session already failed",
-                coordinator.sessionView.value.connection is ModularConnection.Ready,
-            )
-            assertTrue(coordinator.sessionView.value.connection is ModularConnection.Reconnecting)
+            assertTrue(manual.runLast())
+            check(coordinator, manual, bridges)
         } finally {
             scope.cancel()
         }

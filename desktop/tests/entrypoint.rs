@@ -54,7 +54,7 @@ mod tests {
             "paired-devices",
             "device",
             "list-models",
-            "pilot",
+            "scenario",
             "completions",
             "import-database",
         ] {
@@ -184,7 +184,7 @@ mod tests {
 
         assert!(output.status.success(), "{}", stderr(&output));
         assert!(
-            stdout(&output).contains("_openscl4"),
+            stdout(&output).contains("_openscl4") && stdout(&output).contains("scenario"),
             "bash completions must register the public command: {}",
             stdout(&output)
         );
@@ -362,5 +362,52 @@ mod tests {
             std::fs::read(&desktop).expect("desktop unchanged"),
             b"desktop data"
         );
+    }
+
+    #[test]
+    fn scenario_reports_the_same_confirmed_state_through_the_public_binary() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let read = run(directory.path(), &["scenario", "--mock-model", "A3954"]);
+        assert_eq!(read.status.code(), Some(0), "{}", stderr(&read));
+        let initial: serde_json::Value =
+            serde_json::from_slice(&read.stdout).expect("scenario JSON");
+        assert_eq!(initial["model"], "A3954");
+        assert_eq!(initial["soundMode"], "NoiseCanceling");
+        let cycle = run(
+            directory.path(),
+            &["scenario", "--mock-model", "A3954", "--cycle-mode"],
+        );
+        assert_eq!(cycle.status.code(), Some(0), "{}", stderr(&cycle));
+        let cycle: serde_json::Value = serde_json::from_slice(&cycle.stdout).expect("cycle JSON");
+        assert_eq!(cycle["soundMode"], initial["soundMode"]);
+        assert_eq!(cycle["modeCycle"]["changed"]["soundMode"], "Normal");
+        assert_eq!(
+            cycle["modeCycle"]["restored"]["soundMode"],
+            initial["soundMode"]
+        );
+        let denied = run(
+            directory.path(),
+            &[
+                "scenario",
+                "--mock-scenario",
+                "unknown-identity",
+                "--cycle-mode",
+            ],
+        );
+        assert_eq!(denied.status.code(), Some(1), "{}", stderr(&denied));
+        assert!(stderr(&denied).contains("read-only"));
+        for mock in ["unknown-identity", "multipoint"] {
+            let conflict = run(
+                directory.path(),
+                &["scenario", "--mock-model", "A3954", "--mock-scenario", mock],
+            );
+            assert_eq!(conflict.status.code(), Some(2), "{}", stderr(&conflict));
+            assert!(conflict.stdout.is_empty());
+            assert!(stderr(&conflict).contains("--mock-model"));
+        }
+        let rejected = run(directory.path(), &["pilot", "--mock-model", "A3954"]);
+        assert_eq!(rejected.status.code(), Some(2), "{}", stderr(&rejected));
+        assert!(rejected.stdout.is_empty());
+        assert!(stderr(&rejected).contains("unrecognized subcommand"));
     }
 }

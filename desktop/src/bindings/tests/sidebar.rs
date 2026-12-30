@@ -207,7 +207,7 @@ fn matrix(menu: &Menu, check: impl Fn(&Menu)) {
             actions.invoke_set_content_scale(scale);
             for theme in [1, 2] {
                 actions.invoke_set_app_theme(theme);
-                for width in [800., 1030., 1031.] {
+                for width in [800., 1030., 1031., 1280.] {
                     resize(window, width, 600.);
                     check(menu);
                 }
@@ -236,6 +236,8 @@ fn the_a3954_sidebar_keeps_keyboard_focus_visible_in_both_directions() {
         menu.assert_focus(Page::About);
         resize(menu.window, 1031., 600.);
         menu.assert_focus(Page::About);
+        resize(menu.window, 1280., 600.);
+        menu.assert_focus(Page::About);
     });
 }
 
@@ -243,7 +245,7 @@ fn the_a3954_sidebar_keeps_keyboard_focus_visible_in_both_directions() {
 fn the_sidebar_keeps_the_device_and_footer_reachable_in_a_low_window() {
     with_a3954(|window| {
         let state = window.global::<AppState>();
-        for width in [800., 1030., 1031.] {
+        for width in [800., 1030., 1031., 1280.] {
             resize(window, width, 600.);
             let status = ElementHandle::find_by_element_type_name(window, "StatusBar")
                 .next()

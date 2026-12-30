@@ -146,12 +146,20 @@ class ClientRulesContractTest {
         }
         fixtures.getValue("presets").jsonArray.forEach { item ->
             val case = item.jsonObject
-            val fields = case.getValue("enabled").jsonArray.zip(case.getValue("values").jsonArray) { enabled, value ->
-                QuickPresetField("spatialAudio", value.jsonPrimitive.boolean.toValue(), enabled.jsonPrimitive.boolean)
+            val action = case["action"]?.jsonPrimitive?.boolean == true
+            val id = if (action) "resetButtonsToDefault" else "spatialAudio"
+            val setting = if (action) {
+                Setting.Action()
+            } else {
+                Setting.ToggleSetting(case.getValue("current").jsonPrimitive.boolean)
             }
-            val values = mapOf("spatialAudio" to Setting.ToggleSetting(case.getValue("current").jsonPrimitive.boolean))
+            val fields = case.getValue("enabled").jsonArray.zip(case.getValue("values").jsonArray) { enabled, value ->
+                QuickPresetField(id, value.jsonPrimitive.boolean.toValue(), enabled.jsonPrimitive.boolean)
+            }
+            val values = mapOf(id to setting)
             val lastApplied = case.getValue("lastApplied").takeUnless { it == JsonNull }?.jsonPrimitive?.content
             assertEquals(
+                case.getValue("case").jsonPrimitive.content,
                 case.getValue("status").jsonPrimitive.content,
                 clientPresetSummary(QuickPreset("p", fields), values, lastApplied).status,
             )

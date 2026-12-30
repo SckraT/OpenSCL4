@@ -35,7 +35,7 @@ component ModeTile inherits Rectangle {
     // docs/history/upstream.md.
     accessible-checkable: true;
     accessible-checked: selected;
-    accessible-action-default => { Actions.set-option("ambientSoundMode", index); }
+    accessible-action-default => { Actions.set-sound-mode(index); }
     // Keyboard: Tab reaches the tile and Space/Enter chooses it, like the kit's buttons.
     forward-focus: focus;
     if focus.has-focus: Rectangle {
@@ -50,7 +50,7 @@ component ModeTile inherits Rectangle {
     focus := FocusScope {
         key-pressed(event) => {
             if event.text == " " || event.text == "\n" {
-                Actions.set-option("ambientSoundMode", root.index);
+                Actions.set-sound-mode(root.index);
                 return accept;
             }
             reject
@@ -83,7 +83,7 @@ component ModeTile inherits Rectangle {
     }
     touch := TouchArea {
         mouse-cursor: pointer;
-        clicked => { if !root.selected { Actions.set-option("ambientSoundMode", root.index); } }
+        clicked => { if !root.selected { Actions.set-sound-mode(root.index); } }
     }
 }
 
@@ -125,7 +125,7 @@ export component ModeScale inherits VerticalLayout {
             selected: root.airplane;
             has-icon: true;
             icon: Icons.plane;
-            clicked => { if !root.airplane { Actions.set-option("ambientSoundMode", AppState.airplane-index); } }
+            clicked => { if !root.airplane { Actions.set-sound-mode(AppState.airplane-index); } }
         }
     }
     slider := RangeSlider {

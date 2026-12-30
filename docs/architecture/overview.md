@@ -31,7 +31,7 @@ Compose via UniFFI       Slint via feature bindings       CLI
 
 Keep the portable crates free of OS dependencies and unsafe code. Admit writes only against an identified model and a recognized fresh layout. Preserve safe reads and typed refusals on unknown layouts. A UI control cannot expand the driver's capabilities.
 
-Share the existing session across surfaces. Observe the latest snapshot through `watch` and consume the specific command completion for its outcome. Intermediate snapshots can be skipped. Use the connection generation, target and operation identity to reject stale activity. See [testing standards](../agents/testing-standards.md).
+Share the existing session across surfaces. Observe the latest snapshot through `watch` and consume the specific command completion for its outcome. Intermediate snapshots can be skipped. Use the connection generation, target and operation identity to reject stale activity. See the [session command routes](session-commands.md) and [testing standards](../agents/testing-standards.md).
 
 ### Identifying D1202 and D1202C
 

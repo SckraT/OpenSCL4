@@ -37,6 +37,8 @@ mod commands;
 mod connection;
 mod devices;
 mod diagnostics;
+#[path = "../bindings/dialog_rows.rs"]
+mod dialog_rows;
 mod lifecycle;
 mod migration;
 mod profiles;
@@ -102,7 +104,7 @@ enum Event {
         tone: Option<banner::FailureTone>,
         /// The confirmed state revision the command completed on; a watcher snapshot older
         /// than this revision is stale and must not roll back the confirmed display.
-        revision: u64,
+        snapshot_revision: u64,
     },
     /// A tray-panel sound-mode command reached its typed end: the session confirmed it, refused it or did not
     /// confirm it. An unconfirmed write can leave the connection `Ready` without publishing a new snapshot, so
@@ -112,7 +114,7 @@ enum Event {
         generation: u64,
         key: String,
         /// The confirmed state revision the command completed on; see [`Self::ModeFinished`].
-        revision: u64,
+        snapshot_revision: u64,
     },
     /// A submitted audio action reached its typed end.
     AudioFinished { epoch: u64, report: audio::Report },

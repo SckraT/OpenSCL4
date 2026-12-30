@@ -160,7 +160,7 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
 
         val before = connected.state
         composeRule.runOnIdle {
-            connected.viewModel.setModularSettingValues(
+            connected.viewModel.submitSettingWrites(
                 requireNotNull(connected.viewModel.modularScreenState.value),
                 listOf("ambientSoundMode" to Value.StringValue("Normal")),
             )
@@ -207,7 +207,7 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
     }
 
     @Test
-    fun notificationActionsRequireTheCurrentSequenceAndViewRevisionAndDisconnectStopsTheService() {
+    fun notificationActionsRequireTheCurrentSequenceAndSnapshotRevisionAndDisconnectStopsTheService() {
         val connected = connectReady()
         val title = getString(R.string.modular_pilot_notification_connected, "A3954")
         val address = connected.viewModel.modularScreenState.value?.address
@@ -221,7 +221,7 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
 
         // A confirmed mode write publishes a new surface revision, so the captured action is stale.
         composeRule.runOnIdle {
-            connected.viewModel.setModularSettingValues(
+            connected.viewModel.submitSettingWrites(
                 requireNotNull(connected.viewModel.modularScreenState.value),
                 listOf("ambientSoundMode" to Value.StringValue("Normal")),
             )
@@ -276,23 +276,23 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
             ModularPilotActionReceiver.disconnectIntent(
                 context,
                 current.sequence,
-                current.sessionToken?.generation,
+                current.sessionToken?.openId,
                 current.view.revision - 1,
             ),
         )
         awaitActionLog("ignored a stale pilot action: STALE_REVISION")
-        assertTrue("a stale viewRevision action must not close the session", connected.service.isOpen)
+        assertTrue("a stale snapshotRevision action must not close the session", connected.service.isOpen)
         assertTrue(connected.coordinator.pilotState.value.view.connection is ModularPilotConnection.Ready)
         assertEquals(connected.subscriptionsBefore + 1, connected.service.subscriptionCount)
 
-        // A matching sequence/revision with another session generation is refused too.
+        // A matching sequence and revision with another open ID is refused too.
         val now = connected.coordinator.pilotState.value
         clearActionLog()
         context.sendBroadcast(
             ModularPilotActionReceiver.disconnectIntent(
                 context,
                 now.sequence,
-                requireNotNull(now.sessionToken).generation + 1,
+                requireNotNull(now.sessionToken).openId + 1,
                 now.view.revision,
             ),
         )
@@ -303,7 +303,7 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
             DisconnectOutcome.STALE_SESSION,
             runBlocking {
                 connected.coordinator.disconnectSession(
-                    expectedSession = ModularSessionToken(requireNotNull(now.sessionToken).generation + 1),
+                    expectedSession = ModularSessionToken(requireNotNull(now.sessionToken).openId + 1),
                     expectedRevision = now.sequence,
                 )
             },
@@ -375,8 +375,8 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
             val state = readWidgetState(widget, glanceId)
             assertEquals(430_430, glanceId.appWidgetId)
             assertEquals(before.sequence, state.sequence)
-            assertEquals(before.view.revision, state.viewRevision)
-            assertEquals(before.sessionToken?.generation, state.sessionTokenGeneration)
+            assertEquals(before.view.revision, state.snapshotRevision)
+            assertEquals(before.sessionToken?.openId, state.openId)
             assertEquals(
                 listOf("ambientSoundMode", "ldac", "batteryLevelLeft"),
                 state.rows.map { row -> row.settingId() },
@@ -410,13 +410,13 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
             assertTrue("ldac", "ldac" in configuredIds)
             assertTrue("batteryLevelLeft", "batteryLevelLeft" in configuredIds)
 
-            // A widget control sends its write action with sequence, token and viewRevision.
+            // A widget control sends its write action with sequence, token and snapshotRevision.
             context.sendBroadcast(
                 ModularPilotActionReceiver.settingIntent(
                     context,
                     state.sequence,
-                    state.sessionTokenGeneration,
-                    state.viewRevision,
+                    state.openId,
+                    state.snapshotRevision,
                     "ambientSoundMode",
                     Value.StringValue("Normal"),
                 ),
@@ -435,7 +435,7 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
             assertTrue(runBlocking { widget.updateState(context, glanceId, afterSurface, afterRevision) })
             val updated = readWidgetState(widget, glanceId)
             assertEquals(normal.sequence, updated.sequence)
-            assertEquals(normal.view.revision, updated.viewRevision)
+            assertEquals(normal.view.revision, updated.snapshotRevision)
             val updatedMode = updated.rows.first { row -> row.settingId() == "ambientSoundMode" }
             assertTrue(updatedMode is WidgetSetting.Editable)
             assertEquals(
@@ -458,22 +458,22 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
         val connected = connectReady()
         val initial = connected.state
         await("the LDAC tile state follows the shared snapshot") {
-            ModularPilotTile.state.value?.viewRevision == initial.view.revision
+            ModularPilotTile.state.value?.snapshotRevision == initial.view.revision
         }
         val tile = requireNotNull(ModularPilotTile.state.value)
         val initialLdac = requireNotNull(initial.snapshot()?.ldac).enabled
         assertEquals(initialLdac, tile.enabled)
         assertTrue(tile.writable)
-        assertEquals(initial.sessionToken?.generation, tile.sessionToken?.generation)
-        assertEquals(initial.view.revision, tile.viewRevision)
+        assertEquals(initial.sessionToken?.openId, tile.sessionToken?.openId)
+        assertEquals(initial.view.revision, tile.snapshotRevision)
 
         val token = requireNotNull(tile.sessionToken)
         val changed = runBlocking {
             connected.service.writeSetting(
                 settingId = "ldac",
                 value = Value.BoolValue(!initialLdac),
-                expectedRevision = tile.viewRevision,
-                expectedSession = token,
+                snapshotRevision = tile.snapshotRevision,
+                sessionToken = token,
             )
         }
         assertTrue("the LDAC write is confirmed: $changed", changed is ModularWriteResult.Applied)
@@ -482,15 +482,15 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
         }
         await("the tile state follows the confirmed LDAC flag") {
             ModularPilotTile.state.value?.enabled == !initialLdac &&
-                ModularPilotTile.state.value?.viewRevision == toggled.view.revision
+                ModularPilotTile.state.value?.snapshotRevision == toggled.view.revision
         }
 
         val stale = runBlocking {
             connected.service.writeSetting(
                 settingId = "ldac",
                 value = Value.BoolValue(initialLdac),
-                expectedRevision = tile.viewRevision,
-                expectedSession = token,
+                snapshotRevision = tile.snapshotRevision,
+                sessionToken = token,
             )
         }
         assertEquals(ModularWriteResult.Rejected(ModularRejection.STALE_REVISION), stale)
@@ -502,8 +502,8 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
             connected.service.writeSetting(
                 settingId = "ldac",
                 value = Value.BoolValue(initialLdac),
-                expectedRevision = freshTile.viewRevision,
-                expectedSession = requireNotNull(freshTile.sessionToken),
+                snapshotRevision = freshTile.snapshotRevision,
+                sessionToken = requireNotNull(freshTile.sessionToken),
             )
         }
         assertTrue("restoring LDAC is confirmed: $restored", restored is ModularWriteResult.Applied)
@@ -546,7 +546,7 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
 
         await("the reconnecting tile keeps the last confirmed value without a write") {
             val tile = ModularPilotTile.state.value
-            tile?.viewRevision == reconnectingView.revision &&
+            tile?.snapshotRevision == reconnectingView.revision &&
                 tile.enabled == snapshot.ldac?.enabled &&
                 !tile.writable
         }
@@ -594,8 +594,8 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
             connected.service.writeSetting(
                 settingId = "ldac",
                 value = Value.BoolValue(!requireNotNull(snapshot.ldac).enabled),
-                expectedRevision = reconnectingView.revision,
-                expectedSession = requireNotNull(real.sessionToken),
+                snapshotRevision = reconnectingView.revision,
+                sessionToken = requireNotNull(real.sessionToken),
             )
         }
         assertEquals(ModularWriteResult.Rejected(ModularRejection.STALE_REVISION), attempted)
@@ -621,7 +621,7 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
         }
         await("a read-only snapshot keeps the tile value and closes the write") {
             val tile = ModularPilotTile.state.value
-            tile?.viewRevision == readOnlyView.revision && !tile.writable
+            tile?.snapshotRevision == readOnlyView.revision && !tile.writable
         }
         val connectedTitle = getString(R.string.modular_pilot_notification_connected, "A3954")
         val readOnlyNotification = awaitDeviceNotification("the read-only notification") {
@@ -658,7 +658,7 @@ class ModularSystemSurfacesInstrumentedTest : OpenSCQ30RootTestBase() {
         connected.presenter.refresh()
         await("the real confirmed surface state is presented again", uiTimeoutMillis()) {
             val tile = ModularPilotTile.state.value
-            tile?.viewRevision == real.view.revision && tile.writable
+            tile?.snapshotRevision == real.view.revision && tile.writable
         }
         awaitDeviceNotification("the confirmed notification is restored") {
             notificationTitle(it) == connectedTitle

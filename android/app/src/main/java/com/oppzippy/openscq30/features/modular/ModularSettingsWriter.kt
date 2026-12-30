@@ -35,15 +35,15 @@ data class ModularSettingWriteFeedback(
 internal class ModularSettingsWriter(
     private val scope: CoroutineScope,
     private val sessionState: StateFlow<ModularPilotState>,
-    private val write: suspend (
+    private val writeSetting: suspend (
         settingId: String,
         value: Value,
-        revision: Long,
+        snapshotRevision: Long,
         sessionToken: ModularSessionToken,
     ) -> ModularPilotWriteOutcome,
     private val writeLiveEqualizer: suspend (
         value: Value,
-        revision: Long,
+        snapshotRevision: Long,
         sessionToken: ModularSessionToken,
     ) -> ModularPilotLiveEqualizerOutcome = { _, _, _ -> ModularPilotLiveEqualizerOutcome.Queued },
     private val isPhoneLinkBlocked: () -> Boolean = { false },
@@ -62,7 +62,7 @@ internal class ModularSettingsWriter(
      */
     private val operations = Mutex()
     private var epoch = 0L
-    private var nextGeneration = 0L
+    private var nextBatchId = 0L
     private var batchActive = false
     private var seenSession = false
     private var lastToken: ModularSessionToken? = null
@@ -113,7 +113,7 @@ internal class ModularSettingsWriter(
      * The batch keeps its pending markers and rejects another submission until the whole batch has finished,
      * so the screen cannot re-enable the controls while waiting for the fresh revision between two steps.
      */
-    fun submit(displayed: ModularPilotState, values: List<Pair<String, Value>>) {
+    fun submitSettingWrites(displayed: ModularPilotState, values: List<Pair<String, Value>>) {
         if (values.isEmpty() || isControlBlocked()) return
         val startEpoch = synchronized(lock) {
             if (batchActive) return
@@ -121,22 +121,22 @@ internal class ModularSettingsWriter(
             epoch
         }
         scope.launch {
-            val batchGeneration = synchronized(lock) {
+            val batchId = synchronized(lock) {
                 if (epoch != startEpoch) return@launch
-                nextGeneration += 1
+                nextBatchId += 1
                 _pendingWrites.update { pending ->
                     pending + values.associate { (settingId, value) ->
-                        settingId to PendingSettingWrite(value, nextGeneration)
+                        settingId to PendingSettingWrite(value, nextBatchId)
                     }
                 }
-                nextGeneration
+                nextBatchId
             }
             try {
                 operations.withLock { writeValues(displayed, values, startEpoch) }
             } finally {
                 if (!isStale(startEpoch)) {
                     _pendingWrites.update { pending ->
-                        pending.filterValues { it.generation != batchGeneration }
+                        pending.filterValues { it.batchId != batchId }
                     }
                 }
                 synchronized(lock) {
@@ -160,7 +160,7 @@ internal class ModularSettingsWriter(
         writePeer: suspend (
             peerId: Long,
             action: ModularPilotPeerAction,
-            revision: Long,
+            snapshotRevision: Long,
             sessionToken: ModularSessionToken,
         ) -> ModularPilotWriteOutcome,
     ) {
@@ -171,13 +171,13 @@ internal class ModularSettingsWriter(
             epoch
         }
         scope.launch {
-            val batchGeneration = synchronized(lock) {
+            val batchId = synchronized(lock) {
                 if (epoch != startEpoch) return@launch
-                nextGeneration += 1
+                nextBatchId += 1
                 _pendingWrites.update { pending ->
-                    pending + (PEER_SETTING_ID to PendingSettingWrite(Value.BoolValue(true), nextGeneration))
+                    pending + (PEER_SETTING_ID to PendingSettingWrite(Value.BoolValue(true), nextBatchId))
                 }
-                nextGeneration
+                nextBatchId
             }
             try {
                 if (isStale(startEpoch) || isControlBlocked()) return@launch
@@ -228,7 +228,7 @@ internal class ModularSettingsWriter(
             } finally {
                 if (!isStale(startEpoch)) {
                     _pendingWrites.update { pending ->
-                        pending.filterValues { it.generation != batchGeneration }
+                        pending.filterValues { it.batchId != batchId }
                     }
                 }
                 synchronized(lock) {
@@ -249,7 +249,7 @@ internal class ModularSettingsWriter(
      */
     fun submitPeerRefresh(
         displayed: ModularPilotState,
-        refresh: suspend (revision: Long, sessionToken: ModularSessionToken) -> ModularPilotWriteOutcome,
+        refreshPeers: suspend (snapshotRevision: Long, sessionToken: ModularSessionToken) -> ModularPilotWriteOutcome,
     ) {
         if (displayed.view.peerReadRequiresReconnect) return
         val startEpoch = synchronized(lock) { epoch }
@@ -258,7 +258,7 @@ internal class ModularSettingsWriter(
             val outcome = try {
                 operations.withLock {
                     if (isStale(startEpoch) || isControlBlocked()) return@launch
-                    refresh(displayed.view.revision, token)
+                    refreshPeers(displayed.view.revision, token)
                 }
             } catch (_: ModularSessionReplacedException) {
                 ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_SESSION)
@@ -322,7 +322,7 @@ internal class ModularSettingsWriter(
      */
     suspend fun refreshPeersForLoop(
         displayed: ModularPilotState,
-        refresh: suspend (revision: Long, sessionToken: ModularSessionToken) -> ModularPilotWriteOutcome,
+        refreshPeers: suspend (snapshotRevision: Long, sessionToken: ModularSessionToken) -> ModularPilotWriteOutcome,
     ): Boolean {
         if (displayed.view.peerReadRequiresReconnect) return false
         val startEpoch = synchronized(lock) { epoch }
@@ -334,7 +334,7 @@ internal class ModularSettingsWriter(
             if (isStale(startEpoch)) return true
             if (isControlBlocked()) return false
             val outcome = try {
-                refresh(displayed.view.revision, token)
+                refreshPeers(displayed.view.revision, token)
             } catch (_: ModularSessionReplacedException) {
                 ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_SESSION)
             } catch (_: ModularSessionNotOpenException) {
@@ -384,7 +384,7 @@ internal class ModularSettingsWriter(
             val token = current.sessionToken ?: return
             publishFeedback(startEpoch, null)
             val outcome = try {
-                write(settingId, value, current.view.revision, token)
+                writeSetting(settingId, value, current.view.revision, token)
             } catch (_: ModularSessionReplacedException) {
                 ModularPilotWriteOutcome.Rejected(ModularPilotRejection.STALE_SESSION)
             } catch (_: ModularSessionNotOpenException) {
@@ -432,7 +432,7 @@ internal class ModularSettingsWriter(
     fun submitLiveEqualizer(displayed: ModularPilotState, values: List<Short>) {
         if (values.isEmpty() || isControlBlocked()) return
         val token = displayed.sessionToken ?: return
-        val revision = displayed.view.revision
+        val snapshotRevision = displayed.view.revision
         val startEpoch = synchronized(lock) {
             if (batchActive) return
             epoch
@@ -443,7 +443,7 @@ internal class ModularSettingsWriter(
                     if (isStale(startEpoch) || isControlBlocked() || synchronized(lock) { batchActive }) {
                         return@withLock null
                     }
-                    writeLiveEqualizer(Value.I16VecValue(values), revision, token)
+                    writeLiveEqualizer(Value.I16VecValue(values), snapshotRevision, token)
                 }
             } catch (_: ModularSessionReplacedException) {
                 ModularPilotLiveEqualizerOutcome.Rejected(ModularPilotRejection.STALE_SESSION)

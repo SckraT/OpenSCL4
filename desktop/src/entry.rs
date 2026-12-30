@@ -133,7 +133,7 @@ mod tests {
             &["list-models", "--json"][..],
             &["--help"][..],
             &["--version"][..],
-            &["-v", "pilot"][..],
+            &["-v", "scenario"][..],
             &["paired-devices", "list"][..],
             &[
                 "device",

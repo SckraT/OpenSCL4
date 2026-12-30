@@ -1,4 +1,4 @@
-//! The virtual transport used by the demonstration devices and the pilot.
+//! The virtual transport used by the demonstration devices and the scenario.
 //!
 //! A saved demonstration device is served by the model's virtual responder
 //! instead of a Bluetooth link. The responder replays the measured or legacy

@@ -3,10 +3,13 @@ package com.oppzippy.openscq30.widget
 import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.oppzippy.openscq30.features.modular.legacyDeviceModelKey
+import com.oppzippy.openscq30.lib.wrapper.Setting
 import com.oppzippy.openscq30.widget.MODULAR_CONNECTION_LOST
 import com.oppzippy.openscq30.widget.MODULAR_CONNECTION_READY
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -15,6 +18,127 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SettingWidgetStateTest {
+    private fun fixture(name: String): String = requireNotNull(javaClass.getResource("/widget/$name.json")).readText()
+
+    @Test
+    fun directAndTransitionUpdatesNeverTreatOldProjectionAsCurrentState() {
+        assertEquals(
+            SettingWidgetState.Disconnected(),
+            decodeWidgetState(fixture("legacy-connected"), "current-process"),
+        )
+        assertEquals(SettingWidgetState.Disconnected(), decodeWidgetState(fixture("legacy-modular"), "current-process"))
+        val current = decodeWidgetState(fixture("stable-modular"), "current-process") as SettingWidgetState.Modular
+        assertEquals(1L, current.openId)
+        assertEquals(4L, current.snapshotRevision)
+        assertEquals(listOf(WidgetSetting.Editable("ldac", Setting.ToggleSetting(true))), current.rows)
+        assertEquals(SettingWidgetState.Disconnected(), decodeWidgetState(fixture("stable-modular"), "next-process"))
+        val encoded = Json.encodeToString<SettingWidgetState>(current)
+        val fields = Json.parseToJsonElement(encoded).jsonObject
+        assertEquals(JsonPrimitive(1), fields["sessionTokenGeneration"])
+        assertEquals(JsonPrimitive(4), fields["viewRevision"])
+        assertFalse("openId" in fields)
+        assertFalse("snapshotRevision" in fields)
+        assertFalse(encoded.contains("com.oppzippy"))
+        assertFalse(encoded.contains("SettingWidgetState"))
+        assertFalse(encoded.contains("WidgetSetting"))
+        assertTrue(encoded.contains("\"type\":\"modular\""))
+        assertTrue(encoded.contains("\"type\":\"editable\""))
+        for (invalid in listOf(
+            fixture("stable-modular").replace("editable", "new-row-type"),
+            fixture("stable-modular").replace("current-process", "other-process"),
+            fixture("stable-modular").replace("\"sequence\": 7", "\"sequence\": 0"),
+            "{damaged",
+        )) {
+            assertEquals(SettingWidgetState.Disconnected(), decodeWidgetState(invalid, "current-process"))
+        }
+    }
+
+    @Test
+    fun disconnectedProjectionCanMintAnActionOnlyAfterCurrentPublication() {
+        val current = SettingWidgetState.Disconnected(sequence = 0L, publicationProcess = "current")
+        val encoded = Json.encodeToString<SettingWidgetState>(current)
+        assertEquals(current, decodeWidgetState(encoded, "current"))
+        assertEquals(SettingWidgetState.Disconnected(), decodeWidgetState(encoded, "next"))
+        assertEquals(SettingWidgetState.Disconnected(), decodeWidgetState("""{"type":"disconnected"}""", "current"))
+    }
+
+    @Test
+    fun cachedProjectionResetDoesNotTouchPerModelConfigurationOrCompactLayout() = runTest {
+        val model = SettingWidget.settingIdsKey("SoundcoreA3954")
+        val other = SettingWidget.settingIdsKey("SoundcoreA3955")
+        val preferences = mutablePreferencesOf(
+            SettingWidget.STATE_KEY to fixture("legacy-modular"),
+            model to setOf("ldac", "ambientSoundMode"),
+            other to setOf("batteryLevelLeft"),
+            SettingWidget.COMPACT_LAYOUT_KEY to true,
+        )
+        var renders = 0
+        publishModularWidgetState(
+            edit = { change -> change(preferences) },
+            render = { renders++ },
+            replacement = { Json.encodeToString<SettingWidgetState>(SettingWidgetState.Disconnected()) },
+        )
+        assertEquals(SettingWidgetState.Disconnected(), decodeWidgetState(preferences[SettingWidget.STATE_KEY]))
+        assertEquals(setOf("ldac", "ambientSoundMode"), preferences[model])
+        assertEquals(setOf("batteryLevelLeft"), preferences[other])
+        assertEquals(true, preferences[SettingWidget.COMPACT_LAYOUT_KEY])
+        assertEquals(1, renders)
+    }
+
+    @Test
+    fun oldPendingWorkerNameMapsAfterSkippingTheTransitionBuild() {
+        val old = "com.oppzippy.openscq30.widget.InitializePinnedSettingWidget"
+        val renamed = "io.github.sckrat.openscl4.widget.InitializePinnedSettingWidget"
+        assertTrue(isPinnedWidgetWorker(old, renamed))
+        assertTrue(isPinnedWidgetWorker(renamed, renamed))
+        assertFalse(isPinnedWidgetWorker("other.InitializePinnedSettingWidget", renamed))
+    }
+
+    @Test
+    fun aPinRetryMarksCompletionOnlyAfterItRenderedAndNeverRestoresRemovedWidget() = runTest {
+        var bound = true
+        var complete = false
+        var publications = 0
+        var marks = 0
+        suspend fun initialize() = initializePinnedWidgetOnce(
+            isBound = { bound },
+            isComplete = { complete },
+            publish = { ++publications > 1 },
+            markComplete = {
+                complete = true
+                marks++
+            },
+        )
+        assertFalse(initialize())
+        assertFalse(complete)
+        assertTrue(initialize())
+        assertTrue(complete)
+        assertTrue(initialize())
+        assertEquals(2, publications)
+        assertEquals(1, marks)
+        bound = false
+        complete = false
+        assertTrue(initialize())
+        assertEquals(2, publications)
+        assertEquals(1, marks)
+    }
+
+    @Test
+    fun widgetRemovalDuringPublicationLeavesNoCompletionState() = runTest {
+        var bound = true
+        assertTrue(
+            initializePinnedWidgetOnce(
+                isBound = { bound },
+                isComplete = { false },
+                publish = {
+                    bound = false
+                    true
+                },
+                markComplete = { error("removed widget must not be written") },
+            ),
+        )
+    }
+
     @Test
     fun modularWidgetsReadTheSelectionsPersistedByVersion102ForEachModel() {
         val selectedIds = setOf("ambientSoundMode", "ldac")
@@ -39,8 +163,8 @@ class SettingWidgetStateTest {
         val ready = SettingWidgetState.Modular(deviceName = "A3954", connection = MODULAR_CONNECTION_READY)
         assertWidgetRenderRetried(
             initial = ready,
-            expected = SettingWidgetState.Disconnected,
-            replacement = { SettingWidgetState.Disconnected },
+            expected = SettingWidgetState.Disconnected(),
+            replacement = { SettingWidgetState.Disconnected() },
         )
     }
 
@@ -125,8 +249,8 @@ class SettingWidgetStateTest {
     @Test
     fun onlyTheDeviceCatalogOwnsTheListOfSavedAddressesAfterAnUpgrade() {
         val old = """{"type":"com.oppzippy.openscq30.widget.SettingWidgetState.Disconnected","pairedDevices":[{}]}"""
-        assertEquals(SettingWidgetState.Disconnected, decodeWidgetState(old))
-        assertEquals(SettingWidgetState.Disconnected, decodeWidgetState("malformed"))
+        assertEquals(SettingWidgetState.Disconnected(), decodeWidgetState(old))
+        assertEquals(SettingWidgetState.Disconnected(), decodeWidgetState("malformed"))
         assertFalse(Json.encodeToString<SettingWidgetState>(decodeWidgetState(old)).contains("pairedDevices"))
     }
 }
