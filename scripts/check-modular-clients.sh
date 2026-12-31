@@ -33,7 +33,7 @@ python=${PYTHON:-python3}
 # Includes the historical provenance and the empty exception register tests.
 "$python" -B -m unittest discover -s scripts/tests
 
-cargo check --locked -p openscq30-android --all-targets
+cargo check --locked -p openscl4-android --all-targets
 cargo test --locked -p openscl4-lib --no-default-features
 cargo check --locked -p openscl4-lib --all-targets --all-features
 # Includes the virtual device list-settings and setting --json contracts.

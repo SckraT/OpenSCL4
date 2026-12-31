@@ -4,7 +4,7 @@ OpenSCL4 is an independent fork of [OpenSCQ30](https://github.com/Oppzippy/OpenS
 
 ## What remains under upstream names
 
-- The Android native bridge and Kotlin sources still use their earlier package names. The command line target is `openscl4-cli` and the public command is `openscl4`; those names do not determine the installed application's identity.
+- The Android Kotlin sources still use their earlier package names. The native library is `openscl4_android`; the command line target is `openscl4-cli` and the public command is `openscl4`. Those names do not determine the installed application's identity.
 - The retired [OpenSCQ30 libcosmic client](https://github.com/SckraT/OpenSCL4/tree/7ea6b14b8ab2366fd413746ecffa7f3cb214261d/gui) used `com.oppzippy.OpenSCQ30` AppStream and desktop resources. Its build recipes and AppStream check were removed with the client. Slint retains the importer for v1 equalizer profiles.
 - Upstream URLs inside dependency patches and regression-test references identify the actual source of that dependency or evidence. They are not fork support links and should not be replaced mechanically.
 

@@ -10,7 +10,7 @@ object Native {
     @Synchronized
     fun initialize() {
         if (!isInitialized) {
-            System.loadLibrary("openscq30_android")
+            System.loadLibrary("openscl4_android")
             initNativeLogging()
             isInitialized = true
         }
