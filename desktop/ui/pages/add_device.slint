@@ -1,5 +1,6 @@
 // Adding a device: the exact model first, then which of the system's paired devices it is, or a demo device.
 import { Theme } from "../theme.slint";
+import { GridRules } from "../layout_rules.slint";
 import { Icons } from "../icons.slint";
 import { AppState, Actions, ModelOption, PairedOption, FailureKind, SystemPage } from "../types.slint";
 import { Messages } from "../messages.slint";
@@ -145,10 +146,10 @@ export component AddDeviceDialog inherits DialogFrame {
                 y: 0px;
                 width: model-scroll.visible-width;
                 private property <length> gap: 8px;
-                private property <int> columns: max(1, floor((self.width + gap) / 150px));
-                private property <length> cell-width: (self.width - (columns - 1) * gap) / columns;
                 private property <length> cell-height: 128px;
-                height: ceil(AppState.models.length / columns) * (cell-height + gap);
+                private property <int> columns: GridRules.columns(self.width, gap, 150px);
+                private property <length> cell-width: GridRules.cell-width(self.width, gap, columns);
+                height: GridRules.grid-height(AppState.models.length, columns, cell-height, gap);
                 for model[index] in AppState.models: ModelCard {
                     viewport-height: model-scroll.visible-height;
                     model: model;

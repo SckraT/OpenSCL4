@@ -1,5 +1,6 @@
 // The device's section pages: the heading, the settings in panels, and on the side what helps to read them.
 import { Theme } from "../theme.slint";
+import { GridRules } from "../layout_rules.slint";
 import { Icons } from "../icons.slint";
 import { AppState, Actions, ControlSide, Page, SystemPage } from "../types.slint";
 import { Icon, Button, ButtonKind, Panel, PanelHeading, Note } from "../components/basics.slint";
@@ -311,11 +312,11 @@ export component SectionPage inherits VerticalLayout {
         cross-axis-alignment: start;
         MainColumn {
             page: root.page;
-            width: root.wide ? parent.width - parent.spacing - aside.width : parent.width;
+            width: root.wide ? GridRules.main-width(parent.width, parent.spacing, aside.width) : parent.width;
         }
         aside := AsideColumn {
             page: root.page;
-            width: root.wide ? max(280px, min(420px, parent.width * 0.36)) : parent.width;
+            width: root.wide ? GridRules.aside-width(parent.width, 280px, 420px, 0.36) : parent.width;
         }
     }
 }
