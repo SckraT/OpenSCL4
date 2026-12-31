@@ -635,6 +635,12 @@
     "review": "Retain worker mapping and legacy fixtures until supported direct upgrades are verified or retired in #591/#593.",
     "sha256": "a4c7edd5c592633b1e0767cb18de690c98392584186a3c4e5dcb10ce65b7fdf9"
   },
+  "android/buildSrc/src/test/kotlin/com/oppzippy/openscq30/gradle/GeneratedSourcesCleanupTest.kt": {
+    "owner": "#590",
+    "reason": "Regression fixtures use the former native library and UniFFI filenames to prove repeated generation removes them.",
+    "review": "Retain while the rename regression is relevant; remove if the predecessor fixtures are retired.",
+    "sha256": "ee514524a50b759f9c10ab53f40d0542324dc5f53b01b35ecc58e022ea173c58"
+  },
   "android/src/modular/saved_devices_tests.rs": {
     "owner": "#571",
     "reason": "The existing Android namespace and saved-database recovery fixture keep the deployed identifiers until staged migration.",
@@ -831,7 +837,7 @@
     "owner": "#593",
     "reason": "The registry keys name existing Android source paths and Desktop binding paths during the staged migrations.",
     "review": "Recompute on each path change and drop this entry after the affected paths move in #585 and #591.",
-    "sha256": "1cb8da21b916e1f82037f9fae1b4ed5f5acafd5e8f94c2bcc44a83ea477c4eeb"
+    "sha256": "0401946484eefc1ff0c46e1b6037dac03cb25e25bd2599b2004c4b712ecdf347"
   },
   "scripts/dedup_metrics.py": {
     "owner": "#553",
