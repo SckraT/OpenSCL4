@@ -15,13 +15,18 @@ mod tests {
         platform::{Key, PointerEventButton, WindowEvent},
     };
 
-    use crate::{AppState, AppWindow, Connection, ModelOption, Page, Theme, ToastKind};
+    use crate::{
+        AppState, AppWindow, Connection, ModelOption, Page, QuickToggle, Theme, ToastKind,
+    };
 
     /// One layout pass: the change handlers run once and the repeaters are materialized.
     const LAYOUT_PASS: Duration = Duration::from_millis(16);
     /// A layout's lengths are floats; the tree rounds nothing, so a comparison allows the fraction a wrapped text's
     /// line height and the scaled paddings leave behind.
     const TOLERANCE: f32 = 0.5;
+    /// The slack the column rule keeps so that a width at which the columns fit exactly does not lose a column to
+    /// floating-point rounding; the oracle reads the count as the bracket that slack allows.
+    const SLACK: f32 = 0.05;
     /// The room a toast keeps from the window's edges.
     const TOAST_MARGIN: f32 = 24.0;
 
@@ -547,5 +552,489 @@ mod tests {
             list_is_open(&probe),
             "the moved field still answers the keyboard, so it kept its focus"
         );
+    }
+
+    /// The shared column arithmetic on its own, read through the exported `GridRules`.
+    mod rules_probe {
+        slint::slint! {
+            import { GridRules } from "../ui/layout_rules.slint";
+
+            export component GridRulesProbe inherits Window {
+                in-out property <length> available: 0px;
+                in-out property <length> gap: 0px;
+                in-out property <length> minimum: 0px;
+                in-out property <length> maximum: 0px;
+                in-out property <length> cell-height: 31px;
+                in-out property <int> count: 1;
+                out property <int> columns: GridRules.columns(available, gap, minimum);
+                out property <int> columns-for: GridRules.columns-for(count, available, gap, minimum);
+                out property <length> cell-width: GridRules.cell-width(available, gap, columns);
+                out property <length> bounded-cell-width: GridRules.bounded-cell-width(available, gap, columns, maximum);
+                out property <length> grid-height: GridRules.grid-height(count, columns, cell-height, gap);
+            }
+        }
+    }
+
+    /// The real add-device dialog in a window of its own, so a test can drive the width its model grid really gets.
+    mod model_grid_probe {
+        slint::slint! {
+            import "../ui/fonts/onest.ttf";
+            import { Theme } from "../ui/theme.slint";
+            import { AppState, ModelOption } from "../ui/types.slint";
+            import { AddDeviceDialog } from "../ui/pages/add_device.slint";
+
+            export { Theme }
+            export { AppState, ModelOption }
+
+            export component ModelGridProbe inherits Window {
+                in-out property <length> dialog-width: 680px;
+                in-out property <bool> opened: false;
+                preferred-width: 1600px;
+                preferred-height: 900px;
+                background: Theme.bg;
+                default-font-family: "Onest";
+                default-font-size: Theme.font-body;
+                AddDeviceDialog {
+                    x: 0px;
+                    y: 0px;
+                    width: root.width;
+                    height: root.height;
+                    dialog-width: root.dialog-width;
+                    opened: root.opened;
+                }
+            }
+        }
+    }
+
+    /// The real overview page in a window of its own, so a test can drive the width its quick-toggle grid really gets.
+    mod toggles_grid_probe {
+        slint::slint! {
+            import "../ui/fonts/onest.ttf";
+            import { Theme } from "../ui/theme.slint";
+            import { AppState, QuickToggle } from "../ui/types.slint";
+            import { OverviewPage } from "../ui/pages/overview.slint";
+
+            export { Theme }
+            export { AppState, QuickToggle }
+
+            export component TogglesGridProbe inherits Window {
+                preferred-width: 1100px;
+                preferred-height: 900px;
+                background: Theme.bg;
+                default-font-family: "Onest";
+                default-font-size: 13px;
+                page := OverviewPage {
+                    x: 0px;
+                    y: 0px;
+                    width: root.width;
+                    height: root.height;
+                    alignment: start;
+                }
+            }
+        }
+    }
+
+    use model_grid_probe::ModelGridProbe;
+    use rules_probe::GridRulesProbe;
+    use toggles_grid_probe::TogglesGridProbe;
+
+    /// The columns a grid may hold at this width, by the requirement itself: every column needs a cell of the
+    /// minimum and one gap of its own, so `N` columns need `N * minimum + (N - 1) * gap`. It is written as the
+    /// requirement and not as the rule's own expression, so a test cannot agree with a wrong rule.
+    fn columns_that_fit(width: f32, gap: f32, minimum: f32) -> usize {
+        let mut columns = 1;
+        while (columns as f32 + 1.0) * minimum + columns as f32 * gap <= width {
+            columns += 1;
+        }
+        columns
+    }
+
+    /// The cells of one element type a component draws, as (left, top, right, bottom).
+    fn cells_of<C: ComponentHandle>(component: &C, type_name: &str) -> Vec<(f32, f32, f32, f32)> {
+        ElementHandle::find_by_element_type_name(component, type_name)
+            .map(|cell| rectangle(&cell))
+            .collect()
+    }
+
+    /// The element a component draws with this id, as (left, top, right, bottom).
+    fn element_of<C: ComponentHandle>(component: &C, id: &str) -> (f32, f32, f32, f32) {
+        rectangle(
+            &ElementHandle::find_by_element_id(component, id)
+                .next()
+                .unwrap_or_else(|| panic!("the component draws {id}")),
+        )
+    }
+
+    /// A grid's cells grouped into rows, each row ordered from left to right and the rows from top to bottom.
+    fn rows_of(cells: &[(f32, f32, f32, f32)]) -> Vec<Vec<(f32, f32, f32, f32)>> {
+        let mut rows: Vec<Vec<(f32, f32, f32, f32)>> = Vec::new();
+        for cell in cells {
+            match rows
+                .iter_mut()
+                .find(|row| (row[0].1 - cell.1).abs() <= TOLERANCE)
+            {
+                Some(row) => row.push(*cell),
+                None => rows.push(vec![*cell]),
+            }
+        }
+        for row in &mut rows {
+            row.sort_by(|left, right| left.0.total_cmp(&right.0));
+        }
+        rows.sort_by(|left, right| left[0].1.total_cmp(&right[0].1));
+        rows
+    }
+
+    /// The invariants the topmost row of a grid keeps, and the columns that row holds: as many cells as the width
+    /// allows by the requirement and no more than the grid has cells, none narrower than the minimum, one gap apart
+    /// and inside the grid. The count is read as the bracket the rule's slack allows, which holds one number half a
+    /// pixel away from a column transition.
+    fn assert_row(
+        name: &str,
+        grid: (f32, f32, f32, f32),
+        cells: &[(f32, f32, f32, f32)],
+        minimum: f32,
+        gap: f32,
+        count: usize,
+    ) -> usize {
+        let width = grid.2 - grid.0;
+        let least = columns_that_fit(width - SLACK, gap, minimum).min(count);
+        let most = columns_that_fit(width + SLACK, gap, minimum).min(count);
+        let rows = rows_of(cells);
+        let row = rows
+            .first()
+            .unwrap_or_else(|| panic!("the {name} grid draws its topmost row"));
+        assert!(
+            row.len() >= least && row.len() <= most,
+            "a {width} px {name} grid holds between {least} and {most} columns of {minimum} px cells {gap} px apart, and draws {row:?}"
+        );
+        for cell in row {
+            assert!(
+                cell.2 - cell.0 + TOLERANCE >= minimum,
+                "a {name} cell keeps the {minimum} px minimum: it is {} px wide in a {width} px grid",
+                cell.2 - cell.0
+            );
+        }
+        assert!(
+            (row[0].0 - grid.0).abs() <= TOLERANCE,
+            "the {name} grid's first cell starts at its own left edge: {} against {}",
+            row[0].0,
+            grid.0
+        );
+        for pair in row.windows(2) {
+            let spacing = pair[1].0 - pair[0].2;
+            assert!(
+                (spacing - gap).abs() <= TOLERANCE,
+                "the {name} grid's cells are {gap} px apart: {spacing} px"
+            );
+        }
+        let last = row.last().expect("the row holds its cells");
+        assert!(
+            last.2 <= grid.2 + TOLERANCE,
+            "the {name} grid keeps its row inside itself: {} against {}",
+            last.2,
+            grid.2
+        );
+        row.len()
+    }
+
+    /// The real add-device dialog, open on its model step with `models` synthetic models, at the given scale.
+    fn model_probe(scale: f32, models: usize) -> ModelGridProbe {
+        let probe = ModelGridProbe::new().expect("the model grid probe opens");
+        {
+            let state = probe.global::<model_grid_probe::AppState>();
+            state.set_add_step(0);
+            state.set_models(ModelRc::new(VecModel::from(
+                (0..models)
+                    .map(|index| model_grid_probe::ModelOption {
+                        code: format!("T{index}").into(),
+                        name: format!("Model {index}").into(),
+                        art: Default::default(),
+                    })
+                    .collect::<Vec<_>>(),
+            )));
+        }
+        probe
+            .global::<model_grid_probe::Theme>()
+            .set_content_scale(scale);
+        probe.show().expect("the probe window shows");
+        probe.window().set_size(LogicalSize::new(1600., 900.));
+        probe.set_opened(true);
+        i_slint_backend_testing::mock_elapsed_time(LAYOUT_PASS);
+        i_slint_backend_testing::mock_elapsed_time(LAYOUT_PASS);
+        probe
+    }
+
+    /// The real overview page with `toggles` synthetic quick toggles, at the given scale.
+    fn toggles_probe(scale: f32, toggles: usize) -> TogglesGridProbe {
+        let probe = TogglesGridProbe::new().expect("the toggles grid probe opens");
+        {
+            let state = probe.global::<toggles_grid_probe::AppState>();
+            let model = (0..toggles)
+                .map(|index| toggles_grid_probe::QuickToggle {
+                    id: format!("t{index}").into(),
+                    label: format!("Toggle {index}").into(),
+                    on: true,
+                    enabled: true,
+                    reason: "".into(),
+                })
+                .collect::<Vec<_>>();
+            state.set_quick_toggles(ModelRc::new(VecModel::from(model.clone())));
+            state.set_all_toggles(ModelRc::new(VecModel::from(model)));
+        }
+        probe
+            .global::<toggles_grid_probe::Theme>()
+            .set_content_scale(scale);
+        probe.show().expect("the probe window shows");
+        probe.window().set_size(LogicalSize::new(1100., 900.));
+        i_slint_backend_testing::mock_elapsed_time(LAYOUT_PASS);
+        probe
+    }
+
+    /// A column needs a cell of the minimum and one gap of its own: at `N * minimum + (N - 1) * gap` the rule
+    /// holds `N` columns, one pixel less holds one fewer, and a cell is never narrower than the minimum. The
+    /// numbers are the two grids' own at 100 %, 110 % and 125 %.
+    #[test]
+    fn a_column_needs_its_own_cell_and_its_own_gap() {
+        platform();
+        let probe = GridRulesProbe::new().expect("the rules probe opens");
+        for (minimum, gap) in [(150.0_f32, 8.0), (156.0, 8.0), (171.6, 8.8), (195.0, 10.0)] {
+            probe.set_minimum(minimum);
+            probe.set_gap(gap);
+            for columns in 1..=6 {
+                let threshold = columns as f32 * minimum + (columns - 1) as f32 * gap;
+                probe.set_available(threshold);
+                assert_eq!(
+                    probe.get_columns(),
+                    columns,
+                    "at {threshold} px a grid of {minimum} px cells {gap} px apart holds {columns} columns"
+                );
+                assert!(
+                    probe.get_cell_width() + TOLERANCE >= minimum,
+                    "at {threshold} px the {columns} cells keep the {minimum} px minimum: {} px",
+                    probe.get_cell_width()
+                );
+                probe.set_available(threshold + 1.0);
+                assert_eq!(
+                    probe.get_columns(),
+                    columns,
+                    "one pixel more than {threshold} px still holds {columns} columns"
+                );
+                if columns > 1 {
+                    probe.set_available(threshold - 1.0);
+                    assert_eq!(
+                        probe.get_columns(),
+                        columns - 1,
+                        "one pixel less than {threshold} px holds {} columns, not {columns}: {minimum} px cells {gap} px apart do not fit",
+                        probe.get_columns()
+                    );
+                    assert!(
+                        probe.get_cell_width() + TOLERANCE >= minimum,
+                        "one pixel less than {threshold} px keeps the {minimum} px minimum: {} px",
+                        probe.get_cell_width()
+                    );
+                }
+            }
+            probe.set_available(minimum - 1.0);
+            assert_eq!(
+                probe.get_columns(),
+                1,
+                "a grid narrower than one {minimum} px cell keeps one column"
+            );
+        }
+    }
+
+    /// The rule keeps its other promises: one column below one cell, never more columns than cells, a cell bounded
+    /// by the maximum, and a last incomplete row of its own height.
+    #[test]
+    fn the_column_rule_keeps_its_fallback_its_clamp_and_its_last_row() {
+        platform();
+        let probe = GridRulesProbe::new().expect("the rules probe opens");
+        probe.set_minimum(156.0);
+        probe.set_gap(8.0);
+        probe.set_maximum(170.0);
+        probe.set_cell_height(31.0);
+
+        probe.set_count(3);
+        probe.set_available(2000.0);
+        assert_eq!(
+            probe.get_columns_for(),
+            3,
+            "a grid with room for six columns and three cells draws three"
+        );
+        assert!(
+            probe.get_bounded_cell_width() <= 170.0 + TOLERANCE,
+            "a bounded cell never grows past its maximum: {} px",
+            probe.get_bounded_cell_width()
+        );
+
+        probe.set_available(100.0);
+        assert_eq!(
+            probe.get_columns(),
+            1,
+            "a grid narrower than one cell keeps one column"
+        );
+        assert_eq!(probe.get_columns_for(), 1, "and its clamp keeps one column");
+
+        probe.set_count(5);
+        probe.set_available(2.0 * 156.0 + 8.0);
+        assert_eq!(probe.get_columns(), 2, "exactly two columns fit");
+        assert!(
+            (probe.get_grid_height() - (3.0 * (31.0 + 8.0) - 8.0)).abs() <= TOLERANCE,
+            "five cells in two columns are three rows with no gap below the last: {} px",
+            probe.get_grid_height()
+        );
+    }
+
+    /// The model picker keeps every card at its 150 px minimum at every width its dialog gives the grid, and holds
+    /// as many columns as that width allows by the requirement.
+    #[test]
+    fn the_model_grid_keeps_every_card_at_its_minimum() {
+        platform();
+        for scale in [1.0_f32, 1.1, 1.25] {
+            let probe = model_probe(scale, 12);
+            let mut seen: Vec<usize> = Vec::new();
+            for dialog_width in (202..=700).map(|width| width as f32) {
+                probe.set_dialog_width(dialog_width);
+                i_slint_backend_testing::mock_elapsed_time(LAYOUT_PASS);
+                let grid = element_of(&probe, "AddDeviceDialog::models");
+                let cards = cells_of(&probe, "ModelCard");
+                let width = grid.2 - grid.0;
+                assert!(
+                    (width - (dialog_width - 52.0)).abs() <= TOLERANCE,
+                    "the dialog's own 26 px padding decides the grid's visible width: {width} px for a {dialog_width} px dialog"
+                );
+                seen.push(assert_row("model", grid, &cards, 150.0, 8.0, 12));
+            }
+            assert!(
+                seen.contains(&1) && seen.contains(&2) && seen.contains(&3) && seen.contains(&4),
+                "the sweep crosses every column count of the model grid at {scale}: {seen:?}"
+            );
+        }
+    }
+
+    /// The quick-toggle grid keeps every cell at its scaled minimum at every width the panel gives it, and holds as
+    /// many columns as that width allows by the requirement.
+    #[test]
+    fn the_quick_toggle_grid_keeps_every_cell_at_its_minimum() {
+        platform();
+        for scale in [1.0_f32, 1.1, 1.25] {
+            let minimum = 156.0 * scale;
+            let gap = 8.0 * scale;
+            let padding = 12.0 * scale;
+            let probe = toggles_probe(scale, 6);
+            let mut seen: Vec<usize> = Vec::new();
+            for width in (minimum.ceil() as i32..=900).map(|width| width as f32) {
+                probe
+                    .window()
+                    .set_size(LogicalSize::new(width + 2.0 * padding, 900.));
+                i_slint_backend_testing::mock_elapsed_time(LAYOUT_PASS);
+                let panel = ElementQuery::from_root(&probe)
+                    .match_type_name("QuickTogglesPanel")
+                    .find_first()
+                    .expect("the page draws its quick-toggle panel");
+                let panel = rectangle(&panel);
+                let grid = (panel.0 + padding, panel.1, panel.2 - padding, panel.3);
+                let cells = cells_of(&probe, "ToggleCell");
+                assert!(
+                    (panel.2 - panel.0 - (width + 2.0 * padding)).abs() <= TOLERANCE,
+                    "the panel takes the page's width and pads its grid by {padding} px: {} px for a {width} px grid",
+                    panel.2 - panel.0
+                );
+                seen.push(assert_row("quick toggle", grid, &cells, minimum, gap, 7));
+            }
+            assert!(
+                seen.contains(&1) && seen.contains(&2) && seen.contains(&4),
+                "the sweep crosses the column counts of the quick-toggle grid at {scale}: {seen:?}"
+            );
+        }
+    }
+
+    /// Both grids keep their minimums in the release window at the widths the acceptance names, at every scale.
+    #[test]
+    fn both_grids_keep_their_minimums_at_the_supported_window_widths() {
+        platform();
+        for scale in [1.0_f32, 1.1, 1.25] {
+            for width in [800.0_f32, 1280.0, 1920.0] {
+                let window = AppWindow::new().expect("the release window opens in tests");
+                slint::select_bundled_translation("en").expect("the English source is bundled");
+                {
+                    let state = window.global::<AppState>();
+                    state.set_page(Page::Devices);
+                    state.set_connection(Connection::Connected);
+                    state.set_add_step(0);
+                    state.set_models(ModelRc::new(VecModel::from(
+                        (0..8)
+                            .map(|index| ModelOption {
+                                code: format!("T{index}").into(),
+                                name: format!("Model {index}").into(),
+                                art: Default::default(),
+                            })
+                            .collect::<Vec<_>>(),
+                    )));
+                    state.set_adding(true);
+                }
+                window.global::<Theme>().set_content_scale(scale);
+                window
+                    .show()
+                    .expect("the window shows in the test platform");
+                window.window().set_size(LogicalSize::new(width, 820.));
+                i_slint_backend_testing::mock_elapsed_time(LAYOUT_PASS);
+                let grid = element_of(&window, "AddDeviceDialog::models");
+                let cards = cells_of(&window, "ModelCard");
+                let model_grid_width = grid.2 - grid.0;
+                let model_columns = assert_row("model", grid, &cards, 150.0, 8.0, 8);
+                assert!(
+                    model_columns >= 2,
+                    "the model picker holds more than one column at {width} px and {scale}: {model_columns}"
+                );
+                window.hide().expect("the window hides");
+
+                let window = AppWindow::new().expect("the release window opens in tests");
+                slint::select_bundled_translation("en").expect("the English source is bundled");
+                {
+                    let state = window.global::<AppState>();
+                    state.set_page(Page::Overview);
+                    state.set_connection(Connection::Connected);
+                    state.set_device_name("Studio Headphones".into());
+                    let toggles = (0..6)
+                        .map(|index| QuickToggle {
+                            id: format!("t{index}").into(),
+                            label: format!("Toggle {index}").into(),
+                            on: true,
+                            enabled: true,
+                            reason: "".into(),
+                        })
+                        .collect::<Vec<_>>();
+                    state.set_quick_toggles(ModelRc::new(VecModel::from(toggles.clone())));
+                    state.set_all_toggles(ModelRc::new(VecModel::from(toggles)));
+                }
+                window.global::<Theme>().set_content_scale(scale);
+                window
+                    .show()
+                    .expect("the window shows in the test platform");
+                window.window().set_size(LogicalSize::new(width, 820.));
+                i_slint_backend_testing::mock_elapsed_time(LAYOUT_PASS);
+                let panel = ElementQuery::from_root(&window)
+                    .match_type_name("QuickTogglesPanel")
+                    .find_first()
+                    .expect("the window draws its quick-toggle panel");
+                let panel = rectangle(&panel);
+                let padding = 12.0 * scale;
+                let grid = (panel.0 + padding, panel.1, panel.2 - padding, panel.3);
+                let cells = cells_of(&window, "ToggleCell");
+                let toggle_grid_width = grid.2 - grid.0;
+                let toggle_columns =
+                    assert_row("quick toggle", grid, &cells, 156.0 * scale, 8.0 * scale, 7);
+                assert!(
+                    toggle_columns >= 2,
+                    "the quick-toggle grid holds more than one column at {width} px and {scale}: {toggle_columns}"
+                );
+                println!(
+                    "grids at {width} px and scale {scale}: model picker {model_columns} columns in {} px, quick toggles {toggle_columns} columns in {} px",
+                    model_grid_width, toggle_grid_width
+                );
+                window.hide().expect("the window hides");
+            }
+        }
     }
 }

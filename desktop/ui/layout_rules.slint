@@ -5,10 +5,12 @@
 
 // The grids and the two-column pages.
 export global GridRules {
-    // The number of columns a grid takes from the width it can use: a cell may not become narrower than `minimum`
-    // and the cells are `gap` apart. A grid narrower than one cell keeps one column.
+    // The number of columns a grid takes from the width it can use: every column needs a cell of `minimum` and one
+    // `gap` of its own, so `N` columns need `N * minimum + (N - 1) * gap` and no cell is narrower than `minimum`.
+    // A grid narrower than one cell keeps one column. The hundredth of a pixel keeps a width at which the columns
+    // fit exactly from losing a column to floating-point rounding; a cell may be that much below `minimum`.
     public pure function columns(available-width: length, gap: length, minimum: length) -> int {
-        return max(1, floor((available-width + gap) / minimum));
+        return max(1, floor((available-width + gap + 0.01px) / (minimum + gap)));
     }
     // The same count for a grid that holds `count` cells: it never draws more columns than it has cells, so a
     // trailing cell shares the last row instead of taking a row of its own.

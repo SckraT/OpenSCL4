@@ -413,12 +413,15 @@ Rules:
   background scroll position at both ends of a list (#619).
 - Use layout alignment (`alignment`, `cross-axis-alignment`) instead of assigning a child's `x`/`y` in a managed
   layout; the layout overrides the coordinates and the compiler warns.
-- Give grid children explicit cell dimensions and derive the column count from the available width. The count is
-  `floor((width + gap) / minimum)` and the cell width is `(width - (columns - 1) * gap) / columns`, so the numbers
-  in the table are column-count thresholds: at a column transition the gap leaves a cell up to one gap below its
-  minimum, and a grid narrower than the minimum keeps one column. A long label elides or wraps inside its cell; it
-  does not widen the window or push an action out of its panel. In a row, the label shrinks and elides before the
-  actions do.
+- Give grid children explicit cell dimensions and derive the column count from the available width. In the UI kit's
+  own arithmetic (`GridRules.columns`) a column needs a cell of the minimum and one gap of its own, so the count is
+  `floor((width + gap) / (minimum + gap))` and the cell width is `(width - (columns - 1) * gap) / columns`: a cell
+  is never narrower than its minimum, `N` columns need `N * minimum + (N - 1) * gap`, and a grid narrower than the
+  minimum keeps one column. The rule keeps a hundredth of a pixel of slack, so a width at which the columns fit
+  exactly does not lose a column to floating-point rounding and a cell may be that much below its minimum. The devices grid and the overview shortcut grid still carry a local count of their own
+  (`floor((width + gap) / minimum)`), which may leave a cell up to one gap below its minimum at a transition. A
+  long label elides or wraps inside its cell; it does not widen the window or push an action out of its panel. In a
+  row, the label shrinks and elides before the actions do.
 - The column, grid, control-row and toast arithmetic is the UI kit's own (`ui/layout_rules.slint`): a page passes
   its own numbers and keeps no local calculation of its own, so a boundary test reads the rule the page uses.
 - A control row gives up the room between its label and its field before it gives up the field's width, and moves
