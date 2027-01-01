@@ -181,6 +181,9 @@ dependencies {
     // UI Tests
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
+    // On API 36 the target's CoroutineExceptionHandler loader cannot see providers in the test APK.
+    // Keep the collector beside its loader in debug only, aligned by the target's coroutines BOM.
+    debugRuntimeOnly("org.jetbrains.kotlinx:kotlinx-coroutines-test")
     testImplementation(platform(libs.androidx.compose.bom))
     testImplementation(libs.androidx.compose.ui.test.junit4)
     // Optional - Integration with activities
