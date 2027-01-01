@@ -64,7 +64,7 @@ private fun completed(result: File, selected: Set<String>): Boolean {
         if (owner.isBlank() || name.isBlank() || !methods.add("$owner#$name")) return false
         classes += owner
     }
-    return selected.isEmpty() ||
-        selected.all { it in methods || it in classes } &&
+    if (selected.isEmpty()) return true
+    return selected.all { it in methods || it in classes } &&
         methods.all { it in selected || it.substringBefore('#') in selected }
 }
