@@ -227,6 +227,12 @@
     "review": "Revalidate the archive links and checksums if the index changes.",
     "sha256": "fd57180c3529c56b85ce2f729ff7eaba8cab7168eee23a7e10ce187150300e66"
   },
+  "docs/evidence/531-legacy-removal-acceptance.md": {
+    "owner": "#592",
+    "reason": "This acceptance record names tested modules and the automation script on its original revision 63559c9a5.",
+    "review": "Keep the release evidence and source revision intact when reviewing provenance in #592.",
+    "sha256": "3cda8dd659454a70a1137f5472636f09b79991140a962bb6b91885ce9b38f23f"
+  },
   "docs/evidence/screenshots.csv": {
     "owner": "#557",
     "reason": "Original image paths pinned to their historical Git objects.",
