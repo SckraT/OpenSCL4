@@ -2620,6 +2620,7 @@ mod tests {
         let mut next = ready(normal);
         next.generation = 2;
         next.revision = 2;
+        next.sound_mode_revision = 2;
         modes.apply_view(&next);
         assert!(modes.tray_pending.is_none());
         assert_eq!(Some("Normal".to_owned()), modes.confirmed_mode_key());
@@ -2649,6 +2650,7 @@ mod tests {
         // own typed completion arrives.
         let mut without_modes = ready(a3949_state());
         without_modes.revision = 2;
+        without_modes.sound_mode_revision = 2;
         modes.apply_view(&without_modes);
         assert_eq!(Some(pending.clone()), modes.tray_pending);
         assert_eq!(TrayPanelNotice::None, modes.tray_notice);
@@ -2697,7 +2699,10 @@ mod tests {
 
         let mut modes = ModesState::default();
         modes.apply_view(&ready(a3954_state())); // generation 1 confirms NoiseCanceling at 11 (strength 5)
-        modes.apply_view(&ready(normal)); // the same generation confirms Normal at 6; the memory keeps 5 for NC
+        let mut next = ready(normal);
+        next.revision = 2;
+        next.sound_mode_revision = 2;
+        modes.apply_view(&next); // Normal at 6 keeps the same generation's remembered NC strength.
         let noise_canceling_command = |strengths: &RememberedStrengths| {
             let Ok(catalog::Command::Session(SessionCommand::SetSoundMode(setting))) =
                 catalog::command(
@@ -2722,9 +2727,8 @@ mod tests {
         );
 
         // A new connection generation resets the memory before it remembers its own confirmed state.
-        let mut next = ready(normal);
         next.generation = 2;
-        next.revision = 2;
+        next.revision = 3;
         modes.apply_view(&next);
         assert_eq!(
             SoundModeSetting {
@@ -2748,6 +2752,7 @@ mod tests {
         normal.sound_mode = Some(SoundMode::Normal);
         let mut normal_view = ready(normal);
         normal_view.revision = 2;
+        normal_view.sound_mode_revision = 2;
         modes.apply_view(&normal_view);
         assert_eq!(
             Some("Transparency"),
@@ -2764,6 +2769,7 @@ mod tests {
         transparency.sound_mode = Some(SoundMode::Transparency);
         let mut transparency_view = ready(transparency);
         transparency_view.revision = 3;
+        transparency_view.sound_mode_revision = 3;
         modes.apply_view(&transparency_view);
         let pending = modes
             .tray_pending
@@ -2855,6 +2861,7 @@ mod tests {
         // settle the tray's own waiting write.
         let mut normal_view = ready(mode_state(SoundMode::Normal));
         normal_view.revision = 2;
+        normal_view.sound_mode_revision = 2;
         modes.apply_view(&normal_view);
         assert_eq!(
             Some(pending.clone()),
@@ -2886,6 +2893,7 @@ mod tests {
         // The notice is not erased by another snapshot that still reports the same confirmed mode.
         let mut later = ready(mode_state(SoundMode::Normal));
         later.revision = 3;
+        later.sound_mode_revision = 2;
         modes.apply_view(&later);
         assert_eq!(TrayPanelNotice::ModeUnconfirmed, modes.tray_notice);
         assert_eq!(
@@ -2948,6 +2956,7 @@ mod tests {
         // confirmation: the hidden pending selection stays busy until its own command ends.
         let mut normal_view = ready(mode_state(SoundMode::Normal));
         normal_view.revision = 2;
+        normal_view.sound_mode_revision = 2;
         modes.apply_view(&normal_view);
         assert_eq!(Some(pending.clone()), modes.tray_pending);
         assert_eq!(TrayPanelNotice::None, modes.tray_notice);
@@ -3273,6 +3282,7 @@ mod tests {
         let r2 = {
             let mut state = (*r3).clone();
             state.revision = normal_revision;
+            state.sound_mode_revision = normal_revision;
             state.last_confirmed = Some(mode_state(SoundMode::Normal));
             state
         };
@@ -3421,6 +3431,7 @@ mod tests {
         // R2: the session publishes Ready Normal.
         let mut r2 = ready(mode_state(SoundMode::Normal));
         r2.revision = 2;
+        r2.sound_mode_revision = 2;
         modes.apply_view(&r2);
         assert_eq!(Some(pending.clone()), modes.tray_pending);
         // R3: the link leaves Ready in the same generation; the last confirmed state is Normal.
@@ -3432,6 +3443,7 @@ mod tests {
             Some(mode_state(SoundMode::Normal)),
         );
         r3.revision = 3;
+        r3.sound_mode_revision = 2;
         modes.apply_view(&r3);
         assert_eq!(
             Some(pending.clone()),
@@ -3478,6 +3490,7 @@ mod tests {
         modes.tray_pending = Some(pending.clone());
         let mut r2 = ready(mode_state(SoundMode::Normal));
         r2.revision = 2;
+        r2.sound_mode_revision = 2;
         modes.apply_view(&r2);
         let mut r3 = view(
             ConnectionState::Reconnecting {
@@ -3487,6 +3500,7 @@ mod tests {
             Some(mode_state(SoundMode::Normal)),
         );
         r3.revision = 3;
+        r3.sound_mode_revision = 2;
         modes.apply_view(&r3);
         assert_eq!(Some(pending.clone()), modes.tray_pending);
         assert_eq!(TrayPanelNotice::None, modes.tray_notice);
