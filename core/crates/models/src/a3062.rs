@@ -12,7 +12,7 @@ const FIRMWARE: std::ops::Range<usize> = 2..7;
 pub const SERIAL: std::ops::Range<usize> = 7..23;
 const SOUND_MODE: usize = 69;
 const SOUND_MODE_CONTROLS: std::ops::Range<usize> = 70..75;
-/// Body length of the measured A3062 pilot state.
+/// Body length of the measured A3062 state.
 pub const STATE_LENGTH: usize = 95;
 /// Body length of the legacy state parser: the measured state has eight trailing
 /// bytes the legacy driver does not read.
@@ -328,8 +328,8 @@ mod tests {
     }
 
     #[test]
-    fn reads_the_soundcore_signature_curve_from_the_pilot_state() {
-        let state = decode_state(state_body(STATE)).expect("pilot state");
+    fn reads_the_soundcore_signature_curve_from_the_measured_state() {
+        let state = decode_state(state_body(STATE)).expect("measured state");
         assert_eq!(
             state.equalizer,
             Some(EqualizerSetting {
@@ -340,8 +340,8 @@ mod tests {
     }
 
     #[test]
-    fn reads_the_legacy_flags_from_the_pilot_state() {
-        let state = decode_state(state_body(STATE)).expect("pilot state");
+    fn reads_the_legacy_flags_from_the_measured_state() {
+        let state = decode_state(state_body(STATE)).expect("measured state");
         assert_eq!(
             state.auto_power_off,
             Some(AutoPowerOff {
@@ -417,7 +417,7 @@ mod tests {
     fn absent_band_block_reports_no_curve() {
         let mut body = state_body(STATE).to_vec();
         body[A3062_EQUALIZER_BANDS.start] = u8::MAX;
-        let state = decode_state(&body).expect("pilot state with an absent curve");
+        let state = decode_state(&body).expect("measured state with an absent curve");
         assert_eq!(state.equalizer, None);
     }
 

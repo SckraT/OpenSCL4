@@ -382,7 +382,7 @@ pub struct ExtendedSoundModes {
     pub transportation_mode: Option<TransportationMode>,
     /// Multi-scene scenario of the P40i.
     pub multi_scene_noise_canceling: Option<MultiSceneNoiseCanceling>,
-    /// Adaptive-sensitivity byte of the P40i, read-only for the pilot.
+    /// Adaptive-sensitivity byte of the P40i, read-only in the driver.
     pub adaptive_sensitivity_level: Option<u8>,
 }
 

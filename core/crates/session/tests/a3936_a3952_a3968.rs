@@ -2,7 +2,7 @@
 //! sessions on the virtual transport.
 //!
 //! Every expected outbound frame below is the documented legacy wire format
-//! built from the masked pilot capture and the legacy builders/parsers in
+//! built from the masked capture and the legacy builders/parsers in
 //! `lib/src/devices/soundcore/{a3936,a3952,a3968}`. State before and after each
 //! operation is an independent inbound frame; the after states change only the
 //! documented effect of the write at the offset the model crate measured. The

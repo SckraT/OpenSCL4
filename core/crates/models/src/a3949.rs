@@ -13,7 +13,7 @@ use crate::{
     RedactedSerial, battery_charging, battery_percent,
 };
 
-/// Body length of the measured A3949 pilot state.
+/// Body length of the measured A3949 state.
 pub const STATE_LENGTH: usize = 88;
 
 /// Two-byte TWS status: host device and connection flag.

@@ -284,6 +284,7 @@
     <string name="saved_database_failure_title">Сохранённые устройства недоступны</string>
     <string name="saved_database_ambiguous">Найдено несколько баз сохранённых устройств. Данные не перезаписаны. Выберите нужную базу или повторите попытку.</string>
     <string name="saved_database_recovery_explanation">Выберите файл, который хотите использовать. Выбранная база будет источником сохранённых устройств и прежних профилей, для которых ещё нет резервной копии. Исходные базы, резервные копии профилей, уже перенесённые профили и сведения об удалениях сохранятся.</string>
+    <string name="saved_database_recovery_legacy">Исходная база OpenSCL4</string>
     <string name="saved_database_recovery_counts">Устройства: %1$d · Профили: %2$d · Быстрые пресеты: %3$d</string>
     <string name="saved_database_recovery_use">Использовать выбранную базу</string>
     <string name="saved_database_invalid">База сохранённых устройств повреждена или не поддерживается. Исходные данные сохранены. Восстановите исправную базу и повторите попытку.</string>

@@ -828,7 +828,7 @@ impl ModelDriver {
         }
     }
 
-    /// Decodes a state response only when it has this pilot's measured layout.
+    /// Decodes a state response only when it has this model's measured layout.
     ///
     /// The general decoder accepts trailing data for diagnostics and future
     /// layouts; a write is admitted only from the confirmed state formats. An

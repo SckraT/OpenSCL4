@@ -1,4 +1,4 @@
-//! The session-side boundaries the Desktop pilot's audio binding relies on: live equalizer values are admitted
+//! The session-side boundaries the Desktop audio binding relies on: live equalizer values are admitted
 //! against an expected connection generation, and a command result carries the revision of the view it completed
 //! on, so a caller never pairs an older snapshot with a newer revision.
 

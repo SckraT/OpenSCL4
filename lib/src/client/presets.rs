@@ -1,4 +1,4 @@
-//! Quick preset states, as android/app/src/main/java/com/oppzippy/openscq30/ui/sound/SoundPresetsPage.kt.
+//! Quick preset states.
 
 use indexmap::IndexMap;
 

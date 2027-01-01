@@ -122,8 +122,8 @@ mod tests {
     /// `set_eq_packet` golden body (`REFERENCE_EQUALIZER_WRITE[4..14]`).
     const REFERENCE_CURVE_BANDS: [u8; 10] =
         [0xb4, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x3c, 0x78, 0x78];
-    /// The curve the measured A3954 pilot capture reports on its first channel.
-    const PILOT_CURVE: EqualizerSetting = EqualizerSetting {
+    /// The curve the measured A3954 capture reports on its first channel.
+    const CAPTURED_CURVE: EqualizerSetting = EqualizerSetting {
         preset_id: 0xfefe,
         volume_adjustments: [18, 8, 0, 0, 0, 0, 0, 0, 0, 0],
     };
@@ -134,12 +134,12 @@ mod tests {
     };
     /// Wire bytes of `CONTRADICTORY_SECOND_CURVE`.
     const CONTRADICTORY_SECOND_BANDS: [u8; 10] = [0x78; 10];
-    /// Independent `03 87` body for `REFERENCE_CURVE` over the measured pilot
-    /// state, assembled from the documented write layout and the pilot bytes:
+    /// Independent `03 87` body for `REFERENCE_CURVE` over the measured
+    /// state, assembled from the documented write layout and the captured bytes:
     /// the preset, the state's genre, the requested curve on both channels, the
     /// state's hear-id fields with hear-id disabled, and the interleaved active
     /// curve.
-    const PILOT_EQUALIZER_WRITE: [u8; 114] = [
+    const EXPECTED_EQUALIZER_WRITE: [u8; 114] = [
         0xfe, 0xfe, 0x00, 0x00, 0xb4, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x3c, 0x78, 0x78, 0xb4,
         0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x3c, 0x78, 0x78, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -314,11 +314,11 @@ mod tests {
         handle.close().await.expect("close virtual link");
     }
 
-    /// The measured pilot state with the requested curve applied to the first
+    /// The measured state with the requested curve applied to the first
     /// channel and the second block left absent (`FF`).
-    fn applied_pilot_equalizer_state(initial: &[u8]) -> Vec<u8> {
+    fn applied_equalizer_state(initial: &[u8]) -> Vec<u8> {
         let mut applied = initial.to_vec();
-        applied[A3954_EQUALIZER_PRESET].copy_from_slice(&PILOT_EQUALIZER_WRITE[0..2]);
+        applied[A3954_EQUALIZER_PRESET].copy_from_slice(&EXPECTED_EQUALIZER_WRITE[0..2]);
         applied[A3954_EQUALIZER_BANDS].copy_from_slice(&REFERENCE_CURVE_BANDS);
         assert!(
             applied[A3954_EQUALIZER_BANDS_SECOND]
@@ -335,7 +335,7 @@ mod tests {
             // ApplyQuickPreset resolves its single equalizer field against a
             // fresh current state before sending the frame.
             (request(STATE_COMMAND, &[]), Some(inbound(initial))),
-            (request(EQUALIZER_COMMAND, &PILOT_EQUALIZER_WRITE), None),
+            (request(EQUALIZER_COMMAND, &EXPECTED_EQUALIZER_WRITE), None),
         ]);
         exchanges.extend(
             std::iter::repeat_with(|| (request(STATE_COMMAND, &[]), Some(inbound(read_back))))
@@ -346,27 +346,27 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn confirms_the_measured_one_channel_a3954_equalizer_read_back() {
-        // The reply is a reconstruction of the measured pre-write 04.29 pilot
+        // The reply is a reconstruction of the measured pre-write 04.29
         // state with the documented preset and first-curve offsets patched and
         // the second channel block left absent (`FF`), as in the capture; no
         // post-write capture exists. The write frame still carries both blocks,
         // but confirmation requires only the measured first channel. The
         // expected reply and outbound body are independent literals, not
         // production codec output.
-        let mut initial = pilot_body();
+        let mut initial = captured_body();
         initial[A3954_DUAL_CONNECTIONS] = 0;
-        let applied = applied_pilot_equalizer_state(&initial);
+        let applied = applied_equalizer_state(&initial);
         let handle = start_replay(VecDeque::from([
             (request(IDENTITY_COMMAND, &[]), Some(identity())),
             (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
             // ApplyQuickPreset resolves its single equalizer field against a
             // fresh current state before sending the frame.
             (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
-            (request(EQUALIZER_COMMAND, &PILOT_EQUALIZER_WRITE), None),
+            (request(EQUALIZER_COMMAND, &EXPECTED_EQUALIZER_WRITE), None),
             (request(STATE_COMMAND, &[]), Some(inbound(&applied))),
         ]));
         let ready_state = ready(&handle).await;
-        assert_eq!(ready_state.equalizer_left, Some(PILOT_CURVE));
+        assert_eq!(ready_state.equalizer_left, Some(CAPTURED_CURVE));
         assert_eq!(ready_state.equalizer_right, None);
 
         let CommandOutcome::Applied(state) = wait(
@@ -394,9 +394,9 @@ mod tests {
         // The request reached the measured first channel, but a present second
         // channel reports a different curve. The absent marker is not the same
         // as a contradictory channel, so the write must not be confirmed.
-        let mut initial = pilot_body();
+        let mut initial = captured_body();
         initial[A3954_DUAL_CONNECTIONS] = 0;
-        let mut contradictory = applied_pilot_equalizer_state(&initial);
+        let mut contradictory = applied_equalizer_state(&initial);
         contradictory[A3954_EQUALIZER_BANDS_SECOND].copy_from_slice(&CONTRADICTORY_SECOND_BANDS);
         let handle = start_replay(equalizer_exchanges(&initial, &contradictory));
         ready(&handle).await;
@@ -427,10 +427,10 @@ mod tests {
     async fn rejects_a_stale_first_channel_in_the_a3954_read_back() {
         // A stale first channel is not confirmed, whether the second block is
         // absent or carries the requested curve.
-        let mut initial = pilot_body();
+        let mut initial = captured_body();
         initial[A3954_DUAL_CONNECTIONS] = 0;
         let mut stale_absent = initial.clone();
-        stale_absent[A3954_EQUALIZER_PRESET].copy_from_slice(&PILOT_EQUALIZER_WRITE[0..2]);
+        stale_absent[A3954_EQUALIZER_PRESET].copy_from_slice(&EXPECTED_EQUALIZER_WRITE[0..2]);
         assert!(
             stale_absent[A3954_EQUALIZER_BANDS_SECOND]
                 .iter()
@@ -460,7 +460,7 @@ mod tests {
                 result,
                 Err(CommandError::EqualizerMismatch {
                     requested: REFERENCE_CURVE,
-                    observed_left: Some(PILOT_CURVE),
+                    observed_left: Some(CAPTURED_CURVE),
                     observed_right,
                 })
             );
@@ -1265,7 +1265,7 @@ mod tests {
     async fn an_airplane_mode_read_back_mismatch_is_typed_and_keeps_the_confirmed_controls() {
         // The scripted virtual responder acknowledges the first sound-mode write
         // but keeps the previous airplane byte (ManualUpdate = false). The fixed
-        // pilot state starts NoiseCanceling at position 11, wind suppression on
+        // state starts NoiseCanceling at position 11, wind suppression on
         // and wind detection off, so all three neighbouring control bytes are
         // observable in both the sent frame and the retained state.
         let recorder = crate::recording::Recorder::new();
@@ -1417,23 +1417,29 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn reads_the_air_pressure_and_easy_chat_from_the_measured_states() {
-        // The measured pilot capture reports 0x62 hundredths of a standard
+        // The capture reports 0x62 hundredths of a standard
         // atmosphere and Easy Chat disabled with the five-second wait time; the
         // legacy reference reports 0x5E and the same Easy Chat value.
-        let pilot_state = pilot_body();
-        assert_eq!(pilot_state[A3954_AIR_PRESSURE], 0x62, "measured pressure");
+        let captured_state = captured_body();
+        assert_eq!(
+            captured_state[A3954_AIR_PRESSURE], 0x62,
+            "measured pressure"
+        );
         let handle = start_replay(VecDeque::from([
             (request(IDENTITY_COMMAND, &[]), Some(identity())),
-            (request(STATE_COMMAND, &[]), Some(inbound(&pilot_state))),
+            (request(STATE_COMMAND, &[]), Some(inbound(&captured_state))),
         ]));
-        let pilot = ready(&handle).await;
-        assert_eq!(pilot.air_pressure, Some(AirPressure::from_hundredths(0x62)));
+        let measured = ready(&handle).await;
         assert_eq!(
-            pilot.air_pressure.map(|pressure| pressure.to_string()),
+            measured.air_pressure,
+            Some(AirPressure::from_hundredths(0x62))
+        );
+        assert_eq!(
+            measured.air_pressure.map(|pressure| pressure.to_string()),
             Some("0.98".to_owned())
         );
         assert_eq!(
-            pilot.easy_chat,
+            measured.easy_chat,
             Some(EasyChat {
                 enabled: false,
                 wait_time: EasyChatWaitTime::FiveSeconds,
@@ -3329,14 +3335,14 @@ mod tests {
             .to_vec()
     }
 
-    /// The measured A3954 pilot capture body shared with the virtual device.
-    fn pilot_body() -> Vec<u8> {
+    /// The measured A3954 capture body shared with the virtual device.
+    fn captured_body() -> Vec<u8> {
         let mut decoder = FrameDecoder::default();
         decoder.push(include_bytes!("../../../data/a3954-state.bin"));
         decoder
             .next_frame()
-            .expect("decoded pilot frame")
-            .expect("complete pilot frame")
+            .expect("decoded state frame")
+            .expect("complete state frame")
             .body
             .to_vec()
     }

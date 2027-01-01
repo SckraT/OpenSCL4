@@ -301,7 +301,7 @@ class MigratedProfileStoreTest {
     }
 
     private fun legacyPaths(root: File): LegacyProfilePaths = LegacyProfilePaths(
-        source = File(root, "openscq30_lib.sqlite").path,
+        source = File(root, "openscl4.sqlite").path,
         backup = File(root, "legacy-profiles.sqlite").path,
         destination = File(root, "profiles.json").path,
         marker = File(root, "profiles-migration.json").path,

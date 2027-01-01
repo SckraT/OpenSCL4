@@ -45,7 +45,7 @@ The two models share a serial format and a state layout. Discovery supplies a re
 
 1. Start `openscl4` without arguments. [Main](../../desktop/src/main.rs) delegates to [the entry point](../../desktop/src/entry.rs), which starts the [Slint window](../../desktop/ui/app.slint).
 2. Selecting a device sends the open request to the [lifecycle worker](../../desktop/src/bindings/lifecycle.rs). It opens the saved target or an explicitly selected virtual device and owns the `SessionHandle`. The [window session](../../desktop/src/bindings/window_session.rs) orders the selection, open attempt and snapshots.
-3. The window and tray submit commands to that session, even while the window is hidden. Keep native menus, placement and lifecycle platform-specific. See the [tray acceptance scope](../evidence/446-tray-panel-acceptance.md).
+3. The window and tray submit commands to that session, even while the window is hidden. Keep native menus, placement and lifecycle platform-specific. See the [tray acceptance scope](https://github.com/SckraT/OpenSCL4/blob/8deca0437a59418d61a0ba61cec79b4a14c41895/docs/evidence/446-tray-panel-acceptance.md).
 4. From the repository root, run `cargo test --locked -p openscl4-desktop --lib session_events`. The [event tests](../../desktop/src/bindings/tests/session_events.rs) check that delayed completions and skipped snapshots cannot bring back an obsolete tray retry.
 
 ## Android

@@ -220,7 +220,11 @@ internal fun SavedDatabaseRecoveryDialog(
                         ) {
                             RadioButton(selected = selected == candidate, onClick = null, enabled = !busy)
                             Column {
-                                Text(candidate.name)
+                                if (candidate.legacyFilename) {
+                                    Text(stringResource(R.string.saved_database_recovery_legacy))
+                                } else {
+                                    Text(candidate.name)
+                                }
                                 Text(
                                     stringResource(
                                         R.string.saved_database_recovery_counts,

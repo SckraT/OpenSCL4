@@ -1,4 +1,4 @@
-//! Saved devices, as android/app/src/main/java/com/oppzippy/openscq30/ui/deviceselection/ActiveDevice.kt.
+//! Saved devices and the active device selection.
 
 use macaddr::MacAddr6;
 use openscl4_lib::storage::PairedDevice;

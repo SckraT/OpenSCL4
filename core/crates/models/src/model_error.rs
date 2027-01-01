@@ -2,7 +2,7 @@
 
 use crate::SoundMode;
 
-/// A model probe or state response that cannot be used by the pilot.
+/// A model probe or state response rejected by a driver.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ModelError {
     /// The identity payload does not have the supported wire layout.

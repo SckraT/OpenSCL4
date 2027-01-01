@@ -857,7 +857,7 @@ mod tests {
         frame.body
     }
 
-    /// The A3116 state body from the checksum-less pilot fixture.
+    /// The A3116 state body from the checksum-less fixture.
     fn a3116_state_body() -> Vec<u8> {
         let mut decoder = openscl4_protocol::FrameDecoder::new(ChecksumKind::None);
         decoder.push(A3116_STATE);

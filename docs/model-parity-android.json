@@ -58,12 +58,12 @@
     {
       "id": "read-settings",
       "kind": "read",
-      "description": "Чтение снимка настроек штатного экрана: OpenScq30Device.settingsByCategory() в DeviceSettingsManager.settingsByCategoryFlow."
+      "description": "Чтение снимка настроек штатного экрана: вызов settingsByCategory() в DeviceSettingsManager.settingsByCategoryFlow."
     },
     {
       "id": "write-settings",
       "kind": "write",
-      "description": "Запись настройки (контрола или действия) со штатного экрана: DeviceSettingsManager.writeSettings → OpenScq30Device.setSettingValues с WriteOutcome."
+      "description": "Запись настройки (контрола или действия) со штатного экрана: DeviceSettingsManager.writeSettings → setSettingValues с WriteOutcome."
     },
     {
       "id": "read-settings-notification",
@@ -183,7 +183,7 @@
     {
       "id": "device.connect",
       "kind": "system",
-      "description": "Открытие соединения DeviceService через OpenSCQ30Session.connectWithBackends."
+      "description": "Открытие соединения DeviceService через connectWithBackends прежней сессии."
     },
     {
       "id": "device.disconnect",
@@ -208,7 +208,7 @@
     {
       "id": "storage.paired-devices",
       "kind": "storage",
-      "description": "Таблица paired_device в dataDir/openscq30_lib.sqlite."
+      "description": "Таблица paired_device в исходной базе SQLite версии 1.x."
     },
     {
       "id": "storage.quick-presets",
@@ -360,7 +360,7 @@
       "id": "open-scq30-session",
       "kind": "storage",
       "ref": "source:android/app/src/main/java/com/oppzippy/openscq30/lib/hilt/OpenSCQ30SessionModule.kt::openscq30_lib.sqlite",
-      "description": "Legacy sqlite-сессия OpenScq30Session в dataDir."
+      "description": "Сессия исходной базы SQLite в dataDir."
     },
     {
       "id": "legacy-profile-migration",
@@ -8482,7 +8482,7 @@
       "notes": [
         "59 возможностей (15 information, 43 controls, 1 action); 33 операции coreCoverage; 6 capabilityGaps (возможности shared-исключений EXC-002, EXC-003, EXC-005, EXC-012 и serialNumber EXC-001), не Android-исключения.",
         "Доступность зависит от twsStatus: volumeAdjustments/customEqualizerProfile/presetEqualizerProfile — Unavailable(RequiresBothEarbuds), ldac — ReadOnly(RequiresBothEarbuds); остальные контролы по общему clientSettingAvailability.",
-        "Обратимая запись режима, EQ, LDAC, составляющих и источников — цель #424/#425/#428 и доказательство #431; на ROOT_SHA штатный экран идёт через legacy OpenScq30Session."
+        "Обратимая запись режима, EQ, LDAC, составляющих и источников — цель #424/#425/#428 и доказательство #431; в исходной ревизии (sourceRevision) штатный экран использовал прежнюю сессию."
       ]
     },
     {
@@ -10983,7 +10983,7 @@
       ],
       "legacySha": "6ffbed9c3f25a13d8ee49e5377dcf43092dd2192",
       "availability": "Удаление пресета со страницы пресетов; чистит слоты уведомления этого пресета.",
-      "values": "quickPresetHandler.delete(device, name), затем QuickPresetSlotDao.deleteByName(device.model(), name); ошибка OpenScq30Exception — тост.",
+      "values": "quickPresetHandler.delete(device, name), затем QuickPresetSlotDao.deleteByName(device.model(), name); при ошибке сессии показывается всплывающее сообщение.",
       "newPath": "Удаление сохранённого пресета идёт через deleteQuickPreset с токеном/ревизией, пишет tombstone в versioned store (повторный merge 1.x не воскрешает) и удаляет Room-слоты по модели и имени.",
       "status": "verified",
       "evidence": [
@@ -11312,7 +11312,7 @@
       ],
       "legacySha": "6ffbed9c3f25a13d8ee49e5377dcf43092dd2192",
       "availability": "Добавление сохранённого устройства: модель + MAC + признак isDemo.",
-      "values": "OpenSCQ30Session.pair(PairedDevice) в openscq30_lib.sqlite; список сохраняется в paired_device.",
+      "values": "В прежней сессии pair(PairedDevice) сохраняет список в таблицу paired_device базы SQLite версии 1.x.",
       "newPath": "Выбор реальной цели и явный деморежим в #422.",
       "status": "verified",
       "evidence": [
@@ -11329,7 +11329,7 @@
       ],
       "legacySha": "6ffbed9c3f25a13d8ee49e5377dcf43092dd2192",
       "availability": "Удаление сохранённого устройства; удаление активного адреса закрывает соединение и останавливает службу.",
-      "values": "OpenSCQ30Session.unpair → DELETE FROM paired_device; при активном адресе onDeviceUnpaired завершает службу/соединение.",
+      "values": "В прежней сессии unpair → DELETE FROM paired_device, при активном адресе onDeviceUnpaired завершает службу/соединение.",
       "newPath": "Удаление сохранённого устройства #422/#426 без потери данных остальных моделей.",
       "status": "verified",
       "evidence": [
@@ -11390,7 +11390,7 @@
       ],
       "legacySha": "6ffbed9c3f25a13d8ee49e5377dcf43092dd2192",
       "availability": "SessionStatus.Callback переводит ConnectionStatus в Recovering/Lost; ручной Retry (ACTION_RETRY), ACL_CONNECTED retryIfLostFor; Lost удерживается 5 минут.",
-      "values": "legacy SessionStatus (OpenSCQ30Device.session_status) → ConnectionStatus; Recovering/Lost сохраняют последний снимок; Lost показывает причину и Retry.",
+      "values": "SessionStatus (поле session_status устройства в исходной ревизии) → ConnectionStatus; Recovering/Lost сохраняют последний снимок; Lost показывает причину и Retry.",
       "newPath": "ReconnectPolicy::External и 30-секундное окно AutoConnectCoordinator #422; до свежей синхронизации запись запрещена.",
       "status": "verified",
       "evidence": [
@@ -11447,7 +11447,7 @@
         "source:lib/src/storage/paired_device.rs::SELECT mac_address, model, is_demo FROM paired_device"
       ],
       "legacySha": "6ffbed9c3f25a13d8ee49e5377dcf43092dd2192",
-      "availability": "Локальная БД приложения dataDir/openscq30_lib.sqlite, таблица paired_device.",
+      "availability": "Локальная база SQLite версии 1.x в dataDir, таблица paired_device.",
       "values": "PairedDevice(mac_address, model, is_demo); upsert_paired_device / delete_paired_device / fetch_all_paired_devices.",
       "newPath": "Сохранение и совместимость данных 1.x в #422/#426; новые профили — в profiles.json.",
       "status": "verified",
@@ -11465,9 +11465,9 @@
         "source:android/app/src/main/java/com/oppzippy/openscq30/ui/DeviceSettingsManager.kt::fun createQuickPreset"
       ],
       "legacySha": "6ffbed9c3f25a13d8ee49e5377dcf43092dd2192",
-      "availability": "Таблица quick_preset в openscq30_lib.sqlite: (device_model, name, fields JSONB).",
+      "availability": "Таблица quick_preset в базе SQLite версии 1.x (device_model, name, fields JSONB).",
       "values": "QuickPresetField (setting_id, value) в JSON; быстрые пресеты ключуются по device_model (legacy code), имена — по модели.",
-      "newPath": "Источник 1.x quick_preset в openscq30_lib.sqlite остаётся read-only снимком и не изменяется; владельцем перенесённых быстрых пресетов после merge становится versioned ProfileStore (profiles.json), слоты Room разрешаются по модели и имени, удаление пишет tombstone.",
+      "newPath": "Таблица quick_preset в базе SQLite версии 1.x доступна только для чтения. После объединения быстрые пресеты хранятся в версионируемом ProfileStore (profiles.json). Слоты Room разрешаются по модели и имени. При удалении записывается метка удаления (tombstone).",
       "status": "verified",
       "evidence": [
         "test:android/src/modular/profile_tests.rs::the_migration_imports_models_names_and_values_and_keeps_the_source",
@@ -11521,7 +11521,7 @@
         "source:lib/src/storage/equalizer_profile.rs::SELECT volume_adjustments FROM equalizer_profile"
       ],
       "legacySha": "6ffbed9c3f25a13d8ee49e5377dcf43092dd2192",
-      "availability": "Таблица equalizer_profile в dataDir/openscq30_lib.sqlite: (device_model, name, volume_adjustments JSON), создаётся миграцией lib/src/storage/migrations/0.sql.",
+      "availability": "Таблица equalizer_profile в базе SQLite версии 1.x (device_model, name, volume_adjustments JSON) создаётся миграцией lib/src/storage/migrations/0.sql.",
       "values": "Хранит локальные профили legacy sqlite: get/set/delete по device_model и name; Room-таблица custom_equalizer_profile — отдельное хранилище Android (LegacyEqualizerProfileDao).",
       "newPath": "Источник 1.x equalizer_profile остаётся read-only снимком; после merge профили принадлежат versioned ProfileStore, создание/применение/удаление/экспорт идут через общую сессию и Command::Local, удалённые ключи получают tombstone и не воскрешаются повторным импортом.",
       "status": "verified",

@@ -40,7 +40,6 @@ class AutoConnectService : LifecycleService() {
         // Must differ from DeviceService.NOTIFICATION_ID: notification ids are shared by the whole app, so a
         // collision would let one service overwrite or remove the other's foreground notification.
         internal const val NOTIFICATION_ID = 2
-        const val NOTIFICATION_CHANNEL_ID = SystemNotificationChannels.AUTO_CONNECT
 
         // True from onCreate to onDestroy, so startAutoConnectServiceIfEnabled can leave a running service alone.
         internal var isRunning = false
@@ -124,17 +123,18 @@ class AutoConnectService : LifecycleService() {
         }
     }
 
-    private fun buildNotification() = Notification.Builder(this, NOTIFICATION_CHANNEL_ID).setOngoing(true)
-        .setOnlyAlertOnce(true).setSmallIcon(R.drawable.openscl4_logo_foreground).setContentTitle(
-            getString(R.string.auto_connect_waiting_for_device),
-        ).setContentText(getString(R.string.auto_connect_waiting_for_device_description)).setContentIntent(
-            PendingIntent.getActivity(
-                this,
-                0,
-                Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-            ),
-        ).build()
+    private fun buildNotification() =
+        Notification.Builder(this, SystemNotificationChannels.autoConnectId(this)).setOngoing(true)
+            .setOnlyAlertOnce(true).setSmallIcon(R.drawable.openscl4_logo_foreground).setContentTitle(
+                getString(R.string.auto_connect_waiting_for_device),
+            ).setContentText(getString(R.string.auto_connect_waiting_for_device_description)).setContentIntent(
+                PendingIntent.getActivity(
+                    this,
+                    0,
+                    Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                ),
+            ).build()
 
     private fun createNotificationChannel() = SystemNotificationChannels.ensureAutoConnect(this)
 

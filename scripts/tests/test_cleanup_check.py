@@ -34,6 +34,25 @@ class CleanupCheckTest(unittest.TestCase):
                 after = self.files | additions
                 self.assertTrue(check.violations(check.snapshot(before), check.snapshot(after)))
 
+    def test_existing_references_do_not_become_a_permanent_baseline(self):
+        for word in check.NAMES:
+            for path, contents in (
+                (f"assets/{word.upper()}.png", b"\\0"),
+                ("values/strings.xml", f"<string>{word.upper()}</string>".encode("utf-16")),
+                ("Cargo.toml", f'path = "../{word}"'.encode()),
+                ("src/widget.kt", f"val {word.title()}Name = 1".encode()),
+            ):
+                with self.subTest(path=path):
+                    tree = check.snapshot(self.files | {path: contents})
+                    self.assertTrue(check.violations(tree, tree))
+
+    def test_a_forbidden_path_cannot_be_approved_as_attribution(self):
+        path = f"doc/{check.NAMES[1]}.md"
+        tree = check.snapshot(self.files | {path: b"origin"})
+        tree.exceptions[path] = dict(owner="docs", reason="credit", review="on removal",
+                                     sha256=tree.digest(path))
+        self.assertTrue(check.name_errors(tree))
+
     def test_move_outside_the_counted_sources_is_not_a_reduction(self):
         before = self.files | {"desktop/src/window.rs": b"fn window() {}"}
         after = self.files | {"outside/window.rs": b"fn window() {}"}

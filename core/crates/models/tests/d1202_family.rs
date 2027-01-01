@@ -723,7 +723,7 @@ mod tests {
             .expect("measured P31i state");
         assert_eq!(state.dual_connections_write(true), Ok([1]));
         assert_eq!(state.dual_connections_write(false), Ok([0]));
-        // Only the D1202 family reports the multipoint flag in the pilot.
+        // Only the D1202 family reports the multipoint flag in these fixtures.
         let mut other_model = state;
         other_model.model = ModelDriver::A3028;
         assert_eq!(

@@ -1,5 +1,4 @@
-//! The overview's blocks in order, each shown or hidden, as android/app/src/main/java/com/oppzippy/openscq30/ui/sound/
-//! OverviewLayout.kt, stored the same way: block ids in order, hidden ones prefixed with "!".
+//! Ordered overview blocks. A "!" prefix marks a hidden block in the saved layout.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum OverviewBlock {

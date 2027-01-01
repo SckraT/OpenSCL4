@@ -35,7 +35,7 @@ import kotlinx.serialization.json.Json
  * Paths of the 1.x data the Android client migrates.
  *
  * The 1.x client kept its profiles, quick presets and saved devices in
- * `openscq30_lib.sqlite` in the application data directory. The database resolver
+ * a single database in the application data directory. The database resolver
  * publishes the active copy first. The profile migration keeps its separate
  * retained snapshot beside it and publishes the versioned profile store the
  * device session reads. The marker is written only after the store is published,

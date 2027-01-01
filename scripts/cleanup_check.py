@@ -1,4 +1,4 @@
-"""Report product metrics and reject newly introduced historical names in Git trees."""
+"""Report product metrics and enforce the final name inventory in Git trees."""
 
 import argparse
 import hashlib
@@ -58,7 +58,9 @@ def snapshot(files: dict[str, bytes]) -> Snapshot:
         if any(word in path.lower() for word in NAMES):
             lines["path: " + path] += 1
         text = ""
-        if b"\0" not in raw:
+        if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+            text = raw.decode("utf-16")
+        elif b"\0" not in raw:
             try:
                 text = raw.decode("utf-8")
             except UnicodeDecodeError:
@@ -152,15 +154,30 @@ def violations(before: Snapshot, after: Snapshot) -> list[str]:
             key = source_key(text)
             if key in removed and source_key(before.texts.get(path, "")) != key:
                 errors.append(f"Product source moved out of coverage: {removed[key]} -> {path}")
+    return errors + name_errors(after)
+
+
+def name_errors(after: Snapshot) -> list[str]:
+    """The base is for code coverage only. Even unchanged names require exact evidence."""
+    errors = []
     for path, entry in after.exceptions.items():
         if (not all(entry.get(key) for key in ("owner", "reason", "review"))
                 or path not in after.matches or entry.get("sha256") != after.digest(path)):
             errors.append(f"Invalid or stale name exception: {path}")
-    for path, lines in after.matches.items():
-        added = lines - before.matches.get(path, Counter())
-        if added and path not in after.exceptions:
-            errors.append(f"{path}: {sum(added.values())} new name references (sha256 {after.digest(path)})")
+    for path in after.matches:
+        if any(name in path.lower() for name in NAMES):
+            errors.append(f"Retired name in path: {path}")
+        if path not in after.exceptions:
+            errors.append(f"Unreviewed name in {path} (sha256 {after.digest(path)})")
     return errors
+
+
+def inventory(current: Snapshot):
+    for path in sorted(current.matches):
+        entry = current.exceptions.get(path, {})
+        lines = [str(n) for n, line in enumerate(current.texts.get(path, "").splitlines(), 1)
+                 if any(word in line.lower() for word in NAMES)]
+        print(f"{path}:{','.join(lines)} {entry.get('reason', 'unreviewed')}")
 
 
 def read_tree(revision: str) -> Snapshot:
@@ -196,16 +213,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", help="reject regressions against this Git revision")
     parser.add_argument("--revision", default="HEAD")
+    parser.add_argument("--inventory", action="store_true", help="list every remaining line with its reason")
     args = parser.parse_args()
     base = read_tree(args.base) if args.base else None
     current = read_tree(args.revision)
     report(current, base)
-    if base:
-        errors = violations(base, current)
-        for error in errors:
-            print(error, file=sys.stderr)
-        return bool(errors)
-    return 0
+    if args.inventory:
+        inventory(current)
+    errors = violations(base, current) if base else name_errors(current)
+    for error in errors:
+        print(error, file=sys.stderr)
+    return bool(errors)
 
 
 if __name__ == "__main__":

@@ -44,7 +44,7 @@ class ModularCatalogEndToEndTest {
     @Test(timeout = 60_000)
     fun savedDevicesCatalogSharesTheLegacyDatabaseThroughTheGeneratedBinding() = runBlocking {
         val directory = Files.createTempDirectory("openscl4-492-catalog-").toFile()
-        val path = File(directory, "openscq30_lib.sqlite").path
+        val path = File(directory, "openscl4.sqlite").path
         try {
             ModularSavedDevices(path).use { binding ->
                 val catalog = ModularSavedDevicesCatalog(UniFfiSavedDevicesBridge(binding), Dispatchers.IO)

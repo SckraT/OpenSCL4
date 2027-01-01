@@ -1,5 +1,4 @@
-//! Equalizer values and the profile file format, as android/app/src/main/java/com/oppzippy/openscq30/ui/sound/
-//! EqualizerProfileTransfer.kt and SoundEqualizerPage.kt handle them.
+//! Equalizer values and the profile exchange format.
 
 use std::collections::HashSet;
 

@@ -138,7 +138,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
         val manager = context.getSystemService(NotificationManager::class.java)
         val notification = shadowOf(manager).getNotification(DeviceService.NOTIFICATION_ID)
         assertNotNull("the shared device notification id is posted", notification)
-        assertEquals(DeviceService.NOTIFICATION_CHANNEL_ID, notification?.channelId)
+        assertEquals(SystemNotificationChannels.deviceId(context), notification?.channelId)
         assertEquals(
             context.getString(R.string.device_action_notification_connected, "A3954"),
             notification?.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString(),
@@ -148,7 +148,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
         assertTrue(text.contains("LDAC:"))
         assertEquals(
             context.getString(R.string.device_action_notification_channel),
-            manager.getNotificationChannel(DeviceService.NOTIFICATION_CHANNEL_ID)?.name,
+            manager.getNotificationChannel(SystemNotificationChannels.deviceId(context))?.name,
         )
         assertEquals("one device notification entry", 1, shadowOf(manager).allNotifications.size)
 
@@ -548,7 +548,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
         val manager = context.getSystemService(NotificationManager::class.java)
         val revision = DeviceSurfaceRevision(7L, ModularSessionToken(3L), 9L)
         val content = ModularDeviceNotification.Content()
-        val channelId = DeviceService.NOTIFICATION_CHANNEL_ID
+        val channelId = SystemNotificationChannels.deviceId(context)
         val existing = NotificationChannel(channelId, "Device connection", NotificationManager.IMPORTANCE_NONE)
             .apply {
                 setShowBadge(false)
@@ -606,6 +606,18 @@ class ClosedModeSystemSurfacesRobolectricTest {
         assertTrue(manager.notificationChannels.isEmpty())
     }
 
+    @Test
+    fun freshInstallCreatesDistinctOpenScl4Channels() {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        SystemNotificationChannels.ensureDevice(context)
+        SystemNotificationChannels.ensureAutoConnect(context)
+        val device = "io.github.sckrat.openscl4.notification.device"
+        val auto = "io.github.sckrat.openscl4.notification.autoConnect"
+        assertEquals(setOf(device, auto), manager.notificationChannels.map { it.id }.toSet())
+        assertEquals(device, SystemNotificationChannels.deviceId(context))
+        assertEquals(auto, SystemNotificationChannels.autoConnectId(context))
+    }
+
     private fun assertPreservedChannels(deviceImportance: Int, autoImportance: Int) {
         val manager = context.getSystemService(NotificationManager::class.java)
         // The channel IDs are opaque platform contracts, not derived from either the old or the new class name.
@@ -623,8 +635,13 @@ class ClosedModeSystemSurfacesRobolectricTest {
         )
         SystemNotificationChannels.ensureDevice(context)
         SystemNotificationChannels.ensureAutoConnect(context)
-        assertEquals(oldDevice, DeviceService.NOTIFICATION_CHANNEL_ID)
-        assertEquals(oldAuto, AutoConnectService.NOTIFICATION_CHANNEL_ID)
+        val notification = ModularDeviceNotification.build(
+            context,
+            localizedReadySurface(),
+            DeviceSurfaceRevision(7L, ModularSessionToken(3L), 9L),
+        )
+        assertEquals(oldDevice, notification?.channelId)
+        assertEquals(oldAuto, SystemNotificationChannels.autoConnectId(context))
         assertEquals(setOf(oldDevice, oldAuto), manager.notificationChannels.map { it.id }.toSet())
         assertEquals(deviceImportance, manager.getNotificationChannel(oldDevice).importance)
         assertEquals(autoImportance, manager.getNotificationChannel(oldAuto).importance)
@@ -643,7 +660,7 @@ class ClosedModeSystemSurfacesRobolectricTest {
         ModularDeviceNotification.post(context, surface, revision, content)
         val notification = shadowOf(manager).getNotification(DeviceService.NOTIFICATION_ID)
         assertNotNull(notification)
-        assertEquals(DeviceService.NOTIFICATION_CHANNEL_ID, notification.channelId)
+        assertEquals(SystemNotificationChannels.deviceId(context), notification.channelId)
         assertEquals(title, notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
         assertEquals(body, notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString())
         assertEquals(actions.toList(), notification.actions.map { it.title.toString() })

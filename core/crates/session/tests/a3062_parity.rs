@@ -1460,7 +1460,7 @@ mod tests {
         let mut plan = ReplayPlan::new();
         // The hardware run reported three remembered sources as
         // `[true, false, false]`: one connected controller and two remembered
-        // test sources. The pilot selects the disconnected source at index 1.
+        // test sources. The test selects the disconnected source at index 1.
         plan.exchanges.pop_back();
         plan.exchanges.push_back((
             request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]),

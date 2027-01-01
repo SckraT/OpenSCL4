@@ -6,19 +6,34 @@ import android.content.Context
 import io.github.sckrat.openscl4.R
 
 /**
- * Channel IDs are persisted by Android for the user's settings. They are intentionally stable across package/class
- * renames: creating a different ID would lose the user's disabled channel and could re-enable an unwanted alert.
- * Only the localized display name changes. These deployed IDs remain valid even after the transition release.
+ * Android stores user choices, including disabled notifications, by channel ID. Reuse an existing channel
+ * on direct updates. A channel never created on this installation gets its current OpenSCL4 ID.
  */
 internal object SystemNotificationChannels {
-    const val DEVICE = "com.oppzippy.openscq30.notification.DeviceServiceChannel"
-    const val AUTO_CONNECT = "com.oppzippy.openscq30.notification.AutoConnectChannel"
+    private const val PREVIOUS_DEVICE = "com.oppzippy.openscq30.notification.DeviceServiceChannel"
+    private const val PREVIOUS_AUTO_CONNECT = "com.oppzippy.openscq30.notification.AutoConnectChannel"
 
-    fun ensureDevice(context: Context, createIfMissing: Boolean = true) =
-        ensure(context, DEVICE, context.getString(R.string.device_action_notification_channel), createIfMissing)
+    fun deviceId(context: Context) = resolve(context, PREVIOUS_DEVICE, "io.github.sckrat.openscl4.notification.device")
 
-    fun ensureAutoConnect(context: Context, createIfMissing: Boolean = true) =
-        ensure(context, AUTO_CONNECT, context.getString(R.string.auto_connect_notification_channel), createIfMissing)
+    fun autoConnectId(context: Context) =
+        resolve(context, PREVIOUS_AUTO_CONNECT, "io.github.sckrat.openscl4.notification.autoConnect")
+
+    private fun resolve(context: Context, previous: String, current: String): String =
+        context.getSystemService(NotificationManager::class.java)?.getNotificationChannel(previous)?.id ?: current
+
+    fun ensureDevice(context: Context, createIfMissing: Boolean = true) = ensure(
+        context,
+        deviceId(context),
+        context.getString(R.string.device_action_notification_channel),
+        createIfMissing,
+    )
+
+    fun ensureAutoConnect(context: Context, createIfMissing: Boolean = true) = ensure(
+        context,
+        autoConnectId(context),
+        context.getString(R.string.auto_connect_notification_channel),
+        createIfMissing,
+    )
 
     private fun ensure(context: Context, id: String, name: String, createIfMissing: Boolean) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return

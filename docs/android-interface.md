@@ -568,9 +568,9 @@ stale. A diagnostic `Probe` outcome is not a catalog setting and never invents a
 bridge tests are
 `android/src/modular/catalog_tests.rs` and the real-binding JVM tests `ModularCatalogTest.kt`.
 
-The shared catalog supplies [equalizer and factory profiles](evidence/425-android-equalizer.md),
-[buttons, gestures and headphone settings](evidence/427-android-buttons.md),
-[extended modes, spatial profiles, LDAC and remembered sources](evidence/428-android-modes.md).
+The shared catalog supplies [equalizer and factory profiles](https://github.com/SckraT/OpenSCL4/blob/8deca0437a59418d61a0ba61cec79b4a14c41895/docs/evidence/425-android-equalizer.md),
+[buttons, gestures and headphone settings](https://github.com/SckraT/OpenSCL4/blob/8deca0437a59418d61a0ba61cec79b4a14c41895/docs/evidence/427-android-buttons.md),
+[extended modes, spatial profiles, LDAC and remembered sources](https://github.com/SckraT/OpenSCL4/blob/8deca0437a59418d61a0ba61cec79b4a14c41895/docs/evidence/428-android-modes.md).
 On the standard screen, availability and shared control rules keep unavailable rows disabled or read-only with their
 reason; LDAC writes stay confirmed only by a fresh read (the A3951 confirms through the targeted
 `01 7F` read) and a link loss is never shown as applied. A3062's `dualConnectionsDevices`
@@ -609,9 +609,9 @@ A request that expired in the queue before transmission leaves the link usable.
 The A3954 spatial profile change while spatial is disabled is the session's two-step
 enable/fresh-read/disable sequence, confirmed with the retained disabled profile. The Rust
 `catalog_tests` cover these paths, the real-binding JVM `ModularCatalogTest` covers source
-actions through UniFFI, and `docs/evidence/428-android-modes.md` records the checks.
+actions through UniFFI, as verified by [the extended mode checks](https://github.com/SckraT/OpenSCL4/blob/8deca0437a59418d61a0ba61cec79b4a14c41895/docs/evidence/428-android-modes.md).
 The profile read-out (`Readout.profiles`), `Command::Local` operations and stored quick presets
-follow the [profile contract](evidence/426-android-profiles.md). The [sleep checks](evidence/429-android-sleep.md)
+follow the [profile contract](https://github.com/SckraT/OpenSCL4/blob/8deca0437a59418d61a0ba61cec79b4a14c41895/docs/evidence/426-android-profiles.md). The [sleep checks](https://github.com/SckraT/OpenSCL4/blob/8deca0437a59418d61a0ba61cec79b4a14c41895/docs/evidence/429-android-sleep.md)
 cover the service-owned targeted `Readout` for the auto-stop timer and alarm list, the typed
 `AutoStopTimer` and `Alarms` outcomes and D1202/D1202C metadata selection. Sleep audio uses
 the shared two-command catalog write. System components consume the same `ModularSnapshot.catalog`
@@ -646,7 +646,7 @@ whose TWS flag says the pair is connected. The Kotlin live path is covered by
 
 The [Android inventory](model-parity-android.md) covers model settings, notifications,
 widgets, system actions and storage. Use the [current checks](architecture/parity.md#android)
-for coverage and the [virtual acceptance record](evidence/431-android-a6-acceptance.md)
+for coverage and the [virtual acceptance record](https://github.com/SckraT/OpenSCL4/blob/8deca0437a59418d61a0ba61cec79b4a14c41895/docs/evidence/431-android-a6-acceptance.md)
 for the scope of the original tests.
 
 ## Stored preset versions and late results

@@ -26,7 +26,7 @@ import org.junit.Test
  */
 class LegacyProfileMigrationTest {
     private val paths = LegacyProfilePaths(
-        source = "/app/openscq30_lib.sqlite",
+        source = "/app/openscl4.sqlite",
         backup = "/app/legacy-profiles.sqlite",
         destination = "/app/profiles.json",
         marker = "/app/profiles-migration.json",
@@ -240,7 +240,7 @@ class LegacyProfileMigrationTest {
         val directory = createTempDir("legacy-marker")
         try {
             val markerPaths = LegacyProfilePaths(
-                source = File(directory, "openscq30_lib.sqlite").path,
+                source = File(directory, "openscl4.sqlite").path,
                 backup = File(directory, "legacy-profiles.sqlite").path,
                 destination = File(directory, "profiles.json").path,
                 marker = File(directory, "profiles-migration.json").path,
@@ -578,7 +578,7 @@ class LegacyProfileMigrationTest {
         val directory = createTempDir("marker")
         try {
             val markerPaths = LegacyProfilePaths(
-                source = File(directory, "openscq30_lib.sqlite").path,
+                source = File(directory, "openscl4.sqlite").path,
                 backup = File(directory, "legacy-profiles.sqlite").path,
                 destination = File(directory, "profiles.json").path,
                 marker = File(directory, "profiles-migration.json").path,

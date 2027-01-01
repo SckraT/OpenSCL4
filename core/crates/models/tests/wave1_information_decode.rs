@@ -84,7 +84,7 @@ mod tests {
         // The A3116 frame layout has no trailing checksum after the state body.
         let a3116 = ModelDriver::A3116
             .decode_confirmed_state(&A3116[9..])
-            .expect("the A3116 pilot state");
+            .expect("the measured A3116 state");
         assert_eq!(a3116.battery_charging, Some(false));
         assert_eq!(
             (a3116.battery_charging_left, a3116.battery_charging_right),

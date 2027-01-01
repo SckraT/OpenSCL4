@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-//! Evidence notes for the A3027 (Life Q35) and A3030 (Life Tune Pro) pilot.
+//! Evidence notes for the A3027 (Life Q35) and A3030 (Life Tune Pro).
 //!
 //! The already-implemented operations keep their existing tests and their
 //! fixed legacy bodies: ambient mode `06 81` in

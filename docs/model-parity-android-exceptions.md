@@ -17,12 +17,12 @@ the capabilities `serialNumber` and `caseSerialNumber` on read rows. It is a
 **capability-level** exception (row field `capabilityExceptions`). All other
 capabilities on these rows require their own evidence. The owner rejected
 exceptions for the other technical and capture groups on 16 December 2026.
-The [final A6 report](evidence/431-android-a6-acceptance.md) records how
+The [final A6 report](https://github.com/SckraT/OpenSCL4/blob/8deca0437a59418d61a0ba61cec79b4a14c41895/docs/evidence/431-android-a6-acceptance.md) records how
 issue #431 passed the strict gate with the original privacy scope intact.
 
 The owner decision of [17 December 2026](https://github.com/SckraT/OpenSCL4/issues/431#issuecomment-7800235061)
-allows virtual acceptance for the seven dependent models from legacy
-OpenSCL4/OpenSCQ30 implementations and independently prepared protocol
+allows virtual acceptance for the seven dependent models from the inherited
+protocol implementations and independently prepared protocol
 fixtures, requires explicit state variants and provenance for conditional
 availability, and allows acknowledgement-only writes for A3955. That decision
 is an **evidence standard, not an exception**: it creates no registry entry,

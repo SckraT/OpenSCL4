@@ -121,7 +121,7 @@ pub const D1202_SERVICE_ID: [u8; 16] = [
 ///
 /// The value is recorded in the inherited device faker research configuration
 /// and is confirmed by the Windows discovery log of a physical R60i NC
-/// reported in upstream OpenSCQ30 issue #350.
+/// reported in upstream issue #350 (see the D1202 references in `core/data/README.md`).
 pub const D1202C_SERVICE_ID: [u8; 16] = [
     0x0c, 0xf1, 0x2d, 0x31, 0xfa, 0xc3, 0x45, 0x53, 0xbd, 0x80, 0xd6, 0x83, 0x2e, 0x71, 0x20, 0x2c,
 ];

@@ -2,7 +2,7 @@
 """Check the Android model × operation × call-site parity inventory (#421).
 
 The inventory lives in ``docs/model-parity-android.json``.  It records what
-stock Android (the legacy ``OpenScq30Session`` path) does for each of the 40
+the Android client at ``sourceRevision`` does for each of the 40
 registry codes and what the modular path must produce in its place.  Every row
 is keyed by ``model + operation + callSite``; its capabilities must cover the
 registry's ``demoSettings`` for that model exactly, so removing a model, a row
