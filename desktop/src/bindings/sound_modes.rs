@@ -36,7 +36,7 @@
 //!   lists. The flag is a named limit ([`NOISE_CANCELING_WITHOUT_SOUND_MODE`]) instead of a silently missing
 //!   control; the core command and the state field stay covered by the core session tests.
 
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::Arc;
 
 use openscl4_i18n::Translate;
 use openscl4_lib::{
@@ -133,11 +133,11 @@ impl ModeRequest {
 
 /// One tray panel mode selection waiting for its own command's typed completion.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct TrayPendingMode {
+pub(super) struct TrayPendingMode {
     /// The exact submitted setting, including the strength of a positioned mode.
     selection: ModeRequest,
     /// The stable mode key the panel showed.
-    key: String,
+    pub(super) key: String,
     /// The admitted action and the view stamp it carried; a result of another target or generation is stale.
     request: TrayPanelRequest,
     /// The connection generation the click was admitted in.
@@ -770,11 +770,10 @@ pub(super) fn sound_pages(
 }
 
 /// The Sound modes page's actions and publication, tied to the active session and the window's banner.
-#[derive(Clone)]
 pub(super) struct ModesBinding {
     session: SessionRef,
     runtime: tokio::runtime::Handle,
-    state: Arc<Mutex<ModesState>>,
+    state: ModesState,
     banner: BannerBinding,
     /// Tells the UI thread that a tray mode command reached its typed end, so the panel re-reads its view.
     dispatch: Dispatch,
@@ -791,54 +790,47 @@ impl ModesBinding {
         Self {
             session,
             runtime,
-            state: Arc::new(Mutex::new(ModesState {
+            state: ModesState {
                 notice_clock,
                 ..ModesState::default()
-            })),
+            },
             banner,
             dispatch,
         }
     }
 
-    fn lock(&self) -> MutexGuard<'_, ModesState> {
-        self.state
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner())
-    }
-
-    /// Publishes the page of the confirmed snapshot; called for every session view.
-    pub(super) fn publish(&self, window: &AppWindow, view: &SessionView) {
-        let mut state = self.lock();
-        let invalidate_mode_retry = state.apply_view(view);
-        let generation = state.generation;
-        publish_modes(window, &state);
-        drop(state);
-        if invalidate_mode_retry {
-            self.banner.clear_mode(window, generation);
+    pub(super) fn publish(&mut self, window: &AppWindow, view: &SessionView) {
+        let invalidate = self.state.apply_view(view);
+        publish_modes(window, &self.state);
+        if invalidate {
+            self.banner.clear_mode(window, self.state.generation);
         }
     }
 
-    /// Republishes the page when a tray mode command reached its typed end and returns a confirmed outcome
-    /// that is newer than the shown snapshot, so the rest of the window can publish it before the snapshot
-    /// arrives. The outcome is taken once; a later snapshot of at least that revision supersedes it.
-    pub(super) fn tray_finished(&self, window: &AppWindow, generation: u64) -> Option<DeviceState> {
-        let mut state = self.lock();
-        if state.generation != generation {
-            return None;
-        }
-        publish_modes(window, &state);
-        state.applied_outcome.take()
+    /// The event-loop thread is the only writer of both the panel and
+    /// banner. A queued completion cannot change one ahead of the other.
+    pub(super) fn tray_finished(
+        &mut self,
+        pending: &TrayPendingMode,
+        result: &CommandResult,
+        revision: u64,
+    ) -> bool {
+        self.state.finish_tray_command(pending, result, revision) != TrayCompletion::Ignored
+    }
+
+    pub(super) fn set_scale(&mut self, window: &AppWindow, setting: SoundModeSetting) {
+        self.submit(window, ModeRequest::SoundMode(setting), None);
     }
 
     /// Refills the page's labels in the window's new language; the confirmed values stay.
     pub(super) fn retranslate(&self, window: &AppWindow) {
-        publish_modes(window, &self.lock());
+        publish_modes(window, &self.state);
     }
 
     /// Clears the page when a new session attempt starts; the confirmed snapshot republishes it.
-    pub(super) fn reset_for_open(&self, window: &AppWindow) {
+    pub(super) fn reset_for_open(&mut self, window: &AppWindow) {
         {
-            let mut state = self.lock();
+            let state = &mut self.state;
             let notice_clock = state.notice_clock.clone();
             let next_operation = state.next_operation;
             *state = ModesState {
@@ -849,11 +841,11 @@ impl ModesBinding {
             // The reset is a notice event: it clears any notice shown before it, including the preset family's.
             state.set_tray_notice(TrayPanelNotice::None);
         }
-        publish_modes(window, &self.lock());
+        publish_modes(window, &self.state);
     }
 
     /// Selects one of the current tiles, never a hidden tile while the scale is active.
-    pub(super) fn set_sound_mode(&self, window: &AppWindow, index: i32) {
+    pub(super) fn set_sound_mode(&mut self, window: &AppWindow, index: i32) {
         let app = window.global::<AppState>();
         if app.get_mode_scale() {
             return;
@@ -862,7 +854,7 @@ impl ModesBinding {
             return;
         };
         let request = {
-            let state = self.lock();
+            let state = &self.state;
             app.get_modes()
                 .row_data(index)
                 .filter(|option| state.mode_offered(option.value.as_str()))
@@ -874,12 +866,12 @@ impl ModesBinding {
     }
 
     /// Returns whether the modes page owns the selected sub-mode row.
-    pub(super) fn try_set_submode(&self, window: &AppWindow, id: &str, index: i32) -> bool {
+    pub(super) fn try_set_submode(&mut self, window: &AppWindow, id: &str, index: i32) -> bool {
         let Ok(index) = usize::try_from(index) else {
             return false;
         };
         let request = {
-            let state = self.lock();
+            let state = &self.state;
             let Some(confirmed) = state.confirmed else {
                 return false;
             };
@@ -924,12 +916,12 @@ impl ModesBinding {
     /// by a newer command or no longer offered invalidates the stale Retry without sending a frame, and a
     /// retry already in flight ignores a repeated click.
     pub(super) fn retry(
-        &self,
+        &mut self,
         window: &AppWindow,
         request: ModeRequest,
         token: CommandToken,
     ) -> bool {
-        let availability = self.lock().retry_availability(request, token.generation());
+        let availability = self.state.retry_availability(request, token.generation());
         match availability {
             ModeRequestAvailability::Pending => false,
             ModeRequestAvailability::Ready => self.submit_for(window, request, Some(token), None),
@@ -943,7 +935,7 @@ impl ModesBinding {
     /// Repeats a failed tray selection from the main window's banner without depending on which notice
     /// currently owns the tray panel's single notice slot.
     pub(super) fn retry_tray_mode(
-        &self,
+        &mut self,
         window: &AppWindow,
         request: ModeRequest,
         token: CommandToken,
@@ -951,7 +943,7 @@ impl ModesBinding {
         key: String,
         epoch: u64,
     ) -> bool {
-        let availability = self.lock().retry_availability(request, token.generation());
+        let availability = self.state.retry_availability(request, token.generation());
         match availability {
             ModeRequestAvailability::Pending => false,
             ModeRequestAvailability::Ready => self.submit_for(
@@ -975,7 +967,7 @@ impl ModesBinding {
     /// pending mode and keeps both surfaces busy, but its command is not dispatched until that preset
     /// reaches its typed end and the retry is revalidated against the then confirmed state.
     pub(super) fn defer_tray_retry(
-        &self,
+        &mut self,
         window: &AppWindow,
         request: ModeRequest,
         token: CommandToken,
@@ -984,7 +976,7 @@ impl ModesBinding {
         epoch: u64,
     ) -> bool {
         let ready = {
-            let mut state = self.lock();
+            let state = &mut self.state;
             if state.tray_pending.is_some()
                 || state.retry_in_flight.is_some()
                 || state.deferred_retry.is_some()
@@ -1020,9 +1012,9 @@ impl ModesBinding {
     /// Dispatches a deferred main-window Retry once the preset that preceded it settled and the
     /// request is still ready against the confirmed state. An already-confirmed or unavailable target
     /// is abandoned without a frame; a connection or generation change also abandons it.
-    pub(super) fn resume_deferred_retry(&self, window: &AppWindow) -> bool {
+    pub(super) fn resume_deferred_retry(&mut self, window: &AppWindow) -> bool {
         let (deferred, ready) = {
-            let mut state = self.lock();
+            let state = &mut self.state;
             let Some(deferred) = state.deferred_retry.clone() else {
                 return false;
             };
@@ -1059,7 +1051,7 @@ impl ModesBinding {
 
     /// Whether the failed tray mode `key` is still the selection the main window's mode banner describes.
     pub(super) fn owns_tray_retry(&self, key: &str) -> bool {
-        let state = self.lock();
+        let state = &self.state;
         state.tray_retry.as_ref().and_then(ModeRequest::tray_key) == Some(key)
             || state
                 .tray_pending
@@ -1074,40 +1066,31 @@ impl ModesBinding {
     /// Whether a mode command is already pending, including a deferred main-window Retry. A Retry
     /// click on a mode banner while this holds sends nothing and must not spend a fresh submission.
     pub(super) fn retry_waiting(&self) -> bool {
-        let state = self.lock();
+        let state = &self.state;
         state.tray_pending.is_some()
             || state.retry_in_flight.is_some()
             || state.deferred_retry.is_some()
     }
 
-    /// Removes a deferred Retry and returns the token of its shown banner so a newer main-window
-    /// mode command can dismiss the old failure instead of letting it resurface.
-    pub(super) fn take_deferred_retry_token(&self) -> Option<CommandToken> {
-        self.lock()
-            .deferred_retry
-            .take()
-            .map(|deferred| deferred.token)
-    }
-
     /// Clears the failed tray selection when its tile is no longer offered (for example Airplane Mode was
     /// hidden in the tray settings). A pending selection is left to its own typed completion.
     pub(super) fn retire_unoffered_tray_retry(
-        &self,
+        &mut self,
         offered: impl Fn(&str) -> bool,
     ) -> Option<String> {
-        self.lock().retire_unoffered_tray_retry(offered)
+        self.state.retire_unoffered_tray_retry(offered)
     }
 
     /// Invalidates a mode Retry whose command is already confirmed or no longer offered: the main banner is
     /// dismissed and the matching failed tray selection is cleared without sending a frame.
     pub(super) fn abandon_retry(
-        &self,
+        &mut self,
         window: &AppWindow,
         token: CommandToken,
         request: ModeRequest,
     ) {
         {
-            let mut state = self.lock();
+            let state = &mut self.state;
             if state.tray_retry == Some(request) && state.tray_pending.is_none() {
                 state.tray_retry = None;
                 state.set_tray_notice(TrayPanelNotice::None);
@@ -1117,14 +1100,14 @@ impl ModesBinding {
     }
 
     /// Clears the direct-mode retry guard when its own typed completion is processed on the UI thread.
-    pub(super) fn finish_direct_retry(&self, token: &CommandToken) -> bool {
-        self.lock().finish_direct_retry(token)
+    pub(super) fn finish_direct_retry(&mut self, token: &CommandToken) -> bool {
+        self.state.finish_direct_retry(token)
     }
 
     /// The tray panel's pending mode key, the notice of its last mode selection and that notice's sequence from
     /// the shared clock; the view adapter compares the sequence with the preset progress's.
     pub(super) fn tray_feedback(&self) -> (Option<String>, TrayPanelNotice, u64) {
-        let state = self.lock();
+        let state = &self.state;
         (
             state
                 .tray_pending
@@ -1142,15 +1125,15 @@ impl ModesBinding {
     }
 
     /// Drops the tray panel's pending mode, notice, retry and strength memory when the target or attempt changes.
-    pub(super) fn clear_tray(&self) {
-        let mut state = self.lock();
+    pub(super) fn clear_tray(&mut self) {
+        let state = &mut self.state;
         state.clear_tray();
     }
 
     /// The stable key of the failed tray mode selection the panel's Retry may repeat, while the confirmed
     /// snapshot still offers that mode.
     pub(super) fn tray_retry_key(&self) -> Option<String> {
-        let state = self.lock();
+        let state = &self.state;
         let key = state.tray_retry?.tray_key()?;
         state.mode_offered(key).then(|| key.to_owned())
     }
@@ -1158,7 +1141,7 @@ impl ModesBinding {
     /// Repeat the original selection, even when a different strength of the same mode
     /// was confirmed while this command was pending. A new tile click still uses the catalog.
     pub(super) fn repeat_tray_selection(
-        &self,
+        &mut self,
         window: &AppWindow,
         panel: TrayPanelRequest,
         epoch: u64,
@@ -1167,7 +1150,7 @@ impl ModesBinding {
             return false;
         };
         let selection = {
-            let mut state = self.lock();
+            let state = &mut self.state;
             let Some(selection) = state.tray_retry else {
                 return false;
             };
@@ -1198,8 +1181,8 @@ impl ModesBinding {
     }
 
     /// Records a refusal of a tray mode selection that never reached the session.
-    pub(super) fn tray_refused(&self) {
-        let mut state = self.lock();
+    pub(super) fn tray_refused(&mut self) {
+        let state = &mut self.state;
         state.set_tray_notice(TrayPanelNotice::ModeRejected);
         state.tray_retry = None;
     }
@@ -1213,7 +1196,7 @@ impl ModesBinding {
     /// the one session. Selecting the already confirmed mode, an unknown key or a missing confirmed state sends no
     /// frame. Returns whether the request was accepted.
     pub(super) fn choose_tray_mode(
-        &self,
+        &mut self,
         window: &AppWindow,
         request: TrayPanelRequest,
         epoch: u64,
@@ -1222,7 +1205,7 @@ impl ModesBinding {
             return false;
         };
         let mode_request = {
-            let mut state = self.lock();
+            let state = &mut self.state;
             if state.tray_pending.is_some() || state.deferred_retry.is_some() {
                 return false;
             }
@@ -1267,8 +1250,8 @@ impl ModesBinding {
     }
 
     /// Clears a tray pending selection that still matches `request` and shows its failure.
-    fn fail_tray(&self, request: &TrayPanelRequest, selection: ModeRequest) {
-        let mut state = self.lock();
+    fn fail_tray(&mut self, request: &TrayPanelRequest, selection: ModeRequest) {
+        let state = &mut self.state;
         if state
             .tray_pending
             .as_ref()
@@ -1285,7 +1268,7 @@ impl ModesBinding {
     /// The page keeps showing the confirmed snapshot: only a fresh snapshot that reports the request changes a tile,
     /// a row or the scale. A refusal before any frame is the "kept its previous value" banner; a write the device did
     /// not confirm says the current value is unknown.
-    fn submit(&self, window: &AppWindow, request: ModeRequest, retry: Option<CommandToken>) {
+    fn submit(&mut self, window: &AppWindow, request: ModeRequest, retry: Option<CommandToken>) {
         let _ = self.submit_for(window, request, retry, None);
     }
 
@@ -1295,14 +1278,14 @@ impl ModesBinding {
     /// recorded only when the session accepted the command, and a failed command clears it and sets the notice.
     /// Returns whether the session accepted the command (refusals before any frame return `false`).
     fn submit_for(
-        &self,
+        &mut self,
         window: &AppWindow,
         request: ModeRequest,
         retry: Option<CommandToken>,
         tray: Option<TrayModeSubmission>,
     ) -> bool {
         let retrying = retry.is_some();
-        let generation = self.lock().generation;
+        let generation = self.state.generation;
         let Some(handle) = self.session.handle() else {
             if let Some(tray) = &tray {
                 self.fail_tray(&tray.request, request);
@@ -1311,11 +1294,14 @@ impl ModesBinding {
         };
         let new_main_command = retry.is_none() && tray.is_none();
         let token = retry.unwrap_or_else(|| {
-            self.banner
-                .submit(generation, RetryAction::ModeSelection(request))
+            let action = match request {
+                ModeRequest::SoundMode(setting) if tray.is_none() => RetryAction::Mode(setting),
+                _ => RetryAction::ModeSelection(request),
+            };
+            self.banner.submit(generation, action)
         });
         if new_main_command {
-            let deferred = self.lock().deferred_retry.take();
+            let deferred = self.state.deferred_retry.take();
             if let Some(deferred) = deferred {
                 // The newer main-window selection is the user's latest intent; the deferred Retry
                 // must not be sent after it or overwrite its confirmed state.
@@ -1326,7 +1312,7 @@ impl ModesBinding {
             Ok(pending) => {
                 let command = pending.id();
                 let tray_submission = tray.map(|tray| {
-                    let mut state = self.lock();
+                    let state = &mut self.state;
                     let operation = state.next_operation;
                     state.next_operation += 1;
                     let pending = TrayPendingMode {
@@ -1344,52 +1330,28 @@ impl ModesBinding {
                     pending
                 });
                 if retrying && tray_submission.is_none() {
-                    let mut state = self.lock();
+                    let state = &mut self.state;
                     state.retry_in_flight = Some(token.clone());
                 }
                 let dispatch = Arc::clone(&self.dispatch);
-                let tray_state = tray_submission.map(|pending| (Arc::clone(&self.state), pending));
                 self.runtime.spawn(async move {
                     let (result, snapshot_revision) =
                         pending.wait_with_admission_and_revision().await;
-                    let tone = super::banner::tone_of_outcome(&result);
-                    let epoch = token.epoch();
-                    let mut finished = tray_state.is_none();
-                    let mut stale_for_newer = false;
-                    if let Some((state, tray_pending)) = &tray_state {
-                        // The command's own typed completion settles this exact pending selection; this
-                        // shared state is the tray view's source, so it is updated even when the write ended
-                        // without a new snapshot. A stale result of another request changes nothing.
-                        let mut state = state.lock().unwrap_or_else(|poison| poison.into_inner());
-                        let completion =
-                            state.finish_tray_command(tray_pending, &result, snapshot_revision);
-                        match completion {
-                            TrayCompletion::Confirmed { .. } | TrayCompletion::Failed => {
-                                finished = true;
-                            }
-                            TrayCompletion::Ignored => {
-                                stale_for_newer = state.tray_pending.is_some();
-                            }
-                        }
-                    }
-                    if finished && let Some((_, tray_pending)) = &tray_state {
-                        // The tray view changed without a new session snapshot (an unconfirmed write keeps the
-                        // connection Ready): the panel must re-read `tray_panel_view` on this event.
-                        dispatch(Event::TrayModeFinished {
-                            epoch: tray_pending.epoch,
-                            generation: tray_pending.generation,
-                            key: tray_pending.key.clone(),
-                            snapshot_revision,
-                        });
-                    }
-                    if !stale_for_newer {
-                        dispatch(Event::ModeFinished {
-                            epoch,
+                    let event = match tray_submission {
+                        Some(submitted) => Event::TrayModeFinished {
                             token,
-                            tone,
+                            pending: Box::new(submitted),
+                            result: Box::new(result),
                             snapshot_revision,
-                        });
-                    }
+                        },
+                        None => Event::ModeFinished {
+                            epoch: token.epoch(),
+                            token,
+                            tone: super::banner::tone_of_outcome(&result),
+                            snapshot_revision,
+                        },
+                    };
+                    dispatch(event);
                 });
                 true
             }
@@ -3356,7 +3318,7 @@ mod tests {
         let dispatch: Dispatch = Arc::new(move |event| {
             let _ = sender.send(event);
         });
-        let modes = ModesBinding::new(
+        let mut modes = ModesBinding::new(
             session,
             tokio::runtime::Handle::current(),
             BannerBinding::new(),
@@ -3414,7 +3376,16 @@ mod tests {
             .await
             .expect("the tray command reports its completion")
             .expect("the event channel stays open");
-        assert!(matches!(event, Event::TrayModeFinished { .. }));
+        let Event::TrayModeFinished {
+            pending,
+            result,
+            snapshot_revision,
+            ..
+        } = event
+        else {
+            panic!("expected the tray completion");
+        };
+        assert!(modes.tray_finished(&pending, &result, snapshot_revision));
         let (pending, notice, _) = modes.tray_feedback();
         assert_eq!(
             None, pending,
@@ -3423,7 +3394,7 @@ mod tests {
         assert_eq!(TrayPanelNotice::None, notice);
         assert_eq!(
             Some("Transparency".to_owned()),
-            modes.lock().confirmed_mode_key(),
+            modes.state.confirmed_mode_key(),
             "the newer Transparency snapshot keeps display priority over the older Normal outcome"
         );
         assert_eq!(None, modes.tray_retry_key());

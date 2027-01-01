@@ -75,9 +75,7 @@ impl WindowSession {
                 *epoch == token.epoch() && self.accepts_command(token)
             }
             Event::FactoryPresetFinished { token, .. } => self.accepts_command(token),
-            Event::TrayModeFinished {
-                epoch, generation, ..
-            } => self.current(*epoch) && *generation == self.generation,
+            Event::TrayModeFinished { token, .. } => self.accepts_command(token),
             Event::AudioFinished { token, report, .. } => {
                 audio == Some(token)
                     && self.accepts_command(token)

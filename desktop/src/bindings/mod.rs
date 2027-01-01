@@ -71,14 +71,11 @@ enum Event {
         tone: Option<banner::FailureTone>,
         snapshot_revision: u64,
     },
-    /// A tray-panel sound-mode command reached its typed end: the session confirmed it, refused it or did not
-    /// confirm it. An unconfirmed write can leave the connection `Ready` without publishing a new snapshot, so
-    /// this event is what tells W7 to re-read `tray_panel_view()` and republish the panel.
+    /// Only the UI owner settles tray requests after checking their target.
     TrayModeFinished {
-        epoch: u64,
-        generation: u64,
-        key: String,
-        /// The confirmed state revision the command completed on; see [`Self::ModeFinished`].
+        token: banner::CommandToken,
+        pending: Box<sound_modes::TrayPendingMode>,
+        result: Box<openscl4_session::CommandResult>,
         snapshot_revision: u64,
     },
     /// Applying a saved profile or a quick preset finished. Only a preset can receive an applied mark.

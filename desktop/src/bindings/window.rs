@@ -545,7 +545,6 @@ fn start(
         #[cfg(test)]
         tray_menu_presets: Vec::new(),
         pending_forget: None,
-        dispatch,
         runtime,
     };
     BACKEND.with(|cell| *cell.borrow_mut() = Some(backend));
@@ -942,8 +941,6 @@ struct Backend {
     /// The saved record whose session the worker is releasing before its catalog write; the record is removed from
     /// the catalog only when the worker confirms the release.
     pending_forget: Option<RedactedMac>,
-    /// Delivers worker and binding completions to the backend on the event-loop thread.
-    dispatch: Dispatch,
     runtime: tokio::runtime::Runtime,
 }
 
@@ -17903,7 +17900,8 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             let event = events
                 .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
                 .expect("the real A3062 mode command reports its typed completion");
-            if matches!(&event, Event::TrayModeFinished { key, .. } if key == "Transparency") {
+            if matches!(&event, Event::TrayModeFinished { pending, .. } if pending.key == "Transparency")
+            {
                 break event;
             }
             queued.push(event);

@@ -22,7 +22,7 @@ fn old_mode_completion_cannot_change_a_new_ready_generation() {
     assert!(tray_generation() > generation);
     release.send(()).expect("old response released");
     let end = wait_event(&events, "old mode result", |event| {
-        matches!(event, Event::ModeFinished { .. })
+        matches!(event, Event::TrayModeFinished { .. })
     });
     dispatch(end);
     let settled = tray_panel_view();

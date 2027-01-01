@@ -5,8 +5,8 @@
 //! adds no public surface and changes no behavior.
 
 use openscl4_lib::{client::groups::SettingGroup, settings::SettingId};
-use openscl4_models::{DeviceState, ModelDriver, SoundModeSetting};
-use openscl4_session::{ConnectionState, SessionCommand, SessionView};
+use openscl4_models::{DeviceState, ModelDriver};
+use openscl4_session::{ConnectionState, SessionView};
 use openscl4_transport::RedactedMac;
 use slint::{ComponentHandle, ModelRc, VecModel};
 
@@ -20,7 +20,7 @@ use crate::bindings::{
     app_preferences::{Preferences, Republish},
     app_settings::{CaseFeature, RowEdit},
     app_transfer,
-    banner::{self, CommandToken, RetryAction, tone_of_outcome},
+    banner::{CommandToken, RetryAction, tone_of_outcome},
     devices::{self, DeviceEntry},
     dialog_rows,
     preset_library::LibraryBinding,
@@ -232,15 +232,27 @@ impl Backend {
                 self.publish_overview();
             }
             Event::TrayModeFinished {
-                generation,
-                key,
+                token,
+                pending,
+                result,
                 snapshot_revision,
-                ..
             } => {
+                if !self
+                    .modes
+                    .tray_finished(&pending, &result, snapshot_revision)
+                {
+                    return;
+                }
                 self.target.observe_completion(snapshot_revision);
-                tracing::debug!("the tray mode command for {key} finished");
-                if self.modes.tray_finished(&window, generation).is_some() {
-                    self.publish_latest_snapshot();
+                match tone_of_outcome(&result) {
+                    None => {
+                        self.publish_latest_snapshot();
+                        self.banner.succeed(&window, token);
+                    }
+                    Some(tone) => {
+                        self.banner.fail(&window, token, tone);
+                        self.retire_unoffered_mode_retry();
+                    }
                 }
             }
             // The Add dialog's results. The dialog owns the request token, so a result of a request it already
@@ -566,7 +578,10 @@ impl Backend {
         let Some(setting) = scale_setting(position) else {
             return;
         };
-        self.submit_mode(setting);
+        if let Some(window) = self.window() {
+            self.modes.set_scale(&window, setting);
+            self.render_tray();
+        }
     }
 
     /// The Settings page's theme choice: saved, applied to the window and the system title bar, and the device art
@@ -1335,44 +1350,6 @@ impl Backend {
 
     fn library(&mut self) -> &mut LibraryBinding {
         &mut self.library
-    }
-
-    fn submit_mode(&mut self, setting: SoundModeSetting) {
-        if let Some(token) = self.modes.take_deferred_retry_token() {
-            if let Some(window) = self.window() {
-                // The main window's new scale choice is newer than a Retry waiting behind a pending preset.
-                self.banner.abandon_token(&window, &token);
-            }
-            self.render_tray();
-        }
-        let Some(handle) = self.target.session.handle() else {
-            return;
-        };
-        let generation = self.target.generation;
-        let token = self.banner.submit(generation, RetryAction::Mode(setting));
-        match handle.dispatch_in_generation(SessionCommand::SetSoundMode(setting), generation) {
-            Ok(pending) => {
-                let dispatch = self.dispatch.clone();
-                let epoch = token.epoch();
-                self.runtime.spawn(async move {
-                    let (result, snapshot_revision) =
-                        pending.wait_with_admission_and_revision().await;
-                    dispatch(Event::ModeFinished {
-                        epoch,
-                        token,
-                        tone: tone_of_outcome(&result),
-                        snapshot_revision,
-                    });
-                });
-            }
-            Err(error) => {
-                if let Some(window) = self.window() {
-                    self.banner
-                        .fail(&window, token, banner::tone_of_dispatch_error(&error));
-                }
-                tracing::debug!("the window refused the sound-mode command: {error:?}");
-            }
-        }
     }
 
     /// The user closed the window. While the notification area hosts the icon the app and its session stay there;
