@@ -3,6 +3,19 @@ import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Icon } from "basics.slint";
 
+// The drop-down's own geometry, so a row that must decide whether the field still fits beside its label measures
+// the value with the paddings the field draws it with (#623).
+export global SelectRules {
+    out property <length> inset-left: 14px;
+    out property <length> inset-right: 12px;
+    out property <length> gap: 10px;
+    out property <length> chevron: 16px;
+    // The width the field needs to draw a value of this text width in full.
+    public pure function value-width(text-width: length) -> length {
+        return text-width + inset-left + inset-right + gap + chevron;
+    }
+}
+
 export component Select inherits Rectangle {
     in property <[string]> model;
     in property <int> current-index: -1;
@@ -12,6 +25,8 @@ export component Select inherits Rectangle {
     private property <int> highlighted;
     private property <bool> popup-focused;
     private property <bool> focused: keys.has-focus || popup-focused;
+    // The width the field needs to draw its current value in full.
+    out property <length> value-width: SelectRules.value-width(value-text.preferred-width);
     min-height: 40px;
     min-width: 160px;
     vertical-stretch: 0;
@@ -42,10 +57,10 @@ export component Select inherits Rectangle {
     }
 
     HorizontalLayout {
-        padding-left: 14px;
-        padding-right: 12px;
-        spacing: 10px;
-        Text {
+        padding-left: SelectRules.inset-left;
+        padding-right: SelectRules.inset-right;
+        spacing: SelectRules.gap;
+        value-text := Text {
             text: root.model[root.current-index];
             color: Theme.text;
             font-size: Theme.font-body;
@@ -56,8 +71,8 @@ export component Select inherits Rectangle {
         Icon {
             source: Icons.chevron-down;
             tint: Theme.primary;
-            width: 16px;
-            height: 16px;
+            width: SelectRules.chevron;
+            height: SelectRules.chevron;
             y: (parent.height - self.height) / 2;
         }
     }

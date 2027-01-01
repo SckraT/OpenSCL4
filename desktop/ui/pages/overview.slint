@@ -2,6 +2,7 @@
 // the theme's size tokens and the shared components; the SoundcoreNext source of those primitives is recorded in
 // docs/history/upstream.md.
 import { Theme } from "../theme.slint";
+import { GridRules } from "../layout_rules.slint";
 import { Icons } from "../icons.slint";
 import { AppState, Actions, Page, Battery, BlockKind, OverviewBlockData, LayoutBlock, PresetItem, QuickToggle } from "../types.slint";
 import { Icon, Button, ButtonKind, Chip, IconButton, TextLink, Toggle, Panel, PanelHeading, Banner, Stack, Row, BodyText, CaptionText } from "../components/basics.slint";
@@ -279,9 +280,9 @@ component QuickTogglesPanel inherits Panel {
     // row has room for it instead of taking a row of its own.
     private property <int> count: root.toggles.length + 1;
     // The grid's width is the panel's content: the panel's own inner padding is on both sides.
-    private property <length> grid-width: root.width - 2 * root.inner-padding;
-    private property <int> columns: max(1, min(count, floor((grid-width + gap) / min-cell-width)));
-    private property <length> cell-width: min(max-cell-width, (grid-width - (columns - 1) * gap) / columns);
+    private property <length> grid-width: GridRules.content-width(root.width, root.inner-padding);
+    private property <int> columns: GridRules.columns-for(count, grid-width, gap, min-cell-width);
+    private property <length> cell-width: GridRules.bounded-cell-width(grid-width, gap, columns, max-cell-width);
     // its own landmark, so the panel and its cells can be told apart from the device hero
     accessible-role: region;
     accessible-label: @tr("Quick toggles");
@@ -295,7 +296,7 @@ component QuickTogglesPanel inherits Panel {
             font-weight: 600;
         }
         toggles-grid := Rectangle {
-            height: ceil(count / columns) * (cell-height + gap) - gap;
+            height: GridRules.grid-height(count, columns, cell-height, gap);
             for toggle[i] in root.toggles: ToggleCell {
                 text: toggle.label;
                 selected: toggle.on;

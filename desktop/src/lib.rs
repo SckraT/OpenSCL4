@@ -34,6 +34,8 @@ mod system_settings;
 #[cfg(test)]
 mod test_window;
 pub mod tray_window;
+#[cfg(test)]
+mod ui_kit_layout;
 mod view;
 mod window_chrome;
 
