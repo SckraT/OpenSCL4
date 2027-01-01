@@ -27,11 +27,68 @@ function Import-ScenarioFunctions([string]$path, [string[]]$names) {
 
 
 APP_FUNCTIONS = IMPORT_FUNCTIONS + r"""
-$path = 'scripts/pilot-app-check.ps1'
+$path = 'scripts/desktop-app-check.ps1'
+. './scripts/desktop-session-events.ps1'
+. './scripts/windows-uia-guard.ps1'
 """
 
 
 class WindowsUiaTargetTests(unittest.TestCase):
+    @unittest.skipUnless(PWSH, "PowerShell is required for the Windows UIA script tests")
+    def test_log_filter_and_debug_overrides_are_absent_during_the_run_then_restored(self):
+        source = r"""
+$ErrorActionPreference = 'Stop'
+. './scripts/windows-uia-guard.ps1'
+$env:RUST_LOG = 'off'
+$env:OPENSCL4_TEST_FAULT_DIR = 'caller'
+Remove-Item Env:OPENSCL4_TEST_OPENER -ErrorAction SilentlyContinue
+$previous = Get-WindowsUiaEnvironment
+Set-WindowsUiaEnvironment $previous -Clear
+foreach ($name in $previous.Keys) {
+    if ($null -ne [Environment]::GetEnvironmentVariable($name, 'Process')) {
+        throw "$name is still present. An empty RUST_LOG suppresses the session events."
+    }
+}
+$env:OPENSCL4_TEST_OPENER = 'virtual'
+Set-WindowsUiaEnvironment $previous
+if ($env:RUST_LOG -ne 'off' -or $env:OPENSCL4_TEST_FAULT_DIR -ne 'caller' -or
+    $null -ne [Environment]::GetEnvironmentVariable('OPENSCL4_TEST_OPENER', 'Process')) {
+    throw 'The inherited log filter or absent opener was not restored.'
+}
+"""
+        self.run_ps(source)
+
+    @unittest.skipUnless(PWSH, "PowerShell is required for the Windows UIA script tests")
+    def test_tray_fault_injection_keeps_the_callers_files_and_environment(self):
+        source = r"""
+$ErrorActionPreference = 'Stop'
+. './scripts/windows-uia-guard.ps1'
+$env:OPENSCL4_TEST_FAULT_DIR = 'caller'
+$env:OPENSCL4_TEST_EXPORT_PATH = 'caller.zip'
+$env:RUST_LOG = 'off'
+$previous = Get-WindowsUiaEnvironment
+if ($previous.OPENSCL4_TEST_FAULT_DIR -ne 'caller' -or
+    $previous.OPENSCL4_TEST_EXPORT_PATH -ne 'caller.zip' -or $previous.RUST_LOG -ne 'off') {
+    throw 'The scenario lost inherited environment values'
+}
+$one = New-WindowsUiaTempDirectory -Parent $PWD.Path
+$two = New-WindowsUiaTempDirectory -Parent $PWD.Path
+if ($one -eq $two -or (Split-Path -Parent $one) -ne $PWD.Path -or
+    (Test-Path -LiteralPath (Join-Path $one 'drop')) -or
+    (Test-Path -LiteralPath (Join-Path $one 'recover'))) {
+    throw 'The fault triggers share a caller or another scenario directory'
+}
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "scripts").mkdir()
+            shutil.copy(ROOT / "scripts/windows-uia-guard.ps1", root / "scripts")
+            for name in ("drop", "recover"):
+                (root / name).write_text("caller", encoding="utf-8")
+            self.run_ps(source, cwd=root)
+            for name in ("drop", "recover"):
+                self.assertEqual("caller", (root / name).read_text(encoding="utf-8"))
+
     @unittest.skipUnless(PWSH, "PowerShell is required for the Windows UIA script tests")
     def test_layout_rows_keep_dialog_order_across_clipped_views(self):
         source = r"""
@@ -104,7 +161,7 @@ $main = $tree.Find({
     param($node)
     $node -is [System.Management.Automation.Language.TryStatementAst] -and
     $null -ne $node.Finally -and $node.Finally.Extent.Text.Contains('-Processes @(') -and
-    $node.Finally.Extent.Text.Contains('$previousEnvironment.Keys')
+    $node.Finally.Extent.Text.Contains('Set-WindowsUiaEnvironment $previousEnvironment')
 }, $true)
 $start = $text.IndexOf('$process = $savedProcess')
 $before = [scriptblock]::Create($text.Substring($start, $main.Extent.StartOffset - $start))
@@ -129,7 +186,7 @@ $process = New-TestProcess 99
 $devicesProcess = New-TestProcess 98
 $libraryConfig = 'caller-library'
 $devicesConfig = 'caller-devices'
-$env:OPENSCL4_PILOT_TEST_OPEN_URI_PATH = 'caller-issue.txt'
+$env:OPENSCL4_TEST_OPEN_URI_PATH = 'caller-issue.txt'
 $TrayOnly = $true
 & {
     $configDirectory = 'scenario-config'
@@ -137,11 +194,11 @@ $TrayOnly = $true
     . $before
     $crumbProcess = New-TestProcess 31
     $crumbConfig = 'scenario-crumb'
-    $env:OPENSCL4_PILOT_TEST_OPEN_URI_PATH = 'scenario-issue.txt'
+    $env:OPENSCL4_TEST_OPEN_URI_PATH = 'scenario-issue.txt'
     . $cleanup
 }
 if (($killed -join ',') -ne '31' -or ($removed -join ',') -ne 'scenario-crumb,scenario-config' -or
-    $env:OPENSCL4_PILOT_TEST_OPEN_URI_PATH -ne 'caller-issue.txt') {
+    $env:OPENSCL4_TEST_OPEN_URI_PATH -ne 'caller-issue.txt') {
     throw "Cleanup crossed scope boundaries: killed=$($killed -join ',') removed=$($removed -join ',')"
 }
 
@@ -177,7 +234,7 @@ if (($killed -join ',') -ne '45' -or ($removed -join ',') -ne 'scenario-ring') {
     def test_tray_restore_requires_a_clean_second_exit_and_rebinds_the_capture(self):
         source = r"""
 Import-ScenarioFunctions $path @('Invoke-TrayRestoreScenario', 'Remove-OwnedAppResources')
-Add-Type 'public static class PilotApp { public static bool IsWindowVisible(System.IntPtr hwnd) { return false; } }'
+Add-Type 'public static class DesktopNative { public static bool IsWindowVisible(System.IntPtr hwnd) { return false; } }'
 $Language = 'en'
 $ExePath = 'fixture.exe'
 $window = 'stale library window'
@@ -205,7 +262,7 @@ function Start-Process($FilePath, $ArgumentList, [switch]$PassThru, [switch]$NoN
         Set-Content -LiteralPath $RedirectStandardError -Value ''
         $logs = Join-Path (Split-Path $RedirectStandardError) 'logs'
         New-Item -ItemType Directory -Path $logs | Out-Null
-        Set-Content -LiteralPath (Join-Path $logs 'openscl4.log') -Value 'the pilot session opened'
+        Set-Content -LiteralPath (Join-Path $logs 'openscl4.log') -Value 'INFO openscl4_desktop::session: running event="opened"'
         $fake = [pscustomobject]@{ Id = 31; HasExited = $false; ExitCode = 0 }
     } else {
         $fake = [pscustomobject]@{ Id = 55; HasExited = $script:secondExited; ExitCode = $script:secondCode }
@@ -220,6 +277,7 @@ foreach ($case in @(@{ Exited = $true; Code = 0 }, @{ Exited = $true; Code = 7 }
     $script:outcomes = @{}
     $script:captured = $false
     Invoke-TrayRestoreScenario
+    if (-not $script:outcomes['the restore opened no second session']) { throw 'The session opening was missed' }
     if (-not $script:captured -or -not $script:outcomes['a second start restores the hidden window']) {
         throw 'The restored window was not captured'
     }
@@ -299,7 +357,7 @@ $created = $false
 $held = [System.Threading.Mutex]::new($true, $name, [ref]$created)
 if (-not $created) { $held.Dispose(); throw 'The Windows UIA desktop is in use.' }
 try {
-    foreach ($scenario in 'scripts/pilot-app-check.ps1', 'scripts/tray-panel-check.ps1') {
+    foreach ($scenario in 'scripts/desktop-app-check.ps1', 'scripts/tray-panel-check.ps1') {
         # A separate PowerShell must reject the run before it tries to find the test executable.
         $output = & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File $scenario -ExePath $exe 2>&1
         if ($LASTEXITCODE -eq 0 -or ($output -join ' ') -notmatch 'Another OpenSCL4 UI Automation run is active') {
@@ -355,9 +413,10 @@ try {
             scripts = fixture / "scripts"
             scripts.mkdir()
             for name in (
-                "pilot-app-check.ps1",
+                "desktop-app-check.ps1",
                 "tray-panel-check.ps1",
                 "tray-check-helpers.ps1",
+                "desktop-session-events.ps1",
                 "uia-postconditions.ps1",
             ):
                 shutil.copyfile(ROOT / "scripts" / name, scripts / name)
@@ -379,7 +438,11 @@ $ErrorActionPreference = 'Stop'
 if (Set-WindowsUiaForeground ([IntPtr]::Zero) 31) {
     throw 'The focus helper accepted a zero window handle.'
 }
-foreach ($scriptPath in 'scripts/pilot-app-check.ps1', 'scripts/tray-panel-check.ps1') {
+foreach ($scenario in @(
+    @{ Path = 'scripts/desktop-app-check.ps1'; Native = 'DesktopNative'; Input = { [DesktopNative]::TapKey([IntPtr]::Zero, 31, 0x09) } },
+    @{ Path = 'scripts/tray-panel-check.ps1'; Native = 'TrayNative'; Input = { [TrayNative]::Key(0, 0x09) } }
+)) {
+    $scriptPath = $scenario.Path
     $tokens = $null
     $errors = $null
     $ast = [System.Management.Automation.Language.Parser]::ParseFile(
@@ -392,7 +455,7 @@ foreach ($scriptPath in 'scripts/pilot-app-check.ps1', 'scripts/tray-panel-check
     }, $true)
     # Resolve user32 to an unavailable library even on Windows. The zero-handle rejection runs before Win32.
     Add-Type -TypeDefinition ($nativeSource.Value.Replace('user32.dll', 'OpenSCL4.Tests.UnavailableUser32.dll'))
-    $native = if ($scriptPath -like '*pilot*') { [PilotApp] } else { [TrayNative] }
+    $native = [type]$scenario.Native
     $mainTitle = 'Settings ' + [char]0x2014 + ' OpenSCL4'
     if (-not $native::MatchesMainWindow(31, 31, 'Window Class', $mainTitle)) {
         throw "$scriptPath rejected the main window"
@@ -404,8 +467,7 @@ foreach ($scriptPath in 'scripts/pilot-app-check.ps1', 'scripts/tray-panel-check
         throw "$scriptPath accepted a console, another process, the panel or an unrelated title"
     }
     try {
-        if ($scriptPath -like '*pilot*') { $native::TapKey([IntPtr]::Zero, 31, 0x09) }
-        else { $native::Key(0, 0x09) }
+        & $scenario.Input
         throw "$scriptPath did not reject keyboard input without a target"
     } catch {
         if ($_.Exception.InnerException -isnot [InvalidOperationException] -or

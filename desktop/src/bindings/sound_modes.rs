@@ -1400,7 +1400,7 @@ impl ModesBinding {
                 if let Some(tray) = &tray {
                     self.fail_tray(&tray.request, request);
                 }
-                tracing::debug!("the pilot refused the sound-mode change: {error:?}");
+                tracing::debug!("the window refused the sound-mode change: {error:?}");
                 false
             }
         }
@@ -1523,13 +1523,13 @@ mod tests {
     };
 
     use super::*;
-    use crate::pilot::test_fixtures::{a3949_state, a3954_state, state_from_fixture};
+    use crate::bindings::test_fixtures::{a3949_state, a3954_state, state_from_fixture};
     use openscl4_lib::client::sound_mode::ambient_mode_choices;
 
     /// The groups the settings binding passes to the live sound-page publication for a confirmed state, without a
     /// readout: the shared catalog's groups plus the About page the window fills from the confirmed identity.
     fn settings_page_groups(state: &DeviceState) -> Vec<SettingGroup> {
-        crate::pilot::app_settings::page_groups(
+        crate::bindings::app_settings::page_groups(
             state,
             &openscl4_lib::client::catalog::Readout::default(),
         )
@@ -3349,7 +3349,7 @@ mod tests {
             TrayPanelAction, TrayPanelNotice, TrayPanelRequest, TrayPanelStamp,
         };
 
-        let window = crate::pilot::test_fixtures::headless_window();
+        let window = crate::bindings::test_fixtures::headless_window();
         let handle = SessionRunner::start_with_policy(
             VirtualSoundcoreDevice,
             target(),

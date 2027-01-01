@@ -1,6 +1,6 @@
 //! The release-window backend: session and catalog callbacks, page bindings and installed actions.
 //!
-//! This is a structural split of the parent module. Everything private to `app_wiring` (the `Backend`
+//! This is a structural split of the parent module. Everything private to `window` (the `Backend`
 //! fields, the device list and the state-publication helpers) is reached through `super`, so the move
 //! adds no public surface and changes no behavior.
 
@@ -15,16 +15,16 @@ use super::{
     overview_fingerprint, overview_rows, panels_fingerprint, publish_confirmed, publish_connection,
     scale_setting, storage_model, with_backend,
 };
-use crate::pilot::{
+use crate::bindings::{
     CLOSE_TIMEOUT, Event, app_catalog,
-    app_library::LibraryBinding,
-    app_modes,
     app_preferences::{Preferences, Republish},
     app_settings::{CaseFeature, RowEdit},
     app_transfer,
     banner::{self, CommandToken, RetryAction, tone_of_outcome},
     devices::{self, DeviceEntry},
     dialog_rows,
+    preset_library::LibraryBinding,
+    sound_modes,
 };
 use crate::{
     Actions, AppState, AppWindow, Connection as ConnectionView, ControlSide, LayoutBlock,
@@ -226,7 +226,7 @@ impl Backend {
                     // watermark beyond this report. Use the same accepted snapshot
                     // for modes, preset cards and edits before enabling Retry.
                     if generation == self.generation
-                        && crate::pilot::commands::confirmed_state(&report.end).is_some()
+                        && crate::bindings::commands::confirmed_state(&report.end).is_some()
                     {
                         self.publish_latest_snapshot();
                     }
@@ -254,7 +254,7 @@ impl Backend {
                     // SOUND section follows the catalog a targeted report (LDAC, alarms) fills (#358).
                     let groups = self.settings.page_groups();
                     self.settings.publish(&window);
-                    app_modes::publish_sound_pages(
+                    sound_modes::publish_sound_pages(
                         &window,
                         self.devices.confirmed.as_ref(),
                         &groups,
@@ -329,7 +329,7 @@ impl Backend {
             // The worker's confirmation that a cancelled attempt or session was released. The window already
             // stopped showing it when it asked, so there is nothing left to change.
             Event::Cancelled => {}
-            // The shell stopped showing the icon: only a window the pilot hid into the notification area has nowhere
+            // The shell stopped showing the icon: only a window hidden in the notification area has nowhere
             // to come back from, so only that window is shown again. A visible, background or hand-minimized window
             // keeps its state and focus. The session is not touched, so the restore never opens a second connection.
             Event::TrayStatus(status) => {
@@ -402,7 +402,7 @@ impl Backend {
         self.eq.publish(&window, view);
         self.modes.publish(&window, view);
         let groups = self.settings.page_groups();
-        app_modes::publish_sound_pages(&window, view.last_confirmed.as_ref(), &groups);
+        sound_modes::publish_sound_pages(&window, view.last_confirmed.as_ref(), &groups);
         self.publish_overview();
         self.publish_panels();
         self.retire_unoffered_mode_retry();
@@ -581,7 +581,7 @@ impl Backend {
     ///
     /// The settings binding publishes the device pages and fills the Sound and effects page from the shared catalog,
     /// the audio binding owns the Equalizer page and the library binding owns the Presets page, so each of those
-    /// shortcuts stays a real navigation. The sound-mode page is not filled here: the pilot presents the sound mode
+    /// shortcuts stays a real navigation. The sound-mode page is not filled here: the window presents the sound mode
     /// on the Overview itself, so its block keeps its shortcut hidden instead of opening an empty page. The Sound and
     /// effects page is a SOUND-section page since #358, so it is named here instead of coming from the device list.
     fn wired_pages(&self) -> Vec<Page> {
@@ -800,7 +800,7 @@ impl Backend {
     /// Chooses whether one on/off setting is a quick toggle of the overview.
     ///
     /// The choice is saved in the settings document's own `quickToggles` entry for the confirmed model, in the
-    /// order the viewer picked, so the release window and the pilot share one list. The ids are filtered through
+    /// order the viewer picked. The ids are filtered through
     /// the shared client rule, so a setting the confirmed device does not report is never saved.
     fn choose_toggle(&mut self, id: &str, on: bool) {
         let Some(confirmed) = self.devices.confirmed else {
@@ -904,7 +904,7 @@ impl Backend {
             RetryAction::Mode(setting) => {
                 let _ =
                     self.modes
-                        .retry(&window, app_modes::ModeRequest::SoundMode(setting), token);
+                        .retry(&window, sound_modes::ModeRequest::SoundMode(setting), token);
                 self.render_tray();
             }
             RetryAction::ModeSelection(request) => {
@@ -927,7 +927,7 @@ impl Backend {
             RetryAction::Preset(name) => {
                 self.library.retry(
                     &window,
-                    super::app_library::LibraryRequest::Preset(name),
+                    super::preset_library::LibraryRequest::Preset(name),
                     token,
                 );
                 // A retried application makes the library busy immediately; republish the tray
@@ -937,7 +937,7 @@ impl Backend {
             RetryAction::Profile(name) => {
                 self.library.retry(
                     &window,
-                    super::app_library::LibraryRequest::Profile(name),
+                    super::preset_library::LibraryRequest::Profile(name),
                     token,
                 );
                 self.render_tray();
@@ -950,7 +950,7 @@ impl Backend {
     fn retry_failed_tray_mode(
         &mut self,
         window: &AppWindow,
-        request: app_modes::ModeRequest,
+        request: sound_modes::ModeRequest,
         token: CommandToken,
     ) -> bool {
         let Some(key) = request.tray_key() else {
@@ -1427,7 +1427,7 @@ impl Backend {
                     self.banner
                         .fail(&window, token, banner::tone_of_dispatch_error(&error));
                 }
-                tracing::debug!("the pilot refused the sound-mode command: {error:?}");
+                tracing::debug!("the window refused the sound-mode command: {error:?}");
             }
         }
     }
@@ -1454,7 +1454,7 @@ impl Backend {
         match window.hide() {
             Ok(()) => true,
             Err(error) => {
-                tracing::warn!("could not hide the pilot window: {error}");
+                tracing::warn!("could not hide the window: {error}");
                 false
             }
         }
@@ -1812,7 +1812,7 @@ impl Backend {
     ///
     /// The request's stamp and action are checked against the current view again, so an action admitted for
     /// another target, attempt or connection generation is never sent. The stable key is resolved against the
-    /// confirmed state through [`app_modes::ModesBinding`] and dispatched to the one session in the shown
+    /// confirmed state through [`sound_modes::ModesBinding`] and dispatched to the one session in the shown
     /// generation; a stale, busy, disabled or already confirmed selection sends no frame. Returns whether the
     /// request was accepted.
     pub(super) fn tray_choose_mode(&mut self, request: TrayPanelRequest) -> bool {
@@ -1839,7 +1839,7 @@ impl Backend {
 
     /// Repeats the failed tray mode selection from the panel's notice as a fresh request of the current view.
     ///
-    /// The key comes from the tray failure recorded by [`app_modes::ModesBinding`], never from the window's
+    /// The key comes from the tray failure recorded by [`sound_modes::ModesBinding`], never from the window's
     /// banner: another command's failure cannot make the panel retry a different command. The request is admitted
     /// again from the current view, so a Retry after a reconnect uses the new generation's stamp; while the retry
     /// is pending a second call sends nothing. Returns whether a retry was started.

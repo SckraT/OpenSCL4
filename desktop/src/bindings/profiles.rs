@@ -1,4 +1,4 @@
-//! The pilot's equalizer profiles and quick presets, kept in the versioned [`ProfileStore`].
+//! The window's equalizer profiles and quick presets, kept in the versioned [`ProfileStore`].
 //!
 //! Only what the card shows is saved: the sound mode, its position when reported, and the equalizer curve.
 //! A stored quick preset uses the OpenSCL4 1.x field spelling (`ambientSoundMode`, `manualNoiseCanceling`,
@@ -13,7 +13,7 @@
 //! written as saved and the session refuses an out-of-range curve before a frame; only the shared band count is
 //! applied to a shorter saved curve.
 //!
-//! The store belongs to the caller: the pilot passes the application configuration directory, and the tests
+//! The store belongs to the caller: the window passes the application configuration directory, and the tests
 //! pass a temporary directory, so no test touches the user's profiles.
 
 use std::borrow::Cow;
@@ -78,7 +78,7 @@ pub(super) enum LibraryError {
 }
 
 impl LibraryError {
-    /// The stable variant of the failure, for the closed pilot's diagnostics.
+    /// The stable variant of the failure, for the window's diagnostics.
     pub(super) fn code(&self) -> String {
         match self {
             Self::Store(error) => format!("ProfileStore({error})"),
@@ -1051,7 +1051,7 @@ mod tests {
 
     #[test]
     fn a_migrated_1_x_preset_uses_the_shared_mode_names() {
-        // the 1.x quick presets store the legacy enum names, not the lower-case ids the pilot writes
+        // the 1.x quick presets store the legacy enum names, not the lower-case ids the window writes
         let values = quick_preset_values(
             &[
                 field(
@@ -1719,7 +1719,7 @@ mod tests {
 
     #[test]
     fn an_import_of_a_model_without_a_visible_curve_is_refused() {
-        // The Motion+ writes its own whole-decibel legacy curve, which this pilot does not store: no file is taken.
+        // The Motion+ writes its own whole-decibel legacy curve, which this desktop does not store: no file is taken.
         let mut library = library(&tempfile::tempdir().expect("temporary directory"));
         assert!(matches!(
             library.import_profiles(ModelDriver::A3116, &[imported("Мой", &VISIBLE_GAINS)]),
@@ -2012,7 +2012,7 @@ mod tests {
         assert!(values.equalizer.is_some(), "the curve is written");
         assert_eq!(
             1, omitted,
-            "the LDAC field is outside the pilot's preset write"
+            "the LDAC field is outside the window's preset write"
         );
 
         // The A3062 confirms the ambient mode but no position: the stored strength stays in the store.

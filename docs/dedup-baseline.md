@@ -2933,7 +2933,7 @@ product-строк (1 370 физических). Выше порога оста�
 product-строки до среза совпадают с физическими; после среза `mod tests` остался на месте.
 
 Блок дословно перенесён в новый приватный модуль
-[`desktop/src/pilot/app_wiring_backend.rs`](../desktop/src/pilot/app_wiring_backend.rs), объявленный
+[`desktop/src/pilot/app_wiring_backend.rs`](https://github.com/SckraT/OpenSCL4/blob/ed1f18ba24c3356b29089fe9d08702b591e83cfc/desktop/src/pilot/app_wiring_backend.rs), объявленный
 внутри `app_wiring.rs` как `#[path = "app_wiring_backend.rs"] mod backend;`. Это дочерний приватный
 модуль, поэтому он видит приватные поля `Backend`, `AppDevices` и свободные помощники родителя
 через `super`; новых зависимостей нет. Шапка нового модуля — 34 строки до `impl Backend {`:
@@ -3019,7 +3019,7 @@ product-файла: `models/src/device_state.rs` (2 093) и `desktop/src/pilot/a
 закрывающей `}` `impl CaseFeature`: типы запросов и их перевод в команды (`SettingRequest`,
 `RowEdit`, `impl SettingRequest` с `setting`, `subject`, `area`, `command`, `SettingCommand`,
 `catalog_command`, `edit_value`, `CaseFeature` и `impl CaseFeature::apply`). Блок лежит в
-[`desktop/src/pilot/app_settings/requests.rs`](../desktop/src/pilot/app_settings/requests.rs):
+[`desktop/src/pilot/app_settings/requests.rs`](https://github.com/SckraT/OpenSCL4/blob/6b53ff245dbfd926ffa1941708122e9c9c7897c1/desktop/src/pilot/app_settings/requests.rs):
 220 product-строк (10 строк шапки: doc-комментарий, 6 импортов и два пустых разделителя; 210 строк
 тела). Второй блок — базовые строки 1594–2078 (485 строк), от doc-комментария `catalog_groups` до
 закрывающей `}` `ldac_availability`: группировка каталога, строки About, построители
@@ -3029,7 +3029,7 @@ product-файла: `models/src/device_state.rs` (2 093) и `desktop/src/pilot/a
 `setting_id_str`, `Side`, `family_setting_id`, `button_side`, `case_language_index`, `row_label`,
 `toggle_row`, `select_row`, `list_row`, `action_row`, `info_row`, `available_quick_toggle_ids`,
 `quick_toggles`, `quick_toggle_view`, `ldac_availability`). Он лежит в
-[`desktop/src/pilot/app_settings/pages.rs`](../desktop/src/pilot/app_settings/pages.rs):
+[`desktop/src/pilot/app_settings/pages.rs`](https://github.com/SckraT/OpenSCL4/blob/6b53ff245dbfd926ffa1941708122e9c9c7897c1/desktop/src/pilot/app_settings/pages.rs):
 501 product-строка (13 строк шапки: doc-комментарий, 9 импортов и пустые разделители; 488 строк
 тела).
 

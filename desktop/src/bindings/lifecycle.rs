@@ -1,15 +1,15 @@
-//! The pilot's serialized session lifecycle.
+//! The window's serialized session lifecycle.
 //!
 //! One background worker owns the open session. Every request goes through it: opening a device (including a
 //! device switch and a repeated connect) first closes the previous session and waits until its transport has
-//! been released, and only then starts the next one. Leaving the pilot closes the session the same way and
+//! been released, and only then starts the next one. Leaving the window closes the session the same way and
 //! waits for the worker to confirm it. A session the window abandons (the record answered as another model) is
 //! closed by the same worker: the window queues the close and never closes a session it only observes. No two
 //! opens overlap and no socket, receiver subscription or session task outlives the session it belongs to.
 //!
 //! The platform transport resolves the saved device before the session exists, so that wait is bounded by
 //! [`OPEN_ATTEMPT_TIMEOUT`] and stays cancellable: a newer open replaces a hung discovery and the final close
-//! abandons it, so neither a retry nor leaving the pilot waits for a platform that never answers.
+//! abandons it, so neither a retry nor leaving the window waits for a platform that never answers.
 //!
 //! The worker publishes each session's snapshot and its typed end to the window through [`Dispatch`]. Every
 //! event carries the open attempt it belongs to, so events from a session that was already closed cannot
@@ -18,24 +18,24 @@
 //! The opener is a seam: the window always talks to this worker, while tests substitute a virtual provider
 //! with injected disconnects instead of the platform transport.
 
+use std::{future::Future, pin::Pin, sync::Arc, time::Duration};
+
+#[cfg(any(debug_assertions, test))]
+use openscl4_transport_mock::ControllableVirtualSoundcoreDevice;
+#[cfg(any(debug_assertions, test))]
 use std::{
-    future::Future,
     path::PathBuf,
-    pin::Pin,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
-    time::Duration,
+    sync::atomic::{AtomicBool, Ordering},
 };
 
 use openscl4_models::{D1202_SERVICE_ID, D1202C_SERVICE_ID, ModelDriver};
-use openscl4_session::{ReconnectPolicy, SessionHandle, SessionRunner};
+use openscl4_session::{
+    ConnectionState, ReconnectPolicy, SessionHandle, SessionRunner, SessionView,
+};
 use openscl4_transport::{ConnectTarget, RedactedMac, TransportError};
 use openscl4_transport_mock::{
-    ControllableVirtualSoundcoreDevice, VirtualA3062, VirtualA3116, VirtualA3330, VirtualA3876,
-    VirtualA3949, VirtualA3949OneEarbud, VirtualA3953, VirtualA3955, VirtualD1202, VirtualD1202C,
-    VirtualD1301, VirtualSoundcoreDevice,
+    VirtualA3062, VirtualA3116, VirtualA3330, VirtualA3876, VirtualA3949, VirtualA3949OneEarbud,
+    VirtualA3953, VirtualA3955, VirtualD1202, VirtualD1202C, VirtualD1301, VirtualSoundcoreDevice,
 };
 use tokio::{
     sync::{mpsc, oneshot},
@@ -55,7 +55,7 @@ pub(super) const OPEN_ATTEMPT_TIMEOUT: Duration = Duration::from_secs(15);
 /// How long a session may take to close before the worker gives up on it and moves on.
 const SESSION_CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// How long the window waits for the worker to confirm the final close when the pilot is left.
+/// How long the window waits for the worker to confirm the final close when the window is left.
 const WORKER_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(6);
 
 /// The typed result of opening a transport for a selected device.
@@ -99,7 +99,7 @@ impl SessionOpener for PlatformOpener {
 /// The debug-only test opener: every entry answers as the virtual responder of its own model.
 ///
 /// The UI Automation scenario selects a saved record through the window's existing catalog and must open it without
-/// Bluetooth; this opener is that substitution. Only the models the pilot's tests replay have a virtual responder (the
+/// Bluetooth; this opener is that substitution. Only the models the window's tests replay have a virtual responder (the
 /// device-settings pages cover the D1301, A3876, A3953, A3955 and A3116 families too), and a saved record of any other
 /// model is refused with [`OpenError::NoVirtualResponder`] instead of being answered as a different device, so the
 /// saved-record path cannot claim a confirmation the record's model did not get. A release build never selects this
@@ -140,19 +140,21 @@ pub(super) fn start_virtual_one_earbud_session(
     ))
 }
 
+#[cfg(any(debug_assertions, test))]
 /// The debug-only controllable fault opener for the UI Automation link-loss scenario.
 ///
 /// A3954 records open [`ControllableVirtualSoundcoreDevice`]; other models answer through the ordinary virtual
 /// responder. While the fault directory contains `drop`, the watcher disconnects the current link and refuses new
 /// connects; while it has no `recover` file the session stays in its recovering state. Writing `recover` lets the
 /// next retry confirm a new link on the same session. The directory comes from
-/// `OPENSCL4_PILOT_TEST_FAULT_DIR`, or the system temp directory's `openscl4-pilot-fault` folder when unset.
+/// `OPENSCL4_TEST_FAULT_DIR`, or the system temp directory's `openscl4-test-fault` folder when unset.
 pub(super) struct VirtualFaultOpener {
     control: ControllableVirtualSoundcoreDevice,
     directory: PathBuf,
     watcher_started: AtomicBool,
 }
 
+#[cfg(any(debug_assertions, test))]
 impl VirtualFaultOpener {
     pub(super) fn new(control: ControllableVirtualSoundcoreDevice, directory: PathBuf) -> Self {
         Self {
@@ -163,14 +165,15 @@ impl VirtualFaultOpener {
     }
 
     pub(super) fn from_env() -> Self {
-        let directory = std::env::var_os("OPENSCL4_PILOT_TEST_FAULT_DIR").map_or_else(
-            || std::env::temp_dir().join("openscl4-pilot-fault"),
+        let directory = std::env::var_os("OPENSCL4_TEST_FAULT_DIR").map_or_else(
+            || std::env::temp_dir().join("openscl4-test-fault"),
             PathBuf::from,
         );
         Self::new(ControllableVirtualSoundcoreDevice::default(), directory)
     }
 }
 
+#[cfg(any(debug_assertions, test))]
 impl SessionOpener for VirtualFaultOpener {
     fn open(&self, entry: &DeviceEntry) -> OpenFuture {
         let model = entry.model;
@@ -195,6 +198,7 @@ impl SessionOpener for VirtualFaultOpener {
     }
 }
 
+#[cfg(any(debug_assertions, test))]
 /// Watches the debug fault directory. `drop` is consumed once to disconnect the current link and fail connects;
 /// creating `recover` clears that failure so the session's own retry opens a new link. No release code selects
 /// this opener.
@@ -212,9 +216,9 @@ async fn watch_fault_files(control: ControllableVirtualSoundcoreDevice, director
             let _ = tokio::fs::remove_file(&drop_file).await;
             drop_handled = true;
             tracing::info!(
-                target: "openscl4_desktop::pilot_fault",
+                target: "openscl4_desktop::test_fault",
                 disconnected,
-                "pilot fault scenario requested a link drop"
+                "the fault scenario requested a link drop"
             );
         } else if !drop_exists {
             drop_handled = false;
@@ -223,8 +227,8 @@ async fn watch_fault_files(control: ControllableVirtualSoundcoreDevice, director
             control.set_connect_failure(false);
             let _ = tokio::fs::remove_file(&recover_file).await;
             tracing::info!(
-                target: "openscl4_desktop::pilot_fault",
-                "pilot fault scenario allows reconnect"
+                target: "openscl4_desktop::test_fault",
+                "the fault scenario allows reconnect"
             );
         }
     }
@@ -246,7 +250,7 @@ async fn open_platform(entry: &DeviceEntry) -> Result<SessionHandle, OpenError> 
 
 /// Starts the virtual responder that answers as `model`, or the typed refusal when this seam has none.
 ///
-/// The responder set is the one the pilot's own tests replay: the Liberty 4 Pro, the Space One Pro, the
+/// The responder set is the one the window's own tests replay: the Liberty 4 Pro, the Space One Pro, the
 /// P20i/P25i/R50i, the P31i/R60i family codes whose public code comes from the discovered service, and the model
 /// families the device-settings pages cover (the D1301 sleep earbuds, the A3876 lights, the A3953 and A3955 Liberty
 /// 4 generations and the A3116 speaker). A registered model without a responder is a real saved device only; the
@@ -406,7 +410,7 @@ impl Lifecycle {
     /// waits for everything before it.
     pub(super) fn open(&self, epoch: u64, entry: DeviceEntry) {
         if self.requests.send(Request::Open { epoch, entry }).is_err() {
-            tracing::debug!("the pilot session worker is gone");
+            tracing::debug!("the device session worker is gone");
         }
     }
 
@@ -414,7 +418,7 @@ impl Lifecycle {
     /// transport release; the window only observes the session, so it never closes the worker's handle itself.
     pub(super) fn close(&self) {
         if self.requests.send(Request::Close).is_err() {
-            tracing::debug!("the pilot session worker is gone");
+            tracing::debug!("the device session worker is gone");
         }
     }
 
@@ -422,7 +426,7 @@ impl Lifecycle {
     /// session that already exists. The window has stopped showing the attempt already, so no event follows.
     pub(super) fn cancel(&self, epoch: u64) {
         if self.requests.send(Request::Cancel { epoch }).is_err() {
-            tracing::debug!("the pilot session worker is gone");
+            tracing::debug!("the device session worker is gone");
         }
     }
 
@@ -430,12 +434,12 @@ impl Lifecycle {
     /// catalog write that follows it cannot run beside a live transport.
     pub(super) fn forget(&self) {
         if self.requests.send(Request::Forget).is_err() {
-            tracing::debug!("the pilot session worker is gone");
+            tracing::debug!("the device session worker is gone");
         }
     }
 
     /// Closes the open session and waits for the worker to confirm the transport was released. Called once,
-    /// when the pilot window is gone.
+    /// when the window is gone.
     pub(super) fn shutdown(self, runtime: &tokio::runtime::Runtime) {
         let (done, finished) = oneshot::channel();
         if self.requests.send(Request::Shutdown(done)).is_err() {
@@ -445,17 +449,20 @@ impl Lifecycle {
         let closed = runtime
             .block_on(async { tokio::time::timeout(WORKER_SHUTDOWN_TIMEOUT, finished).await });
         match closed {
-            Ok(Ok(())) => tracing::debug!("the pilot session worker closed the session"),
+            Ok(Ok(())) => tracing::debug!("the device session worker closed the session"),
             Ok(Err(_)) => {
-                tracing::warn!("the pilot session worker stopped without confirming the close");
+                tracing::warn!("the device session worker stopped without confirming the close");
             }
             Err(_) => {
-                tracing::warn!("the pilot session worker did not close in time");
+                tracing::warn!("the device session worker did not close in time");
                 self.task.abort();
             }
         }
     }
 }
+
+// Stable log target and event fields for both UI Automation scenarios. Message text may change.
+const SESSION_LOG: &str = "openscl4_desktop::session";
 
 /// The worker: opens and closes sessions strictly one after another.
 async fn run(
@@ -486,20 +493,11 @@ async fn run(
                 close_session(&mut active).await;
                 match open_attempt(&mut requests, &opener, &entry, open_timeout).await {
                     OpenAttempt::Finished(Ok(handle)) => {
-                        // The log line is the observable proof the UI Automation scenario uses: one open at a time
-                        // and every opened session closed before the process leaves (see `scripts/pilot-app-check.ps1`).
-                        tracing::info!("the pilot session opened");
-                        let initial = Arc::clone(&*handle.subscribe().borrow());
+                        tracing::info!(target: SESSION_LOG, event = "opened", "device session started");
                         dispatch(Event::Opened {
                             epoch,
                             entry,
                             handle: handle.clone(),
-                        });
-                        // The initial snapshot goes out before the subscription starts, so the window shows
-                        // the session stage in order and never sees an older snapshot of it.
-                        dispatch(Event::ViewChanged {
-                            epoch,
-                            view: initial,
                         });
                         let subscription = subscribe(&handle, epoch, &dispatch);
                         active = Some(Active {
@@ -552,7 +550,7 @@ async fn run(
 }
 
 /// One transport-open attempt: the opener may finish, be replaced by a newer request, or be cancelled
-/// by the pilot closing.
+/// by the window closing.
 enum OpenAttempt {
     /// The opener returned a session or its typed failure.
     Finished(Result<SessionHandle, OpenError>),
@@ -563,7 +561,7 @@ enum OpenAttempt {
     /// The window is forgetting the attempt's record: the discovery future is dropped and the window is told the
     /// record may be removed.
     Forgotten,
-    /// The window left the pilot; the open is abandoned and the close is confirmed.
+    /// On shutdown the worker abandons the open and confirms the close.
     Shutdown(oneshot::Sender<()>),
     /// The window's handle is gone without a final wait; nothing confirms the abandon.
     Abandoned,
@@ -573,7 +571,7 @@ enum OpenAttempt {
 ///
 /// The attempt is bounded by `open_timeout`. A `Shutdown` cancels a hung discovery and confirms the
 /// close, and a newer open replaces it, so an unreachable platform discovery cannot block a retry or
-/// leaving the pilot. The parked future is dropped, which releases whatever the platform transport
+/// leaving the window. The parked future is dropped, which releases whatever the platform transport
 /// holds for an unfinished discovery.
 async fn open_attempt(
     requests: &mut mpsc::UnboundedReceiver<Request>,
@@ -628,12 +626,10 @@ async fn close_session(active: &mut Option<Active>) {
     let _ = subscription.await;
     match tokio::time::timeout(SESSION_CLOSE_TIMEOUT, handle.close()).await {
         Ok(Ok(())) => {
-            // The matching line for the opened log above: the UI Automation scenario asserts that every session the
-            // worker opened is closed before the window process exits.
-            tracing::info!("the pilot session closed");
+            tracing::info!(target: SESSION_LOG, event = "closed", "device session released");
         }
-        Ok(Err(error)) => tracing::debug!("the pilot session ended with {error:?}"),
-        Err(_) => tracing::warn!("the pilot session did not close before its deadline"),
+        Ok(Err(error)) => tracing::debug!("the device session ended with {error:?}"),
+        Err(_) => tracing::warn!("the device session did not close before its deadline"),
     }
 }
 
@@ -641,13 +637,32 @@ async fn close_session(active: &mut Option<Active>) {
 fn subscribe(handle: &SessionHandle, epoch: u64, dispatch: &Dispatch) -> JoinHandle<()> {
     let mut view = handle.subscribe();
     let dispatch = Arc::clone(dispatch);
+    // A retry or a test trigger is not a recovery. Only a confirmed Ready view ends a loss.
+    let mut recovering = false;
+    let mut publish = move |snapshot: Arc<SessionView>| {
+        match snapshot.connection {
+            ConnectionState::Reconnecting { .. } if !recovering => {
+                recovering = true;
+                tracing::info!(target: SESSION_LOG, event = "lost", "device link lost");
+            }
+            ConnectionState::Ready(_) if recovering => {
+                recovering = false;
+                tracing::info!(target: SESSION_LOG, event = "recovered", "device link restored");
+            }
+            _ => {}
+        }
+        dispatch(Event::ViewChanged {
+            epoch,
+            view: snapshot,
+        });
+    };
+    // Hand off the same receiver so no update falls between the initial read and the subscription.
+    let initial = Arc::clone(&view.borrow_and_update());
+    publish(initial);
     tokio::spawn(async move {
         while view.changed().await.is_ok() {
             let snapshot = Arc::clone(&view.borrow_and_update());
-            dispatch(Event::ViewChanged {
-                epoch,
-                view: snapshot,
-            });
+            publish(snapshot);
         }
     })
 }
@@ -657,8 +672,6 @@ mod tests {
     use std::sync::mpsc::{Receiver, channel};
     use std::sync::{Arc, Mutex};
     use std::time::Instant;
-
-    use openscl4_session::ConnectionState;
 
     use super::*;
 
@@ -761,7 +774,7 @@ mod tests {
 
     #[test]
     fn a_close_request_releases_the_workers_session_before_another_open() {
-        let runtime = crate::pilot::build_runtime().expect("the test runtime starts");
+        let runtime = crate::bindings::build_runtime().expect("the test runtime starts");
         let (lifecycle, events) = worker(&runtime);
 
         lifecycle.open(1, saved_entry(ModelDriver::A3062));
@@ -791,13 +804,13 @@ mod tests {
         lifecycle.shutdown(&runtime);
         assert!(
             next.subscribe().borrow().connection.is_terminal(),
-            "leaving the pilot releases the session the worker opened"
+            "leaving the window releases the session the worker opened"
         );
     }
 
     #[test]
     fn a_close_request_without_an_open_session_does_not_stop_the_worker() {
-        let runtime = crate::pilot::build_runtime().expect("the test runtime starts");
+        let runtime = crate::bindings::build_runtime().expect("the test runtime starts");
         let (lifecycle, events) = worker(&runtime);
 
         // A close that raced a failed open has nothing to release; the worker keeps serving its queue.
@@ -812,13 +825,13 @@ mod tests {
         lifecycle.shutdown(&runtime);
         assert!(
             opened.subscribe().borrow().connection.is_terminal(),
-            "leaving the pilot releases the session the worker opened"
+            "leaving the window releases the session the worker opened"
         );
     }
 
     #[test]
     fn a_cancel_request_drops_a_pending_open_and_starts_no_session() {
-        let runtime = crate::pilot::build_runtime().expect("the test runtime starts");
+        let runtime = crate::bindings::build_runtime().expect("the test runtime starts");
         let (dispatch, events) = channel();
         let opener = GatedOpener::new();
         let lifecycle = Lifecycle::spawn(
@@ -852,7 +865,7 @@ mod tests {
 
     #[test]
     fn a_forget_request_releases_the_open_session_before_it_reports_the_record() {
-        let runtime = crate::pilot::build_runtime().expect("the test runtime starts");
+        let runtime = crate::bindings::build_runtime().expect("the test runtime starts");
         let (lifecycle, events) = worker(&runtime);
 
         lifecycle.open(1, saved_entry(ModelDriver::A3062));
@@ -880,7 +893,7 @@ mod tests {
 
     #[test]
     fn a_forget_request_drops_a_pending_open_and_reports_the_record() {
-        let runtime = crate::pilot::build_runtime().expect("the test runtime starts");
+        let runtime = crate::bindings::build_runtime().expect("the test runtime starts");
         let (dispatch, events) = channel();
         let opener = GatedOpener::new();
         let lifecycle = Lifecycle::spawn(
@@ -923,7 +936,7 @@ mod tests {
 
     #[test]
     fn the_one_earbud_debug_opener_confirms_an_a3949_without_its_right_earbud() {
-        let runtime = crate::pilot::build_runtime().expect("the test runtime starts");
+        let runtime = crate::bindings::build_runtime().expect("the test runtime starts");
         let handle = runtime.block_on(async {
             VirtualOneEarbudOpener
                 .open(&saved_entry(ModelDriver::A3949))
@@ -950,17 +963,83 @@ mod tests {
     }
 
     #[test]
+    fn session_log_tracks_a_link_loss_and_real_recovery_inside_one_open() {
+        let directory = tempfile::tempdir().expect("isolated fault directory");
+        let log = directory.path().join("session.log");
+        let writer = std::fs::File::create(&log).expect("log file");
+        // A parallel worker can register a shared callsite first. Install the same global
+        // subscriber the window tests use before routing this thread's events to its own file.
+        let _logs = crate::test_window::captured_logs();
+        let subscriber = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_writer(Mutex::new(writer))
+            .finish();
+        // Keep the worker, the subscription and this test's tracing subscriber on one thread.
+        let _guard = tracing::subscriber::set_default(subscriber);
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("test runtime");
+        let (send, mut views) = mpsc::unbounded_channel();
+        let lifecycle = Lifecycle::spawn(
+            runtime.handle(),
+            VirtualFaultOpener::new(
+                ControllableVirtualSoundcoreDevice::default(),
+                directory.path().to_owned(),
+            ),
+            Arc::new(move |event| {
+                if let Event::ViewChanged { view, .. } = event {
+                    let _ = send.send(view);
+                }
+            }),
+            OPEN_ATTEMPT_TIMEOUT,
+        );
+        let mut wait_for = |ready: bool| {
+            runtime.block_on(async {
+                tokio::time::timeout(Duration::from_secs(15), async {
+                    loop {
+                        let view = views.recv().await.expect("a new session view");
+                        if matches!(view.connection, ConnectionState::Ready(_)) && ready
+                            || matches!(view.connection, ConnectionState::Reconnecting { .. })
+                                && !ready
+                        {
+                            return;
+                        }
+                    }
+                })
+                .await
+                .expect("the session reaches the expected state");
+            });
+        };
+        lifecycle.open(1, saved_entry(ModelDriver::A3954));
+        wait_for(true);
+        std::fs::write(directory.path().join("drop"), b"drop").expect("inject loss");
+        wait_for(false);
+        std::fs::write(directory.path().join("recover"), b"recover").expect("allow reconnect");
+        wait_for(true);
+        lifecycle.shutdown(&runtime);
+
+        let text = std::fs::read_to_string(log).expect("session events");
+        let events: Vec<_> = text
+            .lines()
+            .filter(|line| line.contains("openscl4_desktop::session: "))
+            .filter_map(|line| line.rsplit_once(" event=").map(|(_, code)| code))
+            .collect();
+        assert_eq!(
+            [r#""opened""#, r#""lost""#, r#""recovered""#, r#""closed""#],
+            events.as_slice()
+        );
+    }
+
+    #[test]
     fn the_virtual_fault_debug_opener_recovers_the_same_session_when_recovery_is_allowed() {
         use openscl4_models::SoundModeSetting;
         use openscl4_session::{DispatchError, SessionCommand};
 
-        let runtime = crate::pilot::build_runtime().expect("the test runtime starts");
-        let directory =
-            std::env::temp_dir().join(format!("openscl4-pilot-fault-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&directory);
-        std::fs::create_dir_all(&directory).expect("the fault directory is created");
+        let directory = tempfile::tempdir().expect("isolated fault directory");
+        let runtime = crate::bindings::build_runtime().expect("the test runtime starts");
         let control = ControllableVirtualSoundcoreDevice::default();
-        let opener = VirtualFaultOpener::new(control.clone(), directory.clone());
+        let opener = VirtualFaultOpener::new(control.clone(), directory.path().to_owned());
         let handle = runtime.block_on(async {
             opener
                 .open(&saved_entry(ModelDriver::A3954))
@@ -976,7 +1055,8 @@ mod tests {
         assert_eq!(1, control.connected_links());
 
         // The UIA script writes `drop`: the link ends and its session enters recovery, where writes are refused.
-        std::fs::write(directory.join("drop"), b"drop").expect("the drop trigger is written");
+        std::fs::write(directory.path().join("drop"), b"drop")
+            .expect("the drop trigger is written");
         wait_until("the dropped link to report recovery", || {
             let view = handle.subscribe();
             matches!(
@@ -1012,7 +1092,7 @@ mod tests {
         );
 
         // `recover` lets the next retry open a new link on the same session; no lost command is replayed.
-        std::fs::write(directory.join("recover"), b"recover")
+        std::fs::write(directory.path().join("recover"), b"recover")
             .expect("the recover trigger is written");
         wait_until("the recovered link to confirm Ready", || {
             let view = handle.subscribe();
@@ -1039,6 +1119,5 @@ mod tests {
         runtime
             .block_on(handle.close())
             .expect("the fault session closes");
-        let _ = std::fs::remove_dir_all(&directory);
     }
 }

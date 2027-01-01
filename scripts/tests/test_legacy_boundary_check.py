@@ -53,7 +53,7 @@ PROTECTED_FIXTURE_FILES = {
     "core/crates/fixture/src/lib.rs": "pub fn fixture() {}\n",
     "transports/fixture/src/lib.rs": "pub fn fixture() {}\n",
     "lib/src/client/fixture.rs": "pub fn fixture() {}\n",
-    "desktop/src/pilot/fixture.rs": "pub fn fixture() {}\n",
+    "desktop/src/bindings/fixture.rs": "pub fn fixture() {}\n",
     "android/src/modular/fixture.rs": "pub fn fixture() {}\n",
     "cli/src/fixture.rs": "pub fn fixture() {}\n",
 }
@@ -70,14 +70,6 @@ PROTECTED_FIXTURE_MANIFESTS = (
 
 
 def populate_workspace(root: Path, skip_areas=(), skip_manifests=()) -> None:
-    areas = (
-        "core/crates/",
-        "transports/",
-        "lib/src/client/",
-        "desktop/src/pilot/",
-        "android/src/",
-        "cli/",
-    )
     for relative, text in PROTECTED_FIXTURE_FILES.items():
         if any(relative.startswith(area) for area in skip_areas):
             continue
@@ -149,8 +141,8 @@ class Fixture(unittest.TestCase):
 
 
 class NegativeExamples(Fixture):
-    def test_new_legacy_session_import_from_desktop_pilot_fails(self):
-        relative = "desktop/src/pilot/app_catalog.rs"
+    def test_new_legacy_session_import_from_desktop_bindings_fails(self):
+        relative = "desktop/src/bindings/app_catalog.rs"
         violations = self.violations(
             relative,
             "use openscl4_lib::OpenSCQ30Session;\n"
@@ -185,7 +177,7 @@ class NegativeExamples(Fixture):
         self.assert_violation(violations, relative, 2, "OpenSCQ30Session")
 
     def test_reexported_legacy_session_is_detected(self):
-        relative = "desktop/src/pilot/exports.rs"
+        relative = "desktop/src/bindings/exports.rs"
         violations = self.violations(
             relative,
             "pub use openscl4_lib::OpenSCQ30Session as ExportedSession;\n",
@@ -348,7 +340,7 @@ class NegativeExamples(Fixture):
             "desktop/src/alias.rs",
             "pub use openscl4_lib::DeviceModel as Alias;\n",
         )
-        relative = "desktop/src/pilot/user.rs"
+        relative = "desktop/src/bindings/user.rs"
         violations = self.violations(
             relative,
             "use crate::alias::Alias;\n"
@@ -391,7 +383,7 @@ class NegativeExamples(Fixture):
             "desktop/src/alias.rs",
             "pub use openscl4_lib::DeviceModel as Alias;\n",
         )
-        relative = "desktop/src/pilot/user.rs"
+        relative = "desktop/src/bindings/user.rs"
         violations = self.violations(
             relative,
             "fn f(m: crate::alias::Alias) { let _ = m.device_registry(); }\n",
@@ -602,7 +594,7 @@ class NegativeExamples(Fixture):
             self.root, "desktop/src/catalog.rs",
             f"pub type Alias = ::{OPENSCL4_LIB}::DeviceModel;\n",
         )
-        relative = "desktop/src/pilot/app_catalog.rs"
+        relative = "desktop/src/bindings/app_catalog.rs"
         violations = self.violations(
             relative,
             "use crate::catalog::Alias;\n"
@@ -763,7 +755,7 @@ class NegativeExamples(Fixture):
             "desktop/src/lib.rs",
             "pub mod reexport;\npub use reexport::*;\n",
         )
-        relative = "desktop/src/pilot/devices.rs"
+        relative = "desktop/src/bindings/devices.rs"
         violations = self.violations(relative, "use crate::Failure;\n")
         self.assert_violation(violations, relative, 1, "controller::Failure")
 
@@ -810,8 +802,8 @@ class NegativeExamples(Fixture):
         )
         self.assert_violation(violations, relative, 1, "OpenSCQ30Device")
 
-    def test_new_legacy_controller_call_from_desktop_pilot_fails(self):
-        relative = "desktop/src/pilot/devices.rs"
+    def test_new_legacy_controller_call_from_desktop_bindings_fails(self):
+        relative = "desktop/src/bindings/devices.rs"
         violations = self.violations(
             relative,
             "fn go() { let _ = crate::controller::DeviceSnapshot; }\n"
@@ -821,7 +813,7 @@ class NegativeExamples(Fixture):
         self.assert_violation(violations, relative, 2, "controller::Command")
 
     def test_renamed_controller_module_is_resolved(self):
-        relative = "desktop/src/pilot/lifecycle.rs"
+        relative = "desktop/src/bindings/lifecycle.rs"
         violations = self.violations(
             relative,
             "use crate::controller as old_controller;\n"
@@ -831,7 +823,7 @@ class NegativeExamples(Fixture):
         self.assert_violation(violations, relative, 2, "controller::Command")
 
     def test_grouped_controller_module_import_is_resolved(self):
-        relative = "desktop/src/pilot/banner.rs"
+        relative = "desktop/src/bindings/banner.rs"
         violations = self.violations(
             relative,
             "use crate::{AppWindow, controller};\n"
@@ -922,7 +914,7 @@ class NegativeExamples(Fixture):
         self.assert_violation(violations, relative, 1, "openscl4_lib::*")
 
     def test_glob_import_of_controller_module_fails(self):
-        relative = "desktop/src/pilot/devices.rs"
+        relative = "desktop/src/bindings/devices.rs"
         violations = self.violations(relative, "use crate::controller::*;\n")
         self.assert_violation(violations, relative, 1, "controller")
 
@@ -931,16 +923,16 @@ class NegativeExamples(Fixture):
         violations = self.violations(relative, "use crate::api::device::*;\n")
         self.assert_violation(violations, relative, 1, "openscl4_lib::device")
 
-    def test_reexport_outside_protected_path_is_resolved_in_pilot(self):
-        write(self.root, "desktop/src/lib.rs", "pub use controller::Failure as PilotFailure;\n")
-        relative = "desktop/src/pilot/devices.rs"
-        write(self.root, relative, "use crate::PilotFailure;\n")
+    def test_reexport_outside_protected_path_is_resolved_in_bindings(self):
+        write(self.root, "desktop/src/lib.rs", "pub use controller::Failure as BindingFailure;\n")
+        relative = "desktop/src/bindings/devices.rs"
+        write(self.root, relative, "use crate::BindingFailure;\n")
         violations = self.check.check(self.root).violations
         self.assert_violation(violations, relative, 1, "controller::Failure")
 
     def test_module_reexport_outside_protected_path_is_resolved(self):
         write(self.root, "desktop/src/lib.rs", "pub use controller as legacy_controller;\n")
-        relative = "desktop/src/pilot/devices.rs"
+        relative = "desktop/src/bindings/devices.rs"
         write(self.root, relative, "use crate::legacy_controller::Command;\n")
         violations = self.check.check(self.root).violations
         self.assert_violation(violations, relative, 1, "controller::Command")
@@ -970,10 +962,10 @@ class NegativeExamples(Fixture):
     def test_reexport_declared_in_protected_path_is_resolved_for_other_consumers(self):
         write(
             self.root,
-            "desktop/src/pilot/app_catalog.rs",
+            "desktop/src/bindings/app_catalog.rs",
             "pub(super) use crate::controller::Failure as CatalogFailure;\n",
         )
-        relative = "desktop/src/pilot/mod.rs"
+        relative = "desktop/src/bindings/mod.rs"
         violations = self.violations(
             relative,
             "fn record() -> Option<app_catalog::CatalogFailure> { None }\n",
@@ -981,7 +973,7 @@ class NegativeExamples(Fixture):
         self.assert_violation(violations, relative, 1, "controller::Failure")
 
     def test_grouped_controller_import_self_target_is_module_not_self(self):
-        relative = "desktop/src/pilot/devices.rs"
+        relative = "desktop/src/bindings/devices.rs"
         violations = self.violations(
             relative,
             "use crate::controller::{self, Failure};\n",
@@ -1010,7 +1002,7 @@ class NegativeExamples(Fixture):
             )
 
     def test_reexport_inside_inline_module_is_resolved(self):
-        relative = "desktop/src/pilot/devices.rs"
+        relative = "desktop/src/bindings/devices.rs"
         forms = (
             "pub(crate) use super::controller::Failure as F;",
             "pub(crate) use crate::controller::Failure as F;",
@@ -1027,14 +1019,14 @@ class NegativeExamples(Fixture):
 
     def test_glob_reexport_of_controller_is_resolved(self):
         write(self.root, "desktop/src/lib.rs", "pub use controller::*;\n")
-        relative = "desktop/src/pilot/devices.rs"
+        relative = "desktop/src/bindings/devices.rs"
         violations = self.violations(relative, "use crate::Failure;\n")
         self.assert_violation(violations, relative, 1, "controller::Failure")
 
     def test_glob_reexport_of_controller_with_known_exports_is_resolved(self):
         write(self.root, "desktop/src/controller.rs", "pub enum Failure { Other }\n")
         write(self.root, "desktop/src/lib.rs", "pub use controller::*;\n")
-        relative = "desktop/src/pilot/devices.rs"
+        relative = "desktop/src/bindings/devices.rs"
         violations = self.violations(relative, "use crate::Failure;\n")
         self.assert_violation(violations, relative, 1, "controller::Failure")
 
@@ -1052,7 +1044,7 @@ class NegativeExamples(Fixture):
         self.assert_violation(violations, relative, 1, "android::api::new_session")
 
     def test_import_alias_in_later_use_tree_is_resolved(self):
-        relative = "desktop/src/pilot/app_catalog.rs"
+        relative = "desktop/src/bindings/app_catalog.rs"
         write(self.root, relative, "use crate::controller as c;\nuse c::Command;\n")
         write_allowlist(
             self.root,
@@ -1072,7 +1064,7 @@ class NegativeExamples(Fixture):
         self.assertEqual(1, len(violations))
 
     def test_import_alias_declared_after_its_use_is_resolved(self):
-        relative = "desktop/src/pilot/banner.rs"
+        relative = "desktop/src/bindings/banner.rs"
         violations = self.violations(
             relative,
             "use c::Command;\nuse crate::controller as c;\n",
@@ -1082,13 +1074,13 @@ class NegativeExamples(Fixture):
 
     def test_cyclic_import_aliases_fails_closed(self):
         with self.assertRaises(self.check.ConfigError):
-            self.violations("desktop/src/pilot/cycle.rs", "use a as b;\nuse b as a;\n")
+            self.violations("desktop/src/bindings/cycle.rs", "use a as b;\nuse b as a;\n")
 
 
 class PositiveExamples(Fixture):
     def test_shared_storage_is_allowed(self):
         violations = self.violations(
-            "desktop/src/pilot/migration.rs",
+            "desktop/src/bindings/migration.rs",
             "use openscl4_lib::storage::{\n"
             "    PairedDevice, ProfileMergeOutcome, merge_legacy_profiles, stored_model_code,\n"
             "};\n"
@@ -1123,7 +1115,7 @@ class PositiveExamples(Fixture):
 
     def test_legacy_names_in_comments_and_strings_are_ignored(self):
         violations = self.violations(
-            "desktop/src/pilot/notes.rs",
+            "desktop/src/bindings/notes.rs",
             "// use openscl4_lib::OpenSCQ30Session; crate::controller::Command\n"
             "/* crate::devices::soundcore */\n"
             "fn text() -> &'static str { \"OpenSCQ30Session controller::failure\" }\n",
@@ -1139,7 +1131,7 @@ class PositiveExamples(Fixture):
 
     def test_local_variable_named_controller_is_allowed(self):
         violations = self.violations(
-            "desktop/src/pilot/devices.rs",
+            "desktop/src/bindings/devices.rs",
             "fn go() { let controller = 1; let _ = controller + 1; }\n",
         )
         self.assertEqual([], violations)
@@ -1353,7 +1345,7 @@ class AllowlistRules(Fixture):
                 self.assertEqual(original, registry.read_bytes())
 
     def test_unlisted_file_is_rejected_and_listed_file_is_bounded(self):
-        relative = "desktop/src/pilot/app_catalog.rs"
+        relative = "desktop/src/bindings/app_catalog.rs"
         write(self.root, relative, "use openscl4_lib::OpenSCQ30Session;\n")
         write_allowlist(
             self.root,
@@ -1371,7 +1363,7 @@ class AllowlistRules(Fixture):
         self.assertEqual([], self.check.check(self.root).violations)
 
     def test_new_call_in_an_already_allowed_file_fails(self):
-        relative = "desktop/src/pilot/app_catalog.rs"
+        relative = "desktop/src/bindings/app_catalog.rs"
         write(
             self.root,
             relative,
@@ -1396,7 +1388,7 @@ class AllowlistRules(Fixture):
         self.assertEqual(1, len(violations))
 
     def test_removing_a_legacy_dependency_does_not_fail(self):
-        relative = "desktop/src/pilot/app_catalog.rs"
+        relative = "desktop/src/bindings/app_catalog.rs"
         write(self.root, relative, "pub fn unrelated() {}\n")
         write_allowlist(
             self.root,
@@ -1420,7 +1412,7 @@ class AllowlistRules(Fixture):
             self.root,
             [
                 {
-                    "path": "desktop/src/pilot/removed.rs",
+                    "path": "desktop/src/bindings/removed.rs",
                     "rule": "legacy-session",
                     "target": "OpenSCQ30Session",
                     "max": 1,
@@ -1434,7 +1426,7 @@ class AllowlistRules(Fixture):
         self.assertEqual(1, len(result.unused))
 
     def test_different_symbol_in_an_allowed_file_fails(self):
-        relative = "desktop/src/pilot/app_catalog.rs"
+        relative = "desktop/src/bindings/app_catalog.rs"
         write(self.root, relative, "use openscl4_lib::OpenSCQ30Device;\n")
         write_allowlist(
             self.root,
@@ -1471,6 +1463,99 @@ class AllowlistRules(Fixture):
 
 
 class AreaCoverage(Fixture):
+    def test_file_list_includes_each_checked_source_and_manifest_once(self):
+        result = subprocess.run(
+            [sys.executable, "-B", str(SCRIPT), "--root", str(self.root), "--check", "--list-files"],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(
+            sorted([*PROTECTED_FIXTURE_FILES, *PROTECTED_FIXTURE_MANIFESTS]),
+            result.stdout.splitlines(),
+        )
+
+    def test_missing_bindings_fails_even_with_other_desktop_sources(self):
+        write(self.root, "desktop/src/main.rs", "fn main() {}\n")
+        (self.root / "desktop/src/bindings").rename(self.root / "desktop/src/other")
+        with self.assertRaisesRegex(self.check.ConfigError, "desktop/src/bindings"):
+            self.check.check(self.root)
+
+    def test_explicit_path_uses_module_depth_for_relative_controller_import(self):
+        relative = "desktop/src/bindings/nested/adapter.rs"
+        write(
+            self.root, "desktop/src/lib.rs",
+            '#[path = "bindings/nested/adapter.rs"]\npub(crate) mod adapter;\n',
+        )
+        violations = self.violations(relative, "use super::controller::Command;\n")
+        self.assert_violation(violations, relative, 1, "controller::Command")
+
+    def test_explicit_module_spelling_cannot_hide_a_relative_controller_import(self):
+        relative = "desktop/src/bindings/nested/adapter.rs"
+        for declaration in (
+            '#[path = "bindings/nested/adapter.rs"] mod r#type;',
+            '#[path = "bindings/nested/adapter.rs"] mod λ;',
+            '#[path = "bindings/nested/adapter.rs"] pub(crate)mod sample;',
+            '#[r#path = "bindings/nested/adapter.rs"] mod x;',
+            '#[path = r"bindings/nested/adapter.rs"] mod x;',
+            '#[path = r#"bindings/nested/adapter.rs"#] mod x;',
+            '#[r#path = r##"bindings/nested/adapter.rs"##] mod r#type;',
+        ):
+            with self.subTest(declaration=declaration):
+                write(self.root, "desktop/src/lib.rs", declaration + "\n")
+                violations = self.violations(relative, "use super::controller::Command;\n")
+                self.assert_violation(violations, relative, 1, "controller::Command")
+
+    def test_unparsed_path_attribute_fails_closed(self):
+        write(self.root, "desktop/src/lib.rs", '#[path = "bindings/nested/adapter.rs"] mod ;\n')
+        with self.assertRaisesRegex(self.check.ConfigError, "unresolved.*adapter.rs"):
+            self.check.check(self.root)
+
+    def test_explicit_file_loads_its_ordinary_child_from_the_same_directory(self):
+        write(
+            self.root, "desktop/src/lib.rs",
+            '#[path = "bindings/nested/adapter.rs"] mod feature;\n',
+        )
+        write(self.root, "desktop/src/bindings/nested/adapter.rs", "mod child;\n")
+        relative = "desktop/src/bindings/nested/child.rs"
+        violations = self.violations(relative, "use super::super::controller::Command;\n")
+        self.assert_violation(violations, relative, 1, "controller::Command")
+
+    def test_window_backend_relative_reexport_uses_its_declared_module(self):
+        backend = "desktop/src/bindings/window_backend.rs"
+        window = "desktop/src/bindings/window.rs"
+        write(
+            self.root, window,
+            '#[path = "window_backend.rs"] mod backend;\n'
+            "use self::backend::OldCommand;\n",
+        )
+        violations = self.violations(
+            backend,
+            "use super::super::controller::Local;\n"
+            "pub use super::super::super::controller::Command as OldCommand;\n",
+        )
+        self.assert_violation(violations, backend, 2, "controller::Command")
+        self.assert_violation(violations, window, 2, "controller::Command")
+        self.assertEqual(len(violations), 2)
+
+    def test_explicit_inline_directory_carries_depth_to_nested_test_modules(self):
+        write(
+            self.root, "desktop/src/bindings/window.rs",
+            '#[cfg(test)]\n#[path = "tests"]\nmod tests { mod acceptance; }\n',
+        )
+        write(self.root, "desktop/src/bindings/tests/acceptance.rs", "mod settings;\n")
+        relative = "desktop/src/bindings/tests/acceptance/settings.rs"
+        violations = self.violations(
+            relative, "use super::super::super::super::super::controller::Command;\n"
+        )
+        self.assert_violation(violations, relative, 1, "controller::Command")
+
+    def test_unscanned_explicit_file_fails_closed(self):
+        write(self.root, "desktop/src/lib.rs", '#[path = "../other.rs"] mod alternate;\n')
+        write(self.root, "desktop/other.rs", "use crate::controller::Command;\n")
+        with self.assertRaisesRegex(self.check.ConfigError, "other.rs"):
+            self.check.check(self.root)
+
     def test_move_to_another_desktop_module_cannot_hide_a_retired_dependency(self):
         relative = "desktop/src/bindings/renamed.rs"
         write(self.root, relative, "use crate::controller::Command;\n")
@@ -1524,7 +1609,7 @@ class RepositoryAndCI(unittest.TestCase):
             self.assertTrue((ROOT / area).is_dir(), area)
             self.assertIn(area.rstrip("/"), result.occurrences_by_area)
 
-    def test_desktop_pilot_crate_app_coupling_is_explicit_review_surface(self):
+    def test_desktop_bindings_crate_app_coupling_is_explicit_review_surface(self):
         docstring = SCRIPT.read_text(encoding="utf-8")
         self.assertIn("crate::app", docstring)
         self.assertTrue(

@@ -1414,7 +1414,7 @@ mod device_cards {
         }
     }
 
-    /// The devices page with no cards draws its empty state. The pilot always offers its virtual demo entry, so this
+    /// The devices page with no cards draws its empty state. The window always offers its virtual demo entry, so this
     /// state is reached by the headless window rather than by the UI Automation scenario; it is the fourth card state
     /// the ticket names, and it must not draw a grid or a card landmark.
     #[test]

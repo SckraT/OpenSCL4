@@ -8,7 +8,7 @@ param(
     [ValidateSet('panel', 'menu')][string]$EndWith = 'panel',
     [ValidateSet('100', '110', '125')][string]$ContentScale = '100',
     [ValidateSet('tray', 'fault')][string]$Scenario = 'tray',
-    [ValidateSet('virtual', 'virtual-one-earbud', 'virtual-fault')][string]$PilotOpener = 'virtual',
+    [ValidateSet('virtual', 'virtual-one-earbud', 'virtual-fault')][string]$TestOpener = 'virtual',
     [string]$FaultDir = ''
 )
 
@@ -28,8 +28,8 @@ param(
 #   pwsh scripts/tray-panel-check.ps1 -Device A3954 -Language ru -Theme dark -EndWith menu -ExePath <build>/debug/openscl4.exe
 #   pwsh scripts/tray-panel-check.ps1 -Device A3062 -Language en -Theme light -EndWith panel
 #   pwsh scripts/tray-panel-check.ps1 -Device A3949 -Language ru -Theme dark -EndWith panel
-#   pwsh scripts/tray-panel-check.ps1 -Device A3949 -PilotOpener virtual-one-earbud -Language en -Theme light -EndWith panel
-#   pwsh scripts/tray-panel-check.ps1 -Scenario fault -PilotOpener virtual-fault -Language en -Theme light
+#   pwsh scripts/tray-panel-check.ps1 -Device A3949 -TestOpener virtual-one-earbud -Language en -Theme light -EndWith panel
+#   pwsh scripts/tray-panel-check.ps1 -Scenario fault -TestOpener virtual-fault -Language en -Theme light
 #
 # Each run gets a separate results directory unless -OutDir is set. With `-EvidenceSet 446` the logs are named
 # `446-tray-<device>-<endWith>[-one-earbud|-fault]-<language>-<theme>-{checks,uia}.txt` and the screenshots
@@ -38,6 +38,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'windows-uia-guard.ps1')
+. (Join-Path $PSScriptRoot 'desktop-session-events.ps1')
 $uiaGuard = Enter-WindowsUiaGuard
 try {
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
@@ -47,16 +48,16 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 if (-not $ExePath) { $ExePath = Join-Path $repoRoot 'target/debug/openscl4.exe' }
 $ExePath = (Resolve-Path -LiteralPath $ExePath).Path
 $panelTitle = [IO.Path]::GetFileNameWithoutExtension($ExePath)
-$variantTag = if ($PilotOpener -eq 'virtual-one-earbud') { '-one-earbud' } elseif ($Scenario -eq 'fault') { '-fault' } else { '' }
+$variantTag = if ($TestOpener -eq 'virtual-one-earbud') { '-one-earbud' } elseif ($Scenario -eq 'fault') { '-fault' } else { '' }
 $OutDir = New-WindowsUiaResultsDirectory $repoRoot $OutDir
-if ($PilotOpener -eq 'virtual-one-earbud' -and $Device -ne 'A3949') {
-    throw '-PilotOpener virtual-one-earbud uses the A3949 one-earbud responder; use -Device A3949'
+if ($TestOpener -eq 'virtual-one-earbud' -and $Device -ne 'A3949') {
+    throw '-TestOpener virtual-one-earbud uses the A3949 one-earbud responder; use -Device A3949'
 }
-if ($Scenario -eq 'fault' -and ($Device -ne 'A3954' -or $PilotOpener -ne 'virtual-fault')) {
-    throw '-Scenario fault requires -Device A3954 -PilotOpener virtual-fault'
+if ($Scenario -eq 'fault' -and ($Device -ne 'A3954' -or $TestOpener -ne 'virtual-fault')) {
+    throw '-Scenario fault requires -Device A3954 -TestOpener virtual-fault'
 }
-if ($PilotOpener -eq 'virtual-fault' -and $Scenario -ne 'fault') {
-    throw '-PilotOpener virtual-fault is driven by -Scenario fault'
+if ($TestOpener -eq 'virtual-fault' -and $Scenario -ne 'fault') {
+    throw '-TestOpener virtual-fault is driven by -Scenario fault'
 }
 if ($Scenario -eq 'fault' -and $Language -ne 'en') {
     throw 'the fault/recovery scenario currently records its UI assertions in English; use -Language en'
@@ -299,15 +300,15 @@ function Check([string]$name, [bool]$condition) {
 }
 function Step([string]$title) { $log.Add("=== $title ===") }
 
-# Reads the pilot log while the app is still running, so a target switch can be checked at its own moment.
+# Reads the app log while the app is still running, so a target switch can be checked at its own moment.
 function Get-AppLogLinesNow([string]$configDirectory) {
     $logFile = Join-Path $configDirectory 'logs/openscl4.log'
     if (-not (Test-Path -LiteralPath $logFile)) { return @() }
     return @(Get-Content -LiteralPath $logFile)
 }
 
-function Get-PilotLogEventsNow([string]$configDirectory) {
-    return @(Get-PilotSessionEvents -Lines @(Get-AppLogLinesNow $configDirectory))
+function Get-SessionEventsNow([string]$configDirectory) {
+    return @(Get-DesktopSessionEvents -Lines @(Get-AppLogLinesNow $configDirectory))
 }
 
 function Get-UiaElements([long]$hwnd) {
@@ -829,7 +830,7 @@ $labels = if ($Language -eq 'ru') {
     }
 }
 
-$isOneEarbud = $PilotOpener -eq 'virtual-one-earbud'
+$isOneEarbud = $TestOpener -eq 'virtual-one-earbud'
 $a3949Batteries = if ($isOneEarbud) {
     @("$($labels.Left): 100 %", "$($labels.Right): $($labels.Unknown)")
 } else {
@@ -874,11 +875,11 @@ $profile = switch ($Device) {
     }
 }
 
-# The debug fault seam (#445 W7): OPENSCL4_PILOT_TEST_OPENER=virtual-fault plus the fault directory's consumed
+# The debug fault seam (#445 W7): OPENSCL4_TEST_OPENER=virtual-fault plus the fault directory's consumed
 # `drop` and `recover` files. It runs real UI Automation and real tray/panel/window input against the built exe;
 # no test callback is used for any UI assertion.
 function Invoke-TrayFaultAcceptance {
-    Add-Log "scenario: device=$Device scenario=$Scenario opener=$PilotOpener language=$Language theme=$Theme contentScale=$ContentScale"
+    Add-Log "scenario: device=$Device scenario=$Scenario opener=$TestOpener language=$Language theme=$Theme contentScale=$ContentScale"
     Add-Log "exe: $(Split-Path -Leaf $ExePath)"
     Add-Log 'launch: openscl4.exe (virtual-fault)'
     $process = Start-Process -FilePath $ExePath -PassThru -NoNewWindow
@@ -892,15 +893,15 @@ function Invoke-TrayFaultAcceptance {
     Add-Log "main window: hwnd=0x$('{0:X}' -f $mainHwnd) $($mainWindow.Width)x$($mainWindow.Height) at $($mainWindow.Left),$($mainWindow.Top)"
     $readyPattern = "Text name='" + [regex]::Escape($labels.Connected) + "'"
     $readyTree = Wait-TreeMatch $mainHwnd $readyPattern 30
-    Check 'the fault-opener pilot connects its initial A3954 session without Bluetooth' ($readyTree -match $readyPattern)
+    Check 'the fault opener connects its initial A3954 session without Bluetooth' ($readyTree -match $readyPattern)
     $startupDeadline = (Get-Date).AddSeconds(8)
     do {
-        $startupEvents = @(Get-PilotLogEventsNow $configDirectory)
+        $startupEvents = @(Get-SessionEventsNow $configDirectory)
         if (($startupEvents -join ',') -eq 'opened') { break }
         Start-Sleep -Milliseconds 150
     } while ((Get-Date) -lt $startupDeadline)
-    Add-Log ('pilot session events after startup: ' + ($startupEvents -join ','))
-    Check 'the fault scenario starts with exactly one opened pilot session' (($startupEvents -join ',') -eq 'opened')
+    Add-Log ('session events after startup: ' + ($startupEvents -join ','))
+    Check 'the fault scenario starts with exactly one opened session' (($startupEvents -join ',') -eq 'opened')
 
     $overviewInvoked = Invoke-NamedPattern $mainHwnd $labels.Overview ([System.Windows.Automation.InvokePattern]::Pattern)
     if (-not $overviewInvoked) { $overviewInvoked = Click-NamedElement $mainHwnd $labels.Overview }
@@ -931,8 +932,8 @@ function Invoke-TrayFaultAcceptance {
 
     Step 'drop the link through the fault directory while the panel is open'
     Set-Content -LiteralPath (Join-Path $faultDirectory 'drop') -Value 'drop' -NoNewline
-    $dropSeen = Wait-Condition { ((Get-AppLogLinesNow $configDirectory) -join "`n") -match 'pilot fault scenario requested a link drop disconnected=true' } 10 100
-    Check 'the fault seam reports the requested link drop with disconnected=true' $dropSeen
+    $dropSeen = Wait-Condition { (@(Get-SessionEventsNow $configDirectory) -join ',') -eq 'opened,lost' } 10 100
+    Check 'the session reports the requested link loss' $dropSeen
     $recoveringPanelTree = Wait-TreeMatch $panelHwnd "Text name='Reconnecting" 12
     $recoveringPanel = Get-PanelWindow $script:appPid $true
     Add-Log 'reconnecting panel tree:'
@@ -964,12 +965,12 @@ function Invoke-TrayFaultAcceptance {
     }
     Start-Sleep -Milliseconds 900
     $afterAttemptTree = Get-UiaTree $panelHwnd
-    $afterAttemptEvents = @(Get-PilotLogEventsNow $configDirectory)
+    $afterAttemptEvents = @(Get-SessionEventsNow $configDirectory)
     Add-Log "after disabled Normal click: events=$($afterAttemptEvents -join ',') reconnecting=$($afterAttemptTree -match 'Reconnecting')"
     Add-Log 'panel tree after disabled Normal click:'
     foreach ($line in ($afterAttemptTree -split "`n")) { Add-Log "  $line" }
     Check 'the disabled Normal click was delivered to the panel without leaving the Reconnecting state' (
-        $normalClickDispatched -and ($afterAttemptTree -match "(?m)^Text name='Reconnecting") -and (($afterAttemptEvents -join ',') -eq 'opened'))
+        $normalClickDispatched -and ($afterAttemptTree -match "(?m)^Text name='Reconnecting") -and (($afterAttemptEvents -join ',') -eq 'opened,lost'))
     Check 'during recovery the confirmed Noise Canceling selection is unchanged, all modes stay disabled and no pending confirmation is shown' (
         ($afterAttemptTree -match ("(?m)^Button name='" + [regex]::Escape($labels.Noise) + "' enabled=False[^\r\n]*toggle=On")) -and
         ($afterAttemptTree -match ("(?m)^Button name='" + [regex]::Escape($labels.Normal) + "' enabled=False[^\r\n]*toggle=(?!On)")) -and
@@ -977,12 +978,12 @@ function Invoke-TrayFaultAcceptance {
     $null = Save-WindowCapture 'fault-recovery-held-panel' $panelHwnd Panel
     Start-Sleep -Milliseconds 700
     Check 'with no recover file the session stays Reconnecting and opens no new session' (
-        ((Get-UiaTree $panelHwnd) -match "(?m)^Text name='Reconnecting") -and ((@(Get-PilotLogEventsNow $configDirectory) -join ',') -eq 'opened'))
+        ((Get-UiaTree $panelHwnd) -match "(?m)^Text name='Reconnecting") -and ((@(Get-SessionEventsNow $configDirectory) -join ',') -eq 'opened,lost'))
 
     Step 'allow recovery and confirm the same session returns to Ready without replaying the refused command'
     Set-Content -LiteralPath (Join-Path $faultDirectory 'recover') -Value 'recover' -NoNewline
-    $recoverSeen = Wait-Condition { ((Get-AppLogLinesNow $configDirectory) -join "`n") -match 'pilot fault scenario allows reconnect' } 10 100
-    Check 'the fault seam reports recovery allowed' $recoverSeen
+    $recoverSeen = Wait-Condition { (@(Get-SessionEventsNow $configDirectory) -join ',') -eq 'opened,lost,recovered' } 25 100
+    Check 'the session reports a confirmed recovery' $recoverSeen
     $recoveredReady = Wait-Condition {
         $t = Get-UiaTree $panelHwnd
         ($t -match "(?m)^Text name='Connected'") -and
@@ -992,13 +993,13 @@ function Invoke-TrayFaultAcceptance {
     $recoveredPanelTree = Get-UiaTree $panelHwnd
     Add-Log 'recovered panel tree:'
     foreach ($line in ($recoveredPanelTree -split "`n")) { Add-Log "  $line" }
-    $recoveredEvents = @(Get-PilotLogEventsNow $configDirectory)
+    $recoveredEvents = @(Get-SessionEventsNow $configDirectory)
     Add-Log "after recover: events=$($recoveredEvents -join ',') connected=$($recoveredPanelTree -match 'Connected')"
     Check 'the same tray panel confirms Connected again and re-enables the mode actions after recovery' ($recoveredReady -and ($recoveredPanelTree -match "(?m)^Text name='Connected'"))
     Check 'the recovered panel keeps Noise Canceling selected and Normal unselected: the refused command was not replayed' (
         ($recoveredPanelTree -match ("(?m)^Button name='" + [regex]::Escape($labels.Noise) + "' enabled=True[^\r\n]*toggle=On")) -and
         ($recoveredPanelTree -match ("(?m)^Button name='" + [regex]::Escape($labels.Normal) + "' enabled=True[^\r\n]*toggle=(?!On)")))
-    Check 'recovery stays inside the one opened pilot session (no second opened or closed event)' (($recoveredEvents -join ',') -eq 'opened')
+    Check 'recovery stays inside the one opened session (no second opened or closed event)' (($recoveredEvents -join ',') -eq 'opened,lost,recovered')
     $recoveredMainTree = Wait-TreeMatch $mainHwnd ("Text name='" + [regex]::Escape($labels.Connected) + "'") 15
     $recoveredMain = (Get-UiaTree $mainHwnd)
     Check 'the main window returns to Connected after recovery and no longer reports Reconnecting' (
@@ -1041,13 +1042,11 @@ function Invoke-TrayFaultAcceptance {
     Step 'application log'
     Add-Log "log file: logs/openscl4.log ($($logLines.Count) lines)"
     foreach ($line in $logLines) { Add-Log "  $line" }
-    $events = @(Get-PilotSessionEvents -Lines $logLines)
-    $faultDrops = @($logLines | Where-Object { $_ -match 'pilot fault scenario requested a link drop disconnected=true' })
-    $faultRecovers = @($logLines | Where-Object { $_ -match 'pilot fault scenario allows reconnect' })
+    $events = @(Get-DesktopSessionEvents -Lines $logLines)
     Add-Log ('session events: ' + ($events -join ','))
-    Check 'the pilot fault scenario keeps one session: opened once and closed once after the final Quit' (($events -join ',') -eq 'opened,closed')
-    Check 'the fault log records exactly one requested link drop and one allowed reconnect' (($faultDrops.Count -eq 1) -and ($faultRecovers.Count -eq 1))
-    Check 'the pilot log carries no MAC-like device address' (-not (($logLines -join "`n") -match '(?i)\b([0-9A-F]{2}[:-]){5}[0-9A-F]{2}\b'))
+    Check 'the fault scenario keeps one session: opened once and closed once after the final Quit' ((($events | Where-Object { $_ -in 'opened','closed' }) -join ',') -eq 'opened,closed')
+    Check 'the fault log records exactly one link loss and one confirmed recovery' (Test-DesktopSessionSequence -Events $events -Sessions 1 -Recovery)
+    Check 'the app log carries no MAC-like device address' (-not (($logLines -join "`n") -match '(?i)\b([0-9A-F]{2}[:-]){5}[0-9A-F]{2}\b'))
 }
 
 # Drives one Settings tray-item CheckRow to the requested state through UI Automation, waits until the control
@@ -1106,8 +1105,11 @@ function Get-OpenNativeTrayMenu([int]$attempts = 3) {
 # ---------------------------------------------------------------------------------------------------------------------
 # Run
 # ---------------------------------------------------------------------------------------------------------------------
-$configDirectory = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-tray-446-" + [guid]::NewGuid().ToString('n'))
-New-Item -ItemType Directory -Force -Path $configDirectory | Out-Null
+$configDirectory = $faultDirectory = $null
+$previousEnvironment = Get-WindowsUiaEnvironment
+try {
+    Set-WindowsUiaEnvironment $previousEnvironment -Clear
+    $configDirectory = New-WindowsUiaTempDirectory
 $configFile = Join-Path $configDirectory 'openscl4-config.toml'
 Set-Content -Path $configFile -Encoding utf8 -Value @"
 language = "$Language"
@@ -1118,24 +1120,11 @@ closeToTray = true
 "@
 $env:OPENSCL4_CONFIG_DIR = $configDirectory
 $env:SLINT_BACKEND = 'winit-software'
-$faultDirectory = ''
-$script:faultOwnedDir = ''
-Remove-Item Env:RUST_LOG -ErrorAction SilentlyContinue
-$env:OPENSCL4_PILOT_TEST_OPENER = $PilotOpener
-if ($PilotOpener -eq 'virtual-fault') {
-    if ($FaultDir) {
-        $faultDirectory = $FaultDir
-    } else {
-        $faultDirectory = Join-Path ([System.IO.Path]::GetTempPath()) ('openscl4-tray-446-fault-' + [guid]::NewGuid().ToString('n'))
-        $script:faultOwnedDir = $faultDirectory
-    }
-    New-Item -ItemType Directory -Force -Path $faultDirectory | Out-Null
-    Remove-Item -LiteralPath (Join-Path $faultDirectory 'drop') -ErrorAction SilentlyContinue
-    Remove-Item -LiteralPath (Join-Path $faultDirectory 'recover') -ErrorAction SilentlyContinue
-    $faultDirectory = (Resolve-Path -LiteralPath $faultDirectory).Path
-    $env:OPENSCL4_PILOT_TEST_FAULT_DIR = $faultDirectory
-} else {
-    Remove-Item Env:OPENSCL4_PILOT_TEST_FAULT_DIR -ErrorAction SilentlyContinue
+$env:OPENSCL4_TEST_OPENER = $TestOpener
+if ($TestOpener -eq 'virtual-fault') {
+    # -FaultDir selects a parent. Never consume existing files from the caller.
+    $faultDirectory = if ($FaultDir) { New-WindowsUiaTempDirectory -Parent $FaultDir } else { New-WindowsUiaTempDirectory }
+    $env:OPENSCL4_TEST_FAULT_DIR = $faultDirectory
 }
 $process = $null
 $script:appPid = [uint32]0
@@ -1145,46 +1134,11 @@ $script:presetCreated = $false
 $script:initialSlider = $null
 
 if ($Scenario -eq 'fault') {
-    try {
-        Invoke-TrayFaultAcceptance
-    } catch {
-        Add-Log "SCENARIO ERROR: $($_.Exception.Message)"
-        Write-Output "SCENARIO ERROR: $($_.Exception.Message)"
-        Check 'the tray fault acceptance scenario ran to completion' $false
-    } finally {
-        foreach ($own in $script:createdProcesses) {
-            if ($null -ne $own -and -not $own.HasExited) {
-                try {
-                    $own.Kill()
-                    $own.WaitForExit(5000) | Out-Null
-                    Add-Log "FORCED TERMINATION of harness-owned pid $($own.Id) during cleanup (not an explicit Quit)"
-                } catch {}
-            }
-        }
-        try {
-            $scrubbed = Protect-TrayText -Text ($log -join "`r`n") -ConfigDirectory $configDirectory -Worktree $repoRoot -OutDir $OutDir -Temp ([System.IO.Path]::GetTempPath()) -UserProfile $env:USERPROFILE -HostName $env:COMPUTERNAME
-            Set-Content -Path (Join-Path $OutDir "$stem-uia.txt") -Value $scrubbed -Encoding utf8
-            Set-Content -Path (Join-Path $OutDir "$stem-checks.txt") -Value (($checks -join "`r`n")) -Encoding utf8
-        } catch { Write-Output "could not write evidence: $($_.Exception.Message)" }
-        Remove-Item -Recurse -Force -Path $configDirectory -ErrorAction SilentlyContinue
-        if ($script:faultOwnedDir -and (Test-Path -LiteralPath $script:faultOwnedDir)) {
-            Remove-Item -Recurse -Force -LiteralPath $script:faultOwnedDir -ErrorAction SilentlyContinue
-        }
-    }
-    $passed = $checks.Count - $failures.Count
-    Write-Output "SUMMARY: PASS=$passed FAIL=$($failures.Count) CHECKS=$($checks.Count)"
-    if ($failures.Count -gt 0) {
-        Write-Output ('FAILED: ' + ($failures -join '; '))
-        exit 1
-    }
-    Write-Output "PASSED: $($checks.Count) checks; evidence in $OutDir"
-    exit 0
-}
-
-try {
+    Invoke-TrayFaultAcceptance
+} else {
     Add-Log "scenario: device=$Device language=$Language theme=$Theme contentScale=$ContentScale endWith=$EndWith"
     Add-Log "exe: $(Split-Path -Leaf $ExePath)"
-    Add-Log "launch: openscl4.exe ($PilotOpener)"
+    Add-Log "launch: openscl4.exe ($TestOpener)"
     $process = Start-Process -FilePath $ExePath -PassThru -NoNewWindow
     $script:createdProcesses.Add($process)
     $script:appPid = [uint32]$process.Id
@@ -1201,12 +1155,12 @@ try {
     foreach ($line in ($connectedTree -split "`n")) { Add-Log "  $line" }
     $startupDeadline = (Get-Date).AddSeconds(8)
     do {
-        $startupEvents = @(Get-PilotLogEventsNow $configDirectory)
+        $startupEvents = @(Get-SessionEventsNow $configDirectory)
         if ($startupEvents.Count -ge 1) { break }
         Start-Sleep -Milliseconds 150
     } while ((Get-Date) -lt $startupDeadline)
-    Add-Log ('pilot session events after startup: ' + ($startupEvents -join ','))
-    Check 'the pilot log records the initial A3954 session opened before any target switch' (($startupEvents -join ',') -eq 'opened')
+    Add-Log ('session events after startup: ' + ($startupEvents -join ','))
+    Check 'the app log records the initial A3954 session opened before any target switch' (($startupEvents -join ',') -eq 'opened')
 
     if ($Device -ne 'A3954') {
         $showConnected = if ($Language -eq 'ru') { 'Подключено' } else { 'Connected' }
@@ -1218,11 +1172,11 @@ try {
         Check "the saved $Device record is confirmed by its own model" $cardOpened
         $switchDeadline = (Get-Date).AddSeconds(10)
         do {
-            $afterSwitchEvents = @(Get-PilotLogEventsNow $configDirectory)
+            $afterSwitchEvents = @(Get-SessionEventsNow $configDirectory)
             if ($afterSwitchEvents.Count -ge 3) { break }
             Start-Sleep -Milliseconds 150
         } while ((Get-Date) -lt $switchDeadline)
-        Add-Log ('pilot session events after target switch: ' + ($afterSwitchEvents -join ','))
+        Add-Log ('session events after target switch: ' + ($afterSwitchEvents -join ','))
         Check "the target switch closed the initial A3954 session before opening the saved $Device session" (($afterSwitchEvents -join ',') -eq 'opened,closed,opened')
         if ($isOneEarbud) {
             $overviewInvoked = Invoke-NamedPattern $mainHwnd $labels.Overview ([System.Windows.Automation.InvokePattern]::Pattern)
@@ -2009,19 +1963,15 @@ try {
     Step 'application log'
     Add-Log "log file: logs/openscl4.log ($($logLines.Count) lines)"
     foreach ($line in $logLines) { Add-Log "  $line" }
-    $events = @(Get-PilotSessionEvents -Lines $logLines)
+    $events = @(Get-DesktopSessionEvents -Lines $logLines)
     Add-Log ('session events: ' + ($events -join ','))
-    $expectedEvents = if ($Device -eq 'A3954') { 'opened,closed' } else { 'opened,closed,opened,closed' }
-    $alternates = ($events.Count -ge 2) -and ($events.Count % 2 -eq 0)
-    for ($eventIndex = 0; $eventIndex -lt $events.Count; $eventIndex++) {
-        $expectedWord = if ($eventIndex % 2 -eq 0) { 'opened' } else { 'closed' }
-        if ($events[$eventIndex] -ne $expectedWord) { $alternates = $false }
-    }
-    Check 'the pilot log records one session at a time, each opened session closed before the explicit exit' (($events -join ',') -eq $expectedEvents -and $alternates)
-    Check 'the pilot log shows the transport session was closed after the last user action' ($events.Count -ge 2 -and $events[-1] -eq 'closed')
-    Check 'the pilot log carries no MAC-like device address' (-not (($logLines -join "`n") -match '(?i)\b([0-9A-F]{2}[:-]){5}[0-9A-F]{2}\b'))
+    $expectedSessions = if ($Device -eq 'A3954') { 1 } else { 2 }
+    Check 'the app log records one session at a time, each opened session closed before the explicit exit' (Test-DesktopSessionSequence -Events $events -Sessions $expectedSessions)
+    Check 'the app log shows the transport session was closed after the last user action' ($events.Count -ge 2 -and $events[-1] -eq 'closed')
+    Check 'the app log carries no MAC-like device address' (-not (($logLines -join "`n") -match '(?i)\b([0-9A-F]{2}[:-]){5}[0-9A-F]{2}\b'))
     Check 'the release log records the app version and no error' (($logLines.Count -ge 1) -and (($logLines -join "`n") -match 'OpenSCL4 2\.') -and -not (($logLines -join "`n") -match '(?im)^\S+Z\s+ERROR\b'))
     Add-Log "recovered from clipped first show: $($script:recoveredFromClippedFirstShow)"
+}
 } catch {
     Add-Log "SCENARIO ERROR: $($_.Exception.Message)"
     Write-Output "SCENARIO ERROR: $($_.Exception.Message)"
@@ -2041,7 +1991,10 @@ try {
         Set-Content -Path (Join-Path $OutDir "$stem-uia.txt") -Value $scrubbed -Encoding utf8
         Set-Content -Path (Join-Path $OutDir "$stem-checks.txt") -Value (($checks -join "`r`n")) -Encoding utf8
     } catch { Write-Output "could not write evidence: $($_.Exception.Message)" }
-    Remove-Item -Recurse -Force -Path $configDirectory -ErrorAction SilentlyContinue
+    foreach ($directory in $faultDirectory, $configDirectory) {
+        if ($directory) { Remove-Item -Recurse -Force -LiteralPath $directory -ErrorAction SilentlyContinue }
+    }
+    Set-WindowsUiaEnvironment $previousEnvironment
 }
 $passed = $checks.Count - $failures.Count
 Write-Output "SUMMARY: PASS=$passed FAIL=$($failures.Count) CHECKS=$($checks.Count)"

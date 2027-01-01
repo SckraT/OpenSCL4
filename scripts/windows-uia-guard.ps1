@@ -5,6 +5,37 @@ function New-WindowsUiaResultsDirectory([string]$RepoRoot, [string]$OutDir) {
     return (New-Item -ItemType Directory -Force -Path $OutDir).FullName
 }
 
+# Claim a new directory before returning its path to cleanup. A caller-supplied parent
+# may already contain fault triggers or data from another run.
+function New-WindowsUiaTempDirectory([string]$Parent = [System.IO.Path]::GetTempPath()) {
+    $path = Join-Path $Parent ("openscl4-test-" + [guid]::NewGuid().ToString('n'))
+    return (New-Item -ItemType Directory -Path $path -ErrorAction Stop).FullName
+}
+
+function Get-WindowsUiaEnvironment {
+    $previous = @{}
+    foreach ($name in @(
+        'OPENSCL4_CONFIG_DIR', 'SLINT_BACKEND', 'RUST_LOG', 'OPENSCL4_TEST_FAULT_DIR',
+        'OPENSCL4_TEST_OPENER', 'OPENSCL4_TEST_DISCOVERY', 'OPENSCL4_TEST_EXPORT_PATH',
+        'OPENSCL4_TEST_OPEN_URI_PATH', 'OPENSCL4_TEST_PROFILE_IMPORT_PATH', 'OPENSCL4_TEST_PROFILE_EXPORT_PATH'
+    )) {
+        $previous[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+    }
+    return $previous
+}
+
+function Set-WindowsUiaEnvironment([hashtable]$Variables, [switch]$Clear) {
+    foreach ($name in $Variables.Keys) {
+        # PowerShell can bind $null to the empty string. An empty RUST_LOG overrides
+        # the app's INFO filter and hides session events, so request a real null.
+        if ($Clear -or $null -eq $Variables[$name]) {
+            [Environment]::SetEnvironmentVariable($name, [NullString]::Value, 'Process')
+        } else {
+            [Environment]::SetEnvironmentVariable($name, $Variables[$name], 'Process')
+        }
+    }
+}
+
 function Enter-WindowsUiaGuard {
     # The named mutex is scoped to the interactive Windows session, across both harnesses and worktrees.
     # Require a newly created mutex because a mutex already owned by this thread would allow a nested entry.

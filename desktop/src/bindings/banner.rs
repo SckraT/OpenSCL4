@@ -28,7 +28,7 @@ use crate::{AppState, AppWindow};
 pub(super) enum RetryAction {
     Mode(SoundModeSetting),
     /// A sound-mode page control without a position scale: an ambient mode tile or a shared sub-mode row.
-    ModeSelection(super::app_modes::ModeRequest),
+    ModeSelection(super::sound_modes::ModeRequest),
     Equalizer(EqualizerSetting),
     /// Apply a device factory preset on the equalizer page.
     FactoryPreset(EqualizerSetting),
@@ -36,7 +36,7 @@ pub(super) enum RetryAction {
     /// multipoint, a reset or a remembered source.
     Setting(super::app_settings::SettingRequest),
     /// Apply a saved quick preset again, at the record revision and connection the failed attempt admitted.
-    Preset(super::app_library::PresetRequest),
+    Preset(super::preset_library::PresetRequest),
     /// Apply a saved equalizer profile again.
     Profile(String),
 }
@@ -618,7 +618,7 @@ mod tests {
     use openscl4_models::{EQUALIZER_BANDS, SoundMode};
     use openscl4_session::SessionError;
 
-    use crate::pilot::test_fixtures::a3954_state;
+    use crate::bindings::test_fixtures::a3954_state;
 
     fn mode(position: u8) -> RetryAction {
         RetryAction::Mode(SoundModeSetting {
@@ -825,7 +825,7 @@ mod tests {
         // A mode tile's request is another area and does not replace the preset banner.
         let mode_selection = failed(
             &mut state,
-            RetryAction::ModeSelection(super::super::app_modes::ModeRequest::Ambient(
+            RetryAction::ModeSelection(super::super::sound_modes::ModeRequest::Ambient(
                 SoundMode::NoiseCanceling,
             )),
             FailureTone::Refused,
@@ -840,7 +840,7 @@ mod tests {
     }
 
     fn saved_preset_request(name: &str, preset_revision: u64) -> RetryAction {
-        RetryAction::Preset(super::super::app_library::PresetRequest {
+        RetryAction::Preset(super::super::preset_library::PresetRequest {
             model: openscl4_models::ModelDriver::A3954,
             name: name.to_owned(),
             preset_revision,
@@ -1214,7 +1214,7 @@ mod tests {
     /// while another newer mode banner (or a fresh command afterward) is left untouched.
     #[test]
     fn retiring_an_unoffered_tray_selection_only_clears_its_own_mode_banner() {
-        use super::super::app_modes::ModeRequest;
+        use super::super::sound_modes::ModeRequest;
         use openscl4_models::SoundMode;
 
         let mut state = BannerState::default();

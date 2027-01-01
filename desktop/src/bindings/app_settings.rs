@@ -4,10 +4,10 @@
 //! pages above.
 //!
 //! The pages are the release window's own section pages, drawn from its existing `SettingsPanel`/`SettingRow` model,
-//! so the pilot presents these settings in the existing interface instead of a second one. Row ids are the shared
+//! so the window presents these settings in the existing interface instead of a second one. Row ids are the shared
 //! setting ids the release window already translates, which is what gives a row its localized name and description;
 //! the values, availability and typed results come from the core's `ModelDriver::capabilities()` and the confirmed
-//! [`DeviceState`], never from a pilot-local table. The settings outside this binding's own four handlers are read
+//! [`DeviceState`], never from a window-local table. The settings outside this binding's own four handlers are read
 //! and written through the shared catalog in `openscl4_lib::client::catalog`, which lists a setting only while the
 //! confirmed state reports it and the session exposes its command, and which translates a row's edit back into the
 //! same typed command the command line sends. Two D1301 pages need targeted reports instead of the bulk state: the
@@ -40,7 +40,7 @@ use openscl4_session::{
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use crate::{
-    AppState, AppWindow, ControlSide, LocalizedText, Page, PanelKind, PilotText, QuickToggle,
+    AppState, AppWindow, ControlSide, DeviceText, LocalizedText, Page, PanelKind, QuickToggle,
     RowKind, SettingRow, SettingsPanel,
 };
 
@@ -240,7 +240,7 @@ impl SettingsBinding {
     }
 
     /// Publishes the navigation's device pages and the confirmed values the pages share; the SOUND section belongs
-    /// to [`super::app_modes`], which owns the sound-mode page.
+    /// to [`super::sound_modes`], which owns the sound-mode page.
     pub(super) fn publish(&self, window: &AppWindow) {
         let state = window.global::<AppState>();
         state.set_device_pages(ModelRc::new(VecModel::from(self.device_pages())));
@@ -439,7 +439,7 @@ impl SettingsBinding {
         };
         let capabilities = confirmed.model.capabilities();
         let writable = self.write_ready();
-        let texts = window.global::<PilotText>();
+        let texts = window.global::<DeviceText>();
         let localized = window.global::<LocalizedText>();
         let mut rows = Vec::new();
         if let Some(enabled) = confirmed.dual_connections_enabled() {
@@ -624,7 +624,7 @@ impl SettingsBinding {
                 // information line instead of an editor. This is a declared limitation, not a dropped setting: the
                 // D1301 alarm repeat days are the only multi-select the catalog exposes today, they stay fully
                 // writable through the shared catalog's `SetAlarm` command, and the catalog module,
-                // `docs/development.md` and the alarm test in `app_wiring` state that boundary. A row that could
+                // `docs/development.md` and the alarm test in `window` state that boundary. A row that could
                 // accept an edit would need a new `RowKind` and a multi-value edit in `RowEdit`, which no page needs
                 // for this milestone.
                 row.kind = RowKind::Info;
@@ -685,7 +685,7 @@ impl SettingsBinding {
         };
         let capabilities = confirmed.model.capabilities();
         let writable = self.write_ready();
-        let texts = window.global::<PilotText>();
+        let texts = window.global::<DeviceText>();
         let localized = window.global::<LocalizedText>();
         let mut rows = Vec::new();
         if let Some(features) = confirmed.case_features {
@@ -1322,8 +1322,8 @@ mod tests {
     };
 
     use super::*;
-    use crate::pilot::test_fixtures::{a3954_state, headless_window};
-    use crate::pilot::{Dispatch, build_runtime, lifecycle};
+    use crate::bindings::test_fixtures::{a3954_state, headless_window};
+    use crate::bindings::{Dispatch, build_runtime, lifecycle};
 
     /// The D1301's ready view, from the virtual responder the device-settings pages replay.
     fn ready_d1301(
@@ -1768,13 +1768,13 @@ mod tests {
         let dispatch: Dispatch = Arc::new(move |event| {
             let _ = events.send(event);
         });
-        let session = crate::pilot::app_session::SessionRef::new();
+        let session = crate::bindings::app_session::SessionRef::new();
         session.set(handle);
         let mut settings = SettingsBinding::new(
             session,
             runtime.handle().clone(),
             dispatch,
-            crate::pilot::banner::BannerBinding::new(),
+            crate::bindings::banner::BannerBinding::new(),
         );
         settings.attach(1);
 
@@ -2342,7 +2342,7 @@ mod tests {
     /// Life Note 3/Life P3 DRC families' six-button block, mode cycle, touch tone and reset, the Liberty 4's six
     /// press-sensitive buttons, cycle, spatial audio, prompts, wear and power rows, the Space A40/Sport X20 dual
     /// six-byte block with multipoint and surround sound, and the P30i's eight-button block, cycle and its own sound
-    /// effects. The Sound modes page's tile and sub-mode rows are the `app_modes` contract, so this test reads the
+    /// effects. The Sound modes page's tile and sub-mode rows are the `sound_modes` contract, so this test reads the
     /// same catalog-to-page rule the other pages are built from: the ids it names are the rows those pages draw.
     #[test]
     fn the_batch_six_families_publish_their_confirmed_settings_pages() {
@@ -2555,7 +2555,7 @@ mod tests {
     /// block with the limiter, comfort and sound-effect rows, the P40i's mode cycle, limiter, multipoint and prompt
     /// rows, the Liberty 5's eight-button block with the limiter, multipoint, wear, tone, leak and notification rows,
     /// and the two D1202 family codes' eight-button block, limiter, multipoint, spatial audio and prompt rows. The
-    /// Sound modes page's tile and sub-mode rows are the `app_modes` contract, so this test reads the same
+    /// Sound modes page's tile and sub-mode rows are the `sound_modes` contract, so this test reads the same
     /// catalog-to-page rule the other pages are built from: the ids it names are the rows those pages draw.
     #[test]
     fn the_batch_seven_families_publish_their_confirmed_settings_pages() {
@@ -2773,7 +2773,7 @@ mod tests {
     /// unconfirmed write.
     #[test]
     fn a_sleep_audio_submission_preserves_the_pre_write_refusal() {
-        use crate::pilot::commands::End;
+        use crate::bindings::commands::End;
         use openscl4_models::ModelError;
         use openscl4_session::CommandError;
 

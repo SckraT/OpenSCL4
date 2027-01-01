@@ -105,7 +105,7 @@ announced as available and an assistive-technology client still offered it:
 and the pointer-only controls (`IconButton`, `TextLink`, `MenuItem`, `CheckRow`) draw no disabled state and have no
 `enabled` property, so they are unchanged. No visual, callback or device behaviour changed. The headless
 accessibility tests in `desktop/src/accessibility.rs` read the enabled and disabled element tree of the real
-components, and the UI Automation scenario (`scripts/pilot-app-check.ps1`) reads the announced state in English and
+components, and the UI Automation scenario (`scripts/desktop-app-check.ps1`) reads the announced state in English and
 Russian instead of a screenshot.
 
 ### Message catalog and typed message keys (#317)
@@ -130,7 +130,7 @@ only the adapted `UiMessage` type, recorded here.
   does not name. The recovering-link sentence is new wording for #319 to render, and the donor has no branch for
   it. `desktop/src/messages.rs` follows the donor's typed-key and constructor pattern (`with_args`, `empty`, one
   constant and one constructor per phrase) over that reduced key set, and the failure-kind and session-reason
-  mapping that publishes the keys is this project's own (`desktop/src/pilot/app_wiring.rs`);
+  mapping that publishes the keys is this project's own (`desktop/src/bindings/window.rs`);
 - the donor's later state migration is not part of this wave: `AppState` gains `connection-message`,
   `failure-message`, `add-error-message` and `error-message` next to the string fields the window renders today, so
   the visible English and Russian text does not change until #319 switches the readers. The translation rule for
@@ -147,8 +147,8 @@ this section.
   model's label as the fallback, an option value by the displayed English value the model publishes, and a sound
   mode's name by its protocol code with a fallback. Protocol identifiers and product names have no branch, so they
   are not translated as words;
-- the model publishes displayed values instead of protocol codes: `desktop/src/pilot/app_settings.rs` and
-  `app_modes.rs` resolve setting names and option values through that catalogue, and the shared settings catalog
+- the model publishes displayed values instead of protocol codes: `desktop/src/bindings/app_settings.rs` and
+  `sound_modes.rs` resolve setting names and option values through that catalogue, and the shared settings catalog
   (`lib/src/client/catalog.rs`) publishes each option's displayed value next to its stable code, so a page shows
   words while the command and CLI contract keep the codes. The two settings that share a code keep their own
   displayed values: the high-volume limiter's refresh rate ("Every reading", "Every 10 seconds", "Every minute") and
@@ -164,7 +164,7 @@ this section.
 The #319 wave finished the donor's state migration started in #317. OpenSCL4 adapted the donor's
 `messages.rs`/`messages.slint` design and kept its own Rust bindings.
 
-- The window bindings (`desktop/src/pilot/app_wiring.rs`, `banner.rs`, `app_library.rs`, `app_catalog.rs`) set
+- The window bindings (`desktop/src/bindings/window.rs`, `banner.rs`, `preset_library.rs`, `app_catalog.rs`) set
   `connection-message` (recovering and lost links), `failure-message` (failed connection attempts),
   `add-error-message` (the Add dialog) and `error-message` (the failed-change banner). The former string fields
   (`connection-reason`, `failure-text`, `add-error`, `error-label`, `error-unconfirmed`) and the `FailureText` global
@@ -196,7 +196,7 @@ The #319 wave finished the donor's state migration started in #317. OpenSCL4 ada
 The #320 wave moves diagnostics from the About page's settings panel to a page of the shared window. The donor's page
 is the reference for the step flow (device, capture, review, done), the probe rows with their typed statuses and the
 archive review; no donor file is copied. The page is this project's own markup (`desktop/ui/pages/diagnostics.slint`),
-copy and backend (`desktop/src/pilot/app_diagnostics.rs`), built on the primitives and type roles adapted in the
+copy and backend (`desktop/src/bindings/app_diagnostics.rs`), built on the primitives and type roles adapted in the
 earlier waves (`StatusIcon`, `ProgressBar`, `TextField`, `Stack`/`Row`, `BodyText`/`CaptionText`/`CodeText`) and on the
 message catalog's probe-status branches. Its device flow is the OpenSCL4 core's own: the three read-only probes
 (`01 01`, `01 03`, `01 04`), the generation guard, the redaction and the report/issue URL are the core API from #333
@@ -270,7 +270,7 @@ breadcrumb `HorizontalLayout` with `cross-axis-alignment: center`, and the arrow
 OpenSCL4's `PageHeading` keeps its own title, slogan, description and action column; the same donor commit's
 setting-row flow and Diagnostics changes are not part of this adaptation (the setting-row flow came with #316 and
 the diagnostics page is #320's own page). The headless geometric test in `desktop/src/accessibility.rs` and the UI
-Automation phase in `scripts/pilot-app-check.ps1` pin the three centres on one line.
+Automation phase in `scripts/desktop-app-check.ps1` pin the three centres on one line.
 
 ### Tray panel footer button options (#441)
 

@@ -10,20 +10,20 @@ you are changing.
 
 ## 1. Find the change
 
-| If the change is…                                                   | Start in                                                                                                              |
-| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| a colour, size or type value                                        | `desktop/ui/theme.slint` — a token change is a global visual change, so search its consumers first                    |
-| a reusable control, layout primitive, text role or feedback element | `desktop/ui/components/basics.slint`                                                                                  |
-| a setting row, a settings panel or a segmented choice               | `desktop/ui/components/settings.slint`                                                                                |
-| a drop-down, a slider or a sound-mode panel                         | `desktop/ui/components/select.slint`, `range_slider.slint`, `modes.slint`                                             |
-| a page's composition                                                | `desktop/ui/pages/*.slint`; a page's own dialogs stay beside that page                                                |
-| the sidebar, the page heading or the status bar                     | `desktop/ui/shell.slint`                                                                                              |
-| the route, the error banner, the toast or a dialog overlay          | `desktop/ui/app.slint`                                                                                                |
-| what a page shows or what it can ask for                            | the Rust model and wiring (`desktop/src/model/`, `desktop/src/app/`, `desktop/src/pilot/`) — the view only renders it |
-| a phrase the model sends                                            | `desktop/ui/messages.slint` and `desktop/src/messages.rs`                                                             |
-| a name or value the device supplies                                 | `desktop/ui/components/localized.slint`                                                                               |
-| a page title, slogan or shared word                                 | `desktop/ui/strings.slint`                                                                                            |
-| a user-visible sentence the window writes itself                    | the page or component, as a `@tr` source                                                                              |
+| If the change is…                                                   | Start in                                                                                                                 |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| a colour, size or type value                                        | `desktop/ui/theme.slint` — a token change is a global visual change, so search its consumers first                       |
+| a reusable control, layout primitive, text role or feedback element | `desktop/ui/components/basics.slint`                                                                                     |
+| a setting row, a settings panel or a segmented choice               | `desktop/ui/components/settings.slint`                                                                                   |
+| a drop-down, a slider or a sound-mode panel                         | `desktop/ui/components/select.slint`, `range_slider.slint`, `modes.slint`                                                |
+| a page's composition                                                | `desktop/ui/pages/*.slint`; a page's own dialogs stay beside that page                                                   |
+| the sidebar, the page heading or the status bar                     | `desktop/ui/shell.slint`                                                                                                 |
+| the route, the error banner, the toast or a dialog overlay          | `desktop/ui/app.slint`                                                                                                   |
+| what a page shows or what it can ask for                            | the Rust model and wiring (`desktop/src/model/`, `desktop/src/app/`, `desktop/src/bindings/`) — the view only renders it |
+| a phrase the model sends                                            | `desktop/ui/messages.slint` and `desktop/src/messages.rs`                                                                |
+| a name or value the device supplies                                 | `desktop/ui/components/localized.slint`                                                                                  |
+| a page title, slogan or shared word                                 | `desktop/ui/strings.slint`                                                                                               |
+| a user-visible sentence the window writes itself                    | the page or component, as a `@tr` source                                                                                 |
 
 Reference consumers: **Overview** for configurable content, grids and quick toggles; **Diagnostics** for a step flow,
 progress, status and a review; **Settings** for panels and asides; **My devices** for a grid with empty and
@@ -221,14 +221,14 @@ UI change is not done while one of them fails or is unaccounted for:
 3. **Translation completeness** (`desktop/tests/translations.rs`): every `@tr` source in each language its file
    requires, every model key with a branch and a non-empty Russian translation, no unused entry, matching
    placeholders, line breaks, plural forms and operating-system names.
-4. **UI Automation scenario** (`scripts/pilot-app-check.ps1`): drives the real window over the modular backend in
+4. **UI Automation scenario** (`scripts/desktop-app-check.ps1`): drives the real window over the modular backend in
    English and Russian. It starts the app with an isolated configuration, connects the virtual devices, drives
    pages, the settings document, the home-screen editor, the diagnostics flow and the tray, reads states through
    the accessibility tree and writes a check log plus UIA tree dumps and screenshots.
 
 ```powershell
-pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet <issue-number> -ExePath <debug>/openscl4.exe
-pwsh scripts/pilot-app-check.ps1 -Language ru -EvidenceSet <issue-number> -ExePath <debug>/openscl4.exe
+pwsh scripts/desktop-app-check.ps1 -Language en -EvidenceSet <issue-number> -ExePath <debug>/openscl4.exe
+pwsh scripts/desktop-app-check.ps1 -Language ru -EvidenceSet <issue-number> -ExePath <debug>/openscl4.exe
 ```
 
 The script starts `AppWindow` without arguments, checks the accessibility tree and follows the SOUND and
@@ -237,7 +237,7 @@ for layout checks, `-SettingsOnly` for preferences, `-FocusOnly` for keyboard na
 close and reopen.
 
 Both Windows scenarios create an isolated configuration directory for the debug virtual opener. A manual launch
-with `OPENSCL4_PILOT_TEST_OPENER` also requires `OPENSCL4_CONFIG_DIR` to point to a dedicated existing directory
+with `OPENSCL4_TEST_OPENER` also requires `OPENSCL4_CONFIG_DIR` to point to a dedicated existing directory
 under the system temporary directory. The regular OpenSCL4 configuration directory is excluded. Fixture records
 are inserted after the profile import and catalog load succeed, and their addresses never replace existing records.
 
@@ -247,15 +247,17 @@ are inserted after the profile import and catalog load succeed, and their addres
    presets, Open, Quit, repeated click, Escape, outside click, second launch and the session log.
    Use `-Device A3954|A3062|A3949`, `-Language en|ru`, `-Theme light|dark` and `-ContentScale 100|110|125`.
    Choose Quit from the panel or menu with `-EndWith panel|menu`. The script starts the debug executable
-   without arguments. `-PilotOpener virtual` is the default responder.
-   `-Device A3949 -PilotOpener virtual-one-earbud` uses the debug `VirtualA3949OneEarbud` responder.
+   without arguments. `-TestOpener virtual` is the default responder.
+   `-Device A3949 -TestOpener virtual-one-earbud` uses the debug `VirtualA3949OneEarbud` responder.
    The main window shows `1 earbud`, the left battery and a dash for
    the missing right earbud with the unavailable-equalizer/LDAC note, while the panel shows `Left: 100 %` and
-   `Right: Unknown`; it is never selected by a release build. `-Scenario fault -PilotOpener virtual-fault` runs the
-   focused A3954 link-loss/recovery acceptance: `OPENSCL4_PILOT_TEST_FAULT_DIR` names a directory (default: system
-   temp `openscl4-pilot-fault`); writing `drop` makes the debug `ControllableVirtualSoundcoreDevice` drop the link
-   and refuse connects while `recover` is absent, and writing `recover` lets the same session retry and confirm
-   Ready. Both files are consumed by the app's watcher; the info logs use target `openscl4_desktop::pilot_fault`.
+   `Right: Unknown`; it is never selected by a release build. `-Scenario fault -TestOpener virtual-fault` runs the
+   focused A3954 link-loss/recovery acceptance. The script creates an isolated directory for
+   `OPENSCL4_TEST_FAULT_DIR` under the system temp directory or an explicit `-FaultDir` parent.
+   The debug responder consumes `drop` to break the link and deny new connections. It consumes `recover`
+   to allow another attempt. The two scripts read the `event` field of `openscl4_desktop::session` log records.
+   The fault scenario requires `opened`, `lost`, `recovered` and `closed` in that order. Recovery is recorded
+   when a new state is confirmed, after the session has observed the loss.
    The scenario checks Reconnecting with disabled mode tiles, refuses a real click on the disabled Normal tile,
    checks the held recovery state opens no new session, then writes `recover` and checks the same session returns to
    Connected without replaying the refused command (the pre-fault slider stays 11 before an intentional post-recovery

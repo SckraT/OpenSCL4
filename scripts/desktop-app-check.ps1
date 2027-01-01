@@ -22,10 +22,10 @@ param(
 # import and export panels, and a quick preset created and applied on the existing Quick presets page - all in the
 # existing window, and the process exits with its session released.
 #
-# The saved-record path needs no Bluetooth: `OPENSCL4_PILOT_TEST_OPENER=virtual` makes the debug backend write its three saved
+# The saved-record path needs no Bluetooth: `OPENSCL4_TEST_OPENER=virtual` makes the debug backend write its three saved
 # records into the app's saved-device store and answer every entry with the virtual responder of the entry's own model (the
 # saved Liberty 4 Pro record answers as the Liberty 4 Pro). A release build ignores it. The Add dialog's platform discovery is
-# substituted the same way by `OPENSCL4_PILOT_TEST_DISCOVERY` (one synthetic paired device for the chosen model),
+# substituted the same way by `OPENSCL4_TEST_DISCOVERY` (one synthetic paired device for the chosen model),
 # so the existing dialog writes a real record through the catalog without Bluetooth; a value
 # that names a model code (here `A3005`) makes that model's discovery answer the typed not-found failure, so the
 # dialog's translated failure message is driven too (#319).
@@ -101,10 +101,10 @@ param(
 #      the window and the process exits with success;
 #  10e. start once more on a fresh configuration that shows the Quick presets block (the Full home-screen layout) and
 #      connect the saved Liberty 4 Pro record: on the Equalizer page import two equalizer profiles through the
-#      debug-only `OPENSCL4_PILOT_TEST_PROFILE_IMPORT_PATH` seam (the page's transfer panel sits below the window
+#      debug-only `OPENSCL4_TEST_PROFILE_IMPORT_PATH` seam (the page's transfer panel sits below the window
 #      viewport, so the scenario scrolls it into the accessibility tree first), confirm the import preview and its
 #      typed note, apply one profile and read the confirmed curve from the band fields after the settle window, apply
-#      the second one the same way, and export the library through `OPENSCL4_PILOT_TEST_PROFILE_EXPORT_PATH`; open the
+#      the second one the same way, and export the library through `OPENSCL4_TEST_PROFILE_EXPORT_PATH`; open the
 #      existing Quick presets page through the Overview's own "All presets" shortcut, create a preset from the
 #      confirmed settings, change the sound mode by keyboard and the curve by applying the second profile, then apply
 #      the preset from its card and check the confirmed mode, the confirmed curve and the applied marks; the phase
@@ -171,18 +171,19 @@ param(
 # Without -EvidenceSet the filenames start with the language. A layout run writes
 # `<EvidenceSet>-layout-app-check-<language>-{checks,uia}.txt`. Failed checks return 1.
 # Use PowerShell 7 on Windows, a debug build and the Windows UI Automation assemblies. The
-# debug-only `OPENSCL4_PILOT_TEST_EXPORT_PATH` names the diagnostics archive instead of opening the platform save
-# dialog, `OPENSCL4_PILOT_TEST_OPEN_URI_PATH` records the diagnostics issue URL instead of opening a browser, and
-# `OPENSCL4_PILOT_TEST_PROFILE_IMPORT_PATH` / `OPENSCL4_PILOT_TEST_PROFILE_EXPORT_PATH` name the Equalizer page's
+# debug-only `OPENSCL4_TEST_EXPORT_PATH` names the diagnostics archive instead of opening the platform save
+# dialog, `OPENSCL4_TEST_OPEN_URI_PATH` records the diagnostics issue URL instead of opening a browser, and
+# `OPENSCL4_TEST_PROFILE_IMPORT_PATH` / `OPENSCL4_TEST_PROFILE_EXPORT_PATH` name the Equalizer page's
 # profiles file instead of the platform open/save dialogs.
 #
 # Examples:
-#   pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet 579 -ExePath <build>/debug/openscl4.exe
-#   pwsh scripts/pilot-app-check.ps1 -Language ru -WindowLayout -ExePath <build>/debug/openscl4.exe
-#   pwsh scripts/pilot-app-check.ps1 -TrayOnly -ExePath <build>/debug/openscl4.exe -OutDir <evidence>
+#   pwsh scripts/desktop-app-check.ps1 -Language en -EvidenceSet 579 -ExePath <build>/debug/openscl4.exe
+#   pwsh scripts/desktop-app-check.ps1 -Language ru -WindowLayout -ExePath <build>/debug/openscl4.exe
+#   pwsh scripts/desktop-app-check.ps1 -TrayOnly -ExePath <build>/debug/openscl4.exe -OutDir <evidence>
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'windows-uia-guard.ps1')
+. (Join-Path $PSScriptRoot 'desktop-session-events.ps1')
 $uiaGuard = Enter-WindowsUiaGuard
 try {
 # Shared postcondition helpers (#312): a deletion wait reports whether it really observed the condition and scans the
@@ -204,7 +205,7 @@ Add-Type @'
 using System;
 using System.Runtime.InteropServices;
 using System.Text;
-public class PilotApp {
+public class DesktopNative {
     public delegate bool EnumWindowsProc(IntPtr window, IntPtr parameter);
     [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left; public int Top; public int Right; public int Bottom; }
     [StructLayout(LayoutKind.Sequential)] public struct Point { public int X; public int Y; }
@@ -273,16 +274,15 @@ public class PilotApp {
 # The wheel helper below turns window-relative points into screen coordinates, so the process must be DPI aware
 # before it reads any window rectangle: at 125% an unaware process reports the rectangle 1.25 times too small and the
 # wheel would land beside the page. -4 is PER_MONITOR_AWARE_V2; the older call covers Windows before 10 1703.
-if (-not [PilotApp]::SetProcessDpiAwarenessContext([IntPtr](-4))) {
-    [PilotApp]::SetProcessDPIAware() | Out-Null
+if (-not [DesktopNative]::SetProcessDpiAwarenessContext([IntPtr](-4))) {
+    [DesktopNative]::SetProcessDPIAware() | Out-Null
 }
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 if (-not $ExePath) { $ExePath = Join-Path $repoRoot 'target/debug/openscl4.exe' }
 $ExePath = (Resolve-Path -LiteralPath $ExePath).Path
 $OutDir = New-WindowsUiaResultsDirectory $repoRoot $OutDir
-$configDirectory = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-pilot-app-" + [guid]::NewGuid().ToString('n'))
-New-Item -ItemType Directory -Force $configDirectory | Out-Null
+$configDirectory = New-WindowsUiaTempDirectory
 # Keep the tray off when closing the window should end the process. The layout check needs the tray
 # choices visible in Settings. The tray-restore check supplies its own configuration.
 $traySetting = if ($WindowLayout) { 'true' } else { 'false' }
@@ -483,8 +483,8 @@ function Save-Screenshot([string]$name, [IntPtr]$windowHandle = [IntPtr]::Zero) 
     if ($windowHandle -eq [IntPtr]::Zero) { $windowHandle = $handle }
     Ensure-Window
     Assert-AppWindow $windowHandle $windowProcessId
-    $rectangle = New-Object PilotApp+Rect
-    [PilotApp]::GetWindowRect($windowHandle, [ref]$rectangle) | Out-Null
+    $rectangle = New-Object DesktopNative+Rect
+    [DesktopNative]::GetWindowRect($windowHandle, [ref]$rectangle) | Out-Null
     $width = $rectangle.Right - $rectangle.Left
     $height = $rectangle.Bottom - $rectangle.Top
     if ($width -le 0 -or $height -le 0) { $log.Add("skipped $Language-$name.png: the window has no size"); return }
@@ -493,10 +493,10 @@ function Save-Screenshot([string]$name, [IntPtr]$windowHandle = [IntPtr]::Zero) 
         $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
         try {
             $deviceContext = $graphics.GetHdc()
-            try { $printed = [PilotApp]::PrintWindow($windowHandle, $deviceContext, 2) }
+            try { $printed = [DesktopNative]::PrintWindow($windowHandle, $deviceContext, 2) }
             finally { $graphics.ReleaseHdc($deviceContext) }
         } finally { $graphics.Dispose() }
-        if (-not $printed -or -not [PilotApp]::IsMainWindow($windowHandle, $windowProcessId)) {
+        if (-not $printed -or -not [DesktopNative]::IsMainWindow($windowHandle, $windowProcessId)) {
             $log.Add("skipped $Language-$name.png: PrintWindow failed or the OpenSCL4 capture target changed")
             return
         }
@@ -561,11 +561,11 @@ function Focus-Named([string]$namePattern) {
 function Ensure-Window {
     if ($null -eq $window) { return }
     $target = Get-InputWindow
-    if ([PilotApp]::IsIconic($target)) {
-        [PilotApp]::ShowWindow($target, 9) | Out-Null
+    if ([DesktopNative]::IsIconic($target)) {
+        [DesktopNative]::ShowWindow($target, 9) | Out-Null
         Start-Sleep -Milliseconds 400
-    } elseif (-not [PilotApp]::IsWindowVisible($target)) {
-        [PilotApp]::ShowWindow($target, 5) | Out-Null
+    } elseif (-not [DesktopNative]::IsWindowVisible($target)) {
+        [DesktopNative]::ShowWindow($target, 5) | Out-Null
         Start-Sleep -Milliseconds 400
     }
 }
@@ -581,7 +581,7 @@ function Set-AppForeground([IntPtr]$target, [uint32]$processId) {
     if (-not (Set-WindowsUiaForeground $target $processId)) {
         throw 'The OpenSCL4 main window did not take the foreground.'
     }
-    [PilotApp]::RequireForeground($target, $processId)
+    [DesktopNative]::RequireForeground($target, $processId)
 }
 
 function Ensure-Foreground {
@@ -590,7 +590,7 @@ function Ensure-Foreground {
 }
 
 function Send-AppKey([int]$key, [int]$settleMilliseconds = 250) {
-    [PilotApp]::TapKey((Get-InputWindow), $windowProcessId, [byte]$key)
+    [DesktopNative]::TapKey((Get-InputWindow), $windowProcessId, [byte]$key)
     Start-Sleep -Milliseconds $settleMilliseconds
 }
 function Press-Key([int]$key, [int]$times = 1) {
@@ -822,8 +822,8 @@ function Collapse-Select($element) {
 # The window rectangle in physical pixels, from the window the scenario drives.
 function Window-Rectangle {
     Ensure-Window
-    $rectangle = New-Object PilotApp+Rect
-    [PilotApp]::GetWindowRect($handle, [ref]$rectangle) | Out-Null
+    $rectangle = New-Object DesktopNative+Rect
+    [DesktopNative]::GetWindowRect($handle, [ref]$rectangle) | Out-Null
     return $rectangle
 }
 # Every element the tree publishes that is laid out beyond the window is a control a long translation or a row that
@@ -894,7 +894,7 @@ function Open-Named([string]$namePattern) {
     return $false
 }
 function Focused-Element {
-    if ($null -eq $window -or [PilotApp]::GetForegroundWindow() -ne (Get-InputWindow)) { return $null }
+    if ($null -eq $window -or [DesktopNative]::GetForegroundWindow() -ne (Get-InputWindow)) { return $null }
     $focused = [System.Windows.Automation.AutomationElement]::FocusedElement
     if ($null -ne $focused -and $focused.Current.ProcessId -eq $windowProcessId) { return $focused }
     return $null
@@ -966,13 +966,13 @@ function Scroll-Window([int]$notches) {
     if ($notches -eq 0) { return }
     Ensure-Foreground
     $target = Get-InputWindow
-    $rectangle = New-Object PilotApp+Rect
-    [PilotApp]::GetWindowRect($target, [ref]$rectangle) | Out-Null
+    $rectangle = New-Object DesktopNative+Rect
+    [DesktopNative]::GetWindowRect($target, [ref]$rectangle) | Out-Null
     $width = $rectangle.Right - $rectangle.Left
     $height = $rectangle.Bottom - $rectangle.Top
     if ($width -le 0 -or $height -le 0) { return }
     # The pointer goes into the page column: away from the sidebar and from the scroll bar's gutter.
-    if (-not [PilotApp]::SetCursorPos($rectangle.Left + [int]($width * 0.55), $rectangle.Top + [int]($height * 0.6))) {
+    if (-not [DesktopNative]::SetCursorPos($rectangle.Left + [int]($width * 0.55), $rectangle.Top + [int]($height * 0.6))) {
         throw 'Could not move the pointer into the OpenSCL4 test window.'
     }
     Start-Sleep -Milliseconds 200
@@ -981,13 +981,13 @@ function Scroll-Window([int]$notches) {
     # The data field is unsigned; one notch is 120, and a negative delta travels as its two's complement.
     $data = [BitConverter]::ToUInt32([BitConverter]::GetBytes([int32]$delta), 0)
     for ($index = 0; $index -lt $steps; $index++) {
-        $point = New-Object PilotApp+Point
-        if (-not [PilotApp]::GetCursorPos([ref]$point) -or
-            [PilotApp]::GetAncestor([PilotApp]::WindowFromPoint($point), 2) -ne $target) {
+        $point = New-Object DesktopNative+Point
+        if (-not [DesktopNative]::GetCursorPos([ref]$point) -or
+            [DesktopNative]::GetAncestor([DesktopNative]::WindowFromPoint($point), 2) -ne $target) {
             throw 'Input stopped because the pointer is outside the OpenSCL4 test window.'
         }
-        [PilotApp]::RequireForeground($target, $windowProcessId)
-        [PilotApp]::mouse_event(0x0800, 0, 0, $data, [UIntPtr]::Zero)
+        [DesktopNative]::RequireForeground($target, $windowProcessId)
+        [DesktopNative]::mouse_event(0x0800, 0, 0, $data, [UIntPtr]::Zero)
         Start-Sleep -Milliseconds 120
     }
     Start-Sleep -Milliseconds 500
@@ -1213,11 +1213,11 @@ function Sidebar-In-Order([string]$tree, [string[]]$patterns) {
     return $true
 }
 function Find-AppWindow([uint32]$processId) {
-    return [PilotApp]::FindMainWindow($processId)
+    return [DesktopNative]::FindMainWindow($processId)
 }
 
 function Assert-AppWindow([IntPtr]$target, [uint32]$processId) {
-    if (-not [PilotApp]::IsMainWindow($target, $processId)) {
+    if (-not [DesktopNative]::IsMainWindow($target, $processId)) {
         throw 'The target is no longer the OpenSCL4 main window of the launched process.'
     }
 }
@@ -1229,7 +1229,7 @@ function Get-AppAutomationElement([IntPtr]$target, [uint32]$processId) {
 
 function Close-AppWindow([IntPtr]$target, [uint32]$processId) {
     Assert-AppWindow $target $processId
-    [PilotApp]::PostMessage($target, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+    [DesktopNative]::PostMessage($target, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
 }
 # Waits for a phase's process to open its window and drives it at the logical size the keyboard checks need.
 function Initialize-AppWindow([int]$processId) {
@@ -1244,8 +1244,8 @@ function Initialize-AppWindow([int]$processId) {
     if ($target -eq [IntPtr]::Zero) { throw 'The launched process did not open an OpenSCL4 main window.' }
     Start-Sleep -Seconds 8
     Assert-AppWindow $target $processId
-    $scale = [PilotApp]::GetDpiForWindow($target) / 96.0
-    [PilotApp]::SetWindowPos($target, [IntPtr]::Zero, 20, 10, [int][Math]::Round(1280 * $scale) + 16, [int][Math]::Round(820 * $scale) + 40, 0x0040) | Out-Null
+    $scale = [DesktopNative]::GetDpiForWindow($target) / 96.0
+    [DesktopNative]::SetWindowPos($target, [IntPtr]::Zero, 20, 10, [int][Math]::Round(1280 * $scale) + 16, [int][Math]::Round(820 * $scale) + 40, 0x0040) | Out-Null
     Start-Sleep -Milliseconds 800
     Set-AppForeground $target $processId
     Start-Sleep -Milliseconds 500
@@ -1355,7 +1355,7 @@ function Assert-ConfirmDialogLayout {
     $russian = $Language -eq 'ru'
     $close = if ($russian) { 'Закрыть' } else { 'Close' }
     $cancel = if ($russian) { 'Отменить' } else { 'Cancel' }
-    $dpi = [PilotApp]::GetDpiForWindow($handle) / 96.0
+    $dpi = [DesktopNative]::GetDpiForWindow($handle) / 96.0
 
     $tree = Read-Tree
     $titleAt = $tree.IndexOf("Text name='$Title'")
@@ -1797,8 +1797,7 @@ function Invoke-WindowLayoutScenario {
         $confirmCase = "at $($confirmRun.Size), $($confirmRun.Scale) %, $($confirmRun.Theme) theme"
         $confirmShotPrefix = "$($confirmRun.Size)-$($confirmRun.Scale)-$($confirmRun.Theme)"
         $confirmFirstRun = ($confirmRun.Size -eq '1280x820')
-        $confirmConfig = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-release-confirm-" + [guid]::NewGuid().ToString('n'))
-        New-Item -ItemType Directory -Force $confirmConfig | Out-Null
+        $confirmConfig = New-WindowsUiaTempDirectory
         Set-Content -Path (Join-Path $confirmConfig 'openscl4-config.toml') -Value @"
 language = "$Language"
 theme = "$($confirmRun.Theme)"
@@ -1817,12 +1816,12 @@ closeToTray = false
             $windowProcessId = $confirmProcess.Id
             $window = Get-AppAutomationElement $confirmHandle $windowProcessId
             Open-ReleasePage $confirmMyDevices
-            $confirmDpi = [PilotApp]::GetDpiForWindow($confirmHandle) / 96.0
+            $confirmDpi = [DesktopNative]::GetDpiForWindow($confirmHandle) / 96.0
             $confirmForgetPattern = "Button name='" + [regex]::Escape($confirmForgetDevice) + "'"
             $confirmReady = Wait-Tree $confirmForgetPattern 30
             Check "the release confirm run opens My devices with the saved A3954 record $confirmCase" (
                 ($confirmReady -match $confirmForgetPattern) -and ($confirmReady -match $confirmSavedPattern))
-            [PilotApp]::SetWindowPos($confirmHandle, [IntPtr]::Zero, 20, 10, [int][Math]::Round($confirmRun.Width * $confirmDpi) + 16, [int][Math]::Round($confirmRun.Height * $confirmDpi) + 40, 0x0040) | Out-Null
+            [DesktopNative]::SetWindowPos($confirmHandle, [IntPtr]::Zero, 20, 10, [int][Math]::Round($confirmRun.Width * $confirmDpi) + 16, [int][Math]::Round($confirmRun.Height * $confirmDpi) + 40, 0x0040) | Out-Null
             Start-Sleep -Milliseconds 900
             $null = Wait-Tree $confirmForgetPattern 15
             if ($confirmFirstRun) { $null = Dump-Tree "Release window: destructive confirmations $confirmCase" }
@@ -2039,8 +2038,7 @@ closeToTray = false
     }
     $env:OPENSCL4_CONFIG_DIR = $configDirectory
 
-    $pageConfig = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-release-page-" + [guid]::NewGuid().ToString('n'))
-    New-Item -ItemType Directory -Force $pageConfig | Out-Null
+    $pageConfig = New-WindowsUiaTempDirectory
     Set-Content -Path (Join-Path $pageConfig 'openscl4-config.toml') -Value @"
 language = "$Language"
 tray = false
@@ -2106,8 +2104,7 @@ closeToTray = false
     foreach ($ringTheme in @('light', 'dark')) {
         foreach ($ringScale in @('100', '110', '125')) {
             $ringCase = "at content scale $ringScale % $ringTheme theme"
-            $ringConfig = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-release-focus-ring-$ringTheme-$ringScale-" + [guid]::NewGuid().ToString('n'))
-            New-Item -ItemType Directory -Force $ringConfig | Out-Null
+            $ringConfig = New-WindowsUiaTempDirectory
             Set-Content -Path (Join-Path $ringConfig 'openscl4-config.toml') -Value @"
 language = "$Language"
 theme = "$ringTheme"
@@ -2127,7 +2124,7 @@ closeToTray = false
                 $windowProcessId = $ringProcess.Id
                 $window = Get-AppAutomationElement $ringHandle $windowProcessId
                 Open-ReleasePage $settingsName
-                $ringDpi = [PilotApp]::GetDpiForWindow($ringHandle) / 96.0
+                $ringDpi = [DesktopNative]::GetDpiForWindow($ringHandle) / 96.0
                 # The demo session connects after the window opens and republishes the page, which drops a focus set
                 # before it: wait for the connected state and let that layout pass settle before reading geometry.
                 $null = Wait-Tree ([regex]::Escape("Text name='$connectedLabel'")) 30
@@ -2170,8 +2167,7 @@ closeToTray = false
         $releaseProcess.WaitForExit(5000) | Out-Null
     }
     Start-Sleep -Seconds 1
-    $soundConfig = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-release-sound-" + [guid]::NewGuid().ToString('n'))
-    New-Item -ItemType Directory -Force $soundConfig | Out-Null
+    $soundConfig = New-WindowsUiaTempDirectory
     Set-Content -Path (Join-Path $soundConfig 'openscl4-config.toml') -Value @"
 language = "$Language"
 tray = false
@@ -2192,12 +2188,12 @@ closeToTray = false
         $soundTransparency = if ($Language -eq 'ru') { 'Оставляет окружающие звуки слышимыми.' } else { 'Keeps the sounds around you audible.' }
         $soundNormal = if ($Language -eq 'ru') { 'Без обработки окружающего звука.' } else { 'No processing of ambient sound.' }
         $soundLines = @($soundTitle, $soundExplanation, $soundNoise, $soundTransparency, $soundNormal)
-        $soundDpi = [PilotApp]::GetDpiForWindow($handle) / 96.0
+        $soundDpi = [DesktopNative]::GetDpiForWindow($handle) / 96.0
         $soundTree = Wait-Tree ([regex]::Escape($soundTitle)) 30
         $null = Dump-Tree 'Release window: Sound mode page'
         Check 'the release window opens the Sound mode page' (($soundTree -match [regex]::Escape($soundMode)) -and ($soundTree -match [regex]::Escape($soundTitle)))
-        $soundWindow = New-Object PilotApp+Rect
-        [PilotApp]::GetWindowRect($handle, [ref]$soundWindow) | Out-Null
+        $soundWindow = New-Object DesktopNative+Rect
+        [DesktopNative]::GetWindowRect($handle, [ref]$soundWindow) | Out-Null
         $soundMissing = @()
         $soundOutside = @()
         foreach ($soundLine in $soundLines) {
@@ -2222,10 +2218,10 @@ closeToTray = false
         Save-Screenshot 'release-sound-mode'
 
         # The minimum 800 x 700 window: one column, and the window's own scroll reaches the card's last line.
-        [PilotApp]::SetWindowPos($handle, [IntPtr]::Zero, 20, 10, [int][Math]::Round(800 * $soundDpi) + 16, [int][Math]::Round(700 * $soundDpi) + 40, 0x0040) | Out-Null
+        [DesktopNative]::SetWindowPos($handle, [IntPtr]::Zero, 20, 10, [int][Math]::Round(800 * $soundDpi) + 16, [int][Math]::Round(700 * $soundDpi) + 40, 0x0040) | Out-Null
         Start-Sleep -Milliseconds 900
-        $soundMinWindow = New-Object PilotApp+Rect
-        [PilotApp]::GetWindowRect($handle, [ref]$soundMinWindow) | Out-Null
+        $soundMinWindow = New-Object DesktopNative+Rect
+        [DesktopNative]::GetWindowRect($handle, [ref]$soundMinWindow) | Out-Null
         $soundMinLast = $null
         Scroll-Top
         for ($soundScroll = 0; $soundScroll -lt 24; $soundScroll++) {
@@ -2266,7 +2262,7 @@ function Invoke-FocusRingScenario {
     $silverName = if ($Language -eq 'ru') { 'Серебристый' } else { 'Silver' }
     $blackName = if ($Language -eq 'ru') { 'Чёрный' } else { 'Black' }
     $settingsConfig = Join-Path $configDirectory 'openscl4-config.toml'
-    $pilotCase = 'during the focus check'
+    $focusCase = 'during the focus check'
 
     $tree = Wait-Tree ([regex]::Escape("TabItem name='$settingsName'")) 30
     $null = Dump-Tree 'Keyboard focus: the first page'
@@ -2277,14 +2273,14 @@ function Invoke-FocusRingScenario {
     # The navigation's layout swap can drop a focus set with it: let the page settle before the ring walk.
     Start-Sleep -Milliseconds 1200
     $null = Scroll-Top
-    $pilotTree = Dump-Tree 'Keyboard focus: Settings page'
+    $focusTree = Dump-Tree 'Keyboard focus: Settings page'
     Check 'the Settings page shows the appearance panel' (
-        ($pilotTree -match [regex]::Escape($appearance)) -and ($pilotTree -match [regex]::Escape($themeTitle)) -and
-        ($pilotTree -match [regex]::Escape($scaleTitle)) -and ($pilotTree -match [regex]::Escape($deviceColorTitle)))
-    $pilotDpi = [PilotApp]::GetDpiForWindow($handle) / 96.0
-    Assert-SegmentedRingGeometry -Title $themeTitle -Options @($followSystem, $lightName, $darkName) -Case $pilotCase -Dpi $pilotDpi -Screenshot 'settings-ring-theme'
-    Assert-SegmentedRingGeometry -Title $scaleTitle -Options @('100%', '110%', '125%') -Case $pilotCase -Dpi $pilotDpi -Screenshot 'settings-ring-scale'
-    Assert-SegmentedRingGeometry -Title $deviceColorTitle -Options @($asThemeName, $silverName, $blackName) -Case $pilotCase -Dpi $pilotDpi -Screenshot 'settings-ring-device-color'
+        ($focusTree -match [regex]::Escape($appearance)) -and ($focusTree -match [regex]::Escape($themeTitle)) -and
+        ($focusTree -match [regex]::Escape($scaleTitle)) -and ($focusTree -match [regex]::Escape($deviceColorTitle)))
+    $focusDpi = [DesktopNative]::GetDpiForWindow($handle) / 96.0
+    Assert-SegmentedRingGeometry -Title $themeTitle -Options @($followSystem, $lightName, $darkName) -Case $focusCase -Dpi $focusDpi -Screenshot 'settings-ring-theme'
+    Assert-SegmentedRingGeometry -Title $scaleTitle -Options @('100%', '110%', '125%') -Case $focusCase -Dpi $focusDpi -Screenshot 'settings-ring-scale'
+    Assert-SegmentedRingGeometry -Title $deviceColorTitle -Options @($asThemeName, $silverName, $blackName) -Case $focusCase -Dpi $focusDpi -Screenshot 'settings-ring-device-color'
 
     # Space and Enter still choose the option the ring is on, and the run leaves the configuration in the defaults the
     # other phases expect (dark theme, 125 %, the theme-following colour).
@@ -2331,12 +2327,12 @@ function Remove-OwnedAppResources([object[]]$processes, [string[]]$directories) 
 }
 
 function Invoke-TrayRestoreScenario {
-    $trayConfig = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-pilot-tray-" + [guid]::NewGuid().ToString('n'))
+    $trayConfig = $null
     $previousConfig = $env:OPENSCL4_CONFIG_DIR
     $trayProcess = $null
     $second = $null
     try {
-        New-Item -ItemType Directory -Force $trayConfig | Out-Null
+        $trayConfig = New-WindowsUiaTempDirectory
         Set-Content -Path (Join-Path $trayConfig 'openscl4-config.toml') -Value @"
 language = "$Language"
 tray = true
@@ -2364,8 +2360,8 @@ closeToTray = true
         Close-AppWindow $trayHandle $trayProcess.Id
         Start-Sleep -Seconds 3
         Check 'closing with a hosted tray keeps the app running' (-not $trayProcess.HasExited)
-        Check 'closing with a hosted tray hides the window' (-not [PilotApp]::IsWindowVisible($trayHandle))
-        if (-not $trayRegistrationFailed -and ($trayProcess.HasExited -or [PilotApp]::IsWindowVisible($trayHandle))) {
+        Check 'closing with a hosted tray hides the window' (-not [DesktopNative]::IsWindowVisible($trayHandle))
+        if (-not $trayRegistrationFailed -and ($trayProcess.HasExited -or [DesktopNative]::IsWindowVisible($trayHandle))) {
             $message = "Closing the main window did not leave OpenSCL4 running in the notification area. $trayRegistrationHint"
             $log.Add($message)
             Write-Warning $message
@@ -2384,10 +2380,7 @@ closeToTray = true
         $trayLog = Join-Path $trayConfig 'logs/openscl4.log'
         $traySessionEvents = @()
         if (Test-Path $trayLog) {
-            $traySessionEvents = @(Get-Content -LiteralPath $trayLog | ForEach-Object {
-                if ($_ -match 'the pilot session opened') { 'opened' }
-                elseif ($_ -match 'the pilot session closed') { 'closed' }
-            })
+            $traySessionEvents = @(Get-DesktopSessionEvents -Lines (Get-Content -LiteralPath $trayLog))
         }
         $log.Add('=== tray phase session events from logs/openscl4.log ===')
         $log.Add('session events: ' + ($traySessionEvents -join ','))
@@ -2409,22 +2402,13 @@ $process = $savedProcess = $modelsProcess = $libraryProcess = $heroProcess = $gr
 $scaleProcess = $crumbProcess = $devicesProcess = $null
 $heroConfig = $gridConfig = $scaleConfig = $crumbConfig = $devicesConfig = $null
 $savedConfigDirectory = $modelsConfig = $libraryConfig = $null
-$previousEnvironment = @{}
-foreach ($name in @(
-    'OPENSCL4_CONFIG_DIR', 'SLINT_BACKEND', 'OPENSCL4_PILOT_TEST_OPENER', 'OPENSCL4_PILOT_TEST_DISCOVERY',
-    'OPENSCL4_PILOT_TEST_EXPORT_PATH', 'OPENSCL4_PILOT_TEST_OPEN_URI_PATH',
-    'OPENSCL4_PILOT_TEST_PROFILE_IMPORT_PATH', 'OPENSCL4_PILOT_TEST_PROFILE_EXPORT_PATH'
-)) {
-    $previousEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
-}
+$previousEnvironment = Get-WindowsUiaEnvironment
 try {
-    foreach ($name in $previousEnvironment.Keys) {
-        [Environment]::SetEnvironmentVariable($name, $null, 'Process')
-    }
+    Set-WindowsUiaEnvironment $previousEnvironment -Clear
     $env:OPENSCL4_CONFIG_DIR = $configDirectory
     $env:SLINT_BACKEND = 'winit-software'
     if ($TrayOnly) {
-        $env:OPENSCL4_PILOT_TEST_OPENER = 'virtual'
+        $env:OPENSCL4_TEST_OPENER = 'virtual'
         Invoke-TrayRestoreScenario
         Complete-Run
         if ($failures.Count -gt 0) { Write-Output ('FAILED: ' + ($failures -join '; ')); exit 1 }
@@ -2432,23 +2416,23 @@ try {
         exit 0
     }
     if (-not $FocusOnly) {
-        $env:OPENSCL4_PILOT_TEST_OPENER = 'virtual'
+        $env:OPENSCL4_TEST_OPENER = 'virtual'
     }
     if (-not ($WindowLayout -or $FocusOnly)) {
         # The Add dialog's platform discovery: one synthetic paired device for the chosen model, so the existing dialog
         # writes a real record through the catalog without Bluetooth. The value names one model
         # code whose discovery answers the typed not-found failure instead, so the dialog's translated failure state is
         # driven too; every other model still gets the synthetic paired device.
-        $env:OPENSCL4_PILOT_TEST_DISCOVERY = 'A3005'
+        $env:OPENSCL4_TEST_DISCOVERY = 'A3005'
         # The debug seams skip file dialogs while keeping their data in this run's temporary configuration.
-        $env:OPENSCL4_PILOT_TEST_EXPORT_PATH = $diagnosticExportPath
+        $env:OPENSCL4_TEST_EXPORT_PATH = $diagnosticExportPath
         # The diagnostics page's issue button records its prefilled URL here instead of opening a browser the scenario
         # cannot inspect; the file's contents prove the URL carries no address, serial number or user note.
-        $env:OPENSCL4_PILOT_TEST_OPEN_URI_PATH = $diagnosticIssuePath
+        $env:OPENSCL4_TEST_OPEN_URI_PATH = $diagnosticIssuePath
         # The Equalizer page's profile import and export use these files instead of the platform dialogs the scenario
         # cannot drive; the library phase writes the import file before it starts its own process.
-        $env:OPENSCL4_PILOT_TEST_PROFILE_IMPORT_PATH = $profileImportPath
-        $env:OPENSCL4_PILOT_TEST_PROFILE_EXPORT_PATH = $profileExportPath
+        $env:OPENSCL4_TEST_PROFILE_IMPORT_PATH = $profileImportPath
+        $env:OPENSCL4_TEST_PROFILE_EXPORT_PATH = $profileExportPath
     }
     $process = Start-Process -NoNewWindow -FilePath $ExePath -PassThru
     $handle = Initialize-AppWindow $process.Id
@@ -2980,7 +2964,7 @@ try {
     $airplaneItem = if ($Language -eq 'ru') { 'Режим полёта' } else { 'Airplane Mode' }
     $settingsConfig = Join-Path $configDirectory 'openscl4-config.toml'
     $settingsLog = Join-Path $configDirectory 'logs/openscl4.log'
-    $sessionEventsBefore = @(Get-Content -LiteralPath $settingsLog | Where-Object { $_ -match 'the pilot session (opened|closed)' })
+    $sessionEventsBefore = @(Get-DesktopSessionEvents -Lines (Get-Content -LiteralPath $settingsLog))
     $settingsTreeBefore = Read-Tree
     Check 'the sidebar offers the wired Settings page' ($settingsTreeBefore -match [regex]::Escape("TabItem name='$settingsName'"))
     Check 'the Settings entry can be focused with the keyboard' (Focus-Named "^$settingsName$")
@@ -3135,7 +3119,7 @@ try {
     Check 'the saved order retains Comfort and every hidden marker' (
         ($layoutAfterMove -join ',') -eq 'equalizer,soundMode,!quickPresets,controls,comfort,!power,!connections,spatial,!case')
     Check 'the editor closes with Done' (Invoke-Named "^$doneName$")
-    $sessionEventsAfter = @(Get-Content -LiteralPath $settingsLog | Where-Object { $_ -match 'the pilot session (opened|closed)' })
+    $sessionEventsAfter = @(Get-DesktopSessionEvents -Lines (Get-Content -LiteralPath $settingsLog))
     Check 'no settings change opened a second session' (($sessionEventsAfter -join ',') -eq ($sessionEventsBefore -join ','))
 
     # The page is scrolled to the aside: the language choice is back at the top of the page.
@@ -3358,7 +3342,7 @@ try {
     Check 'the disabled action does not fire' (-not $homeFired)
     Save-Screenshot 'settings-disconnected'
 
-    Check 'the window stayed open through the scenario' ([PilotApp]::IsWindowVisible($handle))
+    Check 'the window stayed open through the scenario' ([DesktopNative]::IsWindowVisible($handle))
     Check 'the original process is still running' (-not $process.HasExited)
 
     # Closing the window ends the process: the event loop returns, the backend closes its one session and waits for the
@@ -3373,17 +3357,14 @@ try {
     $sessionLog = Join-Path $configDirectory 'logs/openscl4.log'
     $sessionEvents = @()
     if (Test-Path $sessionLog) {
-        $sessionEvents = @(Get-Content -LiteralPath $sessionLog | ForEach-Object {
-            if ($_ -match 'the pilot session opened') { 'opened' }
-            elseif ($_ -match 'the pilot session closed') { 'closed' }
-        })
+        $sessionEvents = @(Get-DesktopSessionEvents -Lines (Get-Content -LiteralPath $sessionLog))
     }
     # The scenario opens the virtual device, switches to the saved record (the previous session closes first), adds
     # and connects the Space One Pro (the saved session closes first), and forgets it (its session closes before the
     # record leaves): opened,closed,opened,closed,opened,closed. Any overlap or a missing close would change it.
     $log.Add('=== session ownership from logs/openscl4.log ===')
     $log.Add('session events: ' + ($sessionEvents -join ','))
-    Check 'the session log shows one session opened at a time' (($sessionEvents -join ',') -eq 'opened,closed,opened,closed,opened,closed')
+    Check 'the session log shows one session opened at a time' (Test-DesktopSessionSequence -Events $sessionEvents -Sessions 3)
     Check 'the session log shows the last session closed before the process exited' ($closed -and $sessionEvents.Count -ge 2 -and $sessionEvents[-1] -eq 'closed')
 
     # --- the overview hero and the quick-toggle panel at three application content scales (#321) ---
@@ -3400,8 +3381,7 @@ try {
     $heroSavedLayout = 'equalizer,soundMode,!quickPresets'
     $heroSeededToggles = 'SoundcoreA3954 = ["wearingDetection", "soundLeakCompensation", "ldac"]'
     foreach ($heroScale in @('100', '110', '125')) {
-        $heroConfig = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-pilot-hero-$heroScale-" + [guid]::NewGuid().ToString('n'))
-        New-Item -ItemType Directory -Force $heroConfig | Out-Null
+        $heroConfig = New-WindowsUiaTempDirectory
         $heroConfigPath = Join-Path $heroConfig 'openscl4-config.toml'
         $heroConfigText = @"
 language = "$Language"
@@ -3426,8 +3406,8 @@ $heroSeededToggles
         }
         if ($heroHandle -eq [IntPtr]::Zero) { throw "the overview hero check at content scale $heroScale % opened no window" }
         Start-Sleep -Seconds 6
-        $heroDpi = [PilotApp]::GetDpiForWindow($heroHandle) / 96.0
-        [PilotApp]::SetWindowPos($heroHandle, [IntPtr]::Zero, 20, 10, [int][Math]::Round(1280 * $heroDpi) + 16, [int][Math]::Round(820 * $heroDpi) + 40, 0x0040) | Out-Null
+        $heroDpi = [DesktopNative]::GetDpiForWindow($heroHandle) / 96.0
+        [DesktopNative]::SetWindowPos($heroHandle, [IntPtr]::Zero, 20, 10, [int][Math]::Round(1280 * $heroDpi) + 16, [int][Math]::Round(820 * $heroDpi) + 40, 0x0040) | Out-Null
         Start-Sleep -Milliseconds 800
         $windowProcessId = $heroProcess.Id
         $window = Get-AppAutomationElement $heroHandle $windowProcessId
@@ -3535,8 +3515,8 @@ $heroSeededToggles
         }
 
         # 4. the page keeps its content inside the window horizontally
-        $heroWindowRect = New-Object PilotApp+Rect
-        [PilotApp]::GetWindowRect($heroHandle, [ref]$heroWindowRect) | Out-Null
+        $heroWindowRect = New-Object DesktopNative+Rect
+        [DesktopNative]::GetWindowRect($heroHandle, [ref]$heroWindowRect) | Out-Null
         $heroWindowRight = $heroWindowRect.Right / $heroDpi
         $heroElements = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
         $heroMaxRight = 0.0
@@ -3562,7 +3542,7 @@ $heroSeededToggles
         }
         Check "the window at content scale $heroScale % closes and the app exits" ($heroProcess.HasExited)
         if (-not $heroProcess.HasExited) { $heroProcess.Kill(); $heroProcess.WaitForExit(5000) | Out-Null }
-        Remove-Item -Recurse -Force $heroConfig -ErrorAction SilentlyContinue
+        Remove-Item -Recurse -Force -LiteralPath $heroConfig -ErrorAction SilentlyContinue
     }
 
     # --- the overview grids and the home-screen editor (#322) at the three application content scales ---
@@ -3579,8 +3559,7 @@ $heroSeededToggles
     $gridToggleOrder = @('ldac', 'wearingDetection', 'soundLeakCompensation', 'lowBatteryPrompt', 'dualConnections')
     $gridSeededToggles = 'SoundcoreA3954 = ["ldac", "wearingDetection", "soundLeakCompensation", "lowBatteryPrompt", "dualConnections"]'
     foreach ($gridScale in @('100', '110', '125')) {
-        $gridConfig = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-pilot-grids-$gridScale-" + [guid]::NewGuid().ToString('n'))
-        New-Item -ItemType Directory -Force $gridConfig | Out-Null
+        $gridConfig = New-WindowsUiaTempDirectory
         $gridConfigPath = Join-Path $gridConfig 'openscl4-config.toml'
         $gridConfigText = @"
 language = "$Language"
@@ -3605,9 +3584,9 @@ $gridSeededToggles
         }
         if ($gridHandle -eq [IntPtr]::Zero) { throw "the overview grids check at content scale $gridScale % opened no window" }
         Start-Sleep -Seconds 6
-        $gridDpi = [PilotApp]::GetDpiForWindow($gridHandle) / 96.0
+        $gridDpi = [DesktopNative]::GetDpiForWindow($gridHandle) / 96.0
         # The grids are measured at a narrower window, where a raised content scale really drops a column.
-        [PilotApp]::SetWindowPos($gridHandle, [IntPtr]::Zero, 20, 10, [int][Math]::Round(900 * $gridDpi) + 16, [int][Math]::Round(820 * $gridDpi) + 40, 0x0040) | Out-Null
+        [DesktopNative]::SetWindowPos($gridHandle, [IntPtr]::Zero, 20, 10, [int][Math]::Round(900 * $gridDpi) + 16, [int][Math]::Round(820 * $gridDpi) + 40, 0x0040) | Out-Null
         Start-Sleep -Milliseconds 800
         $windowProcessId = $gridProcess.Id
         $window = Get-AppAutomationElement $gridHandle $windowProcessId
@@ -3664,8 +3643,8 @@ $gridSeededToggles
         $null = Dump-Tree "Overview grids at content scale $gridScale %"
         Save-Screenshot "grid-$gridScale" $gridHandle
 
-        $gridWindowRect = New-Object PilotApp+Rect
-        [PilotApp]::GetWindowRect($gridHandle, [ref]$gridWindowRect) | Out-Null
+        $gridWindowRect = New-Object DesktopNative+Rect
+        [DesktopNative]::GetWindowRect($gridHandle, [ref]$gridWindowRect) | Out-Null
         $gridWindowRight = $gridWindowRect.Right / $gridDpi
         $gridHero = Find-Group $heroDeviceName
         Check "the device hero at content scale $gridScale % is a landmark named after the device" ($null -ne $gridHero)
@@ -3786,7 +3765,7 @@ $gridSeededToggles
         }
         Check "the window at content scale $gridScale % closes and the app exits" ($gridProcess.HasExited)
         if (-not $gridProcess.HasExited) { $gridProcess.Kill(); $gridProcess.WaitForExit(5000) | Out-Null }
-        Remove-Item -Recurse -Force $gridConfig -ErrorAction SilentlyContinue
+        Remove-Item -Recurse -Force -LiteralPath $gridConfig -ErrorAction SilentlyContinue
     }
     # --- the two-column pages and the content scale (#341) ---
     # Each run starts on a fresh configuration seeded with the requested language, the application content scale
@@ -3817,8 +3796,7 @@ $gridSeededToggles
         $scaleTheme = $scaleRun.Theme
         $scalePages = $scaleRun.Pages
         $scaleTwoColumns = $scalePercent -ne '125'
-        $scaleConfig = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-pilot-scale-$scalePercent-$scaleTheme-" + [guid]::NewGuid().ToString('n'))
-        New-Item -ItemType Directory -Force $scaleConfig | Out-Null
+        $scaleConfig = New-WindowsUiaTempDirectory
         Set-Content -Path (Join-Path $scaleConfig 'openscl4-config.toml') -Value @"
 language = "$Language"
 contentScale = "$scalePercent"
@@ -3839,15 +3817,15 @@ overviewLayout = "quickPresets,soundMode,equalizer,controls,comfort,spatial,powe
         if ($scaleHandle -eq [IntPtr]::Zero) { throw "the content-scale check at $scalePercent % in the $scaleTheme theme opened no window" }
         $handle = $scaleHandle
         Start-Sleep -Seconds 6
-        $scaleDpi = [PilotApp]::GetDpiForWindow($scaleHandle) / 96.0
-        [PilotApp]::SetWindowPos($scaleHandle, [IntPtr]::Zero, 20, 10, [int][Math]::Round(1280 * $scaleDpi) + 16, [int][Math]::Round(820 * $scaleDpi) + 40, 0x0040) | Out-Null
+        $scaleDpi = [DesktopNative]::GetDpiForWindow($scaleHandle) / 96.0
+        [DesktopNative]::SetWindowPos($scaleHandle, [IntPtr]::Zero, 20, 10, [int][Math]::Round(1280 * $scaleDpi) + 16, [int][Math]::Round(820 * $scaleDpi) + 40, 0x0040) | Out-Null
         Start-Sleep -Milliseconds 800
         $windowProcessId = $scaleProcess.Id
         $window = Get-AppAutomationElement $scaleHandle $windowProcessId
         Ensure-Foreground
         Start-Sleep -Milliseconds 500
-        $scaleWindowRect = New-Object PilotApp+Rect
-        [PilotApp]::GetWindowRect($scaleHandle, [ref]$scaleWindowRect) | Out-Null
+        $scaleWindowRect = New-Object DesktopNative+Rect
+        [DesktopNative]::GetWindowRect($scaleHandle, [ref]$scaleWindowRect) | Out-Null
         $scaleWindowLeft = $scaleWindowRect.Left / $scaleDpi
         $scaleWindowRight = $scaleWindowRect.Right / $scaleDpi
         $scaleWindowWidth = $scaleWindowRight - $scaleWindowLeft
@@ -4030,10 +4008,10 @@ overviewLayout = "quickPresets,soundMode,equalizer,controls,comfort,spatial,powe
 
         # The ticket's minimum window 800 x 700: the page is one column at every content scale, and the window's own
         # scroll reaches the card's last line and every line above it.
-        [PilotApp]::SetWindowPos($scaleHandle, [IntPtr]::Zero, 20, 10, [int][Math]::Round(800 * $scaleDpi) + 16, [int][Math]::Round(700 * $scaleDpi) + 40, 0x0040) | Out-Null
+        [DesktopNative]::SetWindowPos($scaleHandle, [IntPtr]::Zero, 20, 10, [int][Math]::Round(800 * $scaleDpi) + 16, [int][Math]::Round(700 * $scaleDpi) + 40, 0x0040) | Out-Null
         Start-Sleep -Milliseconds 900
-        $scaleSoundMinWindowRect = New-Object PilotApp+Rect
-        [PilotApp]::GetWindowRect($scaleHandle, [ref]$scaleSoundMinWindowRect) | Out-Null
+        $scaleSoundMinWindowRect = New-Object DesktopNative+Rect
+        [DesktopNative]::GetWindowRect($scaleHandle, [ref]$scaleSoundMinWindowRect) | Out-Null
         $scaleSoundMinLeft = $scaleSoundMinWindowRect.Left / $scaleDpi
         $scaleSoundMinRight = $scaleSoundMinWindowRect.Right / $scaleDpi
         $scaleSoundMinTop = $scaleSoundMinWindowRect.Top / $scaleDpi
@@ -4062,7 +4040,7 @@ overviewLayout = "quickPresets,soundMode,equalizer,controls,comfort,spatial,powe
         }
         Check "the window at $scalePercent % in the $scaleTheme theme closes and the app exits" ($scaleProcess.HasExited)
         if (-not $scaleProcess.HasExited) { $scaleProcess.Kill(); $scaleProcess.WaitForExit(5000) | Out-Null }
-        Remove-Item -Recurse -Force $scaleConfig -ErrorAction SilentlyContinue
+        Remove-Item -Recurse -Force -LiteralPath $scaleConfig -ErrorAction SilentlyContinue
     }
     # --- the page heading's breadcrumb at three content scales and in both themes (#343) ---
     # The breadcrumb is a managed layout: its device name, chevron and section name must keep the same vertical
@@ -4080,8 +4058,7 @@ overviewLayout = "quickPresets,soundMode,equalizer,controls,comfort,spatial,powe
     foreach ($crumbTheme in @('light', 'dark')) {
         foreach ($crumbScale in @('100', '110', '125')) {
             $crumbCase = "content scale $crumbScale % $crumbTheme theme"
-            $crumbConfig = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-pilot-breadcrumb-$crumbTheme-$crumbScale-" + [guid]::NewGuid().ToString('n'))
-            New-Item -ItemType Directory -Force $crumbConfig | Out-Null
+            $crumbConfig = New-WindowsUiaTempDirectory
             Set-Content -Path (Join-Path $crumbConfig 'openscl4-config.toml') -Value @"
 language = "$Language"
 theme = "$crumbTheme"
@@ -4100,9 +4077,9 @@ closeToTray = false
             }
             if ($crumbHandle -eq [IntPtr]::Zero) { throw "the breadcrumb check at $crumbCase opened no window" }
             Start-Sleep -Seconds 6
-            $crumbDpi = [PilotApp]::GetDpiForWindow($crumbHandle) / 96.0
+            $crumbDpi = [DesktopNative]::GetDpiForWindow($crumbHandle) / 96.0
             # The default window is wide enough for the three breadcrumb elements at every content scale.
-            [PilotApp]::SetWindowPos($crumbHandle, [IntPtr]::Zero, 20, 10, [int][Math]::Round(1280 * $crumbDpi) + 16, [int][Math]::Round(820 * $crumbDpi) + 40, 0x0040) | Out-Null
+            [DesktopNative]::SetWindowPos($crumbHandle, [IntPtr]::Zero, 20, 10, [int][Math]::Round(1280 * $crumbDpi) + 16, [int][Math]::Round(820 * $crumbDpi) + 40, 0x0040) | Out-Null
             Start-Sleep -Milliseconds 800
             $windowProcessId = $crumbProcess.Id
             $window = Get-AppAutomationElement $crumbHandle $windowProcessId
@@ -4205,7 +4182,7 @@ closeToTray = false
             }
             Check "the window at $crumbCase closes and the app exits" ($crumbProcess.HasExited)
             if (-not $crumbProcess.HasExited) { $crumbProcess.Kill(); $crumbProcess.WaitForExit(5000) | Out-Null }
-            Remove-Item -Recurse -Force $crumbConfig -ErrorAction SilentlyContinue
+            Remove-Item -Recurse -Force -LiteralPath $crumbConfig -ErrorAction SilentlyContinue
         }
     }
     $window = $null
@@ -4316,8 +4293,7 @@ closeToTray = false
         [pscustomobject]@{ Scale = '125'; Theme = 'light'; Sizes = @('1280', '800'); Click = $true },
         [pscustomobject]@{ Scale = '125'; Theme = 'dark'; Sizes = @('1280', '800'); Click = $false })
     foreach ($run in $devicesRuns) {
-        $devicesConfig = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-pilot-devices-$($run.Scale)-$($run.Theme)-" + [guid]::NewGuid().ToString('n'))
-        New-Item -ItemType Directory -Force $devicesConfig | Out-Null
+        $devicesConfig = New-WindowsUiaTempDirectory
         Set-Content -Path (Join-Path $devicesConfig 'openscl4-config.toml') -Value @"
 language = "$Language"
 theme = "$($run.Theme)"
@@ -4328,7 +4304,7 @@ closeToTray = false
         $env:OPENSCL4_CONFIG_DIR = $devicesConfig
         $devicesProcess = Start-Process -NoNewWindow -FilePath $ExePath -PassThru
         $devicesHandle = Wait-DevicesWindow $devicesProcess
-        $deviceDpi = [PilotApp]::GetDpiForWindow($devicesHandle) / 96.0
+        $deviceDpi = [DesktopNative]::GetDpiForWindow($devicesHandle) / 96.0
         $deviceFactor = [double]$run.Scale / 100.0
         $windowProcessId = $devicesProcess.Id
         $window = Get-AppAutomationElement $devicesHandle $windowProcessId
@@ -4341,7 +4317,7 @@ closeToTray = false
         foreach ($sizeName in $run.Sizes) {
             $logicalWidth = if ($sizeName -eq '800') { 800 } else { 1280 }
             $logicalHeight = if ($sizeName -eq '800') { 700 } else { 820 }
-            [PilotApp]::SetWindowPos($devicesHandle, [IntPtr]::Zero, 20, 10, [int][Math]::Round($logicalWidth * $deviceDpi) + 16, [int][Math]::Round($logicalHeight * $deviceDpi) + 40, 0x0040) | Out-Null
+            [DesktopNative]::SetWindowPos($devicesHandle, [IntPtr]::Zero, 20, 10, [int][Math]::Round($logicalWidth * $deviceDpi) + 16, [int][Math]::Round($logicalHeight * $deviceDpi) + 40, 0x0040) | Out-Null
             Start-Sleep -Milliseconds 1000
             $windowProcessId = $devicesProcess.Id
             $window = Get-AppAutomationElement $devicesHandle $windowProcessId
@@ -4447,14 +4423,13 @@ closeToTray = false
         $devicesClosed = $devicesProcess.WaitForExit(20000)
         Check "the devices run at content scale $($run.Scale) % closes the app successfully" ($devicesClosed -and $devicesProcess.ExitCode -eq 0)
         if (-not $devicesProcess.HasExited) { $devicesProcess.Kill(); $devicesProcess.WaitForExit(5000) | Out-Null }
-        Remove-Item -Recurse -Force $devicesConfig -ErrorAction SilentlyContinue
+        Remove-Item -Recurse -Force -LiteralPath $devicesConfig -ErrorAction SilentlyContinue
     }
     $window = $null
     $env:OPENSCL4_CONFIG_DIR = $configDirectory
 
     # --- a start on a saved 1.x configuration: the window opens in it and the start does not rewrite the file ---
-    $savedConfigDirectory = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-pilot-saved-" + [guid]::NewGuid().ToString('n'))
-    New-Item -ItemType Directory -Force $savedConfigDirectory | Out-Null
+    $savedConfigDirectory = New-WindowsUiaTempDirectory
     $savedConfigPath = Join-Path $savedConfigDirectory 'openscl4-config.toml'
     $savedConfigText = @"
 theme = "dark"
@@ -4501,14 +4476,13 @@ closeToTray = false
     }
     $savedProcess.Kill()
     $savedProcess.WaitForExit(5000) | Out-Null
-    Remove-Item -Recurse -Force $savedConfigDirectory -ErrorAction SilentlyContinue
+    Remove-Item -Recurse -Force -LiteralPath $savedConfigDirectory -ErrorAction SilentlyContinue
     $env:OPENSCL4_CONFIG_DIR = $configDirectory
 
     # --- the model-sized sound and equalizer pages: a saved Space One Pro and P20i record ---
     # The debug-only seam adds one saved record per model; each record opens through the virtual responder of its own
     # model, so this phase drives the ambient-mode tiles and the factory preset chips without Bluetooth or hardware.
-    $modelsConfig = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-pilot-models-" + [guid]::NewGuid().ToString('n'))
-    New-Item -ItemType Directory -Force $modelsConfig | Out-Null
+    $modelsConfig = New-WindowsUiaTempDirectory
     # This phase closes the window, so it keeps the app out of the notification area exactly like the main scenario.
     Set-Content -Path (Join-Path $modelsConfig 'openscl4-config.toml') -Value @"
 language = "$Language"
@@ -4672,19 +4646,18 @@ closeToTray = false
         Check 'the model pages phase closes the app successfully' ($modelsClosed -and $modelsProcess.ExitCode -eq 0)
     }
     if (-not $modelsProcess.HasExited) { $modelsProcess.Kill(); $modelsProcess.WaitForExit(5000) | Out-Null }
-    Remove-Item -Recurse -Force $modelsConfig -ErrorAction SilentlyContinue
+    Remove-Item -Recurse -Force -LiteralPath $modelsConfig -ErrorAction SilentlyContinue
     $env:OPENSCL4_CONFIG_DIR = $configDirectory
 
     # --- the saved equalizer profiles and a quick preset on the same AppWindow route ---
     # The ticket's virtual scenario needs a saved profile and a quick preset driven through the ordinary window, not
     # only headlessly. The Equalizer page's import and export panels take their file paths from the debug-only #300
-    # seams (`OPENSCL4_PILOT_TEST_PROFILE_IMPORT_PATH`/`..._EXPORT_PATH`); the Quick presets page is reached through
+    # seams (`OPENSCL4_TEST_PROFILE_IMPORT_PATH`/`..._EXPORT_PATH`); the Quick presets page is reached through
     # the Overview's own "All presets" shortcut, which the default (Standard) home-screen layout hides, so this phase
     # starts on the Full layout. Every mark it reads is derived from a confirmed snapshot: a profile row is in effect
     # only when the fresh curve matches it, and a preset card is applied only when the session confirmed its mode and
     # curve.
-    $libraryConfig = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-pilot-library-" + [guid]::NewGuid().ToString('n'))
-    New-Item -ItemType Directory -Force $libraryConfig | Out-Null
+    $libraryConfig = New-WindowsUiaTempDirectory
     Set-Content -Path (Join-Path $libraryConfig 'openscl4-config.toml') -Value @"
 language = "$Language"
 tray = false
@@ -4714,8 +4687,8 @@ overviewLayout = "soundMode,equalizer,quickPresets,controls,comfort,spatial,powe
         $handle = $libraryHandle
         # The library page is taller than the main scenario's window: a taller window leaves most of the profile and
         # preset panel on screen, and the page is still scrolled for the part that stays below the viewport.
-        $libraryScale = [PilotApp]::GetDpiForWindow($libraryHandle) / 96.0
-        [PilotApp]::SetWindowPos($libraryHandle, [IntPtr]::Zero, 20, 10, [int][Math]::Round(1280 * $libraryScale) + 16, [int][Math]::Round(1040 * $libraryScale) + 40, 0x0040) | Out-Null
+        $libraryScale = [DesktopNative]::GetDpiForWindow($libraryHandle) / 96.0
+        [DesktopNative]::SetWindowPos($libraryHandle, [IntPtr]::Zero, 20, 10, [int][Math]::Round(1280 * $libraryScale) + 16, [int][Math]::Round(1040 * $libraryScale) + 40, 0x0040) | Out-Null
         Start-Sleep -Milliseconds 1000
         $words = New-Library-Words
         $libraryRetry = if ($Language -eq 'ru') { 'Повторить' } else { 'Retry' }
@@ -5035,25 +5008,22 @@ overviewLayout = "soundMode,equalizer,quickPresets,controls,comfort,spatial,powe
         Check 'Enter on the focused Delete preset action removes the preset' ($presetScan.Complete -and $presetPost.Passed)
         Check 'the preset page stays after Delete preset' ($presetScan.Complete -and ($presetScan.Tree -match $presetEmptyPattern) -and ($presetScan.Tree -match $deletePresetCreatePattern))
 
-        Check 'the library phase kept the one window and process' ([PilotApp]::IsWindowVisible($libraryHandle) -and (-not $libraryProcess.HasExited))
+        Check 'the library phase kept the one window and process' ([DesktopNative]::IsWindowVisible($libraryHandle) -and (-not $libraryProcess.HasExited))
         Close-AppWindow $libraryHandle $libraryProcess.Id
         $libraryClosed = $libraryProcess.WaitForExit(20000)
         Check 'the library phase closes the app successfully' ($libraryClosed -and $libraryProcess.ExitCode -eq 0)
         $libraryLog = Join-Path $libraryConfig 'logs/openscl4.log'
         $libraryEvents = @()
         if (Test-Path $libraryLog) {
-            $libraryEvents = @(Get-Content -LiteralPath $libraryLog | ForEach-Object {
-                if ($_ -match 'the pilot session opened') { 'opened' }
-                elseif ($_ -match 'the pilot session closed') { 'closed' }
-            })
+            $libraryEvents = @(Get-DesktopSessionEvents -Lines (Get-Content -LiteralPath $libraryLog))
         }
         $log.Add('=== library phase session events from logs/openscl4.log ===')
         $log.Add('session events: ' + ($libraryEvents -join ','))
-        Check 'the library phase opened one session at a time' (($libraryEvents -join ',') -eq 'opened,closed,opened,closed')
+        Check 'the library phase opened one session at a time' (Test-DesktopSessionSequence -Events $libraryEvents -Sessions 2)
         Check 'the library phase released its session before the process exited' ($libraryClosed -and $libraryEvents.Count -ge 2 -and $libraryEvents[-1] -eq 'closed')
     }
     if (-not $libraryProcess.HasExited) { $libraryProcess.Kill(); $libraryProcess.WaitForExit(5000) | Out-Null }
-    Remove-Item -Recurse -Force $libraryConfig -ErrorAction SilentlyContinue
+    Remove-Item -Recurse -Force -LiteralPath $libraryConfig -ErrorAction SilentlyContinue
     $env:OPENSCL4_CONFIG_DIR = $configDirectory
 
     Invoke-TrayRestoreScenario
@@ -5073,9 +5043,7 @@ finally {
         Set-Content -Path (Join-Path $OutDir (Evidence-Name 'uia')) -Value (Scrub ($log -join "`r`n")) -Encoding utf8
         Set-Content -Path (Join-Path $OutDir (Evidence-Name 'checks')) -Value (Scrub ($checks -join "`r`n")) -Encoding utf8
     } finally {
-        foreach ($name in $previousEnvironment.Keys) {
-            [Environment]::SetEnvironmentVariable($name, $previousEnvironment[$name], 'Process')
-        }
+        Set-WindowsUiaEnvironment $previousEnvironment
     }
 }
 if ($failures.Count -gt 0) { Write-Output ('FAILED: ' + ($failures -join '; ')); exit 1 }

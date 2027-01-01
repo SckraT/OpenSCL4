@@ -4,6 +4,7 @@
 mod accessibility;
 mod app;
 mod art;
+pub mod bindings;
 mod config;
 mod curve;
 pub mod entry;
@@ -23,7 +24,6 @@ mod overview;
 mod overview_layout;
 #[cfg(test)]
 mod page_width_layout;
-pub mod pilot;
 mod presentation;
 #[cfg(test)]
 mod responsive_layout;
@@ -45,7 +45,7 @@ use std::{
 };
 
 use anyhow::{Context, ensure};
-pub use pilot::run;
+pub use bindings::run;
 
 slint::include_modules!();
 
@@ -77,11 +77,11 @@ pub use tray_panel_window_ui::TrayPanelWindow;
 pub fn config_directory() -> anyhow::Result<PathBuf> {
     let requested = std::env::var_os("OPENSCL4_CONFIG_DIR");
     if cfg!(debug_assertions)
-        && let Some(test_opener) = std::env::var_os("OPENSCL4_PILOT_TEST_OPENER")
+        && let Some(test_opener) = std::env::var_os("OPENSCL4_TEST_OPENER")
     {
         ensure!(
             !test_opener.is_empty(),
-            "OPENSCL4_PILOT_TEST_OPENER requires a non-empty value"
+            "OPENSCL4_TEST_OPENER requires a non-empty value"
         );
         let standard = dirs::config_dir().map(|directory| directory.join("openscl4"));
         return isolated_test_config_directory(
@@ -103,7 +103,7 @@ fn isolated_test_config_directory(
     temporary: &Path,
     standard: Option<&Path>,
 ) -> anyhow::Result<PathBuf> {
-    const REQUIRED: &str = "OPENSCL4_PILOT_TEST_OPENER requires OPENSCL4_CONFIG_DIR to name an existing absolute directory below the system temporary directory";
+    const REQUIRED: &str = "OPENSCL4_TEST_OPENER requires OPENSCL4_CONFIG_DIR to name an existing absolute directory below the system temporary directory";
     let directory = requested.map(Path::new).filter(|path| path.is_absolute());
     let directory = directory
         .context(REQUIRED)?
@@ -117,7 +117,7 @@ fn isolated_test_config_directory(
     if let Some(standard) = standard.and_then(|path| path.canonicalize().ok()) {
         ensure!(
             !directory.starts_with(standard),
-            "OPENSCL4_PILOT_TEST_OPENER requires a directory separate from the regular OpenSCL4 configuration"
+            "OPENSCL4_TEST_OPENER requires a directory separate from the regular OpenSCL4 configuration"
         );
     }
     Ok(directory)

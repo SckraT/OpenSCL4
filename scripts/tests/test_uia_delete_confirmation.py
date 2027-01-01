@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 HELPER = ROOT / "scripts" / "uia-postconditions.ps1"
-SCENARIO = ROOT / "scripts" / "pilot-app-check.ps1"
+SCENARIO = ROOT / "scripts" / "desktop-app-check.ps1"
 PWSH = shutil.which("pwsh")
 
 

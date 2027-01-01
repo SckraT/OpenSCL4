@@ -55,7 +55,7 @@ export global ConnectionActions {
 export enum ControlSide { left, right }
 
 // Keep labels for rows created in Rust in the window's translation catalog.
-export global PilotText {
+export global DeviceText {
     // Map a gesture's wire id to the displayed value in the localized option table.
     public pure function action-name(action: int) -> string {
         if action == 0 { return "Volume up"; }

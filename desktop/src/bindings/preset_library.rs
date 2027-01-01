@@ -1,7 +1,7 @@
 //! The AppWindow backend's library: saved equalizer profiles on the existing Equalizer page and saved quick
 //! presets on the existing Quick presets page and the overview's preset block.
 //!
-//! The entries live in the same versioned `ProfileStore` the closed pilot window uses ([`profiles`]), opened after
+//! The entries live in the same versioned `ProfileStore` the window uses ([`profiles`]), opened after
 //! the first-start 1.x import by [`super::open_library`]. The pages are the release window's own: their models are
 //! filled from the store and their existing actions map to typed session commands, so a saved profile or preset is
 //! applied through the same `ApplyQuickPreset` command the rest of the window uses, never through a second path.
@@ -120,7 +120,7 @@ pub(super) struct LibraryBinding {
     editing: Option<String>,
     /// Keep the version offered for replacement even if another action refreshes the library.
     replacing: Option<PresetTarget>,
-    /// How many enabled fields of the edited or last applied preset are outside the pilot's write.
+    /// How many enabled fields of the edited or last applied preset are outside the window's write.
     skipped: i32,
     /// The last preset application stopped before confirming every field.
     partial: bool,
@@ -1664,7 +1664,7 @@ fn preset_curve(fields: &[openscl4_profiles::QuickPresetField]) -> slint::Shared
     slint::SharedString::default()
 }
 
-/// Whether the modular preset path would send at least one field: the pilot counterpart of the effective-field
+/// Whether the modular preset path would send at least one field: the window counterpart of the effective-field
 /// count of the shared `preset_summary`. Duplicate fields collapse to one written value in the conversion, and an
 /// action-only or unsupported field leaves every value empty.
 fn preset_writes_something(values: &QuickPresetValues) -> bool {

@@ -298,7 +298,7 @@ mod tests {
         );
     }
 
-    /// The pilot's layout editor lists every block but Comfort and Power; its rows 4-6 are Sound and effects,
+    /// The window's layout editor lists every block but Comfort and Power; its rows 4-6 are Sound and effects,
     /// Connections and Case, whose saved positions are 5, 7 and 8. Moving a listed row moves its block between the
     /// saved positions of the blocks the row names, and the blocks the editor does not list keep their places.
     #[test]

@@ -2,7 +2,7 @@
 //! record still reports the flag that later connect and disconnect actions
 //! change, so a control read confirms them instead of replaying a fixed
 //! capture. Scripted scenarios move, replace or withhold the remembered list so
-//! the pilot and session reproduction tests can model a device whose peer order
+//! the desktop client and session replay tests can model a device whose peer order
 //! is not stable and whose confirmation read can be lost.
 
 #![forbid(unsafe_code)]

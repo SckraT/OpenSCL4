@@ -39,6 +39,7 @@ AREAS = {
     "transports": ".rs",
 }
 CLASSIC = {key: AREAS[key] for key in ("core/crates", "lib", "desktop/ui")}
+# Historical snapshot only. The current report counts bindings inside desktop/src.
 CLASSIC["desktop/src/pilot"] = ".rs"
 
 THRESHOLD = 1500
@@ -300,10 +301,15 @@ def require_coverage(report: dict[str, AreaMetrics]) -> dict[str, AreaMetrics]:
 
 def measure(root: Path = ROOT, *, classic: bool = False) -> dict[str, AreaMetrics]:
     """Measure every area of the baseline."""
-    return require_coverage({
+    report = require_coverage({
         name: area_metrics(root, name, (suffix,))
         for name, suffix in (CLASSIC if classic else AREAS).items()
     })
+    if not classic and not any(
+        path.startswith("desktop/src/bindings/") for path in report["desktop/src"].files
+    ):
+        raise ValueError("No product sources found in desktop/src/bindings")
+    return report
 
 
 def header() -> str:
@@ -362,7 +368,10 @@ def main() -> int:
     )
     parser.add_argument("--all-files", action="store_true", help="print every product file")
     args = parser.parse_args()
-    report = measure(args.root.resolve(), classic=args.classic)
+    try:
+        report = measure(args.root.resolve(), classic=args.classic)
+    except ValueError as error:
+        parser.error(str(error))
     print_report(report, args.top, args.over, args.all_files)
     if args.json:
         print(

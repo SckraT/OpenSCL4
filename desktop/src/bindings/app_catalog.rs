@@ -244,7 +244,7 @@ fn test_discovery_source(model: DeviceModel) -> Option<Arc<dyn DiscoverySource>>
     if cfg!(test) || !cfg!(debug_assertions) {
         return None;
     }
-    let requested = std::env::var("OPENSCL4_PILOT_TEST_DISCOVERY").ok()?;
+    let requested = std::env::var("OPENSCL4_TEST_DISCOVERY").ok()?;
     let stub = StubDiscoverySource::new();
     if requested == view::model_code(model) {
         stub.push_error(DiscoveryError::Empty);
@@ -308,7 +308,7 @@ impl AddFlow {
                     .iter()
                     .enumerate()
                     .map(|(position, device)| PairedOption {
-                        // The pilot keeps addresses out of the window: the row carries its position in the
+                        // Keep addresses private: the row carries its position in the
                         // discovery result, and the pairing request resolves it. A stale row of an abandoned
                         // request names no device.
                         mac: position.to_string().into(),

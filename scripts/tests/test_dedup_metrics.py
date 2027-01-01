@@ -36,13 +36,20 @@ class ProductLineTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for path in ("core/crates/x.rs", "lib/src/lib.rs", "desktop/src/main.rs",
+                         "desktop/src/bindings/window.rs", "desktop/src/bindings/window_backend.rs",
                          "desktop/ui/app.slint", "android/src/lib.rs",
                          "android/app/src/main/App.kt", "cli/src/main.rs", "transports/mock/a.rs"):
                 write(root, path, "// product\n\n")
+            write(root, "desktop/src/bindings/tests/acceptance.rs", "fn test() {}\n")
             report = dedup_metrics.measure(root)
             self.assertEqual(len(report), 8)
-            self.assertEqual(sum(area.product_lines for area in report.values()), 16)
-            (root / "desktop/src/main.rs").unlink()
+            self.assertEqual(sum(area.product_lines for area in report.values()), 20)
+            self.assertEqual(report["desktop/src"].source_files, 4)
+            self.assertEqual(report["desktop/src"].test_files, 1)
+            (root / "desktop/src/bindings").rename(root / "desktop/src/other")
+            with self.assertRaisesRegex(ValueError, "desktop/src/bindings"):
+                dedup_metrics.measure(root)
+            (root / "desktop/src").rename(root / "desktop/other")
             with self.assertRaisesRegex(ValueError, "desktop/src"):
                 dedup_metrics.measure(root)
 

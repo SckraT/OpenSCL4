@@ -23,8 +23,7 @@ pub struct TrayStatus {
 
 /// What the notification area currently has of the app: its icon, a host for it and whether that host shows it.
 ///
-/// Both windows decide what closing means with the one [`Self::keeps_app`] rule: the release window keeps its state
-/// in its own fields, the pilot in [`TrayBinding`], and nothing else may duplicate the rule.
+/// [`TrayBinding`] uses [`Self::keeps_app`] to decide what closing the window means.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TrayPresence {
     /// The app has an icon that could be shown.
@@ -49,7 +48,7 @@ impl TrayPresence {
 
 /// What the tray menu shows of the open session.
 ///
-/// The pilot publishes only the confirmed session and its connection stage; the menu's device, mode, preset and LDAC
+/// The window publishes only the confirmed session and its connection stage; the menu's device, mode, preset and LDAC
 /// sections stay off until their own tickets wire them to the session, so the menu never claims a state it does not
 /// have. Empty means the shell has no session to show and the menu says so.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -103,7 +102,7 @@ pub struct TrayHandlers {
     pub set_ldac: Option<Box<dyn Fn(bool)>>,
 }
 
-/// The notification area as the pilot's window sees it: the icon, what the shell says about it, the settings that
+/// The notification area as the main window sees it: the icon, what the shell says about it, the settings that
 /// decide what closing the window means and the session its menu shows.
 ///
 /// The window asks [`Self::can_hide`], publishes its [`TraySession`] and passes the platform's reports along.
@@ -449,7 +448,7 @@ pub fn watch_host(
         None
     }
 }
-/// What the shared tray-panel view can offer the panel and the pilot's native menu.
+/// What the shared tray-panel view can offer the panel and the window's native menu.
 ///
 /// Capabilities follow the confirmed model and its data, not only the current link stage: a stale view after link
 /// loss keeps its known capabilities. The connection stage gates writes.

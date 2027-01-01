@@ -559,11 +559,11 @@ fn code(error: &DiagnosticExportError) -> String {
 
 /// Opens the page's prefilled issue URL through the platform's browser.
 ///
-/// A debug build lets the UI Automation scenario record the URL through `OPENSCL4_PILOT_TEST_OPEN_URI_PATH` instead
+/// A debug build lets the UI Automation scenario record the URL through `OPENSCL4_TEST_OPEN_URI_PATH` instead
 /// of opening a browser it cannot inspect; a release build always opens the page.
 fn open_url(url: &str) {
     #[cfg(debug_assertions)]
-    if let Some(path) = std::env::var_os("OPENSCL4_PILOT_TEST_OPEN_URI_PATH") {
+    if let Some(path) = std::env::var_os("OPENSCL4_TEST_OPEN_URI_PATH") {
         use std::io::Write;
 
         let appended = std::fs::OpenOptions::new()
@@ -581,11 +581,11 @@ fn open_url(url: &str) {
 
 /// The production path chooser: the platform's save dialog.
 ///
-/// A debug build lets the UI Automation scenario name the destination through `OPENSCL4_PILOT_TEST_EXPORT_PATH`
+/// A debug build lets the UI Automation scenario name the destination through `OPENSCL4_TEST_EXPORT_PATH`
 /// instead of a save dialog it cannot drive; a release build always asks the user.
 pub(super) fn choose_path() -> Option<PathBuf> {
     #[cfg(debug_assertions)]
-    if let Some(path) = std::env::var_os("OPENSCL4_PILOT_TEST_EXPORT_PATH") {
+    if let Some(path) = std::env::var_os("OPENSCL4_TEST_EXPORT_PATH") {
         return Some(PathBuf::from(path));
     }
     rfd::FileDialog::new()
@@ -599,7 +599,7 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
-    use crate::pilot::app_session::SessionRef;
+    use crate::bindings::app_session::SessionRef;
 
     /// A binding without a session: the late-completion guards below run before anything reaches a transport.
     fn detached_binding() -> DiagnosticsBinding {
