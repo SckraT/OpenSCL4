@@ -2,7 +2,7 @@ import com.android.build.gradle.internal.tasks.DeviceProviderInstrumentTestTask
 import dagger.hilt.android.plugin.util.capitalize
 import io.github.sckrat.openscl4.gradle.CopyNativeLibTask
 import io.github.sckrat.openscl4.gradle.GenerateUniffiBindingsTask
-import io.github.sckrat.openscl4.gradle.clearConnectedTestResults
+import io.github.sckrat.openscl4.gradle.prepareConnectedTests
 import io.github.sckrat.openscl4.gradle.requireConnectedTestsRan
 import java.io.FileInputStream
 import java.util.Properties
@@ -308,9 +308,18 @@ afterEvaluate {
 // A connected run whose instrumentation crashes before the first test otherwise succeeds with zero tests.
 tasks.withType<DeviceProviderInstrumentTestTask>().configureEach {
     val resultsDirectory = resultsDir
-    val requestedClasses = providers.gradleProperty("android.testInstrumentationRunnerArguments.class")
+    val prefix = "android.testInstrumentationRunnerArguments."
+    val requestedClasses = providers.gradleProperty("${prefix}class")
+    val logOnly = providers.gradleProperty("${prefix}log")
+    val listForOrchestrator = providers.gradleProperty("${prefix}listTestsForOrchestrator")
     outputs.upToDateWhen { false }
-    doFirst { clearConnectedTestResults(resultsDirectory.get().asFile) }
+    doFirst {
+        prepareConnectedTests(
+            resultsDirectory.get().asFile,
+            logOnly = logOnly.orNull.toBoolean(),
+            listForOrchestrator = listForOrchestrator.orNull.toBoolean(),
+        )
+    }
     doLast { requireConnectedTestsRan(resultsDirectory.get().asFile, requestedClasses.orNull) }
 }
 

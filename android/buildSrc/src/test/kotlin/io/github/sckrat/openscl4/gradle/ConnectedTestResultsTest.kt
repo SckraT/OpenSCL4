@@ -125,6 +125,16 @@ class ConnectedTestResultsTest {
     }
 
     @Test
+    fun listingTestsIsNotAnExecution() {
+        assertThrows(GradleException::class.java) {
+            prepareConnectedTests(resultsDir.root, logOnly = true)
+        }
+        assertThrows(GradleException::class.java) {
+            prepareConnectedTests(resultsDir.root, listForOrchestrator = true)
+        }
+    }
+
+    @Test
     fun aPreviousInvocationCannotPassWhenTheCurrentOneCrashesBeforeWritingAReport() {
         val variant = resultsDir.newFolder("debug")
         val nested = File(variant, "device").apply { mkdir() }
@@ -134,7 +144,7 @@ class ConnectedTestResultsTest {
         val log = resultsDir.newFile("debug/device/test.log")
         requireConnectedTestsRan(variant, "AppTest#rotate")
 
-        clearConnectedTestResults(variant)
+        prepareConnectedTests(variant)
 
         assertThrows(GradleException::class.java) { requireConnectedTestsRan(variant, "AppTest#rotate") }
         assertTrue(otherVariant.exists())

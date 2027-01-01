@@ -2,9 +2,11 @@
 
 The [A3954 lifecycle test](../android/app/src/androidTest/java/io/github/sckrat/openscl4/ModularDeviceScreenLifecycleTest.kt)
 exercises the Compose screen, Android device service and generated UniFFI calls against a virtual A3954.
-The activity rotates both ways, is recreated and moves to the background and back. The test checks a
-single session token and listener registration, then verifies a switch to Normal and the return to
-Noise canceling on successive state revisions. Use a phone or emulator that supports application-requested rotation.
+The selected method rotates the activity both ways, recreates it and moves it through `STARTED` and
+`RESUMED`. It checks a single session token and listener registration, then verifies a switch to
+Normal and the return to Noise canceling on successive state revisions. A separate method in the same
+class stops the activity (`CREATED`), publishes an update and checks it on resume. Run the entire class
+to cover that case. Use a phone or emulator that supports application-requested rotation.
 
 ## Before the run
 
@@ -47,7 +49,8 @@ reported zero tests as successful.
 
 ## Regression checks
 
-Repeat with each filter separately, preserving each report.
+Repeat with each filter separately, preserving each report. A comma-separated class filter can execute
+only the first class on some runners. The connected task rejects a partial selection.
 
 ```bash
 ./gradlew "$task" --console=plain "-Pandroid.testInstrumentationRunnerArguments.class=$lifecycle"
@@ -79,5 +82,7 @@ uses the target's coroutines version and packages the test provider there. The r
 
 Use the corresponding `arm64-v8a` configuration names for the phone. Expect a match only in debug.
 The [connected test check](../android/buildSrc/src/main/kotlin/io/github/sckrat/openscl4/gradle/ConnectedTestResults.kt)
-requires fresh successful cases on each device and checks explicit class and method filters. Verify the expected
-case count separately for full suites and package filters.
+requires fresh successful cases on each device and checks explicit class and method filters. The runner
+options `log=true` and `listTestsForOrchestrator=true` enumerate tests without running their assertions.
+The connected task rejects those options. Verify the expected case count separately for full suites
+and package filters.

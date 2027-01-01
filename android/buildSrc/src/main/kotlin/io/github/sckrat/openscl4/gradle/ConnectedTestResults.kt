@@ -20,9 +20,12 @@ private fun resultFiles(resultsDir: File): List<File> {
     }
 }
 
-/** Limit cleanup to generated reports in this task's output directory. */
-fun clearConnectedTestResults(resultsDir: File) {
+/** Start with fresh reports and reject modes that emit test events without running the tests. */
+fun prepareConnectedTests(resultsDir: File, logOnly: Boolean = false, listForOrchestrator: Boolean = false) {
     resultFiles(resultsDir).forEach { Files.delete(it.toPath()) }
+    if (logOnly || listForOrchestrator) {
+        throw GradleException("Connected tests must execute. Remove log=true or listTestsForOrchestrator=true.")
+    }
 }
 
 /**
