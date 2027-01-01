@@ -368,22 +368,29 @@ fn a_delayed_scale_success_keeps_the_newer_tray_retry_at_its_original_position()
     check_delayed_mode_success(None, Some("Transparency"));
 }
 
+fn take_mode_result(
+    events: &std::sync::mpsc::Receiver<Event>,
+    snapshots: &mut Vec<Event>,
+) -> Event {
+    loop {
+        let event = events.recv_timeout(Duration::from_secs(20)).unwrap();
+        if matches!(
+            &event,
+            Event::ModeFinished { .. } | Event::TrayModeFinished { .. }
+        ) {
+            return event;
+        }
+        snapshots.push(event);
+    }
+}
+
 /// Give the window the second command's failure first. Keep the first
 /// success and every snapshot queued until the failure has been shown.
 fn check_delayed_mode_success(tray_success: Option<&str>, tray_failure: Option<&str>) {
     let (_directory, window, events, opener, ledger) = recording_tray_window(test_library());
     let actions = window.global::<Actions>();
     let mut snapshots = Vec::new();
-    let mut take_result = || loop {
-        let event = events.recv_timeout(Duration::from_secs(20)).unwrap();
-        if matches!(
-            &event,
-            Event::ModeFinished { .. } | Event::TrayModeFinished { .. }
-        ) {
-            break event;
-        }
-        snapshots.push(event);
-    };
+    let mut take_result = || take_mode_result(&events, &mut snapshots);
     if let Some(key) = tray_success {
         assert!(choose_tray_mode(key));
     } else {
@@ -462,6 +469,154 @@ fn check_delayed_mode_success(tray_success: Option<&str>, tray_failure: Option<&
     let frames = ledger.mode_frames();
     assert_eq!(3, frames.len());
     assert_eq!(frames[1], frames[2]);
+    assert_eq!(1, opener.opens());
+    stop();
+}
+
+#[test]
+fn direct_retry_after_an_undelivered_success_keeps_its_own_failure() {
+    check_direct_retry(RetryDelivery::FailureFirst);
+}
+
+#[test]
+fn direct_retry_after_a_delayed_snapshot_remains_pending_until_its_failure() {
+    check_direct_retry(RetryDelivery::SnapshotFirst);
+}
+
+#[test]
+fn direct_retry_after_a_delayed_success_remains_pending_until_its_failure() {
+    check_direct_retry(RetryDelivery::SuccessFirst);
+}
+
+#[test]
+fn direct_retry_after_a_later_confirmed_selection_cannot_restore_an_old_failure() {
+    check_direct_retry(RetryDelivery::NewerSelection);
+}
+
+enum RetryDelivery {
+    FailureFirst,
+    SnapshotFirst,
+    SuccessFirst,
+    NewerSelection,
+}
+
+fn check_direct_retry(order: RetryDelivery) {
+    let (_directory, window, events, opener, ledger) = recording_tray_window(test_library());
+    let actions = window.global::<Actions>();
+    let state = window.global::<AppState>();
+    ledger.swallow_next_mode_write.store(true, SeqCst);
+    actions.invoke_set_scale(1);
+    wait(&window, &events, "failed Transparency", |_| {
+        state.get_error_message().key.as_str() == crate::messages::ERROR_SETTING_WRITE_UNCONFIRMED
+    });
+
+    // Normal succeeded on the device, but neither its snapshot nor its
+    // outcome reached the window when the user retried Transparency.
+    let mut snapshots = Vec::new();
+    actions.invoke_set_scale(6);
+    let normal = take_mode_result(&events, &mut snapshots);
+    assert!(matches!(&normal, Event::ModeFinished { tone: None, .. }));
+    ledger.swallow_next_mode_write.store(true, SeqCst);
+    actions.invoke_retry();
+    let failure = take_mode_result(&events, &mut snapshots);
+    assert!(matches!(
+        &failure,
+        Event::ModeFinished { tone: Some(_), .. }
+    ));
+    assert!(state.get_mode_retry_pending());
+    let mut normal = Some(normal);
+    match order {
+        RetryDelivery::FailureFirst => {}
+        RetryDelivery::SuccessFirst => {
+            dispatch(normal.take().unwrap());
+            assert!(state.get_mode_retry_pending());
+        }
+        RetryDelivery::SnapshotFirst => {
+            for snapshot in snapshots.drain(..) {
+                dispatch(snapshot);
+            }
+            wait(&window, &events, "delayed Normal snapshot", |_| {
+                state.get_scale_position() == 6
+            });
+            assert!(state.get_mode_retry_pending());
+        }
+        RetryDelivery::NewerSelection => {
+            actions.invoke_set_scale(10);
+            dispatch(take_mode_result(&events, &mut snapshots));
+            assert_eq!(10, state.get_scale_position());
+        }
+    }
+    dispatch(failure);
+    if let Some(normal) = normal {
+        dispatch(normal);
+    }
+    for snapshot in snapshots {
+        dispatch(snapshot);
+    }
+    assert!(!state.get_mode_retry_pending());
+    if matches!(order, RetryDelivery::NewerSelection) {
+        assert!(state.get_error_message().key.is_empty());
+        actions.invoke_retry();
+        assert_eq!(10, state.get_scale_position());
+        assert_eq!(4, ledger.mode_frames().len());
+    } else {
+        assert_eq!(6, state.get_scale_position());
+        assert_eq!(
+            crate::messages::ERROR_SETTING_WRITE_UNCONFIRMED,
+            state.get_error_message().key.as_str()
+        );
+        actions.invoke_retry();
+        wait(&window, &events, "retried Transparency", |_| {
+            state.get_scale_position() == 1 && state.get_error_message().key.is_empty()
+        });
+        let writes = ledger.mode_frames();
+        assert_eq!(4, writes.len());
+        assert_eq!(writes[0], writes[2]);
+        assert_eq!(writes[0], writes[3]);
+    }
+    assert_eq!(1, opener.opens());
+    stop();
+}
+
+#[test]
+fn an_old_tray_failure_stays_retired_after_presets_restore_the_original_position() {
+    let directory = tempfile::tempdir().unwrap();
+    let library = preset_library(directory.path(), true);
+    let (_directory, window, events, opener, ledger) = recording_tray_window(library);
+    let actions = window.global::<Actions>();
+    let state = window.global::<AppState>();
+    assert_eq!(11, state.get_scale_position());
+    actions.invoke_save_quick_preset("Исходный".into(), false);
+    actions.invoke_preset_edit("".into());
+    ledger.swallow_next_mode_write.store(true, SeqCst);
+    assert!(choose_tray_mode("Normal"));
+    let failed = wait_event(&events, "tray Normal", |event| {
+        matches!(event, Event::TrayModeFinished { .. })
+    });
+
+    // Both changes are visible in the window before the tray gets its
+    // failure. Restoring the original value cannot restore the old retry.
+    for (name, position) in [(PRESET, 6), ("Исходный", 11)] {
+        actions.invoke_apply_stored_quick_preset(name.into());
+        dispatch(wait_event(&events, "window preset", |event| {
+            matches!(event, Event::AudioFinished { .. })
+        }));
+        assert_eq!(position, state.get_scale_position());
+        assert!(
+            preset_marks(&window)
+                .iter()
+                .any(|(key, mark)| key == name && *mark == 2)
+        );
+        assert_eq!(Some("Normal"), tray_panel_view().pending_mode.as_deref());
+    }
+    dispatch(failed);
+    assert!(!tray_panel_view().busy());
+    assert!(!tray_panel_view().can_retry);
+    assert_eq!(TrayPanelNotice::None, tray_panel_view().notice);
+    assert!(state.get_error_message().key.is_empty());
+    actions.invoke_retry();
+    assert!(!retry_tray_mode());
+    assert_eq!(3, ledger.mode_frames().len());
     assert_eq!(1, opener.opens());
     stop();
 }

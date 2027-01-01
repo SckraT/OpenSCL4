@@ -495,7 +495,14 @@ impl BannerBinding {
     }
 
     pub(super) fn superseded(&self, token: &CommandToken) -> bool {
-        self.lock().superseded(token)
+        let state = self.lock();
+        // Retrying keeps the banner id but takes a fresh submission.
+        // A queued result cannot settle the newer wait on that banner.
+        state.superseded(token)
+            || state.shown.as_ref().is_some_and(|shown| {
+                shown.token.action.area() == token.action.area()
+                    && shown.token.submission > token.submission
+            })
     }
 
     /// Shows a typed failure in the window's existing banner.

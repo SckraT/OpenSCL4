@@ -215,6 +215,9 @@ pub(super) struct ModesState {
     /// The revision of the last snapshot whose values are in `confirmed` (or of the newer outcome applied in
     /// its place). A later snapshot replaces it; an older outcome never overwrites it.
     snapshot_revision: u64,
+    /// Last snapshot showing a different selection on this connection.
+    /// A preset can switch away and back before a failed write arrives.
+    previous_selection_revision: u64,
     /// Whether the last applied snapshot's connection was Ready.
     ready: bool,
     confirmed: Option<DeviceState>,
@@ -407,8 +410,7 @@ impl ModesState {
             if snapshot_revision > self.snapshot_revision
                 && let Some(confirmed) = confirmed_outcome_state(result).copied()
             {
-                self.snapshot_revision = snapshot_revision;
-                self.confirmed = Some(confirmed);
+                self.record_selection(Some(confirmed), snapshot_revision);
                 if self.ready {
                     self.strengths.remember_state(&confirmed);
                 }
@@ -422,6 +424,17 @@ impl ModesState {
         TrayCompletion::Failed
     }
 
+    fn record_selection(&mut self, confirmed: Option<DeviceState>, revision: u64) -> bool {
+        let previous = self.confirmed.as_ref().and_then(Self::selection);
+        let changed = previous != confirmed.as_ref().and_then(Self::selection);
+        if changed && previous.is_some() {
+            self.previous_selection_revision = self.snapshot_revision;
+        }
+        self.snapshot_revision = revision;
+        self.confirmed = confirmed;
+        changed
+    }
+
     /// Takes the confirmed values of a new session snapshot. A lost link keeps the last confirmed ones on the page.
     fn apply_view(&mut self, view: &SessionView) -> bool {
         if (view.generation, view.revision) < (self.generation, self.snapshot_revision) {
@@ -429,13 +442,12 @@ impl ModesState {
             // queued before delivering the newer outcome) never replaces newer values.
             return false;
         }
-        let previous = self.confirmed.as_ref().and_then(Self::selection);
-        self.snapshot_revision = view.revision;
+        let changed = self.record_selection(view.last_confirmed, view.revision);
         let new_generation = view.generation != self.generation;
         self.generation = view.generation;
-        self.confirmed = view.last_confirmed;
         self.ready = matches!(view.connection, ConnectionState::Ready(_));
         if new_generation {
+            self.previous_selection_revision = 0;
             // A new connection generation confirms its own strengths: the previous generation's memory cannot
             // be carried into a different link.
             self.strengths = RememberedStrengths::default();
@@ -451,8 +463,10 @@ impl ModesState {
         {
             self.strengths.remember_state(state);
         }
-        let changed = previous != self.confirmed.as_ref().and_then(Self::selection);
-        let invalidate_mode_retry = self.tray_pending.is_none() && changed;
+        // A queued snapshot can describe a success that preceded the
+        // current retry. Its own result will decide whether it failed.
+        let invalidate_mode_retry =
+            changed && self.tray_pending.is_none() && self.retry_in_flight.is_none();
         if invalidate_mode_retry {
             // A newer confirmed mode supersedes the failed mode and any Retry waiting behind the
             // preset that confirmed it.
@@ -487,6 +501,16 @@ impl ModesState {
             Some(setting) => Some(ModeRequest::SoundMode(setting)),
             None => state.sound_mode.map(ModeRequest::Ambient),
         }
+    }
+
+    /// A newer setting can have the same selection as the completion.
+    /// Only a confirmed difference, now or in between, retires the retry.
+    fn selection_changed_since(&self, then: &SessionView) -> bool {
+        then.generation == self.generation
+            && then.revision < self.snapshot_revision
+            && (then.revision < self.previous_selection_revision
+                || then.last_confirmed.as_ref().and_then(Self::selection)
+                    != self.confirmed.as_ref().and_then(Self::selection))
     }
 
     /// The stable key of the confirmed mode of the confirmed snapshot, through the shared catalog setting.
@@ -817,19 +841,8 @@ impl ModesBinding {
         tone: Option<FailureTone>,
         tray: Option<(&TrayPendingMode, &CommandResult)>,
     ) -> bool {
-        // A later snapshot may just combine this command's mode with a
-        // newer setting. Compare the values before invalidating its Retry.
         let displaced = tone.is_some()
-            && completion.is_some_and(|then| {
-                then.generation == self.state.generation
-                    && then.revision < self.state.snapshot_revision
-                    && then.last_confirmed.as_ref().and_then(ModesState::selection)
-                        != self
-                            .state
-                            .confirmed
-                            .as_ref()
-                            .and_then(ModesState::selection)
-            });
+            && completion.is_some_and(|then| self.state.selection_changed_since(then));
         if displaced {
             self.banner.retire_mode_through(window, token);
         }
