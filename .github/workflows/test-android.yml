@@ -81,7 +81,4 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: android
         run: ./gradlew :buildSrc:test testX86_64DebugUnitTest :app:compileX86_64DebugAndroidTestKotlin
-      # disabled since they're really slow
-      # - name: Run android instrumented tests
-      #   working-directory: android
-      #   run: ./gradlew connectedAndroidTest
+      # This job compiles Android tests. For device runs see the validation steps in docs/android-interface.md.

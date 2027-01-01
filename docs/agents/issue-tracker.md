@@ -1,8 +1,8 @@
 # Issue tracker: GitHub
 
-Issues and specs live in SckraT/OpenSCL4 (origin). Always pass --repo SckraT/OpenSCL4: the upstream remote is the inherited OpenSCQ30 project and is never the tracker.
+Issues and specs live in [SckraT/OpenSCL4](https://github.com/SckraT/OpenSCL4/issues). Always pass `--repo SckraT/OpenSCL4` so the target is independent of the checkout’s remotes.
 
-Issue titles and bodies are Russian; use the vocabulary from GLOSSARY.md as described in docs/agents/domain.md.
+Write issue titles and bodies in Russian using the [glossary](../../GLOSSARY.md) and [domain rules](domain.md).
 
 ## Conventions
 
@@ -16,7 +16,7 @@ Write multi-line bodies to a UTF-8 file with real newlines and pass --body-file;
 - Labels: gh issue edit NUMBER --repo SckraT/OpenSCL4 --add-label LABEL or --remove-label LABEL
 - Manual close for an accepted non-code result or a scope decision. `gh issue close NUMBER --repo SckraT/OpenSCL4`
 
-Category labels are bug and enhancement; state labels are the five triage roles in docs/agents/triage-labels.md.
+Use one category (`bug` or `enhancement`) and one of the five [triage states](triage-labels.md).
 
 ## Pull requests as a triage surface
 
@@ -39,7 +39,7 @@ Used by wayfinder. The map is one issue; its children are the tickets.
 
 - Map: one issue labelled wayfinder:map, whose body holds notes, decisions so far and fog.
 - Children: sub-issues labelled wayfinder:research, wayfinder:prototype, wayfinder:grilling or wayfinder:task.
-- Create a child: gh issue create --repo SckraT/OpenSCL4 --parent NUMBER ... (gh 2.94+), or gh issue edit PARENT --add-sub-issue CHILD. Without sub-issues, link the child from a task list in the map body and put "Part of #NUMBER" at the top of the child.
+- Use `gh issue create --repo SckraT/OpenSCL4 --parent NUMBER` for a new child, or `gh issue edit PARENT --repo SckraT/OpenSCL4 --add-sub-issue CHILD` for existing issues. Without sub-issues, link the child from a task list in the map body and put `Part of #NUMBER` at the top of the child.
 - Blocking: native issue dependencies. gh api --method POST repos/SckraT/OpenSCL4/issues/CHILD/dependencies/blocked_by -F issue_id=BLOCKER_DATABASE_ID, where the id comes from gh api repos/SckraT/OpenSCL4/issues/NUMBER --jq .id (database id, not #number). Without dependencies, record "Blocked by: #NUMBER" in the child.
 - Frontier: open children, in map order, with no assignee and no open blockers.
 - Claim: gh issue edit NUMBER --repo SckraT/OpenSCL4 --add-assignee @me — the first write.

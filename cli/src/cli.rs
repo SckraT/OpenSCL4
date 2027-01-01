@@ -39,11 +39,10 @@ pub fn build(program_name: &'static str, has_window: bool) -> Command {
                 .subcommand(
                     Command::new("add")
                         .about("Pair a device with openscl4")
-                        .after_help(
-"openscl4 needs to know what model your device is. This is where you provide the necessary information to be able to connect to a device. It should already be paired using bluetooth at this point.
-
-See `openscl4 list-models` for a list of supported device models. This should also be used to find the model id if you only know the name. Soundcore Life Q30 is SoundcoreA3028 for example."
-                        )
+                        .after_help(format!(
+                            "Pair the device in your Bluetooth settings first. For a virtual device, use --demo instead.\n\n\
+                             Run `{program_name} list-models` to find the model ID. For example, Soundcore Life Q30 uses SoundcoreA3028."
+                        ))
                         .arg(mac_address_arg.to_owned())
                         .arg(device_model_arg.to_owned())
                         .arg(arg!(--"demo" "Enable demo mode for the device")),
@@ -174,22 +173,23 @@ With `--no-categories` (only one setting shown as the contents of that object ar
                 .subcommand(
                     Command::new("setting")
                         .about("get/set setting values")
-                        .after_help(
+                        .after_help(format!(
 r#"`--get` and `--set` may be used multiple times to get/set multiple settings. Operations will be executed in the order of the arguments. A get before a set will print the original value, and a get after a set will print the value it was set to.
 
 Most value types are straight forward. For strings and numbers, enter the value as is. There are some exceptions:
 
-Optional selects: To deselect the value, set it to an empty string: `--set example=`
+To clear an optional selection, leave the value after the equals sign empty.
 
 Modifiable selects: Prefix with '+' to add an item to the list, or '-' to remove an item from the list. The prefix can be escaped with '\'. Examples:
 - `--set "customEqualizerProfile=+new profile"` will create a new equalizer profile named "new profile".
 - `--set "customEqualizerProfile=-new profile"` will delete an equalizer profile named "new profile".
 - `--set "customEqualizerProfile=\+new profile"` will activate an equalizer profile named "+new profile".
 
-Equalizers: All bands must be specified, and numbers should be separated with ','. Examples:
-- `--set volumeAdjustments -40,-30,-20,-10,0,1,2,3` when fractional digits is 1 (see `openscl4 device list-settings --help` for info on fractional digits) will assign [-4, -3, -2, -1, 0, 0.1, 0.2, 0.3].
+Specify every equalizer band, separated by commas.
+With one fractional digit, `--set volumeAdjustments=-40,-30,-20,-10,0,1,2,3` sets the bands to [-4, -3, -2, -1, 0, 0.1, 0.2, 0.3].
+See `{program_name} device --mac-address 00:00:00:00:00:00 list-settings --help` for details on fractional digits.
 "#
-                        )
+                        ))
                         .arg(
                             arg!(-g --get <SETTING_ID> "Gets the value of a setting")
                                 .action(ArgAction::Append),
@@ -204,9 +204,9 @@ Equalizers: All bands must be specified, and numbers should be separated with ',
         .subcommand(
             Command::new("list-models")
                 .about("List all supported device models and their names")
-                .after_help(
-                    "Device models are locale-independent identifiers for each device. This command will list all models as well as their names in English. Used for `openscl4 paired-devices add --model`."
-                )
+                .after_help(format!(
+                    "Lists model IDs and English names. Pass the ID as --model when adding a device. See `{program_name} paired-devices add --help`."
+                ))
                 .arg(json_arg)
         )
         .subcommand(

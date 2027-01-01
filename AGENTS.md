@@ -9,16 +9,16 @@
 
 ## Choose the path before editing
 
-Trace a user action from the caller to its device session and back. Verify the change through that same path. [Client entry points](docs/development.md#device-control)
+Follow the client route in the [architecture overview](docs/architecture/overview.md). Verify the change through the same path.
 
-| Work                                                 | Starting point                                                                                                                                                                                                                  |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| New model behavior, packets, confirmation, reconnect | [Modular architecture](docs/architecture/overview.md) and [device-protocol](.agents/skills/device-protocol/SKILL.md). Start in `core/crates/`.                                                                                  |
-| Shared presentation, setting availability, presets   | `lib/src/client/` and the model/session contract. Keep shared rules in Rust.                                                                                                                                                    |
-| Android                                              | `android/app/` for Kotlin, Compose, Room and the service lifecycle. `android/src/modular/` for the UniFFI adapter. Check the [Android route](docs/architecture/overview.md#android) and [interface](docs/android-interface.md). |
-| Desktop                                              | Run `openscl4` without arguments for `AppWindow`. The window and tray share one session in `desktop/src/bindings/`. Arguments go to the CLI.                                                                                    |
-| CLI                                                  | `openscl4 device` and the applicable `scenario` command use the modular session. Test command output, types and exit codes.                                                                                                     |
-| Check an older device format                         | Use [reference data](core/data/README.md) and [historical sources](docs/architecture/overview.md#historical-evidence). Test the current driver through the modular session.                                                     |
+| Work                                                 | Starting point                                                                                                                                                              |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| New model behavior, packets, confirmation, reconnect | [Modular architecture](docs/architecture/overview.md) and [device-protocol](.agents/skills/device-protocol/SKILL.md). Start in `core/crates/`.                              |
+| Shared presentation, setting availability, presets   | `lib/src/client/` and the model/session contract. Keep shared rules in Rust.                                                                                                |
+| Android                                              | [Android route](docs/architecture/overview.md#android) and [interface](docs/android-interface.md). Check the Kotlin service, generated UniFFI API and session separately.   |
+| Desktop                                              | [Desktop route](docs/architecture/overview.md#desktop). Exercise window and tray actions on the same connection.                                                            |
+| CLI                                                  | [CLI route](docs/architecture/overview.md#cli) and [virtual scenarios](docs/development.md#device-control). Check output, types and exit codes.                             |
+| Check an older device format                         | Use [reference data](core/data/README.md) and [historical sources](docs/architecture/overview.md#historical-evidence). Test the current driver through the modular session. |
 
 Keep the public command, saved model names, 1.x data migration and upstream attribution intact. Check actual callers before removing a path. [Client isolation](docs/development.md#client-isolation)
 
@@ -28,9 +28,10 @@ Keep the public command, saved model names, 1.x data migration and upstream attr
 - Keep `SessionMachine` deterministic and free of I/O. `SessionRunner` executes effects. Clients share a `SessionHandle`. Keep `#![forbid(unsafe_code)]` in the portable core.
 - Treat confirmed device state, an outstanding request and its terminal result as separate facts. `Accepted` reports receipt of an action. `Applied` requires confirmed state. Check [write and interruption cases](docs/agents/testing-standards.md#session-writes) for commands, retries and concurrent clients.
 - Use `uniffi-boundary` for exported Rust types, Kotlin bindings and callbacks. Keep the existing Android UI and service ownership. Test actual generated calls when claiming end-to-end coverage.
-- For parity, transport fixtures, diagnostics or hardware, follow [testing standards](docs/agents/testing-standards.md). Keep addresses, serials, secrets, private paths and unrelated windows out of public evidence.
+- Use [testing standards](docs/agents/testing-standards.md) for fixtures, hardware and [parity](docs/architecture/parity.md). Apply the [diagnostic export rules](docs/architecture/diagnostics-export.md). Keep identifiers, secrets, private paths and unrelated windows out of public evidence.
 - For Slint changes use `slint` and [use-openscl4-ui-kit](.agents/skills/use-openscl4-ui-kit/SKILL.md). Read [UI kit](desktop/ui/UI_KIT.md), [guide](desktop/ui/GUIDE.md) and [donor record](desktop/ui/SOURCE.md) before changing the window.
 - For packaging and release gates read [build and release](docs/build-release.md). For names, attribution and inherited assets read [upstream history](docs/history/upstream.md).
+- Edit [both README templates](docs/development.md#documentation-and-model-catalog) before regenerating the outputs. Treat [archived reports](docs/history/archive.md) as evidence for their recorded commits. Verify current examples and links on the target checkout.
 
 ## Tracking and handoff
 

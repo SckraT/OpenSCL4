@@ -2,13 +2,11 @@
 
 ## Layout
 
-Single-context: one GLOSSARY.md at the repo root plus docs/adr/. There is no GLOSSARY-MAP.md and no per-context src/*/docs/adr/.
+Use the repository-wide [glossary](../../GLOSSARY.md) and [architecture decision records](../adr/).
 
 ## Before exploring
 
-Read GLOSSARY.md, then the ADRs in docs/adr/ that touch the area you are about to work in. ADRs are named NNNN-kebab-title.md and are cited as ADR-0001.
-
-If either is missing, proceed silently. domain-modeling creates them lazily when a term or decision is actually resolved, using its own GLOSSARY-FORMAT.md and ADR-FORMAT.md.
+Read the glossary, then the ADRs that affect the task. Cite `NNNN-kebab-title.md` as ADR-NNNN. Follow the relevant [client route](../architecture/overview.md) to check actual operation names. Keep [archived evidence](../history/archive.md) tied to its source revision.
 
 ## Vocabulary
 

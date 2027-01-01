@@ -194,7 +194,7 @@ set to.
 Most value types are straight forward. For strings and numbers, enter the value
 as is. There are some exceptions:
 
-Optional selects: To deselect the value, set it to an empty string: \fB--set example=\fR
+To clear an optional selection, leave the value after the equals sign empty.
 
 Modifiable selects: Prefix with '+' to add an item to the list, or '-' to remove
 an item from the list. The prefix can be escaped with '\\'. Examples:
@@ -224,8 +224,8 @@ Activate an equalizer profile named "+new profile"
 .PP
 Equalizers: All bands must be specified, and numbers should be separated with ','. Examples:
 .IP
-\fB--set volumeAdjustments -40,-30,-20,-10,0,1,2,3\fR when fractional digits is 1
-(see \fBopenscl4-cli device list-settings --help\fR for info on fractional digits) will
+\fB--set volumeAdjustments=-40,-30,-20,-10,0,1,2,3\fR when fractional digits is 1
+(see \fBopenscl4-cli device --mac-address 00:00:00:00:00:00 list-settings --help\fR for info on fractional digits) will
 assign [-4, -3, -2, -1, 0, 0.1, 0.2, 0.3].
 .RE
 

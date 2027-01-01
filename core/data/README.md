@@ -13,17 +13,20 @@ labelled `settings-frames.csv` and three measured A3062 sound-mode frames labell
 Copyright (C) 2026 Soundcore research contributors. Licensed under GPL-3.0-or-later
 under the terms of [the repository license](../../LICENSE.txt).
 
+Links to the retired driver point to its [last revision before removal](https://github.com/SckraT/OpenSCL4/commit/ce7b9725052a5eb54859ada28749911bbc4c8944)
+unless a section specifies an earlier source. Fixture paths and checksums refer to the current corpus.
+
 ## Privacy review
 
 Each record was checked against its reviewed source label, command and payload width.
 The 500 settings-builder payloads carry one to four bytes of settings data. A raw
 six-byte Bluetooth address or 16-byte Soundcore serial cannot fit in those fields.
 The `0B 84` command in the corpus carries a one-byte enable flag. The related
-commands that take a Bluetooth address are absent. [MAC-bearing command layouts](../../lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs) · [Serial number layout](../../lib/src/devices/soundcore/common/structures/serial_number.rs)
+commands that take a Bluetooth address are absent. [MAC-bearing command layouts](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs) · [Serial number layout](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/common/structures/serial_number.rs)
 
 The three six-byte payloads are `06 81` sound-mode selections. All six bytes match
 the measured A3062 command builder at the source revision. The mode byte matches
-the label, and the remaining fields encode sound-mode controls. [A3062 layout](../../lib/src/devices/soundcore/a3062/structures.rs)
+the label, and the remaining fields encode sound-mode controls. [A3062 layout](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/a3062/structures.rs)
 
 The export keeps the reviewed record labels, basenames and frame bytes. Its
 top-level source and selection strings were replaced with a revision reference
@@ -49,7 +52,7 @@ cargo test --locked -p openscl4-protocol --test conformance
 A failing record is identified by its index and reviewed label. The full corpus
 run is part of first-wave acceptance. [First-wave acceptance criteria](https://github.com/SckraT/OpenSCL4/issues/136#issuecomment-7133141246)
 
-## A3954 pilot state
+## A3954 reference state
 
 [a3954-state.bin](a3954-state.bin) is the 175-byte inbound `01 01`
 frame from `core/data/a3954-state.json` at the SoundcoreNext revision above.
@@ -64,9 +67,9 @@ The physical A3954 reports a 31-byte `01 05` identity body. It contains two
 five-byte earbud firmware versions, a 16-byte serial beginning with `3954`,
 and a five-byte case firmware version. The model tests use a synthetic serial.
 
-The Windows hardware pilot confirmed four-byte `06 81` writes. The body is mode,
+The Windows hardware test confirmed four-byte `06 81` writes. The body is mode,
 position, airplane mode and wind-noise suppression. Normal uses position 6
-(`02 06 00 01` with wind-noise suppression enabled), and the pilot's
+(`02 06 00 01` with wind-noise suppression enabled), and the tested
 noise-canceling setting uses position 11 (`00 0B 00 01`). The SoundcoreNext
 fixture appended `FF`. With that fifth byte, the hardware run reported the
 previous mode after the write. [Windows hardware run](https://github.com/SckraT/OpenSCL4/issues/154)
@@ -89,7 +92,7 @@ auto power off enabled at the first duration index, and the hear-id block the
 A3954 equalizer write echoes. The legacy test does not cite a separate capture
 revision: the checked-in example is the source, and it names neither peers nor
 any other Bluetooth identifier that would need masking. The core decodes it as
-a second measured layout next to the pilot capture:
+a second measured layout next to the original capture:
 
 | Field                                       | Body offsets |
 | ------------------------------------------- | ------------ |
@@ -113,7 +116,7 @@ a separate reply. The case-feature write uses the Soundcore command order:
 
 | Operation                                | Command               | Wire body reference                                                                                                                                                                                                                                                                                                                                                                  | Read-back                                                                                                                                                                                                                            |
 | ---------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Equalizer                                | `03 87`               | 114-byte body asserted by the legacy `set_eq_packet` test: preset `FE FE`, the requested curve on both channels, the state's hear-id block with hear id disabled, and the active curve interleaved with zeroes                                                                                                                                                                       | Measured first channel at 46–55; the second block at 56–65 may stay `FF` (absent marker), and a present second channel must carry the requested curve                                                                                   |
+| Equalizer                                | `03 87`               | 114-byte body asserted by the legacy `set_eq_packet` test: preset `FE FE`, the requested curve on both channels, the state's hear-id block with hear id disabled, and the active curve interleaved with zeroes                                                                                                                                                                       | Measured first channel at 46–55; the second block at 56–65 may stay `FF` (absent marker), and a present second channel must carry the requested curve                                                                                |
 | Case features                            | `07 87`               | `00 00 01 00` enables case spatial audio. [Case-feature write order](#a3954-case-feature-write-order)                                                                                                                                                                                                                                                                                | Case features at 132–135                                                                                                                                                                                                             |
 | Spatial audio enable                     | `10 81`               | `01 01 00` from the same legacy test                                                                                                                                                                                                                                                                                                                                                 | Spatial audio at 148–150                                                                                                                                                                                                             |
 | Spatial audio disable                    | `03 87`               | The legacy `equalizer/state_modifier.rs::handle_spatial_audio` resends the current equalizer configuration instead of `10 81` with the enable flag unset. The resend keeps the state's preset and genre, both measured channel curves (an absent channel stays `FF`), and the hear-id block including its enable flag, and interleaves the curve the enabled hear id makes effective | Spatial audio disabled at 148; the hear-id flag at 67 and both curves at 44–65 stay unchanged                                                                                                                                        |
@@ -127,7 +130,7 @@ a separate reply. The case-feature write uses the Soundcore command order:
 | Case language                            | `07 8A`               | One language byte from the legacy outbound builder                                                                                                                                                                                                                                                                                                                                   | Language at 157                                                                                                                                                                                                                      |
 | Auto power off                           | `01 86`               | Enable flag and duration index from the common outbound builder; the duration table is 10, 20, 30 and 60 minutes                                                                                                                                                                                                                                                                     | Value at 143–144                                                                                                                                                                                                                     |
 | Dual connections                         | `0B 84`               | `[enabled]` from the legacy `set_dual_connections_enabled` builder                                                                                                                                                                                                                                                                                                                   | Flag at 142; a confirmed disable drops the published peer list and a confirmed enable re-reads it                                                                                                                                    |
-| Ambient sound mode cycle                 | `06 82`               | One byte from the legacy `SetAmbientSoundModeCycle` builder: ANC, transparency and normal occupy bits 0, 1 and 2                                                                                                                                                                                                                                                                     | The three low bits at 124; the reserved upper bits are outside this transferred setting and are not restored by the pilot                                                                                                            |
+| Ambient sound mode cycle                 | `06 82`               | One byte from the legacy `SetAmbientSoundModeCycle` builder: ANC, transparency and normal occupy bits 0, 1 and 2                                                                                                                                                                                                                                                                     | The three low bits at 124; the reserved upper bits are outside this transferred setting and are not restored by the session                                                                                                          |
 | High-volume limiter                      | `20 82`               | `[enabled, db_limit]` from the legacy `set_limit_high_volume` builder                                                                                                                                                                                                                                                                                                                | Enabled, dB limit and unchanged refresh rate at 145–147                                                                                                                                                                              |
 | High-volume refresh rate                 | `20 81`               | One-byte rate from the legacy `set_limit_high_volume_refresh_rate` builder                                                                                                                                                                                                                                                                                                           | Refresh rate and unchanged enabled/dB fields at 145–147; an unknown rate is rejected before transmission                                                                                                                             |
 | Low battery prompt                       | `10 82`               | `[enabled]` from the shared legacy `LowBatteryPrompt` flag builder                                                                                                                                                                                                                                                                                                                   | Flag at 140 from a fresh `01 01`; no acknowledgement is required                                                                                                                                                                     |
@@ -140,7 +143,7 @@ marks the equalizer unavailable until both earbuds are connected; the core
 decodes no curve while the TWS flag at body offset 1 is unset and rejects the
 write before transmission. Case settings do not depend on the TWS flag and stay
 writable with one earbud connected. Both checked-in A3954 states (the measured
-04.29 pilot capture and the legacy reference) report the first channel while the
+04.29 capture and the legacy reference) report the first channel while the
 second block is `FF` (absent marker). No post-write capture exists: the session's
 after-write reply is a reconstruction of the measured pre-write 04.29 state with
 the documented preset and first-curve offsets patched and the second block left
@@ -152,8 +155,8 @@ legacy state example reports only the first channel, so a fixture that sets
 both channels exercises the `requested/requested` case. The spatial-audio
 disable has its own encoder: it does not use that writer, because the legacy
 resend must keep the hear-id flag and both measured curves unchanged.
-[Legacy driver](../lib/src/devices/soundcore/a3954.rs) ·
-[Session parity tests](../core/crates/session/tests/a3954_parity.rs)
+[Legacy driver](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/a3954.rs) ·
+[Session parity tests](../crates/session/tests/a3954_parity.rs)
 
 ### A3954 case-feature write order
 
@@ -164,7 +167,7 @@ the barometer first, followed by remote camera, find device and case spatial aud
 
 On Windows, A3954 firmware 04.29 and case firmware 01.58 confirmed the mismatch.
 With the old body, attempting to restore the barometer enabled the remote camera.
-With the corrected body, the pilot restored the barometer and disabled the
+With the corrected body, the test restored the barometer and disabled the
 remote camera. A new session confirmed the original flags. The repeated settings
 cycle confirmed both disabling and restoring the barometer from fresh reads.
 
@@ -176,23 +179,23 @@ cycle confirmed both disabling and restoring the barometer from fresh reads.
 `0B 01` pages that exercise the A3954 multipoint list. The format comes from the
 legacy driver, not from the code under test:
 
-- [request_dual_connections_devices](../lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs)
+- [request_dual_connections_devices](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs)
   sends `0B 01` with an empty body.
-- [take_dual_connection_devices](../lib/src/devices/soundcore/common/modules/dual_connections.rs)
+- [take_dual_connection_devices](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/common/modules/dual_connections.rs)
   reads the pages right after a state whose dual-connections flag is enabled and
   stops at the page numbered by the total.
-- [A3954 driver](../lib/src/devices/soundcore/a3954.rs) gates the read on the
+- [A3954 driver](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/a3954.rs) gates the read on the
   state's dual-connections flag.
-- [DualConnectionsDevicePacket](../lib/src/devices/soundcore/common/packet/inbound/dual_connections_device.rs)
+- [DualConnectionsDevicePacket](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/common/packet/inbound/dual_connections_device.rs)
   defines the page container: the total page count, the one-based page index and
   then the device records.
-- [DualConnectionsDevice](../lib/src/devices/soundcore/common/structures/dual_connections.rs)
+- [DualConnectionsDevice](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/common/structures/dual_connections.rs)
   defines a 40-byte record: a one-byte length (`0x28`), the connection flag, a
   six-byte Bluetooth address and a zero-padded 32-byte name.
 
 The record layout and the four connection flags (`true, true, false, false`) are
 the ones in the A3954 capture layout of the legacy parser test
-[parses_a_name_truncated_mid_utf8_character](../lib/src/devices/soundcore/common/packet/inbound/dual_connections_device.rs).
+[parses_a_name_truncated_mid_utf8_character](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/common/packet/inbound/dual_connections_device.rs).
 **No separate A3954 peer-list capture exists**, so the published pages are a
 `protocolFixture`: the same records are repartitioned into the two-page
 container, two records per page, to exercise page collection, and the
@@ -230,7 +233,7 @@ no-op and checks the two-connected limit from that list rather than a cached
 snapshot. After the write, another complete list must report the requested flag
 for that identity. The pre-read, write and read-back share one four-second
 budget; pages left by a timed-out ambiguous read cannot complete a retry. No
-physical peer-list packet is included in these fixtures. The Windows pilot
+physical peer-list packet is included in these fixtures. The Windows test
 confirmed the connect and disconnect cycle on A3954 firmware 04.29.
 [Hardware acceptance](../../docs/model-parity-1.2-acceptance.md#аппаратный-прогон-a3954)
 
@@ -255,7 +258,7 @@ fresh pre-read, exact addressed write, independent read-back and fresh-list
 limit. Their helper re-encodes the captured records with new connection flags
 while preserving their identities, names, lengths and two-page split.
 
-## A3062 pilot state
+## A3062 reference state
 
 [a3062-state.bin](a3062-state.bin) contains the 105-byte inbound
 `01 01` frame from `core/data/a3062-state.json` at the SoundcoreNext revision
@@ -353,7 +356,7 @@ a recalculated checksum. Its SHA-256 is
 `1f099891e1aaba3305c82db91573f063bf29354fc9f4c70a7c73141298d7faf4`. The
 outbound `0B 83` frame for the second position is the fixed
 `08 ee 00 00 00 0b 83 10 00 02 00 00 00 00 02 98` from
-[`dual_connections_forget`](../../lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs):
+[`dual_connections_forget`](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs):
 the body is the synthetic address recorded for that position, and the diagnostic
 export masks it. No captured `0B 83` response body exists: the fixture
 acknowledgement has an empty body and is never treated as confirmation by
@@ -419,7 +422,7 @@ The `06 81` cycle preserves the other sound-mode bytes: Normal uses
 `02 00 01 00` and ANC Transport uses `00 00 01 00`. The optional 7-byte extra
 fields block at body 60–66 (unknown1, touch control, dual connections, auto power
 off, and the two prompt tones) is documented by
-[the legacy parser](../../lib/src/devices/soundcore/a3028/packets/state_update_packet.rs)
+[the legacy parser](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/a3028/packets/state_update_packet.rs)
 but **no capture of it is recorded**. The 67-byte state used by the session tests
 is reconstructed from that legacy layout, not measured over RFCOMM: the tests
 append `0x00 0x00 0x00 0x01 0x01 0x01 0x01` to the same body and use it as a
@@ -444,18 +447,18 @@ flags and write commands. The fixtures are the state examples of the legacy
 driver tests at the matrix revision `7e90bb78`:
 
 - A3330: `settings_match_soundcore_app` in
-  [a3330.rs](../../lib/src/devices/soundcore/a3330.rs) (70-byte body, firmware
+  [a3330.rs](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/a3330.rs) (70-byte body, firmware
   `04.27`).
 - A3388: `settings_match_soundcore_app` and
   `out_of_case_packet_has_no_case_battery` in
-  [a3388.rs](../../lib/src/devices/soundcore/a3388.rs) (66-byte body, firmware
+  [a3388.rs](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/a3388.rs) (66-byte body, firmware
   `01.49`; the second example reports the case byte as `0xFF` when both earbuds
   are out of the case).
 - A3876: `parses_known_packet` in
-  [a3876.rs](../../lib/src/devices/soundcore/a3876.rs) (94-byte body, firmware
+  [a3876.rs](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/a3876.rs) (94-byte body, firmware
   `03.15`).
 - D1101: `settings_match_soundcore_app` in
-  [d1101.rs](../../lib/src/devices/soundcore/d1101.rs) (69-byte body, firmware
+  [d1101.rs](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/d1101.rs) (69-byte body, firmware
   `01.28`).
 
 The A3388 legacy tests describe their examples as reads from a real AeroClip;
@@ -628,7 +631,7 @@ these read-backs.**
 [a3116-state-reference.json](a3116-state-reference.json) records the A3116 state
 and command reference. The state body comes from the legacy driver test
 `manually_crafted_packet_matches_soundcore_app` in
-[`lib/src/devices/soundcore/a3116.rs`](../../lib/src/devices/soundcore/a3116.rs)
+[`lib/src/devices/soundcore/a3116.rs`](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/a3116.rs)
 at the matrix revision `7e90bb78`. The reference replaces the legacy fixture's
 synthetic `ABCDEFABCDEFABCD` serial at body offsets 10–25 with the model-prefixed
 `3116TEST00000000` value. No real serial number or MAC address is present.
@@ -638,7 +641,7 @@ counts the nine header bytes and the body; a 36-byte body in an `01 01` response
 therefore has length 45. There is no checksum to mask or recompute. The new
 session starts with the checksummed framing used by the other models and retries
 the same connection without a checksum when no measured state arrives, which is
-also how the virtual transport proves the framing. [A3116 driver](../../lib/src/devices/soundcore/a3116.rs)
+also how the virtual transport proves the framing. [A3116 driver](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/a3116.rs)
 
 The state body is charging at 0, battery level at 1, volume at 2, an unknown byte
 at 3, the auto power off duration byte at 4, firmware `38.39` at 5–9, the serial
@@ -688,7 +691,7 @@ from that same response.
 
 The **A3909** identity and state frames come from the legacy driver test
 `with_packet_from_issue_264` in
-[`lib/src/devices/soundcore/a3909.rs`](../../lib/src/devices/soundcore/a3909.rs),
+[`lib/src/devices/soundcore/a3909.rs`](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/a3909.rs),
 added with the driver in commit `f47d0a77` and referring to the upstream issue 264
 capture. The test registers the driver with a different `DeviceModel` label, but
 the captured `01 05` serial carries the 3909 model prefix, so the frames are used
@@ -876,7 +879,7 @@ The `04 83` body is the legacy `SetButtonConfigurationEnabled` body
 flag as one byte. Disabling through the same flag goes through the legacy
 `DisablingOneSideDisablesOther` registration, which changes the other side of
 the press kind in one user action, so the one-command contract refuses it and
-the pilot reports the reported button as unavailable instead of changing it one
+the session reports the button as unavailable instead of changing it one
 way. An unrecognized enabled flag or TWS status is still refused before a frame
 (`DispatchError::ButtonsUnavailable`), as in the previous build.
 
@@ -896,7 +899,7 @@ kept as connection evidence and merged into the snapshot. The shared client rule
 makes LDAC read-only while the state reports one earbud, and the session refuses
 the write before the frame in that state. The `a3951-ldac.bin` fixture is the
 recorded `01 7F` reply (flag on); the virtual device changes that stored flag on
-`01 FF`, so the pilot's `--cycle-settings` exercises the targeted read and the
+`01 FF`, so the settings-cycle test exercises the targeted read and the
 fresh snapshot rather than a reply built by the codec under test.
 
 The A3951 `06 81` write repeats the state's noise-canceling, transparency and
@@ -919,8 +922,8 @@ state read that follows. The A3909 registration has no reset module, so
 [a3040-state-reference.bin](a3040-state-reference.bin) are the complete inbound
 `01 01` frames built from the single state example in the legacy driver unit
 tests `with_known_good_packet` at revision `7e90bb78`
-([A3035 driver](../../lib/src/devices/soundcore/a3035.rs),
-[A3040 driver](../../lib/src/devices/soundcore/a3040.rs)). The state bodies are
+([A3035 driver](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/a3035.rs),
+[A3040 driver](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/a3040.rs)). The state bodies are
 95 bytes and 142 bytes; the legacy parser reads a known prefix and tolerates the
 trailing unknown bytes, which the published frames keep (3 for A3035, 7 for
 A3040). The fixtures are derived from those legacy examples, not from a new
@@ -1012,7 +1015,7 @@ switch is confirmed by the state flag alone. The conditional `0b 01` connection
 list, the forget action and its masked fixture are covered in
 [A3035 and A3040 dual-connections peer list](#a3035-and-a3040-dual-connections-peer-list).
 
-No identity response is recorded for either model, so the pilots discover them
+No identity response is recorded for either model, so the sessions identify them
 from the state serial, as the A3028 family does. No physical A3035 or A3040
 capture exists for these sessions: the virtual transport replays the reference
 state with its checksums recomputed and applies the documented write effects,
@@ -1027,25 +1030,25 @@ field offsets.
 fixed inbound `0B 01` pages that exercise the family's multipoint list. The
 format comes from the legacy driver, not from the code under test:
 
-- [request_dual_connections_devices](../../lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs)
+- [request_dual_connections_devices](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs)
   sends `0B 01` with an empty body.
-- [take_dual_connection_devices](../../lib/src/devices/soundcore/common/modules/dual_connections.rs)
+- [take_dual_connection_devices](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/common/modules/dual_connections.rs)
   reads the pages right after a state whose dual-connections flag is enabled and
   stops at the page numbered by the total.
-- [A3035 driver](../../lib/src/devices/soundcore/a3035.rs) and
-  [A3040 driver](../../lib/src/devices/soundcore/a3040.rs) gate the read on the
+- [A3035 driver](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/a3035.rs) and
+  [A3040 driver](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/a3040.rs) gate the read on the
   state's dual-connections flag.
-- [DualConnectionsDevicePacket](../../lib/src/devices/soundcore/common/packet/inbound/dual_connections_device.rs)
+- [DualConnectionsDevicePacket](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/common/packet/inbound/dual_connections_device.rs)
   defines the page container: the total page count, the one-based page index and
   then the device records.
-- [DualConnectionsDevice](../../lib/src/devices/soundcore/common/structures/dual_connections.rs)
+- [DualConnectionsDevice](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/common/structures/dual_connections.rs)
   defines a 40-byte record: a one-byte length (`0x28`), the connection flag, a
   six-byte Bluetooth address and a zero-padded 32-byte name.
 
 The two peers and both connection flags are the ones in the A3035 legacy driver
 test `realistic_dual_connections_devices`. The measured two-page container is
 the one in
-[a3953.rs::parses_real_dual_connections_device_list_capture](../../lib/src/devices/soundcore/a3953.rs).
+[a3953.rs::parses_real_dual_connections_device_list_capture](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/a3953.rs).
 **No A3035 or A3040 peer-list capture exists**, so the published pages are a
 `protocolFixture`: the same two records are repartitioned into one record per
 page to exercise page collection, and the after-forget page is the remaining
@@ -1113,8 +1116,8 @@ ASCII value `3004TEST00000000`, `3005TEST00000000` or `3033TEST00000000` at the
 parser's serial offsets and recalculate the checksum. The A3004 capture carried a
 MAC-derived serial; no real serial or MAC remains.
 
-| Fixture                                        | Source                                                                          | SHA-256                                                            |
-| ---------------------------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Fixture                            | Source                                                                          | SHA-256                                                            |
+| ---------------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
 | [a3004-state.bin](a3004-state.bin) | captured Q20i state in `tools/soundcore-device-faker/devices/a3004.toml`        | `1627262a78d6f2fe37b5769f5da5351efc9b932662b0e9965618c61b3d1f06a4` |
 | [a3005-state.bin](a3005-state.bin) | captured example in `lib/src/devices/soundcore/a3005.rs::matches_soundcore_app` | `1645021f2bf9c8ce44d068f0ba491dcb15bb681abb3db8d9aca788ba22c820eb` |
 | [a3033-state.bin](a3033-state.bin) | derived from the legacy serializer                                              | `636b097acc75a5626fa3612de4812ecbc6321d2ac22699cdfc44ecc72a1d5f66` |
@@ -1179,16 +1182,16 @@ from the legacy driver, not from the code under test:
 
 The page container and its record layout are the shared legacy format described above.
 
-- [A3005StateUpdatePacket](../../lib/src/devices/soundcore/a3005/packets/inbound/state_update.rs)
+- [A3005StateUpdatePacket](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/a3005/packets/inbound/state_update.rs)
   reports the dual-connections enabled flag that gates the read.
 - The page container and record layout are the same shared legacy format.
 
-- [dual_connections_forget](../../lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs)
+- [dual_connections_forget](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs)
   builds the `0B 83` body from the six address bytes of the selected record; the
   legacy driver waits for a reply matching the command only.
 
 The page container is measured on the A3953 capture in
-[a3953.rs::parses_real_dual_connections_device_list_capture](../../lib/src/devices/soundcore/a3953.rs),
+[a3953.rs::parses_real_dual_connections_device_list_capture](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/a3953.rs),
 which carries two pages with the same total/index framing. **No A3005 peer-list
 capture exists**, so all three published pages are a `protocolFixture` built from
 that container rather than a measured Q11i response: page one reports two peers,
@@ -1262,10 +1265,10 @@ the derived frames.
 
 | Fixture                                                                  | Body | SHA-256                                                            |
 | ------------------------------------------------------------------------ | ---- | ------------------------------------------------------------------ |
-| [a3944-state.bin](a3944-state.bin)                           | 88   | `f4229f6f9449cecd8f483e985e6d41fc9b31e1697d05df1f606c96c1a383f64c` |
-| [a3945-state.bin](a3945-state.bin)                           | 72   | `cb3956e551d585e79072980d9e8e67cd64be75ee225b67b76fb56161ca1ce91d` |
-| [a3948-state.bin](a3948-state.bin)                           | 88   | `002c1f6bf007aefd1abcbb85bd1915a11bc3754c506afe247e3e9f52db38aa0e` |
-| [a3959-state.bin](a3959-state.bin)                           | 91   | `7bb620e70a87b5ee10b56522e05ef6effd86109e5ff5d71437cd782db05cea64` |
+| [a3944-state.bin](a3944-state.bin)                                       | 88   | `f4229f6f9449cecd8f483e985e6d41fc9b31e1697d05df1f606c96c1a383f64c` |
+| [a3945-state.bin](a3945-state.bin)                                       | 72   | `cb3956e551d585e79072980d9e8e67cd64be75ee225b67b76fb56161ca1ce91d` |
+| [a3948-state.bin](a3948-state.bin)                                       | 88   | `002c1f6bf007aefd1abcbb85bd1915a11bc3754c506afe247e3e9f52db38aa0e` |
+| [a3959-state.bin](a3959-state.bin)                                       | 91   | `7bb620e70a87b5ee10b56522e05ef6effd86109e5ff5d71437cd782db05cea64` |
 | [a3959-gaming-unavailable-state.bin](a3959-gaming-unavailable-state.bin) | 91   | `078a978829b855c2b13356f725ff75925a2f9ba06e606b27326970c04e6ca63d` |
 
 The family shares the serial, firmware and battery fields at offsets 16–31,
@@ -1489,7 +1492,7 @@ legacy builders and `Outbound::ack()`.
 
 [a3027-state.bin](a3027-state.bin) and [a3030-state.bin](a3030-state.bin) are
 71-byte inbound `01 01` frames with a 61-byte body. The body layout is taken from
-[the legacy A3027 state parser](../../lib/src/devices/soundcore/a3027/packets/state_update_packet.rs):
+[the legacy A3027 state parser](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/a3027/packets/state_update_packet.rs):
 a single battery at 0, the eight-band custom curve at 2–11, gender and age range
 at 12–13, the two absent hear-id channels and their timestamp at 14–34, normal
 sound modes at 35–38, firmware `01.20` at 39–43, a 16-byte serial at 44–59 and
@@ -1518,7 +1521,7 @@ The pair's state shares the A3028 body through offset 59 and then carries the
 wearing-detection flag instead of the A3028 extra-fields block. The legacy flag
 pipeline writes it with `01 81` and a one-byte body, does not wait for a
 response, and verifies the change with a state read
-[flag write](../../lib/src/devices/soundcore/common/write.rs). The virtual
+[flag write](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/common/write.rs). The virtual
 transport replays these bodies, applies the writes and confirms each result with
 a fresh state read; when the virtual device recognizes a `01 81` body it updates
 offset 60 without an acknowledgement.
@@ -1528,7 +1531,7 @@ offset 60 without an acknowledgement.
 [a3031-identity.bin](a3031-identity.bin) is a 36-byte inbound `01 05` frame with a
 26-byte body: the two five-byte firmware versions `01.10` and `01.20` followed by
 the synthetic 16-byte serial `A3031TEST0000000`. Its layout is
-[the shared serial-number-and-firmware parser](../../lib/src/devices/soundcore/common/packet/inbound/serial_number_and_firmware_version.rs).
+[the shared serial-number-and-firmware parser](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/common/packet/inbound/serial_number_and_firmware_version.rs).
 [a3031-state.bin](a3031-state.bin) is a 54-byte inbound `01 01` frame with a
 44-byte body: TWS status at 0–1, the two battery levels at 2–3, the equalizer
 preset and both eight-band channels at 6–23, six button statuses at 24–35, normal
@@ -1538,7 +1541,7 @@ separate identity response.
 
 **No physical A3031 capture exists** for these sessions: both bodies are
 reconstructed from
-[the legacy A3031 state parser](../../lib/src/devices/soundcore/a3031/packets/state_update_packet.rs).
+[the legacy A3031 state parser](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/a3031/packets/state_update_packet.rs).
 The serial is the synthetic model-prefixed value above. No real serial or
 Bluetooth address was used, so no identifier needed masking; the frame checksums
 were computed with the protocol encoder. The
@@ -1550,7 +1553,7 @@ were computed with the protocol encoder. The
 The legacy equalizer setting is unavailable while the earbuds report TWS
 disconnected; the virtual device exposes that variant for the session test. The
 two-channel `02 81` write applies the same curve to both channels
-[equalizer builder](../../lib/src/devices/soundcore/common/packet/outbound/set_equalizer.rs).
+[equalizer builder](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/common/packet/outbound/set_equalizer.rs).
 The confirmation therefore keeps both channel blocks: an answer that changed only
 the first channel is a typed mismatch. The independent session replay
 [a3031_replay.rs](../../core/crates/session/tests/a3031_replay.rs) patches the
@@ -1571,7 +1574,7 @@ The six button statuses at body offsets 24–35 follow the shared legacy
 single presses). Each entry is the enabled flag followed by the action byte; the
 double and long action bytes pack the connected action in the low nibble and the
 disconnected action in the high one. The block is read-only information in this
-pilot: the legacy A3031 driver parses it but registers no button setting and no
+session. The legacy A3031 driver parses it but registers no button setting and no
 reset module, and no `04 81` or `04 82` capture exists. The session therefore
 refuses `SetButtonAction` and `ResetButtons` before a frame with typed
 `InvalidButtonWrite` and `InvalidButtonReset` errors; the parity matrix records
@@ -1582,7 +1585,7 @@ The side tone at body offset 40 stays read-only: the legacy A3031 driver parses
 the byte but registers no side-tone setting and has no write body, so the parity
 matrix records only its read as `confirmedState` instead of an invented write.
 
-## A3949 pilot state
+## A3949 reference state
 
 [a3949-state.bin](a3949-state.bin) is a 98-byte `01 01` state response
 captured from a P20i. The source JSON SHA-256 is
@@ -1712,8 +1715,8 @@ confirm the action: the command completes as `Unconfirmed` while the snapshot is
 still refreshed. There is no hardware capture of the equalizer, touch-tone,
 button or reset writes yet; their evidence is the legacy protocol format plus
 the captured state layout.
-[Equalizer and DRC transform](../lib/src/devices/soundcore/common/packet/outbound/set_equalizer_with_drc.rs) ·
-[Button writes](../lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs) ·
+[Equalizer and DRC transform](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/common/packet/outbound/set_equalizer_with_drc.rs) ·
+[Button writes](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs) ·
 [Session tests](../crates/session/tests/a3949_parity.rs) ·
 [Model variant tests](../crates/models/tests/a3949_variants.rs)
 
@@ -1729,14 +1732,13 @@ all four examples, and P20i/R50i/P25i share the same 88-byte layout.
 and [a3968-state.bin](a3968-state.bin) are 153-, 163- and 153-byte inbound `01 01`
 frames rebuilt from the legacy test vectors at revision
 `7e90bb787a6f7a4f925f1c10a98f48f4b5006413`. No physical capture of the new session exists for
-these models: the bodies are the ones the legacy parsers assert on, not frames measured by this
-pilot.
+these models: the bodies are the reference inputs for the legacy parsers.
 
-| Fixture                                        | Legacy source                                                                                      | State body | Unread tail                       | SHA-256                                                            |
-| ---------------------------------------------- | -------------------------------------------------------------------------------------------------- | ---------- | --------------------------------- | ------------------------------------------------------------------ |
-| [a3936-state.bin](a3936-state.bin) | [`a3936.rs`](../../lib/src/devices/soundcore/a3936.rs) `it_parses_settings_correctly`              | 143 bytes  | 12 reserved zero bytes            | `77c56dbf998c1c770273eb0514cadace4ba21fb7282904cea463308537f3a162` |
-| [a3952-state.bin](a3952-state.bin) | [`a3952.rs`](../../lib/src/devices/soundcore/a3952.rs) `with_packet_from_github_issue_134`         | 153 bytes  | 13 bytes the parser does not read | `733df93735def45c77e9260322cb7349bbe3b049cf9ccc92b13b01a900c3903f` |
-| [a3968-state.bin](a3968-state.bin) | [`a3968.rs`](../../lib/src/devices/soundcore/a3968.rs) `parses_state_update_packet_from_issue_170` | 143 bytes  | 13 reserved bytes                 | `a4eeb3043f7ffe523b3fbacb6626ecc597918a294b4d892903060bd0fb9449fb` |
+| Fixture                            | Legacy source                                                                                                                                                                 | State body | Unread tail                       | SHA-256                                                            |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | --------------------------------- | ------------------------------------------------------------------ |
+| [a3936-state.bin](a3936-state.bin) | [`a3936.rs`](https://github.com/SckraT/OpenSCL4/blob/7e90bb787a6f7a4f925f1c10a98f48f4b5006413/lib/src/devices/soundcore/a3936.rs) `it_parses_settings_correctly`              | 143 bytes  | 12 reserved zero bytes            | `77c56dbf998c1c770273eb0514cadace4ba21fb7282904cea463308537f3a162` |
+| [a3952-state.bin](a3952-state.bin) | [`a3952.rs`](https://github.com/SckraT/OpenSCL4/blob/7e90bb787a6f7a4f925f1c10a98f48f4b5006413/lib/src/devices/soundcore/a3952.rs) `with_packet_from_github_issue_134`         | 153 bytes  | 13 bytes the parser does not read | `733df93735def45c77e9260322cb7349bbe3b049cf9ccc92b13b01a900c3903f` |
+| [a3968-state.bin](a3968-state.bin) | [`a3968.rs`](https://github.com/SckraT/OpenSCL4/blob/7e90bb787a6f7a4f925f1c10a98f48f4b5006413/lib/src/devices/soundcore/a3968.rs) `parses_state_update_packet_from_issue_170` | 143 bytes  | 13 reserved bytes                 | `a4eeb3043f7ffe523b3fbacb6626ecc597918a294b4d892903060bd0fb9449fb` |
 
 Each fixture replaces the 16-character serial at body offsets 16–32 with the synthetic
 `3936TEST00000000`, `3952TEST00000000` or `3968TEST00000000` value and recalculates the frame
@@ -1839,11 +1841,11 @@ matching the legacy setting handler. The bypass acknowledgement shape for `04 81
 `06 82`, `03 86` and `03 87` is the same borrowed empty reply; the outcome is always confirmed by
 the fresh `01 01` read-back.
 
-## A3953 pilot state
+## A3953 reference state
 
 [a3953-state.bin](a3953-state.bin) is the 158-byte `01 01` body from
 the legacy A3953 driver's `parses_known_packet` capture
-([driver](../../lib/src/devices/soundcore/a3953.rs), capture of firmware 03.23).
+([driver](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/a3953.rs), capture of firmware 03.23).
 There is no separate JSON export; the capture is checked in as the legacy test's
 byte array.
 
@@ -1856,7 +1858,7 @@ The state carries both earbud batteries and the case battery on the five-step
 scale at body offsets 2, 3 and 136, firmware 03.23 at offsets 6–15, the normal
 sound mode with its five controls at offsets 121–126, spatial audio at offsets
 146–148 (disabled, fixed, music) and press sensitivity 0 at offset 155
-([parser](../../lib/src/devices/soundcore/a3953/packets/state_update.rs)).
+([parser](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/a3953/packets/state_update.rs)).
 The identity response reuses the shared dual-firmware layout: 03.23 for both
 earbuds and the masked serial. Its 36-byte frame SHA-256 is
 `54f4ed24705136024737692a894ddc5d3e07747822ff885bcba24441f3b03c65`.
@@ -1864,7 +1866,7 @@ earbuds and the masked serial. Its 36-byte frame SHA-256 is
 ## A3953 spatial audio, press sensitivity and equalizer writes
 
 The write formats are the legacy driver's own builders
-([spatial and press modifiers](../../lib/src/devices/soundcore/a3953/modules), [equalizer builder](../../lib/src/devices/soundcore/a3953/packets/set_equalizer_configuration.rs)).
+([spatial and press modifiers](https://github.com/SckraT/OpenSCL4/tree/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/a3953/modules), [equalizer builder](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/a3953/packets/set_equalizer_configuration.rs)).
 The session reference test sends these frames and compares them byte for byte
 ([test](../crates/session/tests/a3953_a3957.rs)).
 
@@ -1890,13 +1892,13 @@ frame SHA-256
 
 The session request for spatial audio is `SpatialAudioWrite { enabled, mode }`,
 the same shape for every model. The driver keeps the content mode from the fresh
-state and selects the `10 81` command; the disabled pilot capture answers an
+state and selects the `10 81` command; the disabled-state capture answers an
 enable with the fixed/music controls it reports. Both directions are confirmed
 by a fresh state reply: a reply that still reports the previous enabled flag is a
 typed mismatch, not `Applied`.
 
 The content profile is a separate model setting
-([legacy handler](../../lib/src/devices/soundcore/a3953/modules/spatial_audio/setting_handler.rs))
+([legacy handler](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/a3953/modules/spatial_audio/setting_handler.rs))
 and a separate command here. `SetSpatialAudioContent` keeps the enabled flag and
 the stage mode of the fresh state and changes only the third documented byte; the
 reference test also preloads a fresh reply whose controls differ from the
@@ -1944,11 +1946,11 @@ bit is not transmitted, and a control byte the legacy serializer would re-clamp
 is refused before the frame. Its outbound frames are pinned independently and
 the after-state patches only offset 125; no physical write acceptance exists.
 
-## A3957 pilot state
+## A3957 reference state
 
 [a3957-state.bin](a3957-state.bin) is the 154-byte `01 01` body from
 the legacy A3957 driver's `with_liberty5_packet_from_issue_226` capture
-([driver](../../lib/src/devices/soundcore/a3957.rs), Liberty 5 firmware 03.90
+([driver](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/a3957.rs), Liberty 5 firmware 03.90
 from issue #226).
 
 The capture carried the device serial at body offsets 16–31. This fixture
@@ -1958,12 +1960,12 @@ checksum. The resulting 164-byte frame SHA-256 is
 
 The state exercises the model's charging formats: both earbuds and the case use
 the ten-level scale with a one-level offset, so raw 8 displays as 9/10 and raw 2
-as 3/10 ([battery configuration](../../lib/src/devices/soundcore/a3957.rs)).
+as 3/10 ([battery configuration](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/a3957.rs)).
 It also carries firmware 03.90 at offsets 6–15, the noise-canceling sound modes
 at offsets 119–125 (manual strength 5, transportation plane), gaming mode off at
 offset 146, the equalizer preset at offsets 38–39 and its channels at 40–59, and
 the spatial-audio-like immersive byte at 136
-([parser](../../lib/src/devices/soundcore/a3957/packets/inbound/state_update.rs)).
+([parser](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/a3957/packets/inbound/state_update.rs)).
 The identity response follows the shared dual-firmware layout; its 36-byte frame
 SHA-256 is
 `64c88a0e230256973f12a348e4061a798af3807bdb4cb8706f653faf3766d19e`.
@@ -1971,11 +1973,11 @@ SHA-256 is
 ## A3957 gaming mode, ambient mode and equalizer writes
 
 The gaming flag is the shared one-byte flag on `10 85`
-([module](../../lib/src/devices/soundcore/a3957/modules/flag.rs)), the sound
+([module](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/a3957/modules/flag.rs)), the sound
 mode step is the legacy seven-byte `06 81` body
-([structures](../../lib/src/devices/soundcore/a3957/structures/sound_modes.rs)),
+([structures](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/a3957/structures/sound_modes.rs)),
 and the equalizer builder is the A3957-specific `03 87` body
-([outbound](../../lib/src/devices/soundcore/a3957/packets/outbound.rs)).
+([outbound](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/a3957/packets/outbound.rs)).
 
 | Operation            | Outbound body                                   | Frame SHA-256                                                      |
 | -------------------- | ----------------------------------------------- | ------------------------------------------------------------------ |
@@ -1996,12 +1998,12 @@ the acoustic controls (manual/adaptive strength, transparency, noise-canceling
 mode, wind, sensitivity, transportation) keep their confirmed values with the
 legacy clamps, and only the ambient byte changes. The legacy migration planner
 treats an ambient change as a root transition, so it plans exactly one step
-([planner](../../lib/src/devices/soundcore/common/modules/sound_modes_v2/migration_planner.rs)).
+([planner](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/common/modules/sound_modes_v2/migration_planner.rs)).
 The session confirms the step by a fresh state reply that reports the requested
 ambient mode.
 
 The session now carries the legacy ordered migration planner
-([module](../../lib/src/devices/soundcore/a3957/modules/sound_modes.rs)). Each
+([module](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/a3957/modules/sound_modes.rs)). Each
 step is one full seven-byte `06 81` body sent only after the previous step's
 acknowledgement. `Applied` requires the final writable controls in a fresh
 `01 01` read-back. The read-only wind detector bit can change independently.
@@ -2085,8 +2087,8 @@ serial at body offsets 16–31. Both committed fixtures replace that entire
 legacy-derived references, not new hardware captures, and publish no real
 serial, MAC or peer identifier.
 
-| Fixture                                        | SHA-256                                                            |
-| ---------------------------------------------- | ------------------------------------------------------------------ |
+| Fixture                            | SHA-256                                                            |
+| ---------------------------------- | ------------------------------------------------------------------ |
 | [a3947-state.bin](a3947-state.bin) | `78ac405cbc82c3a29e8771a4543631db6d0a446480fe1fc7658f8ea178c0258f` |
 | [a3955-state.bin](a3955-state.bin) | `0d56b7d575cf9c9e8b3ec9af02fdddd7554aea828b2477ff1f438876a5cbc44e` |
 
@@ -2248,7 +2250,7 @@ the frame encoder. Those derived bodies are not separate fixtures.
 three values the official app offers for switching audio after the device detects
 sleep: keep audio (switch disabled), pause audio and play local audio. The source
 is the legacy driver test
-[`state_update.rs`](../../lib/src/devices/soundcore/d1301/packets/inbound/state_update.rs)
+[`state_update.rs`](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/d1301/packets/inbound/state_update.rs)
 at revision `1791f1518581271f95247272c05903b50df616b0`; each fixture frames the
 captured body with the measured command and checksum.
 
@@ -2315,7 +2317,7 @@ timer body of `15 85` and rewrites alarms with `14 81`/`14 82`; every write is
 confirmed by a fresh targeted read and returns the confirmed timer or list. See
 [`d1301_sleep.rs`](../crates/session/tests/d1301_sleep.rs).
 
-## D1202 and D1202C pilot states
+## D1202 and D1202C reference states
 
 [d1202-state.bin](d1202-state.bin) is a 152-byte inbound `01 01`
 frame built from the P31i state capture reported in upstream OpenSCQ30
@@ -2360,7 +2362,7 @@ block starts with the `FF` absent marker) and report `0xFF` for the absent
 hear-id fields. The session write tests compare their outgoing `03 87` body
 against a 114-byte golden body taken from the legacy `set_preset_eq` and
 `disable_spatial_audio` unit tests in
-[`lib/src/devices/soundcore/d1202.rs`](../../lib/src/devices/soundcore/d1202.rs).
+[`lib/src/devices/soundcore/d1202.rs`](https://github.com/SckraT/OpenSCL4/blob/ce7b9725052a5eb54859ada28749911bbc4c8944/lib/src/devices/soundcore/d1202.rs).
 Those legacy state vectors are checked in with a fabricated serial and are
 masked again with `1202TEST00000000` for the new tests; no device identifier is
 added by this change. The model tests also compare the body built from each

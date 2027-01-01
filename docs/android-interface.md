@@ -16,7 +16,7 @@ reuses its connection; selecting another device cancels the previous connection
 before opening the next one. Removing the active saved device also closes its
 control connection; removing another saved device leaves the active connection alone.
 
-Connection failures retain a Retry action. When Bluetooth is disabled, the
+Connection failures offer Retry when an attempt can run. When Bluetooth is disabled, the
 failure screen offers Android Bluetooth settings. Demo devices remain available
 for interface testing without headphones.
 
@@ -57,9 +57,10 @@ device pages and notification-slot settings can scroll.
 Unit tests cover connection ownership, binding and retry behavior, equalizer
 precision, preset matching, range quantization, battery fractions and UI
 responsiveness while synchronous native reads are blocked.
-`SoundNavigationTest` exercises real demo-device writes and connection-preserving
-Back navigation. Existing device-setting, migration and notification tests use
-the new interface paths.
+`SoundNavigationTest` exercises demo-device writes and connection-preserving
+Back navigation. Follow the [Android route](architecture/overview.md#android) for
+setup and a focused virtual session check.
+
 The standard device screen and the demo observe one `AutoConnectCoordinator.sessionState` flow.
 Only the device-list settings route `DemoSession` opens `DemoSessionScreen` for the virtual A3954.
 `DemoSessionViewModel` asks the coordinator to switch targets on explicit entry. A failed saved
@@ -439,7 +440,7 @@ disabled A3945 button is the shared session's two-frame `04 81` + `04 83` operat
 a fresh state. The shared catalog also resolves the localized option labels (button actions, modes
 and ordinary selects) from the library's Fluent catalog; English preserves the existing display
 strings, and the UI continues to draw `localizedOptions` without a Kotlin translation table.
-Factory equalizer presets stay with #425 and keep their existing stable legacy identifiers.
+Factory equalizer presets retain their stable identifiers.
 
 The standard-screen JVM tests cover catalog grouping and availability mapping, the write token,
 revision, pending marker, typed results, old-session result dropping and fresh-revision batches;
@@ -482,11 +483,12 @@ Build one architecture with `assembleArm64-v8aDebug` for an arm64 phone or
 arm64 phone. Emulator demo checks do not establish physical Bluetooth behavior or
 Pixel gesture-animation behavior; those require a phone and headphones.
 
-A connected test task fails when a device ran no tests or no results were
-written, including a test filter that matches nothing. AGP reports an
-instrumentation that crashes before its first test as a passing run with zero
-tests, so the build checks the result files itself; read the crash with
-`adb logcat -b crash -d` on that device.
+Follow the [instrumentation guide](android-instrumentation.md) to run the A3954
+lifecycle method and the regression suites on API 35 and 36. Save each run's XML
+and logcat before starting the next one. The connected task requires fresh
+results and rejects skipped or failed tests and listing-only runs. It checks
+test names against explicit class and method filters. For a package or a full
+suite, check the reported cases and counts separately.
 
 Software emulators can pass `-e uiTimeoutMillis 60000` to the instrumentation
 runner to extend asynchronous waits. The default timeouts and state assertions
@@ -504,7 +506,7 @@ A missing row stays absent, an optional select can still carry no selection, and
 keep the types of a toggle and a range. The UniFFI boundary therefore carries the shared catalog
 and its rules instead of a Kotlin copy. A read-only equalizer (`Setting.Equalizer { read_only:
 true }`, the A3949 custom curve) reports `ReadOnly { reason: ModelWithoutWrite }` from the shared
-rule and accepts no typed value; the same reason is used by the legacy client and its text.
+rule and accepts no typed value.
 For D1301 the service reads the timer (`15 03`) and alarm list (`14 01`) after each confirmed
 state revision and before publishing it, so the snapshot's catalog, bulk state and targeted rows
 belong to the same revision. A failed or missing report leaves its rows absent; a timer report
@@ -566,14 +568,10 @@ stale. A diagnostic `Probe` outcome is not a catalog setting and never invents a
 bridge tests are
 `android/src/modular/catalog_tests.rs` and the real-binding JVM tests `ModularCatalogTest.kt`.
 
-The child tasks connect the remaining families without a second command path: #425 uses the
-state-backed equalizer and factory-profile rows already published (`volumeAdjustments`,
-`presetEqualizerProfile`); #427 connects the button, gesture and ordinary headphone rows through
-that same catalog, with its adapter/Compose evidence in
-[`docs/evidence/427-android-buttons.md`](evidence/427-android-buttons.md); #428 the state-backed
-extended modes, spatial profiles, LDAC and remembered multipoint sources. On the standard screen the
-catalog's
-availability and shared control rules keep unavailable rows disabled or read-only with their
+The shared catalog supplies [equalizer and factory profiles](evidence/425-android-equalizer.md),
+[buttons, gestures and headphone settings](evidence/427-android-buttons.md),
+[extended modes, spatial profiles, LDAC and remembered sources](evidence/428-android-modes.md).
+On the standard screen, availability and shared control rules keep unavailable rows disabled or read-only with their
 reason; LDAC writes stay confirmed only by a fresh read (the A3951 confirms through the targeted
 `01 7F` read) and a link loss is never shown as applied. A3062's `dualConnectionsDevices`
 legacy row is not copied into the modular catalog: it carries names and MAC addresses, so
@@ -612,13 +610,12 @@ The A3954 spatial profile change while spatial is disabled is the session's two-
 enable/fresh-read/disable sequence, confirmed with the retained disabled profile. The Rust
 `catalog_tests` cover these paths, the real-binding JVM `ModularCatalogTest` covers source
 actions through UniFFI, and `docs/evidence/428-android-modes.md` records the checks.
-#426 adds the profile read-out (`Readout.profiles`), the `Command::Local` profile operations and the
-stored quick-preset lifecycle (save, set enabled, delete, apply, partial `PresetStopped` outcome);
-#429 adds the service-owned targeted `Readout` (auto-stop timer and alarm list), the typed
-`AutoStopTimer`/`Alarms` outcomes and the D1202/D1202C metadata selection; the sleep-audio
-choice remains the shared two-command catalog write. #430 consumes the same
-`ModularSnapshot.catalog` through the service flow. None of these
-paths adds raw frames or device identifiers to the UI.
+The profile read-out (`Readout.profiles`), `Command::Local` operations and stored quick presets
+follow the [profile contract](evidence/426-android-profiles.md). The [sleep checks](evidence/429-android-sleep.md)
+cover the service-owned targeted `Readout` for the auto-stop timer and alarm list, the typed
+`AutoStopTimer` and `Alarms` outcomes and D1202/D1202C metadata selection. Sleep audio uses
+the shared two-command catalog write. System components consume the same `ModularSnapshot.catalog`
+through the service flow. Keep raw frames and identifiers out of the UI.
 
 `ModularSessionService.setLiveEqualizer(sessionToken, snapshotRevision, valueJson)` publishes the shared
 catalog `volumeAdjustments` value (the `i16Vec` JSON the snapshot carried) for the displayed token
@@ -647,24 +644,10 @@ whose TWS flag says the pair is connected. The Kotlin live path is covered by
 `ModularSettingsWriterTest` and the real-binding JVM test
 `ModularCatalogTest.aLiveEqualizerValueOverTheGeneratedBridgeIsConfirmedByAFreshSnapshot`.
 
-The stock path's capability inventory is recorded separately in the
-[Android model parity matrix](model-parity-android.md): 40 registry codes, the
-read/write/notification/widget rows and the system actions and storages, with
-`docs/model-parity-android.json` as the machine-readable manifest and
-`scripts/model_parity_android.py --check` (A0) / `--check --strict` (A6, #431)
-as the gate. At ROOT_SHA the stock screens used the legacy `OpenScq30Session`; since #528 the
-standard screen always consumes the shared catalog and session.
-On the A6 revision the strict gate is **accepted**: 194 rows are verified
-(160 model rows and 34 application rows), no row is a gap or a row-level exception, and all 82
-shared-surface capability gaps are resolved. The only Android exception is capability-scoped
-AEXC-001 for serialNumber/caseSerialNumber under OD-001 #138 privacy (123 capability-level entries);
-the owner rejected Android exceptions for five technical groups on 2026-12-16, so those rows were
-closed by work instead. The earlier counts — 167 verified and 27 gap rows, 63 resolved and 19 open
-capability gaps, 46 blocking items in `--check --strict` — are historical and describe the matrix
-before that work. The evidence, including the 40-model real-snapshot notification/widget projection
-tests, is recorded in [`docs/evidence/431-android-parity.md`](evidence/431-android-parity.md), and
-the accepted state in
-[`docs/evidence/431-android-a6-acceptance.md`](evidence/431-android-a6-acceptance.md).
+The [Android inventory](model-parity-android.md) covers model settings, notifications,
+widgets, system actions and storage. Use the [current checks](architecture/parity.md#android)
+for coverage and the [virtual acceptance record](evidence/431-android-a6-acceptance.md)
+for the scope of the original tests.
 
 ## Stored preset versions and late results
 

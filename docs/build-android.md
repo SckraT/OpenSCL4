@@ -28,7 +28,7 @@ Open `android/` in Android Studio, or run from that directory:
 
 Use `gradlew.bat` in PowerShell. Use `assembleX86_64Debug` for an x86_64 emulator. Gradle builds the native library and generates its bindings; do not edit generated Kotlin wrappers. APK outputs are under `android/app/build/outputs/apk/ABI/debug/`.
 
-The four ABI product flavors are defined in `android/app/build.gradle.kts`. The old `assembleRelease-arm64-v8a` tasks and `build-android-universal` recipe are not current commands; the common release produces one APK per ABI.
+The four ABI product flavors are defined in `android/app/build.gradle.kts`. The release build produces one APK per ABI. See the [Android route](architecture/overview.md#android) for a focused check of the generated session bindings.
 
 ## Release or preview APKs
 

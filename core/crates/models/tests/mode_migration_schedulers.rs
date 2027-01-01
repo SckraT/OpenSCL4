@@ -4,7 +4,7 @@
 //! the equal-shortest-path neighbour order, no-op writes and the treatment of
 //! unknown control bytes. They do not distinguish which of the two
 //! `bfs_bidirectional` closures supplies the meeting point; see
-//! `docs/dedup-r3-tests.md` §3.2.
+//! [the characterization report, §3.2](https://github.com/SckraT/OpenSCL4/blob/9601093fb259672b33c5b86737cb143b13181650/docs/dedup-r3-tests.md).
 
 #![forbid(unsafe_code)]
 

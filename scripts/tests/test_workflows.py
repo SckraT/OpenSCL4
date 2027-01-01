@@ -158,8 +158,7 @@ class WorkflowTest(unittest.TestCase):
         self.assertFalse(fnmatch.fnmatchcase(name, bundle_pattern(text)), name)
 
     def test_appimage_check_gates_no_other_job(self):
-        # The AppImage is not a release gate of the first release (docs/cross-platform-release-plan.md), so a failed
-        # check marks the run without holding back the bundle.
+        # A failed AppImage check marks the run without holding back the bundle (docs/build-release.md).
         text = BUILD.read_text(encoding="utf-8")
         jobs = re.findall(r"(?m)^  ([\w-]+):$", text[text.index("\njobs:\n"):])
         self.assertIn("linux-appimage-check", jobs)

@@ -1,4 +1,4 @@
-"""Check the product-line counter behind `docs/dedup-baseline.md`.
+"""Check the product-line counter referenced by `docs/history/archive.md#deduplication`.
 
 The baseline numbers are only comparable between waves while the counting rules stay the same, so the
 rules of `scripts/dedup_metrics.py` are pinned here: what counts as a product line, how a test module

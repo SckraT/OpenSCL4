@@ -609,7 +609,7 @@
             "outboundWrite": [],
             "evidence": "legacy",
             "result": "confirmedState",
-            "missing": "The A3954 state carries one atmospheric-pressure byte at body offset 136 and the legacy air-pressure module registers only a read-only information value, so the reading is published read-only in `DeviceState.air_pressure` and no write exists. The measured reference decodes 0x5E and the pilot capture 0x62 as hundredths of a standard atmosphere (0.94 and 0.98 Atm, the legacy `AirPressure` display and `x-standard-atmospheres` unit); 0.94 matches the legacy known-packet expectation in `lib/src/devices/soundcore/a3954.rs::parses_known_packet`. No hardware after-read capture exists beyond the two checked-in states.",
+            "missing": "The A3954 state carries one atmospheric-pressure byte at body offset 136 and the legacy air-pressure module registers only a read-only information value, so the reading is published read-only in `DeviceState.air_pressure` and no write exists. The measured reference decodes 0x5E and the device capture 0x62 as hundredths of a standard atmosphere (0.94 and 0.98 Atm, the legacy `AirPressure` display and `x-standard-atmospheres` unit); 0.94 matches the legacy known-packet expectation in `lib/src/devices/soundcore/a3954.rs::parses_known_packet`. No hardware after-read capture exists beyond the two checked-in states.",
             "test": "core/crates/session/tests/a3954_parity.rs::reads_the_air_pressure_and_easy_chat_from_the_measured_states"
         },
         "a3954_case_features": {
@@ -679,7 +679,7 @@
             "reference": "core/data/a3954-state.bin",
             "result": "confirmedReadBack",
             "test": "core/crates/session/tests/a3954_parity.rs::confirms_the_measured_one_channel_a3954_equalizer_read_back",
-            "missing": "The measured 04.29 pilot capture reports only the first equalizer channel with the second block absent (`FF`), so a write is confirmed from that channel's read-back and the absent second channel is not required. The outbound frame is a fixed literal assembled from the documented write layout and the pilot bytes, and the reply used by the session test is derived by applying the documented write effect to the captured state, not a post-write capture."
+            "missing": "The measured 04.29 capture reports only the first equalizer channel with the second block absent (`FF`), so a write is confirmed from that channel's read-back and the absent second channel is not required. The outbound frame is a fixed literal assembled from the documented write layout and the captured bytes, and the reply used by the session test is derived by applying the documented write effect to the captured state, not a post-write capture."
         },
         "a3954_sound_modes": {
             "registration": "lib/src/devices/soundcore/a3954/modules.rs::a3954_sound_modes",
@@ -910,7 +910,7 @@
             ],
             "evidence": "legacy",
             "result": "confirmedReadBack",
-            "missing": "Each registering model has a recorded write plus read-back exchange. A3947 and A3955 send the shared `01 86` two-byte body and confirm it from a fresh `01 01` reply at 154..156 and 139..141; their confirming replies are derived from the measured pilot states at those documented offsets (protocol fixtures), and no hardware after-write capture exists for either model."
+            "missing": "Each registering model has a recorded write plus read-back exchange. A3947 and A3955 send the shared `01 86` two-byte body and confirm it from a fresh `01 01` reply at 154..156 and 139..141; their confirming replies are derived from the measured states at those documented offsets (protocol fixtures), and no hardware after-write capture exists for either model."
         },
         "button_configuration": {
             "registration": "lib/src/devices/soundcore/common/device.rs::button_configuration",
@@ -1258,7 +1258,7 @@
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/dual_connections/packet_handler.rs"
             ],
-            "missing": "Every registering model confirms the `0B 84` enable from a fresh state flag; the conditional `0B 01` list, `0B 83` forget and `0B 82`/`0B 81` peer actions use fresh complete lists and opaque `PeerId`s. Most peer pages are derived protocol fixtures with synthetic identifiers. A3062 has a masked list capture and a measured connect/disconnect cycle on Windows with firmware 04.39. The same pilot cycle passed on A3954 firmware 04.29. The other models use protocol fixtures for peer actions."
+            "missing": "Every registering model confirms the `0B 84` enable from a fresh state flag; the conditional `0B 01` list, `0B 83` forget and `0B 82`/`0B 81` peer actions use fresh complete lists and opaque `PeerId`s. Most peer pages are derived protocol fixtures with synthetic identifiers. A3062 has a masked list capture and a measured connect/disconnect cycle on Windows with firmware 04.39. The same test cycle passed on A3954 firmware 04.29. The other models use protocol fixtures for peer actions."
         },
         "equalizer": {
             "registration": "lib/src/devices/soundcore/common/device.rs::equalizer",
@@ -3757,7 +3757,7 @@
             "evidence": "protocolFixture",
             "reference": "core/crates/session/tests/a3954_parity.rs",
             "result": "confirmedReadBack",
-            "missing": "The enable write 0B 84 and peer actions are confirmed from fresh state or complete 0B 01 read-backs. The Windows A3954 pilot on firmware 04.29 confirmed the enable toggle and the connect/disconnect cycle. The published test pages use synthetic identifiers."
+            "missing": "The enable write 0B 84 and peer actions are confirmed from fresh state or complete 0B 01 read-backs. The Windows A3954 test on firmware 04.29 confirmed the enable toggle and the connect/disconnect cycle. The published test pages use synthetic identifiers."
         },
         {
             "models": [
@@ -5418,7 +5418,7 @@
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3062_parity.rs::connect_sends_the_legacy_frame_and_confirms_from_a_fresh_list",
                     "hardware": "docs/model-parity-1.2-acceptance.md#аппаратный-прогон-a3062-multipoint-цикла",
-                    "missing": "The legacy driver sends 0B 82 without waiting for a response; the modular session confirms the flag from a fresh list. The action shares one 4 s budget (PEER_ACTION_CONFIRM_TIMEOUT, below the 5 s queue deadline) across the fresh 0B 01 pre-read, peer frame and bounded polling. The pre-read settles no-op and the two-connected limit from fresh state, never the cached snapshot: a flag that already matches returns AlreadyInState without a frame, and only a confirmed flag change is Applied. Every transport send, including list requests, is clamped by the overall deadline. Each complete list is published; an incomplete list read is never published and leaves peer reads unavailable until the link is reopened, while a complete but unsettled list starts a new poll within the same budget. A failed pre-read keeps the last confirmed list published. Exhausting the pre-read returns ReadTimeout because no peer frame was sent; exhausting confirmation returns Unconfirmed. A foreign flag change does not confirm, a vanished peer reports PeerListChanged, and two fresh connected peers reject connect with TooManyConnectedPeers before the frame. The capability is enabled for A3062, A3953, A3954 and A3957; other peer-list models reject both actions before a frame. The inbound fixture changes only the documented target flag in the masked capture. On Windows with firmware 04.39 the first hardware read-back kept the old flag and the repeat read confirmed the target after 1,078 ms. The 0B 82 response arrived afterward. The previous timeout is retained in the hardware report. openscl4 scenario --cycle-peers --peer-index N explicitly selects a disconnected source by its zero-based position in the pilot's own confirmed list of the current connection (the device reorders remembered sources between connections), always attempts restore and prints the JSON report even if close fails; restored is true only after a confirmed disconnect frame, so a restore pre-read that already finds the source disconnected reports restored false with restoreError and the command exits nonzero."
+                    "missing": "The legacy driver sends 0B 82 without waiting for a response; the modular session confirms the flag from a fresh list. The action shares one 4 s budget (PEER_ACTION_CONFIRM_TIMEOUT, below the 5 s queue deadline) across the fresh 0B 01 pre-read, peer frame and bounded polling. The pre-read settles no-op and the two-connected limit from fresh state, never the cached snapshot: a flag that already matches returns AlreadyInState without a frame, and only a confirmed flag change is Applied. Every transport send, including list requests, is clamped by the overall deadline. Each complete list is published; an incomplete list read is never published and leaves peer reads unavailable until the link is reopened, while a complete but unsettled list starts a new poll within the same budget. A failed pre-read keeps the last confirmed list published. Exhausting the pre-read returns ReadTimeout because no peer frame was sent; exhausting confirmation returns Unconfirmed. A foreign flag change does not confirm, a vanished peer reports PeerListChanged, and two fresh connected peers reject connect with TooManyConnectedPeers before the frame. The capability is enabled for A3062, A3953, A3954 and A3957; other peer-list models reject both actions before a frame. The inbound fixture changes only the documented target flag in the masked capture. On Windows with firmware 04.39 the first hardware read-back kept the old flag and the repeat read confirmed the target after 1,078 ms. The 0B 82 response arrived afterward. The previous timeout is retained in the hardware report. openscl4 scenario --cycle-peers --peer-index N explicitly selects a disconnected source by its zero-based position in the session's confirmed list of the current connection (the device reorders remembered sources between connections), always attempts restore and prints the JSON report even if close fails; restored is true only after a confirmed disconnect frame, so a restore pre-read that already finds the source disconnected reports restored false with restoreError and the command exits nonzero."
                 },
                 {
                     "operation": "disconnectDualConnectionsPeer",
@@ -5430,7 +5430,7 @@
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3062_parity.rs::disconnect_sends_the_legacy_frame_and_confirms_from_a_fresh_list",
                     "hardware": "docs/model-parity-1.2-acceptance.md#аппаратный-прогон-a3062-multipoint-цикла",
-                    "missing": "A fresh 0B 01 pre-read settles the no-op (AlreadyInState, no frame). Bounded polling confirms the cleared flag for the same PeerId. Sends and receive waits share one deadline. Each complete list is published; an incomplete list read is never published and leaves peer reads unavailable until the link is reopened, while a complete but unsettled list starts a new poll within the same budget; a failed pre-read keeps the last confirmed list published. Pre-read exhaustion is ReadTimeout before any write; post-write exhaustion is Unconfirmed. The explicit --peer-index cycle restores the selected source even after an unconfirmed connect: restored is true only after a confirmed disconnect frame, an already-disconnected restore pre-read reports restored false with restoreError, and the command exits nonzero when the restore fails; its JSON is printed before a close error. On Windows with firmware 04.39 a hardware read-back confirmed the cleared flag for the same source after 661 ms. The pilot reported restored true and a fresh connection confirmed the original flags. The previous timeout is retained in the hardware report."
+                    "missing": "A fresh 0B 01 pre-read settles the no-op (AlreadyInState, no frame). Bounded polling confirms the cleared flag for the same PeerId. Sends and receive waits share one deadline. Each complete list is published; an incomplete list read is never published and leaves peer reads unavailable until the link is reopened, while a complete but unsettled list starts a new poll within the same budget; a failed pre-read keeps the last confirmed list published. Pre-read exhaustion is ReadTimeout before any write; post-write exhaustion is Unconfirmed. The explicit --peer-index cycle restores the selected source even after an unconfirmed connect: restored is true only after a confirmed disconnect frame, an already-disconnected restore pre-read reports restored false with restoreError, and the command exits nonzero when the restore fails; its JSON is printed before a close error. On Windows with firmware 04.39 a hardware read-back confirmed the cleared flag for the same source after 661 ms. The test reported restored true and a fresh connection confirmed the original flags. The previous timeout is retained in the hardware report."
                 },
                 {
                     "operation": "writeButtonConfiguration",
@@ -8002,7 +8002,7 @@
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3949_parity.rs::confirms_the_legacy_touch_tone_write_by_read_back",
                     "hardware": "docs/model-parity-1.2-acceptance.md#аппаратный-прогон-a3949",
-                    "missing": "The one-byte flag write was hardware-confirmed on P20i firmware 14.43 on 2026-12-03: the pilot toggled the flag and confirmed the restore from a fresh 01 01 read-back. No outbound frame capture is retained; the protocol evidence is the fixed fixture replay."
+                    "missing": "The one-byte flag write was hardware-confirmed on P20i firmware 14.43 on 2026-12-03: the test toggled the flag and confirmed the restore from a fresh 01 01 read-back. No outbound frame capture is retained; the protocol evidence is the fixed fixture replay."
                 },
                 {
                     "operation": "writeButtonAction",
@@ -8012,7 +8012,7 @@
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3949_parity.rs::writes_the_connected_half_and_preserves_the_disconnected_half",
                     "hardware": "docs/model-parity-1.2-acceptance.md#аппаратный-прогон-a3949",
-                    "note": "With both earbuds connected the pilot changes and restores the connected TWS half. With one earbud it targets the host device (the present earbud) and writes that earbud's independent action in the disconnected half; unknown host or a fresh read reporting a different host is refused before a frame. Hardware-confirmed on P20i firmware 14.43 on 2026-12-03 in both states."
+                    "note": "With both earbuds connected the test changes and restores the connected TWS half. With one earbud it targets the host device (the present earbud) and writes that earbud's independent action in the disconnected half; unknown host or a fresh read reporting a different host is refused before a frame. Hardware-confirmed on P20i firmware 14.43 on 2026-12-03 in both states."
                 },
                 {
                     "operation": "resetButtons",
@@ -8021,7 +8021,7 @@
                     "result": "acceptedAck",
                     "test": "core/crates/session/tests/a3949_parity.rs::accepts_the_reset_buttons_action_after_the_device_acknowledgement",
                     "hardware": "docs/model-parity-1.2-acceptance.md#аппаратный-прогон-a3949",
-                    "missing": "The empty 04 82 command is accepted only by the matching acknowledgement. The owner explicitly consented to one hardware reset on P20i firmware 14.43 on 2026-12-03 and the pilot reported Accepted; no post-reset button value is measured, so Applied is never claimed and a missed acknowledgement stays Unconfirmed."
+                    "missing": "The empty 04 82 command is accepted only by the matching acknowledgement. The owner explicitly consented to one hardware reset on P20i firmware 14.43 on 2026-12-03 and the test reported Accepted; no post-reset button value is measured, so Applied is never claimed and a missed acknowledgement stays Unconfirmed."
                 }
             ],
             "stateParserSource": "lib/src/devices/soundcore/a3949/packets/inbound/state_update.rs::A3949StateUpdatePacket",
@@ -8735,7 +8735,7 @@
                     "core": "protocolFixture",
                     "firmware": "04.29",
                     "outbound": "core/crates/models/src/lib.rs",
-                    "inbound": "core/data/README.md#a3954-pilot-state",
+                    "inbound": "core/data/README.md#a3954-reference-state",
                     "hardware": "https://github.com/SckraT/OpenSCL4/issues/154",
                     "result": "confirmedState",
                     "test": "core/crates/session/tests/a3954_parity.rs::reads_the_legacy_reference_state"
@@ -8752,7 +8752,7 @@
                     "operation": "writePositionedSoundMode",
                     "core": "protocolFixture",
                     "firmware": "04.29",
-                    "outbound": "core/data/README.md#a3954-pilot-state",
+                    "outbound": "core/data/README.md#a3954-reference-state",
                     "inbound": "core/crates/session/tests/mode_write.rs",
                     "hardware": "https://github.com/SckraT/OpenSCL4/issues/154",
                     "result": "confirmedReadBack"
@@ -8980,7 +8980,7 @@
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3954_parity.rs::confirms_a3954_connect_from_an_independent_fresh_peer_list",
                     "hardware": "docs/model-parity-1.2-acceptance.md#аппаратный-прогон-a3954",
-                    "missing": "A fresh complete 0B 01 list admits the opaque PeerId and checks the two-connected limit before 0B 82; another complete list confirms that same identity connected within one four-second budget. The test independently re-encodes the fixture records with new flags. The Windows pilot on firmware 04.29 confirmed the connection."
+                    "missing": "A fresh complete 0B 01 list admits the opaque PeerId and checks the two-connected limit before 0B 82; another complete list confirms that same identity connected within one four-second budget. The test independently re-encodes the fixture records with new flags. The Windows test on firmware 04.29 confirmed the connection."
                 },
                 {
                     "operation": "disconnectDualConnectionsPeer",
@@ -10298,7 +10298,7 @@
                     "outbound": "core/data/d1202-state.bin",
                     "inbound": "core/data/d1202-state.bin",
                     "result": "confirmedState",
-                    "metadata": "core/data/README.md#d1202-and-d1202c-pilot-states",
+                    "metadata": "core/data/README.md#d1202-and-d1202c-reference-states",
                     "firmware": "01.83"
                 },
                 {
@@ -10308,7 +10308,7 @@
                     "inbound": "core/data/d1202-state.bin",
                     "result": "readOnlyAmbiguous",
                     "test": "core/crates/session/tests/d1202_family.rs::identification_uses_only_the_recorded_connection_metadata",
-                    "metadata": "core/data/README.md#d1202-and-d1202c-pilot-states",
+                    "metadata": "core/data/README.md#d1202-and-d1202c-reference-states",
                     "firmware": "01.83"
                 },
                 {
@@ -10575,7 +10575,7 @@
                     "outbound": "core/data/d1202c-state.bin",
                     "inbound": "core/data/d1202c-state.bin",
                     "result": "confirmedState",
-                    "metadata": "core/data/README.md#d1202-and-d1202c-pilot-states",
+                    "metadata": "core/data/README.md#d1202-and-d1202c-reference-states",
                     "firmware": "04.89"
                 },
                 {
@@ -10585,7 +10585,7 @@
                     "inbound": "core/data/d1202c-state.bin",
                     "result": "readOnlyAmbiguous",
                     "test": "core/crates/session/tests/d1202_family.rs::identification_uses_only_the_recorded_connection_metadata",
-                    "metadata": "core/data/README.md#d1202-and-d1202c-pilot-states",
+                    "metadata": "core/data/README.md#d1202-and-d1202c-reference-states",
                     "firmware": "04.89"
                 },
                 {

@@ -1,22 +1,21 @@
 # Accepted model-parity exceptions
 
-This file is the only accepted-exception registry of the dedup parity surface gate.
+This file is the only accepted-exception registry of the Desktop and CLI parity checks.
 Every cell with `status: exception` in
 [`model-parity-surfaces.json`](model-parity-surfaces.json) names one of the ids below;
 `scripts/model_parity_surfaces.py --check` fails on an undeclared exception, on a
 declared exception that no cell uses, on a declared model, capability or surface that no
 cell uses (a stale scope), and on a cell outside the exception's declared scope. The rules for filling the gate are in
-[`dedup-parity-gate.md`](dedup-parity-gate.md).
+[the surface checks](architecture/parity.md).
 
 ## What belongs here and what does not
 
-- An **accepted exception** is a capability the dedup plan deliberately does not bring
-  to parity, with a named decision or an explicit source statement as evidence.
+- An **accepted exception** is a capability a documented decision excludes from
+  parity, with a named decision or an explicit source statement as evidence.
   Privacy decisions, acknowledgement-only operations and session-only additions are
   accepted exceptions.
 - An **undecided limitation** is not an exception: it stays `unknown` until the parity
-  owner accepts it (then it moves here) or closes the gap. The plan's ten undefined
-  items are `unknown` on purpose.
+  owner accepts it (then it moves here) or closes the gap.
 - A **known gap** is `missing`, not an exception: the work stays on the parity owner's
   list and the gate stays red until the capability is verified or the gap is accepted
   here with a reason.

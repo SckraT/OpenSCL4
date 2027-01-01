@@ -75,11 +75,10 @@ and label evidence with the hash of the binary actually tested.
    missing, empty, unused or mismatched source.
 4. Drive the changed screens through UI Automation in English and Russian.
    Run `pwsh scripts/desktop-app-check.ps1 -Language en -EvidenceSet <issue> -ExePath <debug>/openscl4.exe`
-   and repeat with `-Language ru`. Add `-WindowLayout` for the layout editor and saved card order.
+   and repeat with `-Language ru`. Use the [layout and focus checks](../../../docs/development.md#desktop-ui-kit) for keyboard navigation and resizing. Keep the pointer guard enabled.
    Read the checked and selected state in the accessibility tree as well as the screenshots.
 5. For a changed screen, regenerate evidence on the integrated tree before claiming acceptance. Keep screenshots
-   with the run in `.local/uia/<run>` or a dedicated `-OutDir`. Save scrubbed UIA and Windows gate logs in `docs/evidence/`
-   and follow the [archive and retention procedure](../../../docs/evidence/screenshots.md#new-runs).
+   with the run in `.local/uia/<run>` or a dedicated `-OutDir`. Review captures and logs for personal data before sharing. Follow the [archive and retention procedure](../../../docs/evidence/screenshots.md#new-runs).
 6. Update `UI_KIT.md` when a contract changes, `GUIDE.md` when the procedure changes and `SOURCE.md` when an
    adapted file changes materially. Run `python -m unittest discover -s scripts/tests -v` (`python3` on Linux) when documentation,
    scripts or the skills changed.
