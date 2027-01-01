@@ -485,9 +485,10 @@ Pixel gesture-animation behavior; those require a phone and headphones.
 
 Follow the [instrumentation guide](android-instrumentation.md) to run the A3954
 lifecycle method and the regression suites on API 35 and 36. Save each run's XML
-and logcat before starting the next one. The connected task checks for fresh
-results and rejects skipped, failed or unexpected cases and listing-only runs.
-Check the full suite counts separately.
+and logcat before starting the next one. The connected task requires fresh
+results and rejects skipped or failed tests and listing-only runs. It checks
+test names against explicit class and method filters. For a package or a full
+suite, check the reported cases and counts separately.
 
 Software emulators can pass `-e uiTimeoutMillis 60000` to the instrumentation
 runner to extend asynchronous waits. The default timeouts and state assertions
