@@ -2404,9 +2404,7 @@ $heroConfig = $gridConfig = $scaleConfig = $crumbConfig = $devicesConfig = $null
 $savedConfigDirectory = $modelsConfig = $libraryConfig = $null
 $previousEnvironment = Get-WindowsUiaEnvironment
 try {
-    foreach ($name in $previousEnvironment.Keys) {
-        [Environment]::SetEnvironmentVariable($name, $null, 'Process')
-    }
+    Set-WindowsUiaEnvironment $previousEnvironment -Clear
     $env:OPENSCL4_CONFIG_DIR = $configDirectory
     $env:SLINT_BACKEND = 'winit-software'
     if ($TrayOnly) {
@@ -5045,9 +5043,7 @@ finally {
         Set-Content -Path (Join-Path $OutDir (Evidence-Name 'uia')) -Value (Scrub ($log -join "`r`n")) -Encoding utf8
         Set-Content -Path (Join-Path $OutDir (Evidence-Name 'checks')) -Value (Scrub ($checks -join "`r`n")) -Encoding utf8
     } finally {
-        foreach ($name in $previousEnvironment.Keys) {
-            [Environment]::SetEnvironmentVariable($name, $previousEnvironment[$name], 'Process')
-        }
+        Set-WindowsUiaEnvironment $previousEnvironment
     }
 }
 if ($failures.Count -gt 0) { Write-Output ('FAILED: ' + ($failures -join '; ')); exit 1 }

@@ -1108,9 +1108,7 @@ function Get-OpenNativeTrayMenu([int]$attempts = 3) {
 $configDirectory = $faultDirectory = $null
 $previousEnvironment = Get-WindowsUiaEnvironment
 try {
-    foreach ($name in $previousEnvironment.Keys) {
-        [Environment]::SetEnvironmentVariable($name, $null, 'Process')
-    }
+    Set-WindowsUiaEnvironment $previousEnvironment -Clear
     $configDirectory = New-WindowsUiaTempDirectory
 $configFile = Join-Path $configDirectory 'openscl4-config.toml'
 Set-Content -Path $configFile -Encoding utf8 -Value @"
@@ -1996,9 +1994,7 @@ if ($Scenario -eq 'fault') {
     foreach ($directory in $faultDirectory, $configDirectory) {
         if ($directory) { Remove-Item -Recurse -Force -LiteralPath $directory -ErrorAction SilentlyContinue }
     }
-    foreach ($name in $previousEnvironment.Keys) {
-        [Environment]::SetEnvironmentVariable($name, $previousEnvironment[$name], 'Process')
-    }
+    Set-WindowsUiaEnvironment $previousEnvironment
 }
 $passed = $checks.Count - $failures.Count
 Write-Output "SUMMARY: PASS=$passed FAIL=$($failures.Count) CHECKS=$($checks.Count)"

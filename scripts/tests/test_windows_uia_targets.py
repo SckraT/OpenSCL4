@@ -35,6 +35,30 @@ $path = 'scripts/desktop-app-check.ps1'
 
 class WindowsUiaTargetTests(unittest.TestCase):
     @unittest.skipUnless(PWSH, "PowerShell is required for the Windows UIA script tests")
+    def test_log_filter_and_debug_overrides_are_absent_during_the_run_then_restored(self):
+        source = r"""
+$ErrorActionPreference = 'Stop'
+. './scripts/windows-uia-guard.ps1'
+$env:RUST_LOG = 'off'
+$env:OPENSCL4_TEST_FAULT_DIR = 'caller'
+Remove-Item Env:OPENSCL4_TEST_OPENER -ErrorAction SilentlyContinue
+$previous = Get-WindowsUiaEnvironment
+Set-WindowsUiaEnvironment $previous -Clear
+foreach ($name in $previous.Keys) {
+    if ($null -ne [Environment]::GetEnvironmentVariable($name, 'Process')) {
+        throw "$name is still present. An empty RUST_LOG suppresses the session events."
+    }
+}
+$env:OPENSCL4_TEST_OPENER = 'virtual'
+Set-WindowsUiaEnvironment $previous
+if ($env:RUST_LOG -ne 'off' -or $env:OPENSCL4_TEST_FAULT_DIR -ne 'caller' -or
+    $null -ne [Environment]::GetEnvironmentVariable('OPENSCL4_TEST_OPENER', 'Process')) {
+    throw 'The inherited log filter or absent opener was not restored.'
+}
+"""
+        self.run_ps(source)
+
+    @unittest.skipUnless(PWSH, "PowerShell is required for the Windows UIA script tests")
     def test_tray_fault_injection_keeps_the_callers_files_and_environment(self):
         source = r"""
 $ErrorActionPreference = 'Stop'
@@ -137,7 +161,7 @@ $main = $tree.Find({
     param($node)
     $node -is [System.Management.Automation.Language.TryStatementAst] -and
     $null -ne $node.Finally -and $node.Finally.Extent.Text.Contains('-Processes @(') -and
-    $node.Finally.Extent.Text.Contains('$previousEnvironment.Keys')
+    $node.Finally.Extent.Text.Contains('Set-WindowsUiaEnvironment $previousEnvironment')
 }, $true)
 $start = $text.IndexOf('$process = $savedProcess')
 $before = [scriptblock]::Create($text.Substring($start, $main.Extent.StartOffset - $start))

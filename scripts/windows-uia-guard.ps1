@@ -24,6 +24,18 @@ function Get-WindowsUiaEnvironment {
     return $previous
 }
 
+function Set-WindowsUiaEnvironment([hashtable]$Variables, [switch]$Clear) {
+    foreach ($name in $Variables.Keys) {
+        # PowerShell can bind $null to the empty string. An empty RUST_LOG overrides
+        # the app's INFO filter and hides session events, so request a real null.
+        if ($Clear -or $null -eq $Variables[$name]) {
+            [Environment]::SetEnvironmentVariable($name, [NullString]::Value, 'Process')
+        } else {
+            [Environment]::SetEnvironmentVariable($name, $Variables[$name], 'Process')
+        }
+    }
+}
+
 function Enter-WindowsUiaGuard {
     # The named mutex is scoped to the interactive Windows session, across both harnesses and worktrees.
     # Require a newly created mutex because a mutex already owned by this thread would allow a nested entry.
