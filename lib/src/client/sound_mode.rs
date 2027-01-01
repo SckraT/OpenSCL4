@@ -27,7 +27,7 @@ pub mod ambient_mode {
 /// legacy ambient select lists them: noise canceling, transparency and normal.
 ///
 /// A client filters this shared list by the model's own registration instead of building its own order, so the release
-/// clients and the closed pilot cannot show the same device in different orders. Airplane mode is not a choice: no
+/// clients and the desktop window cannot show the same device in different orders. Airplane mode is not a choice: no
 /// model registers it as a selectable mode.
 pub const MODE_CHOICES: &[SoundMode] = &[
     SoundMode::NoiseCanceling,
@@ -94,7 +94,7 @@ pub fn ambient_noise_canceling_mode_label(mode: AmbientNoiseCancelingMode) -> St
     }
 }
 
-/// The window's words for a shared ambient transparency sub-mode, from the shared client's own keys, so the pilot
+/// The window's words for a shared ambient transparency sub-mode, from the shared client's own keys, so the desktop window
 /// shows exactly the release window's words without importing a legacy driver registration.
 pub fn ambient_transparency_mode_label(mode: TransparencyMode) -> String {
     match mode {

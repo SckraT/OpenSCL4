@@ -51,8 +51,8 @@ pub(super) fn targeted_setting(readout: &Readout, setting_id: SettingId) -> Opti
                     minutes_after_midnight: i32::from(alarm.time),
                 },
                 // The alarm repeat days are a multi-select value: the command line writes the chosen codes through
-                // `SetAlarm`, while the closed desktop pilot renders the confirmed list read-only because its row
-                // model has no multi-select control. The limitation is declared in `desktop/src/pilot/app_settings.rs`
+                // `SetAlarm`, while the desktop client renders the confirmed list read-only because its row
+                // model has no multi-select control. The limitation is declared in `desktop/src/bindings/app_settings.rs`
                 // and `docs/development.md`; it is not a dropped setting.
                 AlarmField::Repeat => Setting::MultiSelect {
                     setting: Select {

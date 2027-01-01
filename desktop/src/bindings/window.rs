@@ -26,7 +26,7 @@
 //!
 //! The rest of the window is the release window's own surface, wired to the same one session:
 //!
-//! - [`app_modes`] fills the existing Sound mode page from the confirmed state and the model's capabilities: the
+//! - [`sound_modes`] fills the existing Sound mode page from the confirmed state and the model's capabilities: the
 //!   A3954 keeps the release window's one 1-11 scale, a model without a position scale is drawn as tiles of the
 //!   ambient modes it offers (written with `SetAmbientSoundMode`), and the shared ambient family's noise-canceling
 //!   and transparency sub-modes become rows of the page. The known core limits (the A3951's unselectable sub-modes,
@@ -43,7 +43,7 @@
 //!   including the D1301 alarm list and auto-stop timer read through their own reports. [`app_diagnostics`] owns the
 //!   diagnostics page: the three read-only probes with their progress, the review with the optional note, the local
 //!   archive save and the prefilled issue that only its own button opens.
-//! - [`app_library`] fills the existing Equalizer page's saved profiles and the Quick presets page and overview block
+//! - [`preset_library`] fills the existing Equalizer page's saved profiles and the Quick presets page and overview block
 //!   from the versioned `ProfileStore` the first-start 1.x import wrote, applying an entry through the same
 //!   `ApplyQuickPreset` command as the rest of the window.
 //! - [`presentation`](crate::presentation) applies the saved theme, accent, content scale and card order, so an update
@@ -51,9 +51,9 @@
 //! - The notification area's binding ([`crate::app::tray`]) keeps the app in the tray while a host shows the icon and
 //!   `closeToTray` is on: closing the window hides it without touching the session, Open/Connect show it again
 //!   without a second connection, Quit ends the session after the event loop returns, and losing the host brings back
-//!   only a window the user closed into the tray. The same rule is the closed pilot window's (#268).
+//!   only a window the user closed into the tray. See #268.
 //!
-//! The saved-record path runs without Bluetooth in debug builds through `OPENSCL4_PILOT_TEST_OPENER`: `virtual` (or
+//! The saved-record path runs without Bluetooth in debug builds through `OPENSCL4_TEST_OPENER`: `virtual` (or
 //! any other value) answers every entry with the virtual responder of its own model (the Liberty 4 Pro, the Space
 //! One Pro, the P20i/P25i/R50i, the two P31i/R60i family codes and the D1301, A3876, A3953, A3955 and A3116
 //! families the settings pages cover) and writes the three saved records the UI Automation scenario drives
@@ -87,8 +87,6 @@ use super::{
     app_catalog::{self, CatalogPath},
     app_diagnostics::{self, DiagnosticsBinding},
     app_eq::EqBinding,
-    app_library::{self, LibraryBinding},
-    app_modes::{self, ModesBinding},
     app_preferences::{Preferences, TrayFactory},
     app_session::SessionRef,
     app_settings::SettingsBinding,
@@ -97,6 +95,8 @@ use super::{
     build_runtime,
     devices::{self, Catalog, DeviceEntry},
     lifecycle::{self, Lifecycle, OPEN_ATTEMPT_TIMEOUT, OpenError, PlatformOpener, SessionOpener},
+    preset_library::{self, LibraryBinding},
+    sound_modes::{self, ModesBinding},
 };
 use crate::{
     AppState, AppWindow, Battery, BlockKind, Connection as ConnectionView, DeviceCard,
@@ -112,7 +112,7 @@ use crate::{
     window_chrome::TitleBar,
 };
 
-#[path = "app_wiring_backend.rs"]
+#[path = "window_backend.rs"]
 mod backend;
 
 thread_local! {
@@ -127,7 +127,7 @@ fn with_backend(f: impl FnOnce(&mut Backend)) {
                 f(backend);
             }
         }
-        Err(_) => tracing::warn!("ignored a nested call into the pilot backend"),
+        Err(_) => tracing::warn!("ignored a nested call into the window backend"),
     });
 }
 
@@ -382,13 +382,13 @@ fn claim_and_import(
     Some(runtime.block_on(devices::load_startup(config_dir)))
 }
 
-/// The debug-only UI Automation opener selected by `OPENSCL4_PILOT_TEST_OPENER`.
+/// The debug-only UI Automation opener selected by `OPENSCL4_TEST_OPENER`.
 ///
 /// A release build never selects one. Any non-empty value other than the variants below keeps the original
 /// virtual opener (`virtual`, and the scenario's historic values). `virtual-one-earbud` additionally answers an
 /// A3949 record as the one-earbud virtual responder. `virtual-fault` answers A3954 through the controllable fault
-/// responder and watches `OPENSCL4_PILOT_TEST_FAULT_DIR` (default: the system temp directory's
-/// `openscl4-pilot-fault` folder): writing `drop` there drops the current link and refuses connects, writing
+/// responder and watches `OPENSCL4_TEST_FAULT_DIR` (default: the system temp directory's
+/// `openscl4-test-fault` folder): writing `drop` there drops the current link and refuses connects, writing
 /// `recover` allows the same session to reconnect; both files are consumed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum TestOpenerKind {
@@ -401,7 +401,7 @@ fn test_opener_kind() -> Option<TestOpenerKind> {
     if !cfg!(debug_assertions) {
         return None;
     }
-    test_opener_kind_for_value(std::env::var_os("OPENSCL4_PILOT_TEST_OPENER").as_deref())
+    test_opener_kind_for_value(std::env::var_os("OPENSCL4_TEST_OPENER").as_deref())
 }
 
 fn test_opener_kind_for_value(value: Option<&std::ffi::OsStr>) -> Option<TestOpenerKind> {
@@ -496,7 +496,7 @@ fn start(
     );
     let clipboard = transfer.set_clipboard_text.clone();
     let library = LibraryBinding::new(
-        app_library::Setup {
+        preset_library::Setup {
             store: library,
             transfer,
         },
@@ -615,7 +615,7 @@ fn tray_set_ldac_menu(on: bool) {
 /// both ask for it. The run returns from `run_event_loop` and [`stop`] closes the session.
 fn end_event_loop() {
     if let Err(error) = slint::quit_event_loop() {
-        tracing::warn!("could not end the pilot event loop: {error}");
+        tracing::warn!("could not end the event loop: {error}");
     }
 }
 
@@ -623,7 +623,7 @@ fn end_event_loop() {
 /// focus, so the tray's Open item, a second start and a lost tray host bring it back to the user.
 fn present_window(window: &AppWindow) {
     if let Err(error) = window.show() {
-        tracing::warn!("could not show the pilot window: {error}");
+        tracing::warn!("could not show the window: {error}");
         return;
     }
     use slint::winit_030::WinitWindowAccessor;
@@ -682,7 +682,7 @@ impl AppDevices {
 
     /// The catalog entry a card's opaque `mac` field names.
     ///
-    /// The release window puts the device's address there; the pilot puts the entry's handle instead, so no
+    /// The field stores the entry's handle, so no
     /// address reaches the window and the card still identifies exactly one catalog entry. A card of an
     /// unavailable record has no handle to parse, so its Connect action opens nothing.
     fn entry_for_card(&self, mac: &str) -> Option<DeviceEntry> {
@@ -963,13 +963,13 @@ struct Backend {
     lifecycle: Lifecycle,
 }
 
-/// Keeps the closed pilot window's system title bar on the saved theme; `window_chrome` calls this after each round
+/// Keeps the window's system title bar on the saved theme; `window_chrome` calls this after each round
 /// of events on the platform that lets Slint set the desktop's own.
 fn keep_title_bar() {
     with_backend(Backend::keep_title_bar);
 }
 
-/// What is known before the first snapshot: the window's own defaults, the scale the pilot's model uses, and the
+/// What is known before the first snapshot: the window's own defaults, the scale the window's model uses, and the
 /// fact that the pages this backend does not fill are not offered.
 fn seed_state(window: &AppWindow, color: EarbudsColor) {
     let state = window.global::<AppState>();
@@ -1124,7 +1124,7 @@ fn publish_mode_labels(state: &AppState<'_>, localized: &LocalizedText) {
     state.set_transparency_label(label(ambient_mode::TRANSPARENCY));
     state.set_noise_canceling_label(label(ambient_mode::NOISE_CANCELING));
     state.set_airplane_label(label(ambient_mode::AIRPLANE));
-    // The pilot cannot select airplane mode: the only typed sound-mode command positions the 1-11 scale, whose
+    // The window cannot select airplane mode: the only typed sound-mode command positions the 1-11 scale, whose
     // positions are Normal, Transparency and Noise canceling, and the core has no positioned airplane write. The
     // scale therefore keeps the airplane chip hidden instead of offering a control that would not reach the device.
     state.set_airplane_index(-1);
@@ -1180,7 +1180,7 @@ pub(super) fn firmware_text(state: &DeviceState) -> String {
     .join(" / ")
 }
 
-/// The element of `DeviceModel` for a pilot driver, for the release window's name, code and art helpers.
+/// The driver's `DeviceModel` for the window's name, code and art helpers.
 ///
 /// The storage enum and the core's driver list name the same forty public codes, so the mapping is the code the
 /// registry gave the driver rather than a second table. An unknown code maps to no storage model instead of
@@ -1213,7 +1213,7 @@ fn publish_connection(state: &AppState<'_>, connection: &ConnectionState, speake
         ConnectionState::Unidentified(unidentified) => {
             state.set_connection(ConnectionView::Failed);
             state.set_failure_message(crate::messages::connect_unidentified());
-            tracing::debug!("the pilot session is read-only: {:?}", unidentified.reason);
+            tracing::debug!("the device session is read-only: {:?}", unidentified.reason);
         }
         ConnectionState::Failed(error) => {
             state.set_connection(ConnectionView::Failed);
@@ -1317,7 +1317,7 @@ fn block_supported(
     };
     let capabilities = confirmed.model.capabilities();
     match block {
-        OverviewBlock::SoundMode => app_modes::page_supported(Some(confirmed)),
+        OverviewBlock::SoundMode => sound_modes::page_supported(Some(confirmed)),
         OverviewBlock::Equalizer => {
             capabilities.equalizer_write
                 && confirmed.equalizer.or(confirmed.equalizer_left).is_some()
@@ -1505,7 +1505,7 @@ fn overview_fingerprint(
 }
 
 #[cfg(test)]
-#[path = "../bindings/tests"]
+#[path = "tests"]
 mod tests {
     mod acceptance;
     mod dialogs;
@@ -1547,15 +1547,15 @@ mod tests {
     use crate::Actions;
     use crate::ConnectionActions;
     use crate::ControlSide;
+    use crate::DeviceText;
     use crate::LocalizedText;
-    use crate::PilotText;
     use crate::app::tray::{
         TrayBatterySlot, TrayPanelAction, TrayPanelBattery, TrayPanelNotice, TrayPanelNoticeOwner,
         TrayPanelRequest, TrayPanelView, TrayPresetState, TrayPresetStopReason,
     };
-    use crate::pilot::banner::{self, RetryAction, tone_of_outcome};
-    use crate::pilot::migration::fixture::{PRESET, PRESET_GAINS, PROFILE};
-    use crate::pilot::test_fixtures::{a3949_state, a3954_state, state_from_fixture};
+    use crate::bindings::banner::{self, RetryAction, tone_of_outcome};
+    use crate::bindings::migration::fixture::{PRESET, PRESET_GAINS, PROFILE};
+    use crate::bindings::test_fixtures::{a3949_state, a3954_state, state_from_fixture};
     use crate::test_window::hold_window;
     use crate::{ProfileSaveState, TransferNote};
 
@@ -1608,11 +1608,11 @@ mod tests {
         AppWindow,
         std::sync::mpsc::Receiver<Event>,
     ) {
-        use crate::pilot::migration::{DATABASE_FILE, fixture::legacy_database};
+        use crate::bindings::migration::{DATABASE_FILE, fixture::legacy_database};
 
         let directory = tempfile::tempdir().expect("temporary configuration directory");
         drop(legacy_database(&directory.path().join(DATABASE_FILE)));
-        let library = crate::pilot::open_library(directory.path());
+        let library = crate::bindings::open_library(directory.path());
         let events = start_for_test_with(
             &window,
             opener,
@@ -1661,8 +1661,8 @@ mod tests {
                 publish_confirmed(window, confirmed, EarbudsColor::Silver);
             }
         }
-        crate::pilot::app_eq::publish_snapshot(window, view, Numbers::default());
-        crate::pilot::app_modes::publish_snapshot(window, view);
+        crate::bindings::app_eq::publish_snapshot(window, view, Numbers::default());
+        crate::bindings::sound_modes::publish_snapshot(window, view);
     }
 
     /// An opener that answers every entry with the virtual responder for the entry's model, records what it opened
@@ -1996,7 +1996,7 @@ mod tests {
         catalog: Catalog,
         setup: Setup,
     ) -> std::sync::mpsc::Receiver<Event> {
-        let runtime = build_runtime().expect("the pilot runtime starts");
+        let runtime = build_runtime().expect("the runtime starts");
         let (sender, events) = std::sync::mpsc::channel();
         start(
             window,
@@ -2008,7 +2008,7 @@ mod tests {
             }),
             setup,
         )
-        .expect("the pilot backend starts");
+        .expect("the window backend starts");
         events
     }
 
@@ -2017,7 +2017,7 @@ mod tests {
         BACKEND.with(|cell| {
             cell.borrow()
                 .as_ref()
-                .expect("the pilot backend runs")
+                .expect("the window backend runs")
                 .epoch
         })
     }
@@ -2077,7 +2077,6 @@ mod tests {
 
         // The window offers Connect on a card it can open; a live card offers Open instead, a blocked
         // profile-mismatch record offers the retry of its own card, and a model the core cannot open offers nothing.
-        // Cancel is a pilot-only hidden action because the pilot has no cancellation the window could ask for.
         {
             let gates = window.global::<ConnectionActions>();
             assert!(gates.invoke_offers_connect(false, DeviceUnavailable::None));
@@ -2098,8 +2097,7 @@ mod tests {
                 assert_eq!(
                     offered,
                     gates.invoke_offers_cancel(connection),
-                    "Cancel is offered exactly while the connection is being opened or recovered, in the \
-                     release window and the pilot alike: {connection:?}"
+                    "Cancel is offered exactly while the connection is being opened or recovered: {connection:?}"
                 );
             }
         }
@@ -2132,7 +2130,7 @@ mod tests {
             assert_eq!(
                 -1,
                 app.get_airplane_index(),
-                "the pilot has no typed airplane write, so it offers no airplane chip"
+                "the window has no typed airplane write, so it offers no airplane chip"
             );
             assert!(app.get_mode_scale());
             assert_eq!(
@@ -2375,7 +2373,7 @@ mod tests {
 
         // An unconfirmed equalizer write keeps the last confirmed curve on the page and reports the write as
         // unconfirmed; the pending position is not a confirmation.
-        crate::pilot::app_eq::publish_unconfirmed_snapshot(
+        crate::bindings::app_eq::publish_unconfirmed_snapshot(
             &window,
             &view(ConnectionState::Ready(state), Some(state)),
             Numbers::default(),
@@ -2504,7 +2502,7 @@ mod tests {
             assert_eq!(22, app.get_eq_preset_count(), "the whole factory table");
             assert_eq!("SoundcoreSignature", app.get_eq_preset().as_str());
             assert_eq!(
-                crate::pilot::app_eq::factory_preset_label_for_test("SoundcoreSignature"),
+                crate::bindings::app_eq::factory_preset_label_for_test("SoundcoreSignature"),
                 app.get_eq_name().to_string(),
                 "the overview and the page name the confirmed factory preset"
             );
@@ -2520,7 +2518,7 @@ mod tests {
         {
             let app = window.global::<AppState>();
             assert_eq!(
-                crate::pilot::app_eq::factory_preset_label_for_test("Piano"),
+                crate::bindings::app_eq::factory_preset_label_for_test("Piano"),
                 app.get_eq_name().to_string()
             );
             assert_eq!(
@@ -2716,7 +2714,7 @@ mod tests {
 
     /// The release window on the shared headless platform, with the backend tests' default color seeded.
     fn seeded_headless_window() -> AppWindow {
-        let window = crate::pilot::test_fixtures::headless_window();
+        let window = crate::bindings::test_fixtures::headless_window();
         seed_state(&window, EarbudsColor::Silver);
         window
     }
@@ -2806,16 +2804,16 @@ mod tests {
         assert!(state.get_tray_modes());
         assert!(!state.get_tray_presets());
         assert!(state.get_tray_ldac());
-        let windows_pilot =
+        let windows_tray =
             crate::config::TrayPlatform::current() == crate::config::TrayPlatform::Windows;
         assert_eq!(
-            windows_pilot && crate::config::TrayPlatform::current().offers_ldac(),
+            windows_tray && crate::config::TrayPlatform::current().offers_ldac(),
             state.get_app_tray_ldac_available(),
-            "only the Windows pilot menu wiring offers its tray switches; Linux keeps the previous hidden choices"
+            "only the Windows desktop menu wiring offers its tray switches; Linux keeps the previous hidden choices"
         );
-        // W7 wires the Windows pilot tray menu's sections to the session; Linux keeps its previous
+        // W7 wires the Windows desktop tray menu's sections to the session; Linux keeps its previous
         // behaviour without optional menu composition switches.
-        assert_eq!(windows_pilot, state.get_app_tray_items_available());
+        assert_eq!(windows_tray, state.get_app_tray_items_available());
         assert!(state.get_app_mode_view_applies());
         assert!(
             state.get_one_earbud_badge_applies(),
@@ -2862,18 +2860,18 @@ mod tests {
 
     /// The overview's shortcut follows the page this backend actually fills: the device pages published from the
     /// catalog, the Equalizer page of the audio binding and the Presets page of the library binding carry their
-    /// "Customize"/"All presets" link in the pilot, while the sound-mode block's page, which this backend does not
+    /// "Customize"/"All presets" link in the window, while the sound-mode block's page, which this backend does not
     /// fill, keeps its shortcut hidden instead of opening an empty page. The migrated 1.x library supplies the saved
     /// profiles the quick-presets block needs; a fresh empty library has no such block, so the UIA scenario's
     /// temporary configuration checks the Customize links only. The saved layout shows the quick-presets block here,
     /// because the default layout hides it.
     #[test]
-    fn the_overview_shortcuts_follow_the_pages_the_pilot_fills() {
-        use crate::pilot::migration::{DATABASE_FILE, fixture::legacy_database};
+    fn the_overview_shortcuts_follow_the_pages_the_window_fills() {
+        use crate::bindings::migration::{DATABASE_FILE, fixture::legacy_database};
 
         let directory = tempfile::tempdir().expect("temporary configuration directory");
         drop(legacy_database(&directory.path().join(DATABASE_FILE)));
-        let library = crate::pilot::open_library(directory.path());
+        let library = crate::bindings::open_library(directory.path());
         let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test_with(
@@ -2948,15 +2946,15 @@ mod tests {
     /// via release_navigation() at f058b716efb30bb132d1306fc4c917aa90b4d1bd (#358).
     /// Keep these ordered lists independent of the modular page builder.
     #[test]
-    fn the_pilot_matches_the_recorded_liberty_4_pro_navigation() {
+    fn the_window_matches_the_recorded_liberty_4_pro_navigation() {
         let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test(&window, opener);
         wait_for_connected(&window, &events);
 
         let state = window.global::<AppState>();
-        let pilot_sound: Vec<Page> = state.get_sound_pages().iter().collect();
-        let pilot_device: Vec<Page> = state.get_device_pages().iter().collect();
+        let sound_pages: Vec<Page> = state.get_sound_pages().iter().collect();
+        let device_pages: Vec<Page> = state.get_device_pages().iter().collect();
 
         assert_eq!(
             vec![
@@ -2965,7 +2963,7 @@ mod tests {
                 Page::Effects,
                 Page::Presets
             ],
-            pilot_sound,
+            sound_pages,
             "Sound and effects and Quick presets belong to SOUND"
         );
         assert_eq!(
@@ -2977,7 +2975,7 @@ mod tests {
                 Page::Case,
                 Page::About
             ],
-            pilot_device,
+            device_pages,
             "the remaining device pages belong to DEVICE"
         );
         super::stop();
@@ -3955,7 +3953,7 @@ mod tests {
         let actions = window.global::<Actions>();
 
         // The sidebar's Settings entry is a keyboard destination: Tab reaches it and Space opens it. The page is not
-        // hidden behind the pilot limit any more.
+        // hidden behind the window limit any more.
         actions.invoke_navigate(Page::Devices);
         let mut opened = false;
         for _ in 0..64 {
@@ -4996,8 +4994,8 @@ mod tests {
         super::stop();
     }
 
-    /// The gesture action values the model publishes and the closed pilot's gesture list come from the one table in
-    /// the window's `PilotText`: `action-name` resolves a legacy wire id to the displayed English value, and the
+    /// The gesture action values the model publishes and the window's gesture list come from the one table in
+    /// the window's `DeviceText`: `action-name` resolves a legacy wire id to the displayed English value, and the
     /// window's localization catalogue translates that value. The pairs are asserted here instead of a second
     /// wording table, and an id the table does not know keeps the declared `Action {n}` fallback.
     #[test]
@@ -5006,7 +5004,7 @@ mod tests {
         // A window created without the backend starts on Slint's system-locale translation; the English assertions
         // below need both the library and the window in the source language.
         crate::model::languages::apply(Some("en"));
-        let texts = window.global::<PilotText>();
+        let texts = window.global::<DeviceText>();
         let localized = window.global::<LocalizedText>();
         for (action, displayed) in [
             (0, "Volume up"),
@@ -6103,7 +6101,7 @@ mod tests {
 
     #[test]
     fn config_toml_profiles_move_only_on_request_and_leave_the_device_and_sources_intact() {
-        use crate::pilot::migration::{
+        use crate::bindings::migration::{
             BACKUP_FILE, DATABASE_FILE,
             fixture::{PROFILE, legacy_database},
         };
@@ -6127,9 +6125,9 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         );
         std::fs::write(&source, &text).unwrap();
         let load = || {
-            crate::pilot::build_runtime()
+            crate::bindings::build_runtime()
                 .unwrap()
-                .block_on(crate::pilot::devices::load_startup(dir.path()))
+                .block_on(crate::bindings::devices::load_startup(dir.path()))
                 .0
         };
         let library = load();
@@ -6322,15 +6320,15 @@ volume_offsets = [999,0,0,0,0,0,0,0]
 
     #[test]
     fn a_migrated_preset_is_applied_on_the_virtual_a3954_through_the_appwindow() {
-        use crate::pilot::migration::fixture::{PRESET, PRESET_GAINS, PROFILE, legacy_database};
+        use crate::bindings::migration::fixture::{PRESET, PRESET_GAINS, PROFILE, legacy_database};
 
         let directory = tempfile::tempdir().expect("temporary configuration directory");
         let source = directory
             .path()
-            .join(crate::pilot::migration::DATABASE_FILE);
+            .join(crate::bindings::migration::DATABASE_FILE);
         drop(legacy_database(&source));
         // the production first-start path: the import runs before the window opens the store
-        let library = crate::pilot::open_library(directory.path());
+        let library = crate::bindings::open_library(directory.path());
         let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test_with(
@@ -6519,7 +6517,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         };
         assert!(rows_before > 0, "the migrated library published a row");
         let confirmed = a3954_state();
-        crate::pilot::app_eq::publish_unconfirmed_snapshot(
+        crate::bindings::app_eq::publish_unconfirmed_snapshot(
             &window,
             &view(ConnectionState::Ready(confirmed), Some(confirmed)),
             Numbers::default(),
@@ -6605,7 +6603,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     /// Reopening the same model must publish the same library again after the old models were cleared.
     #[test]
     fn the_library_republishes_an_unchanged_model_after_a_session_change() {
-        use crate::pilot::migration::fixture::PRESET;
+        use crate::bindings::migration::fixture::PRESET;
 
         let (_directory, window, _events, opener) = migrated_window();
         with_backend(|backend| backend.library.detach(&window));
@@ -6713,7 +6711,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         BACKEND.with(|cell| {
             cell.borrow()
                 .as_ref()
-                .expect("the pilot backend runs")
+                .expect("the window backend runs")
                 .tray_panel_view()
         })
     }
@@ -6723,7 +6721,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         BACKEND.with(|cell| {
             cell.borrow()
                 .as_ref()
-                .expect("the pilot backend runs")
+                .expect("the window backend runs")
                 .generation
         })
     }
@@ -6745,7 +6743,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     }
 
     #[test]
-    fn the_pilot_tray_panel_publishes_the_confirmed_snapshot_without_a_new_connection() {
+    fn the_tray_panel_publishes_the_confirmed_snapshot_without_a_new_connection() {
         let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test(&window, opener.clone());
@@ -6796,7 +6794,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     }
 
     #[test]
-    fn the_pilot_tray_panel_keeps_confirmed_data_stale_and_closes_writes_after_loss() {
+    fn the_tray_panel_keeps_confirmed_data_stale_and_closes_writes_after_loss() {
         let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test(&window, opener.clone());
@@ -6881,7 +6879,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     }
 
     #[test]
-    fn the_pilot_tray_panel_is_updated_while_the_main_window_is_hidden_without_a_second_session() {
+    fn the_tray_panel_is_updated_while_the_main_window_is_hidden_without_a_second_session() {
         let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let seams = TestSeams::default();
@@ -7014,7 +7012,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     }
 
     #[test]
-    fn a_stale_pilot_connection_generation_is_ignored_by_the_tray_view() {
+    fn a_stale_connection_generation_is_ignored_by_the_tray_view() {
         let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test(&window, opener);
@@ -7064,8 +7062,8 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     }
 
     #[test]
-    fn the_pilot_tray_presets_share_the_applied_and_matching_states_and_clear_on_loss() {
-        use crate::pilot::migration::fixture::PRESET;
+    fn the_tray_presets_share_the_applied_and_matching_states_and_clear_on_loss() {
+        use crate::bindings::migration::fixture::PRESET;
 
         let (_directory, window, events, opener) = migrated_window();
         let initial = tray_panel_view();
@@ -7096,7 +7094,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let confirmed = BACKEND.with(|cell| {
             cell.borrow()
                 .as_ref()
-                .expect("the pilot backend runs")
+                .expect("the window backend runs")
                 .devices
                 .confirmed
                 .expect("a confirmed state after the preset")
@@ -7172,7 +7170,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     }
 
     #[test]
-    fn a_rejected_model_mismatch_leaves_the_pilot_tray_without_a_target() {
+    fn a_rejected_model_mismatch_leaves_the_tray_without_a_target() {
         let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         opener.answer_as(2, ModelDriver::A3954);
@@ -7201,7 +7199,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
 
     #[test]
     fn a_connecting_view_with_a_retained_snapshot_shows_no_old_batteries_modes_or_presets() {
-        use crate::pilot::migration::fixture::PRESET;
+        use crate::bindings::migration::fixture::PRESET;
 
         let (_directory, _window, _events, opener) = migrated_window();
         assert!(
@@ -7211,7 +7209,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let confirmed = BACKEND.with(|cell| {
             cell.borrow()
                 .as_ref()
-                .expect("the pilot backend runs")
+                .expect("the window backend runs")
                 .devices
                 .confirmed
                 .expect("a confirmed state before the reconnect")
@@ -7245,7 +7243,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     }
 
     #[test]
-    fn the_pilot_tray_enables_presets_only_when_the_preset_writes_something() {
+    fn the_tray_enables_presets_only_when_the_preset_writes_something() {
         use openscl4_profiles::{
             PresetValue, ProfileKey, ProfileSnapshot, ProfileStore, QuickPreset as StoredPreset,
             QuickPresetField as StoredField,
@@ -7294,7 +7292,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                 ],
             })
             .expect("the test profile store writes");
-        let library = crate::pilot::profiles::Store::open(store);
+        let library = crate::bindings::profiles::Store::open(store);
         let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test_with(
@@ -7680,7 +7678,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         BACKEND.with(|cell| {
             cell.borrow_mut()
                 .as_mut()
-                .expect("the pilot backend runs")
+                .expect("the window backend runs")
                 .tray_choose_mode(request)
         })
     }
@@ -7699,13 +7697,13 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         BACKEND.with(|cell| {
             cell.borrow_mut()
                 .as_mut()
-                .expect("the pilot backend runs")
+                .expect("the window backend runs")
                 .tray_retry()
         })
     }
 
     #[test]
-    fn the_pilot_tray_mode_choice_confirms_the_stable_key_from_a_fresh_snapshot_and_one_session() {
+    fn the_tray_mode_choice_confirms_the_stable_key_from_a_fresh_snapshot_and_one_session() {
         let window = seeded_headless_window();
         let opener = Arc::new(RecordingOpener::new());
         let events = start_for_test(&window, opener.clone());
@@ -7837,7 +7835,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     }
 
     #[test]
-    fn the_pilot_tray_mode_cycle_remembers_a_strength_confirmed_from_the_main_window() {
+    fn the_tray_mode_cycle_remembers_a_strength_confirmed_from_the_main_window() {
         let window = seeded_headless_window();
         let opener = Arc::new(RecordingOpener::new());
         let events = start_for_test(&window, opener.clone());
@@ -7887,8 +7885,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     }
 
     #[test]
-    fn the_pilot_tray_mode_choice_on_a3062_keeps_the_confirmed_equalizer_and_uses_the_ambient_write()
-     {
+    fn the_tray_mode_choice_on_a3062_keeps_the_confirmed_equalizer_and_uses_the_ambient_write() {
         let window = seeded_headless_window();
         let opener = Arc::new(RecordingOpener::new());
         let events = start_for_test(&window, opener.clone());
@@ -7996,7 +7993,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     }
 
     #[test]
-    fn the_pilot_tray_refuses_a_mode_choice_on_a_model_without_sound_modes_and_sends_no_frame() {
+    fn the_tray_refuses_a_mode_choice_on_a_model_without_sound_modes_and_sends_no_frame() {
         let window = seeded_headless_window();
         let opener = Arc::new(RecordingOpener::new());
         let events = start_for_test(&window, opener.clone());
@@ -8082,7 +8079,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let confirmed = BACKEND.with(|cell| {
             cell.borrow()
                 .as_ref()
-                .expect("the pilot backend runs")
+                .expect("the window backend runs")
                 .devices
                 .confirmed
                 .expect("a confirmed state")
@@ -8234,7 +8231,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     }
 
     #[test]
-    fn a_mode_change_in_the_main_window_updates_the_pilot_tray_view() {
+    fn a_mode_change_in_the_main_window_updates_the_tray_view() {
         let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test(&window, opener.clone());
@@ -8482,7 +8479,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     }
 
     #[test]
-    fn the_pilot_tray_applies_a_saved_preset_through_the_one_session_while_the_window_is_hidden() {
+    fn the_tray_applies_a_saved_preset_through_the_one_session_while_the_window_is_hidden() {
         let (_directory, window, events, opener) = migrated_window();
         let actions = window.global::<Actions>();
 
@@ -8855,7 +8852,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                 ..ProfileSnapshot::default()
             })
             .expect("the test profile store writes");
-        let library = crate::pilot::profiles::Store::open(ProfileStore::new(path));
+        let library = crate::bindings::profiles::Store::open(ProfileStore::new(path));
         let window = seeded_headless_window();
         let opener = Arc::new(DisconnectOnEqOpener::default());
         let events = start_for_test_with_catalog(
@@ -8969,7 +8966,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     }
 
     #[test]
-    fn the_pilot_tray_reports_a_refused_preset_as_command_failed_and_clears_pending() {
+    fn the_tray_reports_a_refused_preset_as_command_failed_and_clears_pending() {
         use openscl4_profiles::{
             PresetValue, ProfileKey, ProfileSnapshot, ProfileStore, QuickPreset as StoredPreset,
             QuickPresetField as StoredField,
@@ -8993,7 +8990,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                 ..ProfileSnapshot::default()
             })
             .expect("the test profile store writes");
-        let library = crate::pilot::profiles::Store::open(ProfileStore::new(path));
+        let library = crate::bindings::profiles::Store::open(ProfileStore::new(path));
         let window = seeded_headless_window();
         let events = start_for_test_with(
             &window,
@@ -9051,7 +9048,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     }
 
     #[test]
-    fn the_pilot_tray_refuses_a_stale_request_after_the_list_or_target_changes() {
+    fn the_tray_refuses_a_stale_request_after_the_list_or_target_changes() {
         let (_directory, window, events, opener) = migrated_window();
         let actions = window.global::<Actions>();
         let first = tray_panel_view();
@@ -9165,7 +9162,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     }
 
     #[test]
-    fn the_pilot_tray_lists_long_and_many_saved_presets_for_two_devices_of_one_model() {
+    fn the_tray_lists_long_and_many_saved_presets_for_two_devices_of_one_model() {
         use openscl4_profiles::{
             PresetValue, ProfileKey, ProfileSnapshot, ProfileStore, QuickPreset as StoredPreset,
             QuickPresetField as StoredField,
@@ -9200,7 +9197,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                 ..ProfileSnapshot::default()
             })
             .expect("the test profile store writes");
-        let library = crate::pilot::profiles::Store::open(ProfileStore::new(
+        let library = crate::bindings::profiles::Store::open(ProfileStore::new(
             directory.path().join("profiles.json"),
         ));
         let window = seeded_headless_window();
@@ -9268,7 +9265,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     }
 
     #[test]
-    fn the_pilot_tray_clears_the_applied_mark_on_disconnect_and_does_not_replay_the_preset() {
+    fn the_tray_clears_the_applied_mark_on_disconnect_and_does_not_replay_the_preset() {
         let (directory, window, events, opener) = migrated_window();
         assert!(tray_apply_stored_quick_preset(PRESET));
         wait(&window, &events, "the tray preset applied", |_| {
@@ -9319,7 +9316,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             "only the explicit reopen opened a session"
         );
         super::stop();
-        let stored = crate::pilot::open_library(directory.path());
+        let stored = crate::bindings::open_library(directory.path());
         assert!(
             stored.library.preset(ModelDriver::A3954, PRESET).is_some(),
             "the saved preset survives the disconnect"
@@ -9339,7 +9336,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let confirmed = BACKEND.with(|cell| {
             cell.borrow()
                 .as_ref()
-                .expect("the pilot backend runs")
+                .expect("the window backend runs")
                 .devices
                 .confirmed
                 .expect("a confirmed state after the preset")
@@ -9373,7 +9370,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     }
 
     #[test]
-    fn a_closed_pilot_session_clears_the_applied_mark_and_keeps_the_saved_entries() {
+    fn a_closed_session_clears_the_applied_mark_and_keeps_the_saved_entries() {
         let (_directory, window, events, opener) = migrated_window();
         assert!(tray_apply_stored_quick_preset(PRESET));
         wait(&window, &events, "the tray preset applied", |_| {
@@ -9385,7 +9382,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let confirmed = BACKEND.with(|cell| {
             cell.borrow()
                 .as_ref()
-                .expect("the pilot backend runs")
+                .expect("the window backend runs")
                 .devices
                 .confirmed
                 .expect("a confirmed state after the preset")
@@ -9453,12 +9450,12 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     }
 
     #[test]
-    fn a_pilot_link_that_leaves_ready_clears_the_pending_preset_without_marking_it_applied() {
+    fn a_link_that_leaves_ready_clears_the_pending_preset_without_marking_it_applied() {
         let (_directory, _window, _events, opener) = migrated_window();
         let confirmed = BACKEND.with(|cell| {
             cell.borrow()
                 .as_ref()
-                .expect("the pilot backend runs")
+                .expect("the window backend runs")
                 .devices
                 .confirmed
                 .expect("a confirmed state before the application")
@@ -9548,7 +9545,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
 
     #[test]
     fn a_later_start_imports_nothing_after_the_claim() {
-        use crate::pilot::migration::{
+        use crate::bindings::migration::{
             DATABASE_FILE, MARKER_FILE, STORE_FILE, fixture::legacy_database,
         };
 
@@ -9557,7 +9554,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let marker = directory.path().join(MARKER_FILE);
         let store = directory.path().join(STORE_FILE);
 
-        let runtime = build_runtime().expect("the pilot runtime starts");
+        let runtime = build_runtime().expect("the runtime starts");
         // A later start loses the one-app claim before it opens the store or runs the import: it writes neither the
         // marker nor the store of the app that owns the folder.
         assert!(
@@ -9819,7 +9816,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             );
         }
         assert_eq!(
-            crate::pilot::devices::REGISTERED_DRIVERS,
+            crate::bindings::devices::REGISTERED_DRIVERS,
             registry::DRIVERS.len()
         );
     }
@@ -9874,7 +9871,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         use macaddr::MacAddr6;
         use openscl4_lib::storage::{PairedDevice, SqliteDatabase};
 
-        use crate::pilot::migration::DATABASE_FILE;
+        use crate::bindings::migration::DATABASE_FILE;
 
         // Two saved records of one model: the catalog labels them with an ordinal, the cards keep it, and the opaque
         // position still hides every address.
@@ -10067,7 +10064,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     #[test]
     fn the_debug_seam_answers_a_saved_record_with_its_own_model_and_refuses_a_model_without_a_responder()
      {
-        // The seam the UI Automation scenario runs (`OPENSCL4_PILOT_TEST_OPENER=virtual`): an entry opens the
+        // The seam the UI Automation scenario runs (`OPENSCL4_TEST_OPENER=virtual`): an entry opens the
         // virtual responder of its own model instead of one fixed device, so a saved record can be confirmed as the
         // record it is. A registered model without a virtual responder is a typed refusal, never another model
         // answering for it.
@@ -10673,7 +10670,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
 
     #[test]
     fn a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow() {
-        use crate::pilot::migration::{DATABASE_FILE, destination, fixture::legacy_database};
+        use crate::bindings::migration::{DATABASE_FILE, destination, fixture::legacy_database};
         use openscl4_profiles::ProfileStore;
 
         use openscl4_lib::client::equalizer::{TransferProfile, parse_profiles, profiles_json};
@@ -10694,7 +10691,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         seams.choose_import(&import_path);
 
         // The production first-start path: the 1.x import runs before the window opens the store.
-        let library = crate::pilot::open_library(directory.path());
+        let library = crate::bindings::open_library(directory.path());
         let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test_with(
@@ -11563,7 +11560,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         // The editor's flags are committed to the versioned store.
         super::stop();
         drop(window);
-        let reopened = crate::pilot::open_library(_directory.path());
+        let reopened = crate::bindings::open_library(_directory.path());
         let stored = reopened
             .library
             .preset(ModelDriver::A3954, PRESET)
@@ -11620,7 +11617,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             assert_eq!(
                 1,
                 app.get_preset_skipped(),
-                "the stored level the pilot cannot write stays reported as skipped"
+                "the stored level the window cannot write stays reported as skipped"
             );
             assert!(
                 preset_marks(&window).iter().all(|(_, status)| *status != 2),
@@ -11849,13 +11846,13 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     /// import writes nothing even though it was confirmed.
     #[test]
     fn a_file_with_profiles_the_device_cannot_use_is_a_typed_note_and_keeps_the_library() {
-        use crate::pilot::migration::{DATABASE_FILE, destination, fixture::legacy_database};
+        use crate::bindings::migration::{DATABASE_FILE, destination, fixture::legacy_database};
         use openscl4_profiles::ProfileStore;
 
         let directory = tempfile::tempdir().expect("temporary configuration directory");
         drop(legacy_database(&directory.path().join(DATABASE_FILE)));
         let seams = TransferSeams::new(directory.path());
-        let library = crate::pilot::open_library(directory.path());
+        let library = crate::bindings::open_library(directory.path());
         let window = seeded_headless_window();
         let events = start_for_test_with(
             &window,
@@ -12278,7 +12275,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                 failure: Mutex::new(None),
             });
             let inner = app_catalog::ModularCatalog::with_source(
-                directory.join(crate::pilot::migration::DATABASE_FILE),
+                directory.join(crate::bindings::migration::DATABASE_FILE),
                 source.clone(),
             );
             Arc::new(Self {
@@ -12380,7 +12377,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
 
     /// The migrated 1.x library the first start published, read through the versioned store the window uses.
     fn stored_library(config_dir: &std::path::Path) -> openscl4_profiles::ProfileSnapshot {
-        openscl4_profiles::ProfileStore::new(crate::pilot::migration::destination(config_dir))
+        openscl4_profiles::ProfileStore::new(crate::bindings::migration::destination(config_dir))
             .load()
             .expect("the versioned library reads")
             .expect("the first start imported the 1.x library")
@@ -12443,7 +12440,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         Arc<VirtualTestOpener>,
         Arc<TestCatalog>,
     ) {
-        use crate::pilot::migration::{DATABASE_FILE, fixture::legacy_database};
+        use crate::bindings::migration::{DATABASE_FILE, fixture::legacy_database};
 
         let directory = tempfile::tempdir().expect("temporary configuration directory");
         let database = directory.path().join(DATABASE_FILE);
@@ -12458,7 +12455,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             .build()
             .expect("a current-thread test runtime")
             .block_on(devices::load(directory.path()));
-        let library = crate::pilot::open_library(directory.path());
+        let library = crate::bindings::open_library(directory.path());
         let window = seeded_headless_window();
         let mut setup = TestSeams::default().setup(
             TrayBinding::presence(false, false, true),
@@ -12520,7 +12517,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         BACKEND.with(|cell| {
             cell.borrow()
                 .as_ref()
-                .expect("the pilot backend runs")
+                .expect("the window backend runs")
                 .devices
                 .active
                 == id
@@ -12568,7 +12565,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             catalog_window(None, vec![discovered_space_one_pro()]);
         let database = directory
             .path()
-            .join(crate::pilot::migration::DATABASE_FILE);
+            .join(crate::bindings::migration::DATABASE_FILE);
         assert_eq!(
             2,
             window.global::<AppState>().get_devices().row_count(),
@@ -12664,7 +12661,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         );
         // The migrated 1.x library belongs to the app, not to the catalog: the write adds one saved record and
         // leaves the profiles and quick presets the import carried for the records already there.
-        use crate::pilot::migration::fixture::{PRESET, PROFILE};
+        use crate::bindings::migration::fixture::{PRESET, PROFILE};
         let library = stored_library(directory.path());
         assert!(
             library.equalizer_profile("A3954", PROFILE).is_some(),
@@ -12826,7 +12823,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             catalog_window(None, vec![discovered_space_one_pro()]);
         let database = directory
             .path()
-            .join(crate::pilot::migration::DATABASE_FILE);
+            .join(crate::bindings::migration::DATABASE_FILE);
         let actions = window.global::<Actions>();
         actions.invoke_open_add_device();
         actions.invoke_choose_model("A3062".into());
@@ -12892,7 +12889,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let directory = tempfile::tempdir().expect("temporary configuration directory");
         let database = directory
             .path()
-            .join(crate::pilot::migration::DATABASE_FILE);
+            .join(crate::bindings::migration::DATABASE_FILE);
         std::fs::write(&database, b"not a sqlite database")
             .expect("the corrupt fixture is writable");
         let opener = Arc::new(VirtualTestOpener::new());
@@ -12915,7 +12912,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let mut setup = TestSeams::default().setup(
             TrayBinding::presence(false, false, true),
             test_config(),
-            crate::pilot::open_library(directory.path()),
+            crate::bindings::open_library(directory.path()),
             app_diagnostics::Setup {
                 chooser: Arc::new(|| None),
             },
@@ -13212,7 +13209,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         );
         let database = directory
             .path()
-            .join(crate::pilot::migration::DATABASE_FILE);
+            .join(crate::bindings::migration::DATABASE_FILE);
         assert_eq!(3, window.global::<AppState>().get_devices().row_count());
         assert_eq!(2, stored_records(&database).len());
 
@@ -13264,7 +13261,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         // record's saved data stays as well as the other record's, and this is what the release window does too. The shared Forget dialog's "together with its profiles and presets"
         // wording therefore overpromises in both windows; the PR records it as an inherited limitation, not a new
         // behavior of this catalog.
-        use crate::pilot::migration::fixture::{PRESET, PROFILE};
+        use crate::bindings::migration::fixture::{PRESET, PROFILE};
         let library = stored_library(directory.path());
         assert!(
             library.equalizer_profile("A3062", PROFILE).is_some(),
@@ -13286,7 +13283,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let (directory, window, events, opener, _catalog) = catalog_window(None, Vec::new());
         let database = directory
             .path()
-            .join(crate::pilot::migration::DATABASE_FILE);
+            .join(crate::bindings::migration::DATABASE_FILE);
         let actions = window.global::<Actions>();
 
         // The virtual entry is active; forget the saved 1.x record next to it.
@@ -13326,7 +13323,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         );
         let database = directory
             .path()
-            .join(crate::pilot::migration::DATABASE_FILE);
+            .join(crate::bindings::migration::DATABASE_FILE);
         let actions = window.global::<Actions>();
         actions.invoke_open_add_device();
         actions.invoke_choose_model("Development".into());
@@ -13378,7 +13375,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let (directory, window, events, opener, _catalog) = catalog_window(None, Vec::new());
         let database = directory
             .path()
-            .join(crate::pilot::migration::DATABASE_FILE);
+            .join(crate::bindings::migration::DATABASE_FILE);
         let before = stored_records(&database);
         assert_eq!(1, before.len());
         let cards = window.global::<AppState>().get_devices().row_count();
@@ -14219,7 +14216,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let localized = window.global::<LocalizedText>();
         for (state, (code, charging, tws, host)) in states.into_iter().zip(expected) {
             assert_eq!(code, state.model.code(), "the responder names its model");
-            let rows: Vec<(String, String)> = crate::pilot::app_settings::information_rows(
+            let rows: Vec<(String, String)> = crate::bindings::app_settings::information_rows(
                 &state,
                 &openscl4_lib::client::catalog::Readout::default(),
                 &localized,
@@ -14256,7 +14253,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     }
 
     #[test]
-    fn the_pilot_tray_notice_slot_follows_the_later_of_a_mode_and_a_preset_result() {
+    fn the_tray_notice_slot_follows_the_later_of_a_mode_and_a_preset_result() {
         let directory = tempfile::tempdir().expect("temporary configuration directory");
         let (library, _store_path) = p30i_library(directory.path());
         let window = seeded_headless_window();
@@ -14415,7 +14412,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     /// W7 (#445): a Windows left click toggles the one panel host at the cursor; a platform error falls back to the
     /// main window; the panel's own callbacks run the same W5/W6 routes and Open/Quit; calling them opens no session.
     #[test]
-    fn the_pilot_tray_panel_toggles_through_one_host_and_routes_its_callbacks_to_the_backend() {
+    fn the_tray_panel_toggles_through_one_host_and_routes_its_callbacks_to_the_backend() {
         let window = seeded_headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let seams = TestSeams::default();
@@ -14512,10 +14509,10 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         super::stop();
     }
 
-    /// The pilot's native menu gets the same enabled modes and stable keys as the panel, its section switches are
+    /// The window's native menu gets the same enabled modes and stable keys as the panel, its section switches are
     /// live and saved, and LDAC obeys the platform visibility rule.
     #[test]
-    fn the_pilot_native_menu_actions_use_fresh_views_and_live_visibility() {
+    fn the_native_menu_actions_use_fresh_views_and_live_visibility() {
         let window = seeded_headless_window();
         let opener = Arc::new(RecordingOpener::new());
         let events = start_for_test(&window, opener.clone());
@@ -14531,17 +14528,17 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         // A real host report is followed by render_tray; the test delivers it directly and triggers that render.
         window.global::<Actions>().invoke_set_tray_item(0, true);
         let state = window.global::<AppState>();
-        let windows_pilot =
+        let windows_tray =
             crate::config::TrayPlatform::current() == crate::config::TrayPlatform::Windows;
         assert_eq!(
-            windows_pilot,
+            windows_tray,
             state.get_app_tray_items_available(),
             "the settings page offers the W7 tray switches only on Windows"
         );
-        if !windows_pilot {
+        if !windows_tray {
             assert!(
                 backend_value(|backend| backend.tray_menu_modes.is_empty()),
-                "the Linux pilot keeps no newly wired native menu mode section"
+                "the Linux desktop keeps no newly wired native menu mode section"
             );
             let view = tray_panel_view();
             let visibility = backend_value(|backend| {
@@ -14552,7 +14549,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             assert_eq!(
                 crate::config::TrayVisibility::default(),
                 visibility,
-                "the Linux pilot menu keeps its previous hidden optional sections"
+                "the Linux desktop menu keeps its previous hidden optional sections"
             );
             with_backend(|backend| backend.tray_menu_choose_mode(0));
             assert!(
@@ -14644,7 +14641,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             .tray_items
             .modes));
         // The optional Airplane Mode tray switch is published and saved live; the shared W7 filter removes only
-        // that policy key, so the pilot's offered modes and the visible menu stay intact when it is turned off.
+        // that policy key, so the window's offered modes and the visible menu stay intact when it is turned off.
         window.global::<Actions>().invoke_set_tray_item(1, true);
         assert!(state.get_tray_airplane_mode());
         let modes_before: Vec<String> = tray_panel_view()
@@ -14666,14 +14663,14 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                 .iter()
                 .map(|mode| mode.key.clone())
                 .collect::<Vec<_>>(),
-            "the optional tray switch leaves the pilot's offered modes intact"
+            "the optional tray switch leaves the window's offered modes intact"
         );
         super::stop();
     }
 
-    /// P3(d): the real fallback closure of the pilot host presents the main window after a W2 layout failure.
+    /// P3(d): the real fallback closure of the window host presents the main window after a W2 layout failure.
     #[test]
-    fn a_layout_failure_through_the_pilot_host_fallback_presents_the_main_window() {
+    fn a_layout_failure_through_the_host_fallback_presents_the_main_window() {
         use crate::tray_window::TrayHideReason;
 
         let window = seeded_headless_window();
@@ -14696,7 +14693,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         assert_eq!(
             1,
             seams.presentations(),
-            "LayoutFailed reaches the pilot's main-window fallback"
+            "LayoutFailed reaches the main-window fallback"
         );
         super::stop();
     }
@@ -14704,7 +14701,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     /// S3: creating and deleting a quick preset republishes the native menu immediately; while the preset is
     /// pending, the menu offers no active mode or preset action and restores after confirmation.
     #[test]
-    fn the_pilot_native_menu_follows_preset_changes_and_its_busy_state() {
+    fn the_native_menu_follows_preset_changes_and_its_busy_state() {
         let window = seeded_headless_window();
         let opener = Arc::new(RecordingOpener::new());
         let events = start_for_test(&window, opener.clone());
@@ -14729,15 +14726,15 @@ volume_offsets = [999,0,0,0,0,0,0,0]
             assert_eq!(
                 crate::config::TrayVisibility::default(),
                 visibility,
-                "the Linux pilot native menu keeps its previous hidden optional sections"
+                "the Linux desktop native menu keeps its previous hidden optional sections"
             );
             assert!(
                 !window.global::<AppState>().get_app_tray_items_available(),
-                "the Linux pilot does not offer the Windows tray composition switches"
+                "the Linux desktop does not offer the Windows tray composition switches"
             );
             assert!(
                 backend_value(|backend| backend.tray_menu_modes.is_empty()),
-                "the Linux pilot native menu has no newly wired optional mode section"
+                "the Linux desktop native menu has no newly wired optional mode section"
             );
             super::stop();
             return;
@@ -15129,9 +15126,9 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         super::stop();
     }
 
-    /// P3(c): switching to another device keeps the existing pilot host and republishes the new model into it.
+    /// P3(c): switching to another device keeps the existing desktop host and republishes the new model into it.
     #[test]
-    fn switching_the_target_republishes_the_existing_pilot_tray_host() {
+    fn switching_the_target_republishes_the_existing_tray_host() {
         use crate::app::tray::TrayStatus;
 
         let window = seeded_headless_window();
@@ -15180,7 +15177,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     /// borrow, never re-enter `with_backend` as an ignored nested call.
     #[cfg(target_os = "windows")]
     #[test]
-    fn a_synchronous_width_clamp_during_the_click_presents_the_pilot_main_window() {
+    fn a_synchronous_width_clamp_during_the_click_presents_the_main_window() {
         use crate::app::tray::TrayStatus;
         use crate::tray_window::{TrayPlacement, TrayPoint, TraySize};
 
@@ -15226,7 +15223,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     /// R2-P2: a main window hidden into the tray is restored by the panel's Open button and by a second launch while
     /// the panel is open; the presenter actually shows the window, the panel closes and no session is opened.
     #[test]
-    fn open_and_a_second_launch_restore_a_pilot_window_hidden_to_the_tray() {
+    fn open_and_a_second_launch_restore_a_window_hidden_to_the_tray() {
         use crate::app::tray::TrayStatus;
 
         let window = seeded_headless_window();
@@ -15856,10 +15853,10 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     }
 
     /// The token of the preset failure currently shown in the main window's banner.
-    fn banner_preset_token() -> crate::pilot::banner::CommandToken {
+    fn banner_preset_token() -> crate::bindings::banner::CommandToken {
         BACKEND.with(|cell| {
             let backend = cell.borrow();
-            let backend = backend.as_ref().expect("the pilot backend runs");
+            let backend = backend.as_ref().expect("the window backend runs");
             let token = backend
                 .banner
                 .retry(backend.generation)
@@ -15874,14 +15871,14 @@ volume_offsets = [999,0,0,0,0,0,0,0]
 
     /// Forces a captured Retry action through the library binding even after its banner left the window, to
     /// prove the library itself rejects a stale action before any frame is sent.
-    fn force_preset_retry(window: &AppWindow, token: &crate::pilot::banner::CommandToken) {
+    fn force_preset_retry(window: &AppWindow, token: &crate::bindings::banner::CommandToken) {
         with_backend(|backend| {
             let RetryAction::Preset(request) = token.action() else {
                 panic!("the token retries a preset");
             };
             backend.library.retry(
                 window,
-                crate::pilot::app_library::LibraryRequest::Preset(request),
+                crate::bindings::preset_library::LibraryRequest::Preset(request),
                 token.clone(),
             );
         });
@@ -16222,7 +16219,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         assert!(
             BACKEND.with(|cell| {
                 let backend = cell.borrow();
-                let backend = backend.as_ref().expect("the pilot backend runs");
+                let backend = backend.as_ref().expect("the window backend runs");
                 backend.banner.retry(backend.generation).is_none()
             }),
             "the old generation's Retry action is gone"
@@ -16306,7 +16303,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         assert!(
             BACKEND.with(|cell| {
                 let backend = cell.borrow();
-                let backend = backend.as_ref().expect("the pilot backend runs");
+                let backend = backend.as_ref().expect("the window backend runs");
                 backend.banner.retry(backend.generation).is_none()
             }),
             "Retry of the old connection generation is unavailable"
@@ -16518,9 +16515,11 @@ volume_offsets = [999,0,0,0,0,0,0,0]
                     .submit(generation, RetryAction::Mode(SoundModeSetting::NORMAL)),
                 backend.banner.submit(
                     generation,
-                    RetryAction::ModeSelection(crate::pilot::app_modes::ModeRequest::SoundMode(
-                        SoundModeSetting::NORMAL,
-                    )),
+                    RetryAction::ModeSelection(
+                        crate::bindings::sound_modes::ModeRequest::SoundMode(
+                            SoundModeSetting::NORMAL,
+                        ),
+                    ),
                 ),
             ]
         });
@@ -17671,7 +17670,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         };
         assert_eq!(
             (
-                &PresetValue::I16Vec(crate::pilot::migration::fixture::PROFILE_GAINS.to_vec()),
+                &PresetValue::I16Vec(crate::bindings::migration::fixture::PROFILE_GAINS.to_vec()),
                 false
             ),
             saved("volumeAdjustments"),
@@ -17715,7 +17714,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         };
         let initial_gain = gain();
         assert_ne!(
-            i32::from(crate::pilot::migration::fixture::PROFILE_GAINS[0]),
+            i32::from(crate::bindings::migration::fixture::PROFILE_GAINS[0]),
             initial_gain
         );
         let mode_writes = ledger.mode_frames().len();
@@ -17939,7 +17938,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     fn the_test_seam_records_are_saved_records_the_catalog_path_removes() {
         let directory = tempfile::tempdir().expect("an isolated configuration directory");
         let database = directory.path().join(devices::DATABASE_FILE);
-        let runtime = build_runtime().expect("the pilot runtime starts");
+        let runtime = build_runtime().expect("the runtime starts");
 
         let (library, catalog) = runtime.block_on(devices::load_startup(directory.path()));
         let catalog = seed_test_records(&runtime, &database, &library, catalog)
@@ -18017,7 +18016,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
 
         let directory = tempfile::tempdir().expect("an isolated configuration directory");
         let database = directory.path().join(devices::DATABASE_FILE);
-        let runtime = build_runtime().expect("the pilot runtime starts");
+        let runtime = build_runtime().expect("the runtime starts");
         let original = PairedDevice {
             mac_address: macaddr::MacAddr6::from([0, 0, 0, 0, 0, 1]),
             model: DeviceModel::SoundcoreA3062,
@@ -18066,7 +18065,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
 
     #[test]
     fn the_test_opener_does_not_write_after_startup_import_fails() {
-        let runtime = build_runtime().expect("the pilot runtime starts");
+        let runtime = build_runtime().expect("the runtime starts");
         for current_schema in [false, true] {
             let directory = tempfile::tempdir().expect("an isolated configuration directory");
             let database = directory.path().join(devices::DATABASE_FILE);
@@ -18101,7 +18100,7 @@ volume_offsets = [999,0,0,0,0,0,0,0]
     fn the_seam_leaves_contiguous_handles_for_a_later_start() {
         let directory = tempfile::tempdir().expect("an isolated configuration directory");
         let database = directory.path().join(devices::DATABASE_FILE);
-        let runtime = build_runtime().expect("the pilot runtime starts");
+        let runtime = build_runtime().expect("the runtime starts");
 
         // A first start writes the seam's records, and a later start loads them back before the seam offers them.
         let (library, catalog) = runtime.block_on(devices::load_startup(directory.path()));
@@ -18497,10 +18496,10 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         dispatch(Event::AudioFinished {
             epoch: current_epoch(),
             preset: Some(PRESET.to_owned()),
-            report: crate::pilot::commands::Finished {
+            report: crate::bindings::commands::Finished {
                 generation,
                 snapshot_revision,
-                end: crate::pilot::commands::End::Command(partial),
+                end: crate::bindings::commands::End::Command(partial),
             },
         });
         assert_eq!(
@@ -18573,9 +18572,11 @@ volume_offsets = [999,0,0,0,0,0,0,0]
         let directory = tempfile::tempdir().unwrap();
         let source = directory
             .path()
-            .join(crate::pilot::migration::DATABASE_FILE);
-        drop(crate::pilot::migration::fixture::legacy_database(&source));
-        let library = crate::pilot::open_library(directory.path());
+            .join(crate::bindings::migration::DATABASE_FILE);
+        drop(crate::bindings::migration::fixture::legacy_database(
+            &source,
+        ));
+        let library = crate::bindings::open_library(directory.path());
         let (_directory, window, _events, _opener, ledger) = recording_tray_window(library);
         backend_value(|backend| backend.install_test_tray_panel());
         let release = ledger.hold_next_reply();

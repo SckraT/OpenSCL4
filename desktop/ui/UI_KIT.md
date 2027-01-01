@@ -30,7 +30,7 @@ equalizer validation, presets and quick-toggle rules live in `lib/src/client/` a
 | Dialogs            | `components/dialog.slint`                                                        | `DialogFrame`, `DialogBody`, `DialogActions`, `DialogItemFocus` and `ConfirmDialog`                                                                                                |
 | Pages and dialogs  | `pages/*.slint`                                                                  | page and dialog composition                                                                                                                                                        |
 | Application window | `app.slint`                                                                      | `AppWindow`: the shell, routes, banners, toast and dialog overlays                                                                                                                 |
-| Behaviour          | `../src/model/`, `../src/app/`, `../src/pilot/`                                  | what the window shows and what it can ask for (Rust)                                                                                                                               |
+| Behaviour          | `../src/model/`, `../src/app/`, `../src/bindings/`                               | what the window shows and what it can ask for (Rust)                                                                                                                               |
 
 `../src/messages.rs` holds the typed keys and constructors for the phrases the model sends; `../src/presentation.rs`
 applies the saved theme, accent, content scale and card order to the window.
@@ -125,7 +125,7 @@ Rules:
 
 The window globals are `Theme`, `Icons`, `Strings`, `LocalizedText`, `SettingText`, `PanelText`, `ModeText`,
 `BlockText`, `DiagnosticsText`, `EqText`, `Messages`, `MessageParts`, `ConnectionActions`, `AppState` and `Actions`.
-Rust uses `PilotText` for the labels it builds (`action-name`, `case-language-name`, `source-label`).
+Rust uses `DeviceText` for the labels it builds (`action-name`, `case-language-name`, `source-label`).
 A page asks for
 behaviour through `Actions` and keeps dialog-local state in the `AppState` flags; it does not reach the device or the
 files itself.
@@ -460,7 +460,7 @@ Rules:
   runs it.
 - The app-language picker shows each language in its own language. The charging case's prompt language is a device
   value and is not the app language: the window translates its three option labels through
-  `PilotText.case-language-name` (a `@tr` source in `desktop/ui/types.slint`), not through `LocalizedText.option`.
+  `DeviceText.case-language-name` (a `@tr` source in `desktop/ui/types.slint`), not through `LocalizedText.option`.
 - When a page changes its wording, change the source string and its translations together; when a text moves from
   one file to another, the language requirement moves with it.
 - The tray panel's static text lives in `ui/tray_panel.slint`: W3's sources (“Quick controls”, “Reconnecting…”,

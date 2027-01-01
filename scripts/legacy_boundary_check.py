@@ -12,7 +12,7 @@ Protected consumer paths (Rust sources and their Cargo manifests):
   * core/crates/**           modular core (no legacy surface allowed)
   * transports/**            modular transports (no legacy surface allowed)
   * lib/src/**               shared rules, API and infrastructure
-  * desktop/src/**           entire desktop client including window and tray
+  * desktop/src/**           entire desktop client including required bindings/
   * android/src/**           Android/UniFFI adapter
   * cli/**                   CLI, including its tests
 
@@ -27,7 +27,7 @@ relative crate/self/super paths (including inline mod blocks), grouped imports,
 glob imports, renamed imports (aliases, including an alias used by a later use
 tree) and re-exports (named, module or glob pub use, declared inside or outside
 the protected paths, for example in desktop/src/lib.rs or
-desktop/src/pilot/app_catalog.rs):
+desktop/src/bindings/app_catalog.rs):
   * legacy-session          OpenSCQ30Session and its CLI helper openscq30_session
                             (lib/src/api/session.rs)
   * legacy-device           OpenSCQ30Device / OpenSCQ30DeviceRegistry and the
@@ -82,7 +82,7 @@ desktop/src/pilot/app_catalog.rs):
                             RfcommConnection / connection_backend
                             (lib/src/connection_backend.rs)
   * legacy-controller       the monolithic desktop controller module
-                            (desktop/src/controller.rs) from desktop/src/pilot
+                            (desktop/src/controller.rs) from desktop/src/bindings
   * legacy-android-adapter  the former Android UniFFI adapter module
                             android/src/api.rs (new_session and its surface)
   * legacy-reexport         glob imports and glob re-exports that expose
@@ -121,30 +121,16 @@ from the protected clients.
 
 What remains for human review (not proven by this static check)
 ---------------------------------------------------------------
-  * desktop/src/pilot's use of crate::app::{tray, tray_panel, tray_panel_host}
+  * use of crate::app::{tray, tray_panel, tray_panel_host} from desktop/src/bindings
     and related configuration and presentation modules for the Slint client's
     notification area (see REVIEW_ONLY_DEPENDENCIES);
   * test oracles and fixtures outside the protected paths that capture former
     behavior;
   * comments, documentation and string literals (deliberately ignored);
   * runtime reachability through shared modules such as lib/src/storage;
-  * module depth is derived from the source file path; a #[path = "..."]
-    mod ...; attribute that changes the module depth (for example
-    desktop/src/pilot/app_wiring.rs loading app_wiring_backend.rs, or the
-    #[path] wiring in cli/tests and core/crates tests) is not modelled, so
-    relative self/super paths in such files are reviewed manually.  This
-    gap is fail-open in one direction: desktop/src/lib.rs with
-    #[path = "pilot/nested/evil.rs"] mod deep; gives evil.rs the real
-    module path crate::deep, so "use super::controller::Failure;" reaches
-    crate::controller, while the path-derived depth resolves it to
-    desktop_crate::pilot::nested::controller and reports nothing.  The
-    opposite direction stays fail-closed: when the path-derived depth is
-    shallower than the real module depth, a super chain past the modelled
-    crate root raises ConfigError (exit 2).  Closing the first direction
-    requires #[path]-aware module depth; rejecting relative super paths in
-    every file that might be #[path]-loaded is not viable because the real
-    tree has such files (desktop/src/pilot/app_wiring_backend.rs uses
-    super:: routinely, so a blanket rejection would break the green scan);
+  * Desktop uses the declared module hierarchy for literal #[path] attributes.
+    Review cfg_attr, generated modules and #[path] outside desktop/src by hand.
+    Their module depth, like that of undeclared files, follows the file layout;
   * local alias and Deref propagation stops at a fixed point. Cross-file
     indexing is bounded to 32 passes, and individual re-export and model
     target lookups to 8 rewrites each. Review longer chains manually;
@@ -182,7 +168,7 @@ What remains for human review (not proven by this static check)
   * generated bindings, Kotlin code under android/app/ and UI files.
 
 Usage:
-    python -B scripts/legacy_boundary_check.py --check
+    python -B scripts/legacy_boundary_check.py --check [--list-files]
 Exit codes: 0 green, 1 forbidden dependency or excess occurrence, 2 malformed
 configuration, invocation or missing protected coverage.
 """
@@ -191,6 +177,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 import tomllib
@@ -283,7 +270,7 @@ DRIVER_FACTORY_NAMES = {"device_registry", "demo_device_registry"}
 
 REVIEW_ONLY_DEPENDENCIES = (
     {
-        "consumer": "desktop/src/pilot/**",
+        "consumer": "desktop/src/bindings/**",
         "target": "crate::app::{tray, tray_panel, tray_panel_host} and crate::config/presentation",
         "why_review": (
             "The Slint client uses the tray modules and the current configuration and presentation "
@@ -399,8 +386,12 @@ class CheckResult:
     unused: list[dict]
     exception_count: int
     allowed_occurrences: int
-    checked_files: int
+    checked_paths: list[str]
     occurrences_by_area: dict[str, int]
+
+    @property
+    def checked_files(self) -> int:
+        return sum(path.endswith(".rs") for path in self.checked_paths)
 
 
 def load_allowlist(path: Path) -> list[dict]:
@@ -621,15 +612,23 @@ def module_context(relative: str) -> tuple[str, list[str]]:
     return "external_crate", []
 
 
+@dataclass
+class RustSource:
+    relative: str
+    text: str
+    crate_id: str
+    parts: tuple[str, ...]
+
+
 def resolve_path(
     segments: list[str],
-    relative: str,
+    source: RustSource,
     inline_parts: tuple[str, ...] = (),
 ) -> list[str]:
     if not segments:
         return []
-    crate_id, base_parts = module_context(relative)
-    module_parts = list(base_parts) + list(inline_parts)
+    crate_id = source.crate_id
+    module_parts = list(source.parts + inline_parts)
     first = segments[0]
     if first == "crate":
         return [crate_id] + segments[1:]
@@ -641,7 +640,7 @@ def resolve_path(
         while rest and rest[0] == "super":
             if not parts:
                 raise ConfigError(
-                    f"cannot resolve relative path {'::'.join(segments)} in {relative}: "
+                    f"cannot resolve relative path {'::'.join(segments)} in {source.relative}: "
                     "super goes beyond the known crate root module depth"
                 )
             parts.pop()
@@ -949,7 +948,7 @@ def collect_use_leaves(
 
 def _resolve_import_segments(
     segments: list[str],
-    relative: str,
+    source: RustSource,
     inline_parts: tuple[str, ...],
     imports: dict[str, list[str]],
 ) -> list[str]:
@@ -958,11 +957,11 @@ def _resolve_import_segments(
     first = segments[0]
     if first in imports:
         return imports[first] + list(segments[1:])
-    return resolve_path(segments, relative, inline_parts)
+    return resolve_path(segments, source, inline_parts)
 
 
 def _resolve_imports(
-    relative: str,
+    source: RustSource,
     leaves: list[UseLeaf],
 ) -> tuple[list[list[str]], dict[str, list[str]]]:
     declared_names: set[str] = set()
@@ -993,7 +992,7 @@ def _resolve_imports(
                 continue
             base_segments = segments[:-1] if glob else segments
             canonical = base_segments if leaf.absolute else _resolve_import_segments(
-                base_segments, relative, leaf.inline_parts, imports
+                base_segments, source, leaf.inline_parts, imports
             )
             resolved[position] = canonical
             name = own_name
@@ -1006,7 +1005,7 @@ def _resolve_imports(
     if remaining:
         lines = ", ".join(str(leaves[position].line) for position in remaining)
         raise ConfigError(
-            f"cannot resolve import aliases in {relative} at line(s) {lines}: "
+            f"cannot resolve import aliases in {source.relative} at line(s) {lines}: "
             "cyclic or unknown alias prefix"
         )
     return resolved, imports
@@ -1341,7 +1340,7 @@ def _after_path_separator(tokens: list[Token], index: int) -> bool:
 
 def _path_resolver(
     tokens: list[Token],
-    relative: str,
+    source: RustSource,
     contexts: list[tuple[str, ...]],
     imports: dict[str, list[str]],
 ) -> Callable[[list[str], int], list[str]]:
@@ -1349,7 +1348,7 @@ def _path_resolver(
         # A leading :: names an external crate even if a local import shadows it.
         if _after_path_separator(tokens, index):
             return segments
-        return _resolve_import_segments(segments, relative, contexts[index], imports)
+        return _resolve_import_segments(segments, source, contexts[index], imports)
 
     return resolve
 
@@ -1885,15 +1884,15 @@ def _receiver_is_proven_non_device_model(
 
 
 def scan_rust_source(
-    relative: str,
-    text: str,
+    source: RustSource,
     reexports: ReexportIndex,
 ) -> list[Occurrence]:
-    cleaned = strip_comments_and_strings(text)
+    relative = source.relative
+    cleaned = strip_comments_and_strings(source.text)
     tokens = tokenize(cleaned)
     contexts = inline_module_contexts(tokens)
     leaves = collect_use_leaves(tokens, contexts)
-    resolved, imports = _resolve_imports(relative, leaves)
+    resolved, imports = _resolve_imports(source, leaves)
     occurrences: list[Occurrence] = []
 
     is_use_token = [False] * len(tokens)
@@ -1933,7 +1932,7 @@ def scan_rust_source(
                 return True
         return any(segment in type_names for segment in canonical)
 
-    chain_canonical = _path_resolver(tokens, relative, contexts, imports)
+    chain_canonical = _path_resolver(tokens, source, contexts, imports)
 
     def type_is_device_model(segments: list[str], token_index: int) -> bool:
         if not segments:
@@ -1959,7 +1958,7 @@ def scan_rust_source(
         name for name, path in imports.items() if _path_is_device_model(path, reexports)
     )
     candidates = [
-        (alias, tuple(resolve_path([alias], relative, contexts[index])), (start, end))
+        (alias, tuple(resolve_path([alias], source, contexts[index])), (start, end))
         for alias, start, end, index in type_alias_decls
     ]
     candidates.extend(
@@ -2172,20 +2171,6 @@ def scan_manifest(relative: str, text: str) -> list[Occurrence]:
     return occurrences
 
 
-def _source_roots(root: Path) -> list[Path]:
-    files: list[Path] = []
-    for relative in ("lib/src", "desktop/src", "android/src", "cli/src"):
-        directory = root / relative
-        if not directory.is_dir():
-            continue
-        for path in sorted(directory.rglob("*.rs")):
-            relative_parts = path.relative_to(root).parts
-            if any(part in {".git", "target", "node_modules"} for part in relative_parts):
-                continue
-            files.append(path)
-    return files
-
-
 @dataclass
 class SourceAnalysis:
     pub_items: list[tuple[tuple[str, tuple[str, ...], str], list[str]]]
@@ -2226,7 +2211,7 @@ def _pub_declared_name(tokens: list[Token], start: int) -> str | None:
     return None
 
 
-def _analyze_sources(root: Path) -> SourceAnalysis:
+def _analyze_sources(sources: list[RustSource]) -> SourceAnalysis:
     pub_items: list[tuple[tuple[str, tuple[str, ...], str], list[str]]] = []
     glob_items: list[tuple[tuple[str, tuple[str, ...]], list[str]]] = []
     modules: dict[tuple[str, tuple[str, ...]], ModuleInfo] = {}
@@ -2245,17 +2230,13 @@ def _analyze_sources(root: Path) -> SourceAnalysis:
             if module_tuple:
                 children[(crate_id, module_tuple[:-1])].add(module_tuple[-1])
 
-    for path in _source_roots(root):
-        relative = path.relative_to(root).as_posix()
-        try:
-            text = path.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError) as error:
-            raise ConfigError(f"cannot read {relative}: {error}") from error
-        cleaned = strip_comments_and_strings(text)
+    for source in sources:
+        crate_id, base = source.crate_id, source.parts
+        if crate_id not in {LIB_CRATE, DESKTOP_CRATE, ANDROID_CRATE, CLI_CRATE}:
+            continue
+        cleaned = strip_comments_and_strings(source.text)
         tokens = tokenize(cleaned)
         contexts = inline_module_contexts(tokens)
-        crate_id, base_list = module_context(relative)
-        base = tuple(base_list)
         ensure_module(crate_id, base)
         for context in set(contexts):
             for length in range(1, len(context) + 1):
@@ -2292,7 +2273,7 @@ def _analyze_sources(root: Path) -> SourceAnalysis:
                 exported_name = leaf.alias or leaf.segments[-1]
                 if exported_name:
                     modules[module_key].names.add(exported_name)
-        resolved, imports = _resolve_imports(relative, leaves)
+        resolved, imports = _resolve_imports(source, leaves)
         for leaf, canonical in zip(leaves, resolved):
             if not leaf.is_pub:
                 continue
@@ -2310,7 +2291,7 @@ def _analyze_sources(root: Path) -> SourceAnalysis:
             for position in range(leaf.index, min(leaf.end, len(tokens) - 1) + 1):
                 is_use_token[position] = True
 
-        chain_canonical = _path_resolver(tokens, relative, contexts, imports)
+        chain_canonical = _path_resolver(tokens, source, contexts, imports)
 
         def canonical_paths(start: int, end: int) -> list[list[str]]:
             return [
@@ -2348,8 +2329,8 @@ def _analyze_sources(root: Path) -> SourceAnalysis:
     )
 
 
-def collect_reexports(root: Path) -> ReexportIndex:
-    analysis = _analyze_sources(root)
+def collect_reexports(sources: list[RustSource]) -> ReexportIndex:
+    analysis = _analyze_sources(sources)
     index = ReexportIndex({}, {}, analysis.children, {})
     effective_names: dict[tuple[str, tuple[str, ...]], set[str]] = {
         key: set(info.names) for key, info in analysis.modules.items()
@@ -2508,18 +2489,103 @@ def _protected_manifests(root: Path) -> list[Path]:
     return sorted(set(manifests))
 
 
-def collect_occurrences(
-    root: Path, reexports: dict
-) -> tuple[list[Occurrence], int]:
-    occurrences: list[Occurrence] = []
-    files = _protected_rust_files(root)
-    for path in files:
+PATH_ATTRIBUTE = re.compile(
+    r"#\s*\[\s*path\s*=(?P<value>\s*)\]\s*"
+    r"(?:#\s*\[[^]]*\]\s*)*(?:pub(?:\s*\([^)]*\))?\s+)?(?=mod\b)"
+)
+
+
+def _module_declarations(source: RustSource):
+    """Yield the enclosing modules, name, delimiter and optional literal path."""
+    cleaned = strip_comments_and_strings(source.text)
+    if "mod" not in cleaned:
+        return
+    # Match only real attributes and recover their literal from the original offsets.
+    attributes = {}
+    for match in PATH_ATTRIBUTE.finditer(cleaned):
+        start, end = match.span("value")
+        value = re.fullmatch(r'(?:r#*)?"([^"]+)"#*', source.text[start:end].strip())
+        if not value:
+            raise ConfigError(f"unsupported module path in {source.relative}")
+        attributes[match.end()] = value[1]
+
+    tokens = tokenize(cleaned)
+    contexts = inline_module_contexts(tokens)
+    for index, token in enumerate(tokens):
+        if token.text == "mod" and index + 2 < len(tokens):
+            name, kind = tokens[index + 1].text, tokens[index + 2].text
+            if kind in {";", "{"} and _is_identifier(name):
+                yield contexts[index], name, kind, attributes.get(token.start)
+
+
+def _desktop_modules(sources: list[RustSource]) -> None:
+    """Resolve literal module paths before indexing exports or scanning consumers."""
+    files = {Path(s.relative): s for s in sources if s.crate_id == DESKTOP_CRATE}
+    if not any(path.is_relative_to("desktop/src/bindings") for path in files):
+        raise ConfigError("desktop/src/bindings is missing or contains no Rust sources")
+    visited: set[Path] = set()
+
+    def visit(path: Path, parts: tuple[str, ...], by_path: bool) -> None:
+        source = files[path]
+        if path in visited:
+            if source.parts != parts:
+                raise ConfigError(f"ambiguous or cyclic Desktop module path: {source.relative}")
+            return
+        visited.add(path)
+        source.parts = parts
+        # A file loaded with #[path] looks up its children like mod.rs.
+        use_parent = by_path or path.name in {"lib.rs", "main.rs", "mod.rs"}
+        directories = {(): path.parent if use_parent else path.with_suffix("")}
+        for context, name, kind, explicit in _module_declarations(source):
+            child = context + (name,)
+            directory = directories[context]
+            if explicit:
+                base = directory if context else path.parent
+                target = Path(os.path.normpath(base / explicit))
+            else:
+                target = directory / name
+            if kind == "{":
+                directories[child] = target
+                continue
+            if not explicit:
+                target = next(
+                    (p for p in (target.with_suffix(".rs"), target / "mod.rs") if p in files),
+                    None,
+                )
+                if target is None:
+                    continue
+            if target not in files:
+                raise ConfigError(f"unscanned module path in {source.relative}: {explicit}")
+            visit(target, parts + child, explicit is not None)
+
+    # Start at the crate roots. Keep scanning undeclared files as well.
+    for path in sorted(files, key=lambda p: len(files[p].parts)):
+        if path not in visited:
+            visit(path, files[path].parts, False)
+
+
+def _read_sources(root: Path) -> list[RustSource]:
+    sources = []
+    for path in _protected_rust_files(root):
         relative = path.relative_to(root).as_posix()
         try:
             text = path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as error:
             raise ConfigError(f"cannot read {relative}: {error}") from error
-        occurrences.extend(scan_rust_source(relative, text, reexports))
+        crate, parts = module_context(relative)
+        sources.append(RustSource(relative, text, crate, tuple(parts)))
+    _desktop_modules(sources)
+    return sources
+
+
+def collect_occurrences(root: Path) -> tuple[list[Occurrence], list[str]]:
+    occurrences: list[Occurrence] = []
+    checked_paths = []
+    sources = _read_sources(root)
+    reexports = collect_reexports(sources)
+    for source in sources:
+        occurrences.extend(scan_rust_source(source, reexports))
+        checked_paths.append(source.relative)
     for path in _protected_manifests(root):
         relative = path.relative_to(root).as_posix()
         try:
@@ -2527,7 +2593,8 @@ def collect_occurrences(
         except (OSError, UnicodeDecodeError) as error:
             raise ConfigError(f"cannot read {relative}: {error}") from error
         occurrences.extend(scan_manifest(relative, text))
-    return occurrences, len(files)
+        checked_paths.append(relative)
+    return occurrences, sorted(checked_paths)
 
 
 def check(root: Path, allowlist_path: Path | None = None) -> CheckResult:
@@ -2536,8 +2603,7 @@ def check(root: Path, allowlist_path: Path | None = None) -> CheckResult:
         allowlist_path = root / ALLOWLIST_RELATIVE
     exceptions = load_allowlist(Path(allowlist_path))
     allowances = {(entry["path"], entry["rule"], entry["target"]): entry for entry in exceptions}
-    reexports = collect_reexports(root)
-    occurrences, checked_files = collect_occurrences(root, reexports)
+    occurrences, checked_paths = collect_occurrences(root)
     grouped: dict[tuple[str, str, str], list[Occurrence]] = defaultdict(list)
     for occurrence in occurrences:
         grouped[(occurrence.path, occurrence.rule, occurrence.target)].append(occurrence)
@@ -2567,7 +2633,7 @@ def check(root: Path, allowlist_path: Path | None = None) -> CheckResult:
         unused=unused,
         exception_count=len(exceptions),
         allowed_occurrences=allowed_count,
-        checked_files=checked_files,
+        checked_paths=checked_paths,
         occurrences_by_area=occurrences_by_area,
     )
 
@@ -2577,6 +2643,7 @@ def main(argv: Iterable[str] | None = None) -> int:
         description="Check modular client paths against new legacy dependencies."
     )
     parser.add_argument("--check", action="store_true", help="fail on any uncovered legacy dependency")
+    parser.add_argument("--list-files", action="store_true", help="list checked sources and manifests on stdout")
     parser.add_argument("--root", type=Path, default=ROOT, help="repository root (defaults to this checkout)")
     parser.add_argument(
         "--allowlist",
@@ -2593,6 +2660,8 @@ def main(argv: Iterable[str] | None = None) -> int:
     except ConfigError as error:
         print(f"legacy boundary check configuration error: {error}", file=sys.stderr)
         return 2
+    if args.list_files:
+        print(*result.checked_paths, sep="\n")
     if result.violations:
         print(
             f"legacy boundary check failed: {len(result.violations)} forbidden legacy dependency "
@@ -2607,20 +2676,22 @@ def main(argv: Iterable[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 1
+    report = sys.stderr if args.list_files else sys.stdout
     print(
         f"legacy boundary check passed: {result.checked_files} protected source files, "
         f"{result.exception_count} exceptions covering {result.allowed_occurrences} allowed "
-        f"legacy reference(s)"
+        f"legacy reference(s)",
+        file=report,
     )
     summary = ", ".join(
         f"{area}: {count}" for area, count in sorted(result.occurrences_by_area.items())
     )
-    print(f"allowed legacy references by protected area: {summary}")
+    print(f"allowed legacy references by protected area: {summary}", file=report)
     if result.unused:
         names = ", ".join(
             f"{entry['path']} -> {entry['rule']}/{entry['target']}" for entry in result.unused
         )
-        print(f"unused allowlist entries may be pruned in a reviewed change: {names}")
+        print(f"unused allowlist entries may be pruned in a reviewed change: {names}", file=report)
     return 0
 
 

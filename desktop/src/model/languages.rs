@@ -67,8 +67,7 @@ pub fn choose(requested: &[String]) -> &'static Language {
 
 /// Selects the app's language for the window and the library: the saved choice, otherwise the system's.
 ///
-/// The release window and the closed pilot share this, so a translated string and a model name are worded the
-/// same way in both. Returns the code the app speaks.
+/// Returns the language code used for both translated strings and model names.
 pub fn apply(configured: Option<&str>) -> &'static str {
     let language = configured
         .and_then(find)

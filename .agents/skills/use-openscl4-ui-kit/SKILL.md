@@ -74,7 +74,7 @@ and label evidence with the hash of the binary actually tested.
 3. Run the translation test (`cargo test --locked -p openscl4-desktop --test translations`); it lists every
    missing, empty, unused or mismatched source.
 4. Drive the changed screens through UI Automation in English and Russian.
-   Run `pwsh scripts/pilot-app-check.ps1 -Language en -EvidenceSet <issue> -ExePath <debug>/openscl4.exe`
+   Run `pwsh scripts/desktop-app-check.ps1 -Language en -EvidenceSet <issue> -ExePath <debug>/openscl4.exe`
    and repeat with `-Language ru`. Add `-WindowLayout` for the layout editor and saved card order.
    Read the checked and selected state in the accessibility tree as well as the screenshots.
 5. For a changed screen, regenerate evidence on the integrated tree before claiming acceptance. Keep screenshots

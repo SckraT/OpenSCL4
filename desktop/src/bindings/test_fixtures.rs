@@ -1,4 +1,4 @@
-//! Shared test data for the desktop pilot's release-window tests.
+//! Shared test data for the desktop window.
 //!
 //! The measured states come from `core/data`: each frame is decoded by the driver that owns its layout. The window
 //! helper installs the minimal software platform so a test can publish into the release window without a display.

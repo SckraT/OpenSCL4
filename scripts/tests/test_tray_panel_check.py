@@ -35,6 +35,7 @@ class PowerShellHelperTestCase(unittest.TestCase):
             "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)",
             "$OutputEncoding = [System.Text.UTF8Encoding]::new($false)",
             f". {ps_quote(HELPER)}",
+            f". {ps_quote(ROOT / 'scripts/desktop-session-events.ps1')}",
         ]
         script = "\n".join(preamble + [body.strip()]) + "\n"
         with tempfile.TemporaryDirectory() as directory:
@@ -154,37 +155,42 @@ $touching = [pscustomobject]@{ Left = 2229; Top = 900; Right = 2400; Bottom = 10
 
 
 class EvidenceHelperTests(PowerShellHelperTestCase):
-    def test_pilot_session_events_preserve_order(self):
+    def test_session_events_keep_order_independently_of_message_text(self):
         result = self.run_ps(
             """
 $lines = @(
     'OpenSCL4 2.14.0 (windows, x86_64)',
-    '2026-12-16T09:00:00Z  INFO openscl4_desktop::pilot::lifecycle: the pilot session opened',
-    '2026-12-16T09:01:00Z  INFO openscl4_desktop::pilot::lifecycle: the pilot session closed'
+    '2026-12-16T09:00:00Z  INFO openscl4_desktop::session: new wording event="opened"',
+    '2026-12-16T09:00:00Z  INFO other_component: event="closed"',
+    '2026-12-16T09:00:01Z  INFO openscl4_desktop::session: event="lost"',
+    '2026-12-16T09:00:02Z  INFO openscl4_desktop::session: connection resumed event="recovered"',
+    '2026-12-16T09:01:00Z  INFO openscl4_desktop::session: libéré event="closed"'
 )
 [pscustomobject]@{
-    Events = @(Get-PilotSessionEvents -Lines $lines)
-    Empty = @(Get-PilotSessionEvents -Lines @('OpenSCL4 2.14.0 (windows, x86_64)'))
+    Events = @(Get-DesktopSessionEvents -Lines $lines)
+    Empty = @(Get-DesktopSessionEvents -Lines @('OpenSCL4 2.14.0 (windows, x86_64)', 'session opened'))
 } | ConvertTo-Json -Compress
 """
         )
-        self.assertEqual(["opened", "closed"], result["Events"])
+        self.assertEqual(["opened", "lost", "recovered", "closed"], result["Events"])
         self.assertEqual([], result["Empty"])
 
-    def test_both_launches_share_modular_lifecycle_evidence(self):
+    def test_session_ownership_requires_matching_opens_and_closes(self):
         result = self.run_ps(
             """
-$lines = @(
-    'the pilot session opened',
-    'release session closed',
-    'the pilot session closed',
-    'the pilot session opened',
-    'the pilot session closed'
-)
-[pscustomobject]@{ Events = @(Get-PilotSessionEvents -Lines $lines) } | ConvertTo-Json -Compress
+[pscustomobject]@{
+    Complete = Test-DesktopSessionSequence -Events @('opened','closed','opened','closed') -Sessions 2
+    Overlap = Test-DesktopSessionSequence -Events @('opened','opened','closed','closed') -Sessions 2
+    Missing = Test-DesktopSessionSequence -Events @('opened','closed','opened') -Sessions 2
+    Fault = Test-DesktopSessionSequence -Events @('opened','lost','recovered','closed') -Sessions 1 -Recovery
+    Restart = Test-DesktopSessionSequence -Events @('opened','lost','closed','opened','recovered','closed') -Sessions 1 -Recovery
+} | ConvertTo-Json -Compress
 """
         )
-        self.assertEqual(result["Events"], ["opened", "closed", "opened", "closed"])
+        self.assertTrue(result["Complete"])
+        self.assertTrue(result["Fault"])
+        for invalid in ("Overlap", "Missing", "Restart"):
+            self.assertFalse(result[invalid], invalid)
 
     def test_evidence_text_scrubs_known_machine_paths(self):
         result = self.run_ps(
@@ -414,7 +420,7 @@ $errors = $null
         self.assertIn("Test-TrayPanelTree", source)
         self.assertIn("the first left click opens the panel at the height its content needs", source)
         self.assertIn("LDAC", source)
-        self.assertIn("Get-PilotSessionEvents", source)
+        self.assertIn("Get-DesktopSessionEvents", source)
         self.assertIn("second launch", source.lower())
         self.assertIn("Open OpenSCL4", source)
         self.assertIn("Quit", source)
@@ -441,7 +447,7 @@ $errors = $null
         self.assertIn("Invoke-TrayFaultAcceptance", source)
         self.assertIn("ValidateSet('virtual', 'virtual-one-earbud', 'virtual-fault')", source)
         self.assertIn("ValidateSet('tray', 'fault')", source)
-        self.assertIn("OPENSCL4_PILOT_TEST_FAULT_DIR", source)
+        self.assertIn("OPENSCL4_TEST_FAULT_DIR", source)
         self.assertNotIn("Get-ReleaseLifecycleEvents", source)
         self.assertIn("$process = Start-Process -FilePath $ExePath -PassThru", source)
         self.assertIn("Set-Content -LiteralPath (Join-Path $faultDirectory 'drop')", source)
@@ -450,21 +456,21 @@ $errors = $null
         self.assertIn("'airplaneMode'", source)
         self.assertIn("settings-tray-choices", source)
         for expected in (
-            "the pilot log records the initial A3954 session opened before any target switch",
+            "the app log records the initial A3954 session opened before any target switch",
             "the target switch closed the initial A3954 session before opening the saved $Device session",
             "the main window confirms the A3949 one-earbud state and the missing right battery",
             "the one-earbud main window explains the unavailable equalizer/LDAC and that both earbuds are needed",
             "the panel after the target switch shows only the new target, without the previous A3954 name or case battery",
             "the native menu after the target switch shows only the new target, without the previous A3954 name or case battery",
-            "the pilot log records one session at a time, each opened session closed before the explicit exit",
+            "the app log records one session at a time, each opened session closed before the explicit exit",
             "the open tray panel switches to Reconnecting after the drop",
             "the reconnecting panel keeps the three mode tiles visible but disables every one",
             "the disabled Normal click was delivered to the panel without leaving the Reconnecting state",
             "the recovered panel keeps Noise Canceling selected and Normal unselected: the refused command was not replayed",
-            "recovery stays inside the one opened pilot session (no second opened or closed event)",
-            "the pilot fault scenario keeps one session: opened once and closed once after the final Quit",
-            "the fault log records exactly one requested link drop and one allowed reconnect",
-            "the pilot log shows the transport session was closed after the last user action",
+            "recovery stays inside the one opened session (no second opened or closed event)",
+            "the fault scenario keeps one session: opened once and closed once after the final Quit",
+            "the fault log records exactly one link loss and one confirmed recovery",
+            "the app log shows the transport session was closed after the last user action",
             "the release log records the app version and no error",
             "the Settings page offers the tray-item choices for battery, sound mode, airplane mode and quick presets",
             "the Settings page publishes the optional Airplane Mode tray choice checked by default",

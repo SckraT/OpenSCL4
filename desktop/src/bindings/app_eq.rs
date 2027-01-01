@@ -21,7 +21,7 @@
 //! longer shows is ignored. A successful submission of a newer equalizer value resolves only an equalizer banner of
 //! the same area; it confirms nothing.
 //!
-//! The saved equalizer profiles and the saved preset library are owned by [`super::app_library::LibraryBinding`]: it
+//! The saved equalizer profiles and the saved preset library are owned by [`super::preset_library::LibraryBinding`]: it
 //! publishes `AppState.eq-profiles`, `AppState.eq-name` and `AppState.has-saved-profiles` from the store, and this
 //! module's publication only owns the confirmed curve, the pending position, the factory preset chips and the
 //! equalizer command result.
@@ -66,7 +66,7 @@ use crate::{
 /// How long after the last accepted live value the page stops showing it as pending.
 ///
 /// A readable model clears the pending position as soon as a fresh confirmed snapshot reports the written curve. A
-/// model whose state cannot carry the curve (an acknowledgement-only custom curve) has no completion the pilot can
+/// model whose state cannot carry the curve (an acknowledgement-only custom curve) has no completion the window can
 /// observe, so this window covers the session's send timeout (2 s), its equalizer write interval (80 ms), its reply
 /// timeout (1.5 s) and read-back interval (100 ms) before the page reports the write as unconfirmed. It is a bounded
 /// fallback, not an observation of the acknowledgement: when it expires the page keeps the last confirmed curve and
@@ -615,7 +615,7 @@ impl EqBinding {
                 self.set_outcome(window, outcome.unwrap_or(EqOutcome::None));
                 self.banner
                     .fail(window, token, tone_of_dispatch_error(&error));
-                tracing::debug!("the pilot refused the factory preset: {error:?}");
+                tracing::debug!("the window refused the factory preset: {error:?}");
             }
         }
     }
@@ -689,7 +689,7 @@ impl EqBinding {
                 // sound-mode change does; a typed cause the page has its own words for is shown by the page.
                 self.banner
                     .fail(window, token, tone_of_dispatch_error(&error));
-                tracing::debug!("the pilot refused the equalizer value: {error:?}");
+                tracing::debug!("the window refused the equalizer value: {error:?}");
             }
         }
         self.republish(window);
@@ -893,7 +893,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::pilot::test_fixtures::{a3949_state, a3954_state};
+    use crate::bindings::test_fixtures::{a3949_state, a3954_state};
 
     fn view(connection: ConnectionState, last_confirmed: Option<DeviceState>) -> SessionView {
         SessionView {

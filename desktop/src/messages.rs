@@ -476,12 +476,12 @@ mod tests {
         }
         for rust_source in [
             include_str!("messages.rs"),
-            include_str!("pilot/app_wiring.rs"),
-            include_str!("pilot/banner.rs"),
-            include_str!("pilot/app_library.rs"),
-            include_str!("pilot/app_catalog.rs"),
+            include_str!("bindings/window.rs"),
+            include_str!("bindings/banner.rs"),
+            include_str!("bindings/preset_library.rs"),
+            include_str!("bindings/app_catalog.rs"),
             include_str!("app/mod.rs"),
-            include_str!("pilot/app_wiring_backend.rs"),
+            include_str!("bindings/window_backend.rs"),
         ] {
             for source in sources {
                 assert!(

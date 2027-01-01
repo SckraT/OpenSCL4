@@ -201,7 +201,7 @@ pub(super) fn custom_curve(
 /// The preset table the model exposes through `presetEqualizerProfile`.
 ///
 /// The table comes from the shared client rule in `crate::client::equalizer`, the same one the
-/// desktop pilot's chips use: it reads the modular core's own factory table for the model, so the CLI
+/// desktop client's chips use: it reads the modular core's own factory table for the model, so the CLI
 /// contract and the page cannot list different presets.
 fn preset_table(model: ModelDriver) -> Option<Vec<(&'static str, EqualizerSetting)>> {
     let shared = crate::client::equalizer::factory_presets(model);

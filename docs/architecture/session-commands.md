@@ -5,7 +5,7 @@ The [glossary](../../GLOSSARY.md) names the operation. Input events, queue submi
 ## Sound mode
 
 - **Android** — The mode control calls `setSoundMode` through the view model, device service and generated bridge. The [native service](../../android/src/modular/service.rs) translates the position and submits `SetSoundMode`. The standard settings screen can also select the catalog row `ambientSoundMode` through `writeSetting`.
-- **Desktop** — [Mode tiles](../../desktop/ui/components/modes.slint) send `set-sound-mode`. The window callback and modes binding use `set_sound_mode`. The current list and scale visibility decide whether this tile is available. The tray chooses a stable mode key. Both use `mode_request` in `app_modes.rs` to translate the key to `SetSoundMode` or `SetAmbientSoundMode`. The position slider retains its `set-scale` event.
+- **Desktop** — [Mode tiles](../../desktop/ui/components/modes.slint) send `set-sound-mode`. The window callback and modes binding use `set_sound_mode`. The current list and scale visibility decide whether this tile is available. The tray chooses a stable mode key. Both use `mode_request` in `sound_modes.rs` to translate the key to `SetSoundMode` or `SetAmbientSoundMode`. The position slider retains its `set-scale` event.
 - **CLI** — The existing `setting --set ambientSoundMode=Normal` operation follows the setting route. The [catalog](../../lib/src/client/catalog.rs) restores the strength remembered from confirmed state.
 
 On a virtual A3954, issuing the direct Android Normal command at position 6 twice sends two `06 81` frames with body `02 06 00 01`. Each requires a fresh `01 01` reply and returns `Applied`. Repeating a selection alone does not establish `AlreadyInState`.

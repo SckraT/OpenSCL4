@@ -1,4 +1,4 @@
-//! Linux RFCOMM transport for the device pilot, using the BlueZ system bus.
+//! Linux RFCOMM transport for device sessions, using the BlueZ system bus.
 
 #![cfg(target_os = "linux")]
 #![forbid(unsafe_code)]

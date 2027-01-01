@@ -1,4 +1,4 @@
-//! Windows Bluetooth RFCOMM transport for the device pilot.
+//! Windows Bluetooth RFCOMM transport for device sessions.
 
 #![cfg(windows)]
 #![forbid(unsafe_code)]

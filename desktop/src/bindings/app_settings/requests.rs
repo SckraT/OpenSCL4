@@ -8,7 +8,7 @@ use openscl4_session::{DeviceState, SessionCommand};
 /// A typed settings request the window's Retry repeats. It is `Copy`, so the banner keeps it by value and no
 /// handle, address or name is stored with it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::pilot) enum SettingRequest {
+pub(in crate::bindings) enum SettingRequest {
     /// Enable or disable LDAC.
     Ldac(bool),
     /// Show or hide one charging-case feature.
@@ -32,7 +32,7 @@ pub(in crate::pilot) enum SettingRequest {
 
 /// One row edit in the terms the shared catalog understands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::pilot) enum RowEdit {
+pub(in crate::bindings) enum RowEdit {
     /// A toggle row's new value.
     Toggle(bool),
     /// A select row's chosen option index; `0` is the disabled choice of an optional select.
@@ -62,7 +62,7 @@ impl SettingRequest {
 
     /// The banner's subject: the shared setting id the localization global translates, not a ready-made label. The
     /// model carries the identifier; the window quotes the translated name (#319).
-    pub(in crate::pilot) fn subject(self) -> &'static str {
+    pub(in crate::bindings) fn subject(self) -> &'static str {
         self.setting().into()
     }
 
@@ -177,7 +177,7 @@ fn edit_value(edit: RowEdit, setting: &LibrarySetting) -> Option<SettingValue> {
 
 /// One charging-case toggle the page can change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::pilot) enum CaseFeature {
+pub(in crate::bindings) enum CaseFeature {
     Atmospheric,
     RemoteCamera,
     FindDevice,

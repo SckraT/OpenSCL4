@@ -51,7 +51,7 @@ class ClientSurfaceNamesTest(unittest.TestCase):
 
     def test_profile_suggestion_is_the_same_in_both_clients(self):
         android = (PACKAGE / "ui/sound/SoundEqualizerProfiles.kt").read_text(encoding="utf-8")
-        desktop = (DESKTOP / "src/pilot/app_transfer.rs").read_text(encoding="utf-8")
+        desktop = (DESKTOP / "src/bindings/app_transfer.rs").read_text(encoding="utf-8")
         self.assertIn(f'EXPORT_FILE_NAME = "{PROFILE_FILE}"', android)
         self.assertIn(f'EXPORT_FILE_NAME: &str = "{PROFILE_FILE}"', desktop)
         self.assertIn('openLauncher.launch(arrayOf("*/*"))', android)

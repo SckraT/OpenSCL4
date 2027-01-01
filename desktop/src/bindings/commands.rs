@@ -92,7 +92,7 @@ mod tests {
     /// frame of the refused step was sent, and the first step's confirmed value stays what the state reports.
     #[test]
     fn a_later_step_refused_before_transmission_is_a_typed_rejection() {
-        use crate::pilot::banner::{FailureTone, tone_of_dispatch_error};
+        use crate::bindings::banner::{FailureTone, tone_of_dispatch_error};
 
         let error = DispatchError::NotReady;
         assert_eq!(tone_of_dispatch_error(&error), FailureTone::Refused);
@@ -104,7 +104,7 @@ mod tests {
     /// so the banner says the previous value was kept and the tray can report the real failure.
     #[test]
     fn a_command_refused_before_write_keeps_its_admission_distinction() {
-        use crate::pilot::banner::{FailureTone, tone_of_outcome};
+        use crate::bindings::banner::{FailureTone, tone_of_outcome};
         use openscl4_models::ModelError;
 
         let refused = CommandError::RejectedBeforeWrite(ModelError::EqualizerUnavailable);
@@ -125,7 +125,7 @@ mod tests {
     /// confirmed snapshot of every field before the failing one. This requires revalidation before Retry.
     #[test]
     fn partial_preset_command_errors_carry_their_confirmed_state() {
-        use crate::pilot::test_fixtures::a3954_state;
+        use crate::bindings::test_fixtures::a3954_state;
         use openscl4_models::{SoundMode, SoundModeSetting};
         use openscl4_session::{PresetFieldMismatch, SessionError};
 
@@ -178,7 +178,7 @@ mod tests {
         use openscl4_transport::{ConnectTarget, RedactedMac};
         use openscl4_transport_mock::VirtualA3062;
 
-        let runtime = crate::pilot::build_runtime().expect("the session runtime");
+        let runtime = crate::bindings::build_runtime().expect("the session runtime");
         let (handle, generation) = runtime.block_on(async {
             let handle = SessionRunner::start_with_policy(
                 VirtualA3062,

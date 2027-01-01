@@ -31,9 +31,9 @@
 //! instead of a row that cannot be confirmed.
 //!
 //! The D1301 alarm repeat days are the one setting the catalog writes as a
-//! [`Setting::MultiSelect`] but the closed desktop pilot shows as information:
+//! [`Setting::MultiSelect`] but the desktop client shows as information:
 //! its row model has no multi-select control, so the page shows the confirmed
-//! days read-only. That is a declared pilot limitation, not a hidden one; the
+//! days read-only. That is a declared desktop limitation, not a hidden one; the
 //! command line still writes the days through the same `SetAlarm` command, and
 //! `docs/development.md` states the boundary.
 

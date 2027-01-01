@@ -287,7 +287,7 @@ mod tests {
         ]
     }
 
-    /// The shared projection keeps the exact values the Desktop pilot's former `preset_plan` produced for the
+    /// The shared projection keeps the exact values the Desktop client's former `preset_plan` produced for the
     /// models that reach it, including how many enabled fields stay in the store.
     #[test]
     fn the_shared_projection_keeps_the_former_preset_plan_values() {

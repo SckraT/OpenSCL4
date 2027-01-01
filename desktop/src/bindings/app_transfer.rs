@@ -11,7 +11,7 @@
 //! - an import is previewed with the shared client rule before anything is written: a bad band count or a gain
 //!   outside the model's measured range blocks the file, and a file that is not a profiles file, is too large or
 //!   cannot be read is a typed note instead of a store change;
-//! - the editor lists every stored field of a preset, including the 1.x settings this pilot cannot write, so the user
+//! - the editor lists every stored field of a preset, including the 1.x settings the client cannot write, so the user
 //!   sees what a preset holds; whether a field is enabled is part of the stored record, and application only writes
 //!   the supported enabled fields (that projection lives in [`super::profiles`]).
 //!
@@ -94,13 +94,13 @@ impl Setup {
     /// The production setup: the platform's open and save dialogs and its clipboard.
     ///
     /// A debug build lets the UI Automation scenario name the import and export paths through
-    /// `OPENSCL4_PILOT_TEST_PROFILE_IMPORT_PATH` and `OPENSCL4_PILOT_TEST_PROFILE_EXPORT_PATH` instead of a dialog it
+    /// `OPENSCL4_TEST_PROFILE_IMPORT_PATH` and `OPENSCL4_TEST_PROFILE_EXPORT_PATH` instead of a dialog it
     /// cannot drive; a release build always asks the user.
     pub(super) fn platform() -> Self {
         Self {
             open: Arc::new(|| {
                 #[cfg(debug_assertions)]
-                if let Some(path) = std::env::var_os("OPENSCL4_PILOT_TEST_PROFILE_IMPORT_PATH") {
+                if let Some(path) = std::env::var_os("OPENSCL4_TEST_PROFILE_IMPORT_PATH") {
                     return Some(PathBuf::from(path));
                 }
                 rfd::FileDialog::new()
@@ -110,7 +110,7 @@ impl Setup {
             }),
             save: Arc::new(|| {
                 #[cfg(debug_assertions)]
-                if let Some(path) = std::env::var_os("OPENSCL4_PILOT_TEST_PROFILE_EXPORT_PATH") {
+                if let Some(path) = std::env::var_os("OPENSCL4_TEST_PROFILE_EXPORT_PATH") {
                     return Some(PathBuf::from(path));
                 }
                 rfd::FileDialog::new()

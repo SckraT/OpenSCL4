@@ -213,7 +213,7 @@ pub enum TrayPanelNoticeOwner {
 /// A notice change of either family — a failure, a partial preset result, a success that clears an earlier notice, a
 /// refused action or a reset — takes the next value. The view adapters compare the two producers' last values and
 /// show only the later one's notice, so a success clears the other family's older notice and an old result cannot
-/// come back after it was replaced. Clones share the counter, which lets the pilot's asynchronous mode completion
+/// come back after it was replaced. Clones share the counter, which lets the window's asynchronous mode completion
 /// stamp from the same clock as the preset progress.
 #[derive(Clone, Debug, Default)]
 pub struct TrayNoticeClock(Arc<AtomicU64>);

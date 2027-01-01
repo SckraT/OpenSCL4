@@ -542,7 +542,7 @@ mod tests {
 
     /// The device model publishes the displayed English value of an option and lets the localization global
     /// translate it; it never translates a protocol code through a two-argument table of its own. The retired
-    /// `PilotText.setting-option(setting, option)` and the Rust calls it generated (#318) must not come back, which
+    /// `setting-option(setting, option)` and the Rust calls it generated (#318) must not come back, which
     /// no `.po` rule can observe.
     #[test]
     fn the_model_publishes_displayed_values_instead_of_translating_codes() {

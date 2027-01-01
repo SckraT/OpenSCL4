@@ -1,12 +1,12 @@
 //! The first-start import of the OpenSCL4 1.x equalizer profiles and quick presets.
 //!
-//! The 1.x client kept them in its own SQLite database next to the configuration; the closed pilot keeps
-//! them in a versioned `profiles.json`. The first pilot start imports the former into the latter through the
+//! The 1.x client kept them in its own SQLite database next to the configuration; the window keeps
+//! them in a versioned `profiles.json`. The first desktop start imports the former into the latter through the
 //! shared atomic migration (`openscl4_lib::storage`, decided in #139/#180): the source is copied with
 //! SQLite's backup API without being changed, the retained copy is written before the store is activated, and
 //! the complete store file is published in one rename.
 //!
-//! A completed import is recorded by [`MARKER_FILE`], which is separate from the store: the pilot wrote
+//! A completed import is recorded by [`MARKER_FILE`], which is separate from the store: the window wrote
 //! `profiles.json` before this import existed, so an existing store is not proof that the 1.x data was
 //! carried over. While the marker is absent the import merges into the store: 1.x records whose model and
 //! name are missing are added, and a record the 2.0 store already has wins the conflict and stays exactly as
@@ -40,16 +40,16 @@ use openscl4_profiles::ProfileStore;
 use serde::Serialize;
 
 /// The SQLite database the 1.x client keeps its saved devices, equalizer profiles and quick presets in,
-/// under the configuration directory. The release client and the pilot keep reading their devices from it.
+/// under the configuration directory. The desktop client keeps reading its devices from it.
 pub(super) const DATABASE_FILE: &str = "database.sqlite";
 
 /// The unmodified 1.x snapshot the import retains before it activates the store, for recovery and retry.
 pub(super) const BACKUP_FILE: &str = "legacy-profiles.sqlite";
 
-/// The versioned 2.0 store the pilot's save/apply path opens after the import.
+/// The versioned 2.0 store the window's save/apply path opens after the import.
 pub(super) const STORE_FILE: &str = "profiles.json";
 
-/// The marker that records a completed import. It is separate from the store because the pilot wrote
+/// The marker that records a completed import. It is separate from the store because the window wrote
 /// `profiles.json` before the import existed, so the store alone cannot say whether the 1.x data was carried
 /// over.
 pub(super) const MARKER_FILE: &str = "profiles-migration.json";
@@ -98,7 +98,7 @@ pub(super) enum Error {
 }
 
 impl Error {
-    /// The stable code the card shows, matching the pilot's other library failure codes.
+    /// The stable code the card shows, matching the window's other library failure codes.
     pub(super) fn code(self) -> &'static str {
         match self {
             Self::OverlappingPaths => "ProfileMigration(OverlappingPaths)",
@@ -113,7 +113,7 @@ impl Error {
     }
 }
 
-/// The versioned store the pilot opens, whether or not the import ran.
+/// The versioned store the window opens, whether or not the import ran.
 pub(super) fn destination(config_dir: &Path) -> PathBuf {
     config_dir.join(STORE_FILE)
 }
@@ -140,7 +140,7 @@ enum Completion {
 /// completes an interrupted import; only when neither exists is this a fresh installation. A completed marker
 /// is verified against the store it records: a missing store is repaired from the retained snapshot, while a
 /// store that cannot be read is reported and never replaced. This performs blocking filesystem and database
-/// work, so the pilot calls it once before showing its window.
+/// work, so the client calls it once before showing the window.
 pub(super) fn run(config_dir: &Path) -> Result<Outcome, Error> {
     run_with(config_dir, record_completion)
 }
@@ -191,7 +191,7 @@ pub(super) fn run_with(
         }
     };
     if !source_exists && !backup_exists {
-        // Nothing to carry over: a fresh installation, or a store the pilot saved before the import existed
+        // Nothing to carry over: a fresh installation, or a store the window saved before the import existed
         // without a 1.x database. No store and no marker are created.
         return Ok(Outcome::NoSource);
     }
@@ -334,7 +334,7 @@ mod tests {
         directory.join(MARKER_FILE)
     }
 
-    /// A store the pilot saved before the import existed, as the base release wrote it.
+    /// A store the window saved before the import existed, as the base release wrote it.
     fn pre_import_store(directory: &Path) -> ProfileStore {
         let store = ProfileStore::new(destination(directory));
         let mut snapshot = openscl4_profiles::ProfileSnapshot::default();
@@ -460,7 +460,7 @@ mod tests {
     fn a_store_written_before_the_import_still_gains_the_1_x_records() {
         let directory = tempfile::tempdir().expect("temporary configuration directory");
         drop(legacy_database(&directory.path().join(DATABASE_FILE)));
-        // the pilot wrote this store before the import existed: it is not proof of a completed import
+        // the window wrote this store before the import existed: it is not proof of a completed import
         let store = pre_import_store(directory.path());
 
         assert_eq!(run(directory.path()), Ok(Outcome::Imported));
@@ -719,7 +719,7 @@ mod tests {
         let directory = tempfile::tempdir().expect("temporary configuration directory");
         let source = directory.path().join(DATABASE_FILE);
         drop(legacy_database(&source));
-        // the pilot wrote this store before the import existed; it is not proof of a completed import
+        // the window wrote this store before the import existed; it is not proof of a completed import
         let store = pre_import_store(directory.path());
 
         assert_eq!(
@@ -1125,7 +1125,7 @@ mod tests {
 
         assert_eq!(run(directory.path()), Ok(Outcome::Imported));
 
-        // the pilot's own catalog loads the saved device from the same database after the import
+        // the window's own catalog loads the saved device from the same database after the import
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -1198,8 +1198,8 @@ mod tests {
     }
 }
 
-/// The 1.x data both the import's tests and the pilot's end-to-end test start from: a saved Liberty 4 Pro,
-/// one equalizer profile and one quick preset of the pilot's model, with the 1.x storage spelling and values.
+/// The 1.x data both the import's tests and the window's end-to-end test start from: a saved Liberty 4 Pro,
+/// one equalizer profile and one quick preset of the window's model, with the 1.x storage spelling and values.
 #[cfg(test)]
 pub(super) mod fixture {
     use std::{borrow::Cow, path::Path};
@@ -1211,14 +1211,15 @@ pub(super) mod fixture {
         storage::{PairedDevice, QuickPreset, QuickPresetField, SqliteDatabase},
     };
 
-    pub(in crate::pilot) const PROFILE: &str = "В дороге";
-    pub(in crate::pilot) const PRESET: &str = "Работа";
+    pub(in crate::bindings) const PROFILE: &str = "В дороге";
+    pub(in crate::bindings) const PRESET: &str = "Работа";
     // The AppWindow test applies this profile, so its extreme gains stay within the measured writable range.
-    pub(in crate::pilot) const PROFILE_GAINS: [i16; 10] = [-120, 0, 134, 0, 0, 0, 0, 0, 0, 0];
-    pub(in crate::pilot) const PRESET_GAINS: [i16; 10] = [60, 0, -30, 15, 0, 45, -60, 30, 0, -15];
+    pub(in crate::bindings) const PROFILE_GAINS: [i16; 10] = [-120, 0, 134, 0, 0, 0, 0, 0, 0, 0];
+    pub(in crate::bindings) const PRESET_GAINS: [i16; 10] =
+        [60, 0, -30, 15, 0, 45, -60, 30, 0, -15];
 
     /// Creates the 1.x database at `path` as the release client of the previous version left it.
-    pub(in crate::pilot) fn legacy_database(path: &Path) -> SqliteDatabase {
+    pub(in crate::bindings) fn legacy_database(path: &Path) -> SqliteDatabase {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()

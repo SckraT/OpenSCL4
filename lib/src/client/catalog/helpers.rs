@@ -307,7 +307,7 @@ pub(super) fn action_select(options: &[&'static str], labels: &[&'static str]) -
 /// setting - the limiter's refresh rate and the Easy Chat wait time share `10s` - are not in this table; each of
 /// those settings has its own label table next to its option list.
 ///
-/// The shared catalog and the desktop pilot's Sound modes page read their displayed values from this one table, so
+/// The shared catalog and the desktop client's Sound modes page read their displayed values from this one table, so
 /// the release clients and the window cannot show different words for the same code.
 pub fn displayed_option(code: &str) -> &str {
     match code {
@@ -349,7 +349,7 @@ pub(super) fn sound_mode_options(state: &DeviceState) -> Vec<&'static str> {
         return vec!["Normal", "NoiseCanceling", "Transparency"];
     }
     // The ambient choices, their order and the model filter are the shared client rule
-    // (`crate::client::sound_mode::ambient_mode_choices`), the same one the desktop pilot draws its tiles
+    // (`crate::client::sound_mode::ambient_mode_choices`), the same one the desktop client draws its tiles
     // from, so the CLI contract and the page cannot offer different modes for one model.
     crate::client::sound_mode::ambient_mode_choices(state.model)
         .into_iter()

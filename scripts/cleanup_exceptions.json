@@ -1,21 +1,9 @@
 {
-  ".agents/skills/use-openscl4-ui-kit/SKILL.md": {
-    "owner": "#585",
-    "reason": "The Windows scenarios use the current automation script name and debug responder options.",
-    "review": "Rename the script and debug controls together in #585.",
-    "sha256": "024b1a4433350d81af19076d75ac7d4e4a19cbd1369cf029cd4750d0e02c2cb2"
-  },
   ".github/workflows/build.yml": {
     "owner": "#593",
     "reason": "The packaging tests check that the retired Desktop option is rejected by the CLI.",
     "review": "Recheck the negative CLI tests during the final audit in #593.",
     "sha256": "335d196dde8b6f0c7d96240ce0393af6d6c7dd388b80f3490ae1268e0ee25500"
-  },
-  "AGENTS.md": {
-    "owner": "#585",
-    "reason": "The production Desktop bindings still use their current module and localization names.",
-    "review": "Update these references with the bindings in #585.",
-    "sha256": "94fb1a01500e1346d836d0f9131ffec982902e66cc886717e7c8292eb32abcb9"
   },
   "CHANGELOG.md": {
     "owner": "#593",
@@ -185,47 +173,17 @@
     "review": "Retain the negative isolation tests; review deliberate remaining references in #593.",
     "sha256": "50df459d6038917e4003bac24cb6c6ba61693da038db1ddc96325a6932735af8"
   },
+  "desktop/src/bindings/app_transfer.rs": {
+    "owner": "#582",
+    "reason": "An explicit historical filename in the regression test proves legacy files remain accepted.",
+    "review": "Keep only the compatibility input; revisit with the staged Desktop path migration.",
+    "sha256": "30683721cf0f5293199210585c18213d6169e76a856ffed54d91b76bb849ab4d"
+  },
   "desktop/src/entry.rs": {
     "owner": "#593",
     "reason": "Negative CLI checks require the retired window option to fail with a usage error.",
     "review": "Review the negative command cases during the final naming audit.",
     "sha256": "d3277f5c21102e5e065efef2dbea1efb325e4283e57c94cd7ece9ab62cf17f26"
-  },
-  "desktop/src/pilot/app_transfer.rs": {
-    "owner": "#582",
-    "reason": "An explicit historical filename in the regression test proves legacy files remain accepted.",
-    "review": "Keep only the compatibility input; revisit with the staged Desktop path migration.",
-    "sha256": "2a9a1fa1f2f0c2c80419204df59351c1319da72d09530c35111cf671cb9588e1"
-  },
-  "desktop/src/pilot/app_wiring.rs": {
-    "owner": "#585",
-    "reason": "The active Desktop module still uses the existing path and test vocabulary.",
-    "review": "Rename the Desktop module, automation controls and corresponding tests together in #585.",
-    "sha256": "e68b6469f7b5b7e7716f1e3b08c4cb115c9c5816d842983dbf9b8377b4efa8e4"
-  },
-  "desktop/src/pilot/commands.rs": {
-    "owner": "#585",
-    "reason": "The production Desktop bindings still use their current module and localization names.",
-    "review": "Update these references with the bindings in #585.",
-    "sha256": "91f9b17a4921afb34f7fc6be0ef2dcfac23ba87139b1f4afad9507734f474840"
-  },
-  "desktop/src/pilot/devices.rs": {
-    "owner": "#585",
-    "reason": "The active Desktop module still uses the existing path and test vocabulary.",
-    "review": "Rename the Desktop module, automation controls and corresponding tests together in #585.",
-    "sha256": "5da4ae068af35b119d6dab211c3f4914c7830c61b5e464a59b651661c41e9a34"
-  },
-  "desktop/src/pilot/lifecycle.rs": {
-    "owner": "#585",
-    "reason": "The active Desktop module still uses the existing path and test vocabulary.",
-    "review": "Rename the Desktop module, automation controls and corresponding tests together in #585.",
-    "sha256": "8a1579f94bf7babfe062d21399925c1134f2d49870417e8a8aee34a33ade691f"
-  },
-  "desktop/src/pilot/migration.rs": {
-    "owner": "#585",
-    "reason": "The active Desktop module still uses the existing path and test vocabulary.",
-    "review": "Rename the Desktop module, automation controls and corresponding tests together in #585.",
-    "sha256": "db5fad33dac32df6d7103cad33b9d235791b34d92160bd481fffbd7d936e97b9"
   },
   "desktop/tests/entrypoint.rs": {
     "owner": "#593",
@@ -239,29 +197,11 @@
     "review": "Review the negative command cases during the final naming audit.",
     "sha256": "7cf964806ef6a32c44ec8879cbc576535b7d45a99a849f63d910ab35d54f644a"
   },
-  "desktop/ui/GUIDE.md": {
-    "owner": "#585",
-    "reason": "The Windows scenarios use the current automation script name and debug responder options.",
-    "review": "Rename the script and debug controls together in #585.",
-    "sha256": "ff7b09324c45117205b30a40885f557a1a3993bf199ee00af5b8130dfe3783c8"
-  },
-  "desktop/ui/UI_KIT.md": {
-    "owner": "#585",
-    "reason": "The production Desktop bindings still use their current module and localization names.",
-    "review": "Update these references with the bindings in #585.",
-    "sha256": "452c032791160a85ebc4b7f48c82db5830513e1e7dcaab66250657a62196013e"
-  },
   "desktop/ui/pages/settings.slint": {
     "owner": "#555",
     "reason": "Original project attribution and link to Kyle Scheuing and contributors.",
     "review": "Recheck the credit and link whenever the text or location changes.",
     "sha256": "015efe9c4697f1ed79997d7043b8a5402502bdf324bec347c7b1f8326e75a6ca"
-  },
-  "docs/architecture/overview.md": {
-    "owner": "#585",
-    "reason": "The production Desktop bindings still use their current module and localization names.",
-    "review": "Update these references with the bindings in #585.",
-    "sha256": "c389a487be1eb5054521faa328e3ce3a37ee045ad191e973d74d1f2fa2129ec3"
   },
   "docs/build-release.md": {
     "owner": "#570",
@@ -269,11 +209,11 @@
     "review": "Retain the release migration notice and recheck other active commands in #592.",
     "sha256": "2950c2ed04c8c34a34ddfc1aab6b215f49b9cb4ce11e6799797132cc03945447"
   },
-  "docs/development.md": {
-    "owner": "#585",
-    "reason": "The guide documents current Desktop test controls, bindings, and the previous paths for data migration.",
-    "review": "Update the Desktop names in #585 and recheck the migration notice in #592.",
-    "sha256": "96b3696f373120117e4ff84f1d046eb7d2d7e125de93e5167b169f63b553b952"
+  "docs/dedup-baseline.md": {
+    "owner": "#592",
+    "reason": "The original structural split names and line counts describe the archived modules. Three links refer to their introducing commits.",
+    "review": "Keep the archived evidence pinned to its source revisions when reviewing provenance in #592.",
+    "sha256": "cc6b2209d93157db9170a411d6e8401560012614e7314065eabfd240a109e9c4"
   },
   "docs/evidence/431-android-a6-acceptance.md": {
     "owner": "#557",
@@ -294,10 +234,10 @@
     "sha256": "698d73cfad6b82125885ce0f127190f163ec47609dcbee96818beb82ab746447"
   },
   "docs/history/upstream.md": {
-    "owner": "#585",
-    "reason": "The attribution document also describes the remaining Desktop test paths.",
-    "review": "Refresh the paths in #585 and keep the original attribution.",
-    "sha256": "431fbfb99cb11359981afa65b614ebd0af36efd610aea00df2fd2efd16b55971"
+    "owner": "#592",
+    "reason": "Preserve upstream attribution and identifiers of retired code in the provenance record.",
+    "review": "Recheck archived references and authorship in #592.",
+    "sha256": "56bf92a25105166abaf3d3217a294f9160d8bf32ee36400ae0a7cc806031334c"
   },
   "docs/model-parity-1.2-acceptance.md": {
     "owner": "#592",
@@ -323,23 +263,11 @@
     "review": "Update the Android database path in #571; preserve the schema evidence.",
     "sha256": "0b2bbf14c0ea2e09d30694d4fb2fbfbea806655875fded39bd9785c1e4f39c6f"
   },
-  "docs/model-parity-exceptions.md": {
-    "owner": "#585",
-    "reason": "Exception rows still point to current Desktop bindings.",
-    "review": "Remove these lines when live paths and test names move.",
-    "sha256": "445c61601ae7f4d03b3e901627ee6c628309e46bb440e62f6c4bae1ff3f1a4b6"
-  },
   "docs/model-parity-provenance.json": {
     "owner": "#580",
     "reason": "Pinned historical Desktop identities and the independent source registry.",
     "review": "Review on changes to source attestations and remove obsolete current links.",
     "sha256": "183d9ca0383666be3bf100a2b6944d08e1defaabbb7ddb4ebef0b53fc758ce7f"
-  },
-  "docs/model-parity-surfaces.json": {
-    "owner": "#585",
-    "reason": "Live test references retained during the Desktop column migration.",
-    "review": "Refresh with each consumer move and drop after the last old reference.",
-    "sha256": "6fe1f3d1a2ff18aaf918127e97dfedd606da1b43b2d818db07829ad78e0c43a0"
   },
   "lib/src/storage/android_database.rs": {
     "owner": "#571",
@@ -361,9 +289,9 @@
   },
   "scripts/cleanup_exceptions.json": {
     "owner": "#593",
-    "reason": "The registry names existing Desktop source paths during the bindings migration.",
-    "review": "Recompute after each path change and drop this entry when the affected paths move in #585.",
-    "sha256": "eb0feb09c1efd34fcfa211efa98c74d48d1473ddd0ad22990f3fc791c9136c6d"
+    "reason": "The registry documents the historical application name in attribution and compatibility fixtures.",
+    "review": "Review the retained provenance and supported upgrade evidence during the final audit in #593.",
+    "sha256": "55180253fafbeb0ceff8121591fa9071398241d339f677676ea14c483e0a89ae"
   },
   "scripts/dedup_metrics.py": {
     "owner": "#553",
@@ -375,42 +303,24 @@
     "owner": "#593",
     "reason": "The guard and its negative tests identify retired packages and symbols, including dependencies hidden by Cargo aliases.",
     "review": "Keep the forbidden identifiers for regression coverage and recheck the separate Android root with #590.",
-    "sha256": "3637df90c2e0af0f8aea31829d91d18f8034beef37e737f382e6d89e50c281aa"
-  },
-  "scripts/pilot-app-check.ps1": {
-    "owner": "#585",
-    "reason": "The Windows scenarios use the current automation script name and debug responder options.",
-    "review": "Rename the script and debug controls together in #585.",
-    "sha256": "8d8850441108d5819c9d5fce806ffaad8cd3545159011f9a9557d31616bf4e57"
+    "sha256": "28c19bac20f71693579c4c299955bbd4833b0abcbb0f207153a5bde61695dce6"
   },
   "scripts/tests/test_client_surface_names.py": {
     "owner": "#582",
     "reason": "Negative names checks, existing technical paths and upstream credit verify current client-facing identity.",
     "review": "Remove technical path references after the staged path renames; retain the compatibility and attribution checks.",
-    "sha256": "5d1ad1c8481c2d34170abbcb3e9c1ebf2a6d9190caaeac6148fd58e4cfb9b93e"
+    "sha256": "0fa97216cca28d6fc29d243cb3138afc45701b631bfaadfff21ccce74e1f6b5e"
   },
   "scripts/tests/test_legacy_boundary_check.py": {
     "owner": "#593",
     "reason": "The guard and its negative tests identify retired packages and symbols, including dependencies hidden by Cargo aliases.",
     "review": "Keep the forbidden identifiers for regression coverage and recheck the separate Android root with #590.",
-    "sha256": "8d544fec1fd0f15e1b46e5759e830514132dd4df979c19ccc8d9afd66203f0c8"
+    "sha256": "469c8756d04e94012e9f8f5d53537f9ce51cbc4c35ad61f6a9c5bb4b6986bd4a"
   },
   "scripts/tests/test_public_command.py": {
     "owner": "#593",
     "reason": "These tests guard against retired public commands and require rejection of the old Desktop option.",
     "review": "Review the negative command cases during the final naming audit.",
     "sha256": "7320e2dc3d1ee2d9f24d23d4e3f8c9de9de6f2b3853096cb2859cd9cf09b38f6"
-  },
-  "scripts/tests/test_tray_panel_check.py": {
-    "owner": "#585",
-    "reason": "The UI Automation checks refer to the current session events and fault controls.",
-    "review": "Update the test controls and session log checks together in #585.",
-    "sha256": "818a55c93a5603c6ed3998c5505a17affa0e5bc2dab0f184bdc1815d32904d58"
-  },
-  "scripts/tray-panel-check.ps1": {
-    "owner": "#585",
-    "reason": "The Windows scenarios use the current automation script name and debug responder options.",
-    "review": "Rename the script and debug controls together in #585.",
-    "sha256": "b4345dfd9ddd24624e3a203cf45173f83dfe62765972923ffc407f5aad8ee722"
   }
 }

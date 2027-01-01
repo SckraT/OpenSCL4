@@ -719,7 +719,7 @@ mod tests {
         assert_eq!(catalog.error_code(), "");
         assert!(
             !directory.path().join(DATABASE_FILE).exists(),
-            "the pilot does not create the release database"
+            "the window does not create the release database"
         );
     }
 
@@ -819,7 +819,9 @@ mod tests {
         let directory = tempfile::tempdir().expect("temporary directory");
         let path = directory.path().join(DATABASE_FILE);
         std::fs::write(&path, []).expect("existing version-zero database");
-        let marker = directory.path().join(crate::pilot::migration::MARKER_FILE);
+        let marker = directory
+            .path()
+            .join(crate::bindings::migration::MARKER_FILE);
         std::fs::write(&marker, br#"{"schema_version":2}"#).expect("future marker");
         let (library, catalog) = load_startup(directory.path()).await;
         assert!(library.error.is_some());

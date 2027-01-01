@@ -16,7 +16,7 @@ use crate::{LocalizedText, Page, PanelKind, QuickToggle, RowKind, SettingRow, Se
 /// The catalog lists a setting only while the confirmed state reports it and the session exposes a command for it,
 /// and it gives the legacy setting id and category. The grouping rule is the one both clients share, so a setting
 /// lands on the same page here as in the release window.
-pub(in crate::pilot) fn catalog_groups(
+pub(in crate::bindings) fn catalog_groups(
     confirmed: &DeviceState,
     readout: &Readout,
 ) -> Vec<(SettingGroup, Vec<SettingId>)> {
@@ -42,7 +42,7 @@ pub(in crate::pilot) fn catalog_groups(
 /// are the shared catalog's information settings: a row appears only while the
 /// confirmed state reports it, and its text is the catalog's translated phrase,
 /// so the page shows the same wording the release window showed for the flag.
-pub(in crate::pilot) fn information_rows(
+pub(in crate::bindings) fn information_rows(
     confirmed: &DeviceState,
     readout: &Readout,
     localized: &LocalizedText,
@@ -50,7 +50,7 @@ pub(in crate::pilot) fn information_rows(
     let mut rows = vec![info_row(
         localized,
         SettingId::FirmwareVersion,
-        super::super::app_wiring::firmware_text(confirmed),
+        super::super::window::firmware_text(confirmed),
     )];
     for setting in [
         SettingId::IsCharging,
@@ -78,7 +78,7 @@ pub(in crate::pilot) fn information_rows(
 
 /// The groups whose pages the shared section rule offers: the catalog's groups plus About, which the window fills
 /// from the confirmed identity even when the catalog exposes no information setting.
-pub(in crate::pilot) fn page_groups(
+pub(in crate::bindings) fn page_groups(
     confirmed: &DeviceState,
     readout: &Readout,
 ) -> Vec<SettingGroup> {
@@ -329,7 +329,7 @@ fn info_row(localized: &LocalizedText, setting: SettingId, text: String) -> Sett
 
 /// The on/off settings the overview can show as quick toggles: the toggles the shared catalog reports for the
 /// confirmed state, in the catalog's own order.
-pub(in crate::pilot) fn available_quick_toggle_ids(
+pub(in crate::bindings) fn available_quick_toggle_ids(
     confirmed: &DeviceState,
     readout: &Readout,
 ) -> Vec<SettingId> {
@@ -352,7 +352,7 @@ pub(in crate::pilot) fn available_quick_toggle_ids(
 /// catalog decides which toggles the confirmed state reports. A toggle keeps its current value while it cannot be
 /// changed; the reason it cannot be changed is the shared availability wording, or the page's own blocked wording
 /// while the session accepts no write at all.
-pub(in crate::pilot) fn quick_toggles(
+pub(in crate::bindings) fn quick_toggles(
     localized: &LocalizedText,
     confirmed: &DeviceState,
     readout: &Readout,

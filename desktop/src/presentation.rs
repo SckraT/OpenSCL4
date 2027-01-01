@@ -101,7 +101,7 @@ mod tests {
     use crate::config::Config;
 
     /// The saved settings a user who chose a dark, larger and accent-coloured window with a moved card keeps in
-    /// `openscl4-config.toml`; the 1.x import is required not to rewrite it in `pilot::migration`.
+    /// `openscl4-config.toml`; the 1.x import is required not to rewrite it in `bindings::migration`.
     const SAVED_SETTINGS: &str = "theme = \"dark\"\n\
          accent = \"rose\"\n\
          contentScale = \"125\"\n\

@@ -68,7 +68,7 @@ pub fn custom_curve(gains: &[i16]) -> EqualizerSetting {
 pub const SHOWN_PRESETS: usize = 8;
 
 /// Whether the profile at `index` is listed on a page that is collapsed: the first few do, and the one in effect does
-/// wherever it is. The release page and the closed pilot's factory chips read the same rule, so both show the same cut.
+/// wherever it is. The window uses this rule for the factory chips.
 pub fn preset_shown(index: usize, expanded: bool, is_current: bool) -> bool {
     expanded || index < SHOWN_PRESETS || is_current
 }

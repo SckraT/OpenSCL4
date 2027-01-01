@@ -1,27 +1,26 @@
-//! The Desktop window and tray share one session. [`app_wiring`] owns the UI, [`lifecycle`] serializes
+//! The Desktop window and tray share one session. [`window`] owns the UI, [`lifecycle`] serializes
 //! connections and [`commands`] delivers results independently of snapshot updates.
 
 mod app_catalog;
 mod app_diagnostics;
 mod app_eq;
-mod app_library;
-mod app_modes;
 mod app_preferences;
 mod app_session;
 mod app_settings;
 mod app_transfer;
-mod app_wiring;
 mod banner;
 mod catalog_source;
 mod commands;
 mod devices;
-#[path = "../bindings/dialog_rows.rs"]
 mod dialog_rows;
 mod lifecycle;
 mod migration;
+mod preset_library;
 mod profiles;
+mod sound_modes;
 #[cfg(test)]
 mod test_fixtures;
+mod window;
 
 use std::{path::Path, sync::Arc, time::Duration};
 
@@ -29,7 +28,7 @@ use openscl4_profiles::ProfileStore;
 use openscl4_session::{SessionHandle, SessionView};
 
 use crate::app::tray::TrayStatus;
-pub use app_wiring::run;
+pub use window::run;
 
 /// Delivers worker events on the UI thread, or to a channel in headless tests.
 type Dispatch = Arc<dyn Fn(Event) + Send + Sync>;
